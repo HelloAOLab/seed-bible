@@ -323,30 +323,28 @@ function WordRow(props: {
           {details}
         </div>
       )}
-      <div className="sb-word-study-grammar">
-        <button
-          type="button"
-          className="sb-word-study-parsing"
-          aria-expanded={isGrammarShown.value}
-          title={word.parsingFull}
-          onClick={() => {
-            isGrammarShown.value = !isGrammarShown.value;
-          }}
-        >
-          <span className="sr-only">
-            {isGrammarShown.value
-              ? t("hide-grammar", { defaultValue: "Hide grammar" })
-              : t("show-grammar", { defaultValue: "Show grammar" })}
-          </span>
-          <span>{word.parsing}</span>
-          <MaterialIcon>
-            {isGrammarShown.value ? "expand_less" : "expand_more"}
-          </MaterialIcon>
-        </button>
-        {isGrammarShown.value && (
-          <p className="sb-word-study-parsing-full">{word.parsingFull}</p>
-        )}
-      </div>
+      <button
+        type="button"
+        className="sb-word-study-parsing"
+        aria-expanded={isGrammarShown.value}
+        title={word.parsingFull}
+        onClick={() => {
+          isGrammarShown.value = !isGrammarShown.value;
+        }}
+      >
+        <span className="sr-only">
+          {isGrammarShown.value
+            ? t("hide-grammar", { defaultValue: "Hide grammar" })
+            : t("show-grammar", { defaultValue: "Show grammar" })}
+        </span>
+        <span>{word.parsing}</span>
+        <MaterialIcon>
+          {isGrammarShown.value ? "expand_less" : "expand_more"}
+        </MaterialIcon>
+      </button>
+      {isGrammarShown.value && (
+        <p className="sb-word-study-parsing-full">{word.parsingFull}</p>
+      )}
     </li>
   );
 }

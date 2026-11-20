@@ -192,15 +192,8 @@
   color: var(--sb-link-color);
 }
 
-.sb-word-study-grammar {
-  flex: 0 1 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  max-width: 100%;
-}
-
 .sb-word-study-parsing {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -219,10 +212,13 @@
   font-size: 1rem;
 }
 
+/* Its own full-width line under the word, rather than beside the chip: a
+   description that wide wouldn't fit next to the word, so the row would wrap
+   and carry the chip down with it. */
 .sb-word-study-parsing-full {
-  margin: 4px 0 0;
+  flex-basis: 100%;
+  margin: 0;
   font-size: 0.8125rem;
-  text-align: end;
   color: color-mix(in srgb, var(--sb-font-color), transparent 20%);
 }
 
