@@ -1939,21 +1939,13 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     ".sb-verse-toolbar-swatches, .sb-verse-toolbar-discovered, .sb-verse-toolbar-overflow-scrollable";
 
   /**
-   * The phone verse sheet's ✕ and Escape while the highlight colors are open:
-   * back to the verse actions, keeping the selection.
-   */
-  const leaveHighlightPicker = () => {
-    isHighlightPickerOpen.value = false;
-  };
-
-  /**
    * Escape on the floating verse toolbar: in the highlight colors it goes back
    * to the verse actions, keeping the selection; otherwise it clears it.
    * Returns true if the selection was cleared, false if only the picker closed.
    */
   const leaveVerseSheetStep = (): boolean => {
     if (isHighlightPickerOpen.value) {
-      leaveHighlightPicker();
+      closeHighlightPicker();
       return false;
     }
     selectionState.value?.clearSelectedVerses();
@@ -1961,9 +1953,19 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   };
 
   // Verse toolbar highlight picker state
-  // Ref to the Highlight trigger button so Escape from the picker can return
-  // focus to it, keeping the user inside the toolbar rather than on body.
+  // Ref to the Highlight trigger button so closing the picker returns focus to
+  // it, keeping the user inside the toolbar rather than landing on page body.
   const highlightTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  // Closes the highlight picker and returns focus to the Highlight button.
+  // Used by the picker's Escape, the Back arrow, and the VerseToolbarFrame
+  // onEscape when the picker is open — all three paths where the picker closes
+  // without clearing the selection.
+  const closeHighlightPicker = () => {
+    isHighlightPickerOpen.value = false;
+    requestAnimationFrame(() => highlightTriggerRef.current?.focus());
+  };
+
   const customColorAnchorRef = useRef<HTMLButtonElement | null>(null);
   const customColorPickerOpen = useSignal(false);
   const customHighlightColors = useComputed(
@@ -3452,10 +3454,10 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
             // Only in the picker, where ✕ and Escape go back a step. Otherwise
             // they're left to the sheet, which slides out before `onClose`.
             onCloseButton: isHighlightPickerOpen.value
-              ? leaveHighlightPicker
+              ? closeHighlightPicker
               : undefined,
             onEscape: isHighlightPickerOpen.value
-              ? leaveHighlightPicker
+              ? closeHighlightPicker
               : undefined,
             closeLabel: isHighlightPickerOpen.value
               ? t("back", { defaultValue: "Back" })
@@ -3508,9 +3510,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                   className="sb-verse-toolbar-back"
                   icon="chevron_left"
                   label={t("back", { defaultValue: "Back" })}
-                  onClick={() => {
-                    isHighlightPickerOpen.value = false;
-                  }}
+                  onClick={closeHighlightPicker}
                 />
               )}
               <span
@@ -3529,13 +3529,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
                   event.preventDefault();
-                  isHighlightPickerOpen.value = false;
-                  // Return focus to the Highlight button so the user stays
-                  // inside the toolbar; without this, focus falls to body and
-                  // the second Escape can't close the toolbar.
-                  requestAnimationFrame(() => {
-                    highlightTriggerRef.current?.focus();
-                  });
+                  closeHighlightPicker();
                   return;
                 }
                 if (isSmallScreen.value) {
