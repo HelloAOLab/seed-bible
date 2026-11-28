@@ -4,7 +4,7 @@ This is the reference for everything a third-party (sandboxed) extension can cal
 
 If you haven't built an extension before, start with the [quick start](./developer-guide.md#1-quick-start) in the developer guide, then §4 of the guide, which walks through the same API by example. For _why_ things work the way they do (why your code runs in an iframe, why some permissions can't be required), see [`extension-security.md`](./extension-security.md).
 
-This document covers extensions written with `defineExtension` from `seed-bible/extensions`. That's every extension installed from a link. Extensions that live inside this repo under `packages/` and use `registerExtension` are trusted and get the app's full internal state instead; that's covered in §8 of the developer guide, not here.
+This document covers extensions written with `defineExtension` from `seed-bible/extensions`. That's every extension installed from a link. Extensions that live inside this repo under `packages/` and use `registerExtension` are trusted and get the app's full internal state instead; that's covered in [Built-in extensions](./built-in-extensions.md), not here.
 
 ---
 
@@ -32,10 +32,11 @@ This document covers extensions written with `defineExtension` from `seed-bible/
 
 ## 1. Conventions that apply everywhere
 
-**Imports.** Everything comes from two entry points of the `seed-bible` npm package:
+**Imports.** Everything comes from three entry points of the `seed-bible` npm package:
 
 ```ts
 import { defineExtension, SandboxError } from "seed-bible/extensions";
+import { Button, BottomSheet } from "seed-bible/components"; // shared UI, optional
 import { createTestHost } from "seed-bible/extensions/testing"; // tests only
 ```
 

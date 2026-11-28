@@ -66,7 +66,7 @@ Some common ones:
 | Hindi Indian Revised Version Bible                    | `HINIRV`   | Hindi                |
 | French Ostervald Bible                                | `fra_ost`  | French               |
 
-For the full list of 1,000+ translations, open this address from the [Free Use Bible API](https://bible.helloao.org). It returns the list as JSON (a structured text format that code can read):
+For the full list of 1,500+ translations, open this address from the [Free Use Bible API](https://bible.helloao.org). It returns the list as JSON (a structured text format that code can read):
 
 ```
 GET https://bible.helloao.org/api/available_translations.json
@@ -84,7 +84,7 @@ When a link has no `translation`, Seed Bible uses the default for the reader's i
 | ------------------ | -------------- | --------------------------------------------------------- |
 | English (`en`)     | `AAB`          | Accessible Ancients Bible                                 |
 | Spanish (`es`)     | `spa_onbv`     | Biblica® Open Nueva Biblia Viva 2008                      |
-| Amharic (`am`)     | `amh_amh`      | Amharic NT                                                |
+| Amharic (`am`)     | `amh_amh`      | Amharic Bible                                             |
 | Arabic (`ar`)      | `ARBNAV`       | New Arabic Version (Book of Life)                         |
 | Bengali (`bn`)     | `ben_ocv`      | Open Bengali Contemporary Version Bible                   |
 | Persian (`fa`)     | `pes_opcb`     | Biblica® Open Persian Contemporary Bible 2022             |
@@ -171,7 +171,7 @@ Rules:
 
 TRANSLATION IDs: TWO SOURCES
 
-1. Free Use Bible API (primary, 1,000+ translations)
+1. Free Use Bible API (primary, 1,500+ translations)
    GET https://bible.helloao.org/api/available_translations.json
    Use the `id` field as the translation= value.
    Match user requests using `englishName` and `languageEnglishName`.
@@ -256,7 +256,7 @@ It takes about two minutes. You don't need to install anything or write any code
 
 - **Quote the Bible word for word.** Ask "What does John 3:16 say?" and the AI shows the exact verse, not a guess.
 - **Read whole chapters** with you, such as all of Psalm 23.
-- **Use your translation.** Over 1,000 translations in many languages are available. Ask for "Romans 8 in Spanish" or name a translation you like.
+- **Use your translation.** Over 1,500 translations in many languages are available. Ask for "Romans 8 in Spanish" or name a translation you like.
 - **Give you a Seed Bible link** so you can keep reading the chapter in the full app.
 - **Share the verse of the day** for today or any date you pick. On Christian holidays such as Christmas and Easter, it picks a verse for that holiday.
 
@@ -383,4 +383,4 @@ The tools are `getBibleReference`, `fetchChapter`, `fetchVerse`, `getSeedBibleLi
 
 Seed Bible's logos and other branding assets are in [this shared folder](https://drive.google.com/drive/folders/17Omctu_aCJGNAm8mIRT-OmslGy9Yoe7E?usp=sharing).
 
-Your ministry doesn't have to use the Seed Bible brand. If you'd like a white-label version under your own name, get in touch and we're happy to talk about it.
+Your ministry doesn't have to use the Seed Bible brand. If you'd like a white-label version under your own name, [email us](mailto:hello@helloao.org) and we're happy to talk about it.
