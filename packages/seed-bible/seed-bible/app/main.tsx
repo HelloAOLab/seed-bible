@@ -294,8 +294,46 @@ function MainContent(props: {
         />
         {!isMinimalEmbed && <Sidebar state={state} />}
 
+        {/* Search and Chat panels are position:fixed so their visual placement
+            is unaffected by DOM order, but Tab order follows the DOM. Placing
+            them here (before sb-content-row) lets keyboard users reach them
+            after the sidebar and before the verse text. */}
+        <FloatingReaderPanels state={state} />
+
         <div className="sb-content-row">
-          <main className="sb-main-content">
+          <main
+            className="sb-main-content"
+            onKeyDown={
+              sidePane
+                ? (event: KeyboardEvent) => {
+                    // Shift+Tab from the reader's first focusable element jumps
+                    // backwards into the Discover pane, as if the pane sat just
+                    // before the reader in Tab order.
+                    if (
+                      !event.shiftKey ||
+                      event.key !== "Tab" ||
+                      event.defaultPrevented
+                    )
+                      return;
+                    const main = event.currentTarget as HTMLElement;
+                    const all = main.querySelectorAll<HTMLElement>(
+                      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+                    );
+                    if (all[0] !== document.activeElement) return;
+                    const paneShell = document.querySelector<HTMLElement>(
+                      ".sb-pane-side-shell"
+                    );
+                    const first = paneShell?.querySelector<HTMLElement>(
+                      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+                    );
+                    if (first) {
+                      event.preventDefault();
+                      first.focus({ preventScroll: true });
+                    }
+                  }
+                : undefined
+            }
+          >
             <TabsLayout state={state} />
           </main>
           {sidePane && <SidePane state={state} pane={sidePane} />}
@@ -322,8 +360,6 @@ function MainContent(props: {
           bibleDataManager={state.bibleData}
           tutorial={state.tutorial}
         />
-
-        <FloatingReaderPanels state={state} />
 
         {/* The toolbar suspends during SSR until the reading position is
             known, so its chapter links land in the server-rendered HTML.

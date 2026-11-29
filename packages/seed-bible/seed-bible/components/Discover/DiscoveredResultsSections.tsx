@@ -259,7 +259,19 @@ function ContentResultsList(props: { results: DiscoverContentResult[] }) {
         <li
           key={index}
           className={`sb-discover-item${result.onClick ? " sb-discover-item--clickable" : ""}`}
-          onClick={result.onClick}
+          {...(result.onClick
+            ? {
+                role: "button",
+                tabIndex: 0,
+                onClick: result.onClick,
+                onKeyDown: (e: KeyboardEvent) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    result.onClick!();
+                  }
+                },
+              }
+            : {})}
         >
           {result.image ? (
             <img className="sb-discover-item-image" src={result.image} alt="" />

@@ -501,6 +501,24 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
       }${showResultsArea ? " sb-floating-search-panel-expanded" : ""}`}
       role="dialog"
       aria-label={t("search", { defaultValue: "Search" })}
+      onKeyDown={(event: KeyboardEvent) => {
+        if (
+          !event.defaultPrevented &&
+          (event.key === "ArrowLeft" ||
+            event.key === "ArrowRight" ||
+            event.key === "ArrowUp" ||
+            event.key === "ArrowDown")
+        ) {
+          const target = event.target as HTMLElement;
+          if (
+            target.tagName !== "INPUT" &&
+            target.tagName !== "TEXTAREA" &&
+            !target.isContentEditable
+          ) {
+            event.preventDefault();
+          }
+        }
+      }}
     >
       {showResultsArea && (
         <div className="sb-floating-search-results" role="listbox">
@@ -795,6 +813,24 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
       className="sb-floating-chat-panel"
       role="dialog"
       aria-label={t("chat", { defaultValue: "Chat" })}
+      onKeyDown={(event: KeyboardEvent) => {
+        if (
+          !event.defaultPrevented &&
+          (event.key === "ArrowLeft" ||
+            event.key === "ArrowRight" ||
+            event.key === "ArrowUp" ||
+            event.key === "ArrowDown")
+        ) {
+          const target = event.target as HTMLElement;
+          if (
+            target.tagName !== "INPUT" &&
+            target.tagName !== "TEXTAREA" &&
+            !target.isContentEditable
+          ) {
+            event.preventDefault();
+          }
+        }
+      }}
     >
       <header className="sb-floating-chat-header">
         {selectedChat ? (

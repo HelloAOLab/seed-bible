@@ -344,44 +344,43 @@ function AnnotationGroupSection(props: {
             // the author may edit or delete their own annotation.
             const isOwnAnnotation = ownAnnotations.has(annotation);
             return (
-              <li
-                key={annotation.id}
-                className="sb-annotation-item"
-                dir="auto"
-                onClick={async () => {
-                  if (!annotation.verseNumber) {
-                    return;
-                  }
-                  const tab = tabs.tabs.value.find(
-                    (t) => t.id === tabs.selectedTabId.value
-                  );
-                  if (!tab) {
-                    return;
-                  }
+              <li key={annotation.id} className="sb-annotation-item" dir="auto">
+                <button
+                  type="button"
+                  className="sb-annotation-item-main"
+                  onClick={async () => {
+                    if (!annotation.verseNumber) {
+                      return;
+                    }
+                    const tab = tabs.tabs.value.find(
+                      (t) => t.id === tabs.selectedTabId.value
+                    );
+                    if (!tab) {
+                      return;
+                    }
 
-                  panes.closeFullscreenPanes();
-                  // `translationId` is optional on the item; fall back to the tab's current
-                  // translation. `.peek()` avoids re-navigating when the tab changes it.
-                  await tab.readingState.selectTranslationAndChapter(
-                    tab.readingState.translationId.peek(),
-                    annotation.bookId,
-                    annotation.chapterNumber,
-                    { scrollToVerse: annotation.verseNumber }
-                  );
+                    panes.closeFullscreenPanes();
+                    // `translationId` is optional on the item; fall back to the tab's current
+                    // translation. `.peek()` avoids re-navigating when the tab changes it.
+                    await tab.readingState.selectTranslationAndChapter(
+                      tab.readingState.translationId.peek(),
+                      annotation.bookId,
+                      annotation.chapterNumber,
+                      { scrollToVerse: annotation.verseNumber }
+                    );
 
-                  emphasizeVerses(
-                    tab.readingState,
-                    {
-                      book: annotation.bookId as BookId,
-                      chapter: annotation.chapterNumber,
-                      verse: annotation.verseNumber,
-                      endVerse: annotation.endVerseNumber ?? undefined,
-                    },
-                    annotationVerseNumbers(annotation)
-                  );
-                }}
-              >
-                <div className="sb-annotation-item-main">
+                    emphasizeVerses(
+                      tab.readingState,
+                      {
+                        book: annotation.bookId as BookId,
+                        chapter: annotation.chapterNumber,
+                        verse: annotation.verseNumber,
+                        endVerse: annotation.endVerseNumber ?? undefined,
+                      },
+                      annotationVerseNumbers(annotation)
+                    );
+                  }}
+                >
                   <AnnotationPreview
                     html={annotation.data.html}
                     onReferenceClick={onReferenceClick}
@@ -393,7 +392,7 @@ function AnnotationGroupSection(props: {
                     language={language}
                     otherPeoplePresent={otherPeoplePresent}
                   />
-                </div>
+                </button>
                 {isOwnAnnotation ? (
                   <ContextMenuWithButton
                     buttonClassName="sb-annotation-item-menu"

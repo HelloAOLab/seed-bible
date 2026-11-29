@@ -153,12 +153,19 @@ const Item = memo(
     }, [containerRect]);
 
     return (
-      <div
+      <button
+        type="button"
         id={id}
         onPointerEnter={(e) =>
           setContainerRect(e.currentTarget.getBoundingClientRect())
         }
         onPointerLeave={() => {
+          setContainerRect(null);
+        }}
+        onFocus={(e) =>
+          setContainerRect(e.currentTarget.getBoundingClientRect())
+        }
+        onBlur={() => {
           setContainerRect(null);
         }}
         style={style}
@@ -170,7 +177,7 @@ const Item = memo(
         {containerRect && tooltipAnchor && Tooltip && (
           <Tooltip anchor={tooltipAnchor} contentsData={tooltipContentsData} />
         )}
-      </div>
+      </button>
     );
   }
 );
@@ -209,9 +216,9 @@ const YearSelectorOption = ({
   content: number;
 }) => {
   return (
-    <span className={className} onClick={onClick}>
+    <button type="button" className={className} onClick={onClick}>
       {content}
-    </span>
+    </button>
   );
 };
 
@@ -223,7 +230,7 @@ const YearSelector = ({
   yearSelectorOptionsData: ReadingHistoryYearSelectorOptionData[];
 }) => {
   const optionsRef = useRef<HTMLDivElement | null>(null);
-  const labelRef = useRef<HTMLDivElement | null>(null);
+  const labelRef = useRef<HTMLElement | null>(null);
 
   const [showOptions, setShowOptions] = useState<boolean>(false);
 
@@ -231,14 +238,20 @@ const YearSelector = ({
 
   return (
     <div className="year-selector">
-      <div
-        ref={labelRef}
+      <button
+        type="button"
+        ref={(el) => {
+          labelRef.current = el;
+        }}
         className="year-selector-label"
+        aria-expanded={showOptions}
         onClick={() => setShowOptions((prev) => !prev)}
       >
         <span>{yearSelectorLabelTextContent}</span>
-        <span className="material-symbols-outlined">keyboard_arrow_down</span>
-      </div>
+        <span className="material-symbols-outlined" aria-hidden="true">
+          keyboard_arrow_down
+        </span>
+      </button>
       {showOptions && (
         <div ref={optionsRef} className="year-selector-options">
           {yearSelectorOptionsData.map(({ key, ...rest }) => (
