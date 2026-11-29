@@ -757,13 +757,12 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       if (
         target &&
         (target.isContentEditable ||
-          ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(
-            target.tagName
-          ) ||
-          // Any element explicitly placed in the tab order (tabindex="0" or
-          // higher) is an interactive control; skip navigation there too.
-          (target.getAttribute("tabindex") !== null &&
-            target.getAttribute("tabindex") !== "-1"))
+          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
+          // Skip navigation when focus is inside a widget that uses arrow
+          // keys itself (listbox, menu, slider, tablist, translation picker).
+          !!target.closest(
+            '[role="listbox"], [role="menu"], [role="slider"], [role="tablist"], .sb-translation-list'
+          ))
       ) {
         return;
       }

@@ -283,24 +283,6 @@ export function FullscreenPane(props: FullscreenPaneProps) {
         zIndex: 35,
       }}
       onPointerDown={() => app.selectPane(pane.id)}
-      onKeyDown={(event: KeyboardEvent) => {
-        if (
-          !event.defaultPrevented &&
-          (event.key === "ArrowLeft" ||
-            event.key === "ArrowRight" ||
-            event.key === "ArrowUp" ||
-            event.key === "ArrowDown")
-        ) {
-          const target = event.target as HTMLElement;
-          if (
-            target.tagName !== "INPUT" &&
-            target.tagName !== "TEXTAREA" &&
-            !target.isContentEditable
-          ) {
-            event.preventDefault();
-          }
-        }
-      }}
     >
       {pane.showHeader && (
         <PaneHeader
@@ -418,10 +400,6 @@ function slideOutCopyOf(shell: HTMLElement) {
  * content row (see app/main.tsx), so it pushes the tabs layout instead of
  * overlaying it.
  */
-/** Selectors for all elements that participate in the natural Tab order. */
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
 export function SidePane(props: SidePaneProps) {
   const { state, pane } = props;
   const { app, panes: panesManager } = state;
@@ -438,40 +416,6 @@ export function SidePane(props: SidePaneProps) {
       isEntering.value = false;
     }, SIDE_PANE_SLIDE_MS);
     return () => clearTimeout(timer);
-  }, []);
-  // Shift+Tab from anywhere in the reader jumps to the pane's first focusable
-  // element. We use a capture-phase window listener so we intercept before the
-  // browser moves focus. The check is permissive by design: redirect unless
-  // focus is already inside the pane, the sidebar, a dialog, or a floating
-  // panel — anywhere else (reader, body, verse text) should land here.
-  useEffect(() => {
-    const handleShiftTab = (event: KeyboardEvent) => {
-      if (!event.shiftKey || event.key !== "Tab" || event.defaultPrevented)
-        return;
-      const shell = shellRef.current;
-      if (!shell) return;
-      const active = document.activeElement;
-      // Let Shift+Tab work naturally inside the pane itself.
-      if (shell.contains(active)) return;
-      // Don't intercept when focus is in the sidebar, a dialog, or a
-      // floating panel — those have their own Tab sequences.
-      const skip = [
-        ".sb-sidebar",
-        '[role="dialog"]',
-        ".sb-floating-search-panel",
-        ".sb-floating-chat-panel",
-      ];
-      if (skip.some((sel) => document.querySelector(sel)?.contains(active)))
-        return;
-      const first = shell.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
-      if (first) {
-        event.preventDefault();
-        first.focus({ preventScroll: true });
-      }
-    };
-    // Capture phase fires before the browser moves focus on Tab/Shift+Tab.
-    window.addEventListener("keydown", handleShiftTab, true);
-    return () => window.removeEventListener("keydown", handleShiftTab, true);
   }, []);
   // A layout effect's cleanup runs before the pane leaves the page, while
   // there's still something to copy.
@@ -499,43 +443,6 @@ export function SidePane(props: SidePaneProps) {
         registerPaneElement(pane.id, element);
       }}
       onPointerDown={() => app.selectPane(pane.id)}
-      onKeyDown={(event: KeyboardEvent) => {
-        // Block arrow keys from reaching the reader's chapter-navigation handler.
-        if (
-          !event.defaultPrevented &&
-          (event.key === "ArrowLeft" ||
-            event.key === "ArrowRight" ||
-            event.key === "ArrowUp" ||
-            event.key === "ArrowDown")
-        ) {
-          const target = event.target as HTMLElement;
-          if (
-            target.tagName !== "INPUT" &&
-            target.tagName !== "TEXTAREA" &&
-            !target.isContentEditable
-          ) {
-            event.preventDefault();
-          }
-        }
-        // Tab from the pane's last focusable element jumps to the reader's
-        // first, mirroring the Shift+Tab behaviour on the reader side.
-        if (event.key === "Tab" && !event.shiftKey && !event.defaultPrevented) {
-          const shell = event.currentTarget as HTMLElement;
-          const all = shell.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-          const last = all.length > 0 ? all[all.length - 1] : null;
-          if (last && last === document.activeElement) {
-            const reader = shell
-              .closest(".sb-content-row")
-              ?.querySelector<HTMLElement>(".sb-main-content");
-            const first =
-              reader?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
-            if (first) {
-              event.preventDefault();
-              first.focus({ preventScroll: true });
-            }
-          }
-        }
-      }}
     >
       {pane.showHeader && (
         <PaneHeader

@@ -212,19 +212,30 @@
 
 .sb-annotation-item-main {
   gap: 4px;
-  /* button reset — the action moved from li to this button so the ⋮ menu
-     sits outside it and :has(:focus-visible) on the li still triggers */
-  border: none;
-  background: none;
-  appearance: none;
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  text-align: start;
+  /* Establishes the stacking context that keeps the nav button's z-index: -1
+     below the in-flow preview content rather than leaking past this element. */
+  position: relative;
+  isolation: isolate;
   cursor: pointer;
 }
 
-.sb-annotation-item-main:focus-visible {
+/* Transparent stretched button — Tab stop for keyboard navigation. It sits
+   behind in-flow content (z-index: -1 within the isolated stacking context)
+   so reference links and text selection work normally. Mouse clicks on the
+   note body bubble up to the div's onClick instead. */
+.sb-annotation-item-nav {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  border: none;
+  background: none;
+  cursor: inherit;
+  z-index: -1;
+  border-radius: var(--sb-radius-sm);
+}
+
+/* Show the focus ring on the container when the hidden button is focused. */
+.sb-annotation-item-main:has(.sb-annotation-item-nav:focus-visible) {
   outline: 2px solid var(--sb-primary-color);
   outline-offset: 2px;
   border-radius: var(--sb-radius-sm);
