@@ -167,11 +167,11 @@ registerExtension({
 
 Circular dependencies are detected and rejected (with a console error) rather than causing an infinite loop.
 
-**The extensions in this repo don't depend on each other.** A dependency installs the other extension too, with everything it adds to the app, which is rarely what someone turning on the first one wanted: turning on Theographic once installed a separate verse tool for places too. When two built-in extensions need the same code, it goes in a _shared package_ instead: a folder under `packages/` with a `package.json` but no `extension.json`, so the app never lists or installs it. Each extension imports it like any other module:
+**The extensions in this repo don't depend on each other.** A dependency installs the other extension too, with everything it adds to the app, which is rarely what someone turning on the first one wanted. When two built-in extensions need the same code, it goes in a _shared package_ instead: a folder under `packages/` with a `package.json` but no `extension.json`, so the app never lists or installs it. Each extension imports it like any other module:
 
 | Shared package                 | What it holds                                              | Used by                                                |
 | ------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------ |
-| `@seed-bible/bible-locations`  | The known Bible places and where their map outlines live   | Theographic (kept separate for any future map feature) |
+| `@seed-bible/bible-locations`  | The known Bible places and where their map outlines live   | Theographic                                            |
 | `@seed-bible/maps`             | Maps of places, drawn with Leaflet when one first opens    | Theographic                                            |
 | `@seed-bible/transcription`    | Transcribing sermon audio and finding the references in it | AI Transcript UI, Twitch publisher                     |
 | `@seed-bible/seed-bible-utils` | Book arrangements, reading history and presence services   | Bible Stack, Scripture Map                             |
@@ -246,7 +246,7 @@ The map is drawn with [Leaflet](https://leafletjs.com), which the package downlo
 
 `context.chats.registerProvider({ id, name, generateResponse, supportsSharedChats })` adds a chat participant that can generate responses to messages: effectively, "install an AI assistant into the chat panel." The **apologist extension** (`packages/apologist-extension/`) is a complete real example: it reads configuration from the URL's query parameters (an API domain, key, model, an optional shared-conversation token), and its `generateResponse` forwards the conversation (plus what chapter the user is currently reading, for context) to an external chat-completion API and returns the reply as a chat message.
 
-A chat provider can also implement the optional `classifyContent(request)`, which suggests categories and Bible passages for Custom Branding content libraries (design: `docs/custom-content-database.md` §5.4). The request carries a ready-made `instructions` prompt and `input`; a provider backed by a chat model can send those as its system and user messages and return `parseContentClassification(reply)` from `managers/customContent/classify.ts`. The app checks every answer (unknown categories and passages that don't exist are dropped), so a provider doesn't need to. Apologist's implementation is in `packages/apologist-extension/ext_Apologist/main/init.tsx`. Only built-in extensions can offer it for now; the sandbox protocol for third-party chat providers doesn't carry it yet.
+A chat provider can also implement the optional `classifyContent(request)`, which suggests categories and Bible passages for Custom Branding content libraries. The request carries a ready-made `instructions` prompt and `input`; a provider backed by a chat model can send those as its system and user messages and return `parseContentClassification(reply)` from `managers/customContent/classify.ts`. The app checks every answer (unknown categories and passages that don't exist are dropped), so a provider doesn't need to. Apologist's implementation is in `packages/apologist-extension/ext_Apologist/main/init.tsx`. Only built-in extensions can offer it.
 
 #### Reacting to app state: effects
 

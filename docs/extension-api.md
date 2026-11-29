@@ -4,7 +4,7 @@ This is the reference for everything a third-party (sandboxed) extension can cal
 
 If you haven't built an extension before, start with the [quick start](./developer-guide.md#1-quick-start) in the developer guide, then §4 of the guide, which walks through the same API by example. For _why_ things work the way they do (why your code runs in an iframe, why some permissions can't be required), see [`extension-security.md`](./extension-security.md).
 
-This document covers extensions written with `defineExtension` from `seed-bible/extensions`. That's every extension installed from a link. Extensions that live inside this repo under `packages/` and use `registerExtension` are trusted and get the app's full internal state instead; that's covered in [Built-in extensions](./built-in-extensions.md), not here.
+This document covers extensions written with `defineExtension` from `seed-bible/extensions`. That's every extension installed from a link. Built-in extensions, which are compiled into Seed Bible from its repository and use `registerExtension`, are trusted and get the app's full internal state instead; that's covered in [Built-in extensions](./built-in-extensions.md), not here.
 
 ---
 
@@ -161,7 +161,7 @@ permissions: {
 - **`granted`**: what the user has granted right now, including what those imply (`highlights:write` includes `highlights:read`, for example). Updates when the user grants something.
 - **`optional`**: what your `extension.json` lists under `optionalPermissions`.
 - **`has(permission)`**: `true` if it's granted right now.
-- **`request(permissions)`** — **Needs interaction.** Asks the user for one or more optional permissions in one dialog. Resolves:
+- **`request(permissions)`**: **Needs interaction.** Asks the user for one or more optional permissions in one dialog. Resolves:
   - `true`, without asking, if everything is already granted;
   - `true` if the user agrees, `false` if they decline;
   - `false`, without asking, if the user already declined one of them since the page loaded.
@@ -342,7 +342,7 @@ modals: {
 - **`alert`** shows a message (1–2,000 characters) with an OK button.
 - **`open`** shows one of your `views` in the dialog, with `surface: "modal"`.
 
-Both resolve when the dialog closes. To close an `open` dialog from inside its view, there's no API yet; the user closes it.
+Both resolve when the dialog closes. To close an `open` dialog from inside its view, there's no API for that; the user closes it.
 
 ### `sb.storage`
 
@@ -377,7 +377,7 @@ settings: {
 ```
 
 - **`get(key)`**: the setting's current value. That's the user's own value if they set one, else the default from the Customization they're using, else the `default` in `extension.json`, else `null`. Always `null` for a sensitive setting (its value never reaches your code) or a key you didn't declare. No permission needed.
-- **`registerPanel(view)`** — **Main code only.** Shows one of your `views` on your extension's Settings tab (with `surface: "settings"`), for settings UI the generated form can't express. Calling it again replaces the panel.
+- **`registerPanel(view)`**: **Main code only.** Shows one of your `views` on your extension's Settings tab (with `surface: "settings"`), for settings UI the generated form can't express. Calling it again replaces the panel.
 
 Settings aren't pushed to you when they change; read them again when you need them (for example, when a pane opens).
 
@@ -1303,4 +1303,4 @@ it("copies the selected verse reference", async () => {
 });
 ```
 
-For complete, working tests, see `test/unit/sandboxed-example-extension/` and the `src/init.test.tsx` that `create-seed-bible-extension` generates.
+For complete, working tests, see the [example extension's tests](../test/unit/sandboxed-example-extension/) and the `src/init.test.tsx` that `create-seed-bible-extension` generates.

@@ -138,7 +138,7 @@ Extensions are written in TypeScript with three tools. If you've used React, you
 4. **Update.** When you publish a new version, it's used on the user's next visit. If it asks for no new permissions, it loads without a prompt. If it asks for more, the user sees only what's new, and it doesn't load until they agree.
 5. **Uninstall.** Everything you registered is removed, your storage is deleted, and Seed Bible forgets what the user granted, so reinstalling asks again.
 
-**What a sandboxed extension can't do (yet).** It can't depend on other extensions, and it's never installed without the user being asked. A chat provider replies with one whole message (no streaming), and a Discover provider answers with data (`content`, `cross-reference` or `study-note` results), not its own markup. If your background frame stops responding, Seed Bible stops the extension until the page reloads.
+**What a sandboxed extension can't do.** It can't depend on other extensions, and it's never installed without the user being asked. A chat provider replies with one whole message (no streaming), and a Discover provider answers with data (`content`, `cross-reference` or `study-note` results), not its own markup. If your background frame stops responding, Seed Bible stops the extension until the page reloads.
 
 ---
 
@@ -313,7 +313,7 @@ Your frames can't use `getUserMedia` (browsers only allow it in pages with a rea
 
 ### A full example
 
-`packages/sandboxed-example-extension` in this repo uses most of the API in one place: tools, a pane that reads its settings, a Discover provider, a sensitive request, and CasualOS portals behind an optional permission, with tests in `test/unit/sandboxed-example-extension/`.
+The [sandboxed example extension](../packages/sandboxed-example-extension/) in the Seed Bible repository uses most of the API in one place: tools, a pane that reads its settings, a Discover provider, a sensitive request, and CasualOS portals behind an optional permission, with [tests](../test/unit/sandboxed-example-extension/).
 
 ---
 
@@ -407,7 +407,7 @@ A user pastes your link into **Settings → Extensions → Add extensions from a
 ## 7. Where to go from here
 
 - Keep the [API reference](./extension-api.md) open while you work: it lists every `sb` call, `extension.json` field, error and limit. Your editor shows the same documentation when you hover over an `sb` call.
-- Read `packages/sandboxed-example-extension/` for a fuller example than the starter project.
+- Read the [sandboxed example extension](../packages/sandboxed-example-extension/) for a fuller example than the starter project.
 - Read the [security model](./extension-security.md) to understand what the sandbox protects users from, and what it doesn't.
 - Only need to link to a passage or embed the reader, not build an extension? See the [integration reference](./integration-reference.md).
 - Found something the API can't do? [Open an issue](https://github.com/HelloAOLab/seed-bible/issues) describing what you're trying to build.
