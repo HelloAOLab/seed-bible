@@ -854,6 +854,7 @@
   "create-reading-plan-menu-item": "Reading Plan",
   "create-custom-branding-menu-item": "Custom Branding",
   "annotate-title": "Annotate {{location}}",
+  "annotation-go-to-verse": "Go to verse",
   "annotation-options": "Annotation options",
   "edit-annotation": "Edit",
   "delete-annotation": "Delete",

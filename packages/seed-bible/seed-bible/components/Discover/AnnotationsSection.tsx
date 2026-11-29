@@ -345,10 +345,25 @@ function AnnotationGroupSection(props: {
             const isOwnAnnotation = ownAnnotations.has(annotation);
             return (
               <li key={annotation.id} className="sb-annotation-item" dir="auto">
-                <button
-                  type="button"
+                {/* The main area is a plain div so the note's HTML (which may
+                    contain <a> links and selectable text) stays outside any
+                    button. An absolutely-positioned transparent button with
+                    z-index: -1 sits behind the content — it is below in-flow
+                    elements in stacking order, so reference links and text
+                    selection work normally. Mouse clicks on the note text
+                    bubble up to the div's own onClick. The nav button is the
+                    keyboard Tab stop (Enter/Space) for the navigation action. */}
+                <div
                   className="sb-annotation-item-main"
-                  onClick={async () => {
+                  onClick={async (e) => {
+                    // Ignore clicks that originated inside the nav button
+                    // itself (it has its own handler) to avoid double-firing.
+                    if (
+                      (e.target as HTMLElement).closest(
+                        ".sb-annotation-item-nav"
+                      )
+                    )
+                      return;
                     if (!annotation.verseNumber) {
                       return;
                     }
@@ -360,8 +375,6 @@ function AnnotationGroupSection(props: {
                     }
 
                     panes.closeFullscreenPanes();
-                    // `translationId` is optional on the item; fall back to the tab's current
-                    // translation. `.peek()` avoids re-navigating when the tab changes it.
                     await tab.readingState.selectTranslationAndChapter(
                       tab.readingState.translationId.peek(),
                       annotation.bookId,
@@ -392,7 +405,40 @@ function AnnotationGroupSection(props: {
                     language={language}
                     otherPeoplePresent={otherPeoplePresent}
                   />
-                </button>
+                  {annotation.verseNumber && (
+                    <button
+                      type="button"
+                      className="sb-annotation-item-nav"
+                      aria-label={t("annotation-go-to-verse", {
+                        defaultValue: "Go to verse",
+                      })}
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        const tab = tabs.tabs.value.find(
+                          (tb) => tb.id === tabs.selectedTabId.value
+                        );
+                        if (!tab) return;
+                        panes.closeFullscreenPanes();
+                        await tab.readingState.selectTranslationAndChapter(
+                          tab.readingState.translationId.peek(),
+                          annotation.bookId,
+                          annotation.chapterNumber,
+                          { scrollToVerse: annotation.verseNumber! }
+                        );
+                        emphasizeVerses(
+                          tab.readingState,
+                          {
+                            book: annotation.bookId as BookId,
+                            chapter: annotation.chapterNumber,
+                            verse: annotation.verseNumber!,
+                            endVerse: annotation.endVerseNumber ?? undefined,
+                          },
+                          annotationVerseNumbers(annotation)
+                        );
+                      }}
+                    />
+                  )}
+                </div>
                 {isOwnAnnotation ? (
                   <ContextMenuWithButton
                     buttonClassName="sb-annotation-item-menu"

@@ -1832,7 +1832,8 @@ function DefaultTranslationPickerMenuContent(props: { state: SeedBibleState }) {
           limit.value += TRANSLATION_PAGE_SIZE;
         }}
         leadingItem={
-          <div
+          <button
+            type="button"
             className="translation-option flex-between-center-gap-md"
             onClick={() => pick(null)}
           >
@@ -1848,7 +1849,7 @@ function DefaultTranslationPickerMenuContent(props: { state: SeedBibleState }) {
                 })}
               </span>
             </span>
-          </div>
+          </button>
         }
       />
     </div>

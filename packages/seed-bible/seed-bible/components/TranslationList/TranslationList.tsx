@@ -328,59 +328,65 @@ function TranslationLanguageSection(props: {
             const isSelected = selectedTranslationIds.includes(value.id);
 
             return (
-              <button
+              // Outer wrapper is a plain div so the info button and row
+              // actions are siblings of the pick button, not children — a
+              // button must not contain other interactive elements.
+              <div
                 key={value.id}
-                type="button"
-                onClick={() => onPick(value)}
                 style={{
                   background: isSelected
                     ? "color-mix(in srgb, var(--pageBookBackground) 50%, transparent)"
                     : "var(--sb-background)",
                 }}
-                className="translation-option"
-                aria-pressed={isSelected}
+                className="translation-option-row"
               >
-                <span className="translation-title">
-                  {isSelected ? (
-                    <TickIcon height={15} width={15} />
-                  ) : (
-                    // Only meaningful outside "complete" mode, where every
-                    // translation is a full canon by definition — but the
-                    // blank still renders, so rows stay aligned across modes.
-                    <TranslationCompletion
-                      translation={value}
-                      blank={viewMode === "complete"}
-                    />
-                  )}
-                  <span className="translation-description">{`${value.name} (${value.shortName})`}</span>
-                  {value?.licenseNotice && onShowInfo && (
-                    <button
-                      type="button"
-                      className="sb-translation-list-info-btn"
-                      onClick={(event: MouseEvent) => {
-                        event.stopPropagation();
-                        onShowInfo(value, event);
-                      }}
-                      title={t("information-about-this-translation", {
-                        defaultValue: "Information about this translation",
-                      })}
+                <button
+                  type="button"
+                  onClick={() => onPick(value)}
+                  className="translation-option"
+                  aria-pressed={isSelected}
+                >
+                  <span className="translation-title">
+                    {isSelected ? (
+                      <TickIcon height={15} width={15} />
+                    ) : (
+                      // Only meaningful outside "complete" mode, where every
+                      // translation is a full canon by definition — but the
+                      // blank still renders, so rows stay aligned across modes.
+                      <TranslationCompletion
+                        translation={value}
+                        blank={viewMode === "complete"}
+                      />
+                    )}
+                    <span className="translation-description">{`${value.name} (${value.shortName})`}</span>
+                  </span>
+                </button>
+                {value?.licenseNotice && onShowInfo && (
+                  <button
+                    type="button"
+                    className="sb-translation-list-info-btn"
+                    onClick={(event: MouseEvent) => {
+                      onShowInfo(value, event);
+                    }}
+                    title={t("information-about-this-translation", {
+                      defaultValue: "Information about this translation",
+                    })}
+                  >
+                    <span
+                      style={{ fontSize: "1.125rem" }}
+                      className="material-symbols-outlined"
+                      aria-hidden="true"
                     >
-                      <span
-                        style={{ fontSize: "1.125rem" }}
-                        className="material-symbols-outlined"
-                        aria-hidden="true"
-                      >
-                        info
-                      </span>
-                    </button>
-                  )}
-                </span>
+                      info
+                    </span>
+                  </button>
+                )}
                 {renderActions && (
                   <span className="sb-translation-list-actions">
                     {renderActions(value)}
                   </span>
                 )}
-              </button>
+              </div>
             );
           })}
           <div
