@@ -439,6 +439,40 @@ export function SidePane(props: SidePaneProps) {
     }, SIDE_PANE_SLIDE_MS);
     return () => clearTimeout(timer);
   }, []);
+  // Shift+Tab from anywhere in the reader jumps to the pane's first focusable
+  // element. We use a capture-phase window listener so we intercept before the
+  // browser moves focus. The check is permissive by design: redirect unless
+  // focus is already inside the pane, the sidebar, a dialog, or a floating
+  // panel — anywhere else (reader, body, verse text) should land here.
+  useEffect(() => {
+    const handleShiftTab = (event: KeyboardEvent) => {
+      if (!event.shiftKey || event.key !== "Tab" || event.defaultPrevented)
+        return;
+      const shell = shellRef.current;
+      if (!shell) return;
+      const active = document.activeElement;
+      // Let Shift+Tab work naturally inside the pane itself.
+      if (shell.contains(active)) return;
+      // Don't intercept when focus is in the sidebar, a dialog, or a
+      // floating panel — those have their own Tab sequences.
+      const skip = [
+        ".sb-sidebar",
+        '[role="dialog"]',
+        ".sb-floating-search-panel",
+        ".sb-floating-chat-panel",
+      ];
+      if (skip.some((sel) => document.querySelector(sel)?.contains(active)))
+        return;
+      const first = shell.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      if (first) {
+        event.preventDefault();
+        first.focus({ preventScroll: true });
+      }
+    };
+    // Capture phase fires before the browser moves focus on Tab/Shift+Tab.
+    window.addEventListener("keydown", handleShiftTab, true);
+    return () => window.removeEventListener("keydown", handleShiftTab, true);
+  }, []);
   // A layout effect's cleanup runs before the pane leaves the page, while
   // there's still something to copy.
   useLayoutEffect(
