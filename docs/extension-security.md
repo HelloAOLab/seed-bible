@@ -28,8 +28,6 @@ A sandboxed extension can't do any of the following:
 - **See data the user didn't share.** It gets no user data unless the user approved a permission that covers it.
 - **Gain permissions quietly.** Permissions are declared in `extension.json`, shown to the user in plain language at install, and can be turned off later in Settings. An update that asks for anything new has to ask the user again.
 
-Writing a sandboxed extension still feels like writing a normal Preact extension.
-
 The sandbox doesn't cover these cases:
 
 - **Built-in extensions.** They're reviewed in pull requests and compiled into the app, and they keep full access.
@@ -168,7 +166,7 @@ These are safe to give every extension, which keeps the install prompt short:
   The store is kept on the device. While the user is signed in, it's also synced to a private record in their account, readable only by them, so it follows them to other devices. Devices are merged key by key, and the newer write wins. Deleted keys are remembered for 90 days, so an older copy can't bring them back. Signed-out use stays on the device, and each account's copy is kept apart, so one person's extension data never ends up in another person's account on a shared device. Uninstalling clears the account's copy, and other devices drop theirs when they next sync.
 
 - **A pseudonymous user ID:** `sb.identity`, a hash of the user's real ID and the extension's ID, or `null` when the user is signed out. An extension can use it to keep per-user data on its own server without learning who the user is. It's different for every extension, so two extensions can't combine what they know about the same person.
-- **The device's settings:** theme, language, and whether the device is a phone.
+- **Display settings:** the theme, the language, and whether the device is a phone.
 - **Public Bible text,** through the Free Use Bible API: `sb.bible.chapter()`.
 
 Registering a Discover provider is the exception: it needs `reading:position`, because each request a provider gets says which chapter is open.
@@ -268,7 +266,7 @@ No permission grants these, and the broker has no message for them:
 
 ### 5.1 At install
 
-Choosing **Install** in Settings > Extensions opens a dialog before any of the extension's code runs:
+Choosing **Install** in Settings → Extensions opens a dialog before any of the extension's code runs:
 
 > **Install "Verse Art"?**
 > Version 1.2.0 · from **verse-art.example**
@@ -298,13 +296,13 @@ When a new version asks for nothing new, it updates without a prompt. When it as
 
 ### 5.3 Managing permissions
 
-Every extension in Settings > Extensions has its own page. Before it's installed, the page shows what the extension can do, in the same cards as the install dialog, and an **Install** button. After it's installed, the page has these tabs:
+Every extension in Settings → Extensions has its own page. Before it's installed, the page shows what the extension can do, in the same cards as the install dialog, and an **Install** button. After it's installed, the page has these tabs:
 
 - **About,** with **Uninstall**.
 - **Settings,** when the extension has any.
 - **Permissions,** for a sandboxed extension that's running. What the extension needs to work at all, and the hosts it can contact, are marked **Needed**. Each optional permission has a switch. Changing a switch saves the grant and restarts the extension with exactly the new set, and a banner confirms the change. Uninstalling is the only way to take away something marked Needed.
 
-On a computer, Settings > Extensions opens a full-screen Extensions page. It lists extensions as cards, filtered by All, Installed, or Available, and by who made them: Seed Bible, or others from a link.
+On a computer, Settings → Extensions opens a full-screen Extensions page. It lists extensions as cards, filtered by All, Installed, or Available, and by who made them: Seed Bible, or others from a link.
 
 Grants are saved with the user's installed extensions, on the device and in their profile, so approving on one device carries to the others, and turning a permission off on one device isn't undone by another.
 
