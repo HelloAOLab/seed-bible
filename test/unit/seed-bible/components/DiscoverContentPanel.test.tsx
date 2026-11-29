@@ -1175,7 +1175,7 @@ describe("DiscoverContentPanel", () => {
 
       await act(async () => {
         container
-          .querySelector(".sb-annotation-item")!
+          .querySelector(".sb-annotation-item-main")!
           .dispatchEvent(new MouseEvent("click", { bubbles: true }));
         await Promise.resolve();
         await Promise.resolve();
@@ -1220,7 +1220,7 @@ describe("DiscoverContentPanel", () => {
 
       await act(async () => {
         container
-          .querySelector(".sb-annotation-item")!
+          .querySelector(".sb-annotation-item-main")!
           .dispatchEvent(new MouseEvent("click", { bubbles: true }));
         await Promise.resolve();
         await Promise.resolve();
