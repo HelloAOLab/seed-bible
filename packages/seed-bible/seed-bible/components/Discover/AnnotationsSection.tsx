@@ -316,6 +316,23 @@ function AnnotationItem(props: {
           language={language}
           otherPeoplePresent={otherPeoplePresent}
         />
+        {/* The note's HTML may hold links and selectable text, so the note
+            can't itself be a button. This transparent button sits behind the
+            content (see the stylesheet) as the keyboard Tab stop for opening
+            the verse; mouse clicks on the note reach the item's own onClick. */}
+        {onSelect && annotation.verseNumber ? (
+          <button
+            type="button"
+            className="sb-annotation-item-nav"
+            aria-label={t("annotation-go-to-verse", {
+              defaultValue: "Go to verse",
+            })}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect(annotation);
+            }}
+          />
+        ) : null}
         <div className="sb-annotation-item-footer">
           <button
             className="sb-annotation-item-reply"

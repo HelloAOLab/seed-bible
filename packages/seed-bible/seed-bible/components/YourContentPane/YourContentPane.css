@@ -407,7 +407,32 @@
 /* ----------------------------------------------------------- reading plans */
 
 .sb-content-plan {
+  /* cursor is on the inner button, not the li */
+}
+
+/* Button wrapping the thumb + title of a reading plan row. Fills the row
+   minus the ⋮ menu so the whole left side is keyboard-reachable. */
+.sb-content-plan-open {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  flex: 1;
+  min-width: 0;
+  /* button reset */
+  border: none;
+  background: none;
+  appearance: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
   cursor: pointer;
+}
+
+.sb-content-plan-open:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+  border-radius: var(--sb-radius-sm);
 }
 
 /* Where the reader is with the plan — "Day 3 of 10", "Draft" — under its name. */

@@ -727,15 +727,20 @@ function ReadingPlanRow(props: {
     <li
       className="sb-discover-item sb-discover-item--row sb-content-plan"
       dir="auto"
-      onClick={props.onOpen}
     >
-      <HeroImageThumb url={plan.heroImageUrl} />
-      <div className="sb-discover-item-main">
-        <span className="sb-discover-item-title">{title}</span>
-        {status ? (
-          <span className="sb-content-plan-status">{status}</span>
-        ) : null}
-      </div>
+      <button
+        type="button"
+        className="sb-content-plan-open"
+        onClick={props.onOpen}
+      >
+        <HeroImageThumb url={plan.heroImageUrl} />
+        <div className="sb-discover-item-main">
+          <span className="sb-discover-item-title">{title}</span>
+          {status ? (
+            <span className="sb-content-plan-status">{status}</span>
+          ) : null}
+        </div>
+      </button>
       <ReadingPlanOptionsMenu
         readingPlans={state.readingPlans}
         plan={plan}

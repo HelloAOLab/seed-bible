@@ -1,5 +1,6 @@
 import "./TranslationList.css";
 import { useEffect, useMemo, useRef } from "preact/hooks";
+import { handleVerticalListKeyNav } from "../../app/keyboardNav";
 import { signal } from "@preact/signals";
 import type { ComponentChild } from "preact";
 import { useI18n } from "../../i18n/I18nContext";
@@ -122,7 +123,21 @@ export function TranslationList(props: TranslationListProps) {
   }
 
   return (
-    <div className="sb-translation-list" onScroll={onScroll}>
+    <div
+      className="sb-translation-list"
+      onScroll={onScroll}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          // Keep arrow keys inside the list; stopPropagation prevents the
+          // reader's global window handler from opening search / changing chapter.
+          e.stopPropagation();
+          handleVerticalListKeyNav(e, e.currentTarget as HTMLElement, {
+            itemSelector:
+              "button.sb-translation-list-language, button.translation-option, button.sb-translation-list-load-more",
+          });
+        }
+      }}
+    >
       {leadingItem}
       {groups.map((group) => (
         <TranslationLanguageSection
@@ -274,8 +289,10 @@ function TranslationLanguageSection(props: {
 
   return (
     <>
-      <div
+      <button
+        type="button"
         className="sb-translation-list-language"
+        aria-expanded={showSig.value}
         onClick={() => {
           showSig.value = !showSig.value;
         }}
@@ -299,19 +316,21 @@ function TranslationLanguageSection(props: {
           className={`material-symbols-outlined sb-translation-list-chevron ${
             showSig.value ? "sb-translation-list-chevron--open" : ""
           }`}
+          aria-hidden="true"
           // eslint-disable-next-line seed-bible-i18n/i18n-untranslated-content
         >
           expand_more
         </span>
-      </div>
+      </button>
       {showSig.value && (
         <div style={{ margin: "0.3125rem 0.3125rem" }}>
           {sortedTranslations.map((value) => {
             const isSelected = selectedTranslationIds.includes(value.id);
 
             return (
-              <div
+              <button
                 key={value.id}
+                type="button"
                 onClick={() => onPick(value)}
                 style={{
                   background: isSelected
@@ -319,6 +338,7 @@ function TranslationLanguageSection(props: {
                     : "var(--sb-background)",
                 }}
                 className="translation-option"
+                aria-pressed={isSelected}
               >
                 <span className="translation-title">
                   {isSelected ? (
@@ -334,8 +354,9 @@ function TranslationLanguageSection(props: {
                   )}
                   <span className="translation-description">{`${value.name} (${value.shortName})`}</span>
                   {value?.licenseNotice && onShowInfo && (
-                    <span
-                      style={{ display: "flex" }}
+                    <button
+                      type="button"
+                      className="sb-translation-list-info-btn"
                       onClick={(event: MouseEvent) => {
                         event.stopPropagation();
                         onShowInfo(value, event);
@@ -347,10 +368,11 @@ function TranslationLanguageSection(props: {
                       <span
                         style={{ fontSize: "1.125rem" }}
                         className="material-symbols-outlined"
+                        aria-hidden="true"
                       >
                         info
                       </span>
-                    </span>
+                    </button>
                   )}
                 </span>
                 {renderActions && (
@@ -358,7 +380,7 @@ function TranslationLanguageSection(props: {
                     {renderActions(value)}
                   </span>
                 )}
-              </div>
+              </button>
             );
           })}
           <div

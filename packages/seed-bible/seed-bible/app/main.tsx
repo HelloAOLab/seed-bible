@@ -303,6 +303,12 @@ function MainContent(props: {
           <BibleReaderToolbar state={state} />
         </Suspense>
 
+        {/* Search and Chat panels are position:fixed so their visual placement
+            is unaffected by DOM order, but Tab order follows the DOM. Placing
+            them here (before sb-content-row) lets keyboard users reach them
+            after the sidebar and before the verse text. */}
+        <FloatingReaderPanels state={state} />
+
         <div className="sb-content-row">
           {/* When a fullscreen pane (Today, Profile, Reading Plans…) covers the
               reader area, the reader's tab order must be unreachable. `inert`
@@ -336,7 +342,6 @@ function MainContent(props: {
           tutorial={state.tutorial}
         />
 
-        <FloatingReaderPanels state={state} />
 
         <SharedSessionsToasts state={state} />
 

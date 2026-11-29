@@ -158,7 +158,6 @@
   align-items: flex-start;
   gap: 8px;
   border-radius: var(--sb-radius-md);
-  cursor: pointer;
 }
 
 /* Annotations can run for pages, which would leave the top-aligned ⋮
@@ -213,6 +212,22 @@
 
 .sb-annotation-item-main {
   gap: 4px;
+  /* button reset — the action moved from li to this button so the ⋮ menu
+     sits outside it and :has(:focus-visible) on the li still triggers */
+  border: none;
+  background: none;
+  appearance: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-annotation-item-main:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+  border-radius: var(--sb-radius-sm);
 }
 
 .sb-annotation-item-replied-to {
