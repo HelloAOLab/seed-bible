@@ -103,7 +103,7 @@ Seed Bible is a free, open-source, extensible platform for Scripture in small co
 Seed Bible is built for three groups:
 
 - **Developers,** who build together on one open platform instead of each building a separate Bible app.
-- **Ministries and churches,** which can run Seed Bible as their own Bible, with their own name, logo, default translation, themes and extensions. It's especially suited to media-to-movements ministries, which use media to reach people and gather them into small groups.
+- **Ministries and churches,** which can run Seed Bible as their own Bible, with their own name, logo, default translation, themes and extensions. It's especially suited to media to movements: ministries that use media to engage a culture, then walk with the people who respond, connecting them with local believers who read Scripture with them and go on to reach others.
 - **Creators,** who make playlists and other content for their communities. Seed Bible is meant for people who create, not only for people who consume.
 
 An extension adds to that. What it can add:
