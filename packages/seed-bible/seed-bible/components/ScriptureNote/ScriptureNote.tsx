@@ -329,7 +329,6 @@ function ScriptureNotePopoverBody(props: {
   const { t, isRtl } = useI18n();
   const hidden = !playing.noteExpanded.value;
   const away = playing.awayFromStep.value;
-  const nextButtonRef = useRef<HTMLButtonElement | null>(null);
   /**
    * Whether the reader shows the step's passage, so there's something to
    * point at. Not while it's away at a passage the note links to, nor once
@@ -505,13 +504,24 @@ function ScriptureNotePopoverBody(props: {
             <button
               type="button"
               className="sb-tour-btn sb-tour-btn-back"
-              onClick={async () => {
-                await playing.previous();
-                // If Previous is now gone (we were on step 2 → now step 1),
-                // move focus to Next so it doesn't drop to the page top.
-                if (!playing.hasPrevious.value) {
-                  nextButtonRef.current?.focus({ preventScroll: true });
-                }
+              onClick={() => {
+                // The popover body is keyed on `step`, so navigating
+                // remounts it. Focus must be restored via querySelector
+                // after the rAF rather than through a ref to the old node.
+                void playing.previous().then(() => {
+                  requestAnimationFrame(() => {
+                    if (!playing.hasPrevious.value) {
+                      // Step 1 reached — Previous disappears; focus Next.
+                      document
+                        .querySelector<HTMLElement>(".sb-tour-btn-next")
+                        ?.focus({ preventScroll: true });
+                    } else {
+                      document
+                        .querySelector<HTMLElement>(".sb-tour-btn-back")
+                        ?.focus({ preventScroll: true });
+                    }
+                  });
+                });
               }}
             >
               {t("previous", { defaultValue: "Previous" })}
@@ -527,11 +537,19 @@ function ScriptureNotePopoverBody(props: {
             </span>
           ) : null}
           <button
-            ref={nextButtonRef}
             type="button"
             className="sb-tour-btn sb-tour-btn-next"
             disabled={!playing.canPressNext.value}
-            onClick={() => void playing.next()}
+            onClick={() => {
+              void playing.next().then(() => {
+                // The body remounts on each step; re-query the new Next button.
+                requestAnimationFrame(() => {
+                  document
+                    .querySelector<HTMLElement>(".sb-tour-btn-next")
+                    ?.focus({ preventScroll: true });
+                });
+              });
+            }}
           >
             {t("next", { defaultValue: "Next" })}
             <span className="sb-tour-next-arrow" dir="ltr" aria-hidden="true">
@@ -564,7 +582,17 @@ export function ScriptureNoteShowTab(props: { playing: PlayingState }) {
       // The toolbar it sits on follows the Bible translation's direction;
       // this is part of the UI.
       dir={isRtl ? "rtl" : "ltr"}
-      onClick={() => playing.setNoteExpanded(true)}
+      onClick={() => {
+        playing.setNoteExpanded(true);
+        // The Show tab unmounts and the popover opens in document.body.
+        // Move focus to the popover's Close button so the keyboard user
+        // can interact with it immediately.
+        requestAnimationFrame(() => {
+          document
+            .querySelector<HTMLElement>(".sb-scripture-note-header button")
+            ?.focus({ preventScroll: true });
+        });
+      }}
     >
       {t("playlist-scripture-note-show", { defaultValue: "Show note" })}
       <MaterialIcon>keyboard_arrow_up</MaterialIcon>

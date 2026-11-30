@@ -348,6 +348,7 @@ function AnnotationGroupSection(props: {
                 key={annotation.id}
                 className="sb-annotation-item"
                 dir="auto"
+                data-annotation-id={annotation.id}
                 onClick={async () => {
                   if (!annotation.verseNumber) {
                     return;
@@ -417,12 +418,46 @@ function AnnotationGroupSection(props: {
                       className="sb-context-menu-item--danger"
                       onClick={(e) => {
                         e.stopPropagation();
+                        // Capture adjacent items before the modal opens; the
+                        // list rebuilds after deletion and the DOM nodes will
+                        // have been replaced.
+                        const annotationItem =
+                          document.querySelector<HTMLElement>(
+                            `[data-annotation-id="${annotation.id}"]`
+                          );
+                        const nextItem =
+                          annotationItem?.nextElementSibling as HTMLElement | null;
+                        const prevItem =
+                          annotationItem?.previousElementSibling as HTMLElement | null;
+                        const groupHeader = annotationItem
+                          ?.closest(".sb-annotation-group")
+                          ?.querySelector<HTMLElement>(
+                            ".sb-annotation-group-header"
+                          );
                         openDeleteAnnotationConfirm(
                           modals,
                           annotations,
                           annotation,
                           label,
-                          toast
+                          toast,
+                          async () => {
+                            await annotations.deleteAnnotationAndRefresh(
+                              annotation
+                            );
+                            // After the list rebuilds, focus the adjacent note
+                            // or the group header if this was the last one.
+                            requestAnimationFrame(() => {
+                              (
+                                nextItem?.querySelector<HTMLElement>(
+                                  ".sb-annotation-item-menu"
+                                ) ??
+                                prevItem?.querySelector<HTMLElement>(
+                                  ".sb-annotation-item-menu"
+                                ) ??
+                                groupHeader
+                              )?.focus({ preventScroll: true });
+                            });
+                          }
                         );
                       }}
                     >

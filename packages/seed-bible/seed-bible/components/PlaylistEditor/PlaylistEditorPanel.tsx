@@ -309,8 +309,8 @@ export function PlaylistStepList(props: {
                           const targetIndex =
                             index < items.length - 1 ? index : index - 1;
                           playlists.removeEditingPlaylistItem(index);
-                          if (targetIndex >= 0) {
-                            requestAnimationFrame(() => {
+                          requestAnimationFrame(() => {
+                            if (targetIndex >= 0) {
                               const targetLi =
                                 stepsList?.querySelectorAll<HTMLElement>(
                                   ":scope > li"
@@ -318,8 +318,16 @@ export function PlaylistStepList(props: {
                               targetLi
                                 ?.querySelector<HTMLElement>(".sb-pe-step-open")
                                 ?.focus({ preventScroll: true });
-                            });
-                          }
+                            } else {
+                              // Last step deleted; the empty state's Add button
+                              // is now the only interactive target in the list.
+                              document
+                                .querySelector<HTMLElement>(
+                                  ".sb-pe-empty-list-add"
+                                )
+                                ?.focus({ preventScroll: true });
+                            }
+                          });
                         }}
                       />
                     </>
@@ -411,10 +419,17 @@ export function AddStepMenu(props: {
   // Captured before auto-focus so Escape / close returns to the button that
   // opened this menu.
   const returnFocusRef = useRef<HTMLElement | null>(null);
-  const close = useCallback(() => {
-    returnFocusRef.current?.focus({ preventScroll: true });
-    playlists.editorAddMenu.value = null;
-  }, [playlists]);
+  // `restoreFocus` is false for pointer-outside dismissals so the click's
+  // target keeps focus rather than having it stolen back to the Add button.
+  const close = useCallback(
+    (restoreFocus = true) => {
+      if (restoreFocus) {
+        returnFocusRef.current?.focus({ preventScroll: true });
+      }
+      playlists.editorAddMenu.value = null;
+    },
+    [playlists]
+  );
 
   useEffect(() => {
     // Capture trigger before auto-focusing the first option.
@@ -429,7 +444,8 @@ export function AddStepMenu(props: {
     };
     // The buttons that open the menu toggle it themselves, so a press on one
     // isn't treated as a click outside (which would close the menu only for
-    // the button to open it again).
+    // the button to open it again). Pass false so a click elsewhere doesn't
+    // steal focus back from wherever the user clicked.
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Element | null;
       if (
@@ -437,7 +453,7 @@ export function AddStepMenu(props: {
         !menuRef.current?.contains(target) &&
         !target.closest(".sb-pe-add-toggle, .sb-pe-empty-list-add")
       ) {
-        close();
+        close(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
