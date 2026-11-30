@@ -25,6 +25,7 @@ import {
   getExtensionAvailability,
   getExtensionSettingDefault,
   getFontPresetsForField,
+  CustomizationSaveConflictError,
   getVariantDefaultRole,
   isDefaultVariant,
   type CustomizationIconId,
@@ -92,6 +93,10 @@ import {
   ThemeThumbnail,
 } from "./CustomizationPreviews";
 import { Button } from "../Button/Button";
+import {
+  CustomizationPeopleView,
+  studioRoleLabel,
+} from "./CustomizationPeopleView";
 import { TextInput } from "../TextField/TextField";
 import "../Field/Field.css";
 
@@ -115,7 +120,8 @@ type CustomizationEditView =
   | "edit-variant"
   | "edit-extensions"
   | "edit-icons"
-  | "edit-content";
+  | "edit-content"
+  | "edit-people";
 
 /**
  * Whether `foregroundKey` (e.g. `primaryFontColor`) has a known reading
@@ -392,6 +398,9 @@ export function CustomizationEditPaneTitle(props: {
       <>{t("custom-content-library", { defaultValue: "Content library" })}</>
     );
   }
+  if (view === "edit-people") {
+    return <>{t("customization-people", { defaultValue: "People" })}</>;
+  }
   if (view === "edit-variant") {
     const variant = record.variants.find(
       (v) => v.id === props.customizations.editingVariantId.value
@@ -573,6 +582,10 @@ async function saveCustomizationOrToast(
     await state.customizations.saveEditingCustomization();
     return true;
   } catch (error) {
+    if (error instanceof CustomizationSaveConflictError) {
+      // The conflict banner explains it and offers the choices.
+      return false;
+    }
     console.error("Failed to save customization:", error);
     state.app.toast(
       i18n.t("customization-save-failed", {
@@ -643,8 +656,73 @@ export function openCustomizationEditPane(
  */
 export function CustomizationEditPane(props: { state: SeedBibleState }) {
   const { state } = props;
+  return (
+    <>
+      <SaveConflictBanner state={state} />
+      <CustomizationEditPaneView state={state} />
+    </>
+  );
+}
+
+/**
+ * Shown when someone else saved this Custom Branding while it was open here.
+ * Saving stays stopped until one side is picked, since either choice loses
+ * the other's changes.
+ */
+function SaveConflictBanner(props: { state: SeedBibleState }) {
+  const { customizations } = props.state;
+  const { t } = useI18n();
+  const conflict = customizations.saveConflict.value;
+  if (
+    !conflict ||
+    conflict.customizationId !== customizations.editingCustomization.value?.id
+  ) {
+    return null;
+  }
+  const resolve = (choice: "keep-mine" | "use-theirs") => {
+    customizations.resolveSaveConflict(choice).catch((error) => {
+      if (!(error instanceof CustomizationSaveConflictError)) {
+        console.error("Failed to resolve a save conflict:", error);
+        props.state.app.toast(
+          t("customization-save-failed", {
+            defaultValue:
+              "Couldn't save your Custom Branding. Please try again.",
+          })
+        );
+      }
+    });
+  };
+  return (
+    <div className="sb-cz-conflict" role="alert">
+      <p>
+        {t("customization-save-conflict", {
+          defaultValue:
+            "Someone else saved changes to this Custom Branding while you were editing. Your changes haven't been saved.",
+        })}
+      </p>
+      <div className="sb-cz-conflict-actions">
+        <Button variant="primary" onClick={() => resolve("use-theirs")}>
+          {t("customization-save-conflict-use-theirs", {
+            defaultValue: "Use their version",
+          })}
+        </Button>
+        <Button tone="danger" onClick={() => resolve("keep-mine")}>
+          {t("customization-save-conflict-keep-mine", {
+            defaultValue: "Replace with mine",
+          })}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function CustomizationEditPaneView(props: { state: SeedBibleState }) {
+  const { state } = props;
   const view = customizationEditView.value;
 
+  if (view === "edit-people") {
+    return <CustomizationPeopleView state={state} />;
+  }
   if (view === "edit-extensions") {
     return <CustomizationEditExtensionsView state={state} />;
   }
@@ -741,6 +819,7 @@ function CustomizationEditMainView(props: { state: SeedBibleState }) {
   const customIconCount = CUSTOMIZATION_ICON_IDS.filter(
     (iconId) => !!record.icons?.[iconId]
   ).length;
+  const studioRole = customizations.getStudioRole(record);
 
   const availabilityCounts = { available: 0, "auto-installed": 0, hidden: 0 };
   for (const entry of extensions.extensions.value) {
@@ -1009,6 +1088,36 @@ function CustomizationEditMainView(props: { state: SeedBibleState }) {
                   })
                 : t("custom-content-row-hint-empty", {
                     defaultValue: "Add your videos and articles to Discover",
+                  })}
+            </span>
+          </span>
+          <span className="material-symbols-outlined rtl-mirror">
+            chevron_right
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="sb-cz-row sb-cz-row-tall"
+          onClick={() => {
+            customizationEditView.value = "edit-people";
+          }}
+        >
+          <span className="material-symbols-outlined sb-cz-row-icon">
+            group
+          </span>
+          <span className="sb-cz-row-text">
+            <span className="sb-cz-row-label">
+              {t("customization-people", { defaultValue: "People" })}
+            </span>
+            <span className="sb-cz-row-hint">
+              {studioRole
+                ? t("customization-people-row-hint-shared", {
+                    role: studioRoleLabel(t, studioRole),
+                    defaultValue: "Shared · Your role: {{role}}",
+                  })
+                : t("customization-people-row-hint-private", {
+                    defaultValue: "Only you can edit this",
                   })}
             </span>
           </span>
@@ -1921,6 +2030,7 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
               variantId={variant.id}
               fieldKey={field.key}
               value={resolvedTheme.variables[field.key] ?? ""}
+              selectedValue={variant.themes[field.key]}
               isOverridden={variant.themes[field.key] !== undefined}
               label={t(`customization-${field.key}`, {
                 defaultValue: field.label,
@@ -2272,25 +2382,36 @@ function CustomizationFontFieldRow(props: {
   variantId: string;
   fieldKey: ThemeFontFamilyKey;
   value: string;
+  selectedValue?: string;
   isOverridden: boolean;
   label: string;
   customizations: CustomizationsManager;
 }) {
-  const { variantId, fieldKey, value, isOverridden, label, customizations } =
-    props;
+  const {
+    variantId,
+    fieldKey,
+    value,
+    selectedValue,
+    isOverridden,
+    label,
+    customizations,
+  } = props;
   const { t } = useI18n();
   const forcedCustom = useSignal(false);
 
   const fieldPresets = getFontPresetsForField(fieldKey);
-  const matchedPreset = value
-    ? fieldPresets.find((p) => p.value === value)
+
+  const matchedPreset = selectedValue
+    ? fieldPresets.find(
+        (p) => p.name !== "Default" && p.value === selectedValue
+      )
     : fieldPresets[0];
   // A stored value that doesn't match any preset is a real custom font
   // (e.g. reopening an editor that already has one saved) — show custom
   // mode for it even before the user has touched the select this session.
-  const isCustom = forcedCustom.value || (!!value && !matchedPreset);
+  const isCustom = forcedCustom.value || (!!selectedValue && !matchedPreset);
   const preset = isCustom ? undefined : matchedPreset;
-  const customName = value.split(",")[0]?.trim() ?? "";
+  const customName = (selectedValue ?? "").split(",")[0]?.trim() ?? "";
   const selectId = `sb-customization-font-${fieldKey}`;
 
   return (
@@ -2321,15 +2442,21 @@ function CustomizationFontFieldRow(props: {
             value={preset ? preset.name : "__custom__"}
             onChange={(event: Event) => {
               const target = event.currentTarget as HTMLSelectElement;
+
               if (target.value === "__custom__") {
                 forcedCustom.value = true;
                 return;
               }
+
               forcedCustom.value = false;
+
               const nextPreset = fieldPresets.find(
                 (p) => p.name === target.value
               );
-              if (nextPreset) {
+
+              if (nextPreset?.name === "Default") {
+                customizations.resetEditingVariantField(variantId, fieldKey);
+              } else if (nextPreset) {
                 customizations.setEditingVariantFont(
                   variantId,
                   fieldKey,
