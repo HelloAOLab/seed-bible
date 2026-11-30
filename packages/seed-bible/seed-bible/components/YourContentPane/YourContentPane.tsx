@@ -264,40 +264,6 @@ function AnnotationReplyLabel(props: {
   return <span className="sb-content-annotation-reply-to">{label}</span>;
 }
 
-/**
- * Offers to delete a reply whose note can't be shown any more, so opening it
- * would land on a Discover panel without it, or to open its chapter anyway.
- */
-function openReplyParentUnavailable(
-  state: SeedBibleState,
-  reply: Annotation,
-  onDelete: () => Promise<void>,
-  onOpenChapter: () => void
-) {
-  openConfirmDeleteModal(state.modals, {
-    id: `reply-parent-unavailable-${reply.id}`,
-    title: {
-      key: "reply-parent-unavailable-title",
-      defaultValue: "Original note unavailable",
-    },
-    message: (t) =>
-      t("reply-parent-unavailable-message", {
-        defaultValue:
-          "The note this reply answered isn't available anymore. It may have been deleted, or you may no longer be friends with its author. Delete your reply?",
-      }),
-    onConfirm: onDelete,
-    failedMessage: (t) =>
-      t("delete-annotation-failed", {
-        defaultValue: "Couldn't delete the annotation.",
-      }),
-    toast: state.app.toast,
-    secondaryAction: {
-      label: (t) => t("open-chapter", { defaultValue: "Open chapter" }),
-      onSelect: onOpenChapter,
-    },
-  });
-}
-
 function AnnotationCard(props: {
   state: SeedBibleState;
   annotation: Annotation;
@@ -332,48 +298,12 @@ function AnnotationCard(props: {
   );
 
   const isReply = !!annotation.data.replyTo;
-  const checkingReply = useSignal(false);
   const openPassage = () =>
     props.onOpenPassage({
       bookId: annotation.bookId,
       chapter: annotation.chapterNumber,
       verse: verses[0],
     });
-
-  // Checked before leaving this screen: a reply whose note isn't visible is
-  // hidden in Discover too. When the note's author's notes couldn't be read,
-  // there's no telling, so the reply is opened as usual.
-  const openReply = async (parentId: string) => {
-    if (checkingReply.peek()) {
-      return;
-    }
-    checkingReply.value = true;
-    let parentVisible: boolean | null = null;
-    try {
-      parentVisible = await state.annotations.isAnnotationVisible(
-        annotation.bookId,
-        annotation.chapterNumber,
-        parentId,
-        annotation.data.replyToUserId
-      );
-    } catch (error) {
-      console.error("Couldn't check the note a reply answers:", error);
-    } finally {
-      checkingReply.value = false;
-    }
-    if (parentVisible === false) {
-      openReplyParentUnavailable(
-        state,
-        annotation,
-        async () => {
-          await props.onDelete([]);
-        },
-        openPassage
-      );
-      return;
-    }
-    props.onOpenThread();
-  };
 
   // Counts friends' replies as well as the user's own, which only the
   // chapter's notes can tell. When they couldn't all be read, the user's own
@@ -418,9 +348,8 @@ function AnnotationCard(props: {
   };
 
   const open = () => {
-    const parentId = annotation.data.replyTo;
-    if (parentId) {
-      void openReply(parentId);
+    if (isReply) {
+      props.onOpenThread();
     } else {
       openPassage();
     }
@@ -469,12 +398,7 @@ function AnnotationCard(props: {
         </ContextMenuWithButton>
       </div>
 
-      <button
-        type="button"
-        className="sb-content-quote"
-        onClick={open}
-        aria-busy={checkingReply.value || undefined}
-      >
+      <button type="button" className="sb-content-quote" onClick={open}>
         {verseText ? (
           <span className="sb-content-quote-text">{verseText}</span>
         ) : null}

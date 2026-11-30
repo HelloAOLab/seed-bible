@@ -1232,7 +1232,7 @@ describe("AnnotationsManager", () => {
         ]);
       });
 
-      it("leaves out a reply whose note is gone", async () => {
+      it("keeps a reply whose note is gone", async () => {
         mockChapterNotes({
           "user-1": [reply("my-reply", "deleted-note")],
         });
@@ -1243,7 +1243,7 @@ describe("AnnotationsManager", () => {
             1
           );
 
-        expect(notes).toEqual([]);
+        expect(notes?.map((a) => a.id)).toEqual(["my-reply"]);
       });
 
       it("answers null when a friend's notes couldn't be read, rather than an incomplete list", async () => {
@@ -1381,206 +1381,6 @@ describe("AnnotationsManager", () => {
       });
     });
 
-    describe("isAnnotationVisible", () => {
-      function createManagerWith(friendIds: string[], friendsLoaded = true) {
-        return createAnnotationsManager(os, login, tabs, discover, undefined, {
-          friendIds: signal(friendIds),
-          friendsLoaded: signal(friendsLoaded),
-        });
-      }
-      const readRecords = () =>
-        listDataByMarkerMock.mock.calls.map(([recordName]) => recordName);
-
-      it("finds a friend's note reading only that friend's notes", async () => {
-        mockChapterNotes({
-          "friend-user": [createCommentAnnotation({ id: "friend-note" })],
-          "other-friend": [createCommentAnnotation({ id: "other-note" })],
-        });
-
-        const visible = await createManagerWith([
-          "friend-user",
-          "other-friend",
-        ]).isAnnotationVisible("GEN", 1, "friend-note", "friend-user");
-
-        expect(visible).toBe(true);
-        expect(readRecords()).toContain("friend-user");
-        expect(readRecords()).not.toContain("other-friend");
-      });
-
-      it("says no when the note is gone from its author's notes", async () => {
-        mockChapterNotes({ "friend-user": [] });
-
-        expect(
-          await createManagerWith(["friend-user"]).isAnnotationVisible(
-            "GEN",
-            1,
-            "friend-note",
-            "friend-user"
-          )
-        ).toBe(false);
-      });
-
-      it("says no without reading anything when its author isn't a friend", async () => {
-        mockChapterNotes({
-          stranger: [createCommentAnnotation({ id: "their-note" })],
-        });
-
-        expect(
-          await createManagerWith([]).isAnnotationVisible(
-            "GEN",
-            1,
-            "their-note",
-            "stranger"
-          )
-        ).toBe(false);
-        expect(readRecords()).not.toContain("stranger");
-      });
-
-      it("can't tell for a friend's note while the friends list hasn't loaded", async () => {
-        mockChapterNotes({
-          "friend-user": [createCommentAnnotation({ id: "friend-note" })],
-        });
-
-        expect(
-          await createManagerWith([], false).isAnnotationVisible(
-            "GEN",
-            1,
-            "friend-note",
-            "friend-user"
-          )
-        ).toBeNull();
-      });
-
-      it("still tells about your own note while the friends list hasn't loaded", async () => {
-        mockChapterNotes({
-          "user-1": [createCommentAnnotation({ id: "my-note" })],
-        });
-        const manager = createManagerWith([], false);
-
-        expect(
-          await manager.isAnnotationVisible("GEN", 1, "my-note", "user-1")
-        ).toBe(true);
-        expect(
-          await manager.isAnnotationVisible("GEN", 1, "deleted-note", "user-1")
-        ).toBe(false);
-      });
-
-      it("can't tell when its author's notes couldn't be read", async () => {
-        const errorSpy = vi
-          .spyOn(console, "error")
-          .mockImplementation(() => {});
-        listDataByMarkerMock.mockResolvedValue({
-          success: false,
-          errorCode: "server_error",
-        });
-
-        expect(
-          await createManagerWith(["friend-user"]).isAnnotationVisible(
-            "GEN",
-            1,
-            "friend-note",
-            "friend-user"
-          )
-        ).toBeNull();
-        errorSpy.mockRestore();
-      });
-
-      describe("with a friend's chapter read earlier", () => {
-        const START = Date.UTC(2026, 10, 1);
-        let friendNotes: Annotation[];
-        let friendReadFails: boolean;
-        /** Reads of the friend's chapter, counted by their first page. */
-        const friendReads = () =>
-          listDataByMarkerMock.mock.calls.filter(
-            ([recordName, , lastAddress]) =>
-              recordName === "friend-user" && !lastAddress
-          ).length;
-        const check = (manager: AnnotationsManager) =>
-          manager.isAnnotationVisible("GEN", 1, "friend-note", "friend-user");
-
-        beforeEach(() => {
-          vi.useFakeTimers({ toFake: ["Date"] });
-          vi.setSystemTime(START);
-          friendNotes = [createCommentAnnotation({ id: "friend-note" })];
-          friendReadFails = false;
-          listDataByMarkerMock.mockImplementation(
-            async (
-              recordName: string,
-              _marker: string,
-              lastAddress?: string
-            ) => {
-              if (recordName !== "friend-user" || lastAddress) {
-                return { success: true, items: [] };
-              }
-              return friendReadFails
-                ? { success: false, errorCode: "server_error" }
-                : {
-                    success: true,
-                    items: friendNotes.map((data) => ({
-                      address: data.id,
-                      data,
-                    })),
-                  };
-            }
-          );
-        });
-
-        afterEach(() => {
-          vi.useRealTimers();
-        });
-
-        it("notices the note was deleted once that copy is over 30 seconds old", async () => {
-          const manager = createManagerWith(["friend-user"]);
-          expect(await check(manager)).toBe(true);
-
-          friendNotes = [];
-          vi.setSystemTime(START + 31_000);
-
-          expect(await check(manager)).toBe(false);
-        });
-
-        it("answers from a copy under 30 seconds old without reading it again", async () => {
-          const manager = createManagerWith(["friend-user"]);
-          expect(await check(manager)).toBe(true);
-
-          vi.setSystemTime(START + 10_000);
-
-          expect(await check(manager)).toBe(true);
-          expect(friendReads()).toBe(1);
-        });
-
-        it("tries a read that failed again on the next check", async () => {
-          const errorSpy = vi
-            .spyOn(console, "error")
-            .mockImplementation(() => {});
-          friendReadFails = true;
-          const manager = createManagerWith(["friend-user"]);
-          expect(await check(manager)).toBeNull();
-
-          friendReadFails = false;
-
-          expect(await check(manager)).toBe(true);
-          errorSpy.mockRestore();
-        });
-      });
-
-      it("checks every friend's notes when the reply doesn't say whose note it is", async () => {
-        mockChapterNotes({
-          "user-1": [createCommentAnnotation({ id: "my-note" })],
-          "friend-user": [createCommentAnnotation({ id: "friend-note" })],
-        });
-
-        expect(
-          await createManagerWith(["friend-user"]).isAnnotationVisible(
-            "GEN",
-            1,
-            "friend-note",
-            undefined
-          )
-        ).toBe(true);
-      });
-    });
-
     it("keeps a friend's reply to one of your notes", async () => {
       mockChapterNotes({
         "user-1": [createCommentAnnotation({ id: "my-note" })],
@@ -1594,7 +1394,7 @@ describe("AnnotationsManager", () => {
       );
     });
 
-    it("leaves out a friend's reply to a note you can't see", async () => {
+    it("keeps a friend's reply to a note you can't see", async () => {
       mockChapterNotes({
         "user-1": [createCommentAnnotation({ id: "my-note" })],
         "friend-user": [
@@ -1606,11 +1406,11 @@ describe("AnnotationsManager", () => {
       const ids = visibleIds();
 
       await vi.waitFor(() =>
-        expect(ids.value).toEqual(["friend-note", "my-note"])
+        expect(ids.value).toEqual(["friend-note", "friend-reply", "my-note"])
       );
     });
 
-    it("leaves out your reply once the note it answered is gone", async () => {
+    it("keeps your reply once the note it answered is gone", async () => {
       mockChapterNotes({
         "user-1": [
           createCommentAnnotation({ id: "my-note" }),
@@ -1620,7 +1420,9 @@ describe("AnnotationsManager", () => {
 
       const ids = visibleIds();
 
-      await vi.waitFor(() => expect(ids.value).toEqual(["my-note"]));
+      await vi.waitFor(() =>
+        expect(ids.value).toEqual(["my-note", "my-reply"])
+      );
     });
   });
 
@@ -3446,9 +3248,14 @@ describe("buildThreads", () => {
     expect(summarize(buildThreads(group(note("a"))))).toEqual([["a", []]]);
   });
 
-  it("drops a reply whose note isn't in the group", () => {
+  it("keeps a reply whose note isn't in the group as a thread of its own, in the group's order", () => {
     expect(
-      summarize(buildThreads(group(note("a"), note("orphan", "gone"))))
-    ).toEqual([["a", []]]);
+      summarize(
+        buildThreads(group(note("orphan", "gone"), note("a"), note("a-1", "a")))
+      )
+    ).toEqual([
+      ["orphan", []],
+      ["a", ["a-1"]],
+    ]);
   });
 });

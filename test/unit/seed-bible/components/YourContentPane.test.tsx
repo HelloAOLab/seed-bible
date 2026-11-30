@@ -432,12 +432,6 @@ function createState(options: StateOptions = {}) {
       loadVisibleAnnotationsForChapter: vi.fn(
         async () => options.visibleChapterNotes ?? null
       ),
-      isAnnotationVisible: vi.fn(
-        async (_bookId: string, _chapter: number, annotationId: string) =>
-          options.visibleChapterNotes
-            ? options.visibleChapterNotes.some((a) => a.id === annotationId)
-            : null
-      ),
     },
     readingPlans: {
       userReadingPlans: signal(options.readingPlans ?? []),
@@ -2028,11 +2022,11 @@ describe("YourContentPane", () => {
       expect(openModal).not.toHaveBeenCalled();
     });
 
-    it("opens the reply as usual when the chapter's notes couldn't all be read", async () => {
+    it("opens a reply whose note is gone the same way, since Discover still shows it", async () => {
       const target = reply("ana-id");
       const { state, openModal } = createState({
         annotations: [target],
-        visibleChapterNotes: null,
+        visibleChapterNotes: [target],
       });
       renderPane(state);
 
@@ -2040,62 +2034,6 @@ describe("YourContentPane", () => {
 
       expect(onOpenAnnotationThread).toHaveBeenCalledWith(target);
       expect(openModal).not.toHaveBeenCalled();
-    });
-
-    describe("whose note is no longer shown", () => {
-      it("says so instead of opening it, and offers to delete it", async () => {
-        const target = reply("ana-id");
-        const {
-          state,
-          openModal,
-          removeAnnotation,
-          deleteAnnotationAndReplies,
-        } = createState({ annotations: [target], visibleChapterNotes: [] });
-        renderPane(state);
-
-        await clickQuote();
-
-        expect(onOpenAnnotationThread).not.toHaveBeenCalled();
-        const dialog = renderOpenedModal(openModal);
-        expect(dialog.textContent).toContain(
-          "The note this reply answered isn't available anymore."
-        );
-
-        await confirmDelete(dialog);
-
-        expect(removeAnnotation).toHaveBeenCalledWith("r");
-        expect(deleteAnnotationAndReplies).toHaveBeenCalledWith(target, []);
-      });
-
-      it("can open its chapter instead, without Discover", async () => {
-        const { state, openModal, deleteAnnotationAndReplies } = createState({
-          annotations: [reply("ana-id")],
-          visibleChapterNotes: [],
-        });
-        renderPane(state);
-
-        await clickQuote();
-        const dialog = renderOpenedModal(openModal);
-        const openChapter = dialog.querySelector<HTMLButtonElement>(
-          ".sb-confirm-delete-secondary"
-        )!;
-        expect(openChapter.textContent).toBe("Open chapter");
-        // Cancel is found by its own class in tests across the app.
-        expect(
-          dialog.querySelectorAll(".sb-session-settings-cancel")
-        ).toHaveLength(1);
-        act(() => {
-          openChapter.click();
-        });
-
-        expect(onOpenPassage).toHaveBeenCalledWith({
-          bookId: "GEN",
-          chapter: 1,
-          verse: 5,
-        });
-        expect(onOpenAnnotationThread).not.toHaveBeenCalled();
-        expect(deleteAnnotationAndReplies).not.toHaveBeenCalled();
-      });
     });
   });
 
@@ -2165,7 +2103,7 @@ describe("YourContentPane", () => {
       await chooseAnnotationDelete();
       const dialog = renderOpenedModal(openModal);
       expect(dialog.textContent).toContain(
-        "It has 2 replies, which will no longer be shown."
+        "Its 2 replies will still be shown."
       );
       expect(
         dialog.querySelector<HTMLInputElement>(
@@ -2190,7 +2128,7 @@ describe("YourContentPane", () => {
       await chooseAnnotationDelete();
 
       expect(renderOpenedModal(openModal).textContent).toContain(
-        "It has 1 reply, which will no longer be shown."
+        "Its 1 reply will still be shown."
       );
     });
 

@@ -300,6 +300,9 @@ function AnnotationItem(props: {
   return (
     <div
       className="sb-annotation-item"
+      data-annotation-id={annotation.id}
+      // Focused by a "Replied to" link that jumps here.
+      tabIndex={-1}
       dir="auto"
       onClick={onSelect ? () => onSelect(annotation) : undefined}
     >
@@ -410,30 +413,71 @@ function AnnotationItem(props: {
   );
 }
 
-/** Where a reply sits in the page, for a "Replied to" link to jump to. */
-function replyElementId(replyId: string): string {
-  return `sb-annotation-reply-${replyId}`;
+const FLASHED_CLASS = "sb-annotation-item--highlighted";
+const flashTimers = new WeakMap<HTMLElement, number>();
+
+/**
+ * Scrolls to the note with `annotationId` in the list `from` sits in, and
+ * flashes it. Looked up from `from` rather than by a page-wide id, since the
+ * same note can be on screen in more than one panel.
+ */
+function jumpToAnnotation(from: HTMLElement, annotationId: string) {
+  const find = (scope: HTMLElement) =>
+    Array.from(
+      scope.querySelectorAll<HTMLElement>("[data-annotation-id]")
+    ).find((el) => el.dataset.annotationId === annotationId) ?? null;
+  let scope: HTMLElement | null = from.parentElement;
+  let element: HTMLElement | null = null;
+  while (scope && !element) {
+    element = find(scope);
+    scope = scope.parentElement;
+  }
+  if (!element) {
+    return;
+  }
+  element.scrollIntoView({ block: "center", behavior: "smooth" });
+  element.focus({ preventScroll: true });
+  // Removed and re-added with a reflow between, so a second jump to the same
+  // note restarts the flash. Set on the element directly so it doesn't wait
+  // for (or get undone by) a render of the thread the note is in.
+  window.clearTimeout(flashTimers.get(element));
+  element.classList.remove(FLASHED_CLASS);
+  void element.offsetWidth;
+  element.classList.add(FLASHED_CLASS);
+  const flashed = element;
+  flashTimers.set(
+    element,
+    window.setTimeout(
+      () => flashed.classList.remove(FLASHED_CLASS),
+      HIGHLIGHT_DURATION_MS
+    )
+  );
 }
 
 /**
- * "Replied to {author}" on a reply that answered another reply rather than
- * the thread's note. Jumps to that reply while it's still in the thread;
- * once it isn't (deleted, or its author is no longer a friend), it's plain
- * text.
+ * The line at the top of a reply that says what it answered, when that isn't
+ * simply the note it sits under: "Replied to {author}" for a reply to a
+ * reply, linking to that reply while it's shown, or that the note it answered
+ * isn't available (deleted, or by someone who isn't the user's friend).
  */
-function RepliedToLink(props: {
+function RepliedTo(props: {
   reply: Annotation;
-  /** The reply it answered, when it's in the thread. */
+  /** The reply it answered, when that's in the list. */
   target: Annotation | undefined;
   login: LoginManager;
-  onJump: (target: Annotation) => void;
 }) {
-  const { reply, target, login, onJump } = props;
+  const { reply, target, login } = props;
   const { t } = useI18n();
-  const authorId = target?.data.userId ?? reply.data.replyToReplyUserId;
+  const answersReply = !!reply.data.replyToReply;
+  const authorId = answersReply
+    ? (target?.data.userId ?? reply.data.replyToReplyUserId)
+    : null;
   const { name } = useAnnotationAuthorProfile(authorId, login);
-  const text =
-    authorId && authorId === login.userId.value
+  const text = !answersReply
+    ? t("replied-to-unavailable-note", {
+        defaultValue: "Replied to a note that isn't available",
+      })
+    : authorId && authorId === login.userId.value
       ? t("replied-to-you", { defaultValue: "Replied to you" })
       : name.value
         ? t("replied-to", {
@@ -448,16 +492,16 @@ function RepliedToLink(props: {
         reply
       </MaterialIcon>
       {target ? (
-        <a
-          href={`#${replyElementId(target.id)}`}
+        <button
+          type="button"
+          className="sb-annotation-item-replied-to-link"
           onClick={(e) => {
-            e.preventDefault();
             e.stopPropagation();
-            onJump(target);
+            jumpToAnnotation(e.currentTarget, target.id);
           }}
         >
           {text}
-        </a>
+        </button>
       ) : (
         <span>{text}</span>
       )}
@@ -469,9 +513,14 @@ function RepliedToLink(props: {
  * One note with its replies, which start folded away until the user unfolds
  * them or replies to the note (see `AnnotationsManager.openThreadIds`).
  * Shared by Discover's notes list and the mobile verse sheet.
+ *
+ * A reply whose note is gone heads a thread of its own (see `buildThreads`),
+ * saying so at its top.
  */
 export function AnnotationThread(props: {
   thread: AnnotationReplyThread;
+  /** Every note in the thread's verse group, where a reply's "Replied to" link looks for the reply it answered. */
+  groupAnnotations: readonly Annotation[];
   label: string;
   annotations: AnnotationsManager;
   modals: ModalManager;
@@ -485,6 +534,7 @@ export function AnnotationThread(props: {
 }) {
   const {
     thread: { annotation, replies },
+    groupAnnotations,
     label,
     annotations,
     modals,
@@ -496,22 +546,26 @@ export function AnnotationThread(props: {
     ownAnnotations,
   } = props;
   const showReplies = annotations.openThreadIds.value.has(annotation.id);
-  const highlightedReplyId = useSignal<string | null>(null);
-  const highlightTimer = useRef(0);
-  useEffect(() => () => window.clearTimeout(highlightTimer.current), []);
-  const jumpToReply = (target: Annotation) => {
-    const element = document.getElementById(replyElementId(target.id));
-    element?.scrollIntoView({ block: "center", behavior: "smooth" });
-    element?.focus({ preventScroll: true });
-    // Cleared first so jumping to the same reply again restarts the flash.
-    highlightedReplyId.value = null;
-    window.clearTimeout(highlightTimer.current);
-    requestAnimationFrame(() => {
-      highlightedReplyId.value = target.id;
-      highlightTimer.current = window.setTimeout(() => {
-        highlightedReplyId.value = null;
-      }, HIGHLIGHT_DURATION_MS);
-    });
+  // Every reply gets the line except one sitting under the very note it
+  // answered, where it would say nothing new. A thread's head is only a reply
+  // when its note is gone.
+  const repliedTo = (reply: Annotation) => {
+    const answeredId = reply.data.replyToReply;
+    const underAnsweredNote = reply !== annotation && !answeredId;
+    if (!reply.data.replyTo || underAnsweredNote) {
+      return undefined;
+    }
+    return (
+      <RepliedTo
+        reply={reply}
+        target={
+          answeredId
+            ? groupAnnotations.find((a) => a.id === answeredId)
+            : undefined
+        }
+        login={login}
+      />
+    );
   };
   // Friends' annotations can appear in this same list; only
   // the author may edit or delete their own annotation.
@@ -520,6 +574,7 @@ export function AnnotationThread(props: {
     <li className="sb-annotation-thread">
       <AnnotationItem
         annotation={annotation}
+        repliedTo={repliedTo(annotation)}
         replies={replies}
         ownReplies={replies.filter((reply) => ownAnnotations.has(reply))}
         showReplies={showReplies}
@@ -540,46 +595,24 @@ export function AnnotationThread(props: {
         <div className="sb-annotation-replies">
           <div className="sb-annotation-replies-border"></div>
           <ul className="sb-annotation-replies-list">
-            {replies.map((reply) => {
-              const isOwnReply = ownAnnotations.has(reply);
-              const answeredId = reply.data.replyToReply;
-              return (
-                <li
-                  key={reply.id}
-                  id={replyElementId(reply.id)}
-                  tabIndex={-1}
-                  className={
-                    highlightedReplyId.value === reply.id
-                      ? "sb-annotation-reply--highlighted"
-                      : undefined
-                  }
-                >
-                  <AnnotationItem
-                    annotation={reply}
-                    repliedTo={
-                      answeredId ? (
-                        <RepliedToLink
-                          reply={reply}
-                          target={replies.find((r) => r.id === answeredId)}
-                          login={login}
-                          onJump={jumpToReply}
-                        />
-                      ) : undefined
-                    }
-                    label={label}
-                    isOwnAnnotation={isOwnReply}
-                    annotations={annotations}
-                    modals={modals}
-                    toast={toast}
-                    login={login}
-                    onSelect={onSelect}
-                    onReferenceClick={onReferenceClick}
-                    otherPeoplePresent={otherPeoplePresent}
-                    showReplies={false}
-                  />
-                </li>
-              );
-            })}
+            {replies.map((reply) => (
+              <li key={reply.id}>
+                <AnnotationItem
+                  annotation={reply}
+                  repliedTo={repliedTo(reply)}
+                  label={label}
+                  isOwnAnnotation={ownAnnotations.has(reply)}
+                  annotations={annotations}
+                  modals={modals}
+                  toast={toast}
+                  login={login}
+                  onSelect={onSelect}
+                  onReferenceClick={onReferenceClick}
+                  otherPeoplePresent={otherPeoplePresent}
+                  showReplies={false}
+                />
+              </li>
+            ))}
           </ul>
         </div>
       )}
@@ -704,6 +737,7 @@ function AnnotationGroupSection(props: {
               <AnnotationThread
                 key={thread.annotation.id}
                 thread={thread}
+                groupAnnotations={group.annotations}
                 label={label}
                 annotations={annotations}
                 modals={modals}
@@ -1008,9 +1042,9 @@ export function openDeleteAnnotationConfirm(
             reference,
             count: replyCount,
             defaultValue_one:
-              "Delete the annotation on {{reference}}? It has {{count}} reply, which will no longer be shown. This can't be undone.",
+              "Delete the annotation on {{reference}}? Its {{count}} reply will still be shown. This can't be undone.",
             defaultValue_other:
-              "Delete the annotation on {{reference}}? It has {{count}} replies, which will no longer be shown. This can't be undone.",
+              "Delete the annotation on {{reference}}? Its {{count}} replies will still be shown. This can't be undone.",
           })
         : t("delete-annotation-on-confirm-message", {
             reference,

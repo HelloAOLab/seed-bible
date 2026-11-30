@@ -852,6 +852,7 @@ function VerseToolbarAnnotationGroup(props: {
             <AnnotationThread
               key={thread.annotation.id}
               thread={thread}
+              groupAnnotations={group.annotations}
               label={label}
               annotations={annotations}
               modals={modals}

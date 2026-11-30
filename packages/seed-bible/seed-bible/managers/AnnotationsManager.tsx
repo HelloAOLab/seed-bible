@@ -127,21 +127,6 @@ export interface AnnotationsManager {
     chapterNumber: number
   ) => Promise<Annotation[] | null>;
 
-  /**
-   * Whether a note (not a reply) by `authorId` is among the chapter's notes
-   * the signed-in user sees, reading only that author's list instead of every
-   * friend's. A note by someone who isn't the user or a friend isn't seen.
-   * Resolves to null when it can't tell: that list couldn't be read, or the
-   * friends list hasn't loaded yet for a note that isn't the user's own.
-   * Without an `authorId`, falls back to `loadVisibleAnnotationsForChapter`.
-   */
-  isAnnotationVisible: (
-    bookId: string,
-    chapterNumber: number,
-    annotationId: string,
-    authorId: string | null | undefined
-  ) => Promise<boolean | null>;
-
   /** The annotation currently being created/edited in the pane, or null. */
   editingAnnotation: Signal<Annotation | null>;
 
@@ -582,9 +567,8 @@ export function sortAnnotations(annotations: Annotation[]): Annotation[] {
  * friend's. Reading this during a render subscribes to every one of those
  * lists, so the caller updates as friends' notes arrive.
  *
- * A reply is left out unless the note it answers is in the list too: a
- * friend's reply to someone who isn't the user's friend, or to a note that
- * was deleted, has nothing to hang from.
+ * A reply stays in even when the note it answers isn't here (deleted, or by
+ * someone who isn't the user's friend); see `buildThreads`.
  */
 export function visibleChapterAnnotations(
   annotations: Pick<
@@ -603,12 +587,7 @@ export function visibleChapterAnnotations(
           .value
     ),
   ];
-  const threadRootIds = new Set(
-    all.filter((a) => !a.data.replyTo).map((a) => a.id)
-  );
-  return sortAnnotations(
-    all.filter((a) => !a.data.replyTo || threadRootIds.has(a.data.replyTo))
-  );
+  return sortAnnotations(all);
 }
 
 type AnnotationsEntry = {
@@ -721,18 +700,25 @@ export interface AnnotationReplyThread {
 /**
  * Splits a verse-range group into threads: each note that isn't a reply,
  * with the replies to it hung underneath. Keeps the group's order for both
- * notes and replies. A reply whose note isn't in the group is dropped.
+ * notes and replies. A reply whose note isn't in the group (deleted, or by
+ * someone who isn't the user's friend) stands as a thread of its own, so
+ * deleting a note doesn't take everyone's replies to it out of view.
  */
 export function buildThreads(group: AnnotationGroup): AnnotationReplyThread[] {
+  const noteIds = new Set(
+    group.annotations.filter((a) => !a.data.replyTo).map((a) => a.id)
+  );
+  const hasNote = (a: Annotation) =>
+    !!a.data.replyTo && noteIds.has(a.data.replyTo);
   const threads = new Map<string, AnnotationReplyThread>();
   for (const annotation of group.annotations) {
-    if (!annotation.data.replyTo && !threads.has(annotation.id)) {
+    if (!hasNote(annotation) && !threads.has(annotation.id)) {
       threads.set(annotation.id, { annotation, replies: [] });
     }
   }
   for (const reply of group.annotations) {
-    if (reply.data.replyTo) {
-      threads.get(reply.data.replyTo)?.replies.push(reply);
+    if (hasNote(reply)) {
+      threads.get(reply.data.replyTo!)?.replies.push(reply);
     }
   }
   return Array.from(threads.values());
@@ -1411,8 +1397,8 @@ export function createAnnotationsManager(
         getOrCreateEntry(userId, bookId, chapterNumber, true),
       ]),
     ];
-    // Same reason as in `isAnnotationVisible`: callers may not have this
-    // chapter on screen, so a friend's copy is otherwise never read again.
+    // Callers may not have this chapter on screen, so a friend's copy is
+    // otherwise never read again.
     await Promise.all(
       sources.map(([recordId, entry]) => {
         refreshFriendEntry(entry);
@@ -1425,54 +1411,6 @@ export function createAnnotationsManager(
     return untracked(() =>
       visibleChapterAnnotations(manager, friendIds, bookId, chapterNumber)
     );
-  };
-
-  const isAnnotationVisible = async (
-    bookId: string,
-    chapterNumber: number,
-    annotationId: string,
-    authorId: string | null | undefined
-  ): Promise<boolean | null> => {
-    if (!authorId) {
-      const visible = await loadVisibleAnnotationsForChapter(
-        bookId,
-        chapterNumber
-      );
-      return visible ? visible.some((a) => a.id === annotationId) : null;
-    }
-
-    let recordId: string;
-    let readAsAccount = false;
-    if (authorId === untracked(() => login.userId.value)) {
-      recordId = untracked(effectiveRecordId);
-    } else {
-      if (!friendsListLoaded()) {
-        return null;
-      }
-      if (!untracked(() => options.friendIds?.value ?? []).includes(authorId)) {
-        return false;
-      }
-      recordId = authorId;
-      readAsAccount = true;
-    }
-
-    const entry = getOrCreateEntry(
-      recordId,
-      bookId,
-      chapterNumber,
-      readAsAccount
-    );
-    // A friend's chapter is otherwise only read again while it's on screen,
-    // and this check runs from another screen: without this, a copy read
-    // long ago (or a read that failed) would answer for good.
-    refreshFriendEntry(entry);
-    await ensureLoaded(recordId, bookId, chapterNumber, entry);
-    if (entry.loadFailed) {
-      return null;
-    }
-    return entry.data
-      .peek()
-      .some((a) => a.id === annotationId && !a.data.replyTo);
   };
 
   const upsertIntoCache = (annotation: Annotation, recordId?: string): void => {
@@ -1902,7 +1840,6 @@ export function createAnnotationsManager(
         chapterNumber
       ),
     loadVisibleAnnotationsForChapter,
-    isAnnotationVisible,
     editingAnnotation,
     createNewAnnotation,
     createReply,

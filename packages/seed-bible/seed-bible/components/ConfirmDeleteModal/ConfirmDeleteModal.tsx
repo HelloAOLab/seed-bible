@@ -22,11 +22,6 @@ export interface ConfirmDeleteModalOptions {
   onConfirm: (checked: boolean) => Promise<void | ((t: Translate) => string)>;
   failedMessage: (t: Translate) => string;
   toast?: (message: string) => void;
-  /** A way forward other than deleting, shown between Cancel and Delete. Closes the modal first. */
-  secondaryAction?: {
-    label: (t: Translate) => string;
-    onSelect: () => void;
-  };
   /** Something to delete along with it or not, asked below the message. */
   checkbox?: {
     label: (t: Translate) => string;
@@ -57,16 +52,8 @@ function ConfirmDeleteModalContent(
     onClose: () => void;
   }
 ) {
-  const {
-    id,
-    message,
-    onConfirm,
-    failedMessage,
-    toast,
-    secondaryAction,
-    checkbox,
-    onClose,
-  } = props;
+  const { id, message, onConfirm, failedMessage, toast, checkbox, onClose } =
+    props;
   const { t } = useI18n();
   const isDeleting = deletingIds.value.has(id);
   const checked = useSignal(checkbox?.initiallyChecked ?? false);
@@ -115,19 +102,6 @@ function ConfirmDeleteModalContent(
         >
           {t("cancel")}
         </Button>
-        {secondaryAction ? (
-          <Button
-            variant="secondary"
-            className="sb-confirm-delete-secondary"
-            onClick={() => {
-              onClose();
-              secondaryAction.onSelect();
-            }}
-            disabled={isDeleting}
-          >
-            {secondaryAction.label(t)}
-          </Button>
-        ) : null}
         <Button
           variant="primary"
           tone="danger"

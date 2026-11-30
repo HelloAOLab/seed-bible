@@ -2416,7 +2416,7 @@ describe("DiscoverContentPanel", () => {
           );
 
           expect(modalContainer.textContent).toContain(
-            "It has 2 replies, which will no longer be shown."
+            "Its 2 replies will still be shown."
           );
           expect(modalContainer.textContent).toContain("Also delete my reply");
           expect(checkbox()?.checked).toBe(true);
@@ -2445,7 +2445,7 @@ describe("DiscoverContentPanel", () => {
           const { checkbox } = openDeleteDialog([], [friendReply]);
 
           expect(modalContainer.textContent).toContain(
-            "It has 1 reply, which will no longer be shown."
+            "Its 1 reply will still be shown."
           );
           expect(checkbox()).toBeNull();
         });
@@ -2603,31 +2603,22 @@ describe("DiscoverContentPanel", () => {
           renderThread([note, friendReply, answer]);
           scrollIntoView.mockClear();
           const link = await vi.waitFor(() => {
-            const el = repliedTo()?.querySelector("a");
+            const el = repliedTo()?.querySelector("button");
             expect(el).toBeTruthy();
             return el!;
           });
-          expect(link.getAttribute("href")).toBe(
-            "#sb-annotation-reply-friend-reply"
-          );
 
           act(() => {
-            link.dispatchEvent(
-              new MouseEvent("click", { bubbles: true, cancelable: true })
-            );
+            link.dispatchEvent(new MouseEvent("click", { bubbles: true }));
           });
 
-          const target = document.getElementById(
-            "sb-annotation-reply-friend-reply"
+          const target = container.querySelector<HTMLElement>(
+            '[data-annotation-id="friend-reply"]'
           )!;
           expect(target.textContent).toContain("A friend's reply");
           expect(scrollIntoView).toHaveBeenCalledTimes(1);
           expect(document.activeElement).toBe(target);
-          await vi.waitFor(() => {
-            expect(target.classList).toContain(
-              "sb-annotation-reply--highlighted"
-            );
-          });
+          expect(target.classList).toContain("sb-annotation-item--highlighted");
         });
 
         it("names the author but links nowhere once the reply it answered is gone", async () => {
@@ -2636,28 +2627,76 @@ describe("DiscoverContentPanel", () => {
           await vi.waitFor(() => {
             expect(repliedTo()?.textContent).toContain("Replied to Ana");
           });
-          expect(repliedTo()?.querySelector("a")).toBeNull();
+          expect(repliedTo()?.querySelector("button")).toBeNull();
         });
       });
 
-      it("leaves out a reply to a note that isn't shown, instead of an empty verse group", () => {
+      describe("whose note is gone", () => {
         const orphan = createAnnotation({
           id: "orphan",
           verseNumber: 5,
           data: {
             type: "comment",
             html: "<p>Orphan</p>",
-            replyTo: "hidden-note",
+            replyTo: "deleted-note",
+            createdAtMs: 1,
           },
         } as Partial<Annotation>);
-        const tab = createMockTab({ chapterData: genesis1 });
-        renderFull(
-          tab,
-          createMockState({ tab, annotationsForChapter: [note, orphan] })
-        );
 
-        expect(groupTitles()).toEqual(["Genesis 1:3"]);
-        expect(previews()).toEqual(["The note"]);
+        it("shows it as a note of its own, saying the note it answered isn't available", () => {
+          const tab = createMockTab({ chapterData: genesis1 });
+          renderFull(
+            tab,
+            createMockState({ tab, annotationsForChapter: [note, orphan] })
+          );
+
+          expect(groupTitles()).toEqual(["Genesis 1:3", "Genesis 1:5"]);
+          expect(previews()).toEqual(["The note", "Orphan"]);
+          const orphanItem = container.querySelector(
+            '[data-annotation-id="orphan"]'
+          )!;
+          expect(
+            orphanItem.querySelector(".sb-annotation-item-replied-to")
+              ?.textContent
+          ).toContain("Replied to a note that isn't available");
+          expect(
+            orphanItem.querySelector(".sb-annotation-item-replied-to button")
+          ).toBeNull();
+          expect(
+            container.querySelectorAll(".sb-annotation-item-replied-to")
+          ).toHaveLength(1);
+        });
+
+        it("links a reply to it back to it, though they're no longer in one thread", () => {
+          const answer = createAnnotation({
+            id: "answer",
+            verseNumber: 5,
+            data: {
+              type: "comment",
+              html: "<p>Answer</p>",
+              replyTo: "deleted-note",
+              replyToReply: "orphan",
+              createdAtMs: 2,
+            },
+          } as Partial<Annotation>);
+          const tab = createMockTab({ chapterData: genesis1 });
+          renderFull(
+            tab,
+            createMockState({ tab, annotationsForChapter: [orphan, answer] })
+          );
+
+          expect(previews()).toEqual(["Orphan", "Answer"]);
+          const link = container.querySelector<HTMLButtonElement>(
+            '[data-annotation-id="answer"] .sb-annotation-item-replied-to button'
+          )!;
+          act(() => {
+            link.click();
+          });
+
+          expect(document.activeElement).toBe(
+            container.querySelector('[data-annotation-id="orphan"]')
+          );
+        });
       });
     });
   });
