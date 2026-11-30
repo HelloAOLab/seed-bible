@@ -249,6 +249,37 @@
 
 /* --------------------------------------------------------------- saves */
 
+/* One group per save folder, its name above its cards. */
+.sb-content-save-folder + .sb-content-save-folder {
+  margin-top: 16px;
+}
+
+.sb-content-save-folder-title {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0 0 8px;
+  font-size: var(--sb-font-size-15);
+  font-weight: 700;
+}
+
+.sb-content-save-folder-title .material-symbols-outlined {
+  color: var(--sb-content-muted);
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 1.125rem;
+}
+
+.sb-content-save-folder-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-content-save-folder-size {
+  color: var(--sb-content-muted);
+  font-size: var(--sb-font-size-12);
+  font-weight: 500;
+}
+
 /* Equal-width cards in columns: as many as fit at 10rem or wider, which is
    two on a phone and three in the desktop column. */
 .sb-content-saves,

@@ -877,6 +877,25 @@ export function YourContentPane(props: YourContentScreenProps) {
       )
     )
     .sort(compareSaves);
+  // One group per folder, in the sidebar's folder order. A save filed in
+  // several folders shows in each, as it does in the sidebar. Folders with
+  // nothing to show are left out.
+  const saveFolders = (() => {
+    const names = saves.categories.value.map((category) => category.name);
+    for (const save of visibleSaves) {
+      for (const name of save.categories) {
+        if (!names.includes(name)) {
+          names.push(name);
+        }
+      }
+    }
+    return names
+      .map((name) => ({
+        name,
+        saves: visibleSaves.filter((save) => save.categories.includes(name)),
+      }))
+      .filter((folder) => folder.saves.length > 0);
+  })();
   // Most recently moved first, as in the sidebar and on Today. The chapter
   // text is worked out once here and handed to the card, since each lookup
   // of a translation not yet loaded also starts a request for it.
@@ -1254,18 +1273,40 @@ export function YourContentPane(props: YourContentScreenProps) {
           <section className="sb-content-section">
             <SectionHeader
               title={t("saves", { defaultValue: "Saves" })}
-              onSeeAll={seeAll("saves", visibleSaves)}
+              onSeeAll={
+                filter === "all" &&
+                saveFolders.some(
+                  (folder) => folder.saves.length > PREVIEW_LIMIT
+                )
+                  ? () => {
+                      yourContent.filter.value = "saves";
+                    }
+                  : undefined
+              }
             />
-            <div className="sb-content-saves">
-              {visibleSaves.slice(0, limit(visibleSaves)).map((b) => (
-                <SavePill
-                  key={b.id}
-                  state={state}
-                  save={b}
-                  onOpenPassage={onOpenPassage}
-                />
-              ))}
-            </div>
+            {saveFolders.map((folder) => (
+              <div key={folder.name} className="sb-content-save-folder">
+                <h4 className="sb-content-save-folder-title" dir="auto">
+                  <MaterialIcon aria-hidden="true">folder</MaterialIcon>
+                  <span className="sb-content-save-folder-name">
+                    {folder.name}
+                  </span>
+                  <span className="sb-content-save-folder-size">
+                    {folder.saves.length}
+                  </span>
+                </h4>
+                <div className="sb-content-saves">
+                  {folder.saves.slice(0, limit(folder.saves)).map((b) => (
+                    <SavePill
+                      key={b.id}
+                      state={state}
+                      save={b}
+                      onOpenPassage={onOpenPassage}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
           </section>
         ) : null}
 
