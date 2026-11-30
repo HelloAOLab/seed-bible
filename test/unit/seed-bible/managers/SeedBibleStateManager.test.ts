@@ -4998,9 +4998,9 @@ describe("editors opened from Profile and Your content", () => {
     expect(state.isProfileOpen.value).toBe(false);
   });
 
-  // A playlist that's been saved closes to its own page, wherever the editor
-  // was opened from.
-  it("goes to the playlist's page when backing out of a playlist edited from Your content", async () => {
+  // Backing out returns to Your content, where the user was, rather than to
+  // the playlist's own page.
+  it("returns to Your content when backing out of a playlist edited there", async () => {
     const state = await signedInDesktopState();
     state.playlists.userPlaylists.value = [htmlPlaylist()];
     state.openYourContent();
@@ -5018,8 +5018,8 @@ describe("editors opened from Profile and Your content", () => {
     click(playlistEditorBack());
 
     expect(state.playlists.editingPlaylist.value).toBeNull();
-    expect(state.isYourContentOpen.value).toBe(false);
-    expect(state.playlists.playlistPage.value?.item.id).toBe(htmlPlaylist().id);
+    expect(state.isYourContentOpen.value).toBe(true);
+    expect(state.playlists.playlistPage.value).toBeNull();
   });
 
   // One never saved has no page, so it goes back to where it was started.

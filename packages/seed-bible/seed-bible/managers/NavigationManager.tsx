@@ -8,6 +8,12 @@ export interface NavigationHistoryStatePatch {
   scrollPosition?: number;
 }
 
+/**
+ * The key on `history.state` holding the entry's position in this tab's
+ * history: 0 for the entry the tab opened on, one more for each push.
+ */
+const HISTORY_INDEX_KEY = "historyIndex";
+
 function toAbsoluteUrl(url: string | URL): string {
   if (typeof window === "undefined") {
     return String(url);
@@ -16,9 +22,13 @@ function toAbsoluteUrl(url: string | URL): string {
   return new URL(String(url), window.location.href).toString();
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function asHistoryStateObject(state: unknown): Record<string, unknown> {
-  if (state !== null && typeof state === "object" && !Array.isArray(state)) {
-    return { ...(state as Record<string, unknown>) };
+  if (isPlainObject(state)) {
+    return { ...state };
   }
   return {};
 }
@@ -28,6 +38,11 @@ function mergeHistoryState(
   patch: NavigationHistoryStatePatch
 ): Record<string, unknown> {
   return { ...asHistoryStateObject(state), ...patch };
+}
+
+function readHistoryIndex(state: unknown): number {
+  const value = asHistoryStateObject(state)[HISTORY_INDEX_KEY];
+  return typeof value === "number" && Number.isInteger(value) ? value : 0;
 }
 
 function readScrollPositionFromHistoryState(
@@ -139,7 +154,17 @@ export function createNavigationManager(
       unused: string,
       url?: string | URL | null
     ) => {
-      originalPushState(data, unused, url);
+      // Numbered here rather than in `writeHistory` so pushes made outside
+      // this manager count too; otherwise `historyIndex` would drift from the
+      // real history and a jump made from it would land on the wrong entry.
+      const index = readHistoryIndex(window.history.state) + 1;
+      originalPushState(
+        data === null || data === undefined || isPlainObject(data)
+          ? { ...asHistoryStateObject(data), [HISTORY_INDEX_KEY]: index }
+          : data,
+        unused,
+        url
+      );
       syncCurrentUrl();
     }) as History["pushState"];
     window.history.pushState = patchedPushState;
@@ -151,7 +176,14 @@ export function createNavigationManager(
       unused: string,
       url?: string | URL | null
     ) => {
-      originalReplaceState(data, unused, url);
+      const index = readHistoryIndex(window.history.state);
+      originalReplaceState(
+        data === null || data === undefined || isPlainObject(data)
+          ? { ...asHistoryStateObject(data), [HISTORY_INDEX_KEY]: index }
+          : data,
+        unused,
+        url
+      );
       syncCurrentUrl();
     }) as History["replaceState"];
     window.history.replaceState = patchedReplaceState;
@@ -342,6 +374,14 @@ export function createNavigationManager(
       window.location.href
     );
   };
+
+  /**
+   * The current entry's position in this tab's history (see
+   * `HISTORY_INDEX_KEY`), so a screen can remember an entry and later
+   * `go` back to it by the difference.
+   */
+  const getHistoryIndex = (): number =>
+    typeof window === "undefined" ? 0 : readHistoryIndex(window.history.state);
 
   const getCurrentScrollPosition = (): number | undefined => {
     if (typeof window === "undefined") {
@@ -551,6 +591,7 @@ export function createNavigationManager(
     replace,
     push,
     stampCurrentState,
+    getHistoryIndex,
     getCurrentScrollPosition,
     batchWrites,
     updateQueryParam,

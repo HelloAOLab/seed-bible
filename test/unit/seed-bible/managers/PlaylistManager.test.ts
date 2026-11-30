@@ -5681,6 +5681,76 @@ describe("createPlaylistManager", () => {
       );
     });
 
+    describe("from the playlist it started", () => {
+      const PAGE = "/en/playlist/user-1.playlist-1/my-playlist";
+      const STEPS: Playlist["items"] = [
+        { type: "html", html: "<p>One</p>" },
+        { type: "html", html: "<p>Two</p>" },
+      ];
+      const where = () => window.location.pathname + window.location.search;
+
+      /**
+       * Opens the playlist's page from My content, starts it, and moves on a
+       * step, as the user would before pressing the list's back button.
+       */
+      const playFromMyContent = async (options: { phone: boolean }) => {
+        window.history.replaceState(null, "", "/en/AAB/exodus/2?content=open");
+        const tabs = makeTabs(
+          makeTab("tab-1", selectTranslationAndChapterMock)
+        );
+        const manager = makeManager("user-1", tabs, window.location.href);
+        // As in production: leaving the page pushes the reader's address,
+        // which playing then rewrites to the step's.
+        (tabs.leaveStaticPage as Mock).mockImplementation(
+          (leave?: { push?: boolean }) => {
+            if (leave?.push) {
+              lastNavigation.push("/en/BSB/john/3");
+            }
+          }
+        );
+        await flush();
+        lastIsMobile.value = options.phone;
+        manager.openPlaylistPage(makePlaylist({ items: STEPS }));
+        expect(where()).toBe(PAGE);
+
+        manager.startPlaylistPage();
+        await flush();
+        expect(manager.playing.value).not.toBeNull();
+        lastNavigation.replace(`${PAGE}/1`);
+        lastNavigation.push(`${PAGE}/2`);
+        await flush();
+        return manager;
+      };
+
+      it("goes back to the playlist's page on desktop, and from there to My content", async () => {
+        const manager = await playFromMyContent({ phone: false });
+
+        manager.goBackFromPlayingView();
+
+        await vi.waitFor(() => expect(where()).toBe(PAGE));
+        expect(manager.playing.value).toBeNull();
+        expect(manager.view.value).toBeNull();
+        expect(manager.playlistPage.value?.item.title).toBe("My Playlist");
+
+        expect(manager.backFromPlaylistPage()).toBe(true);
+        await vi.waitFor(() =>
+          expect(where()).toBe("/en/AAB/exodus/2?content=open")
+        );
+      });
+
+      it("goes straight back to My content on a phone, whose list stands in for the page", async () => {
+        const manager = await playFromMyContent({ phone: true });
+
+        manager.goBackFromPlayingView();
+
+        await vi.waitFor(() =>
+          expect(where()).toBe("/en/AAB/exodus/2?content=open")
+        );
+        expect(manager.playing.value).toBeNull();
+        expect(manager.view.value).toBeNull();
+      });
+    });
+
     it("leaves a page opened from its link to close as before", async () => {
       window.history.replaceState(
         null,
@@ -5769,6 +5839,39 @@ describe("createPlaylistManager", () => {
       expect(path()).toBe("/en/playlist/user-1.playlist-1/my-playlist");
       expect(manager.view.value).toBeNull();
       expect(manager.playlistPage.value?.item.title).toBe("My Playlist");
+    });
+
+    it("closes a saved playlist back to the screen that opened it, not its page", async () => {
+      window.history.replaceState(null, "", "/en/AAB/exodus/2");
+      const manager = makeManager("user-1", undefined, window.location.href);
+      await flush();
+      const onBack = vi.fn(() =>
+        lastNavigation.push("/en/AAB/exodus/2?content=open")
+      );
+      manager.editPlaylist(makePlaylist({ items: STEPS }), { onBack });
+
+      manager.cancelEditingPlaylist();
+
+      expect(onBack).toHaveBeenCalledTimes(1);
+      expect(path() + window.location.search).toBe(
+        "/en/AAB/exodus/2?content=open"
+      );
+      expect(manager.playlistPage.value).toBeNull();
+    });
+
+    it("keeps the draft and still closes back to the screen that opened it", async () => {
+      window.history.replaceState(null, "", "/en/AAB/exodus/2");
+      const manager = makeManager("user-1", undefined, window.location.href);
+      await flush();
+      const onBack = vi.fn();
+      manager.editPlaylist(makePlaylist({ items: STEPS }), { onBack });
+      manager.updateEditingPlaylistMetadata({ title: "Kept" });
+
+      manager.leaveEditorKeepingDraft();
+
+      expect(onBack).toHaveBeenCalledTimes(1);
+      expect(manager.playlistPage.value).toBeNull();
+      expect(readPlaylistDraft("user-1.playlist-1")?.draft.title).toBe("Kept");
     });
 
     it("closes a playlist that was never saved back to where it opened from", async () => {

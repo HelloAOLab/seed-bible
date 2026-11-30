@@ -3007,6 +3007,16 @@ export function createPlaylistManager(
   };
 
   /**
+   * The page backing out of the editor shows: the playlist's own, as last
+   * saved, unless another screen opened the editor and asked to be returned
+   * to (My content's Edit), or the playlist was never saved and has none.
+   */
+  const pageToLeaveEditorFor = (): Playlist | null =>
+    editingSaved && !editingPlaylistOnBack.peek()
+      ? editingPlaylistBaseline.peek()
+      : null;
+
+  /**
    * Discards the current edit and leaves the editor for the playlist's page,
    * as it was last saved; a playlist never saved has none, so that goes back
    * to where the editor opened from.
@@ -3017,7 +3027,7 @@ export function createPlaylistManager(
     if (draft) {
       forgetDraft(getPlaylistLocator(draft));
     }
-    closeEditor(editingSaved ? editingPlaylistBaseline.peek() : null);
+    closeEditor(pageToLeaveEditorFor());
   };
 
   /**
@@ -3027,7 +3037,7 @@ export function createPlaylistManager(
   const leaveEditorKeepingDraft = (): void => {
     linkPreviews.cancel();
     keepDraftNow();
-    closeEditor(editingSaved ? editingPlaylistBaseline.peek() : null);
+    closeEditor(pageToLeaveEditorFor());
   };
 
   /**
@@ -3514,8 +3524,28 @@ export function createPlaylistManager(
       )
     ).toString();
 
-  /** The list of steps' back button: leaves the playlist. */
+  /**
+   * The list of steps' back button: leaves the playlist. Started from its
+   * page, it goes back through history to that page, where Back again leaves
+   * for wherever the page was opened from. A phone, whose list stands in for
+   * the page, skips it and goes straight there when the page was opened
+   * within the app.
+   */
   const goBackFromPlayingView = () => {
+    const target = playlistPageBehindPlayback();
+    if (target) {
+      const opener =
+        isMobile.peek() && playlistPageOpenedHere === target.href ? 1 : 0;
+      if (opener) {
+        playlistPageOpenedHere = null;
+      }
+      // Nothing goes over the page (or the screen before it): a pane opened
+      // over the page would close it. Returning to that address stops
+      // playback, as the URL no longer asks for it.
+      view.value = null;
+      navigation.go(target.index - opener - navigation.getHistoryIndex());
+      return;
+    }
     stopPlaying();
     // A phone goes back to the reader, not to Discover filling the screen.
     if (isMobile.peek()) {
@@ -4144,8 +4174,46 @@ export function createPlaylistManager(
     // playback is actually starting: Cancel must leave the user on this page.
     startPlaying(page.item, 0, {
       sharedOpening: true,
-      onStart: () => tabs.leaveStaticPage({ push: true }),
+      onStart: () => {
+        playbackStartedFromPage = {
+          locator: getPlaylistLocator(page.item),
+          href: navigation.currentUrl.peek().href,
+          index: navigation.getHistoryIndex(),
+        };
+        tabs.leaveStaticPage({ push: true });
+      },
     });
+  };
+
+  /**
+   * The playlist page's history entry, when the playlist that's playing was
+   * started from it, so leaving playback can go back to it.
+   */
+  let playbackStartedFromPage: {
+    locator: string;
+    href: string;
+    index: number;
+  } | null = null;
+
+  /**
+   * The entry of {@link playbackStartedFromPage}, while it's still behind
+   * the current one and its playlist is the one playing; null otherwise.
+   */
+  const playlistPageBehindPlayback = (): {
+    href: string;
+    index: number;
+  } | null => {
+    const started = playbackStartedFromPage;
+    const firstPlaylist = playing.peek()?.playlists.peek()[0];
+    if (
+      !started ||
+      !firstPlaylist ||
+      getPlaylistLocator(firstPlaylist) !== started.locator ||
+      started.index >= navigation.getHistoryIndex()
+    ) {
+      return null;
+    }
+    return started;
   };
 
   /**

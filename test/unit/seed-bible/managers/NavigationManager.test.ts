@@ -544,3 +544,24 @@ describe("createNavigationManager history state", () => {
     );
   });
 });
+
+describe("createNavigationManager getHistoryIndex", () => {
+  it("counts pushes, including ones made outside the manager, and keeps the count on a replace", async () => {
+    window.history.replaceState(null, "", "/start");
+    const navigation = createNavigationManager();
+    // Earlier tests' pushes are still in this window's history.
+    const start = navigation.getHistoryIndex();
+
+    navigation.push("/one");
+    window.history.pushState({ other: true }, "", "/two");
+    expect(navigation.getHistoryIndex()).toBe(start + 2);
+    expect(window.history.state).toMatchObject({ other: true });
+
+    navigation.replace("/two-again");
+    expect(navigation.getHistoryIndex()).toBe(start + 2);
+
+    navigation.go(-2);
+    await vi.waitFor(() => expect(window.location.pathname).toBe("/start"));
+    expect(navigation.getHistoryIndex()).toBe(start);
+  });
+});
