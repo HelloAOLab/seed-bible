@@ -12,6 +12,7 @@ import {
   ParticipantFriendButton,
   rowsWithFriendButton,
 } from "../FriendsPane/ParticipantFriendButton";
+import { Button } from "../Button/Button";
 
 /**
  * Follow control for one participant row. Hidden when the session mode does
@@ -31,11 +32,9 @@ export function ParticipantFollowButton(props: {
   const active = followingThis && follow?.status === "active";
 
   return (
-    <button
-      type="button"
-      className={`sb-session-participant-action${
-        active ? " sb-session-participant-action-active" : ""
-      }`}
+    <Button
+      size="sm"
+      className="sb-session-participant-action"
       onClick={() => {
         if (active) {
           session.stopFollowing();
@@ -47,7 +46,7 @@ export function ParticipantFollowButton(props: {
       {active
         ? t("stop-following", { defaultValue: "Stop following" })
         : t("follow", { defaultValue: "Follow" })}
-    </button>
+    </Button>
   );
 }
 

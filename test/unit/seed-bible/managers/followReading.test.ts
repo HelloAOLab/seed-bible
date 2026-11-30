@@ -2,7 +2,9 @@ import {
   canFollowParticipant,
   followAfterUserScroll,
   followAnchorForLeader,
+  followChain,
   leaderVerseSpan,
+  loopMemberThatLetsGo,
   parseFollowMode,
   verseSpansOverlap,
 } from "@packages/seed-bible/seed-bible/managers/followReading";
@@ -178,5 +180,28 @@ describe("follow reading", () => {
         localRange: null,
       })
     ).toEqual({ action: "keep", anchorVerse: 10 });
+  });
+
+  it("walks who each person follows until it ends or comes back around", () => {
+    const follows: Record<string, string> = { a: "b", b: "c" };
+    const of = (id: string) => follows[id] ?? null;
+    expect(followChain("a", of)).toEqual(["b", "c"]);
+    expect(followChain("c", of)).toEqual([]);
+
+    // a → b → a: the walk comes back to a and stops.
+    expect(followChain("a", (id) => ({ a: "b", b: "a" })[id] ?? null)).toEqual([
+      "b",
+      "a",
+    ]);
+    // A loop a never takes part in still ends.
+    expect(
+      followChain("a", (id) => ({ a: "b", b: "c", c: "b" })[id] ?? null)
+    ).toEqual(["b", "c"]);
+  });
+
+  it("picks the same member of a follow loop to let go whatever order it is listed in", () => {
+    expect(loopMemberThatLetsGo(["b", "a"])).toBe("b");
+    expect(loopMemberThatLetsGo(["a", "b"])).toBe("b");
+    expect(loopMemberThatLetsGo(["c", "a", "b"])).toBe("c");
   });
 });

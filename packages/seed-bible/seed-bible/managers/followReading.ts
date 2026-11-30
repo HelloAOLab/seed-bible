@@ -64,6 +64,36 @@ export function followAnchorForLeader(
   return span.first;
 }
 
+/**
+ * Who `start` ends up following, in order: the person they follow, then the
+ * person that one follows, and so on. Stops at someone who follows no one,
+ * or at the first person already listed, so a loop can't run forever.
+ */
+export function followChain(
+  start: string,
+  followingOf: (connectionId: string) => string | null
+): string[] {
+  const chain: string[] = [];
+  let next = followingOf(start);
+  while (next !== null && next !== start && !chain.includes(next)) {
+    chain.push(next);
+    next = followingOf(next);
+  }
+  if (next === start) {
+    chain.push(start);
+  }
+  return chain;
+}
+
+/**
+ * The one member of a follow loop who stops following, so the loop breaks.
+ * Every screen sees the same members, so every screen picks the same person
+ * without having to talk to each other.
+ */
+export function loopMemberThatLetsGo(loop: readonly string[]): string {
+  return [...loop].sort().at(-1)!;
+}
+
 export function canFollowParticipant(input: {
   mode: FollowMode;
   isSelf: boolean;

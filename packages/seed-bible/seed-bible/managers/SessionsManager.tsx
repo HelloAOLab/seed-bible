@@ -33,7 +33,9 @@ import {
   FOLLOW_SCROLL_IGNORE_MS,
   followAfterUserScroll,
   followAnchorForLeader,
+  followChain,
   leaderVerseSpan,
+  loopMemberThatLetsGo,
   parseFollowMode,
   type FollowMode,
   type LeaderReadingPosition,
@@ -597,6 +599,12 @@ export interface ParticipantReadingPosition {
    * Absent when there's nothing else, and in entries from older clients.
    */
   areas?: Record<string, { first: number; last: number }>;
+  /**
+   * The connection this participant is following (active or paused), so
+   * others can refuse to follow them back. Absent when they follow no one,
+   * and in entries from older clients.
+   */
+  following?: string;
 }
 
 function parseAreas(
@@ -628,7 +636,11 @@ function parseParticipantReadingPosition(
   // A half-written range says nothing, so both ends have to be there and in
   // order before it is reported.
   const areas = parseAreas(record.areas);
-  const withAreas = areas ? { areas } : {};
+  const following = toStringOrNull(record.following);
+  const withAreas = {
+    ...(areas ? { areas } : {}),
+    ...(following ? { following } : {}),
+  };
   if (firstVerse === null || lastVerse === null || lastVerse < firstVerse) {
     return { bookId, chapterNumber, ...withAreas };
   }
@@ -1572,6 +1584,7 @@ async function createBibleReadingSession(
   let publishedBookId: string | null = null;
   let publishedChapter = 0;
   let publishedTabVisible = true;
+  let publishedFollowing: string | null = null;
   /**
    * Set while a change waiting to go out was (or followed) one that peers
    * should see promptly: a navigation, or the tab going into or out of the
@@ -2073,15 +2086,17 @@ async function createBibleReadingSession(
             ),
           }
         : {};
+    const following = followState.value?.connectionId;
+    const extras = following ? { ...areas, following } : areas;
     const next: ParticipantReadingPosition = range
       ? {
           bookId,
           chapterNumber,
           firstVerse: range.first,
           lastVerse: range.last,
-          ...areas,
+          ...extras,
         }
-      : { bookId, chapterNumber, ...areas };
+      : { bookId, chapterNumber, ...extras };
     const currentEntry = parseParticipantReadingPosition(
       readingPositionsMap.get(localConnectionId)
     );
@@ -2091,6 +2106,7 @@ async function createBibleReadingSession(
       currentEntry.chapterNumber === next.chapterNumber &&
       currentEntry.firstVerse === next.firstVerse &&
       currentEntry.lastVerse === next.lastVerse &&
+      currentEntry.following === next.following &&
       JSON.stringify(currentEntry.areas ?? {}) ===
         JSON.stringify(next.areas ?? {})
     ) {
@@ -2117,6 +2133,7 @@ async function createBibleReadingSession(
     const bookId = readingState.bookId.value;
     const chapterNumber = readingState.chapterNumber.value;
     const visible = tabVisible.value;
+    const following = followState.value?.connectionId ?? null;
     void readingState.visibleVerseRange.value;
     void readingState.visibleAreas.value;
 
@@ -2130,7 +2147,8 @@ async function createBibleReadingSession(
     if (
       publishedBookId !== bookId ||
       publishedChapter !== chapterNumber ||
-      publishedTabVisible !== visible
+      publishedTabVisible !== visible ||
+      publishedFollowing !== following
     ) {
       pendingIsPrompt = true;
     }
@@ -2144,6 +2162,7 @@ async function createBibleReadingSession(
         publishedBookId = readingState.bookId.peek();
         publishedChapter = readingState.chapterNumber.peek();
         publishedTabVisible = tabVisible.peek();
+        publishedFollowing = followState.peek()?.connectionId ?? null;
         broadcastLocalPosition();
       },
       pendingIsPrompt ? PUBLISH_DEBOUNCE_MS : RANGE_PUBLISH_DEBOUNCE_MS
@@ -2662,12 +2681,29 @@ async function createBibleReadingSession(
     isSessionHost(options.peek(), user.userId) ||
     isSessionHost(options.peek(), user.connectionId);
 
-  const canFollowUser = (user: ConnectedSessionUser): boolean =>
+  const followModeAllows = (user: ConnectedSessionUser): boolean =>
     canFollowParticipant({
       mode: options.peek().followMode,
       isSelf: userIsSelf(user),
       targetIsHost: targetIsHost(user),
     });
+
+  // Who `connectionId` ends up following, through everyone's published follow.
+  const followChainOf = (connectionId: string): string[] => {
+    const positions = participantPositions.value;
+    return followChain(
+      connectionId,
+      (id) => positions.get(id)?.following ?? null
+    );
+  };
+
+  // Following someone whose own follow leads back here would have the two
+  // of them chasing each other.
+  const followsBackToSelf = (connectionId: string): boolean =>
+    followChainOf(connectionId).includes(localConnectionId);
+
+  const canFollowUser = (user: ConnectedSessionUser): boolean =>
+    followModeAllows(user) && !followsBackToSelf(user.connectionId);
 
   const clearFollowDetachTimer = () => {
     if (followDetachTimer !== null) {
@@ -2943,9 +2979,25 @@ async function createBibleReadingSession(
       const target = users.find(
         (user) => user.connectionId === follow.connectionId
       );
-      if (!target || !canFollowUser(target)) {
+      if (!target || !followModeAllows(target)) {
         clearFollow();
         return;
+      }
+      // Two people who started following each other before either saw the
+      // other's choice: exactly one of them, the same on both screens, lets go.
+      const chain = followChainOf(follow.connectionId);
+      const loopEnd = chain.indexOf(localConnectionId);
+      if (loopEnd !== -1) {
+        const loop = [
+          localConnectionId,
+          follow.connectionId,
+          ...chain.slice(0, loopEnd),
+        ];
+        if (loopMemberThatLetsGo(loop) === localConnectionId) {
+          suppressAutoFollow = true;
+          clearFollow();
+          return;
+        }
       }
       if (follow.status !== "active") {
         return;
@@ -2966,7 +3018,7 @@ async function createBibleReadingSession(
         !userIsSelf(user) &&
         (user.userId === hostId || user.connectionId === hostId)
     );
-    if (!host) {
+    if (!host || followsBackToSelf(host.connectionId)) {
       return;
     }
     beginFollow(host.connectionId);

@@ -3560,6 +3560,7 @@ describe("SessionsManager", () => {
         chapterNumber: number;
         firstVerse?: number;
         lastVerse?: number;
+        following?: string;
       }
     ) {
       mockReadingPositionsMap.set(connectionId, position);
@@ -3659,6 +3660,120 @@ describe("SessionsManager", () => {
       await waitFor(() => session.followScroll.value?.verse === 12);
       expect(session.follow.value?.status).toBe("active");
       expect(session.followAnchor.value).toBe(12);
+    });
+
+    it("won't follow someone who is already following this reader", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        following: os.connectionId,
+      });
+      await waitFor(
+        () =>
+          session.participantPositions.value.get("conn-1")?.following ===
+          os.connectionId
+      );
+
+      const peer = session.connectedUsers.value.find(
+        (user) => user.connectionId === "conn-1"
+      )!;
+      expect(session.canFollowUser(peer)).toBe(false);
+      expect(session.followUser("conn-1")).toBe(false);
+      expect(session.follow.value).toBeNull();
+
+      // Once they stop, following them is allowed again.
+      publishPosition("conn-1", { bookId: "GEN", chapterNumber: 1 });
+      await waitFor(() => session.canFollowUser(peer));
+      expect(session.followUser("conn-1")).toBe(true);
+    });
+
+    it("won't close a loop through someone who follows a person following this reader", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      await connect(session, "conn-2", "user-2");
+      // conn-1 follows conn-2, who follows us.
+      publishPosition("conn-2", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        following: os.connectionId,
+      });
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        following: "conn-2",
+      });
+      await waitFor(
+        () =>
+          session.participantPositions.value.get("conn-1")?.following ===
+          "conn-2"
+      );
+
+      expect(session.followUser("conn-1")).toBe(false);
+      expect(session.follow.value).toBeNull();
+    });
+
+    it("tells the others who it follows", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", { bookId: "GEN", chapterNumber: 1 });
+      await waitFor(() => session.participantPositions.value.has("conn-1"));
+
+      session.followUser("conn-1");
+      await waitFor(
+        () =>
+          (
+            mockReadingPositionsMap.get(os.connectionId) as
+              | { following?: string }
+              | undefined
+          )?.following === "conn-1"
+      );
+
+      session.stopFollowing();
+      await waitFor(
+        () =>
+          !!mockReadingPositionsMap.get(os.connectionId) &&
+          (
+            mockReadingPositionsMap.get(os.connectionId) as {
+              following?: string;
+            }
+          ).following === undefined
+      );
+    });
+
+    it("breaks a follow loop two people started at once on the same side for both of them", async () => {
+      // Connection ids sort as "0…" < ours < "~…", so the peer whose id sorts
+      // after ours is the one who lets go, and the one before it keeps going.
+      for (const [peer, weLetGo] of [
+        ["0-peer", true],
+        ["~-peer", false],
+      ] as const) {
+        const session = await join();
+        await connect(session, peer, `user-${peer}`);
+        publishPosition(peer, { bookId: "GEN", chapterNumber: 1 });
+        await waitFor(() => session.participantPositions.value.has(peer));
+        expect(session.followUser(peer)).toBe(true);
+
+        // Their follow of us lands after ours went out.
+        publishPosition(peer, {
+          bookId: "GEN",
+          chapterNumber: 1,
+          following: os.connectionId,
+        });
+        await waitFor(
+          () =>
+            session.participantPositions.value.get(peer)?.following ===
+            os.connectionId
+        );
+        if (weLetGo) {
+          await waitFor(() => session.follow.value === null);
+        } else {
+          await flushPublishDebounce();
+          expect(session.follow.value?.connectionId).toBe(peer);
+        }
+        session.dispose();
+      }
     });
 
     it("pauses after a hand scroll stays outside the leader, and resume jumps back", async () => {
