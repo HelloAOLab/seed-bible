@@ -35,8 +35,6 @@
       "retry": "Retry",
       "open-entry": "Open the lexicon entry for {{word}}",
       "no-strongs": "This word has no Strong's number, so it has no lexicon entry.",
-      "show-grammar": "Show grammar",
-      "hide-grammar": "Hide grammar",
       "interlinear-attribution": "Interlinear data: Berean Standard Bible (public domain)",
       "lexicon": "Lexicon",
       "loading-definition": "Loading definition",

@@ -121,9 +121,9 @@ describe("WordStudyPane", () => {
     expect(rowText(logos, "transliteration")).toBe("Logos");
     expect(rowText(logos, "gloss")).toBe("Word");
     expect(rowText(logos, "strongs")).toBe("G3056");
-    expect(
-      logos.querySelector(".sb-word-study-parsing")?.textContent
-    ).toContain("N-NMS");
+    expect(rowText(logos, "parsing-full")).toBe(
+      "Noun - Nominative Masculine Singular"
+    );
   });
 
   it("names the verses in the title", () => {
@@ -201,26 +201,6 @@ describe("WordStudyPane", () => {
       "This word has no Strong's number, so it has no lexicon entry."
     );
     expect(rowText(untagged, "strongs")).toBeUndefined();
-  });
-
-  it("spells out a word's grammar on request", async () => {
-    serve(getFetchMock(), FILES);
-    const { container } = openPane([JOHN_1_1]);
-    await waitForCondition(() => rows(container).length > 0);
-    const logos = rows(container)[4]!;
-    const toggle = logos.querySelector(".sb-word-study-parsing")!;
-
-    expect(toggle.getAttribute("title")).toBe(
-      "Noun - Nominative Masculine Singular"
-    );
-    expect(logos.querySelector(".sb-word-study-parsing-full")).toBeNull();
-
-    await click(toggle);
-
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(rowText(logos, "parsing-full")).toBe(
-      "Noun - Nominative Masculine Singular"
-    );
   });
 
   it("opens a word's lexicon entry, and goes back to the words", async () => {

@@ -27,6 +27,18 @@
   padding: 12px;
 }
 
+/* On desktop the floating reader toolbar can drift over this pane and cover
+   the end of the list or the lexicon's attribution footer; reserve clearance
+   for it. Mobile panes render fullscreen and already inset for the toolbar. */
+@media (min-width: 481px) {
+  .sb-word-study-scroll {
+    padding-bottom: calc(
+      var(--sb-reader-toolbar-bottom) + var(--sb-reader-toolbar-button-height) +
+        0.75rem
+    );
+  }
+}
+
 .sb-word-study-scroll[hidden] {
   display: none;
 }
@@ -168,9 +180,10 @@
 
 .sb-word-study-original {
   grid-area: original;
-  /* RTL words still sit at the start of the row; only their own letters
-     run right to left. */
-  justify-self: start;
+  /* `self-start` follows the word's own `dir`, so a Hebrew word sits against
+     the right edge of its column (which the transliteration below often
+     makes wider than the word) while a Greek word sits against the left. */
+  justify-self: self-start;
 }
 
 .sb-word-study-transliteration {
@@ -192,29 +205,6 @@
   color: var(--sb-link-color);
 }
 
-.sb-word-study-parsing {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 4px 2px 8px;
-  border: 1px solid var(--sb-divider-color);
-  border-radius: 999px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 0.75rem;
-  font-family: ui-monospace, monospace;
-  cursor: pointer;
-}
-
-.sb-word-study-parsing .material-symbols-outlined {
-  font-size: 1rem;
-}
-
-/* Its own full-width line under the word, rather than beside the chip: a
-   description that wide wouldn't fit next to the word, so the row would wrap
-   and carry the chip down with it. */
 .sb-word-study-parsing-full {
   flex-basis: 100%;
   margin: 0;
