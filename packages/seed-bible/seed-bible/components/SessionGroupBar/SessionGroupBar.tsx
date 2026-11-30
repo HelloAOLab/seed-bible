@@ -8,11 +8,33 @@ import { MaterialIcon } from "../icons";
 const MAX_LEADER_AVATARS = 2;
 
 /**
- * Row along the top of the reader toolbar, shown to someone who may not move
- * the group and has wandered off to another chapter: says where the group is
- * and takes them back there. When a host has asked them to come back, it
- * grows into that request until they answer it. Renders nothing while they're
- * with the group.
+ * Whom this reader is following, while that person is still in the session.
+ */
+function getFollowedUser(session: BibleReadingSession) {
+  const follow = session.follow.value;
+  if (!follow) {
+    return null;
+  }
+  const user = session.connectedUsers.value.find(
+    (item) => item.connectionId === follow.connectionId
+  );
+  return user ? { user, paused: follow.status === "paused" } : null;
+}
+
+/** Whether `SessionGroupBar` has anything to show for `session`. */
+export function hasSessionGroupBar(session: BibleReadingSession | null) {
+  return (
+    !!session && (session.isAwayFromGroup.value || !!getFollowedUser(session))
+  );
+}
+
+/**
+ * Row along the top of the reader toolbar for where this reader stands in the
+ * session. Following someone, it names them and offers to stop (or, after
+ * scrolling away, to jump back). Otherwise it's shown to someone who may not
+ * move the group and has wandered off to another chapter: says where the
+ * group is and takes them back there. A host asking them to come back beats
+ * both, until they answer it. Renders nothing while they're with the group.
  */
 export function SessionGroupBar({
   session,
@@ -25,7 +47,8 @@ export function SessionGroupBar({
 }) {
   const { t, isRtl } = useI18n();
 
-  if (!session.isAwayFromGroup.value) {
+  const followed = getFollowedUser(session);
+  if (!session.isAwayFromGroup.value && !followed) {
     return null;
   }
 
@@ -115,6 +138,76 @@ export function SessionGroupBar({
             {t("session-rejoin-the-group", { defaultValue: "Rejoin group" })}
           </button>
         </span>
+      </div>
+    );
+  }
+
+  if (followed) {
+    const name = getUserDisplayName(followed.user);
+    return (
+      <div
+        className={`sb-session-group-bar sb-session-group-bar-${layout} sb-session-group-bar-follow`}
+        dir={isRtl ? "rtl" : "ltr"}
+      >
+        <span
+          className="sb-session-group-bar-leader sb-session-group-bar-followed"
+          style={{ "--sb-followed-color": followed.user.visual.color }}
+          aria-hidden="true"
+        >
+          <Avatar
+            imageUrl={followed.user.profile?.pictureUrl ?? null}
+            visual={followed.user.visual}
+            title={name}
+          />
+        </span>
+        <span className="sb-session-group-bar-label">
+          {followed.paused
+            ? t("follow-paused", {
+                defaultValue: "Paused following {{name}}",
+                name,
+              })
+            : t("following-user", {
+                defaultValue: "Following {{name}}",
+                name,
+              })}
+        </span>
+        <button
+          type="button"
+          className={
+            followed.paused
+              ? "sb-session-group-bar-not-now sb-session-group-bar-stop"
+              : "sb-session-group-bar-rejoin"
+          }
+          aria-label={t("stop-following-user", {
+            defaultValue: "Stop following {{name}}",
+            name,
+          })}
+          onClick={() => session.stopFollowing()}
+        >
+          {!followed.paused && (
+            <MaterialIcon
+              className="sb-session-group-bar-rejoin-icon"
+              aria-hidden="true"
+            >
+              close
+            </MaterialIcon>
+          )}
+          {t("stop", { defaultValue: "Stop" })}
+        </button>
+        {followed.paused && (
+          <button
+            type="button"
+            className="sb-session-group-bar-rejoin"
+            aria-label={t("resume-following-user", {
+              defaultValue: "Resume following {{name}}",
+              name,
+            })}
+            onClick={() => session.resumeFollowing()}
+          >
+            {rejoinIcon}
+            {t("resume", { defaultValue: "Resume" })}
+          </button>
+        )}
       </div>
     );
   }
