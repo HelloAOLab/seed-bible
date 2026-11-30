@@ -8,7 +8,7 @@
   border: none;
   background: transparent;
   padding: 0.125rem 0.25rem;
-  border-radius: 62.4375rem;
+  border-radius: var(--sb-radius-full);
   cursor: pointer;
 }
 
@@ -48,19 +48,23 @@
   height: 1.375rem;
   padding: 0 0.3125rem;
   margin-inline-start: -0.5rem;
-  border-radius: 62.4375rem;
+  border-radius: var(--sb-radius-full);
   background: color-mix(
     in srgb,
     var(--sb-font-color) 16%,
     var(--sb-reader-background)
   );
   color: var(--sb-font-color);
-  font-size: 0.6875rem;
+  font-size: var(--sb-font-size-11);
   font-weight: 700;
   box-shadow: 0 0 0 2px var(--sb-reader-background, #fff);
 }
 
-/* Participants sheet — reuses the mobile settings sheet shell, adds a roster. */
+/* Participants sheet: a BottomSheet with a roster. */
+.sb-session-participants-sheet {
+  --sb-bottom-sheet-max-height: 85dvh;
+}
+
 .sb-session-participants-list {
   list-style: none;
   margin: 0;
@@ -75,7 +79,7 @@
   align-items: center;
   gap: 0.875rem;
   padding: 0.5rem;
-  border-radius: 0.625rem;
+  border-radius: var(--sb-radius-md);
 }
 
 .sb-session-participants-list-item .sb-tab-user-icon {
@@ -95,7 +99,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  font-size: 0.9375rem;
+  font-size: var(--sb-font-size-15);
   color: var(--sb-font-color);
 }
 
@@ -106,13 +110,13 @@
 }
 
 .sb-session-participants-list-location {
-  font-size: 0.75rem;
+  font-size: var(--sb-font-size-12);
   color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
 }
 
 .sb-session-participants-section-title {
   margin: 0.75rem 0.5rem 0.125rem;
-  font-size: 0.75rem;
+  font-size: var(--sb-font-size-12);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -134,10 +138,10 @@
   margin-top: 0.5rem;
   padding: 0.75rem 0.5rem;
   border: none;
-  border-radius: 0.625rem;
+  border-radius: var(--sb-radius-md);
   background: transparent;
   color: var(--sb-primary-color);
-  font-size: 0.9375rem;
+  font-size: var(--sb-font-size-15);
   font-weight: 500;
   font-family: inherit;
   text-align: start;
@@ -168,10 +172,10 @@
   margin-top: 0.5rem;
   padding: 0.75rem 0.5rem;
   border: none;
-  border-radius: 0.625rem;
+  border-radius: var(--sb-radius-md);
   background: transparent;
   color: var(--sb-primary-color);
-  font-size: 0.9375rem;
+  font-size: var(--sb-font-size-15);
   font-weight: 500;
   font-family: inherit;
   text-align: start;
@@ -216,7 +220,7 @@
   align-items: center;
   justify-content: center;
   color: #ffffff;
-  font-size: 1rem;
+  font-size: var(--sb-font-size-16);
   background-size: cover;
   background-position: center;
 }
@@ -239,42 +243,23 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.8125rem;
+  font-size: var(--sb-font-size-13);
 }
 
 .sb-session-participant-badge {
   flex-shrink: 0;
-  font-size: 0.625rem;
+  font-size: var(--sb-font-size-10);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   padding: 0.125rem 0.375rem;
-  border-radius: 0.375rem;
+  border-radius: var(--sb-radius-sm);
   background: color-mix(in srgb, var(--sb-primary-color), transparent 82%);
   color: var(--sb-primary-color);
 }
 
 .sb-session-participant-action {
   flex-shrink: 0;
-  border: 1px solid color-mix(in srgb, var(--sb-font-color), transparent 84%);
-  background: transparent;
-  color: color-mix(in srgb, var(--sb-font-color), transparent 20%);
-  padding: 0.3125rem 0.625rem;
-  border-radius: 0.5rem;
-  font-size: 0.75rem;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.sb-session-participant-action:hover {
-  background: color-mix(in srgb, var(--sb-font-color), transparent 90%);
-}
-
-.sb-session-participant-action-active {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--sb-primary-color), transparent 86%);
-  color: var(--sb-primary-color);
 }
 
 .sb-session-settings-follow-options {
@@ -288,16 +273,17 @@
   background: transparent;
   color: var(--sb-font-color);
   padding: 0.5rem 0.75rem;
-  border-radius: 0.5rem;
+  border-radius: var(--sb-radius-md);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--sb-font-size-13);
 }
+
 /* Wraps onto its own line under the name and badge. */
 .sb-session-participant-location {
   flex-basis: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 0.75rem;
+  font-size: var(--sb-font-size-12);
   color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
 }
 
@@ -306,6 +292,14 @@
 /* Lets the expanded list take a full-width line under the tab. */
 .sb-tab-row-session {
   flex-wrap: wrap;
+}
+
+/* A <button> centers its content vertically. Collapsed, the avatar row makes
+ * the tab button the tallest thing on its line; expanded, the ⋮ is, and the
+ * stretched button would push the title down. Pinned to the top, the title
+ * stays put either way. */
+.sb-tab-row-session > .sb-tab-button {
+  align-self: flex-start;
 }
 
 /* Collapsed: sits at the end of the tab's avatar row, which leaves room for
@@ -319,13 +313,16 @@
   align-items: center;
   gap: 0.125rem;
   min-height: 2rem;
-  padding: 0 0.25rem 0 0.5rem;
+  /* Puts the arrow in the same column as the ⋮ above it and the expanded
+   * list's collapse arrow, so it doesn't shift when the list opens. */
+  padding-block: 0;
+  padding-inline: 0.5rem 0.3125rem;
   border: none;
-  border-radius: 0.5rem;
+  border-radius: var(--sb-radius-md);
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 0.6875rem;
+  font-size: var(--sb-font-size-11);
   font-weight: 700;
   cursor: pointer;
 }
@@ -334,8 +331,7 @@
   background: color-mix(in srgb, var(--sb-font-color), transparent 92%);
 }
 
-.sb-tab-participants-toggle .material-symbols-outlined,
-.sb-tab-participants-collapse .material-symbols-outlined {
+.sb-tab-participants-toggle .material-symbols-outlined {
   font-size: 1.125rem;
 }
 
@@ -357,34 +353,21 @@
   align-items: center;
 }
 
+.sb-tab-participants-collapse {
+  /* Cancels the list's end padding so the arrow lines up with the ⋮. */
+  margin-inline-end: -0.375rem;
+}
+
 .sb-tab-participants-title {
   flex: 1;
-  font-size: 0.75rem;
+  font-size: var(--sb-font-size-12);
   font-weight: 700;
-}
-
-.sb-tab-participants-collapse {
-  width: 2rem;
-  height: 2rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 0.5rem;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-.sb-tab-participants-collapse:hover,
-.sb-tab-participants-link:hover {
-  background: color-mix(in srgb, var(--sb-font-color), transparent 92%);
 }
 
 /* The shared list, tightened to fit the sidebar. */
 .sb-tab-participants .sb-session-participants-section-title {
   margin: 0.5rem 0 0;
-  font-size: 0.625rem;
+  font-size: var(--sb-font-size-10);
 }
 
 .sb-tab-participants .sb-session-participants-list-item {
@@ -393,17 +376,11 @@
 }
 
 .sb-tab-participants .sb-session-participants-list-name {
-  font-size: 0.8125rem;
+  font-size: var(--sb-font-size-13);
 }
 
 .sb-tab-participants .sb-session-participants-list-location {
-  font-size: 0.6875rem;
-}
-
-.sb-tab-participants .sb-ask-come-back {
-  min-height: 1.875rem;
-  padding: 0 0.625rem;
-  font-size: 0.6875rem;
+  font-size: var(--sb-font-size-11);
 }
 
 .sb-tab-participants-footer {
@@ -412,23 +389,7 @@
   border-top: 1px solid var(--sb-divider-color);
   display: flex;
   flex-direction: column;
-}
-
-.sb-tab-participants-link {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2.25rem;
-  padding: 0 0.25rem;
-  border: none;
-  border-radius: 0.5rem;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-align: start;
-  cursor: pointer;
+  align-items: flex-start;
 }
 
 .sb-session-settings-follow-option:hover:not(:disabled) {
@@ -446,7 +407,4 @@
   background: color-mix(in srgb, var(--sb-primary-color), transparent 88%);
   color: var(--sb-primary-color);
   font-weight: 600;
-}
-.sb-tab-participants-link .material-symbols-outlined {
-  font-size: 1rem;
 }

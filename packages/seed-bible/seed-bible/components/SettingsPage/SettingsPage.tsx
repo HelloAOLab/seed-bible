@@ -1,6 +1,14 @@
+import { EmptyState } from "../EmptyState/EmptyState";
+import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./SettingsPage.css";
 import { localizedThemeName } from "./localizedThemeName";
 import { useSignal } from "@preact/signals";
+import { useEffect } from "preact/hooks";
+import { lazy, Suspense } from "preact/compat";
+import {
+  countUnlockTap,
+  devToolsUnlocked,
+} from "../../app/devTools/devToolsUnlock";
 import { ScriptureLineHeightIcon } from "../icons";
 import { SearchBar } from "../SearchBar/SearchBar";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -11,7 +19,9 @@ import {
   type TextSize,
   type UISize,
   type VerseSelectionEffects,
+  type ViewingAreaIndicators,
 } from "../../managers/SettingsManager";
+import { VIEWING_AREA_HOSTS_ONLY_MIN_USERS } from "../../managers/SessionsManager";
 import {
   DARK_THEME,
   LIGHT_THEME,
@@ -43,6 +53,12 @@ import { useExtensionCatalog } from "./useExtensionCatalog";
 
 export { AddExtensionFromLink } from "./useExtensionCatalog";
 import { ExtensionTile } from "../ExtensionConsentModal/ExtensionConsentModal";
+import { Button } from "../Button/Button";
+import { SEED_BIBLE_DOCS_URL } from "../../app/publicLinks";
+import { IconButton } from "../IconButton/IconButton";
+import { SettingRow } from "../SettingRow/SettingRow";
+import { Switch } from "../Switch/Switch";
+import { SelectField } from "../Select/Select";
 
 function FlagImg({ cc }: { cc: string }) {
   return (
@@ -62,18 +78,67 @@ function FlagImg({ cc }: { cc: string }) {
 
 const FONT_SIZE_OPTIONS: TextSize[] = ["XS", "S", "M", "L", "XL", "XXL"];
 
-function SettingsBreadcrumbs(props: { onBack: () => void; trail: string[] }) {
+// English only, like the rest of the developer tools: they're for the team,
+// not for translators.
+const DEVELOPER_VIEW_LABEL = "Developer";
+const DEVELOPER_UNAVAILABLE_TITLE = "Couldn't load the developer tools";
+const DEVELOPER_UNAVAILABLE_HINT =
+  "Check your connection, then reload the page.";
+
+// Its own chunk, fetched only when someone opens the view after unlocking the
+// developer tools (see app/devTools/devToolsUnlock.ts). The native-build test
+// is spelled out rather than using DEV_TOOLS_SUPPORTED: only a condition the
+// bundler can read here lets it leave the chunk out of the native apps.
+// A failed download (offline, or the file was removed by a deploy since the
+// page loaded) shows a note instead of crashing Settings: nothing catches the
+// error otherwise. `lazy` keeps the note until a reload.
+const DeveloperSettingsView =
+  import.meta.env.MODE !== "native"
+    ? lazy(() =>
+        import("./DeveloperSettingsView")
+          .then((m) => ({ default: m.DeveloperSettingsView }))
+          .catch(() => ({ default: DeveloperSettingsUnavailable }))
+      )
+    : null;
+
+function DeveloperSettingsUnavailable(props: { state: SeedBibleState }) {
+  const { t } = useI18n();
+  return (
+    <div className="sb-settings-page">
+      <SettingsBreadcrumbs
+        onBack={() => {
+          props.state.sidebar.requestedSettingsView.value = "main";
+        }}
+        trail={[
+          t("page-settings", { defaultValue: "Page settings" }),
+          DEVELOPER_VIEW_LABEL,
+        ]}
+      />
+      <EmptyState
+        size="panel"
+        icon="cloud_off"
+        title={DEVELOPER_UNAVAILABLE_TITLE}
+      >
+        {DEVELOPER_UNAVAILABLE_HINT}
+      </EmptyState>
+    </div>
+  );
+}
+
+export function SettingsBreadcrumbs(props: {
+  onBack: () => void;
+  trail: string[];
+}) {
   const { t } = useI18n();
   return (
     <div className="sb-settings-breadcrumbs">
-      <button
+      <IconButton
+        size="sm"
         className="sb-settings-breadcrumbs-back"
+        icon="arrow_back"
+        label={t("back", { defaultValue: "Back" })}
         onClick={props.onBack}
-        aria-label={t("back", { defaultValue: "Back" })}
-        title={t("back", { defaultValue: "Back" })}
-      >
-        <span className="material-symbols-outlined">arrow_back</span>
-      </button>
+      />
       {props.trail.map((item, index) => (
         <span key={index} className="sb-settings-breadcrumbs-item">
           {index > 0 && (
@@ -96,7 +161,7 @@ function SettingsBreadcrumbs(props: { onBack: () => void; trail: string[] }) {
   );
 }
 
-function SettingsHero(props: {
+export function SettingsHero(props: {
   icon: string;
   title: string;
   description?: string;
@@ -322,9 +387,19 @@ function CustomizationSystemCard(props: {
   const { customizations } = props.state;
   const { t } = useI18n();
   const isSelected = customizations.isFollowingSystemScheme.value;
-  const halves = [LIGHT_THEME.id, DARK_THEME.id].map((presetId) => {
+
+  const halves = [
+    {
+      presetId: LIGHT_THEME.id,
+      variantId: props.customization.defaultLightVariantId,
+    },
+    {
+      presetId: DARK_THEME.id,
+      variantId: props.customization.defaultDarkVariantId,
+    },
+  ].map(({ presetId, variantId }) => {
     const variant = props.customization.variants.find(
-      (v) => v.baseTheme === presetId
+      (v) => v.id === variantId
     );
     return {
       presetId,
@@ -468,20 +543,23 @@ function DisplayAndThemeSettingsView(props: { state: SeedBibleState }) {
           >
             {t("scripture-settings-font-size-example", { defaultValue: "A" })}
           </button>
-          <button
-            type="button"
-            className="sb-scripture-quick-btn"
-            onClick={handleCycleLineHeight}
-            aria-label={t("change-line-spacing", {
-              defaultValue: "Change line spacing",
-            })}
-            title={t("line-spacing_lineHeight", {
+          <TooltipTrigger
+            label={t("line-spacing_lineHeight", {
               lineHeight: currentLineHeight,
               defaultValue: `Line spacing: ${currentLineHeight}`,
             })}
           >
-            <ScriptureLineHeightIcon index={lineHeightIndex} />
-          </button>
+            <button
+              type="button"
+              className="sb-scripture-quick-btn"
+              onClick={handleCycleLineHeight}
+              aria-label={t("change-line-spacing", {
+                defaultValue: "Change line spacing",
+              })}
+            >
+              <ScriptureLineHeightIcon index={lineHeightIndex} />
+            </button>
+          </TooltipTrigger>
         </div>
 
         {!isMobile && (
@@ -534,356 +612,301 @@ function DisplayAndThemeSettingsView(props: { state: SeedBibleState }) {
           </>
         )}
 
-        <div className="sb-settings-field-row">
-          <label className="sb-settings-field-label" htmlFor="sb-font-select">
-            {t("scripture-font", { defaultValue: "Scripture Font" })}
-          </label>
-          <select
-            id="sb-font-select"
-            className="sb-settings-language-select"
-            value={current.fontOverride ?? "default"}
-            onChange={(event: Event) => {
-              const target = event.currentTarget as HTMLSelectElement;
-              if (target.value === "default") {
-                settings.setFontOverride(undefined);
-              } else {
-                settings.setFontOverride(target.value);
-              }
-            }}
-          >
-            {[
-              {
-                value: "default",
-                name: t("default", { defaultValue: "Default" }),
-              },
-              ...CUSTOMIZATION_FONT_PRESETS,
-            ].map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        <SelectField
+          id="sb-font-select"
+          className="sb-settings-select-field"
+          label={t("scripture-font", { defaultValue: "Scripture Font" })}
+          value={current.fontOverride ?? "default"}
+          onValueChange={(value) => {
+            if (value === "default") {
+              settings.setFontOverride(undefined);
+            } else {
+              settings.setFontOverride(value);
+            }
+          }}
+        >
+          {[
+            {
+              value: "default",
+              name: t("default", { defaultValue: "Default" }),
+            },
+            ...CUSTOMIZATION_FONT_PRESETS,
+          ].map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.name}
+            </option>
+          ))}
+        </SelectField>
 
         <h3 className="sb-settings-subheading">
           {t("scripture-elements", { defaultValue: "Scripture elements" })}
         </h3>
 
-        <div className="sb-settings-toggle-row">
-          <label
-            className="sb-settings-toggle-label"
-            htmlFor="sb-show-scripture-headings"
-          >
-            {t("show-headings", { defaultValue: "Show headings" })}
-          </label>
-          <input
-            id="sb-show-scripture-headings"
-            type="checkbox"
+        <SettingRow
+          label={t("show-headings", { defaultValue: "Show headings" })}
+        >
+          <Switch
             checked={current.scriptureElements.showHeadings}
-            onChange={(event: Event) => {
+            onToggled={(checked) => {
               settings.setScriptureElements({
-                showHeadings: (event.currentTarget as HTMLInputElement).checked,
+                showHeadings: checked,
               });
             }}
           />
-        </div>
+        </SettingRow>
 
-        <div className="sb-settings-toggle-row">
-          <label
-            className="sb-settings-toggle-label"
-            htmlFor="sb-show-scripture-verse-numbers"
-          >
-            {t("show-verse-numbers", { defaultValue: "Show verse numbers" })}
-          </label>
-          <input
-            id="sb-show-scripture-verse-numbers"
-            type="checkbox"
+        <SettingRow
+          label={t("show-verse-numbers", {
+            defaultValue: "Show verse numbers",
+          })}
+        >
+          <Switch
             checked={current.scriptureElements.showVerseNumbers}
-            onChange={(event: Event) => {
+            onToggled={(checked) => {
               settings.setScriptureElements({
-                showVerseNumbers: (event.currentTarget as HTMLInputElement)
-                  .checked,
+                showVerseNumbers: checked,
               });
             }}
           />
-        </div>
+        </SettingRow>
 
-        <div className="sb-settings-toggle-row">
-          <label
-            className="sb-settings-toggle-label"
-            htmlFor="sb-show-scripture-footnotes"
-          >
-            {t("show-footnotes", { defaultValue: "Show footnotes" })}
-          </label>
-          <input
-            id="sb-show-scripture-footnotes"
-            type="checkbox"
+        <SettingRow
+          label={t("show-footnotes", { defaultValue: "Show footnotes" })}
+        >
+          <Switch
             checked={current.scriptureElements.showFootnotes}
-            onChange={(event: Event) => {
+            onToggled={(checked) => {
               settings.setScriptureElements({
-                showFootnotes: (event.currentTarget as HTMLInputElement)
-                  .checked,
+                showFootnotes: checked,
               });
             }}
           />
-        </div>
+        </SettingRow>
 
-        <div className="sb-settings-toggle-row">
-          <label
-            className="sb-settings-toggle-label"
-            htmlFor="sb-show-scripture-highlights"
-          >
-            {t("show-highlights", { defaultValue: "Show highlights" })}
-          </label>
-          <input
-            id="sb-show-scripture-highlights"
-            type="checkbox"
+        <SettingRow
+          label={t("show-highlights", { defaultValue: "Show highlights" })}
+        >
+          <Switch
             checked={current.scriptureElements.showHighlights}
-            onChange={(event: Event) => {
+            onToggled={(checked) => {
               settings.setScriptureElements({
-                showHighlights: (event.currentTarget as HTMLInputElement)
-                  .checked,
+                showHighlights: checked,
               });
             }}
           />
-        </div>
+        </SettingRow>
 
-        <div className="sb-settings-toggle-row">
-          <label
-            className="sb-settings-toggle-label"
-            htmlFor="sb-show-red-lettering"
-          >
-            {t("show-red-lettering", { defaultValue: "Show red lettering" })}
-          </label>
-          <input
-            id="sb-show-red-lettering"
-            type="checkbox"
+        <SettingRow
+          label={t("show-red-lettering", {
+            defaultValue: "Show red lettering",
+          })}
+        >
+          <Switch
             checked={current.scriptureElements.showRedLettering}
-            onChange={(event: Event) => {
+            onToggled={(checked) => {
               settings.setScriptureElements({
-                showRedLettering: (event.currentTarget as HTMLInputElement)
-                  .checked,
+                showRedLettering: checked,
               });
             }}
           />
-        </div>
+        </SettingRow>
 
         <h3 className="sb-settings-subheading">
           {t("discovered-content", { defaultValue: "Discovered Content" })}
         </h3>
 
-        <div className="sb-settings-toggle-row">
-          <label
-            className="sb-settings-toggle-label"
-            htmlFor="sb-show-discovered-content"
-          >
-            {t("show-discovered-content", {
-              defaultValue: "Show discovered content",
-            })}
-          </label>
-          <input
-            id="sb-show-discovered-content"
-            type="checkbox"
+        <SettingRow
+          label={t("show-discovered-content", {
+            defaultValue: "Show discovered content",
+          })}
+        >
+          <Switch
             checked={current.discoveredContent.showContent}
-            onChange={(event: Event) => {
+            onToggled={(checked) => {
               settings.setDiscoveredContent({
-                showContent: (event.currentTarget as HTMLInputElement).checked,
+                showContent: checked,
               });
             }}
           />
-        </div>
+        </SettingRow>
+
+        <SettingRow
+          label={t("show-discovered-content-in-sessions", {
+            defaultValue: "Show in shared sessions",
+          })}
+          description={t("show-discovered-content-in-sessions-description", {
+            defaultValue: "Only you see it. Others in the session won't.",
+          })}
+        >
+          <Switch
+            checked={current.discoveredContent.showInSharedSessions}
+            onToggled={(checked) => {
+              settings.setDiscoveredContent({
+                showInSharedSessions: checked,
+              });
+            }}
+          />
+        </SettingRow>
         <h3 className="sb-settings-subheading">
           {t("session", { defaultValue: "Session" })}
         </h3>
-        <div className="sb-settings-field-row">
-          <label
-            className="sb-settings-field-label"
-            htmlFor="sb-verse-selection-effects"
-          >
-            {t("verse-selection-effects", {
-              defaultValue: "Verse Selection Effects",
+        <SelectField
+          id="sb-verse-selection-effects"
+          className="sb-settings-select-field"
+          label={t("verse-selection-effects", {
+            defaultValue: "Verse Selection Effects",
+          })}
+          value={current.verseSelectionEffects ?? "default"}
+          onValueChange={(value) => {
+            settings.setVerseSelectionEffects(value as VerseSelectionEffects);
+          }}
+        >
+          <option value="default">
+            {t("default", { defaultValue: "Default" })}
+          </option>
+          <option value="enabled">
+            {t("enabled", { defaultValue: "Enabled" })}
+          </option>
+          <option value="disabled">
+            {t("disabled", { defaultValue: "Disabled" })}
+          </option>
+        </SelectField>
+        <SelectField
+          id="sb-viewing-area-indicators"
+          className="sb-settings-select-field"
+          label={t("viewing-area-indicators", {
+            defaultValue: "Viewing areas",
+          })}
+          hint={t("viewing-area-indicators-desc", {
+            count: VIEWING_AREA_HOSTS_ONLY_MIN_USERS,
+            defaultValue:
+              "Default follows the session: everyone's place when fewer than {{count}} people are here, and only hosts at {{count}} or more. Hosts only hides the other bars on your screen, even when the session is showing everyone. Everyone cannot show those bars when the host has set the session to hosts only.",
+          })}
+          value={current.viewingAreaIndicators ?? "default"}
+          onValueChange={(value) => {
+            settings.setViewingAreaIndicators(value as ViewingAreaIndicators);
+          }}
+        >
+          <option value="default">
+            {t("default", { defaultValue: "Default" })}
+          </option>
+          <option value="everyone">
+            {t("session-settings-viewing-areas-everyone", {
+              defaultValue: "Everyone",
             })}
-          </label>
-
-          <select
-            id="sb-verse-selection-effects"
-            className="sb-settings-language-select"
-            value={current.verseSelectionEffects ?? "default"}
-            onChange={(event: Event) => {
-              const target = event.currentTarget as HTMLSelectElement;
-
-              settings.setVerseSelectionEffects(
-                target.value as VerseSelectionEffects
-              );
-            }}
-          >
-            <option value="default">
-              {t("default", { defaultValue: "Default" })}
-            </option>
-            <option value="enabled">
-              {t("enabled", { defaultValue: "Enabled" })}
-            </option>
-            <option value="disabled">
-              {t("disabled", { defaultValue: "Disabled" })}
-            </option>
-          </select>
-        </div>
+          </option>
+          <option value="hosts-only">
+            {t("session-settings-viewing-areas-hosts-only", {
+              defaultValue: "Hosts only",
+            })}
+          </option>
+        </SelectField>
         <h3 className="sb-settings-subheading">
           {t("display", { defaultValue: "Display" })}
         </h3>
 
-        <div className="sb-settings-field-row">
-          <label
-            className="sb-settings-field-label"
-            htmlFor="sb-ui-size-select"
-          >
-            {t("ui-size", { defaultValue: "UI size" })}
-          </label>
-          <select
-            id="sb-ui-size-select"
-            className="sb-settings-language-select"
-            value={current.uiSize}
-            onChange={(event: Event) => {
-              const target = event.currentTarget as HTMLSelectElement;
-              settings.setUISize(target.value as UISize);
-            }}
-          >
-            {UI_SIZE_OPTIONS.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </select>
-        </div>
+        <SelectField
+          id="sb-ui-size-select"
+          className="sb-settings-select-field"
+          label={t("ui-size", { defaultValue: "UI size" })}
+          value={current.uiSize}
+          onValueChange={(value) => {
+            settings.setUISize(value as UISize);
+          }}
+        >
+          {UI_SIZE_OPTIONS.map((size) => (
+            <option key={size} value={size}>
+              {size}
+            </option>
+          ))}
+        </SelectField>
 
-        <div className="sb-settings-field-row">
-          <label
-            className="sb-settings-field-label"
-            htmlFor="sb-book-orientation-select"
-          >
-            {t("book-order", { defaultValue: "Book order" })}
-          </label>
-          <select
-            id="sb-book-orientation-select"
-            className="sb-settings-language-select"
-            value={current.bookOrientation}
-            onChange={(event: Event) => {
-              const target = event.currentTarget as HTMLSelectElement;
-              settings.setBookOrientation(target.value as BookOrientation);
-            }}
-          >
-            <option value="traditional">
-              {t("traditional", { defaultValue: "Traditional" })}
-            </option>
-            <option value="tanakh">
-              {t("tanakh", { defaultValue: "Tanakh" })}
-            </option>
-          </select>
-        </div>
-        <div className="sb-settings-toggle-row">
-          <label
-            className="sb-settings-toggle-label"
-            htmlFor="sb-keep-screen-awake"
-          >
-            {t("keep-screen-awake", { defaultValue: "Keep screen awake" })}
-          </label>
-          <input
-            id="sb-keep-screen-awake"
-            type="checkbox"
+        <SelectField
+          id="sb-book-orientation-select"
+          className="sb-settings-select-field"
+          label={t("book-order", { defaultValue: "Book order" })}
+          value={current.bookOrientation}
+          onValueChange={(value) => {
+            settings.setBookOrientation(value as BookOrientation);
+          }}
+        >
+          <option value="traditional">
+            {t("traditional", { defaultValue: "Traditional" })}
+          </option>
+          <option value="tanakh">
+            {t("tanakh", { defaultValue: "Tanakh" })}
+          </option>
+        </SelectField>
+        <SettingRow
+          label={t("keep-screen-awake", { defaultValue: "Keep screen awake" })}
+        >
+          <Switch
             checked={current.keepScreenAwake}
-            onChange={(event: Event) => {
-              settings.setKeepScreenAwake(
-                (event.currentTarget as HTMLInputElement).checked
-              );
+            onToggled={(checked) => {
+              settings.setKeepScreenAwake(checked);
             }}
           />
-        </div>
+        </SettingRow>
 
-        <div className="sb-settings-toggle-row">
-          <label
-            className="sb-settings-toggle-label"
-            htmlFor="sb-ask-to-switch-ui-language"
-          >
-            {t("ask-to-switch-ui-language", {
-              defaultValue: "Offer to switch language with translation",
-            })}
-          </label>
-          <input
-            id="sb-ask-to-switch-ui-language"
-            type="checkbox"
+        <SettingRow
+          label={t("ask-to-switch-ui-language", {
+            defaultValue: "Offer to switch language with translation",
+          })}
+        >
+          <Switch
             checked={current.askToSwitchUiLanguage}
-            onChange={(event: Event) => {
-              settings.setAskToSwitchUiLanguage(
-                (event.currentTarget as HTMLInputElement).checked
-              );
+            onToggled={(checked) => {
+              settings.setAskToSwitchUiLanguage(checked);
             }}
           />
-        </div>
+        </SettingRow>
 
         <h3 className="sb-settings-subheading">
           {t("selection-ui", { defaultValue: "Selection UI" })}
         </h3>
 
-        <div className="sb-settings-toggle-row">
-          <label
-            className="sb-settings-toggle-label"
-            htmlFor="sb-show-selected-items"
-          >
-            {t("show-selected-items", { defaultValue: "Show selected items" })}
-          </label>
-          <input
-            id="sb-show-selected-items"
-            type="checkbox"
+        <SettingRow
+          label={t("show-selected-items", {
+            defaultValue: "Show selected items",
+          })}
+        >
+          <Switch
             checked={current.selectionUI.showSelectedItems}
-            onChange={(event: Event) => {
+            onToggled={(checked) => {
               settings.setSelectionUI({
-                showSelectedItems: (event.currentTarget as HTMLInputElement)
-                  .checked,
+                showSelectedItems: checked,
               });
             }}
           />
-        </div>
+        </SettingRow>
 
-        <div className="sb-settings-toggle-row">
-          <label
-            className="sb-settings-toggle-label"
-            htmlFor="sb-show-highlight-colors"
-          >
-            {t("show-highlight-colors", {
-              defaultValue: "Show highlight colors",
-            })}
-          </label>
-          <input
-            id="sb-show-highlight-colors"
-            type="checkbox"
+        <SettingRow
+          label={t("show-highlight-colors", {
+            defaultValue: "Show highlight colors",
+          })}
+        >
+          <Switch
             checked={current.selectionUI.showHighlightColors}
-            onChange={(event: Event) => {
+            onToggled={(checked) => {
               settings.setSelectionUI({
-                showHighlightColors: (event.currentTarget as HTMLInputElement)
-                  .checked,
+                showHighlightColors: checked,
               });
             }}
           />
-        </div>
+        </SettingRow>
 
-        <div className="sb-settings-toggle-row">
-          <label
-            className="sb-settings-toggle-label"
-            htmlFor="sb-show-icon-text"
-          >
-            {t("show-icon-text", { defaultValue: "Show icon text" })}
-          </label>
-          <input
-            id="sb-show-icon-text"
-            type="checkbox"
+        <SettingRow
+          label={t("show-icon-text", { defaultValue: "Show icon text" })}
+        >
+          <Switch
             checked={current.selectionUI.showIconText}
-            onChange={(event: Event) => {
+            onToggled={(checked) => {
               settings.setSelectionUI({
-                showIconText: (event.currentTarget as HTMLInputElement).checked,
+                showIconText: checked,
               });
             }}
           />
-        </div>
+        </SettingRow>
       </section>
     </div>
   );
@@ -983,9 +1006,9 @@ function ExtensionsSettingsView(props: { state: SeedBibleState }) {
           {title}
         </h2>
         {entries.length === 0 ? (
-          <div className="sb-settings-empty-state">
-            <p>{emptyMessage}</p>
-          </div>
+          <EmptyState className="sb-settings-empty-state">
+            {emptyMessage}
+          </EmptyState>
         ) : (
           <ul className="sb-extensions-group">
             {entries.map(renderExtensionRow)}
@@ -1014,6 +1037,9 @@ function ExtensionsSettingsView(props: { state: SeedBibleState }) {
         installState={catalog.installStateOf(openEntry)}
         extensions={extensions}
         people={catalog.people}
+        reviews={state.extensionReviews}
+        modals={state.modals}
+        builtIn={catalog.isBuiltIn(openEntry)}
         breadcrumbs={
           <SettingsBreadcrumbs
             onBack={() => (openExtensionId.value = null)}
@@ -1051,13 +1077,11 @@ function ExtensionsSettingsView(props: { state: SeedBibleState }) {
           </p>
         )}
         {catalog.entries.length === 0 ? (
-          <div className="sb-settings-empty-state">
-            <p>
-              {t("no-extensions-available", {
-                defaultValue: "No extensions available.",
-              })}
-            </p>
-          </div>
+          <EmptyState className="sb-settings-empty-state">
+            {t("no-extensions-available", {
+              defaultValue: "No extensions available.",
+            })}
+          </EmptyState>
         ) : (
           <>
             <SearchBar
@@ -1068,13 +1092,11 @@ function ExtensionsSettingsView(props: { state: SeedBibleState }) {
               placeholder={t("extensions-search")}
             />
             {query && shownExtensions.length === 0 ? (
-              <div className="sb-settings-empty-state" role="status">
-                <p>
-                  {t("extensions-search-no-matches", {
-                    query: searchQuery.value.trim(),
-                  })}
-                </p>
-              </div>
+              <EmptyState className="sb-settings-empty-state" role="status">
+                {t("extensions-search-no-matches", {
+                  query: searchQuery.value.trim(),
+                })}
+              </EmptyState>
             ) : (
               <>
                 {renderSection(
@@ -1111,16 +1133,25 @@ function ExtensionsSettingsView(props: { state: SeedBibleState }) {
           t={t}
         />
 
-        <button
-          type="button"
+        <Button
+          size="lg"
+          shape="pill"
+          icon="link"
           className="sb-extensions-add-link-button"
           onClick={openAddFromLink}
         >
-          <span className="material-symbols-outlined" aria-hidden="true">
-            link
-          </span>
           {t("extension-add-link-label")}
-        </button>
+        </Button>
+        <Button
+          size="lg"
+          shape="pill"
+          icon="menu_book"
+          className="sb-extensions-add-link-button"
+          href={SEED_BIBLE_DOCS_URL}
+          target="_blank"
+        >
+          {t("docs-link-label", { defaultValue: "Docs" })}
+        </Button>
       </section>
     </div>
   );
@@ -1149,7 +1180,10 @@ function SettingsVersionFooter() {
     <button
       type="button"
       className="sb-settings-version"
-      onClick={onCopy}
+      onClick={() => {
+        onCopy();
+        countUnlockTap();
+      }}
       title={t("copy", { defaultValue: "Copy" })}
     >
       {copied.value
@@ -1163,8 +1197,11 @@ function SettingsVersionFooter() {
   );
 }
 
-function SettingsMainView(props: { state: SeedBibleState }) {
-  const { state } = props;
+function SettingsMainView(props: {
+  state: SeedBibleState;
+  showDeveloper: boolean;
+}) {
+  const { state, showDeveloper } = props;
   const { branding } = useAppConfig();
   const { t, language, availableLanguages, setLanguage } = useI18n();
 
@@ -1327,14 +1364,29 @@ function SettingsMainView(props: { state: SeedBibleState }) {
               </button>
             </li>
           )}
+          {showDeveloper && (
+            <li>
+              <button
+                className="sb-settings-nav-item"
+                onClick={() => onNavigate("developer")}
+              >
+                <span className="sb-settings-nav-icon">
+                  <MaterialIcon>code</MaterialIcon>
+                </span>
+                <span className="sb-settings-nav-label">
+                  {DEVELOPER_VIEW_LABEL}
+                </span>
+                <span className="material-symbols-outlined rtl-mirror">
+                  chevron_right
+                </span>
+              </button>
+            </li>
+          )}
           <li>
             <div className="sb-settings-field-row">
-              <span className="sb-settings-field-label">
-                {t("language", { defaultValue: "Language" })}
-              </span>
               <SearchableSelect
                 id="sb-language-select"
-                buttonClassName="sb-settings-language-select"
+                label={t("language", { defaultValue: "Language" })}
                 value={language}
                 options={availableLanguages.map((languageCode) => {
                   const meta = LANG_META[languageCode];
@@ -1361,17 +1413,12 @@ function SettingsMainView(props: { state: SeedBibleState }) {
           </li>
           <li>
             <div className="sb-settings-field-row">
-              <button
-                className="sb-settings-action-button"
-                onClick={() => {
-                  window.open(
-                    "https://docs.google.com/forms/d/e/1FAIpQLSejiuVM8xguEHKZ2Kv5DX-jE98zYwxFiPwpYrFSmvVgMejZzQ/viewform",
-                    "_blank"
-                  );
-                }}
+              <Button
+                href="https://docs.google.com/forms/d/e/1FAIpQLSejiuVM8xguEHKZ2Kv5DX-jE98zYwxFiPwpYrFSmvVgMejZzQ/viewform"
+                target="_blank"
               >
                 {t("report-a-bug", { defaultValue: "Report a bug" })}
-              </button>
+              </Button>
             </div>
           </li>
         </ul>
@@ -1386,6 +1433,25 @@ export function SettingsPage(props: { state: SeedBibleState }) {
   // Honor a deep-link requested by the sidebar (e.g. `?settingsView=extensions`).
   const currentView = state.sidebar.requestedSettingsView;
 
+  // Whether this browser unlocked the developer tools is something the server
+  // can't know, so they wait for hydration (the main view shows until then).
+  const hasMounted = useSignal(false);
+  useEffect(() => {
+    hasMounted.value = true;
+  }, []);
+  const showDeveloper =
+    DeveloperSettingsView !== null &&
+    hasMounted.value &&
+    devToolsUnlocked.value;
+
+  if (currentView.value === "developer" && showDeveloper) {
+    return (
+      <Suspense fallback={null}>
+        <DeveloperSettingsView state={state} />
+      </Suspense>
+    );
+  }
+
   if (currentView.value === "display-and-theme") {
     return <DisplayAndThemeSettingsView state={state} />;
   }
@@ -1394,5 +1460,5 @@ export function SettingsPage(props: { state: SeedBibleState }) {
     return <ExtensionsSettingsView state={state} />;
   }
 
-  return <SettingsMainView state={state} />;
+  return <SettingsMainView state={state} showDeveloper={showDeveloper} />;
 }

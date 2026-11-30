@@ -37,12 +37,18 @@ import {
   nivBooks,
   translations,
 } from "./testUtils/mockBibleApiData";
-import { batch, signal } from "@preact/signals";
+import { batch, effect, signal } from "@preact/signals";
 import type { SharedDocument } from "@casual-simulation/aux-common/documents/SharedDocument";
 import type { Mock } from "vitest";
 import { BibleReaderToolbar } from "@packages/seed-bible/seed-bible/components/BibleReaderToolbar/BibleReaderToolbar";
 import type { UserInfo } from "@packages/seed-bible/seed-bible/managers";
 import { waitForCondition } from "../../references-extension/referencesTestState";
+import {
+  restoreViewport,
+  SIDEWAYS_PHONE,
+  SIDEWAYS_TABLET,
+  stubViewport,
+} from "../testUtils/stubViewport";
 
 // App defaults to the private API; shared mock maps target the free-use host.
 const PRIVATE_API_ENDPOINT = "https://vmfnri.helloao.org";
@@ -580,6 +586,53 @@ describe("createSeedBibleState", () => {
     });
   });
 
+  it("createSharedSession() carries on with the playlist being played, from the same step", async () => {
+    const state = await createState();
+    const items = [
+      { type: "html" as const, html: "<p>One</p>" },
+      { type: "html" as const, html: "<p>Two</p>" },
+      { type: "html" as const, html: "<p>Three</p>" },
+    ];
+    const playlist = {
+      id: "p1",
+      title: "Evening",
+      description: null,
+      items,
+    };
+    const playing = state.playlists.startPlaying(playlist, 0, {
+      history: false,
+    })!;
+    await playing.jumpTo(1);
+    // Moved within the queue, as a reorder would.
+    playing.reorderQueue(2, 0);
+    const session = createMockSharedSession("session-playing");
+    mockSessionsManager.createSession.mockResolvedValue(session);
+
+    await state.app.createSharedSession();
+
+    expect(session.readingState.enableExtension).toHaveBeenCalledWith(
+      "playlist",
+      {
+        playlists: [playlist],
+        queue: [items[2], items[0], items[1]],
+        step: 2,
+      }
+    );
+  });
+
+  it("createSharedSession() plays nothing on the new tab when nothing was playing", async () => {
+    const state = await createState();
+    const session = createMockSharedSession("session-idle");
+    mockSessionsManager.createSession.mockResolvedValue(session);
+
+    await state.app.createSharedSession();
+
+    expect(session.readingState.enableExtension).not.toHaveBeenCalledWith(
+      "playlist",
+      expect.anything()
+    );
+  });
+
   it("createSharedSession() captures a create_session posthog event", async () => {
     const mockPosthogCapture = vi.fn();
     (globalThis as any).posthog = {
@@ -668,21 +721,98 @@ describe("createSeedBibleState", () => {
       delete (globalThis as any).posthog;
     }
   });
+  it("sets isJoiningSession while a shared session is joining", async () => {
+    const session = createMockSharedSession("session-joining");
 
-  it("does not auto-join a shared session when sessionId is missing from URL tags", async () => {
+    let finishJoin!: (joinedSession: typeof session) => void;
+
+    mockSessionsManager.joinSession.mockReturnValue(
+      new Promise((resolve) => {
+        finishJoin = resolve;
+      })
+    );
+
     const state = await createState();
 
-    await waitFor(() => state.tabs.tabs.value.length >= 1);
+    const joinPromise = state.app.joinSharedSession("session-joining");
 
-    expect(mockSessionsManager.joinSession).not.toHaveBeenCalled();
-    expect(state.tabs.tabs.value).toHaveLength(1);
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    finishJoin(session);
+    await joinPromise;
+
+    expect(state.app.isJoiningSession.value).toBe(false);
+  });
+  it("resets isJoiningSession when joining a shared session fails", async () => {
+    let failJoin!: (error: Error) => void;
+
+    mockSessionsManager.joinSession.mockReturnValue(
+      new Promise((_, reject) => {
+        failJoin = reject;
+      })
+    );
+
+    const state = await createState();
+
+    const joinPromise = state.app.joinSharedSession("session-failing");
+
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    failJoin(new Error("Failed to join session"));
+
+    await expect(joinPromise).rejects.toThrow("Failed to join session");
+
+    expect(state.app.isJoiningSession.value).toBe(false);
+  });
+  it("keeps isJoiningSession true until all concurrent joins finish", async () => {
+    const firstSession = createMockSharedSession("session-1");
+    const secondSession = createMockSharedSession("session-2");
+
+    let finishFirst!: (joinedSession: typeof firstSession) => void;
+    let finishSecond!: (joinedSession: typeof secondSession) => void;
+
+    mockSessionsManager.joinSession.mockImplementation((id: string) => {
+      return new Promise((resolve) => {
+        if (id === "session-1") {
+          finishFirst = resolve;
+        } else {
+          finishSecond = resolve;
+        }
+      });
+    });
+
+    const state = await createStateWithTwoTabs();
+
+    const firstJoin = state.app.joinSharedSession("session-1");
+    const secondJoin = state.app.joinSharedSession("session-2");
+
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    finishFirst(firstSession);
+    await firstJoin;
+
+    // One join is still pending.
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    finishSecond(secondSession);
+    await secondJoin;
+
+    expect(state.app.isJoiningSession.value).toBe(false);
   });
 
   it("auto-joins a shared session when sessionId is present in the URL", async () => {
     const session = createMockSharedSession("url-session-123");
-    mockSessionsManager.joinSession.mockResolvedValue(session);
+
+    let finishJoin!: (joinedSession: typeof session) => void;
+
+    mockSessionsManager.joinSession.mockReturnValue(
+      new Promise((resolve) => {
+        finishJoin = resolve;
+      })
+    );
 
     window.history.replaceState(null, "", "?sessionId=url-session-123");
+
     try {
       const state = await createStateWithOptions({});
 
@@ -690,11 +820,22 @@ describe("createSeedBibleState", () => {
         () => mockSessionsManager.joinSession.mock.calls.length === 1
       );
 
-      // A link that names no chapter leaves the session wherever it is.
+      // The join is still pending, so the loading state must be true.
+      expect(state.app.isJoiningSession.value).toBe(true);
+
       expect(mockSessionsManager.joinSession).toHaveBeenCalledWith(
         "url-session-123",
         undefined
       );
+
+      // Complete the join.
+      finishJoin(session);
+
+      await waitFor(() =>
+        state.tabs.tabs.value.some((tab) => tab.sharedSession === session)
+      );
+
+      expect(state.app.isJoiningSession.value).toBe(false);
       expect(state.tabs.tabs.value).toHaveLength(2);
       expect(state.tabs.tabs.value[1]?.sharedSession).toBe(session);
       expect(state.tabs.selectedTabId.value).toBe("tab-2");
@@ -837,6 +978,7 @@ describe("createSeedBibleState", () => {
           state.app.currentToast.value?.message ===
           "Couldn't join the shared session"
       );
+      expect(state.app.isJoiningSession.value).toBe(false);
 
       const selected = state.tabs.tabs.value.find(
         (tab) => tab.id === state.tabs.selectedTabId.value
@@ -877,6 +1019,7 @@ describe("createSeedBibleState", () => {
           state.app.currentToast.value?.message ===
           "Couldn't join the shared session"
       );
+      expect(state.app.isJoiningSession.value).toBe(false);
 
       expect(state.tabs.tabs.value).toHaveLength(1);
       const [tab] = state.tabs.tabs.value;
@@ -1609,6 +1752,33 @@ describe("createSeedBibleState", () => {
     expect(state.panes.panes.value).toHaveLength(0);
   });
 
+  it("keeps a phone's playlist list open while the reader moves to the playlist's first passage", async () => {
+    jsdom.reconfigure({ url: "https://example.com?useFreeBibleAPI=true" });
+    const state = await createState();
+    (state.app.viewportWidth as unknown as { value: number }).value =
+      MOBILE_BREAKPOINT;
+    const readingState = state.tabs.tabs.value[0]!.readingState;
+    await waitFor(() => readingState.chapterData.value !== null);
+
+    state.playlists.startPlaying(
+      {
+        id: "p",
+        title: "Exodus",
+        description: null,
+        items: [{ type: "bible-verse", ref: { bookId: "EXO", chapter: 2 } }],
+      },
+      0,
+      { history: false }
+    );
+    await waitFor(() => readingState.bookId.value === "EXO");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(state.playlists.view.value).toBe("play_playlist");
+    expect(
+      state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
+    ).toBe(true);
+  });
+
   describe("viewport seeding and applyViewport()", () => {
     it("seeds the desktop viewport size when renderedAsMobile is false, ignoring the real window size", async () => {
       const state = await createTestSeedBibleState({
@@ -1656,6 +1826,157 @@ describe("createSeedBibleState", () => {
           configurable: true,
         });
       }
+    });
+
+    // The phone-vs-desktop styles all key off `<html data-sb-app-layout>`.
+    it("marks <html> with the layout it starts in, then the one the measured window calls for", async () => {
+      const originalWidth = window.innerWidth;
+      try {
+        const state = await createTestSeedBibleState({
+          config: { ...DEFAULT_APP_CONFIG, renderedAsMobile: true },
+        });
+        expect(document.documentElement.dataset.sbAppLayout).toBe("mobile");
+
+        Object.defineProperty(window, "innerWidth", {
+          value: 1234,
+          configurable: true,
+        });
+        state.app.applyViewport();
+        expect(document.documentElement.dataset.sbAppLayout).toBe("desktop");
+
+        Object.defineProperty(window, "innerWidth", {
+          value: 400,
+          configurable: true,
+        });
+        window.dispatchEvent(new Event("resize"));
+        expect(document.documentElement.dataset.sbAppLayout).toBe("mobile");
+      } finally {
+        Object.defineProperty(window, "innerWidth", {
+          value: originalWidth,
+          configurable: true,
+        });
+        document.documentElement.removeAttribute("data-sb-app-layout");
+      }
+    });
+
+    // `<html>` is shared by everything on the page, so a state that's been
+    // disposed must stop writing to it.
+    it("stops marking <html> once disposed", async () => {
+      try {
+        const state = await createTestSeedBibleState({
+          config: { ...DEFAULT_APP_CONFIG, renderedAsMobile: false },
+        });
+        expect(document.documentElement.dataset.sbAppLayout).toBe("desktop");
+
+        state.dispose();
+        (state.app.viewportWidth as unknown as { value: number }).value = 400;
+
+        expect(state.app.isMobile.value).toBe(true);
+        expect(document.documentElement.dataset.sbAppLayout).toBe("desktop");
+      } finally {
+        document.documentElement.removeAttribute("data-sb-app-layout");
+      }
+    });
+  });
+
+  describe("phones and tablets held sideways", () => {
+    afterEach(() => {
+      restoreViewport();
+      vi.unstubAllGlobals();
+      document.documentElement.removeAttribute("data-sb-app-layout");
+    });
+
+    // The server guessed "phone" from the user agent; the app then measures
+    // a phone that was already sideways. Width, pointer and screen have to
+    // land together, or the phone reads as desktop in between and the
+    // drawer closes under the reader's thumb.
+    it("keeps a sideways phone in the mobile layout, with the tabs drawer still open", async () => {
+      const state = await createTestSeedBibleState({
+        config: { ...DEFAULT_APP_CONFIG, renderedAsMobile: true },
+      });
+      state.sidebar.openSidebar();
+      const layouts: boolean[] = [];
+      const stop = effect(() => {
+        layouts.push(state.app.isMobile.value);
+      });
+
+      stubViewport(SIDEWAYS_PHONE);
+      state.app.applyViewport();
+      stop();
+
+      expect(layouts).toEqual([true]);
+      expect(state.sidebar.isMobileOpen.value).toBe(true);
+      expect(document.documentElement.dataset.sbAppLayout).toBe("mobile");
+    });
+
+    it("keeps a sideways tablet in the desktop layout", async () => {
+      const state = await createTestSeedBibleState();
+
+      stubViewport(SIDEWAYS_TABLET);
+      window.dispatchEvent(new Event("resize"));
+
+      expect(state.app.isMobile.value).toBe(false);
+    });
+
+    it("switches layout when the main pointer changes without a resize", async () => {
+      const setPointer = stubViewport({ ...SIDEWAYS_PHONE, pointer: "fine" });
+      const state = await createTestSeedBibleState();
+      state.app.applyViewport();
+      expect(state.app.isMobile.value).toBe(false);
+
+      setPointer("coarse");
+
+      expect(state.app.isMobile.value).toBe(true);
+    });
+
+    // An iPhone SE held sideways is 667 wide: inside the compact desktop
+    // band, whose overlay sidebar and scrim don't belong in the mobile layout.
+    it("doesn't treat a sideways phone as a compact desktop window", async () => {
+      const state = await createTestSeedBibleState();
+
+      stubViewport({
+        width: 667,
+        height: 375,
+        screen: { width: 375, height: 667 },
+        pointer: "coarse",
+      });
+      state.app.applyViewport();
+
+      expect(state.app.isMobile.value).toBe(true);
+      expect(state.app.isCompactDesktop.value).toBe(false);
+    });
+
+    it("still treats a desktop window of the same width as compact desktop", async () => {
+      const state = await createTestSeedBibleState();
+
+      stubViewport({
+        width: 667,
+        height: 800,
+        screen: { width: 1920, height: 1080 },
+      });
+      state.app.applyViewport();
+
+      expect(state.app.isMobile.value).toBe(false);
+      expect(state.app.isCompactDesktop.value).toBe(true);
+    });
+
+    // The native iPad app guesses "phone" (renderedAsMobile) but has no
+    // server markup to match, so it starts from the real window rather than
+    // drawing the mobile layout first and switching.
+    it("starts from the real window, not the server's guess, when asked to measure", async () => {
+      stubViewport(SIDEWAYS_TABLET);
+
+      const measured = await createTestSeedBibleState({
+        config: { ...DEFAULT_APP_CONFIG, renderedAsMobile: true },
+        measureViewport: true,
+      });
+      expect(measured.app.isMobile.value).toBe(false);
+      expect(document.documentElement.dataset.sbAppLayout).toBe("desktop");
+
+      const guessed = await createTestSeedBibleState({
+        config: { ...DEFAULT_APP_CONFIG, renderedAsMobile: true },
+      });
+      expect(guessed.app.isMobile.value).toBe(true);
     });
   });
 
@@ -4658,9 +4979,7 @@ describe("editors opened from Profile and Your content", () => {
   }
 
   function playlistEditorBack() {
-    return container.querySelector(
-      '.sb-discover-title-row button[aria-label="Back"]'
-    );
+    return container.querySelector(".sb-pe-panel-header .sb-pe-back");
   }
 
   // Docked rather than fullscreen, so a plan being built can take verses
@@ -4679,7 +4998,9 @@ describe("editors opened from Profile and Your content", () => {
     expect(state.isProfileOpen.value).toBe(false);
   });
 
-  it("returns to Your content when backing out of a playlist edited from there", async () => {
+  // A playlist that's been saved closes to its own page, wherever the editor
+  // was opened from.
+  it("goes to the playlist's page when backing out of a playlist edited from Your content", async () => {
     const state = await signedInDesktopState();
     state.playlists.userPlaylists.value = [htmlPlaylist()];
     state.openYourContent();
@@ -4691,6 +5012,29 @@ describe("editors opened from Profile and Your content", () => {
         (item) => item.textContent?.includes("Edit")
       )
     );
+    expect(state.isYourContentOpen.value).toBe(false);
+
+    await renderPane(state, DISCOVER_PANE_ID);
+    click(playlistEditorBack());
+
+    expect(state.playlists.editingPlaylist.value).toBeNull();
+    expect(state.isYourContentOpen.value).toBe(false);
+    expect(state.playlists.playlistPage.value?.item.id).toBe(htmlPlaylist().id);
+  });
+
+  // One never saved has no page, so it goes back to where it was started.
+  it("returns to Your content when backing out of a new playlist started there", async () => {
+    const state = await signedInDesktopState();
+    state.openYourContent();
+    await renderPane(state, YOUR_CONTENT_PANE_ID);
+
+    click(container.querySelector(".sb-content-create"));
+    click(
+      Array.from(document.body.querySelectorAll(".sb-context-menu-item")).find(
+        (item) => item.textContent?.includes("Playlist")
+      )
+    );
+    await waitFor(() => state.playlists.editingPlaylist.value !== null);
     expect(state.isYourContentOpen.value).toBe(false);
 
     await renderPane(state, DISCOVER_PANE_ID);
@@ -4739,7 +5083,7 @@ describe("closing the Discover pane while a playlist plays", () => {
     return state;
   }
 
-  it("stops playback when the user closes the pane from its close button", async () => {
+  it("has no close button, and stops playback from its back button, back to Discover", async () => {
     const state = await playInDiscoverPane();
     const pane = state.panes.panes.value.find(
       (item) => item.id === DISCOVER_PANE_ID
@@ -4755,16 +5099,17 @@ describe("closing the Discover pane while a playlist plays", () => {
       );
     });
 
+    expect(
+      container.querySelector(".sb-discover-panel-header-close")
+    ).toBeNull();
     act(() => {
       container
-        .querySelector(".sb-discover-panel-header-close")!
+        .querySelector('[aria-label="Close playlist"]')!
         .dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
     await waitFor(() => state.playlists.playing.value === null);
-    expect(
-      state.panes.panes.value.some((item) => item.id === DISCOVER_PANE_ID)
-    ).toBe(false);
+    expect(state.playlists.view.value).toBe("discover");
   });
 
   it("keeps playing when the pane is closed by the app rather than the user", async () => {
