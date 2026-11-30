@@ -11,7 +11,10 @@ import type { Save } from "@packages/seed-bible/seed-bible/managers/SavesManager
 import {
   createBookmarksManager,
   type Bookmark,
+  type BookmarksManager,
+  type BookmarksPayload,
 } from "@packages/seed-bible/seed-bible/managers/BookmarksManager";
+import { createInMemoryRecordStore } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
 import type { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import type { Playlist } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
@@ -238,6 +241,33 @@ async function confirmDelete(dialog: HTMLElement) {
   });
 }
 
+/**
+ * A real in-memory store whose saves can be made to fail, the way a full or
+ * blocked device storage does.
+ */
+function bookmarksDeviceStore() {
+  const store = createInMemoryRecordStore<BookmarksPayload>();
+  let saveError: Error | null = null;
+  return {
+    store: {
+      ...store,
+      update: async (...args: Parameters<typeof store.update>) => {
+        if (saveError) throw saveError;
+        return store.update(...args);
+      },
+    },
+    failSaves: (error: Error) => {
+      saveError = error;
+    },
+  };
+}
+
+/**
+ * Every bookmarks manager a test made, so their sync managers (and any retry
+ * timer a failed upload started) are stopped before the next test.
+ */
+const bookmarkManagers: BookmarksManager[] = [];
+
 function createState(options: StateOptions = {}) {
   const load = vi.fn(async () => {});
   const removeAnnotation = vi.fn(() => {});
@@ -290,13 +320,16 @@ function createState(options: StateOptions = {}) {
       return { success: true };
     }
   );
+  const deviceStore = bookmarksDeviceStore();
   const bookmarks = createBookmarksManager(
     {
       getData: getBookmarksRecord,
       recordData: writeBookmarksRecord,
     } as unknown as CasualOSManager,
-    login as unknown as LoginManager
+    login as unknown as LoginManager,
+    { store: deviceStore.store }
   );
+  bookmarkManagers.push(bookmarks);
   const closeModal = vi.fn();
   const removeHighlight = vi.fn((_highlight: StoredHighlight) => {});
   const highlightVerseText = signal<ReadonlyMap<string, string>>(
@@ -454,6 +487,8 @@ function createState(options: StateOptions = {}) {
     releaseBookmarkReads: () => releaseBookmarkReads(),
     /** What the records server holds now: the last list written, or the first. */
     savedBookmarks: () => savedBookmarks,
+    /** Makes every later save of bookmarks to the device fail. */
+    failDeviceSaves: deviceStore.failSaves,
     closeModal,
     readHighlightVerseText,
     highlightVerseText,
@@ -533,6 +568,9 @@ describe("YourContentPane", () => {
   afterEach(() => {
     render(null, container);
     container.remove();
+    for (const manager of bookmarkManagers.splice(0)) {
+      manager.sync.dispose();
+    }
   });
 
   function renderPane(state: SeedBibleState) {
@@ -1118,8 +1156,10 @@ describe("YourContentPane", () => {
 
       await confirmDelete(dialog);
 
-      expect(names()).toEqual(["Morning"]);
-      expect(savedBookmarks()!.map((b) => b.name)).toEqual(["Morning"]);
+      await vi.waitFor(() => expect(names()).toEqual(["Morning"]));
+      await vi.waitFor(() =>
+        expect(savedBookmarks()!.map((b) => b.name)).toEqual(["Morning"])
+      );
     });
 
     it("does not open the chapter when the options menu is used", async () => {
@@ -1169,7 +1209,7 @@ describe("YourContentPane", () => {
       ]);
     });
 
-    it("keeps the editor open and says so when an edit can't be saved", async () => {
+    it("keeps an edit made while the server can't be reached, for sending later", async () => {
       const { state, openModal, closeModal, toast, savedBookmarks } =
         createState({
           bookmarks: [bookmark("bm1", "Sermon prep")],
@@ -1177,6 +1217,37 @@ describe("YourContentPane", () => {
         });
       vi.spyOn(console, "warn").mockImplementation(() => {});
       await renderWithBookmarks(state);
+
+      choose(rows()[0]!, "Edit");
+      const dialog = renderOpenedModal(openModal);
+      type(
+        dialog.querySelector<HTMLInputElement>(
+          'input[aria-label="Bookmark name"]'
+        )!,
+        "Advent"
+      );
+      await act(async () => {
+        dialog
+          .querySelector<HTMLButtonElement>(".sb-bookmark-picker-save")!
+          .click();
+      });
+
+      await vi.waitFor(() =>
+        expect(closeModal).toHaveBeenCalledWith("edit-bookmark-bm1")
+      );
+      expect(toast).not.toHaveBeenCalled();
+      expect(names()).toEqual(["Advent"]);
+      expect(savedBookmarks()!.map((b) => b.name)).toEqual(["Sermon prep"]);
+    });
+
+    it("keeps the editor open and says so when an edit can't be saved on the device", async () => {
+      // Changes queue for the server, so only the device save can fail
+      // (storage full, or blocked).
+      const { state, openModal, closeModal, toast, failDeviceSaves } =
+        createState({ bookmarks: [bookmark("bm1", "Sermon prep")] });
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      await renderWithBookmarks(state);
+      failDeviceSaves(new Error("QuotaExceededError"));
 
       choose(rows()[0]!, "Edit");
       const dialog = renderOpenedModal(openModal);
@@ -1203,9 +1274,7 @@ describe("YourContentPane", () => {
           'input[aria-label="Bookmark name"]'
         )!.value
       ).toBe("Advent");
-      // The manager put the old name back when the write failed.
       expect(names()).toEqual(["Sermon prep"]);
-      expect(savedBookmarks()!.map((b) => b.name)).toEqual(["Sermon prep"]);
     });
   });
 
