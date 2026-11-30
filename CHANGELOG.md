@@ -35,6 +35,10 @@
   - Admins of the reviews record, chosen at build time with `EXTENSION_REVIEWS_RECORD_NAME`, mark an extension verified from its page, in a dialog that asks when it was verified and for public and internal notes.
   - Internal notes are kept private to the record's admins.
   - A verified extension's install dialog says it has been verified, instead of warning that it hasn't been reviewed.
+- Reply to your own and your friends' notes; replies appear under the note in Discover and in Your content. ([#2169](https://github.com/HelloAOLab/seed-bible/pull/2169))
+  - Replying to a reply quotes that reply, and in the thread it says "Replied to {name}" with a link back to it.
+  - Deleting a note offers to delete your own replies to it too.
+  - If the note a reply answered is gone, opening the reply from Your content offers to delete it or open its chapter.
 
 ### 🔧 Changed
 
