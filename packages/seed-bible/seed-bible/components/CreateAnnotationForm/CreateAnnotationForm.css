@@ -1,6 +1,23 @@
 .sb-annotation-editor {
-  /* min-height: 8rem; */
+  /* The pane body is a scrolling flex column, and `.sb-text-input`'s own
+     min-height drops the "never shrink below the content" default, so
+     without this the box is squeezed to the space left and long notes spill
+     out of it instead of the pane scrolling. */
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  /* Half the screen still fits above a phone's keyboard, which doesn't shrink
+     `dvh` here (the viewport tag doesn't ask it to resize the content), and
+     keeps the verse quote and Save within reach of a long note. */
+  max-height: 50dvh;
   margin-bottom: 8px;
+}
+
+/* Only the text scrolls; the formatting toolbar above it stays put. */
+.sb-annotation-editor .sb-editor-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .sb-annotation-editor--loading {

@@ -201,7 +201,9 @@ import {
 import {
   createBookmarksManager,
   type BookmarksManager,
+  type BookmarksPayload,
 } from "../managers/BookmarksManager";
+import type { OfflineRecordStore } from "../managers/OfflineRecordStore";
 import {
   createFriendsManager,
   type FriendsManager,
@@ -462,6 +464,8 @@ export interface AppState {
   createSharedSession: () => Promise<BibleReadingSession>;
   /** Joins an existing shared session and opens it in a new tab. */
   joinSharedSession: (id: string) => Promise<BibleReadingSession>;
+  /** True while one or more shared sessions are being joined. */
+  isJoiningSession: ReadonlySignal<boolean>;
 
   /**
    * The Canonical URL for the current page.
@@ -833,6 +837,11 @@ export interface CreateSeedBibleStateOptions {
    */
   offlineStore?: OfflineTranslationStore | null;
   /**
+   * Where bookmarks are kept on the device before they reach the server.
+   * Defaults to IndexedDB; tests pass an in-memory store.
+   */
+  bookmarksStore?: OfflineRecordStore<BookmarksPayload>;
+  /**
    * Cache shared across `getTranslations()` calls. Only the SSR host passes
    * one in (see `standalone/ssrTranslationsCache.ts`) — omitted here, client
    * behavior (per-page-load cache + localStorage) is unchanged.
@@ -965,7 +974,9 @@ export function createSeedBibleState(
     friendReads,
   });
   const saves = createSavesManager(os, login);
-  const bookmarks = createBookmarksManager(os, login);
+  const bookmarks = createBookmarksManager(os, login, {
+    store: options.bookmarksStore,
+  });
   // The saves and bookmarks panels occupy the same spot in the sidebar, so
   // opening either one closes the other.
   effect(() => {
@@ -2031,6 +2042,15 @@ export function createSeedBibleState(
   // visitor's saved tabs with a one-tab state before anything ever restored
   // them — the saved session would be destroyed by the act of loading the page.
   const tabsRestored = signal(false);
+  const joinsInProgress = signal(0);
+  // The initial URL is available during SSR and client initialization.
+  const initialSessionId =
+    navigation.currentUrl.value.searchParams.get("sessionId");
+  const initialSessionJoinPending = signal(Boolean(initialSessionId));
+  /** True while one or more shared sessions are being joined. */
+  const isJoiningSession = computed(
+    () => joinsInProgress.value > 0 || initialSessionJoinPending.value
+  );
 
   // Persist the non-ephemeral tab state (translation/book/chapter per tab, the
   // selected tab, the layout preset, and the slot arrangement) to localStorage
@@ -2959,6 +2979,20 @@ export function createSeedBibleState(
     ];
   };
 
+  customizations.editsDroppedAfterClose.subscribe((dropped) => {
+    if (!dropped) {
+      return;
+    }
+    const { t } = i18n;
+    toast(
+      t("customization-closed-with-conflict", {
+        name: dropped.name,
+        defaultValue:
+          "Your last changes to {{name}} weren't saved, because someone else saved it first. Open it again to see their version.",
+      })
+    );
+  });
+
   const MIN_TOAST_MS = 1500;
   const FULL_TOAST_MS = 3500;
   const TAPPABLE_TOAST_MS = 6000;
@@ -3421,15 +3455,26 @@ export function createSeedBibleState(
     id: string,
     startPosition?: SessionStartPosition
   ) => {
-    closeSidebarAndSettings();
-    const session = await sessions.joinSession(id, startPosition);
-    captureEvent("join_session", {
-      sessionId: session.id,
-    });
-    wrapSessionLifecycle(session);
-    const tab = tabs.addTab(session);
-    tabsLayout.setSelectedSlotTab(tab.id);
-    return session;
+    joinsInProgress.value++;
+
+    try {
+      closeSidebarAndSettings();
+
+      const session = await sessions.joinSession(id, startPosition);
+
+      captureEvent("join_session", {
+        sessionId: session.id,
+      });
+
+      wrapSessionLifecycle(session);
+
+      const tab = tabs.addTab(session);
+      tabsLayout.setSelectedSlotTab(tab.id);
+
+      return session;
+    } finally {
+      joinsInProgress.value--;
+    }
   };
 
   const handleOpenVerseReference = async (ref: VerseRef) => {
@@ -3491,9 +3536,12 @@ export function createSeedBibleState(
     if (typeof window === "undefined") {
       return;
     }
+
     const initialSessionId =
       navigation.currentUrl.value.searchParams.get("sessionId");
+
     if (!initialSessionId) {
+      initialSessionJoinPending.value = false;
       return;
     }
 
@@ -3501,7 +3549,9 @@ export function createSeedBibleState(
       navigation.initialUrl,
       navigation.basePath
     ).specified;
+
     const bootTab = tabs.tabs.peek()[0] ?? null;
+
     const startPosition =
       linkedPosition && bootTab
         ? getSessionStartPosition(bootTab.readingState)
@@ -3512,6 +3562,7 @@ export function createSeedBibleState(
         run();
         return;
       }
+
       const stopWaiting = tabsRestored.subscribe((restored) => {
         if (restored) {
           stopWaiting();
@@ -3524,20 +3575,23 @@ export function createSeedBibleState(
       await handleJoinSharedSession(initialSessionId, startPosition);
     } catch (error) {
       console.error("Failed to join the session from the URL:", error);
-      // Destructured for the translation lint rules, which only recognise a
-      // bare `t` — see the sign-out toast below.
+
       const { t } = i18n;
+
       toast(
         t("session-join-failed", {
           defaultValue: "Couldn't join the shared session",
         })
       );
-      // Restoring saved tabs skipped the link's chapter, leaving it for the
-      // session to show. With no session, show it in a normal tab instead.
+
       if (startPosition) {
         whenTabsRestored(() => showLinkedChapter(startPosition));
       }
+
       return;
+    } finally {
+      // The initial session join has either succeeded or failed.
+      initialSessionJoinPending.value = false;
     }
 
     if (!startPosition || !bootTab) {
@@ -3620,6 +3674,30 @@ export function createSeedBibleState(
       t("annotation-sync-failed", {
         defaultValue:
           "Couldn't save a note to your account. It's still on this device.",
+      })
+    );
+  });
+
+  // The same for bookmarks, which also close their editor once saved on the
+  // device. All of them are one record, so the error list never grows past
+  // one entry and a count can't tell a second refusal from the first. A
+  // refusal always swaps in a new list, even for a record already failing,
+  // and the list only shrinks when an error clears.
+  let reportedBookmarkSyncErrors = bookmarks.sync.syncErrors.peek();
+  effect(() => {
+    const errors = bookmarks.sync.syncErrors.value;
+    const isNew =
+      errors !== reportedBookmarkSyncErrors &&
+      errors.size >= reportedBookmarkSyncErrors.size;
+    reportedBookmarkSyncErrors = errors;
+    if (!isNew || typeof window === "undefined") {
+      return;
+    }
+    const { t } = i18n;
+    toast(
+      t("bookmark-sync-failed", {
+        defaultValue:
+          "Couldn't save a bookmark to your account. It's still on this device.",
       })
     );
   });
@@ -4021,6 +4099,7 @@ export function createSeedBibleState(
     app: {
       createSharedSession: handleCreateSharedSession,
       joinSharedSession: handleJoinSharedSession,
+      isJoiningSession,
       panelsEnabled,
       selectedTab,
       effectiveSlots,
