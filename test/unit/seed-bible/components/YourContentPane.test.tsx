@@ -1325,19 +1325,24 @@ describe("YourContentPane", () => {
     expect(load).toHaveBeenLastCalledWith({ force: true });
   });
 
-  it("narrows to one section when a chip is picked", () => {
+  it("narrows to one section when a filter is picked from the dropdown", () => {
     const { state, filter } = createState({
       annotations: [annotation("a", "<p>note</p>")],
       saves: [save("b1")],
     });
     renderPane(state);
 
-    const chips = Array.from(
-      container.querySelectorAll(".sb-filter-pill")
-    ) as HTMLButtonElement[];
-    const savesChip = chips.find((c) => c.textContent === "Saves")!;
+    const dropdown = container.querySelector<HTMLSelectElement>(
+      ".sb-content-filters select"
+    );
+    if (!dropdown) throw new Error("The filter dropdown did not render.");
+    expect(dropdown.getAttribute("aria-label")).toBe("Filter your content");
+    expect(Array.from(dropdown.options).map((o) => o.textContent)).toContain(
+      "Saves"
+    );
     act(() => {
-      savesChip.click();
+      dropdown.value = "saves";
+      dropdown.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
     expect(filter.value).toBe("saves");
@@ -1765,12 +1770,12 @@ describe("YourContentPane", () => {
     });
   };
 
-  it("puts the Create button ahead of the filter chips", () => {
+  it("puts the Create button ahead of the filter dropdown", () => {
     const { state } = createState();
     renderPane(state);
 
     const create = container.querySelector(".sb-content-create");
-    const chips = container.querySelector(".sb-filter-pills-row");
+    const chips = container.querySelector(".sb-content-filters select");
     if (!create || !chips) throw new Error("The toolbar did not render.");
     expect(create.querySelector(".sb-button-label")?.textContent).toBe(
       "Create"

@@ -71,11 +71,7 @@
 }
 
 .sb-content-filters {
-  flex: 1;
-  --sb-filter-pills-font-size: var(--sb-font-size-14);
-  --sb-filter-pills-padding: 7px 16px;
-  --sb-filter-pills-background: var(--sb-content-surface-strong);
-  --sb-filter-pills-selected-background: var(--sb-content-accent);
+  flex: 0 1 auto;
 }
 
 /* ---------------------------------------------------------------- sections */

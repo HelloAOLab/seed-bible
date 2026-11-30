@@ -50,7 +50,7 @@ import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal
 import { Spinner } from "../Spinner/Spinner";
 import { ReadingPlanOptionsMenu } from "../ReadingPlansPane/ReadingPlanOptionsMenu";
 import { useI18n } from "../../i18n";
-import { FilterPills } from "../FilterPills/FilterPills";
+import { Select } from "../Select/Select";
 import { UserImagesGrid } from "./UserImages";
 import { CustomizationCard } from "../CustomizationEditPane/CustomizationCard";
 import "./YourContentPane.css";
@@ -749,7 +749,7 @@ function readingPlanStatusLabel(
 /**
  * The "Your content" screen (issue #1553): everything the reader has made —
  * annotations, highlights, saves, bookmarks, playlists, reading plans, branding
- * customizations and uploaded images — in one place, filtered by a search box and a row of chips.
+ * customizations and uploaded images — in one place, filtered by a search box and a dropdown.
  *
  * "All" shows the first few of each section with a "See all" that switches
  * the chips to that one section in full.
@@ -917,7 +917,7 @@ export function YourContentPane(props: YourContentScreenProps) {
         }
       : undefined;
 
-  const chipLabel = (value: ContentFilter): string => {
+  const filterLabel = (value: ContentFilter): string => {
     switch (value) {
       case "all":
         return t("all", { defaultValue: "All" });
@@ -1089,20 +1089,23 @@ export function YourContentPane(props: YourContentScreenProps) {
 
           <span className="sb-content-toolbar-divider" aria-hidden="true" />
 
-          <FilterPills
+          <Select
+            size="sm"
             className="sb-content-filters"
             aria-label={t("your-content-filters", {
               defaultValue: "Filter your content",
             })}
-            options={CONTENT_FILTERS.map((value) => ({
-              value,
-              label: chipLabel(value),
-            }))}
             value={filter}
-            onChange={(value) => {
-              yourContent.filter.value = value;
+            onValueChange={(value) => {
+              yourContent.filter.value = value as ContentFilter;
             }}
-          />
+          >
+            {CONTENT_FILTERS.map((value) => (
+              <option key={value} value={value}>
+                {filterLabel(value)}
+              </option>
+            ))}
+          </Select>
         </div>
 
         {status === "loading" || stillSearching || bookmarksPending ? (
