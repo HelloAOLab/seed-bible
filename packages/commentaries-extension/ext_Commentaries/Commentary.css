@@ -1,0 +1,350 @@
+/* Commentary pane. The shell (docking, background, mobile fullscreen) comes
+   from the managed side pane; this lays out a fixed bar (the commentary card,
+   or the picker's search) above one scrolling column. Section labels, rows
+   and the accent follow Discover and Compare so the pane reads as part of
+   the app. */
+
+.sb-commentary-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--sb-font-color);
+}
+
+/* Own classes rather than the Discover title's, which is `flex: 1` and would
+   squeeze "Commentary" down to nothing beside a long reference. */
+.sb-commentary-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sb-commentary-title {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+
+.sb-commentary-reference {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--sb-font-size-13);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
+}
+
+/* A hairline under it so notes scrolling up have an edge to pass under. */
+.sb-commentary-bar {
+  flex: 0 0 auto;
+  padding: 12px;
+  border-bottom: 1px solid var(--sb-divider-color);
+}
+
+/* Only this scrolls. A column so an empty or loading state can take the
+   leftover height and centre itself in it. */
+.sb-commentary-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 12px 12px 24px;
+}
+
+/* --- The commentary being read --------------------------------------- */
+
+.sb-commentary-source {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-lg);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--sb-duration-fast) ease;
+}
+
+@media (hover: hover) {
+  .sb-commentary-source:hover {
+    background: color-mix(in srgb, var(--sb-font-color), transparent 95%);
+  }
+}
+
+.sb-commentary-source:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+}
+
+.sb-commentary-source-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--sb-radius-md);
+  background: color-mix(in srgb, var(--sb-primary-color), transparent 86%);
+  color: var(--sb-primary-color);
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 1.25rem;
+}
+
+.sb-commentary-source-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.sb-commentary-source-name,
+.sb-commentary-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--sb-font-size-14);
+  font-weight: 600;
+}
+
+.sb-commentary-source-meta,
+.sb-commentary-option-meta {
+  font-size: var(--sb-font-size-12);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 40%);
+}
+
+.sb-commentary-source-chevron {
+  flex: 0 0 auto;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 40%);
+}
+
+/* --- Sections, as in Discover ---------------------------------------- */
+
+.sb-commentary-content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.sb-commentary-section + .sb-commentary-section {
+  margin-top: 20px;
+}
+
+.sb-commentary-content .sb-commentary-section + .sb-commentary-section {
+  margin-top: 0;
+}
+
+.sb-commentary-section-title {
+  margin: 0 0 8px;
+  font-size: var(--sb-font-size-13);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
+}
+
+/* --- Notes ----------------------------------------------------------- */
+
+.sb-commentary-prose {
+  font-size: var(--sb-font-size-15);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sb-commentary-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-commentary-note {
+  padding: 14px 0;
+  border-top: 1px solid var(--sb-divider-color);
+  /* Room above a note scrolled to the top of the pane. */
+  scroll-margin-top: 12px;
+}
+
+.sb-commentary-note:first-child {
+  padding-top: 4px;
+  border-top: none;
+}
+
+.sb-commentary-note-reference {
+  margin: 0 0 4px;
+  font-size: var(--sb-font-size-13);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--sb-primary-color);
+}
+
+/* The verse the pane was opened on: a bar in the accent color down its
+   leading edge and the faintest wash, rather than a block of color. The
+   divider moves onto the next note so the bar isn't cut by one. */
+.sb-commentary-note--target {
+  margin: 4px 0;
+  padding: 12px 12px 12px 14px;
+  border-top: none;
+  border-inline-start: 3px solid var(--sb-primary-color);
+  border-radius: var(--sb-radius-xs) var(--sb-radius-md) var(--sb-radius-md)
+    var(--sb-radius-xs);
+  background: color-mix(in srgb, var(--sb-primary-color), transparent 93%);
+}
+
+[dir="rtl"] .sb-commentary-note--target {
+  border-radius: var(--sb-radius-md) var(--sb-radius-xs) var(--sb-radius-xs)
+    var(--sb-radius-md);
+}
+
+.sb-commentary-note--target + .sb-commentary-note {
+  border-top: none;
+}
+
+/* --- Book introduction, folded ---------------------------------------- */
+
+.sb-commentary-about {
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-lg);
+}
+
+.sb-commentary-about > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  list-style: none;
+  cursor: pointer;
+  font-size: var(--sb-font-size-14);
+  font-weight: 600;
+}
+
+.sb-commentary-about > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sb-commentary-about > summary > .material-symbols-outlined {
+  color: color-mix(in srgb, var(--sb-font-color), transparent 40%);
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 1.25rem;
+}
+
+.sb-commentary-about-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.sb-commentary-about-chevron {
+  transition: transform var(--sb-duration-base) ease;
+}
+
+.sb-commentary-about[open] .sb-commentary-about-chevron {
+  transform: rotate(180deg);
+}
+
+.sb-commentary-about-body {
+  padding: 0 12px 12px;
+}
+
+/* --- Credit ------------------------------------------------------------ */
+
+.sb-commentary-credit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--sb-divider-color);
+  font-size: var(--sb-font-size-12);
+  text-align: center;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 40%);
+}
+
+.sb-commentary-credit-links {
+  display: flex;
+  gap: 12px;
+}
+
+.sb-commentary-credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* --- Loading ----------------------------------------------------------- */
+
+.sb-commentary-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-top: 4px;
+}
+
+.sb-commentary-skeleton-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* --- Picker ------------------------------------------------------------ */
+
+.sb-commentary-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-commentary-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    background-color var(--sb-duration-fast) ease,
+    border-color var(--sb-duration-fast) ease;
+}
+
+@media (hover: hover) {
+  .sb-commentary-option:hover {
+    background: color-mix(in srgb, var(--sb-font-color), transparent 95%);
+  }
+}
+
+.sb-commentary-option:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+}
+
+.sb-commentary-option--selected {
+  border-color: var(--sb-primary-color);
+  background: color-mix(in srgb, var(--sb-primary-color), transparent 93%);
+}
+
+.sb-commentary-option-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.sb-commentary-option-check {
+  flex: 0 0 auto;
+  color: var(--sb-primary-color);
+}

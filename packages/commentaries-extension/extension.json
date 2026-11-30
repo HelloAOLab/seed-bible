@@ -1,0 +1,35 @@
+{
+  "id": "commentaries-extension",
+  "translations": {
+    "en": {
+      "title": "Commentaries",
+      "description": "Read classic and modern Bible commentaries alongside the chapter you're reading.",
+      "commentary": "Commentary",
+      "back": "Back",
+      "choose-commentary": "Choose a commentary",
+      "change-commentary": "Change commentary, currently {{commentary}}",
+      "search-commentaries": "Search commentaries",
+      "no-matching-commentaries": "No commentaries match your search.",
+      "coverage-bible": "Whole Bible",
+      "coverage-new-testament": "New Testament",
+      "coverage-old-testament": "Old Testament",
+      "coverage-books": "{{count}} of 66 books",
+      "loading-commentaries": "Loading commentaries",
+      "loading-commentary": "Loading commentary",
+      "commentaries-load-failed": "Could not load the list of commentaries.",
+      "commentary-load-failed": "Could not load this commentary.",
+      "retry": "Retry",
+      "no-notes-title": "No notes for this chapter",
+      "no-notes-hint": "{{commentary}} doesn't cover {{reference}}.",
+      "choose-another": "Choose another commentary",
+      "no-chapter": "Open a chapter to read its commentary.",
+      "book-introduction": "About {{book}}",
+      "chapter-introduction": "Introduction",
+      "notes": "Notes",
+      "read-more": "Read more",
+      "read-less": "Read less",
+      "website": "Website",
+      "license": "License"
+    }
+  }
+}

@@ -1,6 +1,8 @@
 import {
+  ApiResponseError,
   FREE_USE_BIBLE_API_ENDPOINT,
   FreeUseBibleAPI,
+  isNotFoundError,
   type TranslationBookChapter,
 } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { Mock } from "vitest";
@@ -311,6 +313,28 @@ describe("FreeUseBibleAPI", () => {
     expect(firstResult).toEqual(payload);
     expect(secondResult).toEqual(payload);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells a 404 apart from other failed responses", async () => {
+    fetchMock
+      .mockResolvedValueOnce(createResponse(null, 404, "Not Found"))
+      .mockResolvedValueOnce(createResponse(null, 503, "Unavailable"));
+
+    const api = new FreeUseBibleAPI("https://example.com/");
+
+    const missing = await api
+      .getCommentaryBookChapter("matthew-henry", "TOB", 1)
+      .catch((error: unknown) => error);
+    const unavailable = await api
+      .getCommentaryBookChapter("matthew-henry", "GEN", 1)
+      .catch((error: unknown) => error);
+
+    expect(missing).toBeInstanceOf(ApiResponseError);
+    expect(missing).toMatchObject({ status: 404 });
+    expect(isNotFoundError(missing)).toBe(true);
+    expect(unavailable).toMatchObject({ status: 503 });
+    expect(isNotFoundError(unavailable)).toBe(false);
+    expect(isNotFoundError(new Error("Status: 404"))).toBe(false);
   });
 
   it("throws on non-2xx responses and clears cache so retries re-request", async () => {

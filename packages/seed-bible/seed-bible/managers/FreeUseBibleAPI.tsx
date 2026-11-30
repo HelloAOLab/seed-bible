@@ -1402,6 +1402,28 @@ export interface ApiRequestOptions {
   refresh?: boolean;
 }
 
+/**
+ * The server answered, but not with success. Carries the status so a caller
+ * can tell content that doesn't exist (404: a commentary with no notes on a
+ * chapter, say) from a failure worth retrying.
+ */
+export class ApiResponseError extends Error {
+  readonly status: number;
+  readonly url: string;
+
+  constructor(url: string, status: number, statusText: string) {
+    super(`Failed request to ${url}. Status: ${status} ${statusText}`);
+    this.name = "ApiResponseError";
+    this.status = status;
+    this.url = url;
+  }
+}
+
+/** True for an `ApiResponseError` saying the requested resource doesn't exist. */
+export function isNotFoundError(error: unknown): boolean {
+  return error instanceof ApiResponseError && error.status === 404;
+}
+
 /** A cache of in-flight or settled promises keyed by string. */
 export interface PromiseCache<V> {
   get(key: string): Promise<V> | undefined;
@@ -1893,9 +1915,7 @@ export class FreeUseBibleAPI {
     const request: Promise<T> = fetch(url, { signal: controller.signal })
       .then(async (response) => {
         if (response.status < 200 || response.status >= 300) {
-          throw new Error(
-            `Failed request to ${url}. Status: ${response.status} ${response.statusText}`
-          );
+          throw new ApiResponseError(url, response.status, response.statusText);
         }
         const json = await response.json();
         this._resolvedResponses.set(url, json);

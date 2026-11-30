@@ -493,6 +493,12 @@ importers:
         specifier: workspace:*
         version: link:../seed-bible
 
+  packages/commentaries-extension:
+    dependencies:
+      seed-bible:
+        specifier: workspace:*
+        version: link:../seed-bible
+
   packages/compare-extension:
     dependencies:
       seed-bible:
