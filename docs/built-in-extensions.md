@@ -169,12 +169,12 @@ Circular dependencies are detected and rejected (with a console error) rather th
 
 **The extensions in this repo don't depend on each other.** A dependency installs the other extension too, with everything it adds to the app, which is rarely what someone turning on the first one wanted. When two built-in extensions need the same code, it goes in a _shared package_ instead: a folder under `packages/` with a `package.json` but no `extension.json`, so the app never lists or installs it. Each extension imports it like any other module:
 
-| Shared package                 | What it holds                                              | Used by                                                |
-| ------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------ |
-| `@seed-bible/bible-locations`  | The known Bible places and where their map outlines live   | Theographic                                            |
-| `@seed-bible/maps`             | Maps of places, drawn with Leaflet when one first opens    | Theographic                                            |
-| `@seed-bible/transcription`    | Transcribing sermon audio and finding the references in it | AI Transcript UI, Twitch publisher                     |
-| `@seed-bible/seed-bible-utils` | Book arrangements, reading history and presence services   | Bible Stack, Scripture Map                             |
+| Shared package                 | What it holds                                              | Used by                            |
+| ------------------------------ | ---------------------------------------------------------- | ---------------------------------- |
+| `@seed-bible/bible-locations`  | The known Bible places and where their map outlines live   | Theographic                        |
+| `@seed-bible/maps`             | Maps of places, drawn with Leaflet when one first opens    | Theographic                        |
+| `@seed-bible/transcription`    | Transcribing sermon audio and finding the references in it | AI Transcript UI, Twitch publisher |
+| `@seed-bible/seed-bible-utils` | Book arrangements, reading history and presence services   | Bible Stack, Scripture Map         |
 
 Nothing has to load these by hand. Every extension's code is already loaded on demand, through an `import()` per extension, and the bundler puts a module that two of those imports share into its own chunk. That chunk downloads the first time any extension that needs it is installed, and the browser reuses it for the next one.
 
