@@ -248,7 +248,7 @@ describe("RecordSyncManager", () => {
     });
   });
 
-  it("keeps a change the server refused at sign-out, and drops synced records", async () => {
+  it("drops a change the server refused at sign-out, along with synced records", async () => {
     const onServer = makeAnnotation("ann-1", { updatedAtMs: 1_000 });
     // Edited here, then refused by the server: no longer queued.
     await store.put(
@@ -270,9 +270,9 @@ describe("RecordSyncManager", () => {
       expect(await store.get(OWNER, "ann-2")).toBeNull()
     );
 
-    expect((await store.get(OWNER, "ann-1"))?.payload?.data.html).toBe(
-      "<p>mine</p>"
-    );
+    // Not queued, so not kept: nothing would bring it back on the next
+    // sign-in, and a shared device shouldn't hold it until then.
+    expect(await store.get(OWNER, "ann-1")).toBeNull();
   });
 
   describe("pending upsert", () => {

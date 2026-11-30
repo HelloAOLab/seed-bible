@@ -197,7 +197,7 @@ export function createBookmarksManager(
 ): BookmarksManager {
   /** Set once device storage has failed and bookmarks are kept in memory. */
   let inMemoryOnly = false;
-  const store = withMemoryFallback(
+  const deviceStore = withMemoryFallback(
     options.store ??
       createIndexedDbRecordStore<BookmarksPayload>(
         bookmarksSyncDomain.dbName
@@ -213,6 +213,16 @@ export function createBookmarksManager(
       startLoad(userId);
     }
   );
+  // Sign-out clears synced rows through this, from the sync engine. A change
+  // the server refused is no longer queued, so it would go too, but the user
+  // was told it's still on this device and `loadBookmarks` combines it back in
+  // when they return. Notes and highlights have no such step, so this stays
+  // here rather than in the engine they share.
+  const store: OfflineRecordStore<BookmarksPayload> = {
+    ...deviceStore,
+    clearSynced: (owner) =>
+      deviceStore.clearSynced(owner, holdsUnacceptedChange),
+  };
 
   const stored = signal<Bookmark[]>([]);
   const loadedUserId = signal<string | null>(null);
