@@ -2,9 +2,27 @@
    wraps under the first. Sized by the reader's own width, not the window's,
    so a narrow split-view slot stacks too. */
 .sb-playlist-compare-columns {
+  --sb-playlist-compare-column-gap: 2rem;
+
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-  gap: 1.5rem 2rem;
+  gap: 1.5rem var(--sb-playlist-compare-column-gap);
+}
+
+/* More than two: three to a row at most, each still at least 16rem, so where
+   three don't fit it's two to a row, then one. A column never narrows below
+   a third of the row, which caps the row at three. */
+.sb-playlist-compare-columns--many {
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(
+      min(
+        100%,
+        max(16rem, (100% - 2 * var(--sb-playlist-compare-column-gap)) / 3)
+      ),
+      1fr
+    )
+  );
 }
 
 .sb-playlist-compare-column {

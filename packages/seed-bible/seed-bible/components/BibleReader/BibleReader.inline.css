@@ -1206,6 +1206,12 @@
   &:has(> .sb-playlist-step-page) {
     margin-inline: auto;
   }
+
+  /* Three passages to a row need more room than the usual text column; this
+     gives each about the width it gets when there are two. */
+  &:has(> .sb-playlist-step-page .sb-playlist-compare-columns--many) {
+    max-width: calc(var(--sb-scripture-width, 68ch) * 1.5);
+  }
 }
 
 /* Flex-wrap's line-fitting check runs on each item's *unshrunk* flex basis,

@@ -104,6 +104,7 @@ import { PlaylistCompareStep } from "../PlaylistCompareStep/PlaylistCompareStep"
 import { passageChapter } from "../PlaylistCompareStep/passageChapter";
 import { passageLabel, playlistItemLabel } from "../playlistItemLabel";
 import {
+  comparePassages,
   hasScriptureNote,
   type PlaylistItemData,
   type VerseRef as PlaylistVerseRef,
@@ -3564,11 +3565,12 @@ export function BibleReader(props: BibleReaderProps) {
     const activeFlares = activeVerseFlaresRef.current;
 
     return effect(() => {
-      // Either passage of a compare step, which a flare can come from.
+      // Any passage of a compare step, which a flare can come from.
       const selected = [
         ...selectedVerses.value,
-        ...(state?.playlists.playing.value?.compareReadingState.value
-          ?.selectedVerses.value ?? []),
+        ...(
+          state?.playlists.playing.value?.compareReadingStates.value ?? []
+        ).flatMap((beside) => beside.selectedVerses.value),
       ];
       if (activeFlares.size === 0) return;
 
@@ -3761,19 +3763,21 @@ export function BibleReader(props: BibleReaderProps) {
     playingStep && playingStep.type !== "bible-verse" ? playingStep : null;
   const stepPage =
     pageStep && !playbackHere?.awayFromStep.value ? pageStep : null;
-  // A compare step shows its two passages side by side instead, once its
-  // second passage has somewhere to load.
+  // A compare step shows its passages side by side instead, once each after
+  // the first has somewhere to load.
   const compareStep =
     playingStep?.type === "bible-verse" && playingStep.compare
       ? playingStep
       : null;
-  const compareReadingState = playbackHere?.compareReadingState.value ?? null;
-  // Two passages side by side leave no room for Discover beside them, so it
-  // goes below. Decided by the step rather than `comparePage` so the panel
-  // doesn't jump while the second passage is still loading.
+  const compareReadingStates = playbackHere?.compareReadingStates.value ?? [];
+  // Passages side by side leave no room for Discover beside them, so it goes
+  // below. Decided by the step rather than `comparePage` so the panel doesn't
+  // jump while the other passages are still loading.
   const compareStepShown = !!compareStep && !playbackHere?.awayFromStep.value;
   const comparePage =
-    compareStep && compareReadingState && !playbackHere?.awayFromStep.value
+    compareStep &&
+    compareReadingStates.length === comparePassages(compareStep).length - 1 &&
+    !playbackHere?.awayFromStep.value
       ? compareStep
       : null;
   // Everyone in a session plays the same queue, so a step's position in it
@@ -3789,10 +3793,10 @@ export function BibleReader(props: BibleReaderProps) {
 
   const renderComparePage = (
     item: Extract<PlaylistItemData, { type: "bible-verse" }>,
-    second: BibleReadingState
+    others: readonly BibleReadingState[]
   ) => {
-    const compare = item.compare!;
-    // Using either passage points the verse toolbar, the note editor and
+    const [first, ...rest] = comparePassages(item);
+    // Using any passage points the verse toolbar, the note editor and
     // Discover at it (see `TabsManager.activeReadingState`).
     const focus = (target: BibleReadingState) => {
       if (currentSlot.tab && state) {
@@ -3816,12 +3820,12 @@ export function BibleReader(props: BibleReaderProps) {
         title={isCompactReader ? comparePageTitle : null}
         passages={[
           {
-            label: passageLabel(item.ref, resolveBookName),
+            label: passageLabel(first!, resolveBookName),
             content: (
               <Suspense fallback={null}>
                 <PassageContent
                   {...shared}
-                  passage={item.ref}
+                  passage={first!}
                   chapterData={chapterData}
                   chapterDataPromise={readingState.chapterDataPromise}
                   initialChapterLoadSettled={
@@ -3850,48 +3854,54 @@ export function BibleReader(props: BibleReaderProps) {
               </Suspense>
             ),
           },
-          {
-            label: passageLabel(compare.ref, resolveBookName),
-            // Works as the first does: selecting verses here points the verse
-            // toolbar, the note editor and Discover at this passage (see
-            // `TabsManager.activeReadingState`).
-            content: (
-              <Suspense fallback={null}>
-                <PassageContent
-                  {...shared}
-                  passage={compare.ref}
-                  chapterData={second.chapterData}
-                  chapterDataPromise={second.chapterDataPromise}
-                  initialChapterLoadSettled={second.initialChapterLoadSettled}
-                  selectedVerses={second.selectedVerses}
-                  highlights={second.highlights}
-                  decorations={second.decorations}
-                  selectVerse={(verse, x, y) => {
-                    focus(second);
-                    second.selectVerse(verse, x, y);
-                  }}
-                  selectFootnote={(noteId) => {
-                    focus(second);
-                    second.selectFootnote(noteId);
-                  }}
-                  selectVersesFromTextSelection={() =>
-                    selectVersesFromTextSelectionIn(second)
-                  }
-                  justConvertedSelectionRef={justConvertedSelectionRef}
-                  onAnnotationVerseClick={annotationVerseClickIn(second)}
-                  // The session's verse flares show and go out from here as
-                  // from the first: they reach this passage the way its
-                  // highlights do (see `shareDecorationsWithTab`).
-                  sharedSession={sharedSession}
-                  onHostVerseClick={handleHostVerseClick}
-                  presence={areaPresence(`${stepArea}-second`)}
-                  onVisibleVersesChange={reportVisibleArea(
-                    `${stepArea}-second`
-                  )}
-                />
-              </Suspense>
-            ),
-          },
+          ...rest.map((ref, index) => {
+            const beside = others[index]!;
+            // The second keeps the name it had when there could only be two,
+            // so people in a session on an older version still see each
+            // other there.
+            const area =
+              index === 0 ? `${stepArea}-second` : `${stepArea}-${index + 2}`;
+            return {
+              label: passageLabel(ref, resolveBookName),
+              // Works as the first does: selecting verses here points the
+              // verse toolbar, the note editor and Discover at this passage
+              // (see `TabsManager.activeReadingState`).
+              content: (
+                <Suspense fallback={null}>
+                  <PassageContent
+                    {...shared}
+                    passage={ref}
+                    chapterData={beside.chapterData}
+                    chapterDataPromise={beside.chapterDataPromise}
+                    initialChapterLoadSettled={beside.initialChapterLoadSettled}
+                    selectedVerses={beside.selectedVerses}
+                    highlights={beside.highlights}
+                    decorations={beside.decorations}
+                    selectVerse={(verse, x, y) => {
+                      focus(beside);
+                      beside.selectVerse(verse, x, y);
+                    }}
+                    selectFootnote={(noteId) => {
+                      focus(beside);
+                      beside.selectFootnote(noteId);
+                    }}
+                    selectVersesFromTextSelection={() =>
+                      selectVersesFromTextSelectionIn(beside)
+                    }
+                    justConvertedSelectionRef={justConvertedSelectionRef}
+                    onAnnotationVerseClick={annotationVerseClickIn(beside)}
+                    // The session's verse flares show and go out from here as
+                    // from the first: they reach this passage the way its
+                    // highlights do (see `shareDecorationsWithTab`).
+                    sharedSession={sharedSession}
+                    onHostVerseClick={handleHostVerseClick}
+                    presence={areaPresence(area)}
+                    onVisibleVersesChange={reportVisibleArea(area)}
+                  />
+                </Suspense>
+              ),
+            };
+          }),
         ]}
         note={
           hasScriptureNote(item)
@@ -3908,20 +3918,25 @@ export function BibleReader(props: BibleReaderProps) {
     );
   };
 
-  // The footnote open in the tab's own passage, or in a compare step's second.
+  // The footnote open in the tab's own passage, or in another of a compare
+  // step's.
   const openFootnote =
     selectedFootnote.value ??
-    compareReadingState?.selectedFootnote.value ??
+    compareReadingStates
+      .map((beside) => beside.selectedFootnote.value)
+      .find((footnote) => footnote != null) ??
     null;
   const closeFootnote = () => {
     selectFootnote(null);
-    compareReadingState?.selectFootnote(null);
+    for (const beside of compareReadingStates) {
+      beside.selectFootnote(null);
+    }
   };
 
   const renderMainContent = () =>
-    comparePage && compareReadingState ? (
+    comparePage ? (
       <>
-        {renderComparePage(comparePage, compareReadingState)}
+        {renderComparePage(comparePage, compareReadingStates)}
         {mobileChrome?.belowContent}
       </>
     ) : stepPage ? (

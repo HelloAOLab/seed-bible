@@ -760,6 +760,11 @@
   margin: 0 auto;
 }
 
+/* Room for three passages to a row, as the reader gives them. */
+.sb-pe-compare-page--wide {
+  max-width: 63rem;
+}
+
 /* Desktop: the title as the reader's header shows a playing step's, ruled off
    above the passages. */
 .sb-pe-compare-editor:not(.sb-pe-compare-editor--mobile)
@@ -800,6 +805,22 @@
   &:hover {
     background: color-mix(in srgb, var(--sb-font-color) 7%, transparent);
   }
+}
+
+/* A passage's reference, with its remove button at the far end. */
+.sb-pe-compare-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.sb-pe-compare-remove {
+  flex-shrink: 0;
+}
+
+.sb-pe-compare-add {
+  margin-top: 1.25rem;
 }
 
 .sb-pe-compare-reference-icon {

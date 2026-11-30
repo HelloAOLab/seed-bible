@@ -8,13 +8,13 @@ import { useScrollToTopOnMount } from "../PlaylistStepPage/PlaylistStepPage";
 
 /**
  * A playing playlist's compare step, shown in the reader in place of the
- * chapter: its two passages side by side where there's room for both, else
- * one above the other, and the author's note on them below.
+ * chapter: its passages side by side where there's room (two or three to a
+ * row), else one above the other, and the author's note on them below.
  */
 export function PlaylistCompareStep(props: {
   /** Null where the reader's own header carries the title instead. */
   title: string | null;
-  passages: [ComparePassage, ComparePassage];
+  passages: ComparePassage[];
   note: { title: string | null; html: string | null } | null;
   /** A note's links to passages and to other steps. */
   onReferenceClick?: (ref: VerseRef) => void;
@@ -32,7 +32,7 @@ export function PlaylistCompareStep(props: {
           {title}
         </h2>
       ) : null}
-      <div className="sb-playlist-compare-columns">
+      <div className={compareColumnsClass(passages.length)}>
         {passages.map((passage, index) => (
           <section key={index} className="sb-playlist-compare-column">
             <h3 className="sb-playlist-compare-passage" dir="auto">
@@ -69,4 +69,14 @@ export interface ComparePassage {
   label: string;
   /** The passage's scripture, as the reader draws it. */
   content: ComponentChild;
+}
+
+/**
+ * The class for a compare step's passages: up to three to a row when there
+ * are more than two, else two.
+ */
+export function compareColumnsClass(count: number): string {
+  return `sb-playlist-compare-columns${
+    count > 2 ? " sb-playlist-compare-columns--many" : ""
+  }`;
 }

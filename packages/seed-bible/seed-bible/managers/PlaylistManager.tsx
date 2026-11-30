@@ -107,7 +107,7 @@ const PlaylistStepSettings = {
   leaderOnly: z.boolean().optional(),
 };
 
-/** How a compare step lays out its two passages for readers. */
+/** How a compare step lays out its passages for readers. */
 export const CompareLayoutSchema = z.enum(["side-by-side", "stacked"]);
 export type CompareLayout = z.infer<typeof CompareLayoutSchema>;
 
@@ -124,12 +124,15 @@ export const BibleVersePlaylistItem = z.object({
   noteTitle: z.string().optional(),
   /**
    * Makes this a compare step: `ref` is the first passage and this holds the
-   * second. Stored on a scripture item so a reader that doesn't know compare
-   * steps still shows the first passage with its note.
+   * second, then any after it in `more`. Stored on a scripture item so a
+   * reader that doesn't know compare steps still shows the first passage with
+   * its note. `more` is separate from `ref` so a reader that only knows two
+   * passages still shows the first two.
    */
   compare: z
     .object({
       ref: VerseRefSchema,
+      more: z.array(VerseRefSchema).optional(),
       layout: CompareLayoutSchema.optional(),
     })
     .optional(),
@@ -785,6 +788,36 @@ export function scriptureStepVerses(
   return passageVerses(item.ref, chapter);
 }
 
+type ScripturePlaylistItem = Extract<PlaylistItemData, { type: "bible-verse" }>;
+
+/** A compare step's passages in order: two at least, as many as it has. */
+export function comparePassages(item: ScripturePlaylistItem): VerseRef[] {
+  return item.compare
+    ? [item.ref, item.compare.ref, ...(item.compare.more ?? [])]
+    : [item.ref];
+}
+
+/**
+ * `item` as a compare step of `passages` (two at least; a shorter list is
+ * padded with the first), keeping its note, translation and settings.
+ */
+export function withComparePassages(
+  item: ScripturePlaylistItem,
+  passages: VerseRef[]
+): ScripturePlaylistItem {
+  const [first = item.ref, second = first, ...more] = passages;
+  const layout = item.compare?.layout;
+  return {
+    ...item,
+    ref: first,
+    compare: {
+      ref: second,
+      ...(layout ? { layout } : {}),
+      ...(more.length > 0 ? { more } : {}),
+    },
+  };
+}
+
 /**
  * The verses a passage covers within one chapter, first to last, or null when
  * it isn't in that chapter or is the whole chapter. `numberOfVerses` settles
@@ -817,8 +850,8 @@ export function createPlayingState(
   tabSource: ReaderTab | null | (() => ReaderTab | null) = null,
   onFinish?: () => void,
   /**
-   * Makes the reading state a compare step's second passage is shown in, with
-   * what to call to be done with it.
+   * Makes a reading state one of a compare step's passages after the first is
+   * shown in, with what to call to be done with it.
    */
   createCompareReadingState?: (options: InitialBibleReadingOptions) => {
     readingState: BibleReadingState;
@@ -1017,20 +1050,20 @@ export function createPlayingState(
   };
 
   /**
-   * The reading state a compare step's second passage is shown in, beside the
-   * tab's own. Made on the first compare step and kept for later ones.
+   * The reading states a compare step's passages after the first are shown
+   * in, beside the tab's own, in order. Made as compare steps need them and
+   * kept for later ones; a step with fewer passages lets the rest go.
    */
-  const compareReadingState = signal<BibleReadingState | null>(null);
-  let disposeCompareReadingState: (() => void) | null = null;
+  const compareReadingStates = signal<readonly BibleReadingState[]>([]);
+  let compareReadingStateDisposers: (() => void)[] = [];
 
   /**
-   * Opens both of a compare step's passages: the first in the tab, the second
-   * in {@link compareReadingState}. The reader shows just the two passages
-   * from the top, so neither is scrolled to or highlighted.
+   * Opens all of a compare step's passages: the first in the tab, the rest in
+   * {@link compareReadingStates}. The reader shows just the passages from the
+   * top, so none is scrolled to or highlighted.
    */
   const openComparePassages = async (
-    item: Extract<PlaylistItemData, { type: "bible-verse" }>,
-    compare: NonNullable<typeof item.compare>
+    item: ScripturePlaylistItem
   ): Promise<void> => {
     const tab = resolveTab();
     if (!tab) {
@@ -1038,33 +1071,50 @@ export function createPlayingState(
     }
     const translation =
       item.translationId ?? tab.readingState.translationId.peek();
-    const second = compareReadingState.peek();
-    const openSecond = (): Promise<void> => {
-      if (second) {
-        return second.selectTranslationAndChapter(
-          translation,
-          compare.ref.bookId,
-          compare.ref.chapter
+    const [first, ...others] = comparePassages(item);
+    const existing = compareReadingStates.peek();
+    const kept = existing.slice(0, others.length);
+    const surplus = compareReadingStateDisposers.slice(others.length);
+    compareReadingStateDisposers = compareReadingStateDisposers.slice(
+      0,
+      others.length
+    );
+    const opening: Promise<void>[] = [];
+    const states: BibleReadingState[] = [];
+    others.forEach((ref, index) => {
+      const open = kept[index];
+      if (open) {
+        states.push(open);
+        opening.push(
+          open.selectTranslationAndChapter(translation, ref.bookId, ref.chapter)
         );
-      }
-      if (createCompareReadingState) {
+      } else if (createCompareReadingState) {
         const created = createCompareReadingState({
           initialTranslationId: translation,
-          initialBookId: compare.ref.bookId,
-          initialChapterNumber: compare.ref.chapter,
+          initialBookId: ref.bookId,
+          initialChapterNumber: ref.chapter,
         });
-        disposeCompareReadingState = created.dispose;
-        compareReadingState.value = created.readingState;
+        compareReadingStateDisposers.push(created.dispose);
+        states.push(created.readingState);
       }
-      return Promise.resolve();
-    };
+    });
+    if (
+      states.length !== existing.length ||
+      states.some((state, index) => state !== existing[index])
+    ) {
+      compareReadingStates.value = states;
+    }
+    // Only once the reader has stopped showing them.
+    for (const dispose of surplus) {
+      dispose();
+    }
     await Promise.all([
       tab.readingState.selectTranslationAndChapter(
         translation,
-        item.ref.bookId,
-        item.ref.chapter
+        first!.bookId,
+        first!.chapter
       ),
-      openSecond(),
+      ...opening,
     ]);
   };
 
@@ -1085,7 +1135,7 @@ export function createPlayingState(
     }
     hasShownStep = true;
     if (item.compare) {
-      await openComparePassages(item, item.compare);
+      await openComparePassages(item);
       return;
     }
     const { ref, translationId } = item;
@@ -1357,9 +1407,11 @@ export function createPlayingState(
     disposeRearm();
     disposeTabWatch();
     disposeDecoration();
-    disposeCompareReadingState?.();
-    disposeCompareReadingState = null;
-    compareReadingState.value = null;
+    for (const dispose of compareReadingStateDisposers) {
+      dispose();
+    }
+    compareReadingStateDisposers = [];
+    compareReadingStates.value = [];
   };
 
   return {
@@ -1375,8 +1427,9 @@ export function createPlayingState(
     noteExpanded: noteExpanded as ReadonlySignal<boolean>,
     setNoteExpanded,
     awayFromStep: awayFromStep as ReadonlySignal<boolean>,
-    compareReadingState:
-      compareReadingState as ReadonlySignal<BibleReadingState | null>,
+    compareReadingStates: compareReadingStates as ReadonlySignal<
+      readonly BibleReadingState[]
+    >,
     detour: detour as ReadonlySignal<ReaderVerseRef | null>,
     visitReference,
     returnToStep,
@@ -2942,32 +2995,81 @@ export function createPlaylistManager(
   };
 
   /**
-   * Asks for a new chapter for one of the compare step at `index`'s passages
-   * (the reader's book selector), pointing that passage at the whole chapter
-   * picked. Nothing changes if the user backs out.
+   * Asks for a new chapter for the compare step at `index`'s passage at
+   * `passage` (0 is the first), with the reader's book selector, pointing
+   * that passage at the whole chapter picked. Nothing changes if the user
+   * backs out.
    */
-  const pickEditorComparePassage = (
-    index: number,
-    passage: "first" | "second"
-  ): void => {
+  const pickEditorComparePassage = (index: number, passage: number): void => {
     const current = editingPlaylist.peek()?.items[index];
     if (current?.type !== "bible-verse" || !current.compare) {
       return;
     }
-    const from = passage === "first" ? current.ref : current.compare.ref;
+    const from = comparePassages(current)[passage];
+    if (!from) {
+      return;
+    }
     options.pickChapter?.((bookId, chapter) => {
       const item = editingPlaylist.peek()?.items[index];
       if (item?.type !== "bible-verse" || !item.compare) {
         return;
       }
-      const ref = { bookId, chapter };
+      const passages = comparePassages(item);
+      if (passage >= passages.length) {
+        return;
+      }
+      passages[passage] = { bookId, chapter };
+      updateEditingPlaylistItem(index, withComparePassages(item, passages));
+    }, from.bookId);
+  };
+
+  /**
+   * Adds a passage to the end of the compare step at `index`: a whole chapter
+   * the user picks in the reader's book selector, or without one, the same
+   * chapter as its last passage. Nothing is added if the user backs out.
+   */
+  const addEditorComparePassage = (index: number): void => {
+    const current = editingPlaylist.peek()?.items[index];
+    if (current?.type !== "bible-verse" || !current.compare) {
+      return;
+    }
+    const add = (bookId: string, chapter: number) => {
+      const item = editingPlaylist.peek()?.items[index];
+      if (item?.type !== "bible-verse" || !item.compare) {
+        return;
+      }
       updateEditingPlaylistItem(
         index,
-        passage === "first"
-          ? { ...item, ref }
-          : { ...item, compare: { ...item.compare, ref } }
+        withComparePassages(item, [
+          ...comparePassages(item),
+          { bookId, chapter },
+        ])
       );
-    }, from.bookId);
+    };
+    const last = comparePassages(current).at(-1)!;
+    if (!options.pickChapter) {
+      add(last.bookId, last.chapter);
+      return;
+    }
+    options.pickChapter(add, last.bookId);
+  };
+
+  /**
+   * Takes the passage at `passage` out of the compare step at `index`. A
+   * compare step keeps two passages at least, so this does nothing to one
+   * with only two.
+   */
+  const removeEditorComparePassage = (index: number, passage: number): void => {
+    const item = editingPlaylist.peek()?.items[index];
+    if (item?.type !== "bible-verse" || !item.compare) {
+      return;
+    }
+    const passages = comparePassages(item);
+    if (passages.length <= 2 || passage >= passages.length) {
+      return;
+    }
+    passages.splice(passage, 1);
+    updateEditingPlaylistItem(index, withComparePassages(item, passages));
   };
 
   /** Gives the step being picked the verses picked in the reader. */
@@ -4751,6 +4853,8 @@ export function createPlaylistManager(
     addEditorStep,
     applyEditorVersePick,
     pickEditorComparePassage,
+    addEditorComparePassage,
+    removeEditorComparePassage,
     playbackToCarry,
     carryPlaybackToActiveTab,
     backFromPlaylistPage,

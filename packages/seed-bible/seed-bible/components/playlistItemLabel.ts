@@ -1,5 +1,9 @@
 import type { useI18n } from "../i18n/I18nManager";
-import type { Playlist, VerseRef } from "../managers/PlaylistManager";
+import {
+  comparePassages,
+  type Playlist,
+  type VerseRef,
+} from "../managers/PlaylistManager";
 
 /**
  * Renders a single playlist item as a plain-text label. Shared by the playlist
@@ -12,13 +16,22 @@ export function playlistItemLabel(
 ): string {
   switch (item.type) {
     case "bible-verse":
-      return item.compare
-        ? t("playlist-compare-label", {
-            first: passageLabel(item.ref, resolveBookName),
-            second: passageLabel(item.compare.ref, resolveBookName),
-            defaultValue: "Compare {{first}} to {{second}}",
-          })
-        : passageLabel(item.ref, resolveBookName);
+      if (!item.compare) {
+        return passageLabel(item.ref, resolveBookName);
+      }
+      if (item.compare.more?.length) {
+        return t("playlist-compare-label-many", {
+          passages: comparePassages(item).map((ref) =>
+            passageLabel(ref, resolveBookName)
+          ),
+          defaultValue: "Compare {{passages, list}}",
+        });
+      }
+      return t("playlist-compare-label", {
+        first: passageLabel(item.ref, resolveBookName),
+        second: passageLabel(item.compare.ref, resolveBookName),
+        defaultValue: "Compare {{first}} to {{second}}",
+      });
     case "link":
       return item.title?.trim() || item.preview?.title || item.url;
     case "html":

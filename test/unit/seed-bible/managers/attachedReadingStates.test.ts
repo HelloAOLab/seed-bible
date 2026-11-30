@@ -100,6 +100,70 @@ describe("reading states shown beside a tab's own", () => {
   });
 });
 
+describe("several reading states shown beside a tab's own", () => {
+  function setupMany() {
+    const tab = { id: "tab-1", readingState: readingState() } as ReaderTab;
+    const second = readingState();
+    const third = readingState();
+    const attached = createAttachedReadingStates();
+    const detachSecond = attached.attachReadingState(tab, second);
+    const detachThird = attached.attachReadingState(tab, third);
+    return { tab, second, third, detachSecond, detachThird, ...attached };
+  }
+
+  it("makes whichever has verses selected active, clearing every other selection", () => {
+    const { tab, second, third, activeReadingState } = setupMany();
+    select(tab.readingState, 1);
+    select(second, 2);
+
+    select(third, 3);
+
+    expect(activeReadingState(tab)).toBe(third);
+    expect(tab.readingState.selectedVerses.value).toEqual([]);
+    expect(second.selectedVerses.value).toEqual([]);
+    expect(third.selectedVerses.value).toHaveLength(1);
+
+    select(second, 4);
+
+    expect(activeReadingState(tab)).toBe(second);
+    expect(third.selectedVerses.value).toEqual([]);
+  });
+
+  it("clears all of them when verses are selected in the tab's own", () => {
+    const { tab, third, activeReadingState } = setupMany();
+    select(third, 3);
+
+    select(tab.readingState, 1);
+
+    expect(activeReadingState(tab)).toBe(tab.readingState);
+    expect(third.selectedVerses.value).toEqual([]);
+  });
+
+  it("can be pointed at any of them", () => {
+    const { tab, second, third, activeReadingState, focusReadingState } =
+      setupMany();
+
+    focusReadingState(tab, third);
+    expect(activeReadingState(tab)).toBe(third);
+    focusReadingState(tab, second);
+    expect(activeReadingState(tab)).toBe(second);
+  });
+
+  it("keeps the rest when one is no longer shown", () => {
+    const { tab, second, third, detachThird, activeReadingState } = setupMany();
+    select(third, 3);
+
+    detachThird();
+
+    expect(activeReadingState(tab)).toBe(tab.readingState);
+    select(second, 2);
+    expect(activeReadingState(tab)).toBe(second);
+    // The one let go is no longer cleared along with the others.
+    select(third, 5);
+    expect(second.selectedVerses.value).toHaveLength(1);
+  });
+});
+
 describe("highlights in a reader beside a shared session's tab", () => {
   /** A reader's position and decorations, which is what's shared. */
   function decoratedReadingState(bookId: string, chapterNumber: number) {

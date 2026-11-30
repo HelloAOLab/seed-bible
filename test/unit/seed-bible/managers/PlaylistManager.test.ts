@@ -16,6 +16,7 @@ import {
   PlaylistPlayHistorySchema,
   createPlaylistManager,
   type StartPlayingOptions,
+  comparePassages,
   createPlayingState,
   expandCrossChapterItem,
   groupVersesIntoPlaylistItems,
@@ -1658,6 +1659,116 @@ describe("createPlaylistManager", () => {
       ]);
       expect(added[0]).toMatchObject({ compare: { ref: { bookId: "GEN" } } });
       expect(added[1]).toMatchObject({ question: {} });
+    });
+
+    describe("a compare step's passages", () => {
+      const openCompare = async (
+        passages: { bookId: string; chapter: number; verse?: number }[],
+        pickChapter?: (
+          onPick: (bookId: string, chapter: number) => void
+        ) => void
+      ) => {
+        const { manager } = await openEditor(pickChapter);
+        const [first, second, ...more] = passages;
+        manager.updateEditingPlaylistItem(0, {
+          type: "bible-verse",
+          ref: first!,
+          noteTitle: "Faith",
+          compare: { ref: second!, ...(more.length ? { more } : {}) },
+        });
+        return manager;
+      };
+      const passagesOf = (manager: Awaited<ReturnType<typeof openCompare>>) => {
+        const item = manager.editingPlaylist.value!.items[0]!;
+        return item.type === "bible-verse" ? comparePassages(item) : [];
+      };
+
+      it("adds a passage of the chapter picked after the others, keeping the note", async () => {
+        let onPick: ((bookId: string, chapter: number) => void) | undefined;
+        const manager = await openCompare(
+          [
+            { bookId: "GEN", chapter: 15, verse: 6 },
+            { bookId: "ROM", chapter: 4, verse: 3 },
+          ],
+          (pick) => {
+            onPick = pick;
+          }
+        );
+
+        manager.addEditorComparePassage(0);
+        expect(passagesOf(manager)).toHaveLength(2);
+        onPick!("JAS", 2);
+        manager.addEditorComparePassage(0);
+        onPick!("HEB", 11);
+
+        expect(passagesOf(manager)).toEqual([
+          { bookId: "GEN", chapter: 15, verse: 6 },
+          { bookId: "ROM", chapter: 4, verse: 3 },
+          { bookId: "JAS", chapter: 2 },
+          { bookId: "HEB", chapter: 11 },
+        ]);
+        expect(manager.editingPlaylist.value!.items[0]).toMatchObject({
+          noteTitle: "Faith",
+        });
+        expect(manager.editingPlaylistInvalidSteps()).toEqual([]);
+      });
+
+      it("adds the last passage's chapter when there's no book selector", async () => {
+        const manager = await openCompare([
+          { bookId: "GEN", chapter: 15 },
+          { bookId: "ROM", chapter: 4, verse: 3 },
+        ]);
+
+        manager.addEditorComparePassage(0);
+
+        expect(passagesOf(manager)[2]).toEqual({ bookId: "ROM", chapter: 4 });
+      });
+
+      it("points the third passage at a newly picked chapter", async () => {
+        let onPick: ((bookId: string, chapter: number) => void) | undefined;
+        const manager = await openCompare(
+          [
+            { bookId: "GEN", chapter: 15 },
+            { bookId: "ROM", chapter: 4 },
+            { bookId: "JAS", chapter: 2, verse: 23 },
+          ],
+          (pick) => {
+            onPick = pick;
+          }
+        );
+
+        manager.pickEditorComparePassage(0, 2);
+        onPick!("GAL", 3);
+
+        expect(passagesOf(manager)).toEqual([
+          { bookId: "GEN", chapter: 15 },
+          { bookId: "ROM", chapter: 4 },
+          { bookId: "GAL", chapter: 3 },
+        ]);
+      });
+
+      it("removes any passage while at least two remain", async () => {
+        const manager = await openCompare([
+          { bookId: "GEN", chapter: 15 },
+          { bookId: "ROM", chapter: 4 },
+          { bookId: "JAS", chapter: 2 },
+        ]);
+
+        manager.removeEditorComparePassage(0, 0);
+        expect(passagesOf(manager)).toEqual([
+          { bookId: "ROM", chapter: 4 },
+          { bookId: "JAS", chapter: 2 },
+        ]);
+        expect(manager.editingPlaylist.value!.items[0]).not.toHaveProperty(
+          "compare.more"
+        );
+
+        manager.removeEditorComparePassage(0, 1);
+        expect(passagesOf(manager)).toEqual([
+          { bookId: "ROM", chapter: 4 },
+          { bookId: "JAS", chapter: 2 },
+        ]);
+      });
     });
 
     it("asks for a chapter before adding a scripture step, then adds that whole chapter", async () => {
@@ -3935,12 +4046,12 @@ describe("createPlaylistManager", () => {
       );
       const playing = instance.playingState;
       await flush();
-      expect(playing.compareReadingState.value).toBeNull();
+      expect(playing.compareReadingStates.value).toEqual([]);
 
       tabsList.value = [tab];
       await flush();
 
-      expect(playing.compareReadingState.value).toBe(second);
+      expect(playing.compareReadingStates.value).toEqual([second]);
       expect(selectTranslationAndChapterMock).toHaveBeenCalledWith(
         "BSB",
         "EXO",
@@ -7112,11 +7223,12 @@ describe("playing a compare step", () => {
   const compareStep = (
     first: VerseRefLike,
     second: VerseRefLike,
-    translationId?: string
+    translationId?: string,
+    more?: VerseRefLike[]
   ): PlaylistItemData => ({
     type: "bible-verse",
     ref: first,
-    compare: { ref: second },
+    compare: { ref: second, ...(more ? { more } : {}) },
     ...(translationId ? { translationId } : {}),
   });
   type VerseRefLike = { bookId: string; chapter: number; verse?: number };
@@ -7129,10 +7241,19 @@ describe("playing a compare step", () => {
       ...makeReadingState(secondNavigate),
       dispose: vi.fn(),
     };
-    const createCompareReadingState = vi.fn(() => ({
-      readingState: second,
-      dispose: second.dispose,
-    }));
+    // The first one made is `second`; any after it are new each time.
+    const made: (typeof second)[] = [];
+    const createCompareReadingState = vi.fn((_options: unknown) => {
+      const readingState =
+        made.length === 0
+          ? second
+          : {
+              ...makeReadingState(vi.fn(async () => undefined)),
+              dispose: vi.fn(),
+            };
+      made.push(readingState);
+      return { readingState, dispose: readingState.dispose };
+    });
     const playing = createPlayingState(
       [makePlaylist({ items })],
       tab as any,
@@ -7146,6 +7267,7 @@ describe("playing a compare step", () => {
       second,
       secondNavigate,
       createCompareReadingState,
+      made,
     };
   }
 
@@ -7167,7 +7289,79 @@ describe("playing a compare step", () => {
       initialBookId: "GEN",
       initialChapterNumber: 1,
     });
-    expect(playing.compareReadingState.value).toBe(second);
+    expect(playing.compareReadingStates.value).toEqual([second]);
+  });
+
+  it("opens every passage after the first beside the tab's own, in order", async () => {
+    const { playing, tabNavigate, createCompareReadingState, made } = play([
+      compareStep(
+        { bookId: "JHN", chapter: 1 },
+        { bookId: "GEN", chapter: 1 },
+        "KJV",
+        [
+          { bookId: "PSA", chapter: 33 },
+          { bookId: "HEB", chapter: 11 },
+        ]
+      ),
+    ]);
+
+    await playing.jumpTo(0);
+
+    expect(tabNavigate).toHaveBeenCalledWith("KJV", "JHN", 1);
+    expect(createCompareReadingState.mock.calls.map(([o]) => o)).toEqual([
+      {
+        initialTranslationId: "KJV",
+        initialBookId: "GEN",
+        initialChapterNumber: 1,
+      },
+      {
+        initialTranslationId: "KJV",
+        initialBookId: "PSA",
+        initialChapterNumber: 33,
+      },
+      {
+        initialTranslationId: "KJV",
+        initialBookId: "HEB",
+        initialChapterNumber: 11,
+      },
+    ]);
+    expect(playing.compareReadingStates.value).toEqual(made);
+  });
+
+  it("lets go of the passages a later compare step doesn't need, and makes more for one that needs them", async () => {
+    const { playing, made, second, createCompareReadingState } = play([
+      compareStep(
+        { bookId: "JHN", chapter: 1 },
+        { bookId: "GEN", chapter: 1 },
+        undefined,
+        [{ bookId: "PSA", chapter: 33 }]
+      ),
+      compareStep({ bookId: "MAT", chapter: 5 }, { bookId: "LUK", chapter: 6 }),
+      compareStep(
+        { bookId: "ROM", chapter: 3 },
+        { bookId: "GAL", chapter: 2 },
+        undefined,
+        [{ bookId: "JAS", chapter: 2 }]
+      ),
+    ]);
+
+    await playing.jumpTo(0);
+    const third = made[1]!;
+    await playing.next();
+
+    expect(third.dispose).toHaveBeenCalled();
+    expect(second.dispose).not.toHaveBeenCalled();
+    expect(playing.compareReadingStates.value).toEqual([second]);
+
+    await playing.next();
+
+    expect(createCompareReadingState).toHaveBeenCalledTimes(3);
+    expect(createCompareReadingState).toHaveBeenLastCalledWith({
+      initialTranslationId: "BSB",
+      initialBookId: "JAS",
+      initialChapterNumber: 2,
+    });
+    expect(playing.compareReadingStates.value).toEqual([second, made[2]]);
   });
 
   it("reuses the second passage's reading state for the next compare step", async () => {
@@ -7206,7 +7400,7 @@ describe("playing a compare step", () => {
     playing.dispose();
 
     expect(second.dispose).toHaveBeenCalled();
-    expect(playing.compareReadingState.value).toBeNull();
+    expect(playing.compareReadingStates.value).toEqual([]);
   });
 
   it("keeps a compare step whose first passage spans chapters as one step", () => {

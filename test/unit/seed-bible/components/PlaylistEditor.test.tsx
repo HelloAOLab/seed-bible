@@ -1360,6 +1360,82 @@ describe("the playlist editor", () => {
       expect(items()[0]).toEqual(COMPARE);
     });
 
+    it("adds a passage from the book selector, laid out up to three to a row", async () => {
+      openWorkspace([COMPARE], 0);
+      await loaded();
+      expect(
+        container.querySelector(".sb-playlist-compare-columns--many")
+      ).toBeNull();
+      // Two is the fewest a compare step has, so neither can be removed.
+      expect(container.querySelector(".sb-pe-compare-remove")).toBeNull();
+
+      click(byText(container, "button", "Add a passage"));
+      await waitFor(() => state.selector.isOpen.value);
+      // Opens on the last passage's book.
+      expect(state.selector.expandedBookId.value).toBe("EXO");
+      await act(async () => {
+        await state.selector.selectChapter("GEN", 1);
+      });
+      await waitFor(() => !state.selector.isOpen.value);
+
+      expect(items()[0]).toEqual({
+        ...COMPARE,
+        compare: { ...COMPARE.compare, more: [{ bookId: "GEN", chapter: 1 }] },
+      });
+      await waitFor(() => columns().length === 3);
+      await loaded();
+      expect(
+        container.querySelector(".sb-playlist-step-page-title")?.textContent
+      ).toBe("Compare Genesis 1:5, Exodus 2:2-3, and Genesis 1");
+      expect(
+        container.querySelector(".sb-playlist-compare-columns--many")
+      ).not.toBeNull();
+
+      // Its verses pick as the others' do.
+      click(verse(2, 8));
+      click(verse(2, 9));
+      expect(items()[0]).toEqual({
+        ...COMPARE,
+        compare: {
+          ...COMPARE.compare,
+          more: [{ bookId: "GEN", chapter: 1, verse: 8, endVerse: 9 }],
+        },
+      });
+    });
+
+    it("removes any passage while two remain", async () => {
+      openWorkspace(
+        [
+          {
+            ...COMPARE,
+            compare: {
+              ref: { bookId: "EXO", chapter: 2, verse: 2, endVerse: 3 },
+              more: [{ bookId: "GEN", chapter: 1, verse: 9 }],
+            },
+          },
+        ],
+        0
+      );
+      await loaded();
+      expect(container.querySelectorAll(".sb-pe-compare-remove")).toHaveLength(
+        3
+      );
+
+      click(
+        container.querySelector(
+          '.sb-pe-compare-remove[aria-label="Remove Genesis 1:5"]'
+        )
+      );
+
+      expect(items()[0]).toEqual({
+        type: "bible-verse",
+        ref: { bookId: "EXO", chapter: 2, verse: 2, endVerse: 3 },
+        compare: { ref: { bookId: "GEN", chapter: 1, verse: 9 } },
+      });
+      await waitFor(() => columns().length === 2);
+      expect(container.querySelector(".sb-pe-compare-remove")).toBeNull();
+    });
+
     it("says when a passage's chapter can't be loaded", async () => {
       openWorkspace(
         [

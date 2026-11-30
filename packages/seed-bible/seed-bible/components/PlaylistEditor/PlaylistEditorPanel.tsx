@@ -343,7 +343,7 @@ function addOptionDescription(
       });
     case "compare":
       return t("playlist-editor-add-compare-desc", {
-        defaultValue: "Two passages side by side",
+        defaultValue: "Passages side by side",
       });
   }
 }

@@ -6,7 +6,9 @@ import { useI18n } from "../../i18n/I18nManager";
 import { extractContentText } from "../../managers/ChapterText";
 import type { TranslationBookChapter } from "../../managers/FreeUseBibleAPI";
 import {
+  comparePassages,
   passageVerses,
+  withComparePassages,
   type PlaylistItemData,
   type VerseRef,
 } from "../../managers/PlaylistManager";
@@ -16,9 +18,10 @@ import type { ScriptureChapterLoader } from "../PlaylistItemInlinePreview/Playli
 import { passageLabel, playlistItemLabel } from "../playlistItemLabel";
 import { PlaylistStepNoteSheet } from "./PlaylistStepNoteSheet";
 import { Button } from "../Button/Button";
+import { IconButton } from "../IconButton/IconButton";
+import { compareColumnsClass } from "../PlaylistCompareStep/PlaylistCompareStep";
 
 type ScriptureItem = Extract<PlaylistItemData, { type: "bible-verse" }>;
-type Which = "first" | "second";
 
 /** How many verses either side of a passage show, faded, to extend it into. */
 const CONTEXT_VERSES = 2;
@@ -29,8 +32,9 @@ const MORE_VERSES = 5;
  * A compare step's editor: the page readers see when it plays (its title,
  * then each passage under its reference), made editable. A passage's
  * reference opens the book selector for a new chapter; tapping its first and
- * last verse sets which verses it covers, as in a scripture step. The note
- * rides along the bottom, as a scripture step's does.
+ * last verse sets which verses it covers, as in a scripture step. More
+ * passages can be added, and any taken out again while two would remain. The
+ * note rides along the bottom, as a scripture step's does.
  */
 export function PlaylistCompareEditor(props: {
   state: SeedBibleState;
@@ -44,33 +48,28 @@ export function PlaylistCompareEditor(props: {
   const { playlists } = state;
   const { t } = useI18n();
   // The first verse tapped, until the last is: they make the new passage.
-  const [pick, setPick] = useState<{ which: Which; verse: number } | null>(
+  // `which` is the passage's position, 0 for the first.
+  const [pick, setPick] = useState<{ which: number; verse: number } | null>(
     null
   );
-  const compare = item.compare ?? { ref: item.ref };
-  const refOf = (which: Which) => (which === "first" ? item.ref : compare.ref);
+  const passages = comparePassages(item);
+  const refOf = (which: number) => passages[which] ?? item.ref;
 
-  const setPassage = (which: Which, ref: VerseRef) => {
-    playlists.updateEditingPlaylistItem(
-      index,
-      which === "first"
-        ? { ...item, ref }
-        : { ...item, compare: { ...compare, ref } }
-    );
-  };
-  const choose = (which: Which, from: number, to: number) => {
+  const choose = (which: number, from: number, to: number) => {
     const ref = refOf(which);
     const start = Math.min(from, to);
     const end = Math.max(from, to);
-    setPassage(which, {
+    const next = [...passages];
+    next[which] = {
       bookId: ref.bookId,
       chapter: ref.chapter,
       verse: start,
       ...(end > start ? { endVerse: end } : {}),
-    });
+    };
+    playlists.updateEditingPlaylistItem(index, withComparePassages(item, next));
     setPick(null);
   };
-  const tapVerse = (which: Which, verse: number) => {
+  const tapVerse = (which: number, verse: number) => {
     if (pick?.which === which) {
       choose(which, pick.verse, verse);
     } else {
@@ -78,12 +77,14 @@ export function PlaylistCompareEditor(props: {
     }
   };
 
-  const passage = (which: Which) => {
-    const ref = refOf(which);
+  const passage = (ref: VerseRef, which: number) => {
     const label = passageLabel(ref, resolveBookName);
     return (
       <section key={which} className="sb-playlist-compare-column">
-        <h3 className="sb-playlist-compare-passage" dir="auto">
+        <h3
+          className="sb-playlist-compare-passage sb-pe-compare-heading"
+          dir="auto"
+        >
           <button
             type="button"
             className="sb-pe-compare-reference"
@@ -101,6 +102,21 @@ export function PlaylistCompareEditor(props: {
               expand_more
             </MaterialIcon>
           </button>
+          {passages.length > 2 ? (
+            <IconButton
+              icon="close"
+              size="sm"
+              className="sb-pe-compare-remove"
+              label={t("playlist-editor-compare-remove", {
+                passage: label,
+                defaultValue: "Remove {{passage}}",
+              })}
+              onClick={() => {
+                setPick(null);
+                playlists.removeEditorComparePassage(index, which);
+              }}
+            />
+          ) : null}
         </h3>
         <PassageVerses
           // A new chapter starts with the usual few verses around it.
@@ -136,7 +152,11 @@ export function PlaylistCompareEditor(props: {
       }`}
     >
       <div className="sb-pe-compare-scroll">
-        <article className="sb-playlist-step-page sb-playlist-compare sb-pe-compare-page">
+        <article
+          className={`sb-playlist-step-page sb-playlist-compare sb-pe-compare-page${
+            passages.length > 2 ? " sb-pe-compare-page--wide" : ""
+          }`}
+        >
           <h2 className="sb-playlist-step-page-title" dir="auto">
             {playlistItemLabel(item, t, resolveBookName)}
           </h2>
@@ -146,10 +166,23 @@ export function PlaylistCompareEditor(props: {
                 "Tap a passage's first verse, then its last, to choose it. Its reference opens the book selector.",
             })}
           </p>
-          <div className="sb-playlist-compare-columns">
-            {passage("first")}
-            {passage("second")}
+          <div className={compareColumnsClass(passages.length)}>
+            {passages.map(passage)}
           </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="add"
+            className="sb-pe-compare-add"
+            onClick={() => {
+              setPick(null);
+              playlists.addEditorComparePassage(index);
+            }}
+          >
+            {t("playlist-editor-compare-add", {
+              defaultValue: "Add a passage",
+            })}
+          </Button>
         </article>
       </div>
       <div className="sb-pe-compare-dock">

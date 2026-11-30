@@ -7364,6 +7364,8 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
       compact: boolean;
       /** Where a compare step's second passage is shown. */
       compareReadingState?: BibleReadingState;
+      /** Where a compare step's passages after the first are shown, in order. */
+      compareReadingStates?: BibleReadingState[];
       sharedSession?: unknown;
       /** Gives the tab's chapter something for the compact discover panel. */
       discoveredContent?: boolean;
@@ -7394,7 +7396,10 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
       id: "slot-1",
       tab: { id: "tab-1", readingState } as any,
     };
-    const second = options.compareReadingState;
+    const besides =
+      options.compareReadingStates ??
+      (options.compareReadingState ? [options.compareReadingState] : []);
+    let made = 0;
     const base = createMobileState(selectorState);
     // Linked to the tab as playback links it, so the reader's handlers can
     // point the verse toolbar at it.
@@ -7402,11 +7407,14 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
       [{ id: "p", title: "P", description: null, items } as SimplePlaylist],
       slot.tab as any,
       undefined,
-      second
-        ? () => ({
-            readingState: second,
-            dispose: base.tabs.attachReadingState(slot.tab!, second),
-          })
+      besides.length > 0
+        ? () => {
+            const beside = besides[made++ % besides.length]!;
+            return {
+              readingState: beside,
+              dispose: base.tabs.attachReadingState(slot.tab!, beside),
+            };
+          }
         : undefined
     );
     const state = {
@@ -7898,6 +7906,80 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
       expect(secondColumn?.textContent).toContain("Poetry A");
       expect(secondColumn?.textContent).not.toContain("In the beginning");
       expect(chapterText()).toBe(true);
+    });
+
+    it("shows a third passage in a column of its own, and lists all three in its title", async () => {
+      const second = createFixture();
+      const third = createFixture();
+      third.highlights.value = {
+        highlights: [{ verse: 1, colorId: "yellow" }],
+      };
+      const playing = renderStep(
+        [
+          {
+            ...COMPARE,
+            compare: {
+              ref: { bookId: "GEN", chapter: 1, verse: 2 },
+              // The fixture's chapter has two verses; this is all of it.
+              more: [{ bookId: "GEN", chapter: 1 }],
+            },
+          },
+        ],
+        {
+          compact: true,
+          compareReadingStates: [second.readingState, third.readingState],
+        }
+      );
+      await act(async () => {
+        await playing.jumpTo(0);
+      });
+
+      expect(
+        compare()?.querySelector(".sb-playlist-step-page-title")?.textContent
+      ).toBe("Compare Genesis 1:1, Genesis 1:2, and Genesis 1");
+      expect(
+        columns().map(
+          (column) =>
+            column.querySelector(".sb-playlist-compare-passage")?.textContent
+        )
+      ).toEqual(["Genesis 1:1", "Genesis 1:2", "Genesis 1"]);
+      // Laid out up to three to a row.
+      expect(
+        container.querySelector(".sb-playlist-compare-columns--many")
+      ).not.toBeNull();
+      const thirdColumn = columns()[2]!;
+      expect(thirdColumn.textContent).toContain("In the beginning");
+      expect(thirdColumn.textContent).toContain("Poetry A");
+      expect(thirdColumn.querySelector(".sb-highlight-yellow")).not.toBeNull();
+
+      // Its verses select in its own reading state.
+      const verse = thirdColumn.querySelector(
+        '.sb-verse[data-verse-number="1"]'
+      )!;
+      act(() => {
+        (verse.querySelector(".sb-verse-decorator") ?? verse).dispatchEvent(
+          new MouseEvent("click", { bubbles: true, clientX: 1, clientY: 2 })
+        );
+      });
+      expect(third.readingState.selectVerse).toHaveBeenCalledWith(
+        expect.objectContaining({
+          verse: expect.objectContaining({ number: 1 }),
+        }),
+        1,
+        2
+      );
+      expect(second.readingState.selectVerse).not.toHaveBeenCalled();
+    });
+
+    it("keeps two passages two to a row", async () => {
+      await renderCompare({ compact: true });
+
+      expect(
+        container.querySelector(".sb-playlist-compare-columns")
+      ).not.toBeNull();
+      expect(
+        container.querySelector(".sb-playlist-compare-columns--many")
+      ).toBeNull();
     });
 
     it("draws the second passage with its own highlights, as the reader does", async () => {
