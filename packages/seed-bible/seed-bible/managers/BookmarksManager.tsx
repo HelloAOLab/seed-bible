@@ -12,6 +12,7 @@ import {
   createInMemoryRecordStore,
   createIndexedDbRecordStore,
   pendingRow,
+  syncedRow,
   type OfflineRecordStore,
   type StoredRecord,
   type SyncDomain,
@@ -290,7 +291,10 @@ export function createBookmarksManager(
     const local = await store.get(userId, STORAGE_ADDRESS);
     if (login.userId.peek() !== userId) return;
     if (local) {
-      showRow(userId, local);
+      // Through the queue, so a change saved since the read above isn't
+      // hidden behind the older list.
+      await refreshFromStore(userId);
+      if (login.userId.peek() !== userId) return;
       loadedUserId.value = userId;
     }
 
@@ -308,15 +312,25 @@ export function createBookmarksManager(
       return;
     }
 
-    // A pending row is left alone here; the sync pass merges it.
-    await store.reconcileCollection(
-      userId,
-      STORAGE_ADDRESS,
-      server === "absent"
-        ? []
-        : [{ address: STORAGE_ADDRESS, payload: server }],
-      Date.now()
-    );
+    await store.update(userId, STORAGE_ADDRESS, (current) => {
+      // Changed since the read above, so newer than the server's answer: a
+      // sync pass (started by the same reconnect or sign-in) may have uploaded
+      // it and marked it synced. Checked in the same step as the write, so
+      // nothing can land in between.
+      if (canonicalize(current) !== canonicalize(local)) return undefined;
+      // Unsent changes are left for the sync pass to merge.
+      if (current?.pendingOp) return undefined;
+      // No record on the server is saved as an empty list, so someone who has
+      // never made a bookmark can start one offline next time. As a synced
+      // copy it goes at sign-out with the rest, so signing back in offline
+      // can't mistake it for a list known to be empty.
+      return syncedRow(
+        userId,
+        STORAGE_ADDRESS,
+        STORAGE_ADDRESS,
+        server === "absent" ? { bookmarks: [] } : server
+      );
+    });
     await refreshFromStore(userId);
     if (login.userId.peek() === userId) {
       loadedUserId.value = userId;
@@ -404,6 +418,9 @@ export function createBookmarksManager(
       });
       const applied = outcome as { next: Bookmark[]; result: R } | null;
       if (!applied) return null;
+      // A sign-out while the save finished has already emptied the screen; the
+      // saved row stays on the device for that account, as unsent changes do.
+      if (login.userId.peek() !== userId) return applied.result;
       stored.value = applied.next;
       sync.notifyLocalChange();
       return applied.result;
@@ -639,6 +656,8 @@ export function mergeBookmarks(
 
 export const bookmarksSyncDomain: SyncDomain<BookmarksPayload> = {
   dbName: "seed-bible-bookmarks",
+  // All of a user's bookmarks are in this one record.
+  keepUnreadable: true,
   parse: (value) => {
     const parsed = bookmarksRecordSchema.safeParse(value);
     return parsed.success ? parsed.data : null;

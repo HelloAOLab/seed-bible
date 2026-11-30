@@ -9,8 +9,10 @@ import {
 import {
   MAX_BOOKMARKS,
   type Bookmark,
+  type BookmarksPayload,
 } from "@packages/seed-bible/seed-bible/managers/BookmarksManager";
 import type { ModalRegistration } from "@packages/seed-bible/seed-bible/managers/ModalManager";
+import { createInMemoryRecordStore } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { Mock } from "vitest";
 import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
@@ -44,6 +46,11 @@ describe("bookmarks", () => {
   /** Bookmarks the records server holds when the user signs in. */
   let storedBookmarks: Bookmark[] | null;
   let extraContainers: HTMLDivElement[];
+  /**
+   * While set, saves to the device wait on it: held open, a save stays in
+   * progress; rejected, it fails the way a full or blocked storage does.
+   */
+  let deviceSave: Promise<void> | null;
 
   beforeEach(async () => {
     container = document.createElement("div");
@@ -51,7 +58,17 @@ describe("bookmarks", () => {
     extraContainers = [];
     storedBookmarks = null;
 
-    state = await createTestSeedBibleState();
+    deviceSave = null;
+    const deviceStore = createInMemoryRecordStore<BookmarksPayload>();
+    state = await createTestSeedBibleState({
+      bookmarksStore: {
+        ...deviceStore,
+        update: async (...args) => {
+          await deviceSave;
+          return deviceStore.update(...args);
+        },
+      },
+    });
 
     // The records server is the one boundary faked here.
     (vi.spyOn(state.os, "getData") as unknown as Mock).mockImplementation(
@@ -409,11 +426,8 @@ describe("bookmarks", () => {
     it("disables a row's options while a move is being saved", async () => {
       await signIn([aBookmark({ id: "a" }), aBookmark({ id: "b" })]);
       const modal = await openModal();
-      // A save finishes once it's on the device, whatever the server does, so
-      // holding the save itself is what keeps the move in progress.
-      vi.spyOn(state.bookmarks, "moveBookmark").mockReturnValue(
-        new Promise(() => {})
-      );
+      // A save finishes once it's on the device, whatever the server does.
+      deviceSave = new Promise(() => {});
 
       await click(
         rows(modal)[0]!.querySelector<HTMLElement>(
@@ -826,14 +840,12 @@ describe("bookmarks", () => {
       const openModalSpy = vi.spyOn(state.modals, "openModal");
       const toast = vi.spyOn(state.app, "toast");
       vi.spyOn(console, "warn").mockImplementation(() => {});
-      // Saving to the device can fail (storage full, blocked); the server can
-      // no longer fail a save, since changes queue for it.
+      // Changes queue for the server, so only the device save can fail
+      // (storage full, or blocked).
       let failWrite!: (error: Error) => void;
-      vi.spyOn(state.bookmarks, "updateBookmark").mockReturnValue(
-        new Promise((_resolve, reject) => {
-          failWrite = reject;
-        })
-      );
+      deviceSave = new Promise((_resolve, reject) => {
+        failWrite = reject;
+      });
 
       await chooseOption("Reading plan", "Edit bookmark");
       const modal = renderModal(openModalSpy.mock.calls[0]![0]);
@@ -974,5 +986,29 @@ describe("bookmarks", () => {
       });
       expect(state.bookmarks.isPanelOpen.value).toBe(false);
     });
+  });
+
+  it("says so when the account refuses a bookmark change", async () => {
+    await signIn([aBookmark()]);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    recordData.mockResolvedValue({
+      success: false,
+      errorCode: "not_authorized",
+      errorMessage: "Not authorized",
+    });
+
+    await act(async () => {
+      await state.bookmarks.moveBookmark("bm-1", {
+        ...aBookmark(),
+        chapterNumber: 9,
+      });
+      await state.bookmarks.sync.sync();
+    });
+
+    await vi.waitFor(() =>
+      expect(state.app.currentToast.value?.message).toBe(
+        "Couldn't save a bookmark to your account. It's still on this device."
+      )
+    );
   });
 });

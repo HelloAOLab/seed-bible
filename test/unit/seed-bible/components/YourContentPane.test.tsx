@@ -11,7 +11,9 @@ import type { Save } from "@packages/seed-bible/seed-bible/managers/SavesManager
 import {
   createBookmarksManager,
   type Bookmark,
+  type BookmarksPayload,
 } from "@packages/seed-bible/seed-bible/managers/BookmarksManager";
+import { createInMemoryRecordStore } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
 import type { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import type { Playlist } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
@@ -236,6 +238,27 @@ async function confirmDelete(dialog: HTMLElement) {
   });
 }
 
+/**
+ * A real in-memory store whose saves can be made to fail, the way a full or
+ * blocked device storage does.
+ */
+function bookmarksDeviceStore() {
+  const store = createInMemoryRecordStore<BookmarksPayload>();
+  let saveError: Error | null = null;
+  return {
+    store: {
+      ...store,
+      update: async (...args: Parameters<typeof store.update>) => {
+        if (saveError) throw saveError;
+        return store.update(...args);
+      },
+    },
+    failSaves: (error: Error) => {
+      saveError = error;
+    },
+  };
+}
+
 function createState(options: StateOptions = {}) {
   const load = vi.fn(async () => {});
   const removeAnnotation = vi.fn(() => {});
@@ -285,12 +308,14 @@ function createState(options: StateOptions = {}) {
       return { success: true };
     }
   );
+  const deviceStore = bookmarksDeviceStore();
   const bookmarks = createBookmarksManager(
     {
       getData: getBookmarksRecord,
       recordData: writeBookmarksRecord,
     } as unknown as CasualOSManager,
-    login as unknown as LoginManager
+    login as unknown as LoginManager,
+    { store: deviceStore.store }
   );
   const closeModal = vi.fn();
   const removeHighlight = vi.fn((_highlight: StoredHighlight) => {});
@@ -445,6 +470,8 @@ function createState(options: StateOptions = {}) {
     releaseBookmarkReads: () => releaseBookmarkReads(),
     /** What the records server holds now: the last list written, or the first. */
     savedBookmarks: () => savedBookmarks,
+    /** Makes every later save of bookmarks to the device fail. */
+    failDeviceSaves: deviceStore.failSaves,
     closeModal,
     readHighlightVerseText,
     highlightVerseText,
@@ -1194,16 +1221,13 @@ describe("YourContentPane", () => {
     });
 
     it("keeps the editor open and says so when an edit can't be saved on the device", async () => {
-      const { state, openModal, closeModal, toast } = createState({
-        bookmarks: [bookmark("bm1", "Sermon prep")],
-      });
+      // Changes queue for the server, so only the device save can fail
+      // (storage full, or blocked).
+      const { state, openModal, closeModal, toast, failDeviceSaves } =
+        createState({ bookmarks: [bookmark("bm1", "Sermon prep")] });
       vi.spyOn(console, "warn").mockImplementation(() => {});
-      // Saving to the device can fail (storage full, blocked); the server
-      // can't fail a save any more, since changes queue for it.
-      vi.spyOn(state.bookmarks, "updateBookmark").mockRejectedValue(
-        new Error("QuotaExceededError")
-      );
       await renderWithBookmarks(state);
+      failDeviceSaves(new Error("QuotaExceededError"));
 
       choose(rows()[0]!, "Edit");
       const dialog = renderOpenedModal(openModal);

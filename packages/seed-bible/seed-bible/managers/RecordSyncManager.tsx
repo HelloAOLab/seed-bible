@@ -61,6 +61,19 @@ const SESSION_ENDED_ERROR_CODES: ReadonlySet<string> = new Set(
   FATAL_SESSION_ERROR_CODES
 );
 
+/** How a sync pass ended. */
+type PassResult = "completed" | "network" | "stopped";
+
+/**
+ * How long to wait before trying again after a pass failed to reach the
+ * server, doubling on each failure up to {@link RETRY_MAX_MS}. Needed
+ * because the browser can report a connection that can't reach the server (a
+ * hotel or plane network before sign-in), and when the server becomes
+ * reachable no `online` event fires.
+ */
+const RETRY_BASE_MS = 30_000;
+const RETRY_MAX_MS = 5 * 60_000;
+
 /** Why a local change and the server's copy can't both be kept as they are. */
 export type ConflictKind =
   /** Edited here and also edited elsewhere. */
@@ -233,6 +246,26 @@ export function createRecordSyncManager<T>(
   // re-run the whole queue for nothing.
   let dirty = false;
 
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryDelayMs = RETRY_BASE_MS;
+  const cancelRetry = (): void => {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    retryDelayMs = RETRY_BASE_MS;
+  };
+  const scheduleRetry = (): void => {
+    if (retryTimer !== null) {
+      return;
+    }
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      void sync();
+    }, retryDelayMs);
+    retryDelayMs = Math.min(retryDelayMs * 2, RETRY_MAX_MS);
+  };
+
   const setError = (address: string, message: string) => {
     const next = new Map(syncErrors.value);
     next.set(address, message);
@@ -280,6 +313,11 @@ export function createRecordSyncManager<T>(
     if (result.success) {
       const parsed = domain.parse(result.data);
       if (!parsed) {
+        if (domain.keepUnreadable) {
+          return {
+            failure: { status: "permanent", message: "unreadable_record" },
+          };
+        }
         // The address holds something that isn't one of ours. Overwriting it
         // is the least surprising thing to do — it can't be shown or edited.
         return { present: false };
@@ -353,11 +391,17 @@ export function createRecordSyncManager<T>(
    * `base` is what the server now holds, so a newer local change can be rebased
    * onto it — otherwise the next pass would compare against a stale base and
    * report our own push as somebody else's edit.
+   *
+   * Except when the push was `merged`: then the server holds more than the row
+   * the newer change was built from (the other device's changes), and pairing
+   * that change with the merged base would read those as removed here. The
+   * newer change keeps its old base, and the next pass merges again.
    */
   const recordPushed = async (
     owner: string,
     started: StoredRecord<T>,
-    base: T | null
+    base: T | null,
+    merged = false
   ): Promise<void> => {
     if (!store) {
       return;
@@ -384,7 +428,7 @@ export function createRecordSyncManager<T>(
       }
 
       if (!unchanged) {
-        return { ...current, base };
+        return merged ? undefined : { ...current, base };
       }
 
       if (!base) {
@@ -407,7 +451,8 @@ export function createRecordSyncManager<T>(
   const writeToServer = async (
     owner: string,
     row: StoredRecord<T>,
-    payload: T
+    payload: T,
+    merged = false
   ): Promise<PushOutcome<T>> => {
     const result = await os.recordData(owner, row.address, payload, {
       marker: domain.marker(row.address, payload),
@@ -417,14 +462,15 @@ export function createRecordSyncManager<T>(
       return classifyFailure(result.errorCode, result.errorMessage);
     }
 
-    await recordPushed(owner, row, payload);
+    await recordPushed(owner, row, payload, merged);
     return { status: "done" };
   };
 
   /** Erases a record on the server and drops its local row. */
   const eraseOnServer = async (
     owner: string,
-    row: StoredRecord<T>
+    row: StoredRecord<T>,
+    merged = false
   ): Promise<PushOutcome<T>> => {
     const result = await os.eraseData(owner, row.address);
 
@@ -435,7 +481,7 @@ export function createRecordSyncManager<T>(
 
     // Null base: the server now holds nothing, so a record re-saved during the
     // erase becomes a fresh create rather than an update to something gone.
-    await recordPushed(owner, row, null);
+    await recordPushed(owner, row, null, merged);
     return { status: "done" };
   };
 
@@ -455,8 +501,8 @@ export function createRecordSyncManager<T>(
         server.present ? server.payload : null
       );
       return merged === null
-        ? eraseOnServer(owner, row)
-        : writeToServer(owner, row, merged);
+        ? eraseOnServer(owner, row, true)
+        : writeToServer(owner, row, merged, true);
     }
     const kind: ConflictKind =
       row.pendingOp === "delete"
@@ -502,10 +548,9 @@ export function createRecordSyncManager<T>(
       // An upsert with nothing to write can only be a corrupt row; drop it
       // rather than retrying it forever — unless a real save replaced it while
       // we were reading the server, in which case that save is the truth.
-      const current = await store?.get(owner, row.address);
-      if (current && isUnchangedSince(row, current)) {
-        await store?.delete(owner, row.address);
-      }
+      await store?.update(owner, row.address, (current) =>
+        current && isUnchangedSince(row, current) ? null : undefined
+      );
       return { status: "done" };
     }
 
@@ -550,12 +595,14 @@ export function createRecordSyncManager<T>(
   /**
    * Pushes everything currently pending.
    *
-   * Returns false when it gave up because the network or the server was
-   * unavailable, so the caller knows not to immediately try again.
+   * Says whether it got through, or why it stopped: `network` when a request
+   * failed to reach the server, `stopped` when the server answered with an
+   * error or the session ended. Either way the caller shouldn't immediately
+   * try again.
    */
-  const runPass = async (): Promise<boolean> => {
+  const runPass = async (): Promise<PassResult> => {
     if (!store) {
-      return true;
+      return "completed";
     }
 
     // Captured once, and re-checked before every write. If the account changes
@@ -564,14 +611,14 @@ export function createRecordSyncManager<T>(
     // another's id.
     const owner = login.userId.peek();
     if (!owner || !isOnline.peek()) {
-      return true;
+      return "completed";
     }
 
     const rows = await store.listPending(owner);
 
     for (const row of rows) {
       if (login.userId.peek() !== owner) {
-        return true;
+        return "completed";
       }
       if (awaitingUser.has(`${owner}/${row.address}`)) {
         continue;
@@ -585,7 +632,7 @@ export function createRecordSyncManager<T>(
         // every remaining row pending for the next trigger; carrying on would
         // just produce the same failure once per row.
         console.warn("Record sync stopped: the request failed.", error);
-        return false;
+        return "network";
       }
 
       if (outcome.status === "conflict") {
@@ -607,18 +654,18 @@ export function createRecordSyncManager<T>(
           "Record sync stopped: the session ended.",
           outcome.message
         );
-        return false;
+        return "stopped";
       }
 
       await recordFailure(owner, row, outcome);
       if (outcome.status === "retry") {
         // Retryable means the server is unwell, not that this row is special,
         // so stop rather than marching the whole queue into the same wall.
-        return false;
+        return "stopped";
       }
     }
 
-    return true;
+    return "completed";
   };
 
   const sync = (): Promise<void> => {
@@ -632,21 +679,34 @@ export function createRecordSyncManager<T>(
 
     isSyncing.value = true;
     running = (async () => {
+      let result: PassResult = "stopped";
       try {
-        let completed: boolean;
         do {
           dirty = false;
-          completed = await runPass();
+          result = await runPass();
           // Only loop for work that arrived while we were busy, and only when
           // the last pass actually got through — repeating a pass that just
           // failed on the network would fail the same way.
-        } while (dirty && completed);
+        } while (dirty && result === "completed");
       } catch (error) {
         console.warn("Record sync pass failed.", error);
       } finally {
         running = null;
         isSyncing.value = false;
         await refreshPendingCount();
+        if (result === "completed") {
+          cancelRetry();
+        } else if (
+          // Only a failure to reach the server. A server error counts as a
+          // failed try (see `recordFailure`), and a timer making the tries
+          // would give a change up after a few minutes of outage.
+          result === "network" &&
+          pendingRows.peek().length > 0 &&
+          isOnline.peek() &&
+          login.userId.peek()
+        ) {
+          scheduleRetry();
+        }
       }
     })();
 
@@ -803,6 +863,8 @@ export function createRecordSyncManager<T>(
   };
   const handleOffline = () => {
     isOnline.value = false;
+    // Coming back online syncs right away, so there is nothing to retry.
+    cancelRetry();
   };
 
   if (typeof window !== "undefined") {
@@ -852,6 +914,7 @@ export function createRecordSyncManager<T>(
       pendingRows.value = [];
       conflicts.value = [];
       awaitingUser.clear();
+      cancelRetry();
       return;
     }
 
@@ -882,6 +945,7 @@ export function createRecordSyncManager<T>(
   });
 
   const dispose = () => {
+    cancelRetry();
     if (typeof window !== "undefined") {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);

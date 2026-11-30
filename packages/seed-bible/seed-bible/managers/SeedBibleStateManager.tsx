@@ -201,7 +201,9 @@ import {
 import {
   createBookmarksManager,
   type BookmarksManager,
+  type BookmarksPayload,
 } from "../managers/BookmarksManager";
+import type { OfflineRecordStore } from "../managers/OfflineRecordStore";
 import {
   createFriendsManager,
   type FriendsManager,
@@ -833,6 +835,11 @@ export interface CreateSeedBibleStateOptions {
    */
   offlineStore?: OfflineTranslationStore | null;
   /**
+   * Where bookmarks are kept on the device before they reach the server.
+   * Defaults to IndexedDB; tests pass an in-memory store.
+   */
+  bookmarksStore?: OfflineRecordStore<BookmarksPayload>;
+  /**
    * Cache shared across `getTranslations()` calls. Only the SSR host passes
    * one in (see `standalone/ssrTranslationsCache.ts`) — omitted here, client
    * behavior (per-page-load cache + localStorage) is unchanged.
@@ -965,7 +972,9 @@ export function createSeedBibleState(
     friendReads,
   });
   const saves = createSavesManager(os, login);
-  const bookmarks = createBookmarksManager(os, login);
+  const bookmarks = createBookmarksManager(os, login, {
+    store: options.bookmarksStore,
+  });
   // The saves and bookmarks panels occupy the same spot in the sidebar, so
   // opening either one closes the other.
   effect(() => {
@@ -3634,6 +3643,25 @@ export function createSeedBibleState(
       t("annotation-sync-failed", {
         defaultValue:
           "Couldn't save a note to your account. It's still on this device.",
+      })
+    );
+  });
+
+  // The same for bookmarks, which also close their editor once saved on the
+  // device.
+  let reportedBookmarkSyncErrors = 0;
+  effect(() => {
+    const count = bookmarks.sync.syncErrors.value.size;
+    const isNew = count > reportedBookmarkSyncErrors;
+    reportedBookmarkSyncErrors = count;
+    if (!isNew || typeof window === "undefined") {
+      return;
+    }
+    const { t } = i18n;
+    toast(
+      t("bookmark-sync-failed", {
+        defaultValue:
+          "Couldn't save a bookmark to your account. It's still on this device.",
       })
     );
   });

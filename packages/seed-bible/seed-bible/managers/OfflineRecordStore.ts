@@ -133,6 +133,12 @@ export interface SyncDomain<T> {
   dbName: string;
   /** Validates a value read from the server. Null means "not one of ours". */
   parse(value: unknown): T | null;
+  /**
+   * When true, a server record that `parse` rejects is left alone and the push
+   * fails, instead of being overwritten as if nothing were there. For a domain
+   * whose one record holds everything, where an overwrite would cost it all.
+   */
+  keepUnreadable?: boolean;
   /** Whether two server versions are the same version. */
   sameVersion(a: T, b: T): boolean;
   collection(address: string, payload: T): string;

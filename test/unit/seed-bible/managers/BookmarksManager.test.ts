@@ -402,6 +402,164 @@ describe("BookmarksManager", () => {
     });
   });
 
+  // Reconnecting starts a reload and a sync pass, and each reads the server.
+  // Which read goes out first isn't fixed, so both are held and released in
+  // each order: in one of them the upload lands before the reload's older
+  // answer comes back.
+  it.each([
+    ["first", [0, 1]],
+    ["second", [1, 0]],
+  ] as const)(
+    "keeps offline bookmarks on screen when the %s read to go out is answered first",
+    async (_label, order) => {
+      // A first-time user: the server has no record.
+      const manager = createManager();
+      await flushPromises();
+      goOffline();
+      const created = await manager.createBookmark(
+        { name: "Flight", colorId: "blue" },
+        PSA_23
+      );
+
+      goOnline();
+      // Each read answers with what the server held when it was asked.
+      const held: (() => void)[] = [];
+      getDataMock.mockImplementation(
+        async (_userId: string, address: string) => {
+          const answer =
+            address in records
+              ? { success: true, data: records[address] }
+              : NOT_FOUND;
+          if (held.length < 2) {
+            await new Promise<void>((resolve) => held.push(resolve));
+          }
+          return answer;
+        }
+      );
+      try {
+        await vi.waitFor(() => expect(held).toHaveLength(2));
+        held[order[0]]!();
+        await flushPromises();
+        held[order[1]]!();
+        await settle(manager);
+
+        expect(onServer()).toEqual([created]);
+        expect(manager.bookmarks.value).toEqual([created]);
+      } finally {
+        for (const release of held) release();
+        window.dispatchEvent(new Event("online"));
+      }
+    }
+  );
+
+  it("shows a change saved while a reload read the device, when the server can't be read", async () => {
+    records = { readingBookmarks: { bookmarks: [aBookmark()] } };
+    const inner = store;
+    let releaseSave: () => void = () => {};
+    let saveHeld: Promise<void> | null = null;
+    let releaseRead: () => void = () => {};
+    let holdNextRead = false;
+    store = {
+      ...inner,
+      update: async (...args) => {
+        if (saveHeld) await saveHeld;
+        return inner.update(...args);
+      },
+      get: async (...args) => {
+        const row = await inner.get(...args);
+        if (holdNextRead) {
+          holdNextRead = false;
+          await new Promise<void>((resolve) => {
+            releaseRead = resolve;
+          });
+        }
+        return row;
+      },
+    };
+    const manager = createManager();
+    await flushPromises();
+    goOffline();
+
+    try {
+      saveHeld = new Promise((resolve) => {
+        releaseSave = resolve;
+      });
+      const moving = manager.moveBookmark("bm-1", EXO_3);
+      await flushPromises();
+
+      // Reconnect starts a reload, whose read of the device is held after it
+      // has read the list from before the move.
+      holdNextRead = true;
+      getDataMock.mockResolvedValue({
+        success: false,
+        errorCode: "server_error",
+      });
+      window.dispatchEvent(new Event("online"));
+      await flushPromises();
+
+      saveHeld = null;
+      releaseSave();
+      await moving;
+      releaseRead();
+      await flushPromises();
+
+      expect(manager.bookmarks.value[0]).toMatchObject(EXO_3);
+    } finally {
+      releaseSave();
+      releaseRead();
+    }
+  });
+
+  it("doesn't pass an empty list off as theirs to someone signing back in offline", async () => {
+    records = { readingBookmarks: { bookmarks: [aBookmark()] } };
+    const manager = createManager();
+    await flushPromises();
+    expect(manager.bookmarks.value).toHaveLength(1);
+
+    login.userId.value = null;
+    await flushPromises();
+    goOffline();
+    try {
+      login.userId.value = "user-1";
+      await flushPromises();
+
+      expect(await manager.ensureLoaded()).toBe(false);
+      expect(
+        await manager.createBookmark({ name: "New", colorId: "red" }, EXO_3)
+      ).toBeNull();
+    } finally {
+      window.dispatchEvent(new Event("online"));
+    }
+  });
+
+  it("lets someone with no bookmarks yet create their first one offline after reopening", async () => {
+    // The server has no record: this account has never made a bookmark.
+    const online = createManager();
+    await flushPromises();
+    expect(await online.ensureLoaded()).toBe(true);
+    online.sync.dispose();
+
+    goOffline();
+    try {
+      const reopened = createManager();
+      await flushPromises();
+
+      expect(await reopened.ensureLoaded()).toBe(true);
+      const created = await reopened.createBookmark(
+        { name: "Flight", colorId: "blue" },
+        PSA_23
+      );
+      expect(created).not.toBeNull();
+      expect(reopened.bookmarks.value).toEqual([created]);
+
+      goOnline();
+      await settle(reopened);
+      expect(onServer()).toEqual([created]);
+    } finally {
+      window.dispatchEvent(new Event("online"));
+    }
+  });
+
   describe("offline", () => {
     let manager: BookmarksManager;
     const a = aBookmark({ id: "a", name: "Reading plan", updatedAt: 200 });
@@ -470,10 +628,10 @@ describe("BookmarksManager", () => {
       ]);
 
       await reopened.moveBookmark("b", PSA_23);
-      expect(reopened.bookmarks.value[0]).toMatchObject({
-        id: "b",
-        ...PSA_23,
-      });
+      // By id, not position: both moves can land in the same millisecond.
+      expect(
+        reopened.bookmarks.value.find((bm) => bm.id === "b")
+      ).toMatchObject(PSA_23);
     });
 
     it("keeps both moves when another device moved a different bookmark", async () => {
@@ -573,6 +731,52 @@ describe("BookmarksManager", () => {
       expect(manager.bookmarks.value[0]).toMatchObject({ id: "a", ...PSA_23 });
     });
 
+    it("keeps the other device's bookmarks when a bookmark is edited while the combined list uploads", async () => {
+      const x = await manager.createBookmark(
+        { name: "Flight", colorId: "blue" },
+        PSA_23
+      );
+      const y = aBookmark({ id: "y", name: "Elsewhere" });
+      otherDeviceWrites([a, b, y]);
+
+      goOnline();
+      let finishUpload!: () => void;
+      recordDataMock.mockImplementationOnce(
+        (_userId: string, address: string, data: unknown) =>
+          new Promise((resolve) => {
+            finishUpload = () => {
+              records[address] = data;
+              resolve({ success: true });
+            };
+          })
+      );
+      await vi.waitFor(() => expect(recordDataMock).toHaveBeenCalled());
+
+      await manager.updateBookmark(x!.id, { name: "Renamed", colorId: "red" });
+      finishUpload();
+      await settle(manager);
+
+      expect(
+        onServer()
+          .map((bm) => bm.name)
+          .sort()
+      ).toEqual(["Elsewhere", "Reading plan", "Renamed", "Sermon prep"]);
+      expect(manager.bookmarks.value).toHaveLength(4);
+    });
+
+    it("never writes over a server record that isn't a bookmark list", async () => {
+      await manager.moveBookmark("a", EXO_3);
+      records.readingBookmarks = { bookmarks: "not a list" };
+
+      goOnline();
+      await settle(manager);
+
+      expect(recordDataMock).not.toHaveBeenCalled();
+      expect(records.readingBookmarks).toEqual({ bookmarks: "not a list" });
+      // The move is still shown from the device.
+      expect(manager.bookmarks.value[0]).toMatchObject({ id: "a", ...EXO_3 });
+    });
+
     it("never writes over the record while the server can't be read", async () => {
       await manager.removeBookmark("a");
       await manager.removeBookmark("b");
@@ -590,6 +794,39 @@ describe("BookmarksManager", () => {
       expect(onServer()).toEqual([a, b]);
       expect(manager.sync.pendingCount.value).toBe(1);
     });
+  });
+
+  it("doesn't bring the account's bookmarks back after a sign-out mid-save", async () => {
+    records = { readingBookmarks: { bookmarks: [aBookmark()] } };
+    // A save that has reached the device but whose transaction hasn't
+    // reported back yet.
+    const inner = store;
+    let finishSave!: () => void;
+    let saveHeld: Promise<void> | null = null;
+    store = {
+      ...inner,
+      update: async (...args) => {
+        await inner.update(...args);
+        if (saveHeld) await saveHeld;
+      },
+    };
+    const manager = createManager();
+    await flushPromises();
+    saveHeld = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+
+    const moving = manager.moveBookmark("bm-1", EXO_3);
+    await flushPromises();
+    login.userId.value = null;
+    finishSave();
+    await moving;
+
+    expect(manager.bookmarks.value).toEqual([]);
+    // The unsent move stays on the device for that account.
+    expect((await inner.get("user-1", "readingBookmarks"))?.pendingOp).toBe(
+      "upsert"
+    );
   });
 
   it("clears bookmarks and closes the panel on sign-out", async () => {

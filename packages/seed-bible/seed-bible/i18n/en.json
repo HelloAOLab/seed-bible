@@ -1215,6 +1215,7 @@
   "bookmark-limit-reached": "You can have up to {{max}} bookmarks. Move or remove one to make room.",
   "bookmarks-empty": "No bookmarks yet. Use the bookmark button above a chapter to place one.",
   "bookmark-save-failed": "Couldn't save your bookmark. Please try again.",
+  "bookmark-sync-failed": "Couldn't save a bookmark to your account. It's still on this device.",
   "bookmark-remove-failed": "Couldn't remove that bookmark. Please try again.",
   "bookmarks-load-failed": "Couldn't load your bookmarks. Please try again.",
   "bookmark-options-named": "Options for {{name}}",
