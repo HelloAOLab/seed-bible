@@ -10,11 +10,12 @@ import {
   PlaylistStepRow,
 } from "../PlaylistOverview/PlaylistOverview";
 import { IconButton } from "../IconButton/IconButton";
+import { SaveStarIcon, savePlaylistLabel } from "../Tabs/Tabs";
 
 /**
  * What a playlist's link (or its play button) opens on, filling the screen:
- * the playlist's overview, with a Start Reading button that starts it, Share
- * at the top, and for its owner a menu to edit or delete it.
+ * the playlist's overview, with a Start Reading button that starts it, Save
+ * and Share at the top, and for its owner a menu to edit or delete it.
  */
 export function PlaylistPagePane(props: {
   playlist: Playlist;
@@ -23,6 +24,10 @@ export function PlaylistPagePane(props: {
   resolveBookName: (bookId: string) => string;
   onStart: () => void;
   onBack: () => void;
+  /** Whether the playlist is in the user's saves; fills the star. */
+  isSaved: boolean;
+  /** Files the playlist in the user's saves, or edits its folders. */
+  onSave: () => void;
   onShare: () => void;
   /** Given only to the playlist's owner. */
   onEdit?: () => void;
@@ -41,6 +46,15 @@ export function PlaylistPagePane(props: {
       onBack={props.onBack}
       headerActions={
         <>
+          <IconButton
+            size="lg"
+            className={`sb-playlist-page-back sb-playlist-page-save${
+              props.isSaved ? " sb-playlist-page-save-saved" : ""
+            }`}
+            icon={<SaveStarIcon isSaved={props.isSaved} size={24} />}
+            label={savePlaylistLabel(t, props.isSaved)}
+            onClick={props.onSave}
+          />
           <IconButton
             size="lg"
             className="sb-playlist-page-back sb-playlist-page-share"

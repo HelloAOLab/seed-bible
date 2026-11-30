@@ -33,6 +33,7 @@ import {
   type SharedPageModalAction,
 } from "../components/SharedPageModal/SharedPageModal";
 import { PlaylistPagePane } from "../components/PlaylistPagePane/PlaylistPagePane";
+import { openSaveModalForPlaylist } from "../components/Tabs/Tabs";
 import { PlaylistFinishedPane } from "../components/PlaylistFinishedPane/PlaylistFinishedPane";
 import {
   openDeletePlaylistConfirm,
@@ -4753,6 +4754,8 @@ export function createSeedBibleState(
         }}
         onStart={startSharedPage}
         onBack={leave}
+        isSaved={saves.isPlaylistSaved(playlist.recordName, playlist.id)}
+        onSave={() => openSaveModalForPlaylist(state, playlist)}
         onShare={() => sharePlaylist(playlist)}
         {...(isOwner
           ? {

@@ -306,6 +306,8 @@ describe("PlayPlaylistView", () => {
           resolveBookName={(bookId) => bookId}
           onStart={() => {}}
           onBack={() => {}}
+          isSaved={false}
+          onSave={() => {}}
           onShare={() => {}}
         />,
         container

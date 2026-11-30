@@ -25,6 +25,12 @@
   gap: 0.25rem;
 }
 
+/* A saved playlist's star is tinted like a saved chapter's in the reader. */
+.sb-icon-button.sb-playlist-page-save-saved {
+  --sb-icon-button-color: var(--sb-primary-color);
+  color: var(--sb-icon-button-color);
+}
+
 /* The title sits beside the back button in the page's direction, and a long
    one is cut at the end of its own script's line (the inner span's). */
 .sb-playlist-page-title {

@@ -1,7 +1,10 @@
 import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { formatV1SessionKey } from "@casual-simulation/aux-common";
-import { Sidebar } from "@packages/seed-bible/seed-bible/components/Tabs/Tabs";
+import {
+  openSaveModalForPlaylist,
+  Sidebar,
+} from "@packages/seed-bible/seed-bible/components/Tabs/Tabs";
 import type { ModalRegistration } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import {
@@ -487,6 +490,94 @@ describe("mobile saves screen", () => {
     );
   });
 
+  describe("saving a playlist", () => {
+    const advent = {
+      recordName: "someone-else",
+      id: "pl-1",
+      title: "Advent week 1",
+      heroImageUrl: "https://example.com/advent.jpg",
+    };
+
+    /** Opens the picker for `advent` and renders what it shows. */
+    function openPicker() {
+      const openModal = vi.spyOn(state.modals, "openModal");
+      act(() => {
+        openSaveModalForPlaylist(state, advent);
+      });
+      expect(openModal).toHaveBeenCalledTimes(1);
+      const modal = openModal.mock.calls[0]![0];
+      const picker = renderModalContent(modal);
+      const folderButton = (name: string) =>
+        Array.from(
+          picker.querySelectorAll<HTMLButtonElement>(".sb-save-picker-category")
+        ).find(
+          (button) =>
+            button.querySelector(".sb-save-picker-category-name")
+              ?.textContent === name
+        )!;
+      const save = () =>
+        act(async () => {
+          picker
+            .querySelector<HTMLButtonElement>(".sb-save-picker-save")!
+            .click();
+        });
+      return { modal, folderButton, save };
+    }
+
+    it("files the playlist in the folders picked, with its title and cover", async () => {
+      await act(async () => {
+        await state.saves.createCategory("Sermon prep");
+      });
+
+      const { modal, folderButton, save } = openPicker();
+      expect(modal.id).toBe("save-category-playlist-someone-else-pl-1");
+      await act(async () => {
+        folderButton("Sermon prep").click();
+      });
+      await act(async () => {
+        folderButton("My Saves").click();
+      });
+      await save();
+
+      expect(state.saves.playlistSaves.value).toEqual([
+        expect.objectContaining({
+          playlistRecordName: "someone-else",
+          playlistId: "pl-1",
+          title: "Advent week 1",
+          heroImageUrl: "https://example.com/advent.jpg",
+          categories: ["Sermon prep"],
+        }),
+      ]);
+      expect(state.saves.saves.value).toEqual([]);
+    });
+
+    it("edits the existing save when the playlist is already saved", async () => {
+      await act(async () => {
+        await state.saves.createCategory("Sermon prep");
+        await state.saves.addPlaylistSave(advent);
+      });
+      const saveId = state.saves.playlistSaves.value[0]!.id;
+
+      const { modal, folderButton, save } = openPicker();
+      expect(modal.id).toBe(`save-edit-${saveId}`);
+      // Already filed in My Saves, so that box starts checked.
+      expect(folderButton("My Saves").getAttribute("aria-checked")).toBe(
+        "true"
+      );
+      await act(async () => {
+        folderButton("Sermon prep").click();
+      });
+      await save();
+
+      expect(state.saves.playlistSaves.value).toEqual([
+        expect.objectContaining({
+          id: saveId,
+          categories: ["My Saves", "Sermon prep"],
+        }),
+      ]);
+    });
+  });
+
   describe("deleting a folder", () => {
     /** Picks Delete from the named folder's menu. */
     async function chooseDeleteFolder(name: string) {
@@ -556,6 +647,29 @@ describe("mobile saves screen", () => {
       expect(state.saves.saves.value.map((save) => save.categories)).toEqual([
         ["My Saves"],
       ]);
+    });
+
+    it("counts a saved playlist among the saves that go with it", async () => {
+      await act(async () => {
+        await state.saves.addPlaylistSave(
+          { recordName: "someone-else", id: "pl-1", title: "Advent week 1" },
+          { categories: ["Sermon prep"] }
+        );
+      });
+
+      await chooseDeleteFolder("Sermon prep");
+      const dialog = renderConfirmation();
+      expect(dialog.textContent).toContain(
+        "The save that's only in this folder will be deleted too."
+      );
+
+      await act(async () => {
+        dialog
+          .querySelector<HTMLButtonElement>(".sb-session-settings-end")!
+          .click();
+      });
+
+      expect(state.saves.playlistSaves.value).toEqual([]);
     });
 
     it("says only that it can't be undone for an empty folder", async () => {

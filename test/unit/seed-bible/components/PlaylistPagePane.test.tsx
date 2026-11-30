@@ -56,10 +56,12 @@ describe("PlaylistPagePane", () => {
   function renderPane(
     playlist: Playlist,
     authorName: string | null = null,
-    owner?: { onEdit: () => void; onDelete: () => void }
+    owner?: { onEdit: () => void; onDelete: () => void },
+    isSaved = false
   ) {
     const onStart = vi.fn();
     const onBack = vi.fn();
+    const onSave = vi.fn();
     const onShare = vi.fn();
     act(() => {
       render(
@@ -69,6 +71,8 @@ describe("PlaylistPagePane", () => {
           resolveBookName={(bookId) => (bookId === "EXO" ? "Exodus" : bookId)}
           onStart={onStart}
           onBack={onBack}
+          isSaved={isSaved}
+          onSave={onSave}
           onShare={onShare}
           {...owner}
         />,
@@ -81,7 +85,7 @@ describe("PlaylistPagePane", () => {
           .querySelector(selector)!
           .dispatchEvent(new MouseEvent("click", { bubbles: true }));
       });
-    return { onStart, onBack, onShare, click };
+    return { onStart, onBack, onSave, onShare, click };
   }
 
   describe("its header's actions", () => {
@@ -93,6 +97,42 @@ describe("PlaylistPagePane", () => {
       Array.from(
         document.querySelectorAll<HTMLElement>(".sb-context-menu-item")
       ).find((item) => item.textContent?.includes(label));
+
+    it("offers Save playlist with an empty star when it isn't saved", () => {
+      const { onSave, click } = renderPane(makePlaylist());
+
+      const star = container.querySelector(
+        '.sb-playlist-page-header [aria-label="Save playlist"]'
+      );
+      expect(star?.querySelector("svg")?.getAttribute("fill")).toBe("none");
+
+      click('.sb-playlist-page-header [aria-label="Save playlist"]');
+
+      expect(onSave).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers Edit save with a filled star once it's saved", () => {
+      const { onSave, click } = renderPane(
+        makePlaylist(),
+        null,
+        undefined,
+        true
+      );
+
+      const star = container.querySelector(
+        '.sb-playlist-page-header [aria-label="Edit save"]'
+      );
+      expect(star?.querySelector("svg")?.getAttribute("fill")).toBe(
+        "currentColor"
+      );
+      expect(
+        container.querySelector('[aria-label="Save playlist"]')
+      ).toBeNull();
+
+      click('.sb-playlist-page-header [aria-label="Edit save"]');
+
+      expect(onSave).toHaveBeenCalledTimes(1);
+    });
 
     it("offers Share, which opens the playlist's share sheet", () => {
       const { onShare, click } = renderPane(makePlaylist());

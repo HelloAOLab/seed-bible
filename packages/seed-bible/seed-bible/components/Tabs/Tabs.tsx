@@ -9,6 +9,7 @@ import {
   DEFAULT_SAVE_CATEGORY,
   formatSaveVerse,
   saveBelongsToCategory,
+  type PlaylistSaveTarget,
   type SaveVerse,
 } from "../../managers/SavesManager";
 import { translationShortName } from "../../managers/BibleDataManager";
@@ -1227,7 +1228,36 @@ export function openSaveModalForLocation(
   );
   openSaveCategoryModal(
     state,
-    location,
+    { kind: "passage", location },
+    existing ? { mode: "edit", saveId: existing.id } : undefined
+  );
+}
+
+/** Label for a playlist's save button, like {@link saveChapterLabel}. */
+export function savePlaylistLabel(
+  t: ReturnType<typeof useI18n>["t"],
+  isSaved: boolean
+): string {
+  return isSaved
+    ? t("edit-save", { defaultValue: "Edit save" })
+    : t("save-playlist", { defaultValue: "Save playlist" });
+}
+
+/**
+ * Opens the folder picker for a playlist, in edit mode when it is already
+ * saved, for the same reason as {@link openSaveModalForLocation}.
+ */
+export function openSaveModalForPlaylist(
+  state: SeedBibleState,
+  playlist: PlaylistSaveTarget
+): void {
+  const existing = state.saves.getPlaylistSave(
+    playlist.recordName,
+    playlist.id
+  );
+  openSaveCategoryModal(
+    state,
+    { kind: "playlist", playlist },
     existing ? { mode: "edit", saveId: existing.id } : undefined
   );
 }
@@ -1570,12 +1600,17 @@ export interface SaveLocation {
   verse?: SaveVerse;
 }
 
+/** What the save folder picker files: a passage, or a playlist. */
+type SaveTarget =
+  | { kind: "passage"; location: SaveLocation }
+  | { kind: "playlist"; playlist: PlaylistSaveTarget };
+
 /**
  * Modal body shown when the user triggers "Save" from a tab menu, the sidebar
- * tab row, the reader's quick actions, the verse toolbar, or "Edit save" from
- * a save's kebab menu. Lets the user pick any number of folders the save
- * belongs to (checkboxes). Folder creation only happens here — there is no
- * inline "+ New folder" button in the sidebar list anymore.
+ * tab row, the reader's quick actions, the verse toolbar, a playlist's page,
+ * or "Edit save" from a save's kebab menu. Lets the user pick any number of
+ * folders the save belongs to (checkboxes). Folder creation only happens here
+ * — there is no inline "+ New folder" button in the sidebar list anymore.
  *
  * "Add to new" only stages a folder name in local state (checked in the list).
  * New folders are persisted when the user hits Save — abandoning the modal
@@ -1584,12 +1619,12 @@ export interface SaveLocation {
  */
 function SaveCategoryPickerContent(props: {
   state: SeedBibleState;
-  location: SaveLocation;
+  target: SaveTarget;
   onClose: () => void;
   mode?: "add" | "edit";
   saveId?: string;
 }) {
-  const { state, location, onClose, mode = "add", saveId } = props;
+  const { state, target, onClose, mode = "add", saveId } = props;
   const { saves } = state;
   const { t } = useI18n();
   const isEdit = mode === "edit";
@@ -1597,7 +1632,9 @@ function SaveCategoryPickerContent(props: {
 
   const existingSave =
     isEdit && saveId
-      ? saves.saves.value.find((save) => save.id === saveId)
+      ? [...saves.saves.value, ...saves.playlistSaves.value].find(
+          (save) => save.id === saveId
+        )
       : undefined;
   const initialSelection = existingSave
     ? existingSave.categories
@@ -1682,15 +1719,22 @@ function SaveCategoryPickerContent(props: {
         if (!saveId) return;
         await saves.setSaveCategories(saveId, nextSelection);
       } else {
-        const saved = await saves.addSave(
-          location.translationId,
-          location.bookId,
-          location.chapterNumber,
-          {
-            categories: nextSelection,
-            ...(location.verse !== undefined ? { verse: location.verse } : {}),
-          }
-        );
+        const saved =
+          target.kind === "playlist"
+            ? await saves.addPlaylistSave(target.playlist, {
+                categories: nextSelection,
+              })
+            : await saves.addSave(
+                target.location.translationId,
+                target.location.bookId,
+                target.location.chapterNumber,
+                {
+                  categories: nextSelection,
+                  ...(target.location.verse !== undefined
+                    ? { verse: target.location.verse }
+                    : {}),
+                }
+              );
         // Declining to sign in is the user's own choice, not a failure to
         // report; the window just closes as it always has.
         if (!saved && state.login.userId.value) {
@@ -1865,37 +1909,47 @@ function SaveCategoryPickerContent(props: {
   );
 }
 
-/**
- * Opens the save category picker modal for the given location.
- *
- * Module-private on purpose: callers that only know a *location* must go
- * through `openSaveModalForLocation`, which picks add or edit mode for them.
- * Reaching straight for this with the default add mode is the bug that made
- * folder edits on an already-saved chapter silently vanish. Only the saves
- * panel calls it directly, and only because it already holds the save id.
- *
- * Pass `mode: "edit"` with `saveId` to change which folders an existing save
- * belongs to (any number of categories).
- */
-function openSaveCategoryModal(
-  state: SeedBibleState,
-  location: SaveLocation,
-  options?: {
-    mode?: "add" | "edit";
-    saveId?: string;
+/** Names the add-mode picker window, so opening it twice reuses one. */
+function saveTargetKey(target: SaveTarget): string {
+  if (target.kind === "playlist") {
+    return `playlist-${target.playlist.recordName}-${target.playlist.id}`;
   }
-) {
-  const mode = options?.mode ?? "add";
+  const { location } = target;
   const verseKey =
     location.verse === undefined
       ? "chapter"
       : Array.isArray(location.verse)
         ? `${location.verse[0]}-${location.verse[1]}`
         : String(location.verse);
+  return `${location.translationId}-${location.bookId}-${location.chapterNumber}-${verseKey}`;
+}
+
+/**
+ * Opens the save category picker modal for the given passage or playlist.
+ *
+ * Module-private on purpose: callers that only know a *location* or a
+ * playlist must go through `openSaveModalForLocation` or
+ * `openSaveModalForPlaylist`, which pick add or edit mode for them. Reaching
+ * straight for this with the default add mode is the bug that made folder
+ * edits on an already-saved chapter silently vanish. Only the saves panel
+ * calls it directly, and only because it already holds the save id.
+ *
+ * Pass `mode: "edit"` with `saveId` to change which folders an existing save
+ * belongs to (any number of categories).
+ */
+function openSaveCategoryModal(
+  state: SeedBibleState,
+  target: SaveTarget,
+  options?: {
+    mode?: "add" | "edit";
+    saveId?: string;
+  }
+) {
+  const mode = options?.mode ?? "add";
   const modalId =
     mode === "edit" && options?.saveId
       ? `save-edit-${options.saveId}`
-      : `save-category-${location.translationId}-${location.bookId}-${location.chapterNumber}-${verseKey}`;
+      : `save-category-${saveTargetKey(target)}`;
   state.modals.openModal({
     id: modalId,
     title:
@@ -1912,7 +1966,7 @@ function openSaveCategoryModal(
     content: () => (
       <SaveCategoryPickerContent
         state={state}
-        location={location}
+        target={target}
         mode={mode}
         saveId={options?.saveId}
         onClose={() => state.modals.closeModal(modalId)}
@@ -1927,9 +1981,10 @@ function openSaveCategoryModal(
  * their other folders.
  */
 function confirmDeleteSaveFolder(state: SeedBibleState, folderName: string) {
-  const inFolder = state.saves.saves
-    .peek()
-    .filter((save) => saveBelongsToCategory(save, folderName));
+  const inFolder = [
+    ...state.saves.saves.peek(),
+    ...state.saves.playlistSaves.peek(),
+  ].filter((save) => saveBelongsToCategory(save, folderName));
   const onlyHere = inFolder.filter(
     (save) => save.categories.length === 1
   ).length;
@@ -2234,12 +2289,15 @@ function SavesSection(props: SavesSectionProps) {
                               openSaveCategoryModal(
                                 state,
                                 {
-                                  translationId: save.translationId,
-                                  bookId: save.bookId,
-                                  chapterNumber: save.chapterNumber,
-                                  ...(save.verse !== undefined
-                                    ? { verse: save.verse }
-                                    : {}),
+                                  kind: "passage",
+                                  location: {
+                                    translationId: save.translationId,
+                                    bookId: save.bookId,
+                                    chapterNumber: save.chapterNumber,
+                                    ...(save.verse !== undefined
+                                      ? { verse: save.verse }
+                                      : {}),
+                                  },
                                 },
                                 {
                                   mode: "edit",
