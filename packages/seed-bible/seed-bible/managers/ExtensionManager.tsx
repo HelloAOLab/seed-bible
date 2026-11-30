@@ -741,6 +741,17 @@ function isUploadedExtension(value: unknown): value is UploadedExtension {
  * never has it.
  */
 /**
+ * Whether this build can add extensions from a link. Off in the iPhone and
+ * Android apps: App Store review doesn't allow an app to run code it didn't
+ * ship with and nobody reviewed (guideline 2.5.2), so those apps only offer
+ * the built-in extensions. A function, not a constant, so tests can stub the
+ * build mode; the bundler still drops the code it guards from native builds.
+ */
+export function linkedExtensionsSupported(): boolean {
+  return import.meta.env.MODE !== "native";
+}
+
+/**
  * Where an `ExtensionSet` may be fetched from: anywhere over HTTPS, or a
  * local development server (see `seed-bible-extension-scripts dev`).
  */
@@ -2148,6 +2159,12 @@ export function createExtensionManager(
   const discoverExtensionSet = async (
     url: string
   ): Promise<ExtensionSet | null> => {
+    // Covers every way in: Settings, `?extensionSet=` links, and the sources
+    // remembered from installs on the website, which stay saved (and come
+    // back there) but aren't loaded here.
+    if (!linkedExtensionsSupported()) {
+      return null;
+    }
     if (!isExtensionSetUrl(url)) {
       console.error(
         `Failed to discover extension set at '${url}': only https: URLs (or http://localhost while developing) can be added.`

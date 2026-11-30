@@ -1,3 +1,4 @@
+import { SEED_BIBLE_DOCS_URL } from "@packages/seed-bible/seed-bible/app/publicLinks";
 import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
@@ -338,6 +339,20 @@ describe("ExtensionsPage", () => {
     act(() => uninstall!.click());
 
     expect(state.extensions.unloadExtension).toHaveBeenCalledWith("verse-art");
+  });
+
+  it("offers no way to add extensions from a link in the iPhone and Android apps", () => {
+    vi.stubEnv("MODE", "native");
+    onTestFinished(() => void vi.unstubAllEnvs());
+    renderPage([builtIn("audio", true)]);
+
+    const actions = [
+      ...container.querySelectorAll(".sb-extensions-page-toolbar-actions > *"),
+    ];
+    // Only the link to the docs is left.
+    expect(actions.map((el) => el.getAttribute("href"))).toEqual([
+      SEED_BIBLE_DOCS_URL,
+    ]);
   });
 
   it("opens the page of the one extension a link adds", async () => {

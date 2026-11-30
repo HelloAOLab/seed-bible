@@ -382,4 +382,61 @@ describe("extension sources", () => {
       expect(starts).toEqual([]);
     });
   });
+
+  describe("in the iPhone and Android apps", () => {
+    beforeEach(() => {
+      vi.stubEnv("MODE", "native");
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("doesn't add a set from a link", async () => {
+      await hostVerseArt();
+      const manager = await loadPage();
+
+      expect(await manager.discoverExtensionSet(SET_URL)).toBeNull();
+
+      expect(listed(manager, VERSE_ART)).toBeUndefined();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("ignores a link with ?extensionSet=", async () => {
+      await hostVerseArt();
+      window.history.replaceState(
+        null,
+        "",
+        `/?extensionSet=${encodeURIComponent(SET_URL)}&autoinstall-ext.verse-art=true`
+      );
+
+      const manager = await loadPage();
+
+      expect(listed(manager, VERSE_ART)).toBeUndefined();
+      expect(h.consent).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("doesn't start one installed on the website, but keeps it for there", async () => {
+      vi.unstubAllEnvs();
+      await hostVerseArt();
+      const web = await loadPage();
+      await web.discoverExtensionSet(SET_URL);
+      await web.loadExtension(listed(web, VERSE_ART)!.extension!);
+      await vi.waitFor(() => expect(starts).toHaveLength(1));
+      vi.stubEnv("MODE", "native");
+      vi.mocked(fetch).mockClear();
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+      h.reload(VERSE_ART);
+      const app = await loadPage();
+
+      expect(listed(app, VERSE_ART)).toBeUndefined();
+      expect(starts).toHaveLength(1);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(JSON.parse(localStorage.getItem("sb-extension-sources")!)).toEqual(
+        { [VERSE_ART]: SET_URL }
+      );
+    });
+  });
 });
