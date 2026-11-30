@@ -303,12 +303,18 @@ export function ExtensionsPage(props: { state: SeedBibleState }) {
             "available",
             t("available-extensions", { defaultValue: "Available" })
           )}
-          <hr className="sb-extensions-page-filters-divider" />
-          <span className="sb-extensions-page-filters-title">
-            {t("extensions-page-made-by")}
-          </span>
-          {filterButton("built-in", t("extensions-page-filter-built-in"))}
-          {filterButton("linked", t("extensions-page-filter-linked"))}
+          {/* The apps only have built-in extensions, so "Built-in" would list
+              the same as "All". */}
+          {linkedExtensionsSupported() && (
+            <>
+              <hr className="sb-extensions-page-filters-divider" />
+              <span className="sb-extensions-page-filters-title">
+                {t("extensions-page-made-by")}
+              </span>
+              {filterButton("built-in", t("extensions-page-filter-built-in"))}
+              {filterButton("linked", t("extensions-page-filter-linked"))}
+            </>
+          )}
         </nav>
 
         <div className="sb-extensions-page-main">

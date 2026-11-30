@@ -2290,6 +2290,14 @@ export function createExtensionManager(
     if (!setUrl) {
       return;
     }
+    // Logged here rather than in `discoverExtensionSet`, which also runs for
+    // every source remembered from the website on each start.
+    if (!linkedExtensionsSupported()) {
+      console.warn(
+        `Ignoring ?extensionSet=${setUrl}: this app can't install extensions from a link.`
+      );
+      return;
+    }
     const set = await discoverExtensionSet(setUrl);
     for (const extension of set?.extensions ?? []) {
       const ids = [

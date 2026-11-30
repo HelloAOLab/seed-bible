@@ -402,7 +402,10 @@ describe("extension sources", () => {
       expect(fetch).not.toHaveBeenCalled();
     });
 
-    it("ignores a link with ?extensionSet=", async () => {
+    it("ignores a link with ?extensionSet=, saying why", async () => {
+      const warn = vi
+        .spyOn(console, "warn")
+        .mockImplementation(() => undefined);
       await hostVerseArt();
       window.history.replaceState(
         null,
@@ -415,6 +418,9 @@ describe("extension sources", () => {
       expect(listed(manager, VERSE_ART)).toBeUndefined();
       expect(h.consent).not.toHaveBeenCalled();
       expect(fetch).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("can't install extensions from a link")
+      );
     });
 
     it("doesn't start one installed on the website, but keeps it for there", async () => {

@@ -349,6 +349,13 @@ describe("ExtensionsPage", () => {
     const actions = [
       ...container.querySelectorAll(".sb-extensions-page-toolbar-actions > *"),
     ];
+    // With only built-in extensions, "Made by" has nothing to choose between.
+    expect(filterCounts()).toEqual([
+      "extensions-page-filter-all1",
+      "Installed1",
+      "Available0",
+    ]);
+    expect(container.textContent).not.toContain("extensions-page-made-by");
     // Only the link to the docs is left.
     expect(actions.map((el) => el.getAttribute("href"))).toEqual([
       SEED_BIBLE_DOCS_URL,
