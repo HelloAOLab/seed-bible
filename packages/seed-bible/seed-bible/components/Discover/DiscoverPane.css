@@ -242,7 +242,7 @@
   outline: none;
 }
 
-.sb-annotation-item-replied-to-icon {
+.sb-annotation-item-replied-to .sb-annotation-item-replied-to-icon {
   /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
   font-size: 0.875rem;
 }
