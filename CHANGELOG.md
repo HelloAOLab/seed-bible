@@ -48,6 +48,8 @@
 
 ### 🗑️ Removed
 
+- The iPhone and Android apps no longer offer "Add extensions from a link", and ignore install links and extensions installed from a link on the website, since app store rules don't allow running code that wasn't reviewed with the app. Built-in extensions work as before, and the website is unchanged.
+
 ## v1.20.0 — 2026-11-25
 
 ### ✨ Added
