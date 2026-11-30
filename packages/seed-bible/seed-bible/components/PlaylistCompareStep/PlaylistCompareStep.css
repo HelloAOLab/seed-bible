@@ -9,16 +9,17 @@
   gap: 1.5rem var(--sb-playlist-compare-column-gap);
 }
 
-/* More than two: three to a row at most, each still at least 16rem, so where
-   three don't fit it's two to a row, then one. A column never narrows below
-   a third of the row, which caps the row at three. */
+/* More than two: three to a row at most, each at least 14rem (narrower than
+   two's 16rem, so a laptop window with the playlist panel open still fits
+   three), so where three don't fit it's two to a row, then one. A column
+   never narrows below a third of the row, which caps the row at three. */
 .sb-playlist-compare-columns--many {
   grid-template-columns: repeat(
     auto-fill,
     minmax(
       min(
         100%,
-        max(16rem, (100% - 2 * var(--sb-playlist-compare-column-gap)) / 3)
+        max(14rem, (100% - 2 * var(--sb-playlist-compare-column-gap)) / 3)
       ),
       1fr
     )
