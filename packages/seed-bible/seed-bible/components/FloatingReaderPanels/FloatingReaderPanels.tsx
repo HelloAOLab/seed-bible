@@ -183,6 +183,9 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
   const latestRequestRef = useRef(0);
   const booksRequestRef = useRef(0);
   const debounceTimeoutRef = useRef<number | null>(null);
+  // Captures the element that opened the search panel; restored when the
+  // panel closes so keyboard users land back where they were.
+  const searchTriggerRef = useRef<HTMLElement | null>(null);
 
   // The book matches (if any) sit above the verse results and share a single
   // keyboard-navigable index: books first, then verses.
@@ -201,6 +204,17 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
       }
     };
   }, []);
+
+  // Capture the trigger when the panel opens; return focus to it when it closes.
+  useEffect(() => {
+    if (isOpen) {
+      searchTriggerRef.current = document.activeElement as HTMLElement | null;
+    } else {
+      const trigger = searchTriggerRef.current;
+      searchTriggerRef.current = null;
+      if (trigger) trigger.focus({ preventScroll: true });
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -726,6 +740,32 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
       )
     : true;
 
+  // Ref to the panel root so we can auto-focus the first interactive element.
+  const chatPanelRef = useRef<HTMLDivElement | null>(null);
+  // Captures the trigger; returned to on close.
+  const chatTriggerRef = useRef<HTMLElement | null>(null);
+
+  // Capture trigger when panel opens; return focus when it closes; auto-focus
+  // the first interactive element inside the panel on open.
+  useEffect(() => {
+    if (isOpen) {
+      chatTriggerRef.current = document.activeElement as HTMLElement | null;
+      // Defer so the panel's own DOM has settled before querying it.
+      const id = window.setTimeout(() => {
+        const first = chatPanelRef.current?.querySelector<HTMLElement>(
+          "button:not([disabled]), input:not([disabled]), textarea:not([disabled])"
+        );
+        first?.focus({ preventScroll: true });
+      }, 60);
+      return () => window.clearTimeout(id);
+    } else {
+      const trigger = chatTriggerRef.current;
+      chatTriggerRef.current = null;
+      if (trigger) trigger.focus({ preventScroll: true });
+    }
+    return undefined;
+  }, [isOpen]);
+
   useEffect(() => {
     if (!isOpen) return undefined;
 
@@ -792,6 +832,7 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
 
   return (
     <div
+      ref={chatPanelRef}
       className="sb-floating-chat-panel"
       role="dialog"
       aria-label={t("chat", { defaultValue: "Chat" })}

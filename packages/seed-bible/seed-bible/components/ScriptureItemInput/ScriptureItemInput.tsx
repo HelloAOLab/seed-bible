@@ -108,6 +108,8 @@ export const ScriptureItemInput = forwardRef<
   // Set while a note is being sanitized before its item is added, so a second
   // submit in that moment (a double-click, Enter twice) doesn't add it again.
   const addingRef = useRef(false);
+  // Ref on the "Add a note" button so "Remove note" can return focus there.
+  const addNoteButtonRef = useRef<HTMLButtonElement | null>(null);
 
   /** The title that would be saved: none once the note is removed. */
   const savedNoteTitle = () => (noteOpen ? noteTitle.trim() : "");
@@ -406,6 +408,10 @@ export const ScriptureItemInput = forwardRef<
                 setNoteEmpty(true);
                 setNoteSeed(undefined);
                 setNoteTitle("");
+                // The note fields unmount; return focus to "Add a note".
+                requestAnimationFrame(() =>
+                  addNoteButtonRef.current?.focus({ preventScroll: true })
+                );
               }}
             >
               {t("playlist-scripture-note-remove", {
@@ -449,6 +455,7 @@ export const ScriptureItemInput = forwardRef<
         </div>
       ) : (
         <button
+          ref={addNoteButtonRef}
           type="button"
           className="sb-scripture-note-toggle sb-scripture-note-add"
           onClick={() => {

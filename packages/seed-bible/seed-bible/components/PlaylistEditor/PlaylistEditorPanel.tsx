@@ -291,9 +291,36 @@ export function PlaylistStepList(props: {
                         label={t("playlist-editor-delete-step", {
                           defaultValue: "Delete step",
                         })}
-                        onClick={() =>
-                          playlists.removeEditingPlaylistItem(index)
-                        }
+                        onClick={(event) => {
+                          // After deletion, focus the main open button of an
+                          // adjacent step. The delete button is only shown on
+                          // the active step, so the sibling <li> may have no
+                          // buttons in its trailing section — but it always has
+                          // the .sb-pe-step-open row button.
+                          //
+                          // Capture the step list before deletion, then query
+                          // by position after Preact has re-rendered, because
+                          // keys are indices and siblings get reused/updated.
+                          const stepsList = (
+                            event.currentTarget as HTMLElement
+                          ).closest(".sb-pe-steps");
+                          // Focus the step that will occupy this position after
+                          // deletion, falling back to the one before it.
+                          const targetIndex =
+                            index < items.length - 1 ? index : index - 1;
+                          playlists.removeEditingPlaylistItem(index);
+                          if (targetIndex >= 0) {
+                            requestAnimationFrame(() => {
+                              const targetLi =
+                                stepsList?.querySelectorAll<HTMLElement>(
+                                  ":scope > li"
+                                )[targetIndex];
+                              targetLi
+                                ?.querySelector<HTMLElement>(".sb-pe-step-open")
+                                ?.focus({ preventScroll: true });
+                            });
+                          }
+                        }}
                       />
                     </>
                   )}
@@ -381,11 +408,17 @@ export function AddStepMenu(props: {
   const { playlists, afterIndex } = props;
   const { t } = useI18n();
   const menuRef = useRef<HTMLDivElement | null>(null);
+  // Captured before auto-focus so Escape / close returns to the button that
+  // opened this menu.
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const close = useCallback(() => {
+    returnFocusRef.current?.focus({ preventScroll: true });
     playlists.editorAddMenu.value = null;
   }, [playlists]);
 
   useEffect(() => {
+    // Capture trigger before auto-focusing the first option.
+    returnFocusRef.current = document.activeElement as HTMLElement | null;
     menuRef.current
       ?.querySelector<HTMLButtonElement>(".sb-pe-add-option")
       ?.focus({ focusVisible: false } as FocusOptions);

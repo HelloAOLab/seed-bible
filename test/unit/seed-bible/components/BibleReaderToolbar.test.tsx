@@ -2114,6 +2114,29 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     expect(container.querySelector(".sb-more-menu")).toBeNull();
   });
 
+  it("returns focus to the More button after picking an item", async () => {
+    const state = await renderToolbar();
+    const onSelect = vi.fn();
+    await act(async () => {
+      registerExtensionTool(state, "ext-one", "Extension One", onSelect);
+    });
+
+    const button = moreButton()!;
+    button.focus();
+    await openMenu();
+
+    const item = Array.from(
+      container.querySelectorAll<HTMLButtonElement>(".sb-more-menu-item")
+    ).find((el) => el.textContent?.includes("Extension One"))!;
+
+    await act(async () => {
+      item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(container.querySelector(".sb-more-menu")).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
   it("closes the More menu on Escape and returns focus to the More button", async () => {
     const state = await renderToolbar();
     await act(async () => {
