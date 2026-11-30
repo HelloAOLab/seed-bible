@@ -26,11 +26,11 @@ Once the page opens, the address in the browser changes to a shorter form (for e
 | `book`        | The book's standard three-letter code, in capitals (the USFM code used across Bible software).                                                                                                                 | `GEN`, `PSA`, `JHN`, `REV`    |
 | `chapter`     | Chapter number.                                                                                                                                                                                                | `1`, `23`, `119`              |
 | `verse`       | The verses to highlight: one verse, a range, or a comma-separated list (ranges can go in the list too).                                                                                                        | `16`, `3-7`, `3,5,7`          |
-| `lang`        | The language for menus and labels (not the Bible text). Usually the standard two-letter language code; Indonesian is `ind`.                                                                                    | `en`, `es`, `ar`, `fr`, `zh`  |
+| `lang`        | The language for menus and labels. Without `translation`, it also picks the default Bible translation (see the default translation table). Usually the standard two-letter code; Indonesian is `ind` and Filipino is `fil`. | `en`, `es`, `ar`, `fr`, `zh`  |
 
 ### Display parameters
 
-These set the _starting_ value for the visit. If the reader changes the setting while they're on the page, their choice wins.
+These set the starting value for the visit. A setting the reader saved in their Seed Bible account takes priority, and if the reader changes a setting while they're on the page, their choice wins. With `embed=minimal`, `app.themeId` always applies.
 
 | Parameter             | Value                                                          | Example |
 | --------------------- | -------------------------------------------------------------- | ------- |
@@ -84,7 +84,7 @@ When a link has no `translation`, Seed Bible uses the default for the reader's i
 | ------------------ | -------------- | --------------------------------------------------------- |
 | English (`en`)     | `AAB`          | Accessible Ancients Bible                                 |
 | Spanish (`es`)     | `spa_onbv`     | Biblica® Open Nueva Biblia Viva 2008                      |
-| Amharic (`am`)     | `amh_amh`      | Amharic Bible                                             |
+| Amharic (`am`)     | `amh_amh`      | Amharic Bible (1962)                                      |
 | Arabic (`ar`)      | `ARBNAV`       | New Arabic Version (Book of Life)                         |
 | Bengali (`bn`)     | `ben_ocv`      | Open Bengali Contemporary Version Bible                   |
 | Persian (`fa`)     | `pes_opcb`     | Biblica® Open Persian Contemporary Bible 2022             |
@@ -97,14 +97,14 @@ When a link has no `translation`, Seed Bible uses the default for the reader's i
 | Portuguese (`pt`)  | `por_onbv`     | Biblica® Open Nova Bíblia Viva 2007                       |
 | Russian (`ru`)     | `rus_syn`      | Russian Synodal Bible                                     |
 | Swahili (`sw`)     | `swh_onmm`     | Biblica® Toleo Wazi Neno: Maandiko Matakatifu             |
-| Turkish (`tr`)     | `tur_ytc`      | Turkish TVR Bible                                         |
+| Turkish (`tr`)     | `tur_ytc`      | Yorumsuz Türkçe Çeviri (YTC)                              |
 | Uyghur (`ug`)      | `uig_ara`      | Uyghur Bible (Arabic script)                              |
 | Ukrainian (`uk`)   | `ukr_ufb`      | Ukrainian Freedom Bible                                   |
 | Urdu (`ur`)        | `urd_oucv`     | Urdu: Biblica® آزادانہ اردو ہم عصر ترجمہ (Bible)          |
 | Vietnamese (`vi`)  | `vie_vcb`      | Vietnamese Contemporary Bible                             |
 | Chinese (`zh`)     | `cmn_cbt`      | Chinese, Mandarin: Biblica® 聖經,當代譯本開放資源 (Bible) |
 
-Any other language falls back to `AAB`.
+For any other language, Seed Bible picks a translation in that language if one exists. Otherwise it uses the default of a related language, and `AAB` as a last resort.
 
 <!-- Maintainers: this table mirrors DEFAULT_TRANSLATIONS_BY_LANGUAGE in packages/seed-bible/seed-bible/managers/BibleReadingManager.tsx. Update both together. -->
 
@@ -135,7 +135,7 @@ Add `embed=minimal` to any link and put it in an `<iframe>`. The reader then sho
 ></iframe>
 ```
 
-Set `app.themeId` to match your site; without it the embed follows the visitor's device.
+Set `app.themeId` to match your site. Without it, the embed uses the visitor's saved theme, or their device's light or dark setting if they haven't saved one.
 
 ## Part 3: AI system prompts
 

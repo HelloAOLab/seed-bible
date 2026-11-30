@@ -32,7 +32,7 @@ This creates a new extension project with `create-seed-bible-extension`, runs it
 ### What you need
 
 - **Node.js 22 or newer**, with **npm 11 or newer** (`npm install -g npm@latest`). npm 10, which comes with Node.js 22, crashes while installing a new project's tools. pnpm works too: use `pnpm` wherever this guide says `npm`.
-- **git**, **[pnpm](https://pnpm.io/installation)** (version 10 or newer) and **[Bun](https://bun.sh)**. You only need these for `npm run dev`, which downloads Seed Bible and runs it locally so you can try your extension in it.
+- To use `npm run dev`, which downloads Seed Bible and runs it locally so you can try your extension in it: **Node.js 24.15 or newer**, **git**, **[pnpm](https://pnpm.io/installation)** (version 11 or newer) and **[Bun](https://bun.sh)** (version 1.3.14 or newer).
 
 ### Step 1: Create the project
 
@@ -61,7 +61,7 @@ npm install
 npm run dev
 ```
 
-The first `npm run dev` takes a few minutes: it downloads the version of Seed Bible your project targets and installs its dependencies. Later runs reuse that copy and start in seconds.
+The first `npm run dev` takes a few minutes: it downloads the version of Seed Bible your project targets and installs its dependencies. Later runs reuse that copy, so they only check for updates and reinstall what changed.
 
 When it's ready, it opens Seed Bible at `http://localhost:3002` with a dialog offering to install your extension. Select **Install**. A star button named after your extension appears in the reader's toolbar. Select it: it asks to see which passage you're reading, then opens a pane that says how many times you've opened it.
 
@@ -195,7 +195,7 @@ The [API reference](./extension-api.md#3-the-sb-object) has every call in detail
 - **`sb.i18n.t(key, options)`**, **`sb.i18n.language`** and **`sb.i18n.direction`**: `t` is i18next's, reading your `extension.json` translations (with `_one`/`_other` forms for plurals). `{ ns: "seed-bible" }` reads Seed Bible's own strings, like "Close"; always pass `defaultValue` for those, since their keys can change. In a view, `useI18n(sb.extensionId)` gives the same `t` for your strings, and `useI18n()` for Seed Bible's. See [`sb.i18n`](./extension-api.md#sbi18n).
 - **`sb.reading.position`**, **`sb.reading.selection`** and **`sb.reading.open(ref)`**, if granted (below).
 
-A call that isn't allowed rejects with a `SandboxError` whose `code` says why: `permission_denied`, `invalid_request`, `not_found`, `limit_exceeded` or `unavailable`. The [reference](./extension-api.md#5-errors) says what each means and what to do about it.
+A call that isn't allowed rejects with a `SandboxError` whose `code` says why: `permission_denied`, `invalid_request`, `not_found`, `limit_exceeded`, `unavailable` or `internal`. The [reference](./extension-api.md#5-errors) says what each means and what to do about it.
 
 ### Permissions and network hosts
 
@@ -322,10 +322,11 @@ The [sandboxed example extension](../packages/sandboxed-example-extension/) in t
 `createTestHost` from `seed-bible/extensions/testing` runs your extension in a unit test, against a stand-in for Seed Bible, through the same SDK and messages as the app. Every call is checked against the permissions the test grants, so a test catches a missing permission the way the app would. `npm test` runs your tests with [Vitest](https://vitest.dev).
 
 ```tsx
-import extension from "../src/init";
+import { expect, it } from "vitest";
 import { createTestHost } from "seed-bible/extensions/testing";
+import extension from "./init";
 
-it("toasts from its verse tool", async () => {
+it("opens the art pane for the selected verses", async () => {
   const host = await createTestHost(extension, {
     granted: ["reading:selection"],
   });
@@ -335,7 +336,9 @@ it("toasts from its verse tool", async () => {
       { translationId: "BSB", bookId: "JHN", chapterNumber: 3, verse: 16 },
     ],
   });
-  expect(host.toasts).toEqual(["Copied!"]);
+  expect([...host.panes.values()]).toEqual([
+    expect.objectContaining({ view: "art" }),
+  ]);
 });
 ```
 

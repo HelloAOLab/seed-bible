@@ -4,9 +4,9 @@ This guide is for people contributing to the Seed Bible codebase. If you're buil
 
 Seed Bible has **built-in extensions**: ones whose source lives in this repo under `packages/`, is reviewed in a pull request, and is compiled into the app. Every extension that ships with Seed Bible today works this way (for example `theographic-extension`, `audio-reader-extension`, `apologist-extension`, `bonfire-extension`, `transcript-ui-extension`, and the reference template, `seed-bible-refresh-example-extension`).
 
-The difference that matters: **a built-in extension isn't sandboxed.** It runs in the app's own page, written with `registerExtension` from `seed-bible` instead of `defineExtension`, and gets the app's entire internal state, the same objects the app itself uses. That's why it can only ship through a reviewed pull request. If you're not a Seed Bible contributor, you want the sandboxed extensions in §§1–6 instead.
+The difference that matters: **a built-in extension isn't sandboxed.** It runs in the app's own page, written with `registerExtension` from `seed-bible` instead of `defineExtension`, and gets the app's entire internal state, the same objects the app itself uses. That's why it can only ship through a reviewed pull request. If you're not a Seed Bible contributor, you want the sandboxed extensions in the [developer guide](./developer-guide.md) instead.
 
-Built-in extensions are discovered at build time: any folder under `packages/` with an `extension.json` is picked up (see `script/lib/vite-plugin-extensions.ts`). Run `pnpm dev` from the repo root and use the extensions list in Settings to install and uninstall yours while you work on it. `seed-bible-extension-scripts` can also develop one out of the repo: for a project written with `registerExtension`, `dev` puts it into the app's own build through `SEED_BIBLE_EXTRA_EXTENSION_DIRS`, with hot reloading, as if it lived in `packages/`, and `build` writes `dist/monorepo-package/`, its checked source, ready to copy into `packages/<name>/`.
+Built-in extensions are discovered at build time: any folder under `packages/` with an `extension.json` is picked up, unless its code imports `seed-bible/extensions`, which makes it a sandboxed extension (see `script/lib/vite-plugin-extensions.ts`). Run `pnpm dev` from the repo root and use the extensions list in Settings to install and uninstall yours while you work on it. `seed-bible-extension-scripts` can also develop one out of the repo: for a project written with `registerExtension`, `dev` puts it into the app's own build through `SEED_BIBLE_EXTRA_EXTENSION_DIRS`, with hot reloading, as if it lived in `packages/`, and `build` writes `dist/monorepo-package/`, its checked source, ready to copy into `packages/<name>/`.
 
 ## 1. The app's managers
 
@@ -20,11 +20,11 @@ A built-in extension's `context` is the app's own state. Its functionality lives
 - **Playlists and reading plans.** Playlists are ordered, shareable queues of Bible content (and other media) that can be played back sequentially. Reading plans are structured, calendar-driven reading schedules with progress tracking.
 - **Search.** Full-text Bible search, backed by Typesense.
 - **Themes.** Light/dark mode plus configurable color schemes, applied via CSS variables.
-- **Internationalization.** The UI is translated into 24 languages (`i18n/`; see `CLAUDE.md` for the translation workflow), with layout that adapts to right-to-left languages.
+- **Internationalization.** The UI is translated into about 75 languages (`packages/seed-bible/seed-bible/i18n/`; see `CLAUDE.md` for the translation workflow), with layout that adapts to right-to-left languages.
 - **Onboarding and tutorial.** A first-run welcome flow and a guided tour of the main UI for new users.
 - **Extensions.** A plugin system that lets you add all of the above kinds of things (tools, panels, chat providers, discover content) without touching the core app's code. Sandboxed extensions reach these features only through `sb`; built-in ones use the managers directly.
 
-Separately, `patterns/` contains embeddable CasualOS applets (currently just a map/geo importer) that render inside cross-origin iframes. These are a different mechanism from extensions: see [§4](#4-extensions-vs-patterns).
+Separately, `patterns/` contains embeddable CasualOS applets (`bible-stack`, `geo-importer`, `house-of-the-lord` and their shared `pattern-typings`) that render inside cross-origin iframes. These are a different mechanism from extensions: see [§4](#4-extensions-vs-patterns).
 
 ## 2. Anatomy of a built-in extension
 
@@ -135,7 +135,7 @@ If your extension doesn't register anything that needs cleanup, a plain function
 
 Putting it together, here's the full life of an extension:
 
-1. **Discovery.** For bundled extensions, this happens at build/dev-server time: every `packages/<folder>/extension.json` is scanned and becomes an entry in the app's known extension set. For URL-loaded extensions, discovery is just whatever piece of your app UI calls `loadExtensionFromUrl(id, url)`.
+1. **Discovery.** For bundled extensions, this happens at build/dev-server time: every `packages/<folder>/extension.json` is scanned and becomes an entry in the app's known extension set. Extensions loaded from a URL come from a hosted extension set (`discoverExtensionSet(url)`, or an `?extensionSet=` link), and they always run sandboxed, never through `registerExtension`.
 2. **Registration.** The extension's module is imported and its default export function is _called_. That call runs `registerExtension({ id, init, dependencies })`, which records the extension as "known" but does **not** run `init` yet: only when the app's context is ready and all declared dependencies are already initialized.
 3. **Initialization.** Once the app context exists and dependencies (if any) have resolved, `init(context, dependencyExports)` runs. This is where your extension actually adds its tools/panes/providers. If `init` throws, the error is logged and the extension is treated as not-yet-initialized (it'll retry the next time something re-triggers initialization, e.g. a dependency resolving).
 4. **Installed state persists.** Once installation succeeds, the extension's ID is saved to `localStorage` and (if the user is logged in) mirrored into their synced profile: so an installed extension is remembered across reloads and follows the user to other devices. (`autoinstall: true` extensions get installed for every user automatically the first time, but a user who then uninstalls one won't have it silently reinstalled later.)
@@ -190,7 +190,7 @@ Because `init` gets the same `context` the core app uses, "what can an extension
 
 `context.tools.registerToolbarTool({...})` adds a button to the reader's toolbar. It needs an `id`, a `title` (a string, or a translation key + default value), an `icon` (a small component), a `priority` (lower numbers sort earlier: extensions should generally use 200–999, after the built-in tools), and either an `onSelect` handler or a `getItems` function that returns a submenu.
 
-The example extension uses this to open a custom pane:
+This opens a custom pane, adapted from the example extension:
 
 ```tsx
 yield context.tools.registerToolbarTool({
@@ -244,7 +244,7 @@ The map is drawn with [Leaflet](https://leafletjs.com), which the package downlo
 
 #### Chat providers: plug in a conversational participant
 
-`context.chats.registerProvider({ id, name, generateResponse, supportsSharedChats })` adds a chat participant that can generate responses to messages: effectively, "install an AI assistant into the chat panel." The **apologist extension** (`packages/apologist-extension/`) is a complete real example: it reads configuration from the URL's query parameters (an API domain, key, model, an optional shared-conversation token), and its `generateResponse` forwards the conversation (plus what chapter the user is currently reading, for context) to an external chat-completion API and returns the reply as a chat message.
+`context.chats.registerProvider({ id, name, generateResponse, supportsSharedChats })` adds a chat participant that can generate responses to messages: effectively, "install an AI assistant into the chat panel." The **apologist extension** (`packages/apologist-extension/`) is a complete real example: it reads its configuration from its extension settings, which the URL's query parameters can override, with the API key stored as a sensitive setting (an API domain, key, model, an optional shared-conversation token), and its `generateResponse` forwards the conversation (plus what chapter the user is currently reading, for context) to an external chat-completion API and returns the reply as a chat message.
 
 A chat provider can also implement the optional `classifyContent(request)`, which suggests categories and Bible passages for Custom Branding content libraries. The request carries a ready-made `instructions` prompt and `input`; a provider backed by a chat model can send those as its system and user messages and return `parseContentClassification(reply)` from `managers/customContent/classify.ts`. The app checks every answer (unknown categories and passages that don't exist are dropped), so a provider doesn't need to. Apologist's implementation is in `packages/apologist-extension/ext_Apologist/main/init.tsx`. Only built-in extensions can offer it.
 

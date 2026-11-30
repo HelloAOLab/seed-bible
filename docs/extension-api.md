@@ -73,7 +73,7 @@ Both get the same `sb` object, but a few calls only work from the background fra
 
 One naming difference to watch for: the reading position and selected verses call the chapter `chapterNumber`, while every method you call takes `chapter`.
 
-**Titles** (`SandboxTitle`) are either a plain string or `{ key, defaultValue }`, where `key` is looked up in your `extension.json` translations for the user's language, so the app can show it translated. Up to 120 characters.
+**Titles** (`SandboxTitle`) are either a plain string or `{ key, defaultValue }`, where `key` is looked up in your `extension.json` translations for the user's language, so the app can show it translated. Up to 120 characters (a `key` can be up to 200).
 
 **JSON values** (`SandboxJsonValue`) are anything `JSON.stringify` can round-trip: strings, numbers, booleans, `null`, arrays and plain objects of those. No functions, `Date`s, `Map`s or class instances.
 
@@ -90,7 +90,7 @@ function defineExtension(definition: {
 
 The module's **default export must be what `defineExtension` returns**. Seed Bible looks for it to start your extension.
 
-- **`main`** runs once in the background frame. Register tools and providers here. If it throws (or its promise rejects), the extension fails to start and the error is logged. The app waits for `main` to finish before treating the extension as ready, so don't `await` anything that waits on the user.
+- **`main`** runs once in the background frame. Register tools and providers here. If it throws (or its promise rejects), the error is logged in the console. Anything `main` registered before the error stays registered, so register your tools only once the setup they depend on has succeeded.
 - **`views`** is a map from a name you choose to a Preact component. You show one by name with `sb.panes.open({ view })`, `sb.modals.open({ view })` or `sb.settings.registerPanel(view)`. A name that isn't in `views` shows "Unknown view" in the pane.
 
 Each view component receives:
@@ -166,7 +166,7 @@ permissions: {
   - `true` if the user agrees, `false` if they decline;
   - `false`, without asking, if the user already declined one of them since the page loaded.
 
-  Rejects with `invalid_request` if a permission isn't listed under `optionalPermissions`, or if it isn't a response to the user. Rejects with `limit_exceeded` if a request from your extension is already showing.
+  Rejects with `invalid_request` if a permission that isn't granted yet isn't listed under `optionalPermissions`, or if it isn't a response to the user. Rejects with `limit_exceeded` if a request from your extension is already showing.
 
 When the user turns an optional permission off in Settings, your extension is restarted with the new set. So check `has()` when a feature runs, rather than once at startup.
 
@@ -285,6 +285,8 @@ An SVG icon is shown inside an `<img>`, where it can't run scripts or load anyth
 An extension can have at most **20 tools**; registering a 21st rejects with `limit_exceeded`. Selecting a tool counts as a user interaction, so `onSelect` can open dialogs, copy to the clipboard, ask for permissions and so on.
 
 ```ts
+import { signal } from "@preact/signals";
+
 const following = signal(false);
 await sb.tools.registerQuickTool({
   id: "follow",
@@ -398,7 +400,7 @@ sensitive: {
 
 - `url` must be `https:` on a host your `sensitive` section declares. If the user pointed that entry at a different host when saving their values, the request goes there instead, with your URL's path and query.
 - It resolves for any HTTP status, like `fetch`; check `ok` or `status`. `body` is the response as text (call `JSON.parse` yourself).
-- Rejects with `unavailable` when it can't be sent. The message starts with a reason: `signed_out`, `not_set` (the user hasn't entered the values yet), `unknown_destination` (no `sensitive` entry declares that host), `ambiguous_destination` (several do; pass `proxy`), `invalid_url` or `request_failed`.
+- Rejects with `unavailable` when it can't be sent. The message starts with a reason: `signed_out`, `not_set` (the user hasn't entered the values yet), `unknown_destination` (no `sensitive` entry declares that host), `ambiguous_destination` (several do; pass `proxy`), `invalid_url`, `not_loaded` (the user's sensitive settings couldn't be loaded) or `request_failed`.
 - Rejects with `limit_exceeded` if the response is larger than 1 MB.
 
 ```ts
@@ -473,12 +475,14 @@ bible: {
 
 ```ts
 const { books } = await sb.bible.books({ translationId: "BSB" });
-const ref = { bookId: books[0].id, chapter: books[0].firstChapterNumber };
+const first = books[0];
+if (!first) throw new Error("No books in this translation");
+const ref = { bookId: first.id, chapter: first.firstChapterNumber };
 const chapter = await sb.bible.chapter({ translationId: "BSB", ...ref });
 // Read on: chapter.next is where the next call goes.
 ```
 
-**Search.** `search()` finds verses in one translation, by words (`"living water"`) or by reference (`"John 4:10"`), best match first. Narrow it to a book with `bookId`, and to one chapter of that book with `chapter`. Results come a page at a time: `perPage` (1–50, default 10) to a page, and `page` from 1. `found` is how many verses match in all, so `Math.ceil(found / perPage)` is the number of pages.
+**Search.** `search()` finds verses in one translation, by words (`"living water"`) or by reference (`"John 4:10"`), best match first. Narrow it to a book with `bookId`, and to one chapter of that book with `chapter`. Results come a page at a time: `perPage` (1–50, default 10) to a page, and `page` from 1 to 100. `found` is how many verses match in all, so `Math.ceil(found / perPage)` is the number of pages.
 
 ```ts
 const { results, found } = await sb.bible.search({
@@ -691,7 +695,7 @@ audio: {
 | `resume()`           | **Needs interaction.**                                                                                                                                                                            |
 | `seek(position)`     | Seconds, or for `readAloud`, the index of the verse to read.                                                                                                                                      |
 
-Each `play…` method **resolves when playback ends**: `finished: true` if it played to the end, `false` if it was stopped (by you, by the user, by something else taking over that tab's player, or by the tab closing). Calls reject with `unavailable` if there's no reader open to play in.
+Each `play…` method **resolves when playback ends**: `finished: true` if it played to the end, `false` if it was stopped (by you, by the user, by something else taking over that tab's player, or by the tab closing). `play`, `playNarration` and `readAloud` reject with `unavailable` if there's no reader open to play in.
 
 `playback` holds what your extension is playing, or `null`: `{ kind, unit, isPlaying, position, duration }`, where `kind` is `"file"`, `"narration"` or `"speech"`, `unit` is `"seconds"` or (for speech) `"verses"`, and `duration` is `null` until the audio reports its length.
 
@@ -913,7 +917,7 @@ interface SandboxSearchQuery {
   query: string; // 1–200 characters
   bookId?: string;
   chapter?: number; // Needs bookId
-  page?: number; // From 1
+  page?: number; // From 1 to 100
   perPage?: number; // 1–50, default 10
 }
 
@@ -1057,7 +1061,7 @@ try {
 
 Errors thrown inside your own callbacks (a tool's `onSelect`, a provider's `discover` or `respond`) don't reach the user. They're logged to the browser console, and for providers the app treats them as "no results" or "no reply".
 
-**If your background frame stops responding** (it crashes, or a long synchronous loop blocks it), the app notices within about 30 seconds, stops your extension, and tells the user. It stays stopped until the page reloads.
+**If your background frame stops responding** (it crashes, or a long synchronous loop blocks it), the app notices within 45 seconds, stops your extension, and tells the user. It stays stopped until the page reloads.
 
 ---
 
@@ -1074,7 +1078,7 @@ Errors thrown inside your own callbacks (a tool's `onSelect`, a provider's `disc
 | `sb.storage`, all keys together                                  | 256 KB as JSON                       |
 | Storage key length                                               | 200 characters                       |
 | Toast message                                                    | 300 characters                       |
-| Title                                                            | 120 characters                       |
+| Title                                                            | 120 (a translation key: 200)         |
 | SVG icon                                                         | 16 KB                                |
 | Note text                                                        | 10,000 characters                    |
 | Clipboard text                                                   | 100,000 characters                   |
@@ -1122,7 +1126,7 @@ Errors thrown inside your own callbacks (a tool's `onSelect`, a provider's `disc
 
 ## 8. `extension.json`
 
-The manifest sits at the root of your project. `seed-bible-extension-scripts` validates it, and adds the `integrity` hash when it builds or publishes, so you don't write that yourself.
+The manifest sits at the root of your project. `seed-bible-extension-scripts` validates it, and adds the `integrity` hash when it packages, publishes, or serves it with `dev`, so you don't write that yourself.
 
 ```json
 {
@@ -1170,7 +1174,7 @@ The manifest sits at the root of your project. `seed-bible-extension-scripts` va
 | `network`             | Every host your frames may contact (`fetch`, images, media, fonts), as bare hosts like `api.example.com` or `example.com:8443`. Everything else is blocked. Can't be optional.                                                                                                                                                |
 | `settings`            | Settings the user can change on your extension's Settings tab. See below.                                                                                                                                                                                                                                                     |
 | `sensitive`           | Destinations for sensitive settings. See below.                                                                                                                                                                                                                                                                               |
-| `translations`        | Strings by language code. `title` and `description` name your extension in the app; other keys are yours for `sb.i18n.t` and `{ key }` titles, with `_one` and `_other` forms for [plurals](#sbi18n). Keys can't contain `:`. `en` is the fallback.                                                                           |
+| `translations`        | Strings by language code. `title` and `description` name your extension in the app; other keys are yours for `sb.i18n.t` and `{ key }` titles, with `_one` and `_other` forms for [plurals](#sbi18n). Keys can't contain `:`. Required: `en` must have a `title` and a `description`, and it's the fallback for other languages.                                                                           |
 
 **A manifest that names a permission this version of Seed Bible doesn't know won't install**, rather than install without it. A sandboxed extension can't declare `dependencies`, and `autoinstall` is ignored: it's never installed without the user being asked.
 
@@ -1234,7 +1238,7 @@ function createTestHost(
 | `answers`         | none                                     | Answers for calls the stand-in doesn't simulate, or replacements for ones it does. See below.                                         |
 | `extensionId`     | `"test-extension"`                       | The value of `sb.extensionId`.                                                                                                        |
 
-**What the stand-in simulates:** tools, panes and portals, toasts, `sb.reading.open`, storage, settings, the clipboard, Discover and chat provider registration, and permission requests. Everything else (Bible text, highlights, notes, saves, history, profile, friends, audio, devices, modals, sensitive requests) needs an answer in `answers`, keyed by the protocol's method name. Without one, the call fails with a message telling you which method to answer:
+**What the stand-in simulates:** tools, panes, opening portals, toasts, `sb.reading.open`, storage, settings, the clipboard, Discover and chat provider registration, and permission requests. Everything else (Bible text, highlights, notes, saves, history, profile, friends, audio, devices, modals, sensitive requests) needs an answer in `answers`, keyed by the protocol's method name. Without one, the call fails with a message telling you which method to answer:
 
 ```ts
 const host = await createTestHost(extension, {
