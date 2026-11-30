@@ -1296,14 +1296,189 @@ describe("SavesManager", () => {
     expect(manager.saves.value).toEqual([]);
   });
 
-  describe("a record written by a newer version", () => {
-    /** A kind of save this version doesn't know how to show. */
-    const playlistSave = {
-      id: "playlist-1",
+  describe("saved playlists", () => {
+    const advent = {
+      recordName: "someone-else",
+      id: "pl-1",
+      title: "Advent week 1",
+      heroImageUrl: "https://example.com/advent.jpg",
+    };
+
+    const storedAdvent = {
+      id: "playlist-save-1",
       type: "playlist",
       playlistRecordName: "someone-else",
       playlistId: "pl-1",
       title: "Advent week 1",
+      heroImageUrl: null,
+      createdAt: 2000,
+      categories: ["Sermon prep"],
+    };
+
+    const lastWrite = () =>
+      recordDataMock.mock.calls.at(-1)![2] as { saves: unknown[] };
+
+    it("saves a link to a playlist with its title and cover", async () => {
+      const manager = createSavesManager(os, login);
+      await flushPromises();
+
+      const saved = await manager.addPlaylistSave(advent, {
+        categories: ["Sermon prep", "Favorites"],
+      });
+
+      expect(saved).toBe(true);
+      expect(manager.isPlaylistSaved("someone-else", "pl-1")).toBe(true);
+      expect(manager.saves.value).toEqual([]);
+      expect(manager.categories.value.map((c) => c.name)).toEqual([
+        DEFAULT_SAVE_CATEGORY,
+        "Sermon prep",
+        "Favorites",
+      ]);
+      expect(lastWrite().saves).toEqual([
+        {
+          id: expect.any(String),
+          type: "playlist",
+          playlistRecordName: "someone-else",
+          playlistId: "pl-1",
+          title: "Advent week 1",
+          heroImageUrl: "https://example.com/advent.jpg",
+          createdAt: expect.any(Number),
+          categories: ["Sermon prep", "Favorites"],
+        },
+      ]);
+    });
+
+    it("files a playlist in the default folder when none is picked", async () => {
+      const manager = createSavesManager(os, login);
+      await flushPromises();
+
+      await manager.addPlaylistSave({ ...advent, heroImageUrl: undefined });
+
+      expect(manager.playlistSaves.value).toEqual([
+        expect.objectContaining({
+          heroImageUrl: null,
+          categories: [DEFAULT_SAVE_CATEGORY],
+        }),
+      ]);
+    });
+
+    it("doesn't save the same playlist twice", async () => {
+      const manager = createSavesManager(os, login);
+      await flushPromises();
+
+      await manager.addPlaylistSave(advent);
+      const again = await manager.addPlaylistSave(advent);
+      // Same id in someone else's record is a different playlist.
+      await manager.addPlaylistSave({ ...advent, recordName: "another-user" });
+
+      expect(again).toBe(true);
+      expect(recordDataMock).toHaveBeenCalledTimes(2);
+      expect(
+        manager.playlistSaves.value.map((save) => save.playlistRecordName)
+      ).toEqual(["someone-else", "another-user"]);
+    });
+
+    it("loads saved playlists beside passages, keeping the passage list to passages", async () => {
+      setRecords({
+        saves: {
+          saves: [createSave({ id: "gen-1" }), storedAdvent],
+          categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+        },
+      });
+
+      const manager = createSavesManager(os, login);
+      await flushPromises();
+
+      expect(manager.saves.value.map((s) => s.id)).toEqual(["gen-1"]);
+      expect(manager.playlistSaves.value).toEqual([storedAdvent]);
+      expect(manager.getPlaylistSave("someone-else", "pl-1")?.id).toBe(
+        "playlist-save-1"
+      );
+      expect(manager.categories.value.map((c) => c.name)).toEqual([
+        DEFAULT_SAVE_CATEGORY,
+        "Sermon prep",
+      ]);
+    });
+
+    it("refiles, renames folders on, and removes a saved playlist", async () => {
+      setRecords({
+        saves: {
+          saves: [storedAdvent],
+          categories: [
+            { name: DEFAULT_SAVE_CATEGORY },
+            { name: "Sermon prep" },
+          ],
+        },
+      });
+      const manager = createSavesManager(os, login);
+      await flushPromises();
+
+      await manager.setSaveCategories("playlist-save-1", [
+        "Sermon prep",
+        "Favorites",
+      ]);
+      await manager.renameCategory("Sermon prep", "Advent");
+      expect(manager.playlistSaves.value[0]?.categories).toEqual([
+        "Advent",
+        "Favorites",
+      ]);
+
+      await manager.removeSaveFromCategory("playlist-save-1", "Advent");
+      expect(manager.playlistSaves.value[0]?.categories).toEqual(["Favorites"]);
+
+      await manager.deleteCategory("Favorites");
+      expect(manager.isPlaylistSaved("someone-else", "pl-1")).toBe(false);
+      expect(lastWrite().saves).toEqual([]);
+    });
+
+    it("removes a saved playlist by id", async () => {
+      setRecords({
+        saves: {
+          saves: [createSave({ id: "gen-1" }), storedAdvent],
+          categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+        },
+      });
+      const manager = createSavesManager(os, login);
+      await flushPromises();
+
+      await manager.removeSave("playlist-save-1");
+
+      expect(manager.playlistSaves.value).toEqual([]);
+      expect(manager.saves.value.map((s) => s.id)).toEqual(["gen-1"]);
+    });
+
+    it("saves nothing when the user doesn't sign in", async () => {
+      login.userId.value = null;
+      const manager = createSavesManager(os, login);
+
+      const saved = await manager.addPlaylistSave(advent);
+
+      expect(login.login).toHaveBeenCalled();
+      expect(saved).toBe(false);
+      expect(recordDataMock).not.toHaveBeenCalled();
+    });
+
+    it("drops a saved playlist that couldn't be stored", async () => {
+      const manager = createSavesManager(os, login);
+      await flushPromises();
+      recordDataMock.mockResolvedValue({
+        success: false,
+        errorCode: "server_error",
+        errorMessage: "Server error.",
+      } as never);
+
+      await expect(manager.addPlaylistSave(advent)).rejects.toThrow();
+
+      expect(manager.isPlaylistSaved("someone-else", "pl-1")).toBe(false);
+    });
+  });
+
+  describe("a record written by a newer version", () => {
+    /** A kind of save this version doesn't know how to show. */
+    const futureSave = {
+      id: "future-1",
+      type: "not-yet-invented",
+      target: "somewhere-new",
       createdAt: 2000,
       categories: ["Sermon prep"],
     };
@@ -1318,7 +1493,7 @@ describe("SavesManager", () => {
     it("still shows the saves it recognizes", async () => {
       setRecords({
         saves: {
-          saves: [createSave({ id: "gen-1" }), playlistSave],
+          saves: [createSave({ id: "gen-1" }), futureSave],
           categories: [{ name: DEFAULT_SAVE_CATEGORY }],
         },
       });
@@ -1327,7 +1502,7 @@ describe("SavesManager", () => {
       await flushPromises();
 
       expect(manager.saves.value.map((s) => s.id)).toEqual(["gen-1"]);
-      // The folder only the playlist is in still shows, so it can be managed.
+      // A folder only that save is in still shows, so it can be managed.
       expect(manager.categories.value.map((c) => c.name)).toEqual([
         DEFAULT_SAVE_CATEGORY,
         "Sermon prep",
@@ -1337,7 +1512,7 @@ describe("SavesManager", () => {
     it("writes back a save it doesn't recognize with every change", async () => {
       setRecords({
         saves: {
-          saves: [createSave({ id: "gen-1" }), playlistSave],
+          saves: [createSave({ id: "gen-1" }), futureSave],
           categories: [{ name: DEFAULT_SAVE_CATEGORY }],
         },
       });
@@ -1349,7 +1524,7 @@ describe("SavesManager", () => {
 
       expect(lastWrite().saves).toEqual([
         expect.objectContaining({ bookId: "JHN", chapterNumber: 3 }),
-        playlistSave,
+        futureSave,
       ]);
     });
 
@@ -1409,7 +1584,7 @@ describe("SavesManager", () => {
     it("renames a folder on the saves it doesn't recognize too", async () => {
       setRecords({
         saves: {
-          saves: [playlistSave],
+          saves: [futureSave],
           categories: [
             { name: DEFAULT_SAVE_CATEGORY },
             { name: "Sermon prep" },
@@ -1422,19 +1597,19 @@ describe("SavesManager", () => {
       await manager.renameCategory("Sermon prep", "Advent");
 
       expect(lastWrite().saves).toEqual([
-        { ...playlistSave, categories: ["Advent"] },
+        { ...futureSave, categories: ["Advent"] },
       ]);
     });
 
     it("moves a save it can't show to the default folder when its folder is deleted", async () => {
       const alsoElsewhere = {
-        ...playlistSave,
-        id: "playlist-2",
+        ...futureSave,
+        id: "future-2",
         categories: ["Sermon prep", "Favorites"],
       };
       setRecords({
         saves: {
-          saves: [playlistSave, alsoElsewhere],
+          saves: [futureSave, alsoElsewhere],
           categories: [
             { name: DEFAULT_SAVE_CATEGORY },
             { name: "Sermon prep" },
@@ -1449,7 +1624,7 @@ describe("SavesManager", () => {
 
       // The delete confirmation never counted it, so it isn't deleted unseen.
       expect(lastWrite().saves).toEqual([
-        { ...playlistSave, categories: [DEFAULT_SAVE_CATEGORY] },
+        { ...futureSave, categories: [DEFAULT_SAVE_CATEGORY] },
         { ...alsoElsewhere, categories: ["Favorites"] },
       ]);
     });
@@ -1458,7 +1633,7 @@ describe("SavesManager", () => {
       const malformed = [{ id: "odd-1", categories: "Sermon prep" }, "odd-2"];
       setRecords({
         saves: {
-          saves: [...malformed, playlistSave],
+          saves: [...malformed, futureSave],
           categories: [
             { name: DEFAULT_SAVE_CATEGORY },
             { name: "Sermon prep" },
@@ -1472,14 +1647,14 @@ describe("SavesManager", () => {
 
       expect(lastWrite().saves).toEqual([
         ...malformed,
-        { ...playlistSave, categories: ["Advent"] },
+        { ...futureSave, categories: ["Advent"] },
       ]);
     });
 
     it("puts an unrecognized save back in its folder when the delete is refused", async () => {
       setRecords({
         saves: {
-          saves: [playlistSave],
+          saves: [futureSave],
           categories: [
             { name: DEFAULT_SAVE_CATEGORY },
             { name: "Sermon prep" },
@@ -1497,7 +1672,7 @@ describe("SavesManager", () => {
       await expect(manager.deleteCategory("Sermon prep")).rejects.toThrow();
       await manager.addSave("BSB", "GEN", 1);
 
-      expect(lastWrite().saves).toContainEqual(playlistSave);
+      expect(lastWrite().saves).toContainEqual(futureSave);
     });
   });
 

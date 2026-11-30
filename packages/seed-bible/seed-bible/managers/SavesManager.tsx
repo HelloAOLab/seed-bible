@@ -41,10 +41,29 @@ export const saveVerseSchema = z.union([
  */
 export const saveSchema = z.object({
   id: z.string().min(1),
+  /** Absent on every passage save written before other kinds existed. */
+  type: z.literal("passage").optional(),
   translationId: z.string().min(1),
   bookId: z.string().min(1),
   chapterNumber: z.number().int().positive(),
   verse: saveVerseSchema.optional(),
+  createdAt: z.number().int().nonnegative(),
+  categories: z.array(z.string().min(1)).min(1),
+});
+
+/**
+ * A saved playlist: the user's own or anyone else's, filed in folders like a
+ * passage. It is a link to the playlist plus the title and cover it had when
+ * last seen, so the list can draw it without loading the playlist; the
+ * playlist's steps are never copied.
+ */
+export const playlistSaveSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("playlist"),
+  playlistRecordName: z.string().min(1),
+  playlistId: z.string().min(1),
+  title: z.string().nullable(),
+  heroImageUrl: z.url().max(2048).nullable().optional(),
   createdAt: z.number().int().nonnegative(),
   categories: z.array(z.string().min(1)).min(1),
 });
@@ -67,11 +86,10 @@ const legacyCategoryFieldSchema = z.union([
 // they ever surface to the rest of the app.
 //
 // Loose, so fields a newer version added to a passage save ride along and are
-// written back. A `type` other than "passage" marks a newer kind of save, which
-// stays unrecognized even when it happens to carry passage fields.
+// written back. A `type` other than "passage" marks another kind of save, which
+// never reads as a passage even when it happens to carry passage fields.
 const persistedSaveSchema = saveSchema
   .extend({
-    type: z.literal("passage").optional(),
     categories: z.array(z.string().min(1)).optional(),
     category: legacyCategoryFieldSchema.optional(),
     verse: saveVerseSchema.optional(),
@@ -115,26 +133,49 @@ const legacySavesPayloadSchema = z.object({
   categories: z.array(saveCategorySchema).optional(),
 });
 
+/** A passage save. */
 export type Save = z.infer<typeof saveSchema>;
+export type PlaylistSave = z.infer<typeof playlistSaveSchema>;
 export type SaveVerse = z.infer<typeof saveVerseSchema>;
 export type SaveCategory = z.infer<typeof saveCategorySchema>;
 export type SavesPayload = z.infer<typeof savesPayloadSchema>;
 
+/** Any save this version recognizes. */
+type SaveEntry = Save | PlaylistSave;
+
+/** What {@link SavesManager.addPlaylistSave} needs from a playlist. */
+export interface PlaylistSaveTarget {
+  recordName: string;
+  id: string;
+  title: string | null;
+  heroImageUrl?: string | null;
+}
+
+/** Validates what gets written, keeping fields a newer version added. */
+const writtenSaveSchema = z.union([
+  saveSchema.loose(),
+  playlistSaveSchema.loose(),
+]);
+
 type PersistedSave = z.infer<typeof persistedSaveSchema>;
+type LegacySavesPayload = z.infer<typeof legacySavesPayloadSchema>;
 
 /**
  * Everything a load produces: the saves and folders the app shows, plus what
  * it keeps without showing (see {@link savesPayloadSchema}).
  */
 interface LoadedSaves {
-  saves: Save[];
+  saves: SaveEntry[];
   categories: SaveCategory[];
   /** Stored saves this version doesn't recognize, exactly as stored. */
   unrecognized: unknown[];
   /** Fields on the record this version doesn't recognize. */
   extras: Record<string, unknown>;
 }
-type LegacySavesPayload = z.infer<typeof legacySavesPayloadSchema>;
+
+function isPlaylistSave(entry: SaveEntry): entry is PlaylistSave {
+  return entry.type === "playlist";
+}
 
 const STORAGE_ADDRESS = "saves";
 
@@ -209,7 +250,7 @@ function verseBounds(verse: SaveVerse | undefined): [number, number] {
  * True when `save` is a member of the given category name.
  */
 export function saveBelongsToCategory(
-  save: Save,
+  save: Pick<Save | PlaylistSave, "categories">,
   categoryName: string
 ): boolean {
   return save.categories.includes(categoryName);
@@ -273,7 +314,10 @@ function versesEqual(
 }
 
 /** The category names a persisted item carries, in either storage form. */
-function persistedCategoryNames(item: PersistedSave): string[] {
+function persistedCategoryNames(item: {
+  categories?: string[];
+  category?: string | string[];
+}): string[] {
   if (item.categories !== undefined) {
     return item.categories;
   }
@@ -300,19 +344,20 @@ function persistedCategoryNames(item: PersistedSave): string[] {
  * in them.
  */
 function normalizeSaves(
-  items: readonly PersistedSave[],
+  items: readonly (PersistedSave | PlaylistSave)[],
   persistedCategories: readonly SaveCategory[] | undefined,
   renameCategory: (name: string) => string = (name) => name,
   unrecognized: readonly unknown[] = []
-): { saves: Save[]; categories: SaveCategory[] } {
-  const saves: Save[] = items.map((item) => {
+): { saves: SaveEntry[]; categories: SaveCategory[] } {
+  const saves: SaveEntry[] = items.map((item) => {
+    const categories = normalizeSaveCategories(
+      persistedCategoryNames(item).map(renameCategory)
+    );
+    if (item.type === "playlist") {
+      return { ...item, categories };
+    }
     const { category: _legacyCategory, ...rest } = item;
-    return {
-      ...rest,
-      categories: normalizeSaveCategories(
-        persistedCategoryNames(item).map(renameCategory)
-      ),
-    };
+    return { ...rest, categories };
   });
 
   const categories: SaveCategory[] = [];
@@ -357,18 +402,21 @@ function loadedFromRecord(record: SavesPayload): LoadedSaves {
     legacyMigratedThrough: _legacyMigratedThrough,
     ...extras
   } = record;
-  const passages: PersistedSave[] = [];
+  const recognized: (PersistedSave | PlaylistSave)[] = [];
   const unrecognized: unknown[] = [];
   for (const entry of entries) {
     const passage = persistedSaveSchema.safeParse(entry);
-    if (passage.success) {
-      passages.push(passage.data);
+    const parsed = passage.success
+      ? passage
+      : playlistSaveSchema.loose().safeParse(entry);
+    if (parsed.success) {
+      recognized.push(parsed.data);
     } else {
       unrecognized.push(entry);
     }
   }
   return {
-    ...normalizeSaves(passages, categories, undefined, unrecognized),
+    ...normalizeSaves(recognized, categories, undefined, unrecognized),
     unrecognized,
     extras,
   };
@@ -415,8 +463,11 @@ function legacyHighWaterMark(legacy: LegacySavesPayload): number {
 }
 
 export interface SavesManager {
-  /** All saves for the current user. Empty array when logged out. */
+  /** The current user's passage saves. Empty array when logged out. */
   saves: ReadonlySignal<Save[]>;
+
+  /** The current user's saved playlists. Empty array when logged out. */
+  playlistSaves: ReadonlySignal<PlaylistSave[]>;
 
   /** Ordered list of save categories (folders). */
   categories: ReadonlySignal<SaveCategory[]>;
@@ -494,20 +545,42 @@ export interface SavesManager {
     options?: { verse?: SaveVerse; categories?: readonly string[] }
   ) => Promise<boolean>;
 
-  /** Removes a specific save by id, from every category it belongs to. */
+  /** True when the given playlist is saved. Reactive, like `isLocationSaved`. */
+  isPlaylistSaved: (recordName: string, playlistId: string) => boolean;
+
+  /** The save for the given playlist, or undefined when it isn't saved. */
+  getPlaylistSave: (
+    recordName: string,
+    playlistId: string
+  ) => PlaylistSave | undefined;
+
+  /**
+   * Saves a playlist if it isn't saved already, storing its current title and
+   * cover beside the link. Signs in, defaults the folder, and resolves or
+   * rejects on the same terms as `addSave`.
+   */
+  addPlaylistSave: (
+    playlist: PlaylistSaveTarget,
+    options?: { categories?: readonly string[] }
+  ) => Promise<boolean>;
+
+  /**
+   * Removes a specific save of any kind by id, from every category it belongs
+   * to.
+   */
   removeSave: (id: string) => Promise<void>;
 
   /**
-   * Drops a save's membership in a single category. The save itself is only
-   * deleted when that category was its last one. No-op when the save id is
-   * unknown or it does not belong to the category.
+   * Drops a save's (of any kind) membership in a single category. The save
+   * itself is only deleted when that category was its last one. No-op when the
+   * save id is unknown or it does not belong to the category.
    */
   removeSaveFromCategory: (id: string, categoryName: string) => Promise<void>;
 
   /**
-   * Sets the categories an existing save belongs to (creating any missing
-   * categories). No-op when the save id is unknown, the list is empty, or the
-   * membership list is unchanged.
+   * Sets the categories an existing save of any kind belongs to (creating any
+   * missing categories). No-op when the save id is unknown, the list is empty,
+   * or the membership list is unchanged.
    */
   setSaveCategories: (
     id: string,
@@ -536,7 +609,8 @@ export function createSavesManager(
   os: CasualOSManager,
   login: LoginManager
 ): SavesManager {
-  const saves = signal<Save[]>([]);
+  /** Every save this version recognizes, of any kind. */
+  const entries = signal<SaveEntry[]>([]);
   const categories = signal<SaveCategory[]>([{ name: DEFAULT_SAVE_CATEGORY }]);
   const expandedCategories = signal<ReadonlySet<string>>(
     new Set([DEFAULT_SAVE_CATEGORY])
@@ -568,7 +642,12 @@ export function createSavesManager(
    */
   let loadPromise: Promise<void> | null = null;
 
-  const readSaves: ReadonlySignal<Save[]> = computed(() => saves.value);
+  const passageSaves: ReadonlySignal<Save[]> = computed(() =>
+    entries.value.filter((entry): entry is Save => !isPlaylistSave(entry))
+  );
+  const playlistSaves: ReadonlySignal<PlaylistSave[]> = computed(() =>
+    entries.value.filter(isPlaylistSave)
+  );
   const readCategories: ReadonlySignal<SaveCategory[]> = computed(
     () => categories.value
   );
@@ -578,7 +657,7 @@ export function createSavesManager(
 
   const writeSaves = async (
     userId: string,
-    nextSaves: Save[],
+    nextSaves: SaveEntry[],
     nextCategories: SaveCategory[],
     nextUnrecognized: unknown[]
   ): Promise<void> => {
@@ -586,7 +665,7 @@ export function createSavesManager(
     const payload = savesPayloadSchema.parse({
       ...storedExtras,
       saves: [
-        ...z.array(saveSchema.loose()).parse(nextSaves),
+        ...z.array(writtenSaveSchema).parse(nextSaves),
         ...nextUnrecognized,
       ],
       categories: nextCategories,
@@ -630,7 +709,7 @@ export function createSavesManager(
    * never migrated have no marker, and fall back to counting every orphan.
    */
   const reportLegacyDivergence = (
-    currentSaves: readonly Save[],
+    currentSaves: readonly SaveEntry[],
     legacy: LegacySavesPayload | null
   ): void => {
     if (!legacy) return;
@@ -674,7 +753,7 @@ export function createSavesManager(
     const apply = (loaded: LoadedSaves) => {
       unrecognizedSaves = loaded.unrecognized;
       storedExtras = loaded.extras;
-      saves.value = loaded.saves;
+      entries.value = loaded.saves;
       categories.value = loaded.categories;
       loadedUserId.value = userId;
     };
@@ -750,7 +829,7 @@ export function createSavesManager(
   };
 
   const persist = async (
-    nextSaves: Save[],
+    nextSaves: SaveEntry[],
     nextCategories: SaveCategory[],
     nextUnrecognized: unknown[]
   ): Promise<void> => {
@@ -823,7 +902,7 @@ export function createSavesManager(
   let pendingWrites = 0;
 
   const queueWrite = (
-    nextSaves: Save[],
+    nextSaves: SaveEntry[],
     nextCategories: SaveCategory[],
     nextUnrecognized: unknown[]
   ): Promise<void> => {
@@ -853,7 +932,7 @@ export function createSavesManager(
     if (!userId || loadedUserId.value !== userId) {
       return;
     }
-    const shownSaves = saves.value;
+    const shownSaves = entries.value;
     const shownCategories = categories.value;
     let data: Awaited<ReturnType<typeof os.getData>>;
     try {
@@ -865,7 +944,7 @@ export function createSavesManager(
     if (
       pendingWrites > 0 ||
       login.userId.value !== userId ||
-      saves.value !== shownSaves ||
+      entries.value !== shownSaves ||
       categories.value !== shownCategories
     ) {
       return;
@@ -878,7 +957,7 @@ export function createSavesManager(
     unrecognizedSaves = loaded.unrecognized;
     storedExtras = loaded.extras;
     batch(() => {
-      saves.value = loaded.saves;
+      entries.value = loaded.saves;
       categories.value = loaded.categories;
     });
   };
@@ -891,29 +970,29 @@ export function createSavesManager(
    * possible, so the list is re-read from storage once the writes settle.
    */
   const commit = async (
-    nextSaves: Save[],
+    nextSaves: SaveEntry[],
     nextCategories: SaveCategory[],
     nextUnrecognized: unknown[] = unrecognizedSaves
   ): Promise<void> => {
-    const prevSaves = saves.value;
+    const prevSaves = entries.value;
     const prevCategories = categories.value;
     const prevUnrecognized = unrecognizedSaves;
     unrecognizedSaves = nextUnrecognized;
     batch(() => {
-      saves.value = nextSaves;
+      entries.value = nextSaves;
       categories.value = nextCategories;
     });
     try {
       await queueWrite(nextSaves, nextCategories, nextUnrecognized);
     } catch (error) {
       if (
-        saves.value === nextSaves &&
+        entries.value === nextSaves &&
         categories.value === nextCategories &&
         unrecognizedSaves === nextUnrecognized
       ) {
         unrecognizedSaves = prevUnrecognized;
         batch(() => {
-          saves.value = prevSaves;
+          entries.value = prevSaves;
           categories.value = prevCategories;
         });
       } else {
@@ -926,7 +1005,7 @@ export function createSavesManager(
   effect(() => {
     const userId = login.userId.value;
     if (!userId) {
-      saves.value = [];
+      entries.value = [];
       categories.value = [{ name: DEFAULT_SAVE_CATEGORY }];
       expandedCategories.value = new Set([DEFAULT_SAVE_CATEGORY]);
       loadedUserId.value = null;
@@ -950,10 +1029,24 @@ export function createSavesManager(
     chapterNumber,
     verse
   ) => {
-    return saves.value.find((save) =>
+    return passageSaves.value.find((save) =>
       saveMatchesLocation(save, translationId, bookId, chapterNumber, verse)
     );
   };
+
+  const getPlaylistSave: SavesManager["getPlaylistSave"] = (
+    recordName,
+    playlistId
+  ) =>
+    playlistSaves.value.find(
+      (save) =>
+        save.playlistRecordName === recordName && save.playlistId === playlistId
+    );
+
+  const isPlaylistSaved: SavesManager["isPlaylistSaved"] = (
+    recordName,
+    playlistId
+  ) => getPlaylistSave(recordName, playlistId) !== undefined;
 
   const isLocationSaved: SavesManager["isLocationSaved"] = (
     translationId,
@@ -977,12 +1070,19 @@ export function createSavesManager(
     return [...nextCategories, { name }];
   };
 
-  const addSave: SavesManager["addSave"] = async (
-    translationId,
-    bookId,
-    chapterNumber,
-    options
-  ) => {
+  /**
+   * What adding any kind of save shares: sign in, wait for the stored list,
+   * then file the entry `make` builds, unless `isSaved` says it already is.
+   */
+  const addEntry = async (
+    isSaved: () => boolean,
+    make: (fields: {
+      id: string;
+      createdAt: number;
+      categories: string[];
+    }) => SaveEntry,
+    requestedCategories: readonly string[] | undefined
+  ): Promise<boolean> => {
     if (!login.userId.value) {
       await login.login();
     }
@@ -990,21 +1090,16 @@ export function createSavesManager(
       return false;
     }
     if (!(await ensureLoaded())) return false;
-    const verse = options?.verse;
-    if (isLocationSaved(translationId, bookId, chapterNumber, verse)) {
+    if (isSaved()) {
       return true;
     }
-    const categoryNames = normalizeSaveCategories(options?.categories ?? []);
-    const newSave: Save = {
+    const categoryNames = normalizeSaveCategories(requestedCategories ?? []);
+    const newSave = make({
       id: makeSaveId(),
-      translationId,
-      bookId,
-      chapterNumber,
       createdAt: Date.now(),
       categories: categoryNames,
-      ...(verse !== undefined ? { verse } : {}),
-    };
-    const nextSaves: Save[] = [...saves.value, newSave];
+    });
+    const nextSaves: SaveEntry[] = [...entries.value, newSave];
     let nextCategories = categories.value;
     for (const name of categoryNames) {
       nextCategories = ensureCategory(nextCategories, name);
@@ -1020,10 +1115,47 @@ export function createSavesManager(
     return true;
   };
 
+  const addSave: SavesManager["addSave"] = (
+    translationId,
+    bookId,
+    chapterNumber,
+    options
+  ) => {
+    const verse = options?.verse;
+    return addEntry(
+      () => isLocationSaved(translationId, bookId, chapterNumber, verse),
+      (fields) => ({
+        ...fields,
+        translationId,
+        bookId,
+        chapterNumber,
+        ...(verse !== undefined ? { verse } : {}),
+      }),
+      options?.categories
+    );
+  };
+
+  const addPlaylistSave: SavesManager["addPlaylistSave"] = (
+    playlist,
+    options
+  ) =>
+    addEntry(
+      () => isPlaylistSaved(playlist.recordName, playlist.id),
+      (fields) => ({
+        ...fields,
+        type: "playlist",
+        playlistRecordName: playlist.recordName,
+        playlistId: playlist.id,
+        title: playlist.title,
+        heroImageUrl: playlist.heroImageUrl ?? null,
+      }),
+      options?.categories
+    );
+
   const removeSave: SavesManager["removeSave"] = async (id) => {
     if (!(await ensureLoaded())) return;
-    const next = saves.value.filter((save) => save.id !== id);
-    if (next.length === saves.value.length) {
+    const next = entries.value.filter((save) => save.id !== id);
+    if (next.length === entries.value.length) {
       return;
     }
     await commit(next, categories.value);
@@ -1034,7 +1166,7 @@ export function createSavesManager(
     categoryName
   ) => {
     if (!(await ensureLoaded())) return;
-    const existing = saves.value.find((save) => save.id === id);
+    const existing = entries.value.find((save) => save.id === id);
     if (!existing) return;
     if (!existing.categories.includes(categoryName)) return;
 
@@ -1043,8 +1175,8 @@ export function createSavesManager(
     );
     const next =
       remaining.length === 0
-        ? saves.value.filter((save) => save.id !== id)
-        : saves.value.map((save) =>
+        ? entries.value.filter((save) => save.id !== id)
+        : entries.value.map((save) =>
             save.id === id ? { ...save, categories: remaining } : save
           );
     await commit(next, categories.value);
@@ -1060,7 +1192,7 @@ export function createSavesManager(
     if (!(await ensureLoaded())) return;
     const nextNames = normalizeSaveCategories(nextCategoryNames);
 
-    const existing = saves.value.find((save) => save.id === id);
+    const existing = entries.value.find((save) => save.id === id);
     if (!existing) return;
 
     const sameMembership =
@@ -1074,7 +1206,7 @@ export function createSavesManager(
     for (const name of nextNames) {
       nextCategories = ensureCategory(nextCategories, name);
     }
-    const nextSaves = saves.value.map((save) =>
+    const nextSaves = entries.value.map((save) =>
       save.id === id ? { ...save, categories: nextNames } : save
     );
     const nextExpanded = new Set(expandedCategories.value);
@@ -1117,7 +1249,7 @@ export function createSavesManager(
     const nextExpanded = new Set(expandedCategories.value);
     nextExpanded.add(trimmed);
     expandedCategories.value = nextExpanded;
-    await commit(saves.value, nextCategories);
+    await commit(entries.value, nextCategories);
   };
 
   const renameCategory: SavesManager["renameCategory"] = async (
@@ -1142,7 +1274,7 @@ export function createSavesManager(
             names.map((n) => (n === oldName ? trimmed : n))
           )
         : names;
-    const nextSaves = saves.value.map((save) => {
+    const nextSaves = entries.value.map((save) => {
       const next = renamed(save.categories);
       return next === save.categories ? save : { ...save, categories: next };
     });
@@ -1168,8 +1300,8 @@ export function createSavesManager(
     if (!(await ensureLoaded())) return;
     if (!categories.value.some((c) => c.name === name)) return;
     const nextCategories = categories.value.filter((c) => c.name !== name);
-    const nextSaves: Save[] = [];
-    for (const save of saves.value) {
+    const nextSaves: SaveEntry[] = [];
+    for (const save of entries.value) {
       if (!save.categories.includes(name)) {
         nextSaves.push(save);
         continue;
@@ -1207,12 +1339,13 @@ export function createSavesManager(
     typeof window !== "undefined"
   ) {
     effect(() => {
-      console.log("[saves]", saves.value);
+      console.log("[saves]", entries.value);
     });
   }
 
   return {
-    saves: readSaves,
+    saves: passageSaves,
+    playlistSaves,
     categories: readCategories,
     expandedCategories: readExpanded,
     isFilterActive,
@@ -1223,6 +1356,9 @@ export function createSavesManager(
     isLocationSaved,
     getSaveForLocation,
     addSave,
+    isPlaylistSaved,
+    getPlaylistSave,
+    addPlaylistSave,
     removeSave,
     removeSaveFromCategory,
     setSaveCategories,
