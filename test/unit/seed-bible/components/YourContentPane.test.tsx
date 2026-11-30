@@ -63,7 +63,7 @@ function save(id: string, verse?: number): Save {
     bookId: "PSA",
     chapterNumber: 23,
     verse,
-    createdAt: 1761955200000,
+    createdAt: 1761998400000, // Noon UTC, so it reads Nov 1 in every timezone from UTC-11 to UTC+11.
     categories: ["My Saves"],
   } as unknown as Save;
 }
