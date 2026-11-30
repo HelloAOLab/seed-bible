@@ -734,13 +734,6 @@ function isUploadedExtension(value: unknown): value is UploadedExtension {
 }
 
 /**
- * Runtime type guard for a fetched `ExtensionSet`. Used by
- * `discoverExtensionSet` to validate arbitrary JSON from a URL before
- * tracking it — `loadListTranslations` isn't checked since it's
- * function-valued and can never appear in real JSON, so a fetched set simply
- * never has it.
- */
-/**
  * Whether this build can add extensions from a link. Off in the iPhone and
  * Android apps: App Store review doesn't allow an app to run code it didn't
  * ship with and nobody reviewed (guideline 2.5.2), so those apps only offer
@@ -822,6 +815,13 @@ function unwrapRecordData(url: string, body: unknown): unknown {
   return body;
 }
 
+/**
+ * Runtime type guard for a fetched `ExtensionSet`. Used by
+ * `discoverExtensionSet` to validate arbitrary JSON from a URL before
+ * tracking it — `loadListTranslations` isn't checked since it's
+ * function-valued and can never appear in real JSON, so a fetched set simply
+ * never has it.
+ */
 function isExtensionSet(value: unknown): value is ExtensionSet {
   if (typeof value !== "object" || value === null) {
     return false;
