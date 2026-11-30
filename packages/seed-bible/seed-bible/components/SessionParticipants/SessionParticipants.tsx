@@ -1,5 +1,6 @@
 import "./SessionParticipants.css";
 import { signal, useSignal } from "@preact/signals";
+import { useRef } from "preact/hooks";
 import type {
   BibleReadingSession,
   ConnectedSessionUser,
@@ -365,6 +366,10 @@ export function TabSessionParticipants({
 }) {
   const { t } = useI18n();
   const users = session.connectedUsers.value;
+  // Ref on the collapsed "Show participants" toggle so "Hide participants"
+  // can return focus there after the list collapses.
+  const toggleButtonRef = useRef<HTMLButtonElement | null>(null);
+
   if (users.length === 0) return null;
 
   if (!isTabParticipantsListExpanded.value) {
@@ -373,6 +378,7 @@ export function TabSessionParticipants({
     ).length;
     return (
       <button
+        ref={toggleButtonRef}
         type="button"
         className="sb-tab-participants-toggle"
         aria-expanded="false"
@@ -407,7 +413,13 @@ export function TabSessionParticipants({
           aria-expanded="true"
           icon="expand_less"
           label={t("hide-participants", { defaultValue: "Hide participants" })}
-          onClick={() => setTabParticipantsListExpanded(false)}
+          onClick={() => {
+            setTabParticipantsListExpanded(false);
+            // The expanded list unmounts; return focus to the collapsed toggle.
+            requestAnimationFrame(() =>
+              toggleButtonRef.current?.focus({ preventScroll: true })
+            );
+          }}
         />
       </div>
       <SessionParticipantList state={state} session={session} />

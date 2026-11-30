@@ -639,6 +639,99 @@ describe("CreateAnnotationForm", () => {
     );
   });
 
+  it("cancels editing when Escape is pressed", async () => {
+    const { annotations, cancelEditingAnnotation } =
+      createMockAnnotationsManager(createAnnotation());
+    const tabs = createMockTabsManager();
+
+    await act(async () => {
+      render(
+        <CreateAnnotationForm
+          onClose={vi.fn()}
+          annotations={annotations}
+          tabs={tabs}
+          toast={vi.fn()}
+        />,
+        container
+      );
+      await flushLazyLoad();
+    });
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+
+    expect(cancelEditingAnnotation).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not cancel on Escape while saving", async () => {
+    const { annotations, cancelEditingAnnotation } =
+      createMockAnnotationsManager(createAnnotation());
+    const tabs = createMockTabsManager();
+
+    await act(async () => {
+      render(
+        <CreateAnnotationForm
+          onClose={vi.fn()}
+          annotations={annotations}
+          tabs={tabs}
+          toast={vi.fn()}
+        />,
+        container
+      );
+      await flushLazyLoad();
+    });
+
+    // Flush the empty-change state so the save button is enabled.
+    act(() => {
+      typeIntoEditor();
+    });
+    // Start a save so savingRef is set before Escape fires.
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(".sb-settings-save-button")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+
+    expect(cancelEditingAnnotation).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to the trigger element when the form closes", async () => {
+    const trigger = document.createElement("button");
+    trigger.textContent = "Open annotation";
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    const { annotations, cancelEditingAnnotation } =
+      createMockAnnotationsManager(createAnnotation());
+    const tabs = createMockTabsManager();
+
+    await act(async () => {
+      render(
+        <CreateAnnotationForm
+          onClose={vi.fn()}
+          annotations={annotations}
+          tabs={tabs}
+          toast={vi.fn()}
+        />,
+        container
+      );
+      await flushLazyLoad();
+    });
+
+    // Close by clearing the editing signal (mimics cancel / save completing).
+    act(() => {
+      annotations.editingAnnotation.value = null;
+    });
+
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
+  });
+
   it("autofocuses the editor when creating a new annotation", async () => {
     const { annotations } = createMockAnnotationsManager(createAnnotation());
     const tabs = createMockTabsManager();

@@ -16,7 +16,7 @@ import type { BibleReadingSession } from "../../managers/SessionsManager";
 import { translateTitle } from "../../app/utils";
 import { handleVerticalListKeyNav } from "../../app/keyboardNav";
 import type { ChatsManager } from "../../managers/ChatsManager";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { FeaturesManager } from "../../managers/FeaturesManager";
 import type { AppState } from "../../managers/SeedBibleStateManager";
 
@@ -80,6 +80,7 @@ export function BelowReaderToolbar(props: BelowReaderToolbarProps) {
 
   const { t } = useI18n();
   const [selectedToolId, setSelectedToolId] = useState<string | null>(null);
+  const triggerRefs = useRef(new Map<string, HTMLButtonElement | null>());
 
   return (
     <div className="sb-below-reader-toolbar">
@@ -93,6 +94,9 @@ export function BelowReaderToolbar(props: BelowReaderToolbarProps) {
           <div key={tool.id} className="sb-below-reader-toolbar-item">
             <TooltipTrigger>
               <button
+                ref={(el) => {
+                  triggerRefs.current.set(tool.id, el);
+                }}
                 disabled={tool.disabled.value}
                 onClick={() => {
                   if (hasMenuItems) {
@@ -119,6 +123,9 @@ export function BelowReaderToolbar(props: BelowReaderToolbarProps) {
                 onKeyDown={(event) => {
                   if (event.key === "Escape") {
                     event.preventDefault();
+                    triggerRefs.current
+                      .get(tool.id)
+                      ?.focus({ preventScroll: true });
                     setSelectedToolId(null);
                     return;
                   }
@@ -134,6 +141,9 @@ export function BelowReaderToolbar(props: BelowReaderToolbarProps) {
                       onClick={() => {
                         item.onSelect();
                         setSelectedToolId(null);
+                        triggerRefs.current
+                          .get(tool.id)
+                          ?.focus({ preventScroll: true });
                       }}
                       className="sb-tool-context-menu-item"
                       role="menuitem"

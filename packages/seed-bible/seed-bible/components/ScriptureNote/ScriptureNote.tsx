@@ -329,6 +329,7 @@ function ScriptureNotePopoverBody(props: {
   const { t, isRtl } = useI18n();
   const hidden = !playing.noteExpanded.value;
   const away = playing.awayFromStep.value;
+  const nextButtonRef = useRef<HTMLButtonElement | null>(null);
   /**
    * Whether the reader shows the step's passage, so there's something to
    * point at. Not while it's away at a passage the note links to, nor once
@@ -477,7 +478,16 @@ function ScriptureNotePopoverBody(props: {
             label={t("playlist-scripture-note-hide", {
               defaultValue: "Hide note",
             })}
-            onClose={() => playing.setNoteExpanded(false)}
+            onClose={() => {
+              playing.setNoteExpanded(false);
+              // The popover unmounts; focus the Show tab so keyboard users
+              // don't lose their place.
+              requestAnimationFrame(() => {
+                document
+                  .querySelector<HTMLElement>(".sb-scripture-note-show-tab")
+                  ?.focus({ preventScroll: true });
+              });
+            }}
           />
         </div>
         {item.note?.trim() ? (
@@ -495,7 +505,14 @@ function ScriptureNotePopoverBody(props: {
             <button
               type="button"
               className="sb-tour-btn sb-tour-btn-back"
-              onClick={() => void playing.previous()}
+              onClick={async () => {
+                await playing.previous();
+                // If Previous is now gone (we were on step 2 → now step 1),
+                // move focus to Next so it doesn't drop to the page top.
+                if (!playing.hasPrevious.value) {
+                  nextButtonRef.current?.focus({ preventScroll: true });
+                }
+              }}
             >
               {t("previous", { defaultValue: "Previous" })}
             </button>
@@ -510,6 +527,7 @@ function ScriptureNotePopoverBody(props: {
             </span>
           ) : null}
           <button
+            ref={nextButtonRef}
             type="button"
             className="sb-tour-btn sb-tour-btn-next"
             disabled={!playing.canPressNext.value}

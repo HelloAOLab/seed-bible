@@ -2567,6 +2567,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
   const closeMoreMenu = () => {
     isMoreMenuOpen.value = false;
+    // Item click closes the menu but doesn't move focus; return it to the More
+    // button so keyboard users don't land at the top of the page. Escape already
+    // handles its own return (line above the keydown listener), and outside-click
+    // sets the signal directly, so neither goes through here.
+    moreButtonRef.current?.focus({ preventScroll: true });
   };
 
   const desktopTodayButton = (

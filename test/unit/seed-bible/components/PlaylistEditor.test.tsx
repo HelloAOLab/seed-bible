@@ -1078,6 +1078,24 @@ describe("the playlist editor", () => {
       expect(container.querySelector(".sb-pe-add-menu")).toBeNull();
       expect(items()).toHaveLength(3);
     });
+
+    it("returns focus to the Add button when Escape closes the menu", () => {
+      openPanel();
+      const addButton = container.querySelector<HTMLButtonElement>(
+        '.sb-pe-panel-header [aria-label="Add a step"]'
+      )!;
+      addButton.focus();
+      click(addButton);
+
+      expect(container.querySelector(".sb-pe-add-menu")).not.toBeNull();
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      });
+
+      expect(container.querySelector(".sb-pe-add-menu")).toBeNull();
+      expect(document.activeElement).toBe(addButton);
+    });
   });
 
   describe("step cards", () => {

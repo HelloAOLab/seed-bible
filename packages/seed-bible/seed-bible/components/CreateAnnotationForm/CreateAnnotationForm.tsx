@@ -1,6 +1,6 @@
 import "./CreateAnnotationForm.css";
 import { lazy, Suspense, type ComponentType } from "preact/compat";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   annotationVerseNumbers,
@@ -129,6 +129,35 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
   const [editorEmpty, setEditorEmpty] = useState(!editing?.data.html);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Capture the element that opened the form; return focus to it when the
+  // form closes (save, cancel or back — anything that clears `editing`).
+  const formTriggerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (editing) {
+      formTriggerRef.current = document.activeElement as HTMLElement | null;
+    } else {
+      const trigger = formTriggerRef.current;
+      formTriggerRef.current = null;
+      if (trigger)
+        requestAnimationFrame(() => trigger.focus({ preventScroll: true }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing !== null]);
+
+  // Escape cancels without saving, mirroring the Cancel button.
+  useEffect(() => {
+    if (!editing) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !savingRef.current) {
+        e.preventDefault();
+        annotations.cancelEditingAnnotation();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing !== null]);
 
   if (!editing) {
     return null;
