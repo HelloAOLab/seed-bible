@@ -206,7 +206,6 @@ interface StateOptions {
   /** Makes the server delete fail, so the optimistic removal has to roll back. */
   deleteError?: Error;
   /** Replies the server fails to delete after deleting their note. */
-  failingReplies?: Annotation[];
   /** Full plans; the screen reads them as the list and as the loaded plans. */
   readingPlans?: ReadingPlan[];
   readingPlanProgresses?: ReadingPlanProgress[];
@@ -319,14 +318,11 @@ function createState(options: StateOptions = {}) {
       throw options.unhighlightError;
     }
   });
-  const deleteAnnotationAndReplies = vi.fn(
-    async (_annotation: Annotation, _replies: readonly Annotation[]) => {
-      if (options.deleteError) {
-        throw options.deleteError;
-      }
-      return options.failingReplies ?? [];
+  const deleteAnnotationAndRefresh = vi.fn(async (_annotation: Annotation) => {
+    if (options.deleteError) {
+      throw options.deleteError;
     }
-  );
+  });
   const deleteReadingPlan = vi.fn(async (_plan: unknown) => {
     if (options.deleteReadingPlanError) {
       throw options.deleteReadingPlanError;
@@ -428,7 +424,7 @@ function createState(options: StateOptions = {}) {
     modals: { openModal, closeModal },
     app: { toast },
     annotations: {
-      deleteAnnotationAndReplies,
+      deleteAnnotationAndRefresh,
       loadVisibleAnnotationsForChapter: vi.fn(
         async () => options.visibleChapterNotes ?? null
       ),
@@ -474,7 +470,7 @@ function createState(options: StateOptions = {}) {
     load,
     removeAnnotation,
     restoreAnnotation,
-    deleteAnnotationAndReplies,
+    deleteAnnotationAndRefresh,
     deleteReadingPlan,
     openModal,
     toast,
@@ -2060,7 +2056,7 @@ describe("YourContentPane", () => {
   // failure.
   it("asks before deleting an annotation, then removes it from the list and the record", async () => {
     const target = annotation("a", "<p>note</p>");
-    const { state, removeAnnotation, deleteAnnotationAndReplies, openModal } =
+    const { state, removeAnnotation, deleteAnnotationAndRefresh, openModal } =
       createState({
         annotations: [target],
       });
@@ -2077,7 +2073,7 @@ describe("YourContentPane", () => {
     await confirmDelete(dialog);
 
     expect(removeAnnotation).toHaveBeenCalledWith("a");
-    expect(deleteAnnotationAndReplies).toHaveBeenCalledWith(target, []);
+    expect(deleteAnnotationAndRefresh).toHaveBeenCalledWith(target);
   });
 
   describe("deleting a note with replies", () => {
@@ -2092,8 +2088,8 @@ describe("YourContentPane", () => {
     const myReply = replyTo("my-reply", "<p>Mine</p>", "user-1");
     const friendReply = replyTo("friend-reply", "<p>A friend's</p>", "ana-id");
 
-    it("counts every reply, friends' too, and deletes your own with the note", async () => {
-      const { state, openModal, removeAnnotation, deleteAnnotationAndReplies } =
+    it("counts every reply, friends' too, and deletes only the note", async () => {
+      const { state, openModal, removeAnnotation, deleteAnnotationAndRefresh } =
         createState({
           annotations: [note, myReply],
           visibleChapterNotes: [note, myReply, friendReply],
@@ -2105,17 +2101,14 @@ describe("YourContentPane", () => {
       expect(dialog.textContent).toContain(
         "Its 2 replies will still be shown."
       );
-      expect(
-        dialog.querySelector<HTMLInputElement>(
-          ".sb-confirm-delete-option input"
-        )?.checked
-      ).toBe(true);
+      expect(dialog.querySelector("input[type=checkbox]")).toBeNull();
 
       await confirmDelete(dialog);
 
-      expect(deleteAnnotationAndReplies).toHaveBeenCalledWith(note, [myReply]);
+      expect(deleteAnnotationAndRefresh).toHaveBeenCalledTimes(1);
+      expect(deleteAnnotationAndRefresh).toHaveBeenCalledWith(note);
       expect(removeAnnotation).toHaveBeenCalledWith("a");
-      expect(removeAnnotation).toHaveBeenCalledWith("my-reply");
+      expect(removeAnnotation).not.toHaveBeenCalledWith("my-reply");
     });
 
     it("counts only your own replies when the chapter's notes couldn't be read", async () => {
@@ -2129,24 +2122,6 @@ describe("YourContentPane", () => {
 
       expect(renderOpenedModal(openModal).textContent).toContain(
         "Its 1 reply will still be shown."
-      );
-    });
-
-    it("puts back a reply that couldn't be deleted, and says so", async () => {
-      const { state, openModal, restoreAnnotation, toast } = createState({
-        annotations: [note, myReply],
-        visibleChapterNotes: [note, myReply],
-        failingReplies: [myReply],
-      });
-      renderPane(state);
-
-      await chooseAnnotationDelete();
-      await confirmDelete(renderOpenedModal(openModal));
-
-      expect(restoreAnnotation).toHaveBeenCalledWith(myReply);
-      expect(restoreAnnotation).not.toHaveBeenCalledWith(note);
-      expect(toast).toHaveBeenCalledWith(
-        "The annotation was deleted, but your reply couldn't be."
       );
     });
   });

@@ -267,17 +267,17 @@ function AnnotationReplyLabel(props: {
 function AnnotationCard(props: {
   state: SeedBibleState;
   annotation: Annotation;
-  /** The user's own replies to this note, which deleting it offers to delete too. */
-  ownReplies: readonly Annotation[];
+  /**
+   * How many replies the user wrote to this note: the least the delete
+   * dialog can say it has when the chapter's notes can't be read.
+   */
+  ownReplyCount: number;
   onOpenPassage: (target: TodayPassageTarget) => void;
   /** Opens a reply in Discover, under the note it answers. */
   onOpenThread: () => void;
   onEdit: () => void;
-  /**
-   * Erases the annotation and `replies`, once the user has confirmed.
-   * Resolves to the replies that couldn't be erased.
-   */
-  onDelete: (replies: readonly Annotation[]) => Promise<readonly Annotation[]>;
+  /** Erases the annotation, once the user has confirmed. */
+  onDelete: () => Promise<void>;
 }) {
   const { state, annotation } = props;
   const { t, language } = useI18n();
@@ -313,7 +313,7 @@ function AnnotationCard(props: {
     if (preparingDelete.peek()) {
       return;
     }
-    let replyCount = props.ownReplies.length;
+    let replyCount = props.ownReplyCount;
     if (!isReply) {
       preparingDelete.value = true;
       try {
@@ -340,8 +340,7 @@ function AnnotationCard(props: {
       reference,
       state.app.toast,
       {
-        replyCount: Math.max(replyCount, props.ownReplies.length),
-        ownReplies: props.ownReplies,
+        replyCount: Math.max(replyCount, props.ownReplyCount),
         erase: props.onDelete,
       }
     );
@@ -934,14 +933,11 @@ export function YourContentPane(props: YourContentScreenProps) {
   );
   // From the whole list, not the search's matches: a reply still goes with
   // its note when the search hides it.
-  const ownRepliesByNote = new Map<string, Annotation[]>();
+  const ownReplyCounts = new Map<string, number>();
   for (const annotation of yourContent.annotations.value) {
     const noteId = annotation.data.replyTo;
     if (noteId) {
-      ownRepliesByNote.set(noteId, [
-        ...(ownRepliesByNote.get(noteId) ?? []),
-        annotation,
-      ]);
+      ownReplyCounts.set(noteId, (ownReplyCounts.get(noteId) ?? 0) + 1);
     }
   }
   const verseTextByHighlight = yourContent.highlightVerseText.value;
@@ -1255,35 +1251,24 @@ export function YourContentPane(props: YourContentScreenProps) {
                     key={annotation.id}
                     state={state}
                     annotation={annotation}
-                    ownReplies={ownRepliesByNote.get(annotation.id) ?? []}
+                    ownReplyCount={ownReplyCounts.get(annotation.id) ?? 0}
                     onOpenPassage={onOpenPassage}
                     onOpenThread={() =>
                       props.onOpenAnnotationThread(annotation)
                     }
                     onEdit={() => props.onEditAnnotation(annotation)}
-                    onDelete={async (replies) => {
-                      // Drop them from the list straight away — waiting on the
-                      // server would leave deleted notes on screen. Whatever
-                      // then fails to delete is put back rather than shown as
-                      // gone while it's still there.
-                      const removed = [annotation, ...replies];
-                      for (const note of removed) {
-                        yourContent.removeAnnotation(note.id);
-                      }
+                    onDelete={async () => {
+                      // Drop it from the list straight away — waiting on the
+                      // server would leave a deleted note on screen. If the
+                      // delete then fails, put it back rather than showing a
+                      // note as gone that is still there.
+                      yourContent.removeAnnotation(annotation.id);
                       try {
-                        const failed =
-                          await annotations.deleteAnnotationAndReplies(
-                            annotation,
-                            replies
-                          );
-                        for (const reply of failed) {
-                          yourContent.restoreAnnotation(reply);
-                        }
-                        return failed;
+                        await annotations.deleteAnnotationAndRefresh(
+                          annotation
+                        );
                       } catch (error) {
-                        for (const note of removed) {
-                          yourContent.restoreAnnotation(note);
-                        }
+                        yourContent.restoreAnnotation(annotation);
                         throw error;
                       }
                     }}

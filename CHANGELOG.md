@@ -37,7 +37,7 @@
   - A verified extension's install dialog says it has been verified, instead of warning that it hasn't been reviewed.
 - Reply to your own and your friends' notes; replies appear under the note in Discover and in Your content. ([#2169](https://github.com/HelloAOLab/seed-bible/pull/2169))
   - Replying to a reply quotes that reply, and in the thread it says "Replied to {name}" with a link back to it.
-  - Deleting a note offers to delete your own replies to it too. Other replies stay, each saying the note it answered was removed.
+  - Deleting a note keeps its replies, each saying the note it answered was removed.
 
 ### 🔧 Changed
 

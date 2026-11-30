@@ -165,7 +165,7 @@ function createMockState(
     openVerseReference?: ReturnType<typeof vi.fn>;
     modals?: ModalManager;
     hasRecordOverride?: boolean;
-    /** Erases a note. Its replies aren't erased when this rejects. */
+    /** Erases a note. */
     deleteAnnotationImpl?: () => Promise<void>;
     /** Notes whose replies the manager already has unfolded. */
     openThreadIds?: string[];
@@ -229,10 +229,9 @@ function createMockState(
         openThreadIds.value = next;
       }),
       editAnnotation: vi.fn(),
-      deleteAnnotationAndReplies: vi.fn(async () => {
-        await (overrides.deleteAnnotationImpl ?? (() => Promise.resolve()))();
-        return [];
-      }),
+      deleteAnnotationAndRefresh: vi.fn(
+        overrides.deleteAnnotationImpl ?? (() => Promise.resolve())
+      ),
       hasRecordOverride: overrides.hasRecordOverride ?? false,
       pendingCountForChapter: vi.fn(
         () => overrides.pendingCountForChapter ?? 0
@@ -2229,9 +2228,8 @@ describe("DiscoverContentPanel", () => {
         await Promise.resolve();
       });
 
-      expect(state.annotations.deleteAnnotationAndReplies).toHaveBeenCalledWith(
-        annotation,
-        []
+      expect(state.annotations.deleteAnnotationAndRefresh).toHaveBeenCalledWith(
+        annotation
       );
       expect(
         modals.modals.value.some((m) => m.id === "delete-annotation-confirm-a1")
@@ -2351,8 +2349,7 @@ describe("DiscoverContentPanel", () => {
          */
         function openDeleteDialog(
           ownReplies: Annotation[],
-          friendReplies: Annotation[],
-          failingReplies: Annotation[] = []
+          friendReplies: Annotation[]
         ) {
           const modals = createModalManager();
           const tab = createMockTab({ chapterData: genesis1 });
@@ -2366,7 +2363,6 @@ describe("DiscoverContentPanel", () => {
               signal([note, ...ownReplies])
             ),
             getUserAnnotationsForChapter: vi.fn(() => signal(friendReplies)),
-            deleteAnnotationAndReplies: vi.fn(async () => failingReplies),
           });
           Object.assign(state.friends, { friendIds: signal(["friend-1"]) });
           renderFull(tab, state);
@@ -2394,10 +2390,6 @@ describe("DiscoverContentPanel", () => {
           });
           return {
             state,
-            checkbox: () =>
-              modalContainer.querySelector<HTMLInputElement>(
-                ".sb-confirm-delete-option input"
-              ),
             confirm: () =>
               act(async () => {
                 modalContainer
@@ -2409,55 +2401,24 @@ describe("DiscoverContentPanel", () => {
           };
         }
 
-        it("says how many replies it has, and deletes your own with it unless you untick them", async () => {
-          const { state, checkbox, confirm } = openDeleteDialog(
-            [myReply],
-            [friendReply]
-          );
+        it("says how many replies it has, and deletes only the note", async () => {
+          const { state, confirm } = openDeleteDialog([myReply], [friendReply]);
 
           expect(modalContainer.textContent).toContain(
             "Its 2 replies will still be shown."
           );
-          expect(modalContainer.textContent).toContain("Also delete my reply");
-          expect(checkbox()?.checked).toBe(true);
+          expect(
+            modalContainer.querySelector("input[type=checkbox]")
+          ).toBeNull();
 
           await confirm();
 
           expect(
-            state.annotations.deleteAnnotationAndReplies
-          ).toHaveBeenCalledWith(note, [myReply]);
-        });
-
-        it("keeps your replies when the box is unticked", async () => {
-          const { state, checkbox, confirm } = openDeleteDialog([myReply], []);
-
-          act(() => {
-            checkbox()!.click();
-          });
-          await confirm();
-
+            state.annotations.deleteAnnotationAndRefresh
+          ).toHaveBeenCalledTimes(1);
           expect(
-            state.annotations.deleteAnnotationAndReplies
-          ).toHaveBeenCalledWith(note, []);
-        });
-
-        it("offers nothing to tick when the replies are all friends'", () => {
-          const { checkbox } = openDeleteDialog([], [friendReply]);
-
-          expect(modalContainer.textContent).toContain(
-            "Its 1 reply will still be shown."
-          );
-          expect(checkbox()).toBeNull();
-        });
-
-        it("says so when one of your replies couldn't be deleted with it", async () => {
-          const { state, confirm } = openDeleteDialog([myReply], [], [myReply]);
-
-          await confirm();
-
-          expect(state.app.toast).toHaveBeenCalledWith(
-            "The annotation was deleted, but your reply couldn't be."
-          );
+            state.annotations.deleteAnnotationAndRefresh
+          ).toHaveBeenCalledWith(note);
         });
       });
 
