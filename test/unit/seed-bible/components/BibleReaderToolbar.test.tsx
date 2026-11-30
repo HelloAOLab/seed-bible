@@ -6154,7 +6154,8 @@ describe("BibleReaderToolbar — away from the session group", () => {
       { following: "paused" }
     );
 
-    expect(groupBar()!.textContent).toContain("Paused following Grace");
+    expect(groupBar()!.textContent).toContain("Paused following");
+    expect(groupBar()!.textContent).toContain("Grace");
     const resume = groupBar()!.querySelector<HTMLButtonElement>(
       'button[aria-label="Resume following Grace"]'
     )!;

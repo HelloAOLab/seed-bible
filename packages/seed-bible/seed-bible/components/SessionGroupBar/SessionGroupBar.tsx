@@ -160,17 +160,22 @@ export function SessionGroupBar({
             title={name}
           />
         </span>
-        <span className="sb-session-group-bar-label">
-          {followed.paused
-            ? t("follow-paused", {
-                defaultValue: "Paused following {{name}}",
-                name,
-              })
-            : t("following-user", {
-                defaultValue: "Following {{name}}",
-                name,
-              })}
-        </span>
+        {followed.paused ? (
+          // Two buttons leave little room, so the name gets a line of its own.
+          <span className="sb-session-group-bar-label sb-session-group-bar-follow-paused">
+            <span className="sb-session-group-bar-follow-name">{name}</span>
+            <span className="sb-session-group-bar-request-subtitle">
+              {t("follow-paused", { defaultValue: "Paused following" })}
+            </span>
+          </span>
+        ) : (
+          <span className="sb-session-group-bar-label">
+            {t("following-user", {
+              defaultValue: "Following {{name}}",
+              name,
+            })}
+          </span>
+        )}
         <button
           type="button"
           className={

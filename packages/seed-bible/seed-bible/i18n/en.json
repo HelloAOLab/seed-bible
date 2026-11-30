@@ -1261,7 +1261,7 @@
   "following-user": "Following {{name}}",
   "stop-following": "Stop following",
   "stop-following-user": "Stop following {{name}}",
-  "follow-paused": "Paused following {{name}}",
+  "follow-paused": "Paused following",
   "resume-following-user": "Resume following {{name}}",
   "resume": "Resume",
   "loading-books": "Loading books…",
