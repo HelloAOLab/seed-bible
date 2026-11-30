@@ -221,7 +221,7 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
         <EditorComponent
           className="sb-text-input sb-annotation-editor"
           initialContent={editing.data.html}
-          autofocus="end"
+          autofocus="start"
           onEditor={(editor) => {
             editorRef.current = editor;
           }}
