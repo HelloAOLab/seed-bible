@@ -712,7 +712,7 @@
   "replied-to": "Replied to {{author}}",
   "replied-to-you": "Replied to you",
   "replied-to-a-reply": "Replied to a reply",
-  "replied-to-unavailable-note": "Replied to a note that isn't available",
+  "replied-to-removed-note": "Replied to a note that was removed",
   "annotation-options": "Annotation options",
   "edit-annotation": "Edit",
   "delete-annotation": "Delete",

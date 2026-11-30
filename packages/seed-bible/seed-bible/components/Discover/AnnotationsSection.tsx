@@ -458,7 +458,8 @@ function jumpToAnnotation(from: HTMLElement, annotationId: string) {
  * The line at the top of a reply that says what it answered, when that isn't
  * simply the note it sits under: "Replied to {author}" for a reply to a
  * reply, linking to that reply while it's shown, or that the note it answered
- * isn't available (deleted, or by someone who isn't the user's friend).
+ * was removed (deleted, or by someone who isn't the user's friend, which
+ * can't be told apart from here).
  */
 function RepliedTo(props: {
   reply: Annotation;
@@ -474,8 +475,8 @@ function RepliedTo(props: {
     : null;
   const { name } = useAnnotationAuthorProfile(authorId, login);
   const text = !answersReply
-    ? t("replied-to-unavailable-note", {
-        defaultValue: "Replied to a note that isn't available",
+    ? t("replied-to-removed-note", {
+        defaultValue: "Replied to a note that was removed",
       })
     : authorId && authorId === login.userId.value
       ? t("replied-to-you", { defaultValue: "Replied to you" })

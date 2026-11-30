@@ -2643,7 +2643,7 @@ describe("DiscoverContentPanel", () => {
           },
         } as Partial<Annotation>);
 
-        it("shows it as a note of its own, saying the note it answered isn't available", () => {
+        it("shows it as a note of its own, saying the note it answered was removed", () => {
           const tab = createMockTab({ chapterData: genesis1 });
           renderFull(
             tab,
@@ -2658,7 +2658,7 @@ describe("DiscoverContentPanel", () => {
           expect(
             orphanItem.querySelector(".sb-annotation-item-replied-to")
               ?.textContent
-          ).toContain("Replied to a note that isn't available");
+          ).toContain("Replied to a note that was removed");
           expect(
             orphanItem.querySelector(".sb-annotation-item-replied-to button")
           ).toBeNull();
