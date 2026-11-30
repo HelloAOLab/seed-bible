@@ -65,29 +65,47 @@ const legacyCategoryFieldSchema = z.union([
 // Persisted shape accepts payloads that predate the `categories` array, the
 // `verse` field, and the `categories` list. We normalize them on load before
 // they ever surface to the rest of the app.
-const persistedSaveSchema = saveSchema.extend({
-  categories: z.array(z.string().min(1)).optional(),
-  category: legacyCategoryFieldSchema.optional(),
-  verse: saveVerseSchema.optional(),
+//
+// Loose, so fields a newer version added to a passage save ride along and are
+// written back. A `type` other than "passage" marks a newer kind of save, which
+// stays unrecognized even when it happens to carry passage fields.
+const persistedSaveSchema = saveSchema
+  .extend({
+    type: z.literal("passage").optional(),
+    categories: z.array(z.string().min(1)).optional(),
+    category: legacyCategoryFieldSchema.optional(),
+    verse: saveVerseSchema.optional(),
+  })
+  .loose();
+
+/**
+ * The part of a save this version relies on when it doesn't recognize the
+ * rest: the folders it is filed in, so renaming or deleting a folder still
+ * reaches it.
+ */
+const unrecognizedSaveSchema = z.looseObject({
+  categories: z.array(z.string().min(1)),
 });
 
-/** Canonical payload, used when writing. */
-export const savesPayloadSchema = z.object({
-  saves: z.array(saveSchema),
-  categories: z.array(saveCategorySchema).optional(),
+/**
+ * The stored `saves` record, read and written by every version of the app.
+ *
+ * Newer versions may add kinds of save, fields on a save or a folder, and
+ * fields on the record itself. An older version keeps whatever it doesn't
+ * recognize exactly as stored and writes it back with its own changes, so
+ * editing saves on an out-of-date app never deletes what a newer one added.
+ * What every version can count on: each save has an `id` and a `categories`
+ * list, and each folder has a `name`.
+ */
+export const savesPayloadSchema = z.looseObject({
+  saves: z.array(z.unknown()),
+  categories: z.array(saveCategorySchema.loose()).optional(),
   /**
    * The newest `createdAt` the legacy record held when it was copied forward —
    * everything at or below it came across in the migration. Present only for a
    * user who actually migrated. See {@link legacyHighWaterMark}. Removed with
    * the rest of the migration in #1659.
    */
-  legacyMigratedThrough: z.number().int().nonnegative().optional(),
-});
-
-/** Tolerant read-side view of the same record. */
-const persistedSavesPayloadSchema = z.object({
-  saves: z.array(persistedSaveSchema),
-  categories: z.array(saveCategorySchema).optional(),
   legacyMigratedThrough: z.number().int().nonnegative().optional(),
 });
 
@@ -103,6 +121,19 @@ export type SaveCategory = z.infer<typeof saveCategorySchema>;
 export type SavesPayload = z.infer<typeof savesPayloadSchema>;
 
 type PersistedSave = z.infer<typeof persistedSaveSchema>;
+
+/**
+ * Everything a load produces: the saves and folders the app shows, plus what
+ * it keeps without showing (see {@link savesPayloadSchema}).
+ */
+interface LoadedSaves {
+  saves: Save[];
+  categories: SaveCategory[];
+  /** Stored saves this version doesn't recognize, exactly as stored. */
+  unrecognized: unknown[];
+  /** Fields on the record this version doesn't recognize. */
+  extras: Record<string, unknown>;
+}
 type LegacySavesPayload = z.infer<typeof legacySavesPayloadSchema>;
 
 const STORAGE_ADDRESS = "saves";
@@ -263,11 +294,16 @@ function persistedCategoryNames(item: PersistedSave): string[] {
  *
  * `renameCategory` lets the legacy copy-forward map the old default folder name
  * onto the new one; it is identity for records already at `saves`.
+ *
+ * Folders only unrecognized saves are filed in are listed too, so they still
+ * show up (and can be renamed or deleted) on a version that can't show what's
+ * in them.
  */
 function normalizeSaves(
   items: readonly PersistedSave[],
   persistedCategories: readonly SaveCategory[] | undefined,
-  renameCategory: (name: string) => string = (name) => name
+  renameCategory: (name: string) => string = (name) => name,
+  unrecognized: readonly unknown[] = []
 ): { saves: Save[]; categories: SaveCategory[] } {
   const saves: Save[] = items.map((item) => {
     const { category: _legacyCategory, ...rest } = item;
@@ -285,7 +321,7 @@ function normalizeSaves(
     const name = renameCategory(category.name);
     if (seen.has(name)) continue;
     seen.add(name);
-    categories.push({ name });
+    categories.push({ ...category, name });
   }
 
   if (!seen.has(DEFAULT_SAVE_CATEGORY)) {
@@ -293,8 +329,14 @@ function normalizeSaves(
     seen.add(DEFAULT_SAVE_CATEGORY);
   }
 
-  for (const save of saves) {
-    for (const name of save.categories) {
+  const filedIn = [
+    ...saves.map((save) => save.categories),
+    ...unrecognized.map(
+      (entry) => unrecognizedSaveSchema.safeParse(entry).data?.categories ?? []
+    ),
+  ];
+  for (const names of filedIn) {
+    for (const name of names) {
       if (!seen.has(name)) {
         categories.push({ name });
         seen.add(name);
@@ -303,6 +345,54 @@ function normalizeSaves(
   }
 
   return { saves, categories };
+}
+
+/**
+ * Splits a stored record into what this version shows and what it only keeps.
+ */
+function loadedFromRecord(record: SavesPayload): LoadedSaves {
+  const {
+    saves: entries,
+    categories,
+    legacyMigratedThrough: _legacyMigratedThrough,
+    ...extras
+  } = record;
+  const passages: PersistedSave[] = [];
+  const unrecognized: unknown[] = [];
+  for (const entry of entries) {
+    const passage = persistedSaveSchema.safeParse(entry);
+    if (passage.success) {
+      passages.push(passage.data);
+    } else {
+      unrecognized.push(entry);
+    }
+  }
+  return {
+    ...normalizeSaves(passages, categories, undefined, unrecognized),
+    unrecognized,
+    extras,
+  };
+}
+
+/**
+ * Applies a folder change to the saves this version doesn't recognize. Only
+ * their folder list changes; an entry without one is left exactly as it is.
+ * `refile` returns the new folder list, which callers keep non-empty.
+ */
+function refileUnrecognized(
+  entries: readonly unknown[],
+  refile: (categories: string[]) => string[]
+): unknown[] {
+  return entries.map((entry) => {
+    const parsed = unrecognizedSaveSchema.safeParse(entry);
+    if (!parsed.success) return entry;
+    const current = parsed.data.categories;
+    const next = refile(current);
+    const unchanged =
+      next.length === current.length &&
+      next.every((name, i) => name === current[i]);
+    return unchanged ? entry : { ...parsed.data, categories: next };
+  });
 }
 
 /** Maps the pre-rename default folder name onto the current one. */
@@ -463,6 +553,14 @@ export function createSavesManager(
   const legacyMigratedThrough = signal<number | null>(null);
 
   /**
+   * What the stored record holds that this version doesn't recognize, kept so
+   * every write puts it back (see {@link savesPayloadSchema}). Folder changes
+   * update the unrecognized saves' folder lists; nothing else touches them.
+   */
+  let unrecognizedSaves: unknown[] = [];
+  let storedExtras: Record<string, unknown> = {};
+
+  /**
    * The load for the current user, while it is still in flight. Mutators wait
    * on it through {@link ensureLoaded} before touching state: a save added
    * during the round trip would otherwise be overwritten when the load
@@ -481,11 +579,16 @@ export function createSavesManager(
   const writeSaves = async (
     userId: string,
     nextSaves: Save[],
-    nextCategories: SaveCategory[]
+    nextCategories: SaveCategory[],
+    nextUnrecognized: unknown[]
   ): Promise<void> => {
     const migratedThrough = legacyMigratedThrough.value;
     const payload = savesPayloadSchema.parse({
-      saves: nextSaves,
+      ...storedExtras,
+      saves: [
+        ...z.array(saveSchema.loose()).parse(nextSaves),
+        ...nextUnrecognized,
+      ],
       categories: nextCategories,
       ...(migratedThrough !== null
         ? { legacyMigratedThrough: migratedThrough }
@@ -568,12 +671,11 @@ export function createSavesManager(
       return;
     }
 
-    const apply = (normalized: {
-      saves: Save[];
-      categories: SaveCategory[];
-    }) => {
-      saves.value = normalized.saves;
-      categories.value = normalized.categories;
+    const apply = (loaded: LoadedSaves) => {
+      unrecognizedSaves = loaded.unrecognized;
+      storedExtras = loaded.extras;
+      saves.value = loaded.saves;
+      categories.value = loaded.categories;
       loadedUserId.value = userId;
     };
 
@@ -582,21 +684,14 @@ export function createSavesManager(
       legacySavesPayloadSchema,
       "legacy saves"
     );
-    const current = readRecord(
-      currentData,
-      persistedSavesPayloadSchema,
-      "saves"
-    );
+    const current = readRecord(currentData, savesPayloadSchema, "saves");
 
     if (current.status === "found") {
-      const normalized = normalizeSaves(
-        current.value.saves,
-        current.value.categories
-      );
+      const loaded = loadedFromRecord(current.value);
       legacyMigratedThrough.value = current.value.legacyMigratedThrough ?? null;
-      apply(normalized);
+      apply(loaded);
       reportLegacyDivergence(
-        normalized.saves,
+        loaded.saves,
         legacy.status === "found" ? legacy.value : null
       );
       return;
@@ -631,9 +726,9 @@ export function createSavesManager(
         renameLegacyDefaultCategory
       );
       legacyMigratedThrough.value = legacyHighWaterMark(legacy.value);
-      apply(normalized);
+      apply({ ...normalized, unrecognized: [], extras: {} });
       try {
-        await writeSaves(userId, normalized.saves, normalized.categories);
+        await writeSaves(userId, normalized.saves, normalized.categories, []);
         captureEvent("saves_migrated_from_legacy_bookmarks", {
           saveCount: normalized.saves.length,
           categoryCount: normalized.categories.length,
@@ -646,12 +741,18 @@ export function createSavesManager(
       return;
     }
 
-    apply({ saves: [], categories: [{ name: DEFAULT_SAVE_CATEGORY }] });
+    apply({
+      saves: [],
+      categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+      unrecognized: [],
+      extras: {},
+    });
   };
 
   const persist = async (
     nextSaves: Save[],
-    nextCategories: SaveCategory[]
+    nextCategories: SaveCategory[],
+    nextUnrecognized: unknown[]
   ): Promise<void> => {
     const userId = login.userId.value;
     if (!userId) {
@@ -668,7 +769,7 @@ export function createSavesManager(
       );
       return;
     }
-    await writeSaves(userId, nextSaves, nextCategories);
+    await writeSaves(userId, nextSaves, nextCategories, nextUnrecognized);
   };
 
   /**
@@ -723,10 +824,13 @@ export function createSavesManager(
 
   const queueWrite = (
     nextSaves: Save[],
-    nextCategories: SaveCategory[]
+    nextCategories: SaveCategory[],
+    nextUnrecognized: unknown[]
   ): Promise<void> => {
     pendingWrites++;
-    const write = writeQueue.then(() => persist(nextSaves, nextCategories));
+    const write = writeQueue.then(() =>
+      persist(nextSaves, nextCategories, nextUnrecognized)
+    );
     writeQueue = write
       .catch(() => {})
       .finally(() => {
@@ -766,17 +870,16 @@ export function createSavesManager(
     ) {
       return;
     }
-    const stored = readRecord(data, persistedSavesPayloadSchema, "saves");
+    const stored = readRecord(data, savesPayloadSchema, "saves");
     if (stored.status !== "found") {
       return;
     }
-    const normalized = normalizeSaves(
-      stored.value.saves,
-      stored.value.categories
-    );
+    const loaded = loadedFromRecord(stored.value);
+    unrecognizedSaves = loaded.unrecognized;
+    storedExtras = loaded.extras;
     batch(() => {
-      saves.value = normalized.saves;
-      categories.value = normalized.categories;
+      saves.value = loaded.saves;
+      categories.value = loaded.categories;
     });
   };
 
@@ -789,18 +892,26 @@ export function createSavesManager(
    */
   const commit = async (
     nextSaves: Save[],
-    nextCategories: SaveCategory[]
+    nextCategories: SaveCategory[],
+    nextUnrecognized: unknown[] = unrecognizedSaves
   ): Promise<void> => {
     const prevSaves = saves.value;
     const prevCategories = categories.value;
+    const prevUnrecognized = unrecognizedSaves;
+    unrecognizedSaves = nextUnrecognized;
     batch(() => {
       saves.value = nextSaves;
       categories.value = nextCategories;
     });
     try {
-      await queueWrite(nextSaves, nextCategories);
+      await queueWrite(nextSaves, nextCategories, nextUnrecognized);
     } catch (error) {
-      if (saves.value === nextSaves && categories.value === nextCategories) {
+      if (
+        saves.value === nextSaves &&
+        categories.value === nextCategories &&
+        unrecognizedSaves === nextUnrecognized
+      ) {
+        unrecognizedSaves = prevUnrecognized;
         batch(() => {
           saves.value = prevSaves;
           categories.value = prevCategories;
@@ -820,6 +931,8 @@ export function createSavesManager(
       expandedCategories.value = new Set([DEFAULT_SAVE_CATEGORY]);
       loadedUserId.value = null;
       legacyMigratedThrough.value = null;
+      unrecognizedSaves = [];
+      storedExtras = {};
       loadPromise = null;
       isFilterActive.value = false;
       return;
@@ -1023,23 +1136,26 @@ export function createSavesManager(
     const nextCategories = categories.value.map((c) =>
       c.name === oldName ? { ...c, name: trimmed } : c
     );
+    const renamed = (names: string[]) =>
+      names.includes(oldName)
+        ? normalizeSaveCategories(
+            names.map((n) => (n === oldName ? trimmed : n))
+          )
+        : names;
     const nextSaves = saves.value.map((save) => {
-      if (!save.categories.includes(oldName)) {
-        return save;
-      }
-      return {
-        ...save,
-        categories: normalizeSaveCategories(
-          save.categories.map((n) => (n === oldName ? trimmed : n))
-        ),
-      };
+      const next = renamed(save.categories);
+      return next === save.categories ? save : { ...save, categories: next };
     });
     const nextExpanded = new Set(expandedCategories.value);
     if (nextExpanded.delete(oldName)) {
       nextExpanded.add(trimmed);
     }
     expandedCategories.value = nextExpanded;
-    await commit(nextSaves, nextCategories);
+    await commit(
+      nextSaves,
+      nextCategories,
+      refileUnrecognized(unrecognizedSaves, renamed)
+    );
   };
 
   const deleteCategory: SavesManager["deleteCategory"] = async (name) => {
@@ -1065,10 +1181,18 @@ export function createSavesManager(
       }
       nextSaves.push({ ...save, categories: remaining });
     }
+    // The delete confirmation only counts saves this version can show, so an
+    // unrecognized one the user was never told about moves to the default
+    // folder instead of going with this one.
+    const nextUnrecognized = refileUnrecognized(unrecognizedSaves, (names) =>
+      names.includes(name)
+        ? normalizeSaveCategories(names.filter((n) => n !== name))
+        : names
+    );
     const nextExpanded = new Set(expandedCategories.value);
     nextExpanded.delete(name);
     expandedCategories.value = nextExpanded;
-    await commit(nextSaves, nextCategories);
+    await commit(nextSaves, nextCategories, nextUnrecognized);
   };
 
   // Dev-only: mirrors the list to the console whenever it changes, so folder
