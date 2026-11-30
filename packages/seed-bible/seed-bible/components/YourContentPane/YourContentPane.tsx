@@ -447,6 +447,8 @@ function HighlightRow(props: {
 function SavePill(props: {
   state: SeedBibleState;
   save: Save;
+  /** The folder this card is listed under. */
+  folder: string;
   onOpenPassage: (target: TodayPassageTarget) => void;
 }) {
   const { state, save } = props;
@@ -463,26 +465,19 @@ function SavePill(props: {
     save.categories
   );
 
-  // The edit modal is where a save is taken out of just some of its folders,
-  // so Delete here removes it from all of them, after asking. Naming the
-  // folders matters most for a save that's in several.
+  // As in the sidebar, a save in several folders is only taken out of this
+  // one, and stays in the rest. Only a save in just this folder is deleted,
+  // which can't be undone, so that asks first.
+  const inOtherFolders = save.categories.length > 1;
   const confirmDelete = () =>
     openConfirmDeleteModal(state.modals, {
       id: `delete-save-confirm-${save.id}`,
       title: { key: "delete-save-confirm-title", defaultValue: "Delete save?" },
       message: (t) =>
-        save.categories.length > 1
-          ? t("delete-save-confirm-message-folders", {
-              reference: name,
-              folders,
-              defaultValue:
-                "Delete save for {{reference}} from {{folders}}? This can't be undone.",
-            })
-          : t("delete-save-confirm-message", {
-              reference: name,
-              defaultValue:
-                "Delete save for {{reference}}? This can't be undone.",
-            }),
+        t("delete-save-confirm-message", {
+          reference: name,
+          defaultValue: "Delete save for {{reference}}? This can't be undone.",
+        }),
       onConfirm: () => state.saves.removeSave(save.id),
       failedMessage: (t) =>
         t("delete-save-failed", { defaultValue: "Couldn't delete the save." }),
@@ -560,15 +555,33 @@ function SavePill(props: {
           </MaterialIcon>
           <span>{t("edit", { defaultValue: "Edit" })}</span>
         </ContextMenuItem>
-        <ContextMenuItem onClick={confirmDelete}>
-          <MaterialIcon
-            className="sb-context-menu-item-icon"
-            aria-hidden="true"
+        {inOtherFolders ? (
+          <ContextMenuItem
+            onClick={() =>
+              void state.saves.removeSaveFromCategory(save.id, props.folder)
+            }
           >
-            delete
-          </MaterialIcon>
-          <span>{t("delete", { defaultValue: "Delete" })}</span>
-        </ContextMenuItem>
+            <MaterialIcon
+              className="sb-context-menu-item-icon"
+              aria-hidden="true"
+            >
+              folder_delete
+            </MaterialIcon>
+            <span>
+              {t("remove-from-folder", { defaultValue: "Remove from folder" })}
+            </span>
+          </ContextMenuItem>
+        ) : (
+          <ContextMenuItem onClick={confirmDelete}>
+            <MaterialIcon
+              className="sb-context-menu-item-icon"
+              aria-hidden="true"
+            >
+              delete
+            </MaterialIcon>
+            <span>{t("delete", { defaultValue: "Delete" })}</span>
+          </ContextMenuItem>
+        )}
       </ContextMenuWithButton>
     </div>
   );
@@ -1301,6 +1314,7 @@ export function YourContentPane(props: YourContentScreenProps) {
                       key={b.id}
                       state={state}
                       save={b}
+                      folder={folder.name}
                       onOpenPassage={onOpenPassage}
                     />
                   ))}

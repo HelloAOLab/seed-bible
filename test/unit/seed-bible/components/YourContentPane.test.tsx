@@ -243,6 +243,9 @@ function createState(options: StateOptions = {}) {
   const removeAnnotation = vi.fn(() => {});
   const restoreAnnotation = vi.fn(() => {});
   const removeSave = vi.fn(async (_id: string) => {});
+  const removeSaveFromCategory = vi.fn(
+    async (_id: string, _categoryName: string) => {}
+  );
   const login = {
     userId: signal(options.userId === undefined ? "user-1" : options.userId),
   };
@@ -405,6 +408,7 @@ function createState(options: StateOptions = {}) {
       ),
       expandedCategories: signal([]),
       removeSave: removeSave,
+      removeSaveFromCategory,
     },
     bookmarks,
     playlists: {
@@ -445,6 +449,7 @@ function createState(options: StateOptions = {}) {
     state,
     closePane,
     removeSave,
+    removeSaveFromCategory,
     getBookmarksRecord,
     releaseBookmarkReads: () => releaseBookmarkReads(),
     /** What the records server holds now: the last list written, or the first. */
@@ -2576,8 +2581,9 @@ describe("YourContentPane save options", () => {
     expect(removeSave).toHaveBeenCalledWith("b1");
   });
 
-  it("names every folder a save will be deleted from", () => {
+  it("offers to remove a save that's in several folders from just the one it's listed under", () => {
     const created = createState({
+      saveCategories: ["My Saves", "Sermon prep"],
       saves: [{ ...save("b1"), categories: ["My Saves", "Sermon prep"] }],
     });
     act(() => {
@@ -2599,11 +2605,32 @@ describe("YourContentPane save options", () => {
       );
     });
 
-    const dialog = chooseDelete(created.openModal);
-
-    expect(dialog.textContent).toContain(
-      "Delete save for Psalm 23 from My Saves and Sermon prep?"
+    // The save's card under "Sermon prep", the second folder.
+    const menus = container.querySelectorAll<HTMLButtonElement>(
+      ".sb-content-save-menu"
     );
+    expect(menus).toHaveLength(2);
+    act(() => {
+      menus[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(menuItems().map(itemLabel)).toEqual(["Edit", "Remove from folder"]);
+    expect(
+      menuItems().map(
+        (item) => item.querySelector(".sb-context-menu-item-icon")?.textContent
+      )
+    ).toEqual(["edit", "folder_delete"]);
+
+    act(() => {
+      menuItems()[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(created.removeSaveFromCategory).toHaveBeenCalledWith(
+      "b1",
+      "Sermon prep"
+    );
+    expect(created.removeSave).not.toHaveBeenCalled();
+    expect(created.openModal).not.toHaveBeenCalled();
   });
 
   it("shows how many folders a save is in, naming them on hover", () => {

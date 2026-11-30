@@ -838,7 +838,6 @@
   "save-folders": "In {{folders}}",
   "delete-save-confirm-title": "Delete save?",
   "delete-save-confirm-message": "Delete save for {{reference}}? This can't be undone.",
-  "delete-save-confirm-message-folders": "Delete save for {{reference}} from {{folders}}? This can't be undone.",
   "delete-save-failed": "Couldn't delete the save.",
   "delete-save-folder-confirm-title": "Delete folder?",
   "delete-save-folder-confirm-message": "Delete folder \"{{name}}\"?",
