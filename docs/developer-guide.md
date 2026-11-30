@@ -98,7 +98,13 @@ Either way, you get a link. People paste it into Seed Bible under **Settings →
 
 ## 2. What is Seed Bible?
 
-Seed Bible is a free, collaborative Bible reading and study app. It's a website that can also be installed like an app on a phone or desktop. People read several translations side by side, highlight verses, take notes, save passages, follow reading plans, build playlists, chat, and read together in live shared sessions where everyone sees the same passage. Their data is stored in their account, so it follows them to their other devices.
+Seed Bible is a free, open-source, extensible platform for Scripture in small communities: the groups of 3, 4 or 12 where people do life together, such as house churches and small groups. It's a website that can also be installed like an app on a phone or desktop. People read several translations side by side, highlight verses, take notes, save passages, build playlists that mix Scripture with other media, chat, and read together in live shared sessions where everyone sees the same passage. Their data is stored in their account, so it follows them to their other devices.
+
+Seed Bible is built for three groups:
+
+- **Developers,** who build together on one open platform instead of each building a separate Bible app.
+- **Ministries and churches,** which can run Seed Bible as their own Bible, with their own name, logo, default translation, themes and extensions. It's especially suited to media-to-movements ministries, which use media to reach people and gather them into small groups.
+- **Creators,** who make playlists and other content for their communities. Seed Bible is meant for people who create, not only for people who consume.
 
 An extension adds to that. What it can add:
 
