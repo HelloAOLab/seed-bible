@@ -200,26 +200,38 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
   }, [annotations, editing?.id]);
 
   // The form has key={editing.id}, so it mounts once per note and unmounts
-  // when editing ends. Capture the element that had focus when the form
-  // opened and return focus to it on unmount (save, cancel, or back).
+  // when editing ends. Return focus to whoever opened the form.
   //
-  // If the trigger came from the ⋮ → Edit path, the annotation list is
-  // removed while the form is open and rebuilt on close, so the ⋮ button
-  // won't be in the DOM (isConnected = false). In that case fall back to
-  // the rebuilt row's ⋮ button, found by the annotation's id.
+  // When the editor is opened from inside the Discover panel (the Create
+  // button or a ⋮ → Edit row), those buttons are removed when the panel
+  // switches to the form view, so `document.activeElement` is already
+  // `<body>` by mount time. `annotations.editorReturnFocus` records the
+  // intent before the panel switches, so we can re-query the right element
+  // after the form closes and the original content is back in the DOM.
+  //
+  // When the editor is opened from the verse toolbar (or any other trigger
+  // that is never removed), the active element at mount time is the real
+  // trigger and `editorReturnFocus` is null — fall back to that element.
   useEffect(() => {
-    const trigger = document.activeElement as HTMLElement | null;
-    const annotationId = editing?.id;
+    const externalTrigger =
+      document.activeElement !== document.body
+        ? (document.activeElement as HTMLElement)
+        : null;
+    const returnFocus = annotations.editorReturnFocus;
     return () => {
       requestAnimationFrame(() => {
-        if (trigger?.isConnected) {
-          trigger.focus({ preventScroll: true });
-        } else if (annotationId) {
+        if (returnFocus?.kind === "create") {
+          document
+            .querySelector<HTMLElement>(".sb-dcp-create-btn")
+            ?.focus({ preventScroll: true });
+        } else if (returnFocus?.kind === "row") {
           document
             .querySelector<HTMLElement>(
-              `[data-annotation-id="${annotationId}"] .sb-annotation-item-menu`
+              `[data-annotation-id="${returnFocus.id}"] .sb-annotation-item-menu`
             )
             ?.focus({ preventScroll: true });
+        } else if (externalTrigger?.isConnected) {
+          externalTrigger.focus({ preventScroll: true });
         }
       });
     };
@@ -233,7 +245,7 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
     const root = formRootRef.current;
     if (!root) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !savingRef.current) {
+      if (e.key === "Escape" && !e.isComposing && !savingRef.current) {
         e.preventDefault();
         annotations.cancelEditingAnnotation();
       }
