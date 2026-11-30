@@ -217,7 +217,10 @@ export function createBookmarksManager(
   // the server refused is no longer queued, so it would go too, but the user
   // was told it's still on this device and `loadBookmarks` combines it back in
   // when they return. Notes and highlights have no such step, so this stays
-  // here rather than in the engine they share.
+  // here rather than in the engine they share. The kept row is the user's
+  // whole list, not just the refused change (a load combines the two), so it
+  // stays readable on the device until they sign in again. Bookmark names and
+  // chapters are low-sensitivity enough for that.
   const store: OfflineRecordStore<BookmarksPayload> = {
     ...deviceStore,
     clearSynced: (owner) =>

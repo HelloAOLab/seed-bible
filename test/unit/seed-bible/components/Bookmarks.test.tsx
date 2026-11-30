@@ -1016,4 +1016,47 @@ describe("bookmarks", () => {
       )
     );
   });
+
+  it("says so again when a later bookmark change is refused too", async () => {
+    // Faked so the first message can be let go without waiting it out.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await signIn([aBookmark()]);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      recordData.mockResolvedValue({
+        success: false,
+        errorCode: "not_authorized",
+        errorMessage: "Not authorized",
+      });
+      const refused =
+        "Couldn't save a bookmark to your account. It's still on this device.";
+
+      await act(async () => {
+        await state.bookmarks.moveBookmark("bm-1", AAB_GEN_1);
+        await state.bookmarks.sync.sync();
+      });
+      await vi.waitFor(() =>
+        expect(state.app.currentToast.value?.message).toBe(refused)
+      );
+      const first = state.app.currentToast.value?.id;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+
+      await act(async () => {
+        await state.bookmarks.updateBookmark("bm-1", {
+          name: "Renamed",
+          colorId: "blue",
+        });
+        await state.bookmarks.sync.sync();
+      });
+
+      await vi.waitFor(() => {
+        expect(state.app.currentToast.value?.message).toBe(refused);
+        expect(state.app.currentToast.value?.id).not.toBe(first);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

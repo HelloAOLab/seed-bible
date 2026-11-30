@@ -311,6 +311,11 @@ export function createRecordSyncManager<T>(
     const result = await os.getData(owner, address);
 
     if (result.success) {
+      // Found but empty holds nothing to protect, so it is absent even for a
+      // domain that keeps unreadable records — as `readRecord` reads it too.
+      if (result.data === null || result.data === undefined) {
+        return { present: false };
+      }
       const parsed = domain.parse(result.data);
       if (!parsed) {
         if (domain.keepUnreadable) {

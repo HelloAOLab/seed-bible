@@ -335,6 +335,21 @@ describe("BookmarksManager", () => {
     }
   });
 
+  it("saves to a record the server holds with nothing in it", async () => {
+    records = { readingBookmarks: null };
+    const manager = createManager();
+    await flushPromises();
+    expect(manager.bookmarks.value).toEqual([]);
+
+    await manager.createBookmark({ name: "New", colorId: "red" }, EXO_3);
+    await settle(manager);
+
+    expect(records.readingBookmarks).toEqual({
+      bookmarks: [expect.objectContaining({ name: "New", ...EXO_3 })],
+    });
+    expect(manager.sync.syncErrors.value.size).toBe(0);
+  });
+
   it("never writes over a list holding a bookmark it can't read", async () => {
     // A bookmark another client wrote in a form this one doesn't accept.
     const broken = { id: "broken", name: "" };

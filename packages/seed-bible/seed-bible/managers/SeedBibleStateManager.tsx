@@ -3679,12 +3679,17 @@ export function createSeedBibleState(
   });
 
   // The same for bookmarks, which also close their editor once saved on the
-  // device.
-  let reportedBookmarkSyncErrors = 0;
+  // device. All of them are one record, so the error list never grows past
+  // one entry and a count can't tell a second refusal from the first. A
+  // refusal always swaps in a new list, even for a record already failing,
+  // and the list only shrinks when an error clears.
+  let reportedBookmarkSyncErrors = bookmarks.sync.syncErrors.peek();
   effect(() => {
-    const count = bookmarks.sync.syncErrors.value.size;
-    const isNew = count > reportedBookmarkSyncErrors;
-    reportedBookmarkSyncErrors = count;
+    const errors = bookmarks.sync.syncErrors.value;
+    const isNew =
+      errors !== reportedBookmarkSyncErrors &&
+      errors.size >= reportedBookmarkSyncErrors.size;
+    reportedBookmarkSyncErrors = errors;
     if (!isNew || typeof window === "undefined") {
       return;
     }
