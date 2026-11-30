@@ -475,7 +475,7 @@ export function AddStepMenu(props: {
         <h3 id="sb-pe-add-menu-title" className="sb-pe-add-menu-title">
           {t("playlist-editor-add-step-title", { defaultValue: "Add a step" })}
         </h3>
-        <CloseButton className="sb-pe-add-menu-close" onClose={close} />
+        <CloseButton className="sb-pe-add-menu-close" onClose={() => close()} />
       </div>
       <p className="sb-pe-add-menu-where">
         {afterIndex < 0
