@@ -372,8 +372,8 @@
   text-transform: uppercase;
 }
 
-/* The second line: the translation, the date, then the folder count (for a
-   bookmark, the chapter then the translation). */
+/* The second line: the translation then the date (for a bookmark, the
+   chapter then the translation). */
 .sb-content-save-meta,
 .sb-content-bookmark-meta {
   display: flex;
@@ -388,16 +388,6 @@
 .sb-content-meta-sep {
   font-size: var(--sb-font-size-10);
   line-height: 1;
-}
-
-.sb-content-save-folders {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.sb-content-save-folders .material-symbols-outlined {
-  font-size: 0.875rem;
 }
 
 /* ----------------------------------------------------------- reading plans */

@@ -460,10 +460,6 @@ function SavePill(props: {
   // The whole range, so two saves that start on the same verse don't look
   // like duplicates.
   const name = `${book} ${save.chapterNumber}${formatSaveVerse(save.verse)}`;
-  // "My Saves, Sermon prep, and Advent", joined the way the language does.
-  const folders = new Intl.ListFormat(language, { type: "conjunction" }).format(
-    save.categories
-  );
 
   // As in the sidebar, a save in several folders is only taken out of this
   // one, and stays in the rest. Only a save in just this folder is deleted,
@@ -514,30 +510,6 @@ function SavePill(props: {
           <span className="sb-content-save-date">
             {formatDate(save.createdAt, language, "short")}
           </span>
-          {/* Only for a save filed in several folders, which is what it's
-              there to point out; the names are on hover and for screen
-              readers. */}
-          {save.categories.length > 1 ? (
-            <>
-              <MetaSeparator />
-              <span
-                className="sb-content-save-folders"
-                title={folders}
-                aria-label={t("save-folders", {
-                  folders,
-                  defaultValue: "In {{folders}}",
-                })}
-              >
-                <MaterialIcon aria-hidden="true">folder</MaterialIcon>
-                <span
-                  className="sb-content-save-folder-count"
-                  aria-hidden="true"
-                >
-                  {save.categories.length}
-                </span>
-              </span>
-            </>
-          ) : null}
         </span>
       </button>
       <ContextMenuWithButton

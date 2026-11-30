@@ -835,7 +835,6 @@
   "scripture-width-unit": "ch",
   "remove-save": "Remove save",
   "remove-from-folder": "Remove from folder",
-  "save-folders": "In {{folders}}",
   "delete-save-confirm-title": "Delete save?",
   "delete-save-confirm-message": "Delete save for {{reference}}? This can't be undone.",
   "delete-save-failed": "Couldn't delete the save.",

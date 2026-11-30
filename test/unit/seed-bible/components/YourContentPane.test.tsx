@@ -1709,8 +1709,9 @@ describe("YourContentPane", () => {
     ).toEqual(["Psalm 23:4", "Psalm 23:4-6"]);
   });
 
-  it("puts a dot between a save's details, with none left over when there's no folder count", () => {
+  it("shows a save's translation and date, but not how many folders it's in", () => {
     const { state } = createState({
+      saveCategories: ["My Saves", "Sermon prep"],
       saves: [
         save("one-folder", 1),
         { ...save("two-folders", 2), categories: ["My Saves", "Sermon prep"] },
@@ -1718,31 +1719,20 @@ describe("YourContentPane", () => {
     });
     renderPane(state);
 
-    const dots = Array.from(
+    const metas = Array.from(
       container
         .querySelector(".sb-content-save-folder")!
         .querySelectorAll(".sb-content-save-meta")
-    ).map((meta) => meta.querySelectorAll(".sb-content-meta-sep").length);
-    // Translation • date, then • folder count on the second.
-    expect(dots).toEqual([1, 2]);
-  });
-
-  it("counts folders only on a save that's in more than one", () => {
-    const { state } = createState({
-      saves: [
-        save("one-folder", 1),
-        { ...save("two-folders", 2), categories: ["My Saves", "Sermon prep"] },
-      ],
-    });
-    renderPane(state);
-
-    const counts = container
-      .querySelector(".sb-content-save-folder")!
-      .querySelectorAll(".sb-content-save-folders");
-    expect(counts).toHaveLength(1);
+    );
+    expect(metas.map((meta) => meta.textContent)).toEqual([
+      "BSB•Nov 01",
+      "BSB•Nov 01",
+    ]);
     expect(
-      counts[0]!.querySelector(".sb-content-save-folder-count")?.textContent
-    ).toBe("2");
+      metas.map(
+        (meta) => meta.querySelectorAll(".material-symbols-outlined").length
+      )
+    ).toEqual([0, 0]);
   });
 
   it("names saves by book, chapter and verse", () => {
@@ -2631,39 +2621,6 @@ describe("YourContentPane save options", () => {
     );
     expect(created.removeSave).not.toHaveBeenCalled();
     expect(created.openModal).not.toHaveBeenCalled();
-  });
-
-  it("shows how many folders a save is in, naming them on hover", () => {
-    const created = createState({
-      saves: [{ ...save("b1"), categories: ["My Saves", "Sermon prep"] }],
-    });
-    act(() => {
-      render(
-        <YourContentPane
-          state={created.state}
-          onOpenPassage={vi.fn()}
-          onPlayPlaylist={vi.fn()}
-          onEditPlaylist={vi.fn()}
-          onEditAnnotation={vi.fn()}
-          onCreatePlaylist={vi.fn()}
-          onOpenReadingPlan={vi.fn()}
-          onEditReadingPlan={vi.fn()}
-          onCreateReadingPlan={vi.fn()}
-          onEditCustomization={vi.fn()}
-          onCreateCustomization={vi.fn()}
-        />,
-        container
-      );
-    });
-
-    const folders = container.querySelector(".sb-content-save-folders")!;
-    expect(
-      folders.querySelector(".sb-content-save-folder-count")?.textContent
-    ).toBe("2");
-    expect(folders.getAttribute("title")).toBe("My Saves and Sermon prep");
-    expect(folders.getAttribute("aria-label")).toBe(
-      "In My Saves and Sermon prep"
-    );
   });
 
   it("does not open the passage when the options button is used", () => {
