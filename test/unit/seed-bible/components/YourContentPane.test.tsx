@@ -11,6 +11,7 @@ import type { Save } from "@packages/seed-bible/seed-bible/managers/SavesManager
 import {
   createBookmarksManager,
   type Bookmark,
+  type BookmarksManager,
   type BookmarksPayload,
 } from "@packages/seed-bible/seed-bible/managers/BookmarksManager";
 import { createInMemoryRecordStore } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
@@ -259,6 +260,12 @@ function bookmarksDeviceStore() {
   };
 }
 
+/**
+ * Every bookmarks manager a test made, so their sync managers (and any retry
+ * timer a failed upload started) are stopped before the next test.
+ */
+const bookmarkManagers: BookmarksManager[] = [];
+
 function createState(options: StateOptions = {}) {
   const load = vi.fn(async () => {});
   const removeAnnotation = vi.fn(() => {});
@@ -317,6 +324,7 @@ function createState(options: StateOptions = {}) {
     login as unknown as LoginManager,
     { store: deviceStore.store }
   );
+  bookmarkManagers.push(bookmarks);
   const closeModal = vi.fn();
   const removeHighlight = vi.fn((_highlight: StoredHighlight) => {});
   const highlightVerseText = signal<ReadonlyMap<string, string>>(
@@ -551,6 +559,9 @@ describe("YourContentPane", () => {
   afterEach(() => {
     render(null, container);
     container.remove();
+    for (const manager of bookmarkManagers.splice(0)) {
+      manager.sync.dispose();
+    }
   });
 
   function renderPane(state: SeedBibleState) {

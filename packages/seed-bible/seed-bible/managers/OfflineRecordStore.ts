@@ -240,14 +240,20 @@ export interface OfflineRecordStore<T> {
   discardLocalRows(): Promise<void>;
 
   /**
-   * Drops an owner's fully-synced rows, keeping anything still pending.
+   * Drops an owner's fully-synced rows, keeping anything still pending and
+   * any row `keep` returns true for.
    *
    * Called on sign-out. Synced records can be fetched again, and leaving
    * readable content on a shared device is the thing clearing the profile
    * cache exists to prevent — but deleting writing that has never reached the
-   * server would be data loss, so those rows stay.
+   * server would be data loss, so those rows stay. `keep` covers writing that
+   * is no longer queued but never reached it either (a push the server
+   * refused).
    */
-  clearSynced(owner: string): Promise<void>;
+  clearSynced(
+    owner: string,
+    keep?: (row: StoredRecord<T>) => boolean
+  ): Promise<void>;
 }
 
 export function recordKey(owner: string, address: string): string {
@@ -652,7 +658,10 @@ export function createIndexedDbRecordStore<T>(
     await transactionToPromise(transaction);
   };
 
-  const clearSynced = async (owner: string): Promise<void> => {
+  const clearSynced = async (
+    owner: string,
+    keep?: (row: StoredRecord<T>) => boolean
+  ): Promise<void> => {
     const transaction = await connection.transaction(
       RECORDS_STORE,
       "readwrite"
@@ -660,7 +669,7 @@ export function createIndexedDbRecordStore<T>(
     const store = transaction.objectStore(RECORDS_STORE);
     const rows = (await requestToPromise(store.getAll())) as StoredRecord<T>[];
     for (const row of rows) {
-      if (row.owner === owner && row.pendingOp === null) {
+      if (isClearable(row, owner, keep)) {
         store.delete(row.key);
       }
     }
@@ -720,6 +729,15 @@ function migrateLegacyStores(
       current.continue();
     };
   }
+}
+
+/** Whether sign-out may drop a row; shared by both store implementations. */
+function isClearable<T>(
+  row: StoredRecord<T>,
+  owner: string,
+  keep: ((row: StoredRecord<T>) => boolean) | undefined
+): boolean {
+  return row.owner === owner && row.pendingOp === null && !keep?.(row);
 }
 
 /** Oldest local change first, so a burst of offline edits pushes in order. */
@@ -930,12 +948,70 @@ export function createInMemoryRecordStore<T>(): OfflineRecordStore<T> {
       }
     },
 
-    async clearSynced(owner) {
+    async clearSynced(owner, keep) {
       for (const row of [...rows.values()]) {
-        if (row.owner === owner && row.pendingOp === null) {
+        if (isClearable(row, owner, keep)) {
           rows.delete(row.key);
         }
       }
     },
+  };
+}
+
+/**
+ * Uses `primary` until a call to it fails, then an in-memory store for the
+ * rest of the session.
+ *
+ * IndexedDB can exist and still fail: storage blocked by browser settings, a
+ * full disk, or another tab upgrading the database, which closes this tab's
+ * connection. Without this, a feature that keeps its records on the device
+ * would stop working altogether, even online.
+ *
+ * The call that failed still rejects, so a save that hit it is reported rather
+ * than quietly landing in a store that starts empty. `onFallback` runs at the
+ * switch, so the caller can reload what it shows into the new store.
+ */
+export function withMemoryFallback<T>(
+  primary: OfflineRecordStore<T>,
+  onFallback: () => void
+): OfflineRecordStore<T> {
+  let active = primary;
+  const run = async <R>(
+    op: (store: OfflineRecordStore<T>) => Promise<R>
+  ): Promise<R> => {
+    const store = active;
+    try {
+      return await op(store);
+    } catch (error) {
+      if (store === primary && active === primary) {
+        console.warn(
+          "Device storage failed; keeping records in memory for this session.",
+          error
+        );
+        active = createInMemoryRecordStore<T>();
+        onFallback();
+      }
+      throw error;
+    }
+  };
+  return {
+    listForCollection: (owner, collection) =>
+      run((s) => s.listForCollection(owner, collection)),
+    get: (owner, address) => run((s) => s.get(owner, address)),
+    put: (record) => run((s) => s.put(record)),
+    delete: (owner, address) => run((s) => s.delete(owner, address)),
+    update: (owner, address, change) =>
+      run((s) => s.update(owner, address, change)),
+    listPending: (owner) => run((s) => s.listPending(owner)),
+    getListed: (owner, collection) =>
+      run((s) => s.getListed(owner, collection)),
+    reconcileCollection: (owner, collection, serverRecords, listedAtMs) =>
+      run((s) =>
+        s.reconcileCollection(owner, collection, serverRecords, listedAtMs)
+      ),
+    adoptLocalRows: (owner, combine) =>
+      run((s) => s.adoptLocalRows(owner, combine)),
+    discardLocalRows: () => run((s) => s.discardLocalRows()),
+    clearSynced: (owner, keep) => run((s) => s.clearSynced(owner, keep)),
   };
 }

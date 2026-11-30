@@ -12,6 +12,7 @@ import {
   createInMemoryRecordStore,
   createIndexedDbRecordStore,
   pendingRow,
+  withMemoryFallback,
   syncedRow,
   type OfflineRecordStore,
   type StoredRecord,
@@ -51,21 +52,6 @@ export const bookmarkSchema = z.object({
 
 export const bookmarksPayloadSchema = z.object({
   bookmarks: z.array(bookmarkSchema),
-});
-
-/**
- * Reads a stored list, dropping any entry that isn't a valid bookmark rather
- * than rejecting the whole list. The sync engine treats a record it can't parse
- * as empty and writes over it, so one bad entry would otherwise cost all of
- * them.
- */
-const bookmarksRecordSchema = z.object({
-  bookmarks: z.array(z.unknown()).transform((entries) =>
-    entries.flatMap((entry) => {
-      const parsed = bookmarkSchema.safeParse(entry);
-      return parsed.success ? [parsed.data] : [];
-    })
-  ),
 });
 
 export type Bookmark = z.infer<typeof bookmarkSchema>;
@@ -209,10 +195,24 @@ export function createBookmarksManager(
   login: LoginManager,
   options: CreateBookmarksManagerOptions = {}
 ): BookmarksManager {
-  const store =
+  /** Set once device storage has failed and bookmarks are kept in memory. */
+  let inMemoryOnly = false;
+  const store = withMemoryFallback(
     options.store ??
-    createIndexedDbRecordStore<BookmarksPayload>(bookmarksSyncDomain.dbName) ??
-    createInMemoryRecordStore<BookmarksPayload>();
+      createIndexedDbRecordStore<BookmarksPayload>(
+        bookmarksSyncDomain.dbName
+      ) ??
+      createInMemoryRecordStore<BookmarksPayload>(),
+    // The new store starts empty: reload into it before any change is built
+    // on it (mutations wait for the load through `ensureLoaded`).
+    () => {
+      inMemoryOnly = true;
+      const userId = login.userId.peek();
+      if (!userId) return;
+      loadedUserId.value = null;
+      startLoad(userId);
+    }
+  );
 
   const stored = signal<Bookmark[]>([]);
   const loadedUserId = signal<string | null>(null);
@@ -262,13 +262,20 @@ export function createBookmarksManager(
       showRow(userId, await store.get(userId, STORAGE_ADDRESS));
     });
 
+  /** Started by the sync engine, which doesn't wait on it. */
+  const refreshAfterSync = (userId: string): void => {
+    refreshFromStore(userId).catch((error: unknown) => {
+      console.warn("Could not show the synced bookmarks.", error);
+    });
+  };
+
   const sync = createRecordSyncManager<BookmarksPayload>({
     os,
     login,
     store,
     domain: bookmarksSyncDomain,
-    onSynced: (_address, _payload, owner) => void refreshFromStore(owner),
-    onRemoved: (_address, owner) => void refreshFromStore(owner),
+    onSynced: (_address, _payload, owner) => refreshAfterSync(owner),
+    onRemoved: (_address, owner) => refreshAfterSync(owner),
   });
 
   /** The server's list, "absent" when it has none, or null when unreadable. */
@@ -282,7 +289,11 @@ export function createBookmarksManager(
       console.warn("Could not reach the server for bookmarks.", error);
       return null;
     }
-    const read = readRecord(result, bookmarksRecordSchema, "bookmarks");
+    // Strict on purpose: a list holding a bookmark this client can't read
+    // (written by another client) is left alone rather than written back
+    // without it. A change made here then stays on the device, and the sync
+    // failure message says so.
+    const read = readRecord(result, bookmarksPayloadSchema, "bookmarks");
     if (read.status === "error") return null;
     return read.status === "found" ? read.value : "absent";
   };
@@ -324,17 +335,38 @@ export function createBookmarksManager(
       // never made a bookmark can start one offline next time. As a synced
       // copy it goes at sign-out with the rest, so signing back in offline
       // can't mistake it for a list known to be empty.
-      return syncedRow(
-        userId,
-        STORAGE_ADDRESS,
-        STORAGE_ADDRESS,
-        server === "absent" ? { bookmarks: [] } : server
-      );
+      const onServer = server === "absent" ? { bookmarks: [] } : server;
+      if (current && holdsUnacceptedChange(current)) {
+        // A change the server refused: no longer queued, and the user was told
+        // it's still on this device. Combined with the server's list so other
+        // devices' changes show too, and based on that list so the user's next
+        // change sends it as an ordinary edit. Not queued: the server refused
+        // it, so it isn't sent again on its own.
+        return {
+          ...current,
+          payload: mergeBookmarks(current.base, current.payload, onServer),
+          base: onServer,
+        };
+      }
+      return syncedRow(userId, STORAGE_ADDRESS, STORAGE_ADDRESS, onServer);
     });
     await refreshFromStore(userId);
     if (login.userId.peek() === userId) {
       loadedUserId.value = userId;
     }
+  };
+
+  /**
+   * Starts a load as the current one. A failure is logged rather than thrown:
+   * callers either don't wait (the effects below) or go by whether the user
+   * ended up loaded (`ensureLoaded`).
+   */
+  const startLoad = (userId: string): Promise<void> => {
+    const load = loadBookmarks(userId).catch((error: unknown) => {
+      console.warn("Could not load bookmarks.", error);
+    });
+    loadPromise = load;
+    return load;
   };
 
   const ensureLoaded = async (): Promise<boolean> => {
@@ -351,7 +383,7 @@ export function createBookmarksManager(
     }
     // Share a retry another caller already started rather than firing another.
     if (loadPromise === pending) {
-      loadPromise = loadBookmarks(userId);
+      startLoad(userId);
     }
     const retry = loadPromise;
     if (retry) {
@@ -373,7 +405,7 @@ export function createBookmarksManager(
     if (loadedUserId.value === userId) {
       return;
     }
-    loadPromise = loadBookmarks(userId);
+    startLoad(userId);
   });
 
   // Coming back online reads the server again, so bookmarks changed on another
@@ -385,7 +417,7 @@ export function createBookmarksManager(
     wasOnline = online;
     const userId = login.userId.peek();
     if (cameOnline && userId) {
-      loadPromise = loadBookmarks(userId);
+      startLoad(userId);
     }
   });
 
@@ -399,6 +431,14 @@ export function createBookmarksManager(
     enqueue(async () => {
       const userId = login.userId.peek();
       if (!userId) return null;
+      if (inMemoryOnly && !sync.isOnline.peek()) {
+        // Memory is gone when the app closes, and offline the change can't
+        // reach the server first, so it would look saved and then vanish.
+        // Failing tells the user it didn't stick.
+        throw new Error(
+          "Bookmarks can't be kept on this device; offline changes can't be saved."
+        );
+      }
       let outcome: { next: Bookmark[]; result: R } | null = null;
       await store.update(userId, STORAGE_ADDRESS, (row) => {
         if (login.userId.peek() !== userId) return undefined;
@@ -545,6 +585,14 @@ export function createBookmarksManager(
   };
 }
 
+/** Whether a row's list differs from the server version it was based on. */
+function holdsUnacceptedChange(
+  row: StoredRecord<BookmarksPayload> | null
+): boolean {
+  if (!row?.payload) return false;
+  return !row.base || !bookmarksSyncDomain.sameVersion(row.payload, row.base);
+}
+
 function sameLocation(a: Bookmark, b: Bookmark): boolean {
   return (
     a.translationId === b.translationId &&
@@ -656,10 +704,11 @@ export function mergeBookmarks(
 
 export const bookmarksSyncDomain: SyncDomain<BookmarksPayload> = {
   dbName: "seed-bible-bookmarks",
-  // All of a user's bookmarks are in this one record.
+  // All of a user's bookmarks are in this one record, so a list that doesn't
+  // parse (even one bad entry) is never written over.
   keepUnreadable: true,
   parse: (value) => {
-    const parsed = bookmarksRecordSchema.safeParse(value);
+    const parsed = bookmarksPayloadSchema.safeParse(value);
     return parsed.success ? parsed.data : null;
   },
   sameVersion: (a, b) => {

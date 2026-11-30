@@ -905,9 +905,13 @@ export function createRecordSyncManager<T>(
 
     if (!owner) {
       // Signing out: keep unsynced writing, drop the rest so a shared device
-      // isn't left holding readable records.
+      // isn't left holding readable records. Unsynced includes a change the
+      // server refused: no longer queued, but not what the server holds.
       if (previous) {
-        void store.clearSynced(previous).catch((error: unknown) => {
+        const refused = (row: StoredRecord<T>): boolean =>
+          row.payload !== null &&
+          (row.base === null || !domain.sameVersion(row.payload, row.base));
+        void store.clearSynced(previous, refused).catch((error: unknown) => {
           console.warn("Failed to clear synced records.", error);
         });
       }

@@ -146,17 +146,212 @@ describe("BookmarksManager", () => {
     ).toEqual(new Set(["readingBookmarks"]));
   });
 
-  it("keeps the valid bookmarks of a list that has a broken one", async () => {
+  it("keeps a change the server refused on the device after reopening, and sends it with the next change", async () => {
     records = {
       readingBookmarks: {
-        bookmarks: [aBookmark(), { id: "broken", name: "" }],
+        bookmarks: [aBookmark({ id: "a" }), aBookmark({ id: "b" })],
       },
     };
-
     const manager = createManager();
     await flushPromises();
+    recordDataMock.mockResolvedValue({
+      success: false,
+      errorCode: "not_authorized",
+    });
+    await manager.moveBookmark("a", EXO_3);
+    await settle(manager);
+    manager.sync.dispose();
 
-    expect(manager.bookmarks.value.map((b) => b.id)).toEqual(["bm-1"]);
+    serveRecords();
+    const reopened = createManager();
+    await flushPromises();
+
+    expect(reopened.bookmarks.value.find((bm) => bm.id === "a")).toMatchObject(
+      EXO_3
+    );
+
+    await reopened.updateBookmark("b", { name: "Renamed", colorId: "red" });
+    await settle(reopened);
+    expect(onServer()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "a", ...EXO_3 }),
+        expect.objectContaining({ id: "b", name: "Renamed" }),
+      ])
+    );
+  });
+
+  describe("when the device's storage can't be used", () => {
+    /** Every call fails, as when storage is blocked or another tab upgraded it. */
+    const brokenStore = (): OfflineRecordStore<BookmarksPayload> => {
+      const fail = async () => {
+        throw new Error("The database connection is closing.");
+      };
+      return {
+        listForCollection: fail,
+        get: fail,
+        put: fail,
+        delete: fail,
+        update: fail,
+        listPending: fail,
+        getListed: fail,
+        reconcileCollection: fail,
+        adoptLocalRows: fail,
+        discardLocalRows: fail,
+        clearSynced: fail,
+      };
+    };
+
+    it("still loads and saves bookmarks while online", async () => {
+      records = { readingBookmarks: { bookmarks: [aBookmark()] } };
+      store = brokenStore();
+      const manager = createManager();
+      await flushPromises();
+
+      expect(await manager.ensureLoaded()).toBe(true);
+      expect(manager.bookmarks.value.map((bm) => bm.id)).toEqual(["bm-1"]);
+
+      await manager.moveBookmark("bm-1", EXO_3);
+      await settle(manager);
+      expect(onServer()).toEqual([expect.objectContaining(EXO_3)]);
+    });
+
+    it("says a save failed rather than lose it when storage breaks mid-session", async () => {
+      records = { readingBookmarks: { bookmarks: [aBookmark()] } };
+      const working = store;
+      let broken = false;
+      store = {
+        ...working,
+        update: async (...args) => {
+          if (broken) throw new Error("QuotaExceededError");
+          return working.update(...args);
+        },
+      };
+      const manager = createManager();
+      await flushPromises();
+      broken = true;
+
+      await expect(manager.moveBookmark("bm-1", EXO_3)).rejects.toThrow();
+
+      // Trying again works, from a copy reloaded from the server.
+      await manager.moveBookmark("bm-1", EXO_3);
+      await settle(manager);
+      expect(manager.bookmarks.value).toEqual([expect.objectContaining(EXO_3)]);
+      expect(onServer()).toEqual([expect.objectContaining(EXO_3)]);
+    });
+  });
+
+  it("refuses an offline change once bookmarks can only be kept in memory", async () => {
+    records = { readingBookmarks: { bookmarks: [aBookmark()] } };
+    const working = store;
+    let broken = false;
+    store = {
+      ...working,
+      update: async (...args) => {
+        if (broken) throw new Error("QuotaExceededError");
+        return working.update(...args);
+      },
+    };
+    const manager = createManager();
+    await flushPromises();
+    broken = true;
+    await expect(manager.moveBookmark("bm-1", EXO_3)).rejects.toThrow();
+    expect(await manager.ensureLoaded()).toBe(true);
+
+    goOffline();
+    try {
+      // Memory doesn't survive closing the app, so saying it's saved would
+      // be a promise nothing keeps.
+      await expect(manager.moveBookmark("bm-1", PSA_23)).rejects.toThrow();
+      expect(manager.bookmarks.value[0]).toMatchObject(GEN_10);
+
+      goOnline();
+      await manager.moveBookmark("bm-1", PSA_23);
+      await settle(manager);
+      expect(onServer()).toEqual([expect.objectContaining(PSA_23)]);
+    } finally {
+      window.dispatchEvent(new Event("online"));
+    }
+  });
+
+  it("shows another device's changes alongside a change the server refused", async () => {
+    const a = aBookmark({ id: "a" });
+    const b = aBookmark({ id: "b" });
+    records = { readingBookmarks: { bookmarks: [a, b] } };
+    const manager = createManager();
+    await flushPromises();
+    recordDataMock.mockResolvedValue({
+      success: false,
+      errorCode: "not_authorized",
+    });
+    await manager.moveBookmark("a", EXO_3);
+    await settle(manager);
+    manager.sync.dispose();
+
+    otherDeviceWrites([a, { ...b, ...PSA_23, updatedAt: 5000 }]);
+    serveRecords();
+    recordDataMock.mockClear();
+    const reopened = createManager();
+    await flushPromises();
+
+    const shown = (id: string) =>
+      reopened.bookmarks.value.find((bm) => bm.id === id);
+    expect(shown("a")).toMatchObject(EXO_3);
+    expect(shown("b")).toMatchObject(PSA_23);
+    // Not sent again on its own: the server refused it.
+    expect(recordDataMock).not.toHaveBeenCalled();
+
+    await reopened.updateBookmark("a", { name: "Renamed", colorId: "red" });
+    await settle(reopened);
+    expect(onServer()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "a", name: "Renamed", ...EXO_3 }),
+        expect.objectContaining({ id: "b", ...PSA_23 }),
+      ])
+    );
+  });
+
+  it("keeps a change the server refused through a sign-out", async () => {
+    records = { readingBookmarks: { bookmarks: [aBookmark()] } };
+    const manager = createManager();
+    await flushPromises();
+    recordDataMock.mockResolvedValue({
+      success: false,
+      errorCode: "not_authorized",
+    });
+    await manager.moveBookmark("bm-1", EXO_3);
+    await settle(manager);
+
+    login.userId.value = null;
+    await flushPromises();
+    goOffline();
+    try {
+      login.userId.value = "user-1";
+      await flushPromises();
+
+      expect(await manager.ensureLoaded()).toBe(true);
+      expect(manager.bookmarks.value[0]).toMatchObject(EXO_3);
+    } finally {
+      window.dispatchEvent(new Event("online"));
+    }
+  });
+
+  it("never writes over a list holding a bookmark it can't read", async () => {
+    // A bookmark another client wrote in a form this one doesn't accept.
+    const broken = { id: "broken", name: "" };
+    records = { readingBookmarks: { bookmarks: [aBookmark()] } };
+    const manager = createManager();
+    await flushPromises();
+    records.readingBookmarks = { bookmarks: [aBookmark(), broken] };
+
+    await manager.moveBookmark("bm-1", EXO_3);
+    await settle(manager);
+
+    expect(recordDataMock).not.toHaveBeenCalled();
+    expect(records.readingBookmarks).toEqual({
+      bookmarks: [aBookmark(), broken],
+    });
+    // The move is kept on the device.
+    expect(manager.bookmarks.value[0]).toMatchObject(EXO_3);
   });
 
   it("orders bookmarks most recently moved first", async () => {

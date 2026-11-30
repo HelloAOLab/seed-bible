@@ -248,6 +248,33 @@ describe("RecordSyncManager", () => {
     });
   });
 
+  it("keeps a change the server refused at sign-out, and drops synced records", async () => {
+    const onServer = makeAnnotation("ann-1", { updatedAtMs: 1_000 });
+    // Edited here, then refused by the server: no longer queued.
+    await store.put(
+      pendingUpsert(
+        makeAnnotation("ann-1", { html: "<p>mine</p>" }),
+        onServer,
+        {
+          pendingOp: null,
+        }
+      )
+    );
+    await store.put(
+      syncedRow(OWNER, "ann-2", COLLECTION, makeAnnotation("ann-2"))
+    );
+    createSync();
+
+    login.userId.value = null;
+    await vi.waitFor(async () =>
+      expect(await store.get(OWNER, "ann-2")).toBeNull()
+    );
+
+    expect((await store.get(OWNER, "ann-1"))?.payload?.data.html).toBe(
+      "<p>mine</p>"
+    );
+  });
+
   describe("pending upsert", () => {
     it("keeps a save that lands while a corrupt row is being dropped", async () => {
       await store.put(

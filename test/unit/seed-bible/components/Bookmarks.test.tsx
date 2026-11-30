@@ -93,6 +93,11 @@ describe("bookmarks", () => {
     }
     render(null, container);
     container.remove();
+    // Stops any retry timer a failed upload started, so it can't run a sync
+    // against a later test's mocks.
+    state.bookmarks.sync.dispose();
+    state.highlights.sync.dispose();
+    state.annotations.sync.dispose();
     // Sign out before the record mocks come off, so the live login effects
     // don't reload against the unmocked client.
     state.os.sessionKey.value = null;
