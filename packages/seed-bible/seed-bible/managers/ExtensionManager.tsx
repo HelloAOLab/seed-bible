@@ -745,7 +745,7 @@ function isUploadedExtension(value: unknown): value is UploadedExtension {
  * Android apps: App Store review doesn't allow an app to run code it didn't
  * ship with and nobody reviewed (guideline 2.5.2), so those apps only offer
  * the built-in extensions. A function, not a constant, so tests can stub the
- * build mode; the bundler still drops the code it guards from native builds.
+ * build mode.
  */
 export function linkedExtensionsSupported(): boolean {
   return import.meta.env.MODE !== "native";
