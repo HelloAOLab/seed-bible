@@ -127,10 +127,17 @@
 }
 
 /* Briefly flashed on the group a clicked annotated verse number just jumped
-   to (see AnnotationsSection's `highlightedGroupKey`). Duration must match
+   to (see AnnotationsSection's `highlightedGroupKey`), and on the reply a
+   "Replied to" link just jumped to. Duration must match
    `HIGHLIGHT_DURATION_MS` in AnnotationsSection.tsx. */
-.sb-annotation-group--highlighted {
+.sb-annotation-group--highlighted,
+.sb-annotation-reply--highlighted {
   animation: sb-annotation-group-highlight 2s ease-out;
+}
+
+.sb-annotation-replies-list > li {
+  border-radius: var(--sb-radius-md);
+  outline: none;
 }
 
 @keyframes sb-annotation-group-highlight {
@@ -211,6 +218,28 @@
 
 .sb-annotation-item-main {
   gap: 4px;
+}
+
+.sb-annotation-item-replied-to {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--sb-font-size-11);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
+
+  & a {
+    color: inherit;
+    text-decoration: underline;
+  }
+
+  & a:hover {
+    color: var(--sb-font-color);
+  }
+}
+
+.sb-annotation-item-replied-to-icon {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 0.875rem;
 }
 
 .sb-annotation-item-footer {

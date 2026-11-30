@@ -4,6 +4,7 @@ import { useRef, useState } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   annotationVerseNumbers,
+  answeredNote,
   findAnnotationChapterData,
   formatAnnotationVerseNumbers,
   type Annotation,
@@ -104,7 +105,7 @@ function CreateAnnotationTitle(props: {
   const { annotations, editing, tabs, login, parent } = props;
   const { t } = useI18n();
   const replyLabel = useReplyToLabel(
-    editing.data.replyToUserId ?? parent?.data.userId,
+    answeredNote(editing.data)?.userId ?? parent?.data.userId,
     login
   );
 
@@ -187,10 +188,11 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
     : null;
 
   const replyTo = editing.data.replyTo;
-  const parent = replyTo
+  const parentId = answeredNote(editing.data)?.id;
+  const parent = parentId
     ? annotations
         .visibleAnnotationsForChapter(editing.bookId, editing.chapterNumber)
-        .find((curr) => curr.id === replyTo)
+        .find((curr) => curr.id === parentId)
     : undefined;
 
   const doSave = async () => {

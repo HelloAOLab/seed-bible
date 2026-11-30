@@ -2,7 +2,10 @@ import { useEffect } from "preact/hooks";
 import { useComputed, useSignal } from "@preact/signals";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { Annotation } from "../../managers/AnnotationsManager";
-import { annotationVerseNumbers } from "../../managers/AnnotationsManager";
+import {
+  annotationVerseNumbers,
+  answeredNote,
+} from "../../managers/AnnotationsManager";
 import type { StoredHighlight } from "../../managers/HighlightsManager";
 import {
   compareSaves,
@@ -434,7 +437,7 @@ function AnnotationCard(props: {
             <>
               <MetaSeparator />
               <AnnotationReplyLabel
-                replyToUserId={annotation.data.replyToUserId}
+                replyToUserId={answeredNote(annotation.data)?.userId}
                 login={state.login}
               />
             </>

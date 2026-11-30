@@ -293,6 +293,35 @@ describe("CreateAnnotationForm", () => {
       expect(headerTitle()).toBe("Reply to Ana");
       expect(container.querySelector(".sb-reply-parent-preview")).toBeNull();
     });
+
+    it("shows the reply being answered, not the thread's note, when replying to a reply", async () => {
+      const friendReply = createAnnotation({
+        id: "friend-reply",
+        verseNumber: 2,
+        data: {
+          type: "comment",
+          html: "<p>The friend's reply</p>",
+          replyTo: "parent",
+          userId: "friend-user",
+        },
+      });
+      await renderReply([parentBy("user-1"), friendReply], {
+        ...reply,
+        data: {
+          ...reply.data,
+          replyToUserId: "user-1",
+          replyToReply: "friend-reply",
+          replyToReplyUserId: "friend-user",
+        },
+      });
+
+      expect(headerTitle()).toBe("Reply to Ana");
+      expect(
+        container.querySelector(
+          ".sb-reply-parent-preview .sb-annotation-item-preview"
+        )?.textContent
+      ).toBe("The friend's reply");
+    });
   });
 
   describe("header", () => {

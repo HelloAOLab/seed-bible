@@ -259,6 +259,14 @@ export const commentAnnotationSchema = z.object({
    * record.
    */
   replyToUserId: z.string().nullable().optional(),
+  /**
+   * The reply this one answers, when it answers a reply rather than the note
+   * that started the thread. `replyTo` still points at that note, so replies
+   * stay one level deep; this only says which reply in the thread prompted it.
+   */
+  replyToReply: z.string().nullable().optional(),
+  /** Who wrote the reply `replyToReply` points at. */
+  replyToReplyUserId: z.string().nullable().optional(),
   createdAtMs: z.number().nullable().optional(),
   updatedAtMs: z.number().nullable().optional(),
   userProfilePicture: z.string().nullable().optional(),
@@ -685,6 +693,23 @@ export interface CreateAnnotationsManagerOptions {
    * Omitted means a limit of this manager's own.
    */
   friendReads?: FriendReadLimiter;
+}
+
+/**
+ * The note a reply answers, and its author: the reply it answered when it
+ * answered one, otherwise the note that started its thread. Null for a note
+ * that isn't a reply.
+ */
+export function answeredNote(
+  data: AnnotationData
+): { id: string; userId: string | null | undefined } | null {
+  if (data.replyToReply) {
+    return { id: data.replyToReply, userId: data.replyToReplyUserId };
+  }
+  if (data.replyTo) {
+    return { id: data.replyTo, userId: data.replyToUserId };
+  }
+  return null;
 }
 
 /** A note plus the replies written to it, oldest first. */
@@ -1766,6 +1791,7 @@ export function createAnnotationsManager(
         userId: author.userId,
         replyTo: threadId,
         replyToUserId: threadAuthorId,
+        ...(replyTo ? { replyToReply: id, replyToReplyUserId: userId } : {}),
         createdAtMs: now,
         updatedAtMs: now,
       },

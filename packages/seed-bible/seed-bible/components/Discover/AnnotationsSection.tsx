@@ -3,7 +3,7 @@ import "./DiscoverPane.css";
 import { effect, useSignal } from "@preact/signals";
 import { lazy, Suspense } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import type { JSX } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useI18n } from "../../i18n/I18nManager";
 import type { TabsManager, ReaderTab } from "../../managers/TabsManager";
 import type {
@@ -269,6 +269,8 @@ function AnnotationItem(props: {
   ownReplies?: Annotation[];
   showReplies: boolean;
   onToggleReplies?: () => void;
+  /** Shown above the note, e.g. a reply's "Replied to {author}" link. */
+  repliedTo?: ComponentChildren;
 }) {
   const {
     annotation,
@@ -285,6 +287,7 @@ function AnnotationItem(props: {
     ownReplies = [],
     showReplies,
     onToggleReplies,
+    repliedTo,
   } = props;
   const { t, language } = useI18n();
 
@@ -301,6 +304,7 @@ function AnnotationItem(props: {
       onClick={onSelect ? () => onSelect(annotation) : undefined}
     >
       <div className="sb-annotation-item-main">
+        {repliedTo}
         <AnnotationPreview
           html={annotation.data.html}
           onReferenceClick={onReferenceClick}
@@ -406,6 +410,61 @@ function AnnotationItem(props: {
   );
 }
 
+/** Where a reply sits in the page, for a "Replied to" link to jump to. */
+function replyElementId(replyId: string): string {
+  return `sb-annotation-reply-${replyId}`;
+}
+
+/**
+ * "Replied to {author}" on a reply that answered another reply rather than
+ * the thread's note. Jumps to that reply while it's still in the thread;
+ * once it isn't (deleted, or its author is no longer a friend), it's plain
+ * text.
+ */
+function RepliedToLink(props: {
+  reply: Annotation;
+  /** The reply it answered, when it's in the thread. */
+  target: Annotation | undefined;
+  login: LoginManager;
+  onJump: (target: Annotation) => void;
+}) {
+  const { reply, target, login, onJump } = props;
+  const { t } = useI18n();
+  const authorId = target?.data.userId ?? reply.data.replyToReplyUserId;
+  const { name } = useAnnotationAuthorProfile(authorId, login);
+  const text =
+    authorId && authorId === login.userId.value
+      ? t("replied-to-you", { defaultValue: "Replied to you" })
+      : name.value
+        ? t("replied-to", {
+            author: name.value,
+            defaultValue: "Replied to {{author}}",
+          })
+        : t("replied-to-a-reply", { defaultValue: "Replied to a reply" });
+
+  return (
+    <span className="sb-annotation-item-replied-to">
+      <MaterialIcon className="sb-annotation-item-replied-to-icon">
+        reply
+      </MaterialIcon>
+      {target ? (
+        <a
+          href={`#${replyElementId(target.id)}`}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onJump(target);
+          }}
+        >
+          {text}
+        </a>
+      ) : (
+        <span>{text}</span>
+      )}
+    </span>
+  );
+}
+
 /**
  * One note with its replies, which start folded away until the user unfolds
  * them or replies to the note (see `AnnotationsManager.openThreadIds`).
@@ -437,6 +496,23 @@ export function AnnotationThread(props: {
     ownAnnotations,
   } = props;
   const showReplies = annotations.openThreadIds.value.has(annotation.id);
+  const highlightedReplyId = useSignal<string | null>(null);
+  const highlightTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(highlightTimer.current), []);
+  const jumpToReply = (target: Annotation) => {
+    const element = document.getElementById(replyElementId(target.id));
+    element?.scrollIntoView({ block: "center", behavior: "smooth" });
+    element?.focus({ preventScroll: true });
+    // Cleared first so jumping to the same reply again restarts the flash.
+    highlightedReplyId.value = null;
+    window.clearTimeout(highlightTimer.current);
+    requestAnimationFrame(() => {
+      highlightedReplyId.value = target.id;
+      highlightTimer.current = window.setTimeout(() => {
+        highlightedReplyId.value = null;
+      }, HIGHLIGHT_DURATION_MS);
+    });
+  };
   // Friends' annotations can appear in this same list; only
   // the author may edit or delete their own annotation.
   const isOwnAnnotation = ownAnnotations.has(annotation);
@@ -466,10 +542,30 @@ export function AnnotationThread(props: {
           <ul className="sb-annotation-replies-list">
             {replies.map((reply) => {
               const isOwnReply = ownAnnotations.has(reply);
+              const answeredId = reply.data.replyToReply;
               return (
-                <li key={reply.id}>
+                <li
+                  key={reply.id}
+                  id={replyElementId(reply.id)}
+                  tabIndex={-1}
+                  className={
+                    highlightedReplyId.value === reply.id
+                      ? "sb-annotation-reply--highlighted"
+                      : undefined
+                  }
+                >
                   <AnnotationItem
                     annotation={reply}
+                    repliedTo={
+                      answeredId ? (
+                        <RepliedToLink
+                          reply={reply}
+                          target={replies.find((r) => r.id === answeredId)}
+                          login={login}
+                          onJump={jumpToReply}
+                        />
+                      ) : undefined
+                    }
                     label={label}
                     isOwnAnnotation={isOwnReply}
                     annotations={annotations}

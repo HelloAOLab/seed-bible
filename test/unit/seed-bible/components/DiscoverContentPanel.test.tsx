@@ -2537,6 +2537,109 @@ describe("DiscoverContentPanel", () => {
         ).toBe("true");
       });
 
+      describe("a reply to a reply", () => {
+        const friendReply = createAnnotation({
+          id: "friend-reply",
+          verseNumber: 3,
+          data: {
+            type: "comment",
+            html: "<p>A friend's reply</p>",
+            replyTo: "note",
+            userId: "replied-friend",
+            createdAtMs: 2,
+          },
+        } as Partial<Annotation>);
+        const answer = createAnnotation({
+          id: "answer",
+          verseNumber: 3,
+          data: {
+            type: "comment",
+            html: "<p>The answer</p>",
+            replyTo: "note",
+            replyToReply: "friend-reply",
+            replyToReplyUserId: "replied-friend",
+            createdAtMs: 3,
+          },
+        } as Partial<Annotation>);
+
+        function renderThread(annotations: Annotation[]) {
+          const tab = createMockTab({ chapterData: genesis1 });
+          renderFull(
+            tab,
+            createMockState({
+              tab,
+              annotationsForChapter: annotations,
+              openThreadIds: ["note"],
+              getUserProfile: vi.fn(async (userId: string) => ({
+                name: userId === "replied-friend" ? "Ana" : "",
+              })),
+            })
+          );
+        }
+
+        const repliedTo = () =>
+          container.querySelector(".sb-annotation-item-replied-to");
+
+        it("stays one level deep, saying whose reply it answered", async () => {
+          renderThread([note, friendReply, answer]);
+
+          expect(previews()).toEqual([
+            "The note",
+            "A friend's reply",
+            "The answer",
+          ]);
+          expect(
+            container.querySelectorAll(".sb-annotation-replies-list")
+          ).toHaveLength(1);
+          await vi.waitFor(() => {
+            expect(repliedTo()?.textContent).toContain("Replied to Ana");
+          });
+          expect(
+            container.querySelectorAll(".sb-annotation-item-replied-to")
+          ).toHaveLength(1);
+        });
+
+        it("jumps to and flashes the reply it answered when the link is clicked", async () => {
+          renderThread([note, friendReply, answer]);
+          scrollIntoView.mockClear();
+          const link = await vi.waitFor(() => {
+            const el = repliedTo()?.querySelector("a");
+            expect(el).toBeTruthy();
+            return el!;
+          });
+          expect(link.getAttribute("href")).toBe(
+            "#sb-annotation-reply-friend-reply"
+          );
+
+          act(() => {
+            link.dispatchEvent(
+              new MouseEvent("click", { bubbles: true, cancelable: true })
+            );
+          });
+
+          const target = document.getElementById(
+            "sb-annotation-reply-friend-reply"
+          )!;
+          expect(target.textContent).toContain("A friend's reply");
+          expect(scrollIntoView).toHaveBeenCalledTimes(1);
+          expect(document.activeElement).toBe(target);
+          await vi.waitFor(() => {
+            expect(target.classList).toContain(
+              "sb-annotation-reply--highlighted"
+            );
+          });
+        });
+
+        it("names the author but links nowhere once the reply it answered is gone", async () => {
+          renderThread([note, answer]);
+
+          await vi.waitFor(() => {
+            expect(repliedTo()?.textContent).toContain("Replied to Ana");
+          });
+          expect(repliedTo()?.querySelector("a")).toBeNull();
+        });
+      });
+
       it("leaves out a reply to a note that isn't shown, instead of an empty verse group", () => {
         const orphan = createAnnotation({
           id: "orphan",

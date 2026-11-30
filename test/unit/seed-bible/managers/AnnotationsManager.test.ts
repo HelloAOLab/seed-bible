@@ -2106,7 +2106,7 @@ describe("AnnotationsManager", () => {
       expect(discover.view.value).toBe("create_annotation");
     });
 
-    it("answers the note that started the thread, and its author, when replying to a reply", async () => {
+    it("stays in the thread of the note that started it when replying to a reply, and records which reply it answers", async () => {
       const manager = createManager();
 
       await manager.createReply(
@@ -2125,7 +2125,19 @@ describe("AnnotationsManager", () => {
       expect(manager.editingAnnotation.value?.data).toMatchObject({
         replyTo: "thread-start",
         replyToUserId: "thread-author",
+        replyToReply: "a-reply",
+        replyToReplyUserId: "replier",
       });
+    });
+
+    it("records no reply it answers when replying to the note itself", async () => {
+      const manager = createManager();
+
+      await manager.createReply(parent);
+
+      expect(
+        manager.editingAnnotation.value?.data.replyToReply
+      ).toBeUndefined();
     });
 
     it("unfolds the thread it answers, so the reply shows once the composer closes", async () => {
