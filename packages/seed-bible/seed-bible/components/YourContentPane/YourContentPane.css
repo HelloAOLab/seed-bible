@@ -72,6 +72,8 @@
 
 .sb-content-filters {
   flex: 0 1 auto;
+  --sb-text-input-border-color: transparent;
+  --sb-text-input-hover-border-color: transparent;
 }
 
 /* ---------------------------------------------------------------- sections */
