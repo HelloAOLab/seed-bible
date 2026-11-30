@@ -706,8 +706,7 @@ describe("CreateAnnotationForm", () => {
     document.body.appendChild(trigger);
     trigger.focus();
 
-    const { annotations, cancelEditingAnnotation } =
-      createMockAnnotationsManager(createAnnotation());
+    const { annotations } = createMockAnnotationsManager(createAnnotation());
     const tabs = createMockTabsManager();
 
     await act(async () => {

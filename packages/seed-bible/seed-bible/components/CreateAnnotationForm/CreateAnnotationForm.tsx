@@ -142,7 +142,6 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
       if (trigger)
         requestAnimationFrame(() => trigger.focus({ preventScroll: true }));
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing !== null]);
 
   // Escape cancels without saving, mirroring the Cancel button.
@@ -156,7 +155,6 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing !== null]);
 
   if (!editing) {
