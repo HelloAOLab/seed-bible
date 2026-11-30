@@ -178,6 +178,8 @@ interface StateOptions {
   annotations?: Annotation[];
   highlights?: StoredHighlight[];
   saves?: Save[];
+  /** The save folders, in order. Defaults to just "My Saves". */
+  saveCategories?: string[];
   /** The bookmarks the records server holds when the screen's user signs in. */
   bookmarks?: Bookmark[];
   /** How many reads of the bookmarks record fail with a server error first. */
@@ -241,6 +243,9 @@ function createState(options: StateOptions = {}) {
   const removeAnnotation = vi.fn(() => {});
   const restoreAnnotation = vi.fn(() => {});
   const removeSave = vi.fn(async (_id: string) => {});
+  const removeSaveFromCategory = vi.fn(
+    async (_id: string, _categoryName: string) => {}
+  );
   const login = {
     userId: signal(options.userId === undefined ? "user-1" : options.userId),
   };
@@ -398,9 +403,12 @@ function createState(options: StateOptions = {}) {
     },
     saves: {
       saves: signal(options.saves ?? []),
-      categories: signal([{ name: "My Saves" }]),
+      categories: signal(
+        (options.saveCategories ?? ["My Saves"]).map((name) => ({ name }))
+      ),
       expandedCategories: signal([]),
       removeSave: removeSave,
+      removeSaveFromCategory,
     },
     bookmarks,
     playlists: {
@@ -441,6 +449,7 @@ function createState(options: StateOptions = {}) {
     state,
     closePane,
     removeSave,
+    removeSaveFromCategory,
     getBookmarksRecord,
     releaseBookmarkReads: () => releaseBookmarkReads(),
     /** What the records server holds now: the last list written, or the first. */
@@ -1559,6 +1568,114 @@ describe("YourContentPane", () => {
     expect(container.textContent).not.toContain("Chapter");
   });
 
+  describe("save folders", () => {
+    /** Each folder's name and the saves listed under it, as on screen. */
+    function folders(): { name: string; saves: string[] }[] {
+      return Array.from(
+        container.querySelectorAll(".sb-content-save-folder")
+      ).map((folder) => ({
+        name:
+          folder.querySelector(".sb-content-save-folder-name")?.textContent ??
+          "",
+        saves: Array.from(folder.querySelectorAll(".sb-content-save-name")).map(
+          (el) => el.textContent ?? ""
+        ),
+      }));
+    }
+
+    it("lists saves under their folder, in the folders' order", () => {
+      const { state } = createState({
+        saveCategories: ["My Saves", "Advent", "Sermon prep"],
+        saves: [
+          { ...save("a", 1), categories: ["Sermon prep"] },
+          { ...save("b", 2), categories: ["My Saves"] },
+          { ...save("c", 3), categories: ["Advent"] },
+        ],
+      });
+      renderPane(state);
+
+      expect(folders()).toEqual([
+        { name: "My Saves", saves: ["Psalm 23:2"] },
+        { name: "Advent", saves: ["Psalm 23:3"] },
+        { name: "Sermon prep", saves: ["Psalm 23:1"] },
+      ]);
+    });
+
+    it("shows a save in every folder it's filed in", () => {
+      const { state } = createState({
+        saveCategories: ["My Saves", "Sermon prep"],
+        saves: [{ ...save("a", 1), categories: ["My Saves", "Sermon prep"] }],
+      });
+      renderPane(state);
+
+      expect(folders()).toEqual([
+        { name: "My Saves", saves: ["Psalm 23:1"] },
+        { name: "Sermon prep", saves: ["Psalm 23:1"] },
+      ]);
+    });
+
+    it("leaves out a folder with nothing in it", () => {
+      const { state } = createState({
+        saveCategories: ["My Saves", "Empty"],
+        saves: [save("a", 1)],
+      });
+      renderPane(state);
+
+      expect(folders().map((f) => f.name)).toEqual(["My Saves"]);
+    });
+
+    it("leaves out a folder none of whose saves match the search", () => {
+      const { state, query } = createState({
+        saveCategories: ["My Saves", "Gospels"],
+        saves: [
+          { ...save("a", 1), categories: ["My Saves"] },
+          {
+            ...save("b"),
+            bookId: "JHN",
+            chapterNumber: 3,
+            categories: ["Gospels"],
+          },
+        ],
+      });
+      renderPane(state);
+
+      act(() => {
+        query.value = "John";
+      });
+
+      expect(folders()).toEqual([{ name: "Gospels", saves: ["John 3"] }]);
+    });
+
+    it("previews the first few of each folder until See all", () => {
+      const inAdvent = (id: string, verse: number): Save => ({
+        ...save(id, verse),
+        categories: ["Advent"],
+      });
+      const { state, filter } = createState({
+        saveCategories: ["My Saves", "Advent"],
+        saves: [
+          save("m1", 1),
+          inAdvent("a1", 2),
+          inAdvent("a2", 3),
+          inAdvent("a3", 4),
+          inAdvent("a4", 5),
+        ],
+      });
+      renderPane(state);
+
+      expect(folders().map((f) => f.saves.length)).toEqual([1, 3]);
+
+      act(() => {
+        (
+          container.querySelector(".sb-content-see-all") as HTMLButtonElement
+        ).click();
+      });
+
+      expect(filter.value).toBe("saves");
+      expect(folders().map((f) => f.saves.length)).toEqual([1, 4]);
+    });
+  });
+
   it("lists saves in Bible order, not the order they were made", () => {
     const { state } = createState({
       saves: [
@@ -1592,8 +1709,9 @@ describe("YourContentPane", () => {
     ).toEqual(["Psalm 23:4", "Psalm 23:4-6"]);
   });
 
-  it("puts a dot between a save's details, with none left over when there's no folder count", () => {
+  it("shows a save's translation and date, but not how many folders it's in", () => {
     const { state } = createState({
+      saveCategories: ["My Saves", "Sermon prep"],
       saves: [
         save("one-folder", 1),
         { ...save("two-folders", 2), categories: ["My Saves", "Sermon prep"] },
@@ -1601,27 +1719,20 @@ describe("YourContentPane", () => {
     });
     renderPane(state);
 
-    const dots = Array.from(
-      container.querySelectorAll(".sb-content-save-meta")
-    ).map((meta) => meta.querySelectorAll(".sb-content-meta-sep").length);
-    // Translation • date, then • folder count on the second.
-    expect(dots).toEqual([1, 2]);
-  });
-
-  it("counts folders only on a save that's in more than one", () => {
-    const { state } = createState({
-      saves: [
-        save("one-folder", 1),
-        { ...save("two-folders", 2), categories: ["My Saves", "Sermon prep"] },
-      ],
-    });
-    renderPane(state);
-
-    const counts = container.querySelectorAll(".sb-content-save-folders");
-    expect(counts).toHaveLength(1);
+    const metas = Array.from(
+      container
+        .querySelector(".sb-content-save-folder")!
+        .querySelectorAll(".sb-content-save-meta")
+    );
+    expect(metas.map((meta) => meta.textContent)).toEqual([
+      "BSB•Nov 01",
+      "BSB•Nov 01",
+    ]);
     expect(
-      counts[0]!.querySelector(".sb-content-save-folder-count")?.textContent
-    ).toBe("2");
+      metas.map(
+        (meta) => meta.querySelectorAll(".material-symbols-outlined").length
+      )
+    ).toEqual([0, 0]);
   });
 
   it("names saves by book, chapter and verse", () => {
@@ -2460,8 +2571,9 @@ describe("YourContentPane save options", () => {
     expect(removeSave).toHaveBeenCalledWith("b1");
   });
 
-  it("names every folder a save will be deleted from", () => {
+  it("offers to remove a save that's in several folders from just the one it's listed under", () => {
     const created = createState({
+      saveCategories: ["My Saves", "Sermon prep"],
       saves: [{ ...save("b1"), categories: ["My Saves", "Sermon prep"] }],
     });
     act(() => {
@@ -2483,44 +2595,32 @@ describe("YourContentPane save options", () => {
       );
     });
 
-    const dialog = chooseDelete(created.openModal);
-
-    expect(dialog.textContent).toContain(
-      "Delete save for Psalm 23 from My Saves and Sermon prep?"
+    // The save's card under "Sermon prep", the second folder.
+    const menus = container.querySelectorAll<HTMLButtonElement>(
+      ".sb-content-save-menu"
     );
-  });
-
-  it("shows how many folders a save is in, naming them on hover", () => {
-    const created = createState({
-      saves: [{ ...save("b1"), categories: ["My Saves", "Sermon prep"] }],
-    });
+    expect(menus).toHaveLength(2);
     act(() => {
-      render(
-        <YourContentPane
-          state={created.state}
-          onOpenPassage={vi.fn()}
-          onPlayPlaylist={vi.fn()}
-          onEditPlaylist={vi.fn()}
-          onEditAnnotation={vi.fn()}
-          onCreatePlaylist={vi.fn()}
-          onOpenReadingPlan={vi.fn()}
-          onEditReadingPlan={vi.fn()}
-          onCreateReadingPlan={vi.fn()}
-          onEditCustomization={vi.fn()}
-          onCreateCustomization={vi.fn()}
-        />,
-        container
-      );
+      menus[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    const folders = container.querySelector(".sb-content-save-folders")!;
+    expect(menuItems().map(itemLabel)).toEqual(["Edit", "Remove from folder"]);
     expect(
-      folders.querySelector(".sb-content-save-folder-count")?.textContent
-    ).toBe("2");
-    expect(folders.getAttribute("title")).toBe("My Saves and Sermon prep");
-    expect(folders.getAttribute("aria-label")).toBe(
-      "In My Saves and Sermon prep"
+      menuItems().map(
+        (item) => item.querySelector(".sb-context-menu-item-icon")?.textContent
+      )
+    ).toEqual(["edit", "folder_delete"]);
+
+    act(() => {
+      menuItems()[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(created.removeSaveFromCategory).toHaveBeenCalledWith(
+      "b1",
+      "Sermon prep"
     );
+    expect(created.removeSave).not.toHaveBeenCalled();
+    expect(created.openModal).not.toHaveBeenCalled();
   });
 
   it("does not open the passage when the options button is used", () => {

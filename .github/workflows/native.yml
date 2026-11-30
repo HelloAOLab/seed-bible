@@ -252,14 +252,16 @@ jobs:
   ios:
     name: iOS
     needs: web
-    runs-on: macos-latest
+    # macos-latest only carries Xcode 26 (the iOS 26 SDK). The App Store
+    # expects builds made with the newest SDK, which is on GitHub's separate
+    # Xcode image until macos-latest catches up.
+    runs-on: xcode-27
     env:
       VERSION: ${{ needs.web.outputs.version }}
       BUILD_NUMBER: ${{ needs.web.outputs.build-number }}
     steps:
       - uses: actions/checkout@v4
-      # Capacitor 8 needs a current Xcode; pin the newest stable one rather
-      # than whatever the runner image defaults to.
+      # Pick the newest stable Xcode on the image rather than its default.
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
