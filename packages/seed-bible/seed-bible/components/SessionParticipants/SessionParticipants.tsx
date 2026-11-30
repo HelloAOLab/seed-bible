@@ -1,6 +1,5 @@
 import "./SessionParticipants.css";
 import { signal, useSignal } from "@preact/signals";
-import { useRef } from "preact/hooks";
 import type {
   BibleReadingSession,
   ConnectedSessionUser,
@@ -366,9 +365,6 @@ export function TabSessionParticipants({
 }) {
   const { t } = useI18n();
   const users = session.connectedUsers.value;
-  // Ref on the collapsed "Show participants" toggle so "Hide participants"
-  // can return focus there after the list collapses.
-  const toggleButtonRef = useRef<HTMLButtonElement | null>(null);
 
   if (users.length === 0) return null;
 
@@ -378,7 +374,6 @@ export function TabSessionParticipants({
     ).length;
     return (
       <button
-        ref={toggleButtonRef}
         type="button"
         className="sb-tab-participants-toggle"
         aria-expanded="false"
@@ -386,7 +381,16 @@ export function TabSessionParticipants({
           defaultValue: "Show participants",
         })}
         title={t("show-participants", { defaultValue: "Show participants" })}
-        onClick={() => setTabParticipantsListExpanded(true)}
+        onClick={() => {
+          setTabParticipantsListExpanded(true);
+          // The collapsed button unmounts; move focus to the Hide button that
+          // appears in the expanded state.
+          requestAnimationFrame(() => {
+            document
+              .querySelector<HTMLElement>(".sb-tab-participants-collapse")
+              ?.focus({ preventScroll: true });
+          });
+        }}
       >
         {awayCount > 0 &&
           t("session-away-count", {
@@ -416,9 +420,13 @@ export function TabSessionParticipants({
           onClick={() => {
             setTabParticipantsListExpanded(false);
             // The expanded list unmounts; return focus to the collapsed toggle.
-            requestAnimationFrame(() =>
-              toggleButtonRef.current?.focus({ preventScroll: true })
-            );
+            // A ref can't be used here because the collapsed button is in a
+            // different render branch and was unmounted on expand.
+            requestAnimationFrame(() => {
+              document
+                .querySelector<HTMLElement>(".sb-tab-participants-toggle")
+                ?.focus({ preventScroll: true });
+            });
           }}
         />
       </div>

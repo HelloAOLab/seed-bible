@@ -899,8 +899,14 @@ describe("CreateAnnotationForm", () => {
       await flushLazyLoad();
     });
 
+    // The Escape listener is scoped to the form root so only keypresses inside
+    // the form cancel it — not an Escape from an overlaid search/chat panel.
     act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      container
+        .querySelector<HTMLElement>(".sb-discover-panel-layout")!
+        .dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+        );
     });
 
     expect(cancelEditingAnnotation).toHaveBeenCalledTimes(1);
@@ -936,13 +942,24 @@ describe("CreateAnnotationForm", () => {
     });
 
     act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      container
+        .querySelector<HTMLElement>(".sb-discover-panel-layout")!
+        .dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+        );
     });
 
     expect(cancelEditingAnnotation).not.toHaveBeenCalled();
   });
 
   it("returns focus to the trigger element when the form closes", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(
+      (callback: FrameRequestCallback) => {
+        callback(0);
+        return 1;
+      }
+    );
+
     const trigger = document.createElement("button");
     trigger.textContent = "Open annotation";
     document.body.appendChild(trigger);
@@ -964,13 +981,15 @@ describe("CreateAnnotationForm", () => {
       await flushLazyLoad();
     });
 
-    // Close by clearing the editing signal (mimics cancel / save completing).
+    // Unmount the form — DiscoverPane removes it when editingAnnotation becomes
+    // null; focus return runs in the cleanup, not in an effect watching the signal.
     act(() => {
-      annotations.editingAnnotation.value = null;
+      render(null, container);
     });
 
     expect(document.activeElement).toBe(trigger);
     trigger.remove();
+    vi.restoreAllMocks();
   });
 
   it("autofocuses the editor when creating a new annotation", async () => {

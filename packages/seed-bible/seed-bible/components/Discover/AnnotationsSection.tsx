@@ -406,13 +406,51 @@ function AnnotationItem(props: {
             className="sb-context-menu-item--danger"
             onClick={(e) => {
               e.stopPropagation();
+              // Record the IDs of the notes next to this one. IDs rather than
+              // elements, because the whole group (and its DOM nodes) goes
+              // when its last note is deleted.
+              const allItems = Array.from(
+                document.querySelectorAll<HTMLElement>("[data-annotation-id]")
+              );
+              const idx = allItems.findIndex(
+                (el) => el.dataset.annotationId === annotation.id
+              );
+              const nextId =
+                (idx >= 0 ? allItems[idx + 1] : undefined)?.dataset
+                  .annotationId ?? null;
+              const prevId =
+                (idx > 0 ? allItems[idx - 1] : undefined)?.dataset
+                  .annotationId ?? null;
               openDeleteAnnotationConfirm(
                 modals,
                 annotations,
                 annotation,
                 label,
                 toast,
-                { replyCount: replies.length }
+                {
+                  replyCount: replies.length,
+                  erase: async () => {
+                    await annotations.deleteAnnotationAndRefresh(annotation);
+                    // Once the list has rebuilt, focus the next note's menu,
+                    // else the previous one's, else the section heading or
+                    // the create button when nothing is left.
+                    requestAnimationFrame(() => {
+                      const focusById = (id: string | null) =>
+                        id
+                          ? document.querySelector<HTMLElement>(
+                              `[data-annotation-id="${id}"] .sb-annotation-item-menu`
+                            )
+                          : null;
+                      (
+                        focusById(nextId) ??
+                        focusById(prevId) ??
+                        document.querySelector<HTMLElement>(
+                          ".sb-discover-section-title, .sb-dcp-create-btn"
+                        )
+                      )?.focus({ preventScroll: true });
+                    });
+                  },
+                }
               );
             }}
           >

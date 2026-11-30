@@ -170,6 +170,8 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
   const [editorEmpty, setEditorEmpty] = useState(!editing?.data.html);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Ref to the form's root element, used to scope the Escape listener.
+  const formRootRef = useRef<HTMLDivElement | null>(null);
 
   // Tell AnnotationsManager how to detect unsaved text for this mount, so
   // other entry points (verse-number clicks, cancel, opening another note)
@@ -197,32 +199,48 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
     };
   }, [annotations, editing?.id]);
 
-  // Capture the element that opened the form; return focus to it when the
-  // form closes (save, cancel or back — anything that clears `editing`).
-  const formTriggerRef = useRef<HTMLElement | null>(null);
+  // The form has key={editing.id}, so it mounts once per note and unmounts
+  // when editing ends. Capture the element that had focus when the form
+  // opened and return focus to it on unmount (save, cancel, or back).
+  //
+  // If the trigger came from the ⋮ → Edit path, the annotation list is
+  // removed while the form is open and rebuilt on close, so the ⋮ button
+  // won't be in the DOM (isConnected = false). In that case fall back to
+  // the rebuilt row's ⋮ button, found by the annotation's id.
   useEffect(() => {
-    if (editing) {
-      formTriggerRef.current = document.activeElement as HTMLElement | null;
-    } else {
-      const trigger = formTriggerRef.current;
-      formTriggerRef.current = null;
-      if (trigger)
-        requestAnimationFrame(() => trigger.focus({ preventScroll: true }));
-    }
-  }, [editing !== null]);
+    const trigger = document.activeElement as HTMLElement | null;
+    const annotationId = editing?.id;
+    return () => {
+      requestAnimationFrame(() => {
+        if (trigger?.isConnected) {
+          trigger.focus({ preventScroll: true });
+        } else if (annotationId) {
+          document
+            .querySelector<HTMLElement>(
+              `[data-annotation-id="${annotationId}"] .sb-annotation-item-menu`
+            )
+            ?.focus({ preventScroll: true });
+        }
+      });
+    };
+  }, []);
 
-  // Escape cancels without saving, mirroring the Cancel button.
+  // Escape cancels without saving — but only when focus is inside this form.
+  // Listening on the form root (not window) means an Escape pressed in a
+  // search panel, chat panel, or context menu that is overlaid on top of
+  // the reader does NOT also discard the note being written here.
   useEffect(() => {
-    if (!editing) return;
+    const root = formRootRef.current;
+    if (!root) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !savingRef.current) {
+      if (e.key === "Escape" && !e.defaultPrevented && !savingRef.current) {
         e.preventDefault();
         annotations.cancelEditingAnnotation();
       }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [editing !== null]);
+    root.addEventListener("keydown", handleKeyDown);
+    return () => root.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   if (!editing) {
     return null;
@@ -292,6 +310,7 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
 
   return (
     <DiscoverPanelLayout
+      ref={formRootRef}
       title={
         <CreateAnnotationTitle
           annotations={annotations}

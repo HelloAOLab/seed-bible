@@ -16,7 +16,7 @@ import type { BibleReadingSession } from "../../managers/SessionsManager";
 import { translateTitle } from "../../app/utils";
 import { handleVerticalListKeyNav } from "../../app/keyboardNav";
 import type { ChatsManager } from "../../managers/ChatsManager";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { FeaturesManager } from "../../managers/FeaturesManager";
 import type { AppState } from "../../managers/SeedBibleStateManager";
 
@@ -81,6 +81,20 @@ export function BelowReaderToolbar(props: BelowReaderToolbarProps) {
   const { t } = useI18n();
   const [selectedToolId, setSelectedToolId] = useState<string | null>(null);
   const triggerRefs = useRef(new Map<string, HTMLButtonElement | null>());
+
+  // When a tool menu opens, move focus to its first enabled item.
+  useEffect(() => {
+    if (!selectedToolId) return;
+    requestAnimationFrame(() => {
+      const btn = triggerRefs.current.get(selectedToolId);
+      const container = btn?.closest<HTMLElement>(
+        ".sb-below-reader-toolbar-item"
+      );
+      container
+        ?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')
+        ?.focus({ preventScroll: true });
+    });
+  }, [selectedToolId]);
 
   return (
     <div className="sb-below-reader-toolbar">

@@ -1,6 +1,7 @@
 import "./DiscoverPane.css";
 import "./DiscoverPanelHeader.css";
 import type { ComponentChild, ComponentChildren } from "preact";
+import { forwardRef } from "preact/compat";
 import { CloseButton } from "../CloseButton/CloseButton";
 
 interface DiscoverPanelHeaderProps {
@@ -39,17 +40,18 @@ export function DiscoverPanelHeader(props: DiscoverPanelHeaderProps) {
  * A Discover sub-view inside the side pane: a `DiscoverPanelHeader` pinned to
  * the top, with `children` scrolling beneath it.
  */
-export function DiscoverPanelLayout(
-  props: DiscoverPanelHeaderProps & {
+export const DiscoverPanelLayout = forwardRef<
+  HTMLDivElement,
+  DiscoverPanelHeaderProps & {
     /** Extra classes for the scrolling body, next to `sb-discover-pane`. */
     bodyClassName?: string;
     children: ComponentChildren;
   }
-) {
+>(function DiscoverPanelLayout(props, ref) {
   const { bodyClassName, children, ...header } = props;
 
   return (
-    <div className="sb-discover-panel-layout">
+    <div ref={ref} className="sb-discover-panel-layout">
       <DiscoverPanelHeader {...header} />
       <div
         className={`sb-discover-pane sb-discover-panel-layout-body${
@@ -60,4 +62,4 @@ export function DiscoverPanelLayout(
       </div>
     </div>
   );
-}
+});
