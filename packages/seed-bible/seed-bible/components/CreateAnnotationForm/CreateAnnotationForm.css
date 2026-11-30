@@ -1,5 +1,9 @@
 .sb-annotation-editor {
-  /* min-height: 8rem; */
+  /* The pane body is a scrolling flex column, and `.sb-text-input`'s own
+     min-height drops the "never shrink below the content" default, so
+     without this the box is squeezed to the space left and long notes spill
+     out of it instead of the pane scrolling. */
+  flex-shrink: 0;
   margin-bottom: 8px;
 }
 
