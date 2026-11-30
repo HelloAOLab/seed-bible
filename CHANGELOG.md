@@ -33,7 +33,7 @@
 
 ### 🐛 Fixed
 
-- The note editor grows to fit a long note again, instead of the text spilling out past its border. ([#2266](https://github.com/HelloAOLab/seed-bible/issues/2266))
+- The note editor grows with a long note, up to half the screen, then scrolls inside its box, instead of the text spilling out past its border. ([#2266](https://github.com/HelloAOLab/seed-bible/issues/2266))
 
 ### 🗑️ Removed
 
