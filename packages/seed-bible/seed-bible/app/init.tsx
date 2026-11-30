@@ -4,10 +4,13 @@ import { render } from "preact";
 import { readInjectedConfig } from "../app/appConfig";
 import { readInjectedApiResponseSnapshot } from "../app/apiResponseSeed";
 import { readInjectedCustomizationSeed } from "../app/customizationSeed";
+import { readInjectedFriendLinkSeed } from "../app/friendLinkSeed";
 import { readTrustedSharedPageSeeds } from "../app/sharedPageSeeds";
 import { createSeedBibleState } from "../managers/SeedBibleStateManager";
+import { setDefaultI18n } from "../i18n/I18nManager";
 import {
   decideStartupHydration,
+  hasServerRenderedContent,
   isRenderedByThisBuild,
   type HydrationDecision,
 } from "../app/hydrationGate";
@@ -17,8 +20,30 @@ import {
   recordPageLoadOutcome,
   startWebVitalsBreakdownReporting,
 } from "../app/webVitalsBreakdown";
+import {
+  devToolsUnlocked,
+  hasDevToolsOn,
+  initDevToolsUnlock,
+  removeDevToolsFlag,
+} from "./devTools/devToolsUnlock";
 
 startWebVitalsBreakdownReporting();
+
+// Fetched only when this browser unlocked the developer tools and left one on.
+// The native-build test is spelled out so the bundler can leave the tools out
+// of the native apps entirely (see SettingsPage's DeveloperSettingsView).
+const devToolsFlagInUrl = initDevToolsUnlock();
+if (
+  import.meta.env.MODE !== "native" &&
+  devToolsUnlocked.peek() &&
+  hasDevToolsOn()
+) {
+  void import("./devTools/devTools")
+    .then((m) => m.startDevTools())
+    // Offline, or removed by a deploy since the page loaded: the tools just
+    // stay off for this page.
+    .catch(() => {});
+}
 
 // Config (base path + asset host, plus SSR-verification metadata) injected
 // by the host server. Reading it on the client is what lets the hydration
@@ -51,6 +76,9 @@ const {
   readingPlan: initialReadingPlanPageSeed,
 } = readTrustedSharedPageSeeds(config, __GIT_COMMIT__);
 
+// Same, for the profile an `?addFriend=` link opens on.
+const initialFriendLinkSeed = readInjectedFriendLinkSeed();
+
 const container = document.getElementById("app") ?? document.body;
 
 console.log("Starting APP");
@@ -62,12 +90,18 @@ console.log("Starting APP");
 // gets replaced.
 const state = createSeedBibleState({
   config,
+  measureViewport: !hasServerRenderedContent(config, container),
   apiResponseSnapshot,
   initialCustomizationSeed,
   revalidateInitialCustomizationSeed,
   initialPlaylistPageSeed,
   initialReadingPlanPageSeed,
+  initialFriendLinkSeed,
 });
+
+// So a shared component an extension renders in a root of its own speaks the
+// app's language too.
+setDefaultI18n(state.i18n);
 
 /**
  * Every initial tab's chapter fetch is already in flight by the time
@@ -151,7 +185,12 @@ void Promise.all([state.i18n.ready, waitForThisPagesChapterLoads()]).then(
         `Hydration skipped (${decision.reason}); falling back to render().`
       );
       recordPageLoadOutcome(`rendered:${decision.reason}`);
+      // No server markup to match, so draw for the real window rather than
+      // the server's guess (in the same task, so nothing paints in between).
+      state.app.applyViewport();
       render(app, container);
     }
+
+    if (devToolsFlagInUrl) removeDevToolsFlag(state.navigation);
   }
 );

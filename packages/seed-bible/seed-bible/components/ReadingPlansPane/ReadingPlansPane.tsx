@@ -1,3 +1,5 @@
+import { Spinner } from "../Spinner/Spinner";
+import { EmptyState } from "../EmptyState/EmptyState";
 import "./ReadingPlansPane.css";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
@@ -23,6 +25,7 @@ import type {
 } from "../../managers/PlaylistManager";
 import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import type { ModalManager } from "../../managers/ModalManager";
+import type { AppState } from "../../managers/SeedBibleStateManager";
 import type { Friend, FriendsManager } from "../../managers/FriendsManager";
 import { getUserAnimalVisual } from "../../managers/SessionsManager";
 import { Avatar } from "../Avatar/Avatar";
@@ -36,6 +39,8 @@ import { ReadingPlanDetail } from "./ReadingPlanDetail";
 import { ReadingPlanOptionsMenu } from "./ReadingPlanOptionsMenu";
 import { HeroImageThumb } from "../HeroImageField/HeroImageField";
 import type { ScriptureChapterLoader } from "../PlaylistItemInlinePreview/PlaylistItemInlinePreview";
+import { Button } from "../Button/Button";
+import { IconButton } from "../IconButton/IconButton";
 
 interface ReadingPlansPaneProps {
   readingPlans: ReadingPlansManager;
@@ -73,6 +78,13 @@ interface ReadingPlansPaneProps {
   ) => void;
   /** Shown after a plan share URL is copied. Optional — copy still works without it. */
   toast?: (message: string) => void;
+  /** Lets a plan's Share open the share sheet rather than only copy its link. */
+  app?: AppState;
+  /**
+   * Returns to the screen that opened the pane, when leaving a plan that screen
+   * opened directly. The same callback the header's back button gets.
+   */
+  onBack?: () => void;
 }
 
 type ReadingPlansView = "list" | "edit" | "detail";
@@ -229,15 +241,21 @@ export async function openReadingPlanEditor(
 }
 
 /**
- * Opens the editor on a new plan. An in-flight draft is resumed rather than
+ * Opens the editor on a new plan. An in-flight new plan is resumed rather than
  * thrown away — the user may have stepped out of the editor to go read and add
- * a passage from the verse toolbar.
+ * a passage from the verse toolbar. An edit to a published plan is not: the
+ * user asked for a new plan, and the published copy is untouched until saved.
+ *
+ * Exported for the same reason as {@link openReadingPlanDetail}.
  */
-function openPlanCreate(readingPlans: ReadingPlansManager) {
-  if (!readingPlans.editingReadingPlan.peek()) {
+export function openPlanCreate(
+  readingPlans: ReadingPlansManager,
+  options: OpenPlanOptions = {}
+) {
+  if (!readingPlans.editingReadingPlan.peek()?.isNew) {
     readingPlans.startEditingReadingPlan();
   }
-  readingPlansView.value = "edit";
+  showPlan("edit", options);
 }
 
 /**
@@ -253,6 +271,19 @@ function backToPlansList(readingPlans: ReadingPlansManager) {
     void readingPlans.selectReadingPlanProgress(null);
   }
   showPlansList();
+}
+
+/**
+ * Leaves a plan or the editor through `leave`, which shows the list. When
+ * another screen opened the pane straight onto that plan, the user never saw
+ * the list, so `onBack` then takes them back to that screen instead.
+ */
+function leavePlan(onBack: (() => void) | undefined, leave: () => void) {
+  const leavesPane = !!onBack && planBackLeavesPane.peek();
+  leave();
+  if (leavesPane) {
+    onBack();
+  }
 }
 
 /**
@@ -313,22 +344,18 @@ export function ReadingPlansPaneLeading(props: {
     return null;
   }
   return (
-    <button
-      type="button"
-      className="sb-pane-header-button sb-rp-pane-back"
+    <IconButton
+      className="sb-rp-pane-back"
+      icon="arrow_back"
+      label={t("back", { defaultValue: "Back" })}
       onClick={() => {
-        if (!onList) {
-          backToPlansList(readingPlans);
-        }
-        if (leavesPane) {
-          onBack();
+        if (onList) {
+          onBack?.();
+        } else {
+          leavePlan(onBack, () => backToPlansList(readingPlans));
         }
       }}
-      aria-label={t("back", { defaultValue: "Back" })}
-      title={t("back", { defaultValue: "Back" })}
-    >
-      <MaterialIcon>arrow_back</MaterialIcon>
-    </button>
+    />
   );
 }
 
@@ -341,8 +368,11 @@ export function ReadingPlansPaneActions(props: {
     return null;
   }
   return (
-    <button
-      type="button"
+    <Button
+      variant="primary"
+      size="sm"
+      shape="pill"
+      icon="add"
       className="sb-reading-plans-create"
       onClick={() => openPlanCreate(props.readingPlans)}
       aria-label={t("create-reading-plan", {
@@ -350,8 +380,8 @@ export function ReadingPlansPaneActions(props: {
       })}
       title={t("create-reading-plan", { defaultValue: "Create reading plan" })}
     >
-      + {t("create-menu", { defaultValue: "Create" })}
-    </button>
+      {t("create-menu", { defaultValue: "Create" })}
+    </Button>
   );
 }
 
@@ -374,6 +404,8 @@ export function ReadingPlansPane(props: ReadingPlansPaneProps) {
     onOpenScripture,
     onPlayReadings,
     toast,
+    app,
+    onBack,
   } = props;
   // The view outlives this component, so closing the pane to go read and add a
   // passage brings the user back to the editor they were in, not to the list.
@@ -411,8 +443,8 @@ export function ReadingPlansPane(props: ReadingPlansPaneProps) {
         os={os}
         login={login}
         gallery={gallery}
-        onCancel={() => backToPlansList(readingPlans)}
-        onSaved={closeEditor}
+        onCancel={() => leavePlan(onBack, () => backToPlansList(readingPlans))}
+        onSaved={() => leavePlan(onBack, closeEditor)}
       />
     );
   }
@@ -426,6 +458,7 @@ export function ReadingPlansPane(props: ReadingPlansPaneProps) {
         onOpenScripture={onOpenScripture}
         onPlayReadings={onPlayReadings}
         toast={toast}
+        app={app}
         onEdit={() => {
           const plan = readingPlans.selectedReadingPlan.peek();
           if (plan) {
@@ -449,6 +482,7 @@ export function ReadingPlansPane(props: ReadingPlansPaneProps) {
       onEdit={(plan) => void editPlan(plan)}
       onRestart={(plan) => void restartPlan(plan)}
       toast={toast}
+      app={app}
     />
   );
 }
@@ -476,6 +510,7 @@ interface ReadingPlansListProps {
   /** Starts a completed plan over on a fresh progress, then opens it. */
   onRestart: (plan: ReadingPlanMetadata) => void;
   toast?: (message: string) => void;
+  app?: AppState;
 }
 
 /** Resolves a book id to its display name, for reading labels/typeaheads. */
@@ -509,6 +544,7 @@ function ReadingPlansList(props: ReadingPlansListProps) {
     onEdit,
     onRestart,
     toast,
+    app,
   } = props;
   const { t } = useI18n();
   // Deleting a plan erases it for good, so the button asks once first rather
@@ -575,6 +611,7 @@ function ReadingPlansList(props: ReadingPlansListProps) {
       fullPlan={row.full}
       onEdit={() => onEdit(row.meta)}
       modals={modals}
+      app={app}
       toast={toast}
     />
   );
@@ -594,12 +631,12 @@ function ReadingPlansList(props: ReadingPlansListProps) {
     <div className="sb-reading-plans-pane">
       <div className="sb-reading-plans-scroll">
         {rows.length === 0 && drafts.length === 0 ? (
-          <div className="sb-reading-plans-empty">
+          <EmptyState className="sb-reading-plans-empty" size="panel">
             {t("reading-plans-empty", {
               defaultValue:
                 "You don't have any reading plans yet. Create one to get started.",
             })}
-          </div>
+          </EmptyState>
         ) : (
           <>
             {hero && hero.summary?.next ? (
@@ -632,11 +669,11 @@ function ReadingPlansList(props: ReadingPlansListProps) {
                   </span>
                 </div>
                 <span className="sb-rp-today-go" aria-hidden="true">
-                  <MaterialIcon>
-                    {openingId === hero.planId
-                      ? "hourglass_top"
-                      : "arrow_forward"}
-                  </MaterialIcon>
+                  {openingId === hero.planId ? (
+                    <Spinner size="1.5rem" />
+                  ) : (
+                    <MaterialIcon>arrow_forward</MaterialIcon>
+                  )}
                 </span>
               </button>
             ) : null}
@@ -686,11 +723,11 @@ function ReadingPlansList(props: ReadingPlansListProps) {
                           </span>
                         </span>
                       </button>
-                      <button
-                        type="button"
-                        className={`sb-rp-restart${
-                          confirming ? " sb-rp-restart-danger" : ""
-                        }`}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        tone={confirming ? "danger" : "neutral"}
+                        className="sb-rp-restart"
                         onClick={() => {
                           if (!confirming) {
                             setConfirmDeleteId(planId);
@@ -707,7 +744,7 @@ function ReadingPlansList(props: ReadingPlansListProps) {
                           : t("reading-plan-discard-draft", {
                               defaultValue: "Discard",
                             })}
-                      </button>
+                      </Button>
                     </div>
                   );
                 })}
@@ -788,9 +825,16 @@ function ReadingPlansList(props: ReadingPlansListProps) {
                             </span>
                           </span>
                         </button>
-                        <MaterialIcon className="sb-rp-card-chevron">
-                          {opening ? "hourglass_top" : "arrow_forward"}
-                        </MaterialIcon>
+                        {opening ? (
+                          <Spinner
+                            size="1.5rem"
+                            className="sb-rp-card-chevron"
+                          />
+                        ) : (
+                          <MaterialIcon className="sb-rp-card-chevron">
+                            arrow_forward
+                          </MaterialIcon>
+                        )}
                         {optionsMenu(row)}
                       </div>
                       <PlanLoadError planId={row.planId} />
@@ -848,15 +892,16 @@ function ReadingPlansList(props: ReadingPlansListProps) {
                             </span>
                           </span>
                         </button>
-                        <button
-                          type="button"
+                        <Button
+                          variant="ghost"
+                          size="sm"
                           className="sb-rp-restart"
                           onClick={() => onRestart(row.meta)}
                         >
                           {t("reading-plan-restart", {
                             defaultValue: "Restart",
                           })}
-                        </button>
+                        </Button>
                         {optionsMenu(row)}
                       </div>
                       <PlanLoadError planId={row.planId} />
@@ -1123,9 +1168,13 @@ function ActivePlanCard(props: {
         {props.openLabel ? (
           <span className="sb-rp-card-open-label">{props.openLabel}</span>
         ) : null}
-        <MaterialIcon className="sb-rp-card-chevron">
-          {opening ? "hourglass_top" : "arrow_forward"}
-        </MaterialIcon>
+        {opening ? (
+          <Spinner size="1.5rem" className="sb-rp-card-chevron" />
+        ) : (
+          <MaterialIcon className="sb-rp-card-chevron">
+            arrow_forward
+          </MaterialIcon>
+        )}
         {menu}
       </div>
 

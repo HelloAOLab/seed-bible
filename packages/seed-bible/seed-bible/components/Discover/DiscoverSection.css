@@ -1,0 +1,31 @@
+.sb-discover-section {
+  margin-bottom: 16px;
+}
+
+.sb-discover-section-title {
+  margin: 0 0 6px;
+  font-size: var(--sb-font-size-13);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
+}
+.sb-discover-empty {
+  --sb-empty-state-padding: 0.75rem 0.5rem;
+  --sb-empty-state-font-size: var(--sb-font-size-13);
+}
+
+.sb-discover-empty-action {
+  display: inline;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--sb-primary-color);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sb-discover-empty-action:hover {
+  text-decoration: underline;
+}

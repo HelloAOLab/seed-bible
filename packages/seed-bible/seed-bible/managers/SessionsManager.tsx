@@ -3,6 +3,7 @@ import {
   computed,
   effect,
   signal,
+  untracked,
   type ReadonlySignal,
 } from "@preact/signals";
 import {
@@ -11,6 +12,7 @@ import {
   type InitialBibleReadingOptions,
   type VerseDecoration,
   type VerseDecorationInput,
+  type VisibleVerseRange,
 } from "../managers/BibleReadingManager";
 import type { HighlightsManager } from "../managers/HighlightsManager";
 import type { BibleReadingExtensionManager } from "../managers/BibleReadingExtensionManager";
@@ -24,6 +26,10 @@ import type {
 import { v4 as uuid } from "uuid";
 import type { I18nManager } from "../i18n/I18nManager";
 import type { AnnotationsManager } from "./AnnotationsManager";
+import type { DiscoverManager } from "./DiscoverManager";
+import type { SettingsManager } from "./SettingsManager";
+import { toShareableUrl } from "../app/publicLinks";
+import { createServerClock, type ServerClock } from "./ServerClock";
 
 export interface ConnectionSessionUserVisual {
   defaultIcon: string;
@@ -78,6 +84,50 @@ interface SessionData {
   scrollToVerse: number | null;
 }
 
+export type SessionGroupPosition = Readonly<SessionData>;
+
+/** A host asking one participant to come back to where the group is reading. */
+export interface ComeBackRequest {
+  /** Fresh per request, so asking the same person again reads as new. */
+  id: string;
+  fromConnectionId: string;
+  fromUserId: string | null;
+  sentAtMs: number;
+}
+
+/** How long after asking someone to come back a host can ask them again. */
+export const COME_BACK_REQUEST_COOLDOWN_MS = 30_000;
+
+/**
+ * How long after the group moves that someone still on a chapter it just left
+ * counts as with the group. Their reader has to load the new chapter and
+ * broadcast it back before their position catches up, and without this every
+ * follower would flash as away on each page turn.
+ */
+export const GROUP_MOVE_GRACE_MS = 5_000;
+
+function parseComeBackRequest(value: unknown): ComeBackRequest | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.id !== "string" ||
+    typeof record.fromConnectionId !== "string" ||
+    typeof record.sentAtMs !== "number" ||
+    !Number.isFinite(record.sentAtMs)
+  ) {
+    return null;
+  }
+  return {
+    id: record.id,
+    fromConnectionId: record.fromConnectionId,
+    fromUserId:
+      typeof record.fromUserId === "string" ? record.fromUserId : null,
+    sentAtMs: record.sentAtMs,
+  };
+}
+
 /**
  * Where a new session should begin reading.
  *
@@ -94,6 +144,60 @@ export type SessionStartPosition = Pick<
   "initialTranslationId" | "initialBookId" | "initialChapterNumber"
 >;
 export type VerseSelectionEffectVisibility = "hosts-only" | "everyone" | "none";
+
+/**
+ * Whose viewing-area bars a shared session draws beside the chapter.
+ *
+ * "auto" is the default: everyone while fewer than
+ * `VIEWING_AREA_HOSTS_ONLY_MIN_USERS` people are connected, and only hosts
+ * from that many on. A host can set "everyone" or "hosts-only" instead.
+ */
+export type ViewingAreaVisibility = "auto" | "everyone" | "hosts-only";
+
+/**
+ * A person's own choice of whose bars they see. "default" follows the
+ * session. "hosts-only" hides other people's bars on this screen, including
+ * when the session is set to everyone. "everyone" cannot widen a session
+ * the host has set to hosts only.
+ */
+export type ViewingAreaPreference = "default" | "everyone" | "hosts-only";
+
+/**
+ * Connected people at which "auto" switches from everyone's bars to hosts
+ * only. Past this the gutter starts to crowd.
+ */
+export const VIEWING_AREA_HOSTS_ONLY_MIN_USERS = 4;
+
+/**
+ * Whose bars to draw. Hosts only from either the session or this person
+ * hides other bars. A personal "everyone" applies on automatic and when the
+ * session is showing everyone, and does not widen a hosts-only session.
+ * "auto" with no personal choice follows `connectedUserCount`. Hosts-only
+ * falls back to everyone when no host is connected, so the margin is not
+ * left blank.
+ */
+export function resolveViewingAreaVisibility(
+  sessionVisibility: ViewingAreaVisibility | null | undefined,
+  connectedUserCount: number,
+  preference: ViewingAreaPreference | null | undefined = "default",
+  hostConnected = true
+): "everyone" | "hosts-only" {
+  let mode: "everyone" | "hosts-only";
+  if (sessionVisibility === "hosts-only" || preference === "hosts-only") {
+    mode = "hosts-only";
+  } else if (sessionVisibility === "everyone" || preference === "everyone") {
+    mode = "everyone";
+  } else {
+    mode =
+      connectedUserCount >= VIEWING_AREA_HOSTS_ONLY_MIN_USERS
+        ? "hosts-only"
+        : "everyone";
+  }
+  if (mode === "hosts-only" && !hostConnected) {
+    return "everyone";
+  }
+  return mode;
+}
 
 export interface SessionOptions {
   allowedNavigators: string[] | null;
@@ -132,6 +236,12 @@ export interface SessionOptions {
    */
   coHostUserIds: string[];
   verseSelectionEffectVisibility: VerseSelectionEffectVisibility;
+  /**
+   * Whose viewing-area bars are drawn beside the chapter. See
+   * `ViewingAreaVisibility`. Each person can still choose hosts only for
+   * their own screen. They cannot widen a hosts-only session.
+   */
+  viewingAreaVisibility: ViewingAreaVisibility;
 }
 
 /**
@@ -148,6 +258,216 @@ export function isSessionHost(
   return (
     options.hostUserId === sessionId ||
     (options.coHostUserIds ?? []).includes(sessionId)
+  );
+}
+
+/**
+ * What the host (or a co-host) wants the session to hear.
+ *
+ * `position` is seconds for a recording and a verse index for speech, in the
+ * leader's own narration. A follower on that same translation, with the same
+ * kind of audio, seeks to `position`. Anyone on a different translation, or
+ * hearing read-aloud instead of a recording, seeks to `verseNumber` instead —
+ * narrators don't share a clock.
+ */
+export interface SharedAudioPlaybackCommand {
+  playing: boolean;
+  bookId: string;
+  chapterNumber: number;
+  /** The translation the leader was reading. Not a command to switch. */
+  translationId: string;
+  position: number;
+  unit: "seconds" | "verses";
+  /**
+   * The verse the leader was in, when their player could say. Null before
+   * verse timings have loaded.
+   */
+  verseNumber: number | null;
+}
+
+/**
+ * A {@link SharedAudioPlaybackCommand} as stored in the session, with enough
+ * extra to tell a repeat from a new press and to catch a late joiner up.
+ */
+export interface SharedAudioPlayback extends SharedAudioPlaybackCommand {
+  /**
+   * When playback is at `position`, on the clock `clock` names. Usually when
+   * it was sampled; for a scheduled start, a moment in the future that
+   * playback holds at `position` until.
+   */
+  updatedAtMs: number;
+  /**
+   * Unique per write. Counters collide when two leaders press together, and
+   * a counter that restarts at 1 after a stop looks like a command a follower
+   * already applied.
+   */
+  id: string;
+  /**
+   * Connection that wrote it, so listeners can be told who is playing.
+   * Absent from writes made before this was recorded.
+   */
+  fromConnectionId?: string | null;
+  /**
+   * "server" when `updatedAtMs` is the CasualOS server's time (see
+   * `ServerClock`), so devices whose clocks disagree still agree where the
+   * audio is. Absent when it's the writer's own device time: the writer's
+   * clock hadn't synced yet, or it predates this field.
+   */
+  clock?: "server";
+}
+
+export interface SharedAudioPublishOptions {
+  /**
+   * The server time `position` is reached at, when that isn't now. A playing
+   * command stamped a moment ahead tells every device when to start, so they
+   * all start together instead of each as soon as it hears. Ignored until
+   * this device's server clock has synced.
+   */
+  atServerMs?: number;
+}
+
+/**
+ * "Now" on the clock `playback` was stamped with, for working out how far it
+ * has played since. Falls back to this device's clock while its server clock
+ * hasn't synced, which is the best guess there is.
+ */
+export function sharedAudioClockNow(
+  playback: SharedAudioPlayback,
+  serverNow: number | null
+): number {
+  return playback.clock === "server" && serverNow !== null
+    ? serverNow
+    : Date.now();
+}
+
+/**
+ * What a host or co-host decided their play button does in a session:
+ * plays for everyone, or only on their own device. Asked each time they
+ * start listening afresh, rather than resume.
+ */
+export type SharedAudioShareChoice = "everyone" | "this-device";
+
+/**
+ * How long, in milliseconds, shared audio whose writer has left stays before
+ * a host or co-host clears it.
+ */
+export const ABANDONED_AUDIO_GRACE_MS = 5000;
+
+/** How close a new playing position must be to "where playback should be now" to count as the same command. */
+const SHARED_AUDIO_REPEAT_SECONDS = 0.35;
+
+function createSharedAudioId(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  return `audio-${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
+}
+
+const AUDIO_PLAYBACK_KEY = "current";
+
+function parseSharedAudioPlayback(value: unknown): SharedAudioPlayback | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  const bookId = toStringOrNull(record.bookId);
+  const chapterNumber = toPositiveIntOrNull(record.chapterNumber);
+  const translationId = toStringOrNull(record.translationId);
+  const position = record.position;
+  const updatedAtMs = record.updatedAtMs;
+  const id = toStringOrNull(record.id);
+  const verseNumber = record.verseNumber;
+  if (
+    typeof record.playing !== "boolean" ||
+    !bookId ||
+    chapterNumber === null ||
+    translationId === null ||
+    (record.unit !== "seconds" && record.unit !== "verses") ||
+    typeof position !== "number" ||
+    !Number.isFinite(position) ||
+    position < 0 ||
+    typeof updatedAtMs !== "number" ||
+    !Number.isFinite(updatedAtMs) ||
+    !id ||
+    (verseNumber !== null &&
+      verseNumber !== undefined &&
+      (typeof verseNumber !== "number" ||
+        !Number.isInteger(verseNumber) ||
+        verseNumber <= 0))
+  ) {
+    return null;
+  }
+  return {
+    playing: record.playing,
+    bookId,
+    chapterNumber,
+    translationId,
+    position,
+    unit: record.unit,
+    verseNumber:
+      typeof verseNumber === "number" && verseNumber > 0 ? verseNumber : null,
+    updatedAtMs,
+    id,
+    fromConnectionId: toStringOrNull(record.fromConnectionId),
+    ...(record.clock === "server" ? { clock: "server" as const } : {}),
+  };
+}
+
+/**
+ * Where a playing command has got to by `now`, estimated from the position
+ * it was sampled at. A seek back to that original position is a new command;
+ * a sample taken a moment later, still on the same trajectory, is not.
+ */
+function expectedSharedAudioPosition(
+  current: SharedAudioPlayback,
+  now: number
+): number {
+  if (!current.playing || current.unit !== "seconds") return current.position;
+  const elapsedSeconds = (now - current.updatedAtMs) / 1000;
+  if (!Number.isFinite(elapsedSeconds) || elapsedSeconds <= 0) {
+    return current.position;
+  }
+  return current.position + elapsedSeconds;
+}
+
+function sharedAudioCommandsMatch(
+  current: SharedAudioPlayback | null,
+  next: SharedAudioPlaybackCommand,
+  now: number
+): boolean {
+  if (!current) return false;
+  if (
+    current.playing !== next.playing ||
+    current.bookId !== next.bookId ||
+    current.chapterNumber !== next.chapterNumber ||
+    current.translationId !== next.translationId ||
+    current.unit !== next.unit ||
+    current.verseNumber !== next.verseNumber
+  ) {
+    return false;
+  }
+  if (!next.playing || next.unit !== "seconds") {
+    return current.position === next.position;
+  }
+  return (
+    Math.abs(expectedSharedAudioPosition(current, now) - next.position) <=
+    SHARED_AUDIO_REPEAT_SECONDS
+  );
+}
+
+/**
+ * True when this connected user is the host or a co-host. Checks both ids
+ * because a signed-in host is stored by user id and an anonymous one by
+ * connection id.
+ */
+export function isConnectedUserHost(
+  options: SessionOptions,
+  user: { userId?: string | null; connectionId?: string | null }
+): boolean {
+  return (
+    isSessionHost(options, user.userId ?? null) ||
+    isSessionHost(options, user.connectionId ?? null)
   );
 }
 
@@ -241,6 +561,28 @@ export interface ParticipantReadingPosition {
    */
   firstVerse?: number;
   lastVerse?: number;
+  /**
+   * What else that participant has on screen, by area (see
+   * `BibleReadingState.visibleAreas`): the first and last unit of each.
+   * Absent when there's nothing else, and in entries from older clients.
+   */
+  areas?: Record<string, { first: number; last: number }>;
+}
+
+function parseAreas(
+  value: unknown
+): Record<string, { first: number; last: number }> | null {
+  if (!value || typeof value !== "object") return null;
+  const areas: Record<string, { first: number; last: number }> = {};
+  for (const [key, range] of Object.entries(value)) {
+    if (!range || typeof range !== "object") continue;
+    const first = toPositiveIntOrNull((range as Record<string, unknown>).first);
+    const last = toPositiveIntOrNull((range as Record<string, unknown>).last);
+    if (first !== null && last !== null && last >= first) {
+      areas[key] = { first, last };
+    }
+  }
+  return Object.keys(areas).length > 0 ? areas : null;
 }
 
 function parseParticipantReadingPosition(
@@ -255,10 +597,82 @@ function parseParticipantReadingPosition(
   const lastVerse = toPositiveIntOrNull(record.lastVerse);
   // A half-written range says nothing, so both ends have to be there and in
   // order before it is reported.
+  const areas = parseAreas(record.areas);
+  const withAreas = areas ? { areas } : {};
   if (firstVerse === null || lastVerse === null || lastVerse < firstVerse) {
-    return { bookId, chapterNumber };
+    return { bookId, chapterNumber, ...withAreas };
   }
-  return { bookId, chapterNumber, firstVerse, lastVerse };
+  return { bookId, chapterNumber, firstVerse, lastVerse, ...withAreas };
+}
+
+/** The longest answer to a question step the session keeps, in characters. */
+export const MAX_QUESTION_ANSWER_LENGTH = 4000;
+
+/**
+ * One participant's answer to a playlist's question step, as kept in the
+ * session's `question_answers` map. Who wrote it is copied in when it's
+ * written, so it still reads right after they leave.
+ */
+export interface SessionQuestionAnswer {
+  /** Which question, as the caller names it (see `questionAnswerStepKey`). */
+  stepKey: string;
+  /** The author's user id, or their connection id when signed out. */
+  authorId: string;
+  text: string;
+  updatedAtMs: number;
+  name: string;
+  pictureUrl: string | null;
+  visual: ConnectionSessionUserVisual;
+}
+
+/**
+ * Names a playlist's question step for its answers: everyone in a session
+ * plays the same queue, so its place there (with the playlist, in case the
+ * session plays another) means the same question for all of them.
+ */
+export function questionAnswerStepKey(
+  playlistId: string | null | undefined,
+  index: number
+): string {
+  return `${playlistId ?? "queue"}#${index}`;
+}
+
+function parseQuestionAnswer(value: unknown): SessionQuestionAnswer | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  const stepKey = toStringOrNull(record.stepKey);
+  const authorId = toStringOrNull(record.authorId);
+  const text =
+    typeof record.text === "string"
+      ? record.text.slice(0, MAX_QUESTION_ANSWER_LENGTH)
+      : null;
+  const name = toStringOrNull(record.name);
+  const visual = record.visual as Record<string, unknown> | undefined;
+  const color = toStringOrNull(visual?.color);
+  const defaultIcon = toStringOrNull(visual?.defaultIcon);
+  if (!stepKey || !authorId || !text?.trim() || !name || !color) return null;
+  if (!defaultIcon) return null;
+  const pictureUrl = toStringOrNull(record.pictureUrl);
+  return {
+    stepKey,
+    authorId,
+    text,
+    updatedAtMs:
+      typeof record.updatedAtMs === "number" ? record.updatedAtMs : 0,
+    name,
+    // Shown as an <img>, so only a web address is taken from a peer.
+    pictureUrl:
+      pictureUrl && /^https?:\/\//.test(pictureUrl) ? pictureUrl : null,
+    visual: {
+      color,
+      defaultIcon,
+      colorName: toStringOrNull(visual?.colorName) ?? "",
+    },
+  };
+}
+
+function questionAnswerKey(stepKey: string, authorId: string): string {
+  return `${stepKey}|${authorId}`;
 }
 
 /**
@@ -294,7 +708,14 @@ const DEFAULT_SESSION_OPTIONS: SessionOptions = {
   shareTranslation: false,
   coHostUserIds: [],
   verseSelectionEffectVisibility: "hosts-only",
+  viewingAreaVisibility: "auto",
 };
+
+function parseViewingAreaVisibility(value: unknown): ViewingAreaVisibility {
+  return value === "auto" || value === "everyone" || value === "hosts-only"
+    ? value
+    : DEFAULT_SESSION_OPTIONS.viewingAreaVisibility;
+}
 
 function getSessionDataSnapshot(
   readingState: Pick<
@@ -357,6 +778,9 @@ function getSessionOptionsFromMap(
       rawVerseSelectionEffectVisibility === "none"
         ? rawVerseSelectionEffectVisibility
         : DEFAULT_SESSION_OPTIONS.verseSelectionEffectVisibility,
+    viewingAreaVisibility: parseViewingAreaVisibility(
+      optionsMap.get("viewingAreaVisibility")
+    ),
     endedAt:
       typeof rawEndedAt === "number" && Number.isFinite(rawEndedAt)
         ? rawEndedAt
@@ -395,6 +819,7 @@ function sessionOptionsMatch(
     left.highlightDurationSeconds === right.highlightDurationSeconds &&
     left.verseSelectionEffectVisibility ===
       right.verseSelectionEffectVisibility &&
+    left.viewingAreaVisibility === right.viewingAreaVisibility &&
     left.endedAt === right.endedAt &&
     left.shareTranslation === right.shareTranslation &&
     stringArraysMatch(left.coHostUserIds, right.coHostUserIds)
@@ -601,6 +1026,20 @@ export function getConnectedUserVisualKey(user: {
   return user.userId ?? user.connectionId ?? "anonymous";
 }
 
+/**
+ * Distinct people in a session. One person with the session open in two
+ * tabs counts once. A signed-out guest has no user id, so each of their
+ * connections still counts as its own person.
+ */
+export function countSessionPeople(
+  users: readonly {
+    userId?: string | null;
+    connectionId?: string | null;
+  }[]
+): number {
+  return new Set(users.map((user) => getConnectedUserVisualKey(user))).size;
+}
+
 export interface BibleReadingSession {
   id: string;
   document: SharedDocument;
@@ -621,6 +1060,76 @@ export interface BibleReadingSession {
   participantPositions: ReadonlySignal<
     ReadonlyMap<string, ParticipantReadingPosition>
   >;
+
+  /**
+   * Everyone's answers to the playlist's question steps, oldest first. Kept
+   * for as long as the session is, so someone joining late sees them too.
+   */
+  questionAnswers: ReadonlySignal<readonly SessionQuestionAnswer[]>;
+
+  /**
+   * Shares this participant's answer to a question step, replacing the one
+   * they shared before. Blank text takes their answer back.
+   */
+  setQuestionAnswer: (stepKey: string, text: string) => void;
+
+  /**
+   * Where the group is: the session-wide position that navigators publish
+   * and everyone else follows. Null book/chapter until one has been set.
+   */
+  groupPosition: ReadonlySignal<SessionGroupPosition>;
+
+  /**
+   * True when this reader isn't allowed to move the group and is on a
+   * different chapter from it — they navigated off on their own. Stays false
+   * while a move to the group's position is still loading, so it doesn't
+   * flicker on every chapter the hosts turn to.
+   */
+  isAwayFromGroup: ReadonlySignal<boolean>;
+
+  /** Moves this reader back to the group's current position. */
+  rejoinGroup: () => Promise<void>;
+
+  /**
+   * The connectionIds of everyone, this reader included, who isn't allowed
+   * to move the group and is reading a different chapter from it. Someone
+   * still on a chapter the group only just left isn't counted while their
+   * reader catches up (see `GROUP_MOVE_GRACE_MS`), and someone whose position
+   * isn't known yet isn't guessed away.
+   */
+  participantsAwayFromGroup: ReadonlySignal<ReadonlySet<string>>;
+
+  /**
+   * The latest request to come back sent to each participant, keyed by the
+   * connectionId asked. Kept after it's answered, so hosts can tell when they
+   * last asked someone (see `COME_BACK_REQUEST_COOLDOWN_MS`).
+   */
+  comeBackRequests: ReadonlySignal<ReadonlyMap<string, ComeBackRequest>>;
+
+  /**
+   * How long until hosts may ask `connectionId` to come back again. Timed
+   * from when this device first saw the latest request rather than from its
+   * `sentAtMs`, which comes from the sender's clock and may run ahead or
+   * behind ours. A request already waiting when this reader joined is
+   * treated as long past.
+   */
+  comeBackCooldownRemainingMs: (connectionId: string) => number;
+
+  /**
+   * A host's request for this reader to come back, while it's still waiting
+   * for an answer: they're away from the group and haven't dismissed it or
+   * rejoined. Requests from anyone who isn't a host are ignored.
+   */
+  incomingComeBackRequest: ReadonlySignal<ComeBackRequest | null>;
+
+  /**
+   * Asks the participant on `connectionId` to come back to the group. Does
+   * nothing unless this reader is a host or co-host.
+   */
+  askToComeBack: (connectionId: string) => void;
+
+  /** Answers the incoming request with "not now". */
+  dismissComeBackRequest: () => void;
 
   /**
    * Whether this client's own connection to the shared document is
@@ -668,6 +1177,80 @@ export interface BibleReadingSession {
    * is null or empty every participant may decorate.
    */
   userCanDecorate: (sessionId: string) => boolean;
+
+  /**
+   * The chapter audio the host last told the session to play, or null when
+   * nothing is shared (never started, or the host stopped it). Everyone
+   * else's player follows this.
+   */
+  sharedAudio: ReadonlySignal<SharedAudioPlayback | null>;
+
+  /**
+   * Publishes the host's play, pause, or seek so the rest of the session
+   * hears the same chapter. Returns the stored snapshot, null when playback
+   * was cleared, or false when this client isn't the host or a co-host —
+   * their listening stays on their own device.
+   */
+  publishAudioPlayback: (
+    command: SharedAudioPlaybackCommand | null,
+    publishOptions?: SharedAudioPublishOptions
+  ) => SharedAudioPlayback | null | false;
+
+  /**
+   * Whether this host's own play button plays for everyone or only on this
+   * device, for the listening they last started. They're asked each time
+   * they start listening afresh. Kept on this device only.
+   */
+  audioShareChoice: ReadonlySignal<SharedAudioShareChoice | null>;
+
+  setAudioShareChoice: (choice: SharedAudioShareChoice) => void;
+
+  /**
+   * True once this reader has agreed to hear the host's audio. Until then
+   * their device stays silent when the host plays. Lasts until the host stops
+   * the audio (which ends the audio session) or the reader stops it.
+   */
+  isListeningAlong: ReadonlySignal<boolean>;
+
+  /** Agrees to hear the host's audio on this device. */
+  listenAlong: () => void;
+
+  /** Stops hearing the host's audio, without asking again for this chapter. */
+  stopListeningAlong: () => void;
+
+  /**
+   * True while this reader is listening along but has paused or moved their
+   * own player, so the host's play, pause, and seeks no longer move it.
+   */
+  isListeningOnOwn: ReadonlySignal<boolean>;
+
+  /** Marks this reader's player as off on its own. No-op unless listening along. */
+  listenOnOwn: () => void;
+
+  /** Puts this reader's player back in step with the host's audio. */
+  rejoinGroupAudio: () => void;
+
+  /**
+   * Audio someone else is sharing on the chapter this reader is on, playing
+   * or paused, while this reader hasn't answered yet: what the "listen along"
+   * banner offers.
+   */
+  audioOffer: ReadonlySignal<SharedAudioPlayback | null>;
+
+  /** Answers the audio offer with "not now". */
+  dismissAudioOffer: () => void;
+
+  /** True while the shared audio is this client's own: they're leading it. */
+  leadsSharedAudio: ReadonlySignal<boolean>;
+
+  /** Other connected readers who have agreed to listen along. */
+  audioListeners: ReadonlySignal<ConnectedSessionUser[]>;
+
+  /**
+   * The CasualOS server's time as this device estimates it, or null until
+   * the estimate has settled. Pass it to `sharedAudioClockNow`.
+   */
+  serverNow: () => number | null;
 }
 
 /**
@@ -684,7 +1267,7 @@ export function getSessionUrl(session: BibleReadingSession): URL {
   if (pattern) {
     url.searchParams.set("pattern", pattern);
   }
-  return url;
+  return toShareableUrl(url);
 }
 
 function createSessionId(): string {
@@ -707,13 +1290,18 @@ async function createBibleReadingSession(
   loginManager: LoginManager,
   highlightsManager: HighlightsManager,
   i18nManager: I18nManager,
+  discoverManager: DiscoverManager,
   readingExtensionManager: BibleReadingExtensionManager | undefined,
   id: string,
   defaultOptions?: SessionOptions,
   startPosition?: SessionStartPosition,
-  getAnnotationsManager?: () => AnnotationsManager | undefined
+  getAnnotationsManager?: () => AnnotationsManager | undefined,
+  settingsManager?: SettingsManager,
+  serverClock?: ServerClock
 ): Promise<BibleReadingSession> {
-  const document = await os.getSharedDocument(null, id, "session_data");
+  const document = await os.getSharedDocument(null, id, "session_data", {
+    timeoutMs: 10000,
+  });
   const stateMap =
     document.getMap<SessionData[keyof SessionData]>("reading_state");
 
@@ -727,9 +1315,10 @@ async function createBibleReadingSession(
     // `isShared` last: a caller's start position must not be able to turn a
     // session's reading state back into an unshared one.
     { ...effectiveStartPosition, isShared: true },
-    undefined,
+    discoverManager,
     readingExtensionManager,
-    getAnnotationsManager
+    getAnnotationsManager,
+    settingsManager
   );
   const optionsMap = document.getMap<SessionOptionValue>("options");
   const decorationsMap = document.getMap<SessionDecorationValue>("decorations");
@@ -751,6 +1340,56 @@ async function createBibleReadingSession(
   // in for this.
   const readingPositionsMap =
     document.getMap<ParticipantReadingPosition>("reading_positions");
+  // One shared play/pause for the whole session, written only by the host
+  // (or a co-host). Participants follow `sharedAudio`; their own presses
+  // never land here.
+  const audioPlaybackMap =
+    document.getMap<SharedAudioPlayback>("audio_playback");
+  // Who has agreed to hear the shared audio, keyed by connection and written
+  // only by that connection, so a host can see who is with them.
+  const audioListenersMap = document.getMap<boolean>("audio_listeners");
+  const audioListenerIds = signal<ReadonlySet<string>>(new Set());
+  const syncAudioListeners = () => {
+    const ids = new Set<string>();
+    audioListenersMap.forEach((value, connectionId) => {
+      if (value === true) ids.add(connectionId);
+    });
+    audioListenerIds.value = ids;
+  };
+  syncAudioListeners();
+  const audioListenersSubscription =
+    audioListenersMap.changes.subscribe(syncAudioListeners);
+  const sharedAudio = signal<SharedAudioPlayback | null>(
+    parseSharedAudioPlayback(audioPlaybackMap.get(AUDIO_PLAYBACK_KEY))
+  );
+  // Kept synced for as long as the session is open, so shared audio is
+  // stamped and read in the server's time rather than each device's own.
+  const releaseServerClock = serverClock?.acquire();
+  const syncSharedAudio = () => {
+    const raw = audioPlaybackMap.get(AUDIO_PLAYBACK_KEY);
+    if (raw == null) {
+      if (sharedAudio.peek() !== null) sharedAudio.value = null;
+      return;
+    }
+    const next = parseSharedAudioPlayback(raw);
+    // A value we can't read isn't a stop — leave whatever is already playing
+    // rather than dropping it because one field arrived corrupt.
+    if (!next) return;
+    // Same id means this is our own write arriving back, already reflected
+    // in the signal. Replacing it would look like a new command.
+    if (sharedAudio.peek()?.id === next.id) return;
+    sharedAudio.value = next;
+  };
+  // Answers to playlist question steps, keyed by question and author. Unlike
+  // positions they outlive their author's connection, so a late joiner reads
+  // the whole discussion.
+  const questionAnswersMap =
+    document.getMap<SessionQuestionAnswer>("question_answers");
+  const questionAnswers = signal<readonly SessionQuestionAnswer[]>([]);
+  // Keyed by the connection being asked, so asking someone again replaces the
+  // previous request instead of piling them up.
+  const comeBackRequestsMap =
+    document.getMap<ComeBackRequest>("come_back_requests");
   const options = signal<SessionOptions>(DEFAULT_SESSION_OPTIONS);
   const allUsers = signal<ConnectedSessionUser[]>([]);
   const connectedUsers = signal<ConnectedSessionUser[]>([]);
@@ -792,6 +1431,12 @@ async function createBibleReadingSession(
       if (optionsMap.get("coHostUserIds") === undefined) {
         optionsMap.set("coHostUserIds", defaultOptions.coHostUserIds);
       }
+      if (optionsMap.get("viewingAreaVisibility") === undefined) {
+        optionsMap.set(
+          "viewingAreaVisibility",
+          defaultOptions.viewingAreaVisibility
+        );
+      }
     });
   }
 
@@ -805,6 +1450,43 @@ async function createBibleReadingSession(
   let pendingRemoteSync: SessionData | null = null;
   /** Non-null while `queueRemoteSync`'s drain loop is running. */
   let remoteSyncDrain: Promise<void> | null = null;
+  const isRemoteSyncRunning = signal(false);
+  const groupPosition = signal<SessionGroupPosition>(
+    getSessionDataFromMap(stateMap)
+  );
+  // Chapters ("JHN:3") the group has moved off within the last
+  // `GROUP_MOVE_GRACE_MS`. Every move restarts the window, so a host turning
+  // several pages in a row doesn't strand followers who are a page behind.
+  const recentlyLeftGroupChapters = signal<ReadonlySet<string>>(new Set());
+  let groupMoveGraceTimer: ReturnType<typeof setTimeout> | null = null;
+  const refreshGroupPosition = () => {
+    const next = getSessionDataFromMap(stateMap);
+    const previous = groupPosition.peek();
+    if (sessionDataMatches(next, previous)) {
+      return;
+    }
+    batch(() => {
+      if (
+        previous.bookId &&
+        previous.chapterNumber &&
+        (previous.bookId !== next.bookId ||
+          previous.chapterNumber !== next.chapterNumber)
+      ) {
+        recentlyLeftGroupChapters.value = new Set([
+          ...recentlyLeftGroupChapters.peek(),
+          `${previous.bookId}:${previous.chapterNumber}`,
+        ]);
+        if (groupMoveGraceTimer !== null) {
+          clearTimeout(groupMoveGraceTimer);
+        }
+        groupMoveGraceTimer = setTimeout(() => {
+          groupMoveGraceTimer = null;
+          recentlyLeftGroupChapters.value = new Set();
+        }, GROUP_MOVE_GRACE_MS);
+      }
+      groupPosition.value = next;
+    });
+  };
   /** Armed while a local navigation is waiting to be published to peers. */
   let publishTimer: ReturnType<typeof setTimeout> | null = null;
   /** Armed while our own reading position is waiting to be broadcast. */
@@ -1131,6 +1813,7 @@ async function createBibleReadingSession(
   const queueRemoteSync = (sessionData: SessionData): Promise<void> => {
     pendingRemoteSync = sessionData;
     if (!remoteSyncDrain) {
+      isRemoteSyncRunning.value = true;
       remoteSyncDrain = (async () => {
         try {
           while (pendingRemoteSync) {
@@ -1140,6 +1823,7 @@ async function createBibleReadingSession(
           }
         } finally {
           remoteSyncDrain = null;
+          isRemoteSyncRunning.value = false;
         }
       })();
     }
@@ -1174,9 +1858,11 @@ async function createBibleReadingSession(
     });
   }
 
+  refreshGroupPosition();
   syncDecorationsFromSession();
 
   const mapSubscription = stateMap.changes.subscribe(() => {
+    refreshGroupPosition();
     const nextSessionData = getSessionDataFromMap(stateMap);
 
     if (
@@ -1246,14 +1932,29 @@ async function createBibleReadingSession(
     const range = tabVisible.value
       ? readingState.visibleVerseRange.value
       : null;
+    const visibleAreas = tabVisible.value
+      ? readingState.visibleAreas.value
+      : new Map<string, VisibleVerseRange>();
+    const areas =
+      visibleAreas.size > 0
+        ? {
+            areas: Object.fromEntries(
+              Array.from(visibleAreas, ([key, area]) => [
+                key,
+                { first: area.first, last: area.last },
+              ])
+            ),
+          }
+        : {};
     const next: ParticipantReadingPosition = range
       ? {
           bookId,
           chapterNumber,
           firstVerse: range.first,
           lastVerse: range.last,
+          ...areas,
         }
-      : { bookId, chapterNumber };
+      : { bookId, chapterNumber, ...areas };
     const currentEntry = parseParticipantReadingPosition(
       readingPositionsMap.get(localConnectionId)
     );
@@ -1262,7 +1963,9 @@ async function createBibleReadingSession(
       currentEntry.bookId === next.bookId &&
       currentEntry.chapterNumber === next.chapterNumber &&
       currentEntry.firstVerse === next.firstVerse &&
-      currentEntry.lastVerse === next.lastVerse
+      currentEntry.lastVerse === next.lastVerse &&
+      JSON.stringify(currentEntry.areas ?? {}) ===
+        JSON.stringify(next.areas ?? {})
     ) {
       return;
     }
@@ -1288,6 +1991,7 @@ async function createBibleReadingSession(
     const chapterNumber = readingState.chapterNumber.value;
     const visible = tabVisible.value;
     void readingState.visibleVerseRange.value;
+    void readingState.visibleAreas.value;
 
     // A navigation is always chased by range changes — the old chapter's
     // verses leave the screen and the new one's are measured — so whether this
@@ -1324,6 +2028,124 @@ async function createBibleReadingSession(
       syncParticipantPositions();
     }
   );
+
+  const audioPlaybackSubscription =
+    audioPlaybackMap.changes.subscribe(syncSharedAudio);
+  // The subscription is attached only after the first chapter load. A
+  // play, pause, or seek that landed during that wait is already in the
+  // map and would otherwise sit there until the next press.
+  syncSharedAudio();
+
+  const publishAudioPlayback = (
+    command: SharedAudioPlaybackCommand | null,
+    publishOptions?: SharedAudioPublishOptions
+  ): SharedAudioPlayback | null | false => {
+    if (!isSessionHost(options.peek(), localSessionId.peek())) {
+      return false;
+    }
+
+    if (command === null) {
+      if (
+        sharedAudio.peek() === null &&
+        audioPlaybackMap.get(AUDIO_PLAYBACK_KEY) == null
+      ) {
+        return null;
+      }
+      try {
+        document.transact(() => {
+          audioPlaybackMap.delete(AUDIO_PLAYBACK_KEY);
+        });
+      } catch {
+        return false;
+      }
+      sharedAudio.value = null;
+      return null;
+    }
+
+    const current = sharedAudio.peek();
+    // A repeat of the command already stored (the play button settling, or
+    // our own player echoing a press) must not mint a new id — peers would
+    // treat it as a new seek and jump.
+    const serverNow = serverClock?.now() ?? null;
+    if (
+      current &&
+      sharedAudioCommandsMatch(
+        current,
+        command,
+        sharedAudioClockNow(current, serverNow)
+      )
+    ) {
+      return current;
+    }
+
+    // A start time is only meaningful on the shared clock: without it,
+    // devices can't agree when "a second from now" is.
+    const stampedAt =
+      serverNow !== null && publishOptions?.atServerMs !== undefined
+        ? publishOptions.atServerMs
+        : serverNow;
+    const next: SharedAudioPlayback = {
+      ...command,
+      updatedAtMs: stampedAt ?? Date.now(),
+      id: createSharedAudioId(),
+      fromConnectionId: localConnectionId,
+      ...(stampedAt !== null ? { clock: "server" as const } : {}),
+    };
+    try {
+      document.transact(() => {
+        audioPlaybackMap.set(AUDIO_PLAYBACK_KEY, next);
+      });
+    } catch {
+      return false;
+    }
+    sharedAudio.value = next;
+    return next;
+  };
+
+  const syncQuestionAnswers = () => {
+    const answers: SessionQuestionAnswer[] = [];
+    questionAnswersMap.forEach((value, key) => {
+      const answer = parseQuestionAnswer(value);
+      // An entry only counts under its own key, so nobody can write one in
+      // someone else's name.
+      if (
+        answer &&
+        key === questionAnswerKey(answer.stepKey, answer.authorId)
+      ) {
+        answers.push(answer);
+      }
+    });
+    answers.sort((a, b) => a.updatedAtMs - b.updatedAtMs);
+    questionAnswers.value = answers;
+  };
+  syncQuestionAnswers();
+  const questionAnswersSubscription = questionAnswersMap.changes.subscribe(
+    () => {
+      syncQuestionAnswers();
+    }
+  );
+
+  const setQuestionAnswer = (stepKey: string, text: string) => {
+    const authorId = localSessionId.peek();
+    const key = questionAnswerKey(stepKey, authorId);
+    const trimmed = text.trim();
+    if (!trimmed) {
+      questionAnswersMap.delete(key);
+      return;
+    }
+    const self = currentUser.peek();
+    const visual = self?.visual ?? getUserAnimalVisual(authorId);
+    const answer: SessionQuestionAnswer = {
+      stepKey,
+      authorId,
+      text: trimmed.slice(0, MAX_QUESTION_ANSWER_LENGTH),
+      updatedAtMs: Date.now(),
+      name: self?.profile?.name ?? `User ${authorId.slice(0, 8)}`,
+      pictureUrl: self?.profile?.pictureUrl ?? null,
+      visual,
+    };
+    questionAnswersMap.set(key, answer);
+  };
 
   const subscribeToRemoteClients = () =>
     document.remoteClients.subscribe((event) => {
@@ -1459,6 +2281,7 @@ async function createBibleReadingSession(
         stateMap.set("scrollToVerse", nextSessionData.scrollToVerse);
       }
     });
+    refreshGroupPosition();
   };
 
   const schedulePublish = () => {
@@ -1715,6 +2538,10 @@ async function createBibleReadingSession(
         typeof newOptions.verseSelectionEffectVisibility === "undefined"
           ? currentOptions.verseSelectionEffectVisibility
           : newOptions.verseSelectionEffectVisibility,
+      viewingAreaVisibility:
+        typeof newOptions.viewingAreaVisibility === "undefined"
+          ? currentOptions.viewingAreaVisibility
+          : newOptions.viewingAreaVisibility,
       endedAt:
         typeof newOptions.endedAt === "undefined"
           ? currentOptions.endedAt
@@ -1772,6 +2599,15 @@ async function createBibleReadingSession(
         optionsMap.set(
           "verseSelectionEffectVisibility",
           nextOptions.verseSelectionEffectVisibility
+        );
+      }
+      if (
+        currentOptions.viewingAreaVisibility !==
+        nextOptions.viewingAreaVisibility
+      ) {
+        optionsMap.set(
+          "viewingAreaVisibility",
+          nextOptions.viewingAreaVisibility
         );
       }
 
@@ -1836,6 +2672,16 @@ async function createBibleReadingSession(
     extensionsSubscription?.unsubscribe();
     userProfilesSubscription.unsubscribe();
     readingPositionsSubscription.unsubscribe();
+    audioPlaybackSubscription.unsubscribe();
+    audioListenersSubscription.unsubscribe();
+    stopPublishingListenAlong();
+    stopClearingAbandonedAudio();
+    if (abandonedAudioTimer !== null) clearTimeout(abandonedAudioTimer);
+    releaseServerClock?.();
+    questionAnswersSubscription.unsubscribe();
+    comeBackRequestsSubscription.unsubscribe();
+    stopSettlingComeBackRequests();
+    stopResettingListenAlong();
     remoteClientsSubscription.unsubscribe();
     statusUpdatedSubscription.unsubscribe();
     stopSync();
@@ -1849,6 +2695,10 @@ async function createBibleReadingSession(
       clearTimeout(positionBroadcastTimer);
       positionBroadcastTimer = null;
     }
+    if (groupMoveGraceTimer !== null) {
+      clearTimeout(groupMoveGraceTimer);
+      groupMoveGraceTimer = null;
+    }
     browserDocument?.removeEventListener("visibilitychange", syncTabVisibility);
     // Drop our identity and position entries so peers' lookups for this
     // connection no longer resolve once we're gone.
@@ -1856,11 +2706,297 @@ async function createBibleReadingSession(
       document.transact(() => {
         userProfilesMap.delete(localConnectionId);
         readingPositionsMap.delete(localConnectionId);
+        comeBackRequestsMap.delete(localConnectionId);
+        audioListenersMap.delete(localConnectionId);
       });
     } catch {
       // Best-effort — the entry will simply linger in the CRDT.
     }
     document.unsubscribe();
+  };
+
+  // Off the group's chapter right now, including mid-way through a load
+  // toward it — unlike `isAwayFromGroup`, which hides that window.
+  const isOffGroupChapter = computed(() => {
+    const group = groupPosition.value;
+    if (!group.bookId || !group.chapterNumber) {
+      return false;
+    }
+    return (
+      readingState.bookId.value !== group.bookId ||
+      readingState.chapterNumber.value !== group.chapterNumber
+    );
+  });
+
+  const isAwayFromGroup = computed(
+    () =>
+      !userCanNavigate(localSessionId.value) &&
+      !isRemoteSyncRunning.value &&
+      isOffGroupChapter.value
+  );
+
+  const participantsAwayFromGroup = computed(() => {
+    const away = new Set<string>();
+    const group = groupPosition.value;
+    if (!group.bookId || !group.chapterNumber) {
+      return away;
+    }
+    const recentlyLeft = recentlyLeftGroupChapters.value;
+    for (const user of connectedUsers.value) {
+      if (user.isSelf) {
+        if (isAwayFromGroup.value) {
+          away.add(user.connectionId);
+        }
+        continue;
+      }
+      if (
+        userCanNavigate(user.connectionId) ||
+        (user.userId !== null && userCanNavigate(user.userId))
+      ) {
+        continue;
+      }
+      const position = participantPositions.value.get(user.connectionId);
+      if (
+        !position ||
+        (position.bookId === group.bookId &&
+          position.chapterNumber === group.chapterNumber) ||
+        recentlyLeft.has(`${position.bookId}:${position.chapterNumber}`)
+      ) {
+        continue;
+      }
+      away.add(user.connectionId);
+    }
+    return away;
+  });
+
+  const comeBackRequests = signal<ReadonlyMap<string, ComeBackRequest>>(
+    new Map()
+  );
+  // When this device first saw each request, by request id, on our own clock.
+  const comeBackRequestSeenAtMs = new Map<string, number>();
+  const syncComeBackRequests = (seenAtMs: number) => {
+    const next = new Map<string, ComeBackRequest>();
+    comeBackRequestsMap.forEach((value, connectionId) => {
+      const request = parseComeBackRequest(value);
+      if (request) {
+        next.set(connectionId, request);
+        if (!comeBackRequestSeenAtMs.has(request.id)) {
+          comeBackRequestSeenAtMs.set(request.id, seenAtMs);
+        }
+      }
+    });
+    comeBackRequests.value = next;
+  };
+  // Whatever is already there was sent before we joined, and how long before
+  // can't be told without trusting the sender's clock.
+  syncComeBackRequests(Number.NEGATIVE_INFINITY);
+  const comeBackRequestsSubscription = comeBackRequestsMap.changes.subscribe(
+    () => syncComeBackRequests(Date.now())
+  );
+
+  const comeBackCooldownRemainingMs = (connectionId: string) => {
+    const request = comeBackRequests.value.get(connectionId);
+    if (!request) {
+      return 0;
+    }
+    const seenAtMs =
+      comeBackRequestSeenAtMs.get(request.id) ?? Number.NEGATIVE_INFINITY;
+    return Math.max(0, COME_BACK_REQUEST_COOLDOWN_MS - (Date.now() - seenAtMs));
+  };
+
+  // The id of the last request to this connection that has been answered, or
+  // that arrived when there was nothing to answer. Seeded with whatever was
+  // already addressed here, which was sent before this reader joined.
+  const handledComeBackRequestId = signal<string | null>(
+    comeBackRequests.peek().get(localConnectionId)?.id ?? null
+  );
+
+  const isFromHost = (request: ComeBackRequest) =>
+    isSessionHost(options.value, request.fromUserId) ||
+    isSessionHost(options.value, request.fromConnectionId);
+
+  // A request that reaches a reader who is already with the group has nothing
+  // to ask, so it's settled then — not left to pop up the next time they
+  // wander off.
+  const stopSettlingComeBackRequests = effect(() => {
+    const request = comeBackRequests.value.get(localConnectionId);
+    if (
+      request &&
+      request.id !== handledComeBackRequestId.peek() &&
+      !isOffGroupChapter.value
+    ) {
+      handledComeBackRequestId.value = request.id;
+    }
+  });
+
+  const incomingComeBackRequest = computed(() => {
+    const request = comeBackRequests.value.get(localConnectionId);
+    if (
+      !request ||
+      request.id === handledComeBackRequestId.value ||
+      !isAwayFromGroup.value ||
+      !isFromHost(request)
+    ) {
+      return null;
+    }
+    return request;
+  });
+
+  const dismissComeBackRequest = () => {
+    const request = comeBackRequests.peek().get(localConnectionId);
+    if (request) {
+      handledComeBackRequestId.value = request.id;
+    }
+  };
+
+  const askToComeBack = (connectionId: string) => {
+    const isLocalHost =
+      isSessionHost(options.value, localSessionId.value) ||
+      isSessionHost(options.value, localConnectionId);
+    if (!isLocalHost || connectionId === localConnectionId) {
+      return;
+    }
+    const request: ComeBackRequest = {
+      id: uuid(),
+      fromConnectionId: localConnectionId,
+      fromUserId: loginManager.userId.value ?? null,
+      sentAtMs: Date.now(),
+    };
+    comeBackRequestSeenAtMs.set(request.id, request.sentAtMs);
+    comeBackRequestsMap.set(connectionId, request);
+  };
+
+  // A plain `queueRemoteSync`, so a rejoin and a host's move arriving at the
+  // same moment coalesce into one load toward the newest position.
+  const rejoinGroup = () => {
+    dismissComeBackRequest();
+    return queueRemoteSync(getSessionDataFromMap(stateMap));
+  };
+
+  const audioShareChoice = signal<SharedAudioShareChoice | null>(null);
+  const isListeningAlong = signal(false);
+  const listeningOnOwn = signal(false);
+  const isListeningOnOwn = computed(
+    () => isListeningAlong.value && listeningOnOwn.value
+  );
+  // The chapter whose offer was turned down, as `${bookId}:${chapter}`, so a
+  // host who keeps playing the same chapter doesn't keep asking.
+  const declinedAudioOffer = signal<string | null>(null);
+  const audioChapterKey = (playback: SharedAudioPlayback) =>
+    `${playback.bookId}:${playback.chapterNumber}`;
+
+  // The host stopping ends the audio session: whatever they play next is a
+  // new offer that everyone answers again, whether they joined this one or
+  // turned it down.
+  const stopResettingListenAlong = effect(() => {
+    if (sharedAudio.value !== null) return;
+    untracked(() => {
+      isListeningAlong.value = false;
+      listeningOnOwn.value = false;
+      declinedAudioOffer.value = null;
+    });
+  });
+
+  const stopPublishingListenAlong = effect(() => {
+    const listening = isListeningAlong.value;
+    untracked(() => {
+      if (audioListenersMap.get(localConnectionId) === (listening || undefined))
+        return;
+      try {
+        document.transact(() => {
+          if (listening) audioListenersMap.set(localConnectionId, true);
+          else audioListenersMap.delete(localConnectionId);
+        });
+      } catch {
+        // The document can already be gone; the entry is dropped on dispose.
+      }
+    });
+  });
+
+  const leadsSharedAudio = computed(
+    () => sharedAudio.value?.fromConnectionId === localConnectionId
+  );
+
+  const audioListeners = computed(() => {
+    const ids = audioListenerIds.value;
+    return connectedUsers.value.filter(
+      (user) => !user.isSelf && ids.has(user.connectionId)
+    );
+  });
+
+  // Offered whether it's playing yet or not: a host may set the chapter up
+  // paused and wait for people to join before pressing play.
+  // Stored audio whose writer has left: a host who reloaded never sent the
+  // stop, and comes back as a new connection that didn't write it. Only
+  // judged once our own presence is live, or every command would look
+  // abandoned to someone who has just joined.
+  const sharedAudioAbandoned = computed(() => {
+    const playback = sharedAudio.value;
+    const writer = playback?.fromConnectionId;
+    if (!writer || writer === localConnectionId) return false;
+    const users = connectedUsers.value;
+    if (!isSynced.value || !users.some((user) => user.isSelf)) return false;
+    return !users.some((user) => user.connectionId === writer);
+  });
+
+  // A host or co-host clears an abandoned command, after a grace period so a
+  // writer who only dropped for a moment isn't cut off. Nobody else could:
+  // only its writer may clear a command it wrote.
+  let abandonedAudioTimer: ReturnType<typeof setTimeout> | null = null;
+  let abandonedAudioTimerFor: string | null = null;
+  const stopClearingAbandonedAudio = effect(() => {
+    const abandonedId =
+      sharedAudioAbandoned.value &&
+      isSessionHost(options.value, localSessionId.value)
+        ? (sharedAudio.value?.id ?? null)
+        : null;
+    // People coming and going don't restart the wait for the same command.
+    if (abandonedId !== null && abandonedId === abandonedAudioTimerFor) return;
+    if (abandonedAudioTimer !== null) {
+      clearTimeout(abandonedAudioTimer);
+      abandonedAudioTimer = null;
+    }
+    abandonedAudioTimerFor = abandonedId;
+    if (abandonedId === null) return;
+    abandonedAudioTimer = setTimeout(() => {
+      abandonedAudioTimer = null;
+      abandonedAudioTimerFor = null;
+      if (
+        !sharedAudioAbandoned.peek() ||
+        sharedAudio.peek()?.id !== abandonedId
+      ) {
+        return;
+      }
+      try {
+        document.transact(() => {
+          audioPlaybackMap.delete(AUDIO_PLAYBACK_KEY);
+        });
+        sharedAudio.value = null;
+      } catch {
+        // The document can already be gone.
+      }
+    }, ABANDONED_AUDIO_GRACE_MS);
+  });
+
+  const audioOffer = computed(() => {
+    const playback = sharedAudio.value;
+    if (
+      !playback ||
+      sharedAudioAbandoned.value ||
+      playback.fromConnectionId === localConnectionId ||
+      isListeningAlong.value ||
+      declinedAudioOffer.value === audioChapterKey(playback) ||
+      readingState.bookId.value !== playback.bookId ||
+      readingState.chapterNumber.value !== playback.chapterNumber
+    ) {
+      return null;
+    }
+    return playback;
+  });
+
+  const dismissAudioOffer = () => {
+    const playback = sharedAudio.peek();
+    if (playback) declinedAudioOffer.value = audioChapterKey(playback);
   };
 
   const isHost = (user: ConnectedSessionUser | null): boolean => {
@@ -1882,6 +3018,17 @@ async function createBibleReadingSession(
     connectedUsers,
     currentUser,
     participantPositions,
+    questionAnswers,
+    setQuestionAnswer,
+    groupPosition,
+    isAwayFromGroup,
+    participantsAwayFromGroup,
+    rejoinGroup,
+    comeBackRequests,
+    comeBackCooldownRemainingMs,
+    incomingComeBackRequest,
+    askToComeBack,
+    dismissComeBackRequest,
     isSynced,
     removeSharedDecoration,
     decorationOwner: (decorationId) =>
@@ -1891,6 +3038,35 @@ async function createBibleReadingSession(
     localSessionId,
     userCanNavigate,
     userCanDecorate,
+    sharedAudio,
+    publishAudioPlayback,
+    audioShareChoice,
+    setAudioShareChoice: (choice) => {
+      audioShareChoice.value = choice;
+    },
+    isListeningAlong,
+    listenAlong: () => {
+      declinedAudioOffer.value = null;
+      listeningOnOwn.value = false;
+      isListeningAlong.value = true;
+    },
+    stopListeningAlong: () => {
+      isListeningAlong.value = false;
+      listeningOnOwn.value = false;
+      dismissAudioOffer();
+    },
+    isListeningOnOwn,
+    listenOnOwn: () => {
+      if (isListeningAlong.peek()) listeningOnOwn.value = true;
+    },
+    rejoinGroupAudio: () => {
+      listeningOnOwn.value = false;
+    },
+    audioOffer,
+    dismissAudioOffer,
+    leadsSharedAudio,
+    audioListeners,
+    serverNow: () => serverClock?.now() ?? null,
     getDecorationOwner: (decorationId: string) =>
       decorationOwners.get(decorationId),
   };
@@ -1926,9 +3102,15 @@ export function createSessionsManager(
   loginManager: LoginManager,
   highlightsManager: HighlightsManager,
   i18nManager: I18nManager,
+  discoverManager: DiscoverManager,
   readingExtensionManager?: BibleReadingExtensionManager,
-  getAnnotationsManager?: () => AnnotationsManager | undefined
+  getAnnotationsManager?: () => AnnotationsManager | undefined,
+  settingsManager?: SettingsManager
 ): SessionsManager {
+  // One for every session this reader is in: it samples only while a
+  // session is open (see `createBibleReadingSession`).
+  const serverClock = createServerClock(() => os.sampleServerTime());
+
   const createSession = async (startPosition?: SessionStartPosition) => {
     const id = createSessionId();
     // Claim host at create time so the settings UI knows which connected
@@ -1940,11 +3122,20 @@ export function createSessionsManager(
       loginManager,
       highlightsManager,
       i18nManager,
+      discoverManager,
       readingExtensionManager,
       id,
-      { ...DEFAULT_SESSION_OPTIONS, hostUserId },
+      // New sessions start with only the host able to navigate, so a
+      // participant can't move the whole group until the host allows it.
+      {
+        ...DEFAULT_SESSION_OPTIONS,
+        hostUserId,
+        allowedNavigators: [hostUserId],
+      },
       startPosition,
-      getAnnotationsManager
+      getAnnotationsManager,
+      settingsManager,
+      serverClock
     );
   };
 
@@ -1958,11 +3149,14 @@ export function createSessionsManager(
       loginManager,
       highlightsManager,
       i18nManager,
+      discoverManager,
       readingExtensionManager,
       id,
       undefined,
       startPosition,
-      getAnnotationsManager
+      getAnnotationsManager,
+      settingsManager,
+      serverClock
     );
   };
 

@@ -43,18 +43,18 @@ export interface CreateTestSeedBibleStateOptions {
   offlineStore?: OfflineTranslationStore | null;
   /** Deployment config passed through to `createSeedBibleState`. */
   config?: AppConfig;
+  /** Passed through to `createSeedBibleState`: start from the real window. */
+  measureViewport?: boolean;
   /**
-   * Whether the Today screen auto-opens over the reader, as it does in
-   * production for a URL with no reading position. Defaults to `false` so the
-   * fixture models a reader looking at a chapter — otherwise Today's fullscreen
-   * pane covers the reader in every test that isn't about Today.
+   * Whether the app boots on the Today page, as it does in production for a
+   * URL with no reading position. Defaults to `false` so the fixture models a
+   * reader looking at a chapter — otherwise Today's fullscreen pane covers the
+   * reader in every test that isn't about Today.
    *
-   * Applied through the real `?today=` param rather than a bespoke flag, so
-   * tests exercise the same path a user's URL would.
-   *
-   * `"fromUrl"` stamps no param at all and lets the boot heuristic decide from
-   * whatever URL the test navigated to — which is the only way to reach that
-   * heuristic, since an explicit `?today=` short-circuits it.
+   * `true` moves the URL to "/en/today" (keeping its query); `false` adds the
+   * legacy `?today=closed`, which keeps a bare URL on the reader. `"fromUrl"`
+   * leaves the URL alone so the app's own redirect decides from whatever URL
+   * the test navigated to.
    */
   todayOpen?: boolean | "fromUrl";
   /**
@@ -81,14 +81,6 @@ export interface CreateTestSeedBibleStateOptions {
    * `"unset"` removes any saved choice and lets the new-visitor default run.
    */
   sidebarCollapsed?: boolean | "unset";
-  /**
-   * Skips the internal `state.today.hydrateAutoOpen()` call below, leaving
-   * `today.isOpen` at its pre-hydrate seed (`false`) instead of the URL's
-   * real open/closed state. For a test asserting the seed-then-correct
-   * invariant itself; every other test wants the fully-loaded-app behavior
-   * this helper otherwise mirrors, so this defaults to `false`.
-   */
-  skipHydrateAutoOpen?: boolean;
   /** A playlist-page load to seed, as the server would embed it. */
   initialPlaylistPageSeed?: PlaylistPageSeed;
   /** A reading-plan-page load to seed, as the server would embed it. */
@@ -185,6 +177,12 @@ export function installSharedDocumentMock(state: SeedBibleState): void {
       return document;
     }
   );
+  // Opening a shared session starts its server clock, and the real sample
+  // goes over the same websocket. Never answering leaves the clock unsynced,
+  // so shared audio falls back to device time.
+  vi.spyOn(state.os, "sampleServerTime").mockImplementation(
+    () => new Promise(() => undefined)
+  );
 }
 
 async function ensureI18nInitialized(): Promise<void> {
@@ -262,8 +260,25 @@ if (typeof afterEach === "function") {
     // cross-origin `replaceState` is a SecurityError).
     if (typeof window !== "undefined") {
       window.history.replaceState(null, "", "/");
+      forgetPlaylistDrafts();
     }
   });
+}
+
+/**
+ * Removes the unsaved playlist drafts the editor keeps in localStorage, which
+ * would otherwise be restored into a later test's editor.
+ */
+export function forgetPlaylistDrafts(): void {
+  const storage = window.localStorage;
+  if (!storage) {
+    return;
+  }
+  for (const key of Object.keys(storage)) {
+    if (key.startsWith("sb-playlist-draft:")) {
+      storage.removeItem(key);
+    }
+  }
 }
 
 export async function createTestSeedBibleState(
@@ -275,13 +290,15 @@ export async function createTestSeedBibleState(
   installFreeUseBibleApiMock(globalThis as TestGlobalScope, responses);
   await ensureI18nInitialized();
 
-  // `TodayManager` reads `initialUrl` (captured from `window.location` at
-  // construction) when `hydrateAutoOpen` runs below, so the URL has to be
-  // pinned before the state is built. Keeps whatever path the caller already
-  // navigated to.
+  // The state reads the URL as it is built, so it has to be pinned first.
   if (typeof window !== "undefined" && options.todayOpen !== "fromUrl") {
     const url = new URL(window.location.href);
-    url.searchParams.set("today", options.todayOpen ? "open" : "closed");
+    if (options.todayOpen) {
+      url.pathname = "/en/today";
+      url.searchParams.delete("today");
+    } else {
+      url.searchParams.set("today", "closed");
+    }
     window.history.replaceState(null, "", `${url.pathname}${url.search}`);
   }
 
@@ -336,6 +353,7 @@ export async function createTestSeedBibleState(
   const state = createSeedBibleState({
     offlineStore: options.offlineStore,
     config: options.config,
+    measureViewport: options.measureViewport,
     initialPlaylistPageSeed: options.initialPlaylistPageSeed,
     initialReadingPlanPageSeed: options.initialReadingPlanPageSeed,
   });
@@ -355,13 +373,6 @@ export async function createTestSeedBibleState(
   // to match SSR and only become real once this runs. Without it, anything
   // gated behind `tutorial.armAutoStart()` (called from here) never arms.
   state.app.hydrateFromStorage();
-  // Mirrors the same post-mount sequence's third one-time correction:
-  // `today.isOpen` seeds `false` to match SSR (which always renders Today
-  // closed), and only reflects the URL's real open/closed state once this
-  // runs.
-  if (!options.skipHydrateAutoOpen) {
-    state.today.hydrateAutoOpen();
-  }
   // Tabs first: awaiting anything else here would let asynchronously-created
   // tabs (e.g. an auto-joined shared session) appear before this runs, and those
   // tabs' reading states are mocked without a `loading` signal.

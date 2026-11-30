@@ -1,5 +1,7 @@
+import { EmptyState } from "../EmptyState/EmptyState";
+import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./Bookmarks.css";
-import { useSignal } from "@preact/signals";
+import { signal, useSignal, type Signal } from "@preact/signals";
 import { useId } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -21,6 +23,10 @@ import {
   ContextMenuWithButton,
 } from "../ContextMenu/ContextMenu";
 import { openReaderLocation } from "../Tabs/openReaderLocation";
+import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
+import { Button } from "../Button/Button";
+import { TextInput } from "../TextField/TextField";
+import { IconButton } from "../IconButton/IconButton";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -59,7 +65,84 @@ const STACK_SCALE = 0.92;
 /** Degrees each ribbon behind the front one turns, about its bottom center. */
 const STACK_TILT = 12;
 
-/** A single bookmark ribbon filled in a bookmark color. */
+/** ViewBox size; stroke widths are in these units so 1 screen px = 24 / size. */
+const BOOKMARK_VIEWBOX = 24;
+/**
+ * Fattens the single-ribbon glyph. Half of this sits outside the bare path and
+ * defines the visible edge the inside outline is measured from.
+ */
+const BOOKMARK_EDGE_STROKE = 1.5;
+
+/** Safe fragment for SVG url(#…) ids from Preact's useId(). */
+function svgIdFragment(id: string): string {
+  return id.replace(/[^\w-]/g, "");
+}
+
+/** 135° fill stops: 5% toward white (top-left) and black (bottom-right). */
+function bookmarkFillStops(color: string): { start: string; end: string } {
+  return {
+    start: `color-mix(in srgb, ${color} 95%, white)`,
+    end: `color-mix(in srgb, ${color} 95%, black)`,
+  };
+}
+
+/**
+ * Outline base: the bookmark color shifted 35% toward the theme text color
+ * (darker in light mode, lighter in dark mode).
+ */
+function bookmarkOutlineBase(color: string): string {
+  return `color-mix(in srgb, ${color} 65%, var(--sb-font-color))`;
+}
+
+/** Same 135° treatment as the fill, on top of the outline base color. */
+function bookmarkOutlineStops(color: string): { start: string; end: string } {
+  return bookmarkFillStops(bookmarkOutlineBase(color));
+}
+
+/**
+ * Gradient defs shared by a filled ribbon: fill + outline at 135° in local
+ * viewBox space so a stacked ribbon's transform carries the gradient with it.
+ */
+function BookmarkRibbonGradients(props: {
+  fillId: string;
+  outlineId: string;
+  color: string;
+}) {
+  const fill = bookmarkFillStops(props.color);
+  const outline = bookmarkOutlineStops(props.color);
+  return (
+    <>
+      <linearGradient
+        id={props.fillId}
+        gradientUnits="userSpaceOnUse"
+        x1="0"
+        y1="0"
+        x2={BOOKMARK_VIEWBOX}
+        y2={BOOKMARK_VIEWBOX}
+      >
+        <stop offset="0%" stop-color={fill.start} />
+        <stop offset="100%" stop-color={fill.end} />
+      </linearGradient>
+      <linearGradient
+        id={props.outlineId}
+        gradientUnits="userSpaceOnUse"
+        x1="0"
+        y1="0"
+        x2={BOOKMARK_VIEWBOX}
+        y2={BOOKMARK_VIEWBOX}
+      >
+        <stop offset="0%" stop-color={outline.start} />
+        <stop offset="100%" stop-color={outline.end} />
+      </linearGradient>
+    </>
+  );
+}
+
+/**
+ * A single bookmark ribbon filled in a bookmark color, with the shared 1px
+ * inside outline and 135° gradient. Pass `color="currentColor"` (Tabs toggle
+ * when open) to keep the flat primary-color style from #2039.
+ */
 export function BookmarkGlyph(props: {
   colorId: string;
   size?: number;
@@ -69,6 +152,35 @@ export function BookmarkGlyph(props: {
 }) {
   const size = props.size ?? 16;
   const color = props.color ?? bookmarkColorValue(props.colorId);
+  const flat = color === "currentColor";
+  const uid = svgIdFragment(useId());
+  const fillGradId = `sb-bm-fill-${uid}`;
+  const outlineGradId = `sb-bm-out-${uid}`;
+  const insetFilterId = `sb-bm-inset-${uid}`;
+  const insetMaskId = `sb-bm-inset-mask-${uid}`;
+  // 1 screen px in viewBox units at this display size.
+  const outlineUnits = BOOKMARK_VIEWBOX / size;
+
+  if (flat) {
+    return (
+      <svg
+        className={`sb-bookmark-glyph${props.className ? ` ${props.className}` : ""}`}
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <path
+          d={BOOKMARK_PATH}
+          fill={color}
+          stroke={color}
+          stroke-width={BOOKMARK_EDGE_STROKE}
+          stroke-linejoin="round"
+        />
+      </svg>
+    );
+  }
+
   return (
     <svg
       className={`sb-bookmark-glyph${props.className ? ` ${props.className}` : ""}`}
@@ -76,36 +188,115 @@ export function BookmarkGlyph(props: {
       height={size}
       viewBox="0 0 24 24"
       aria-hidden="true"
+      data-bookmark-color={props.colorId}
     >
+      <defs>
+        <BookmarkRibbonGradients
+          fillId={fillGradId}
+          outlineId={outlineGradId}
+          color={color}
+        />
+        {/* Shrink the visible glyph (path + edge stroke) by 1 screen px so the
+            outline ring is measured from that edge, not the bare path. */}
+        <filter
+          id={insetFilterId}
+          filterUnits="userSpaceOnUse"
+          primitiveUnits="userSpaceOnUse"
+          x="-6"
+          y="-6"
+          width="36"
+          height="36"
+        >
+          <feMorphology
+            in="SourceAlpha"
+            operator="erode"
+            radius={outlineUnits}
+            result="eroded"
+          />
+          <feFlood flood-color="white" result="white" />
+          <feComposite in="white" in2="eroded" operator="in" />
+        </filter>
+        <mask
+          id={insetMaskId}
+          maskUnits="userSpaceOnUse"
+          x="-6"
+          y="-6"
+          width="36"
+          height="36"
+        >
+          <g filter={`url(#${insetFilterId})`}>
+            <path
+              d={BOOKMARK_PATH}
+              fill="white"
+              stroke="white"
+              stroke-width={BOOKMARK_EDGE_STROKE}
+              stroke-linejoin="round"
+            />
+          </g>
+        </mask>
+      </defs>
+      {/* Outline-colored full glyph; fill layer covers all but the outer 1px. */}
       <path
         d={BOOKMARK_PATH}
-        fill={color}
-        stroke={color}
-        stroke-width="1.5"
+        fill={`url(#${outlineGradId})`}
+        stroke={`url(#${outlineGradId})`}
+        stroke-width={BOOKMARK_EDGE_STROKE}
         stroke-linejoin="round"
+      />
+      <path
+        className="sb-bookmark-glyph-fill"
+        d={BOOKMARK_PATH}
+        fill={`url(#${fillGradId})`}
+        stroke={`url(#${fillGradId})`}
+        stroke-width={BOOKMARK_EDGE_STROKE}
+        stroke-linejoin="round"
+        mask={`url(#${insetMaskId})`}
       />
     </svg>
   );
 }
 
 /**
- * The reader's bookmark icon for the bookmarks on the current chapter (most
- * recently moved first): an outline when there are none, a filled ribbon in
- * the bookmark's color for one, and a fan of up to three ribbons — the most
- * recently moved in front — for more.
+ * An unfilled ribbon in the text color. `scale` is the size the ribbon is
+ * drawn at; the stroke is widened to undo it, so a shrunk ribbon in a stack
+ * is outlined as heavily as a lone one.
+ */
+function outlinePaint(scale = 1) {
+  return {
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": 1.5 / scale,
+    "stroke-linejoin": "round",
+  } as const;
+}
+
+/**
+ * A bookmark icon for a list of bookmarks, most recently moved first: an
+ * outline when there are none, a filled ribbon for one, and a fan of up to
+ * three ribbons — the most recently moved in front — for more.
+ *
+ * Each ribbon is filled in its bookmark's color unless `paint` says
+ * otherwise: "outline" draws every ribbon as an unfilled outline in the text
+ * color (so one bookmark looks the same as none), and "current" fills every
+ * ribbon in the text color.
  */
 export function BookmarkStackIcon(props: {
   bookmarks: readonly Bookmark[];
   size?: number;
-  /** Paints every ribbon in this CSS color instead of each bookmark's own. */
-  color?: string;
+  /** For a toggle: "outline" while it is off, "current" while it is on. */
+  paint?: "outline" | "current";
 }) {
   const size = props.size ?? 22;
   const shown = props.bookmarks.slice(0, MAX_STACKED_GLYPHS);
-  // Mask ids must be unique on the page, and usable inside `url(#…)`.
-  const maskPrefix = `sb-bookmark-stack-${useId().replace(/[^\w-]/g, "")}`;
+  // Mask / gradient ids must be unique on the page, and usable inside `url(#…)`.
+  const idPrefix = `sb-bookmark-stack-${svgIdFragment(useId())}`;
+  const flatPaint = props.paint === "outline" || props.paint === "current";
+  const fillColor = (bookmark: Bookmark) =>
+    props.paint === "current"
+      ? "currentColor"
+      : bookmarkColorValue(bookmark.colorId);
 
-  if (shown.length === 0) {
+  if (shown.length === 0 || (props.paint === "outline" && shown.length === 1)) {
     return (
       <svg
         width={size}
@@ -114,12 +305,7 @@ export function BookmarkStackIcon(props: {
         fill="none"
         aria-hidden="true"
       >
-        <path
-          d={BOOKMARK_PATH}
-          stroke="currentColor"
-          stroke-width="1.5"
-          stroke-linejoin="round"
-        />
+        <path d={BOOKMARK_PATH} {...outlinePaint()} />
       </svg>
     );
   }
@@ -129,17 +315,23 @@ export function BookmarkStackIcon(props: {
       <BookmarkGlyph
         colorId={shown[0]!.colorId}
         size={size}
-        color={props.color}
+        color={fillColor(shown[0]!)}
       />
     );
   }
 
   const layout = STACK_LAYOUTS[shown.length]!;
+  // Stroke widths on a scaled ribbon are scaled with it; inflate so the
+  // clipped half still reads as 1 screen px after STACK_SCALE.
+  const outlineStroke = (2 * BOOKMARK_VIEWBOX) / (size * STACK_SCALE);
   const ribbons = shown.map((bookmark, index) => {
     const offset = layout[index]!;
     return {
       bookmark,
-      maskId: `${maskPrefix}-${index}`,
+      maskId: `${idPrefix}-gap-${index}`,
+      clipId: `${idPrefix}-clip-${index}`,
+      fillGradId: `${idPrefix}-fill-${index}`,
+      outlineGradId: `${idPrefix}-out-${index}`,
       transform: `translate(${offset.x} ${offset.y}) scale(${STACK_SCALE}) rotate(${index * STACK_TILT} 12 21)`,
     };
   });
@@ -181,6 +373,21 @@ export function BookmarkStackIcon(props: {
             ))}
           </mask>
         ))}
+        {!flatPaint &&
+          ribbons.map((ribbon) => (
+            <g key={ribbon.fillGradId}>
+              <BookmarkRibbonGradients
+                fillId={ribbon.fillGradId}
+                outlineId={ribbon.outlineGradId}
+                color={fillColor(ribbon.bookmark)}
+              />
+              {/* Clip the double-width outline stroke to the ribbon fill so only
+                  the inside half (1 screen px) shows — size stays the same. */}
+              <clipPath id={ribbon.clipId} clipPathUnits="userSpaceOnUse">
+                <path d={BOOKMARK_PATH} transform={ribbon.transform} />
+              </clipPath>
+            </g>
+          ))}
       </defs>
       {/* Painted back to front so the most recently moved ribbon is on top. */}
       {/* The mask sits on an untransformed group: on the path itself it would
@@ -195,12 +402,43 @@ export function BookmarkStackIcon(props: {
               : `url(#${ribbon.maskId})`
           }
         >
-          <path
-            className="sb-bookmark-stack-ribbon"
-            d={BOOKMARK_PATH}
-            transform={ribbon.transform}
-            fill={props.color ?? bookmarkColorValue(ribbon.bookmark.colorId)}
-          />
+          {props.paint === "outline" ? (
+            <path
+              className="sb-bookmark-stack-ribbon"
+              d={BOOKMARK_PATH}
+              transform={ribbon.transform}
+              {...outlinePaint(STACK_SCALE)}
+            />
+          ) : flatPaint ? (
+            <path
+              className="sb-bookmark-stack-ribbon"
+              d={BOOKMARK_PATH}
+              transform={ribbon.transform}
+              fill={fillColor(ribbon.bookmark)}
+            />
+          ) : (
+            <>
+              <path
+                className="sb-bookmark-stack-ribbon"
+                d={BOOKMARK_PATH}
+                transform={ribbon.transform}
+                fill={`url(#${ribbon.fillGradId})`}
+                data-bookmark-color={ribbon.bookmark.colorId}
+              />
+              {/* Clip on an untransformed group so the path's own transform
+                  isn't applied a second time against the clip region. */}
+              <g clip-path={`url(#${ribbon.clipId})`}>
+                <path
+                  d={BOOKMARK_PATH}
+                  transform={ribbon.transform}
+                  fill="none"
+                  stroke={`url(#${ribbon.outlineGradId})`}
+                  stroke-width={outlineStroke}
+                  stroke-linejoin="round"
+                />
+              </g>
+            </>
+          )}
         </g>
       ))}
     </svg>
@@ -249,6 +487,12 @@ function bookmarkColorLabel(t: Translate, colorId: BookmarkColorId): string {
       return t("bookmark-color-blue", { defaultValue: "Blue" });
     case "purple":
       return t("bookmark-color-purple", { defaultValue: "Purple" });
+    case "black":
+      return t("bookmark-color-black", { defaultValue: "Black" });
+    case "gray":
+      return t("bookmark-color-gray", { defaultValue: "Gray" });
+    case "white":
+      return t("bookmark-color-white", { defaultValue: "White" });
   }
 }
 
@@ -273,19 +517,14 @@ export function BookmarkForm(props: {
 
   return (
     <div className="sb-bookmark-form">
-      <input
-        className="sb-bookmark-form-name"
-        type="text"
+      <TextInput
         autoFocus={autoFocus}
         disabled={disabled}
         maxLength={MAX_BOOKMARK_NAME_LENGTH}
         value={value.name}
         aria-label={t("bookmark-name", { defaultValue: "Bookmark name" })}
         placeholder={t("bookmark-name", { defaultValue: "Bookmark name" })}
-        onInput={(event: Event) => {
-          const target = event.target as HTMLInputElement;
-          onChange({ ...value, name: target.value });
-        }}
+        onValueInput={(name) => onChange({ ...value, name })}
         onKeyDown={(event: KeyboardEvent) => {
           if (event.key === "Enter" && onSubmit) {
             event.preventDefault();
@@ -301,20 +540,20 @@ export function BookmarkForm(props: {
         {BOOKMARK_COLOR_IDS.map((colorId) => {
           const isSelected = value.colorId === colorId;
           return (
-            <button
-              key={colorId}
-              type="button"
-              role="radio"
-              aria-checked={isSelected}
-              aria-label={bookmarkColorLabel(t, colorId)}
-              title={bookmarkColorLabel(t, colorId)}
-              disabled={disabled}
-              className={`sb-bookmark-form-color${
-                isSelected ? " sb-bookmark-form-color-selected" : ""
-              }`}
-              style={{ color: bookmarkColorValue(colorId) }}
-              onClick={() => onChange({ ...value, colorId })}
-            />
+            <TooltipTrigger key={colorId}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                aria-label={bookmarkColorLabel(t, colorId)}
+                disabled={disabled}
+                className={`sb-bookmark-form-color${
+                  isSelected ? " sb-bookmark-form-color-selected" : ""
+                }`}
+                style={{ color: bookmarkColorValue(colorId) }}
+                onClick={() => onChange({ ...value, colorId })}
+              />
+            </TooltipTrigger>
           );
         })}
       </div>
@@ -353,7 +592,7 @@ function nextBookmarkDraft(
  * name in the bookmark's own translation, and falling back to the raw book id
  * until that translation's book list has loaded.
  */
-function useBookmarkLocationText(state: SeedBibleState) {
+export function useBookmarkLocationText(state: SeedBibleState) {
   const { bibleData } = state;
   // Read here so a translation finishing its load re-renders the caller.
   const translationBooks = bibleData.translationBooks.value;
@@ -402,7 +641,8 @@ export function BookmarkLabel(props: {
 
 /**
  * The bookmark modal. Tapping one of your bookmarks moves it to `location`
- * and closes the modal.
+ * and closes the modal; its options menu opens the chapter it is on now, or
+ * deletes it.
  *
  * Below them, while one is being created, sits the create form with its own
  * Save. A user with no bookmarks gets that same form already open, prefilled
@@ -433,16 +673,12 @@ function BookmarkPickerContent(props: {
   const canAddNew = manager.canCreate.value && !effectiveDraft;
 
   /** Runs a write, closing on success and toasting `failure` otherwise. */
-  const run = async (
-    action: () => Promise<unknown>,
-    failure: string,
-    closeAfter: boolean
-  ) => {
+  const run = async (action: () => Promise<unknown>, failure: string) => {
     if (isSaving.value) return;
     isSaving.value = true;
     try {
       await action();
-      if (closeAfter) onClose();
+      onClose();
     } catch (err) {
       console.warn("Failed to update bookmarks:", err);
       state.app.toast(failure);
@@ -456,30 +692,17 @@ function BookmarkPickerContent(props: {
   });
 
   const moveHere = (id: string) =>
-    run(() => manager.moveBookmark(id, location), saveFailed, true);
+    run(() => manager.moveBookmark(id, location), saveFailed);
 
   const createHere = () => {
     if (!canCreate || !effectiveDraft) return;
-    void run(
-      async () => {
-        const created = await manager.createBookmark(effectiveDraft, location);
-        if (!created) {
-          throw new Error("The bookmark was not created.");
-        }
-      },
-      saveFailed,
-      true
-    );
+    void run(async () => {
+      const created = await manager.createBookmark(effectiveDraft, location);
+      if (!created) {
+        throw new Error("The bookmark was not created.");
+      }
+    }, saveFailed);
   };
-
-  const remove = (id: string) =>
-    run(
-      () => manager.removeBookmark(id),
-      t("bookmark-remove-failed", {
-        defaultValue: "Couldn't remove that bookmark. Please try again.",
-      }),
-      false
-    );
 
   return (
     <div className="sb-bookmark-picker">
@@ -512,23 +735,49 @@ function BookmarkPickerContent(props: {
                 translationId={bookmark.translationId}
               />
             </button>
-            <button
-              type="button"
-              className="sb-bookmark-picker-remove"
+            <ContextMenuWithButton
+              anchorClassName="sb-tab-menu-anchor sb-bookmark-picker-menu-anchor"
+              buttonClassName="sb-tab-menu-button"
+              menuClassName="sb-tab-menu sb-bookmark-picker-menu"
               disabled={isSaving.value}
-              aria-label={t("remove-bookmark-named", {
-                defaultValue: "Remove {{name}}",
+              label={t("bookmark-options-named", {
+                defaultValue: "Options for {{name}}",
                 name: bookmark.name,
               })}
-              title={t("remove-bookmark", {
-                defaultValue: "Remove bookmark",
-              })}
-              onClick={() => {
-                void remove(bookmark.id);
-              }}
             >
-              <MaterialIcon aria-hidden="true">delete</MaterialIcon>
-            </button>
+              <ContextMenuItem
+                className="sb-tab-menu-item"
+                onClick={() => {
+                  openReaderLocation(state, bookmark, onClose);
+                }}
+              >
+                <MaterialIcon
+                  className="sb-context-menu-item-icon"
+                  aria-hidden="true"
+                >
+                  menu_book
+                </MaterialIcon>
+                <span>
+                  {t("open-chapter", { defaultValue: "Open chapter" })}
+                </span>
+              </ContextMenuItem>
+              <ContextMenuItem
+                className="sb-tab-menu-item"
+                onClick={() => {
+                  confirmDeleteBookmark(state, bookmark);
+                }}
+              >
+                <MaterialIcon
+                  className="sb-context-menu-item-icon"
+                  aria-hidden="true"
+                >
+                  delete
+                </MaterialIcon>
+                <span>
+                  {t("delete-bookmark", { defaultValue: "Delete bookmark" })}
+                </span>
+              </ContextMenuItem>
+            </ContextMenuWithButton>
           </div>
         ))}
 
@@ -541,22 +790,17 @@ function BookmarkPickerContent(props: {
               </span>
             </div>
             {draft.value && (
-              <button
-                type="button"
+              <IconButton
                 className="sb-bookmark-picker-remove"
                 disabled={isSaving.value}
-                aria-label={t("discard-new-bookmark", {
-                  defaultValue: "Discard new bookmark",
-                })}
-                title={t("discard-new-bookmark", {
+                icon="close"
+                label={t("discard-new-bookmark", {
                   defaultValue: "Discard new bookmark",
                 })}
                 onClick={() => {
                   draft.value = null;
                 }}
-              >
-                <MaterialIcon aria-hidden="true">close</MaterialIcon>
-              </button>
+              />
             )}
             <div className="sb-bookmark-picker-form">
               <BookmarkForm
@@ -568,16 +812,17 @@ function BookmarkPickerContent(props: {
                 onSubmit={createHere}
               />
               <div className="sb-bookmark-picker-actions">
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
                   className="sb-bookmark-picker-save"
                   disabled={!canCreate}
+                  loading={isSaving.value}
                   onClick={createHere}
                 >
                   {isSaving.value
                     ? t("saving", { defaultValue: "Saving…" })
                     : t("save", { defaultValue: "Save" })}
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -602,6 +847,35 @@ function BookmarkPickerContent(props: {
       )}
     </div>
   );
+}
+
+/**
+ * Asks before deleting a bookmark, since Delete sits one slip away from the
+ * other items in a bookmark's options menu. Whatever the menu was in stays
+ * open behind the question, showing the bookmarks that are left.
+ */
+export function confirmDeleteBookmark(
+  state: SeedBibleState,
+  bookmark: Bookmark
+) {
+  openConfirmDeleteModal(state.modals, {
+    id: `delete-bookmark-confirm-${bookmark.id}`,
+    title: {
+      key: "delete-bookmark-confirm-title",
+      defaultValue: "Delete bookmark?",
+    },
+    message: (t) =>
+      `${t("delete-bookmark-confirm-message", {
+        name: bookmark.name,
+        defaultValue: 'Delete "{{name}}"?',
+      })} ${t("cant-be-undone", { defaultValue: "This can't be undone." })}`,
+    onConfirm: () => state.bookmarks.removeBookmark(bookmark.id),
+    failedMessage: (t) =>
+      t("bookmark-remove-failed", {
+        defaultValue: "Couldn't remove that bookmark. Please try again.",
+      }),
+    toast: state.app.toast,
+  });
 }
 
 /** Why "New bookmark" is disabled at the cap. */
@@ -657,34 +931,33 @@ export async function openBookmarkModal(
 }
 
 /**
- * The sidebar's bookmarks panel: every bookmark, most recently moved first.
- * Tapping one opens its chapter; its options menu renames, recolors, or
- * deletes it. Bookmarks are only placed from a chapter (the reader's button),
- * so there is no "new bookmark" here.
+ * Renames or recolors one bookmark: its name and color fields with Cancel and
+ * Save. `onDone` runs on Cancel and after a successful save; a failed save
+ * stays open with a toast so nothing typed is lost.
  */
-export function BookmarksPanel(props: {
+function BookmarkEditor(props: {
   state: SeedBibleState;
-  closeLayoutMenu: () => void;
+  bookmark: Bookmark;
+  /**
+   * True while a save is in flight. Owned by the caller so the modal around
+   * the editor can refuse to close mid-save.
+   */
+  isSaving: Signal<boolean>;
+  onDone: () => void;
 }) {
-  const { state, closeLayoutMenu } = props;
-  const { bookmarks: manager } = state;
+  const { state, bookmark, isSaving, onDone } = props;
   const { t } = useI18n();
-  const locationText = useBookmarkLocationText(state);
-
-  const bookmarks = manager.bookmarks.value;
-  const editingId = useSignal<string | null>(null);
-  const editValue = useSignal<BookmarkDetails>({
-    name: "",
-    colorId: DEFAULT_BOOKMARK_COLOR_ID,
+  const value = useSignal<BookmarkDetails>({
+    name: bookmark.name,
+    colorId: bookmark.colorId,
   });
-  const isSaving = useSignal(false);
 
-  const run = async (action: () => Promise<unknown>) => {
-    if (isSaving.value) return;
+  const submit = async () => {
+    if (isSaving.value || value.value.name.trim() === "") return;
     isSaving.value = true;
     try {
-      await action();
-      editingId.value = null;
+      await state.bookmarks.updateBookmark(bookmark.id, value.value);
+      onDone();
     } catch (err) {
       console.warn("Failed to update bookmarks:", err);
       state.app.toast(
@@ -697,128 +970,158 @@ export function BookmarksPanel(props: {
     }
   };
 
-  const submitEdit = () => {
-    const id = editingId.value;
-    const value = editValue.value;
-    if (!id || value.name.trim() === "") return;
-    void run(() => manager.updateBookmark(id, value));
-  };
+  return (
+    <div className="sb-bookmark-edit">
+      <BookmarkForm
+        value={value.value}
+        autoFocus
+        disabled={isSaving.value}
+        onChange={(next) => {
+          value.value = next;
+        }}
+        onSubmit={() => void submit()}
+      />
+      <div className="sb-bookmark-edit-actions">
+        <Button
+          className="sb-bookmark-edit-cancel"
+          disabled={isSaving.value}
+          onClick={onDone}
+        >
+          {t("cancel", { defaultValue: "Cancel" })}
+        </Button>
+        <Button
+          variant="primary"
+          className="sb-bookmark-picker-save"
+          disabled={value.value.name.trim() === ""}
+          loading={isSaving.value}
+          onClick={() => void submit()}
+        >
+          {isSaving.value
+            ? t("saving", { defaultValue: "Saving…" })
+            : t("save", { defaultValue: "Save" })}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Opens {@link BookmarkEditor} in a modal. The one place a bookmark is renamed
+ * or recolored, from the sidebar panel and from Your content alike.
+ */
+export function openEditBookmarkModal(
+  state: SeedBibleState,
+  bookmark: Bookmark
+): void {
+  const modalId = `edit-bookmark-${bookmark.id}`;
+  const isSaving = signal(false);
+  const close = () => state.modals.closeModal(modalId);
+  state.modals.openModal({
+    id: modalId,
+    title: { key: "edit-bookmark", defaultValue: "Edit bookmark" },
+    mobileSheet: true,
+    // Like Cancel: once Save is pressed, the modal stays until it settles, so
+    // a failed save still has the typed name to retry with.
+    canDismiss: () => !isSaving.value,
+    content: () => (
+      <BookmarkEditor
+        state={state}
+        bookmark={bookmark}
+        isSaving={isSaving}
+        onDone={close}
+      />
+    ),
+  });
+}
+
+/**
+ * The sidebar's bookmarks panel: every bookmark, most recently moved first.
+ * Tapping one opens its chapter; its options menu renames and recolors it (in
+ * the edit modal) or deletes it. Bookmarks are only placed from a chapter (the
+ * reader's button), so there is no "new bookmark" here.
+ */
+export function BookmarksPanel(props: {
+  state: SeedBibleState;
+  closeLayoutMenu: () => void;
+}) {
+  const { state, closeLayoutMenu } = props;
+  const { bookmarks: manager } = state;
+  const { t } = useI18n();
+  const locationText = useBookmarkLocationText(state);
+
+  const bookmarks = manager.bookmarks.value;
 
   return (
     <div className="sb-bookmarks-panel">
       {bookmarks.length === 0 && (
-        <p className="sb-bookmarks-panel-empty">
+        <EmptyState className="sb-bookmarks-panel-empty">
           {t("bookmarks-empty", {
             defaultValue:
               "No bookmarks yet. Use the bookmark button above a chapter to place one.",
           })}
-        </p>
+        </EmptyState>
       )}
 
-      {bookmarks.map((bookmark) =>
-        editingId.value === bookmark.id ? (
-          <div key={bookmark.id} className="sb-bookmarks-panel-editor">
-            <BookmarkForm
-              value={editValue.value}
-              autoFocus
-              disabled={isSaving.value}
-              onChange={(next) => {
-                editValue.value = next;
-              }}
-              onSubmit={submitEdit}
+      {bookmarks.map((bookmark) => (
+        <div key={bookmark.id} className="sb-bookmarks-panel-row">
+          <button
+            type="button"
+            className="sb-bookmarks-panel-open"
+            onClick={() => {
+              openReaderLocation(state, bookmark, closeLayoutMenu);
+            }}
+          >
+            <BookmarkGlyph colorId={bookmark.colorId} size={16} />
+            <BookmarkLabel
+              name={bookmark.name}
+              chapterText={locationText(bookmark)}
+              translationId={bookmark.translationId}
             />
-            <div className="sb-bookmarks-panel-edit-actions">
-              <button
-                type="button"
-                className="sb-bookmarks-panel-cancel"
-                disabled={isSaving.value}
-                onClick={() => {
-                  editingId.value = null;
-                }}
-              >
-                {t("cancel", { defaultValue: "Cancel" })}
-              </button>
-              <button
-                type="button"
-                className="sb-bookmark-picker-save"
-                disabled={isSaving.value || editValue.value.name.trim() === ""}
-                onClick={submitEdit}
-              >
-                {isSaving.value
-                  ? t("saving", { defaultValue: "Saving…" })
-                  : t("save", { defaultValue: "Save" })}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div key={bookmark.id} className="sb-bookmarks-panel-row">
-            <button
-              type="button"
-              className="sb-bookmarks-panel-open"
+          </button>
+          <ContextMenuWithButton
+            anchorClassName="sb-tab-menu-anchor"
+            buttonClassName="sb-tab-menu-button"
+            menuClassName="sb-tab-menu"
+            label={t("bookmark-options-named", {
+              defaultValue: "Options for {{name}}",
+              name: bookmark.name,
+            })}
+          >
+            <ContextMenuItem
+              className="sb-tab-menu-item"
               onClick={() => {
-                openReaderLocation(state, bookmark, closeLayoutMenu);
+                openEditBookmarkModal(state, bookmark);
               }}
             >
-              <BookmarkGlyph colorId={bookmark.colorId} size={16} />
-              <BookmarkLabel
-                name={bookmark.name}
-                chapterText={locationText(bookmark)}
-                translationId={bookmark.translationId}
-              />
-            </button>
-            <ContextMenuWithButton
-              anchorClassName="sb-tab-menu-anchor"
-              buttonClassName="sb-tab-menu-button"
-              menuClassName="sb-tab-menu"
-              iconClassName="sb-tab-more-icon"
-              aria-label={t("bookmark-options-named", {
-                defaultValue: "Options for {{name}}",
-                name: bookmark.name,
-              })}
-              title={t("bookmark-options", {
-                defaultValue: "Bookmark options",
-              })}
+              <MaterialIcon
+                className="sb-context-menu-item-icon"
+                aria-hidden="true"
+              >
+                edit
+              </MaterialIcon>
+              <span>
+                {t("edit-bookmark", { defaultValue: "Edit bookmark" })}
+              </span>
+            </ContextMenuItem>
+            <ContextMenuItem
+              className="sb-tab-menu-item"
+              onClick={() => {
+                confirmDeleteBookmark(state, bookmark);
+              }}
             >
-              <ContextMenuItem
-                className="sb-tab-menu-item"
-                onClick={() => {
-                  editingId.value = bookmark.id;
-                  editValue.value = {
-                    name: bookmark.name,
-                    colorId: bookmark.colorId,
-                  };
-                }}
+              <MaterialIcon
+                className="sb-context-menu-item-icon"
+                aria-hidden="true"
               >
-                <MaterialIcon
-                  className="sb-context-menu-item-icon"
-                  aria-hidden="true"
-                >
-                  edit
-                </MaterialIcon>
-                <span>
-                  {t("edit-bookmark", { defaultValue: "Edit bookmark" })}
-                </span>
-              </ContextMenuItem>
-              <ContextMenuItem
-                className="sb-tab-menu-item"
-                onClick={() => {
-                  void run(() => manager.removeBookmark(bookmark.id));
-                }}
-              >
-                <MaterialIcon
-                  className="sb-context-menu-item-icon"
-                  aria-hidden="true"
-                >
-                  delete
-                </MaterialIcon>
-                <span>
-                  {t("delete-bookmark", { defaultValue: "Delete bookmark" })}
-                </span>
-              </ContextMenuItem>
-            </ContextMenuWithButton>
-          </div>
-        )
-      )}
+                delete
+              </MaterialIcon>
+              <span>
+                {t("delete-bookmark", { defaultValue: "Delete bookmark" })}
+              </span>
+            </ContextMenuItem>
+          </ContextMenuWithButton>
+        </div>
+      ))}
     </div>
   );
 }

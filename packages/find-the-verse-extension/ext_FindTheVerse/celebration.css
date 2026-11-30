@@ -1,0 +1,97 @@
+/* Win celebration. Loaded with `WinCelebration.tsx`, only after a win. */
+
+@keyframes ftv-confetti-fall {
+  0% {
+    transform: translate3d(0, -5vh, 0) rotate(0deg);
+    opacity: 1;
+  }
+
+  85% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: translate3d(var(--ftv-drift, 0), 105vh, 0)
+      rotate(var(--ftv-spin, 540deg));
+    opacity: 0;
+  }
+}
+
+/* Over the reader and under the card: the card's dialog layer is one up. */
+.ftv-confetti {
+  position: fixed;
+  inset: 0;
+  z-index: var(--sb-layer-modal);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ftv-confetti-piece {
+  position: absolute;
+  top: 0;
+  border-radius: 2px;
+  animation-name: ftv-confetti-fall;
+  animation-timing-function: cubic-bezier(0.25, 0.6, 0.5, 1);
+  animation-fill-mode: both;
+}
+
+.ftv-confetti-piece--round {
+  border-radius: 50%;
+}
+
+/* The page stays undimmed under the card, so the moment is over the reader. */
+.sb-dialog-backdrop:has(> .ftv-celebration) {
+  --sb-dialog-backdrop: transparent;
+}
+
+.ftv-celebration {
+  --sb-dialog-width: min(22rem, 100%);
+
+  text-align: center;
+}
+
+.ftv-celebration-emoji {
+  font-size: 2.5rem;
+}
+
+.ftv-celebration-title {
+  margin: 6px 0 4px;
+  font-weight: 700;
+  font-size: var(--sb-font-size-22);
+}
+
+.ftv-celebration-reference {
+  margin: 0;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.ftv-celebration-verse {
+  margin: 8px 0 0;
+  font-style: italic;
+  opacity: 0.85;
+  font-size: var(--sb-font-size-14);
+}
+
+.ftv-celebration-guesses {
+  margin: 6px 0 0;
+  opacity: 0.6;
+  font-size: var(--sb-font-size-14);
+}
+
+.ftv-celebration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.sb-button.ftv-celebration-sound {
+  margin-top: 10px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ftv-confetti {
+    display: none;
+  }
+}

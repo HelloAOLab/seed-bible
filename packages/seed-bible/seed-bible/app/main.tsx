@@ -1,4 +1,5 @@
 import { I18nProvider, useI18n } from "../i18n/I18nManager";
+import { CustomIconsProvider } from "../components/CustomizableIcon/CustomizableIcon";
 import { TabsLayout } from "../components/TabsLayout";
 import {
   PaneLayout,
@@ -18,9 +19,7 @@ import type { BibleTheme } from "../managers/ThemeManager";
 import { ModalHost } from "../components/ModalHost/ModalHost";
 import { ToastHost } from "../components/ToastHost/ToastHost";
 import { LoginModal } from "../components/LoginModal/LoginModal";
-import { TermsOfServiceModal } from "../components/TermsOfServiceModal/TermsOfServiceModal";
-import { PrivacyPolicyModal } from "../components/PrivacyPolicyModal/PrivacyPolicyModal";
-import { CodeOfConductModal } from "../components/CodeOfConductModal/CodeOfConductModal";
+import { LegalDialog } from "../components/LegalDialog/LegalDialog";
 import { useMemo } from "preact/hooks";
 import {
   AppConfigProvider,
@@ -47,6 +46,7 @@ import { OfflineDownloadPrompt } from "../components/OfflineDownloadPrompt/Offli
 import { OfflineUpdatePrompt } from "../components/OfflineDownloadPrompt/OfflineUpdatePrompt";
 import { OfflineRecoveryToast } from "../components/OfflineDownloadPrompt/OfflineRecoveryToast";
 import { customFontStylesheet } from "./fontStylesheets";
+import { JoiningSessionModal } from "../components/JoinSessionModal/JoinSessionModal";
 
 /**
  * Font `<link>`s, plus the CSS for the active Customization layered on top
@@ -226,15 +226,6 @@ function MainBody({
     state.app.hydrateFromStorage();
   }, []);
 
-  // Deferred real read, same reason as the three above: `isOpen` seeds
-  // `false` to match SSR (which always renders Today closed, for crawler
-  // SEO — see `TodayManager`), so the first hydrate pass can't disagree with
-  // it. Apply the URL's real open/closed state, and start the live URL sync,
-  // once right after mount.
-  useEffect(() => {
-    state.today.hydrateAutoOpen();
-  }, []);
-
   if (typeof document !== "undefined") {
     useSignalEffect(() => {
       document.title = state.app.title.value;
@@ -246,7 +237,9 @@ function MainBody({
   return (
     <AppConfigProvider value={appConfig}>
       <I18nProvider i18n={state.i18n}>
-        <MainContent state={state} />
+        <CustomIconsProvider icons={state.customizations.activeIcons}>
+          <MainContent state={state} />
+        </CustomIconsProvider>
       </I18nProvider>
     </AppConfigProvider>
   );
@@ -342,24 +335,31 @@ function MainContent(props: {
 
         <SharedSessionsToasts state={state} />
 
-        <ModalHost manager={state.modals} />
+        <ModalHost manager={state.modals} isMobile={state.app.isMobile} />
 
         <LoginModal login={state.login} navigation={state.navigation} />
+        <JoiningSessionModal isJoiningSession={state.app.isJoiningSession} />
 
-        <TermsOfServiceModal
-          isOpen={state.isTermsOpen.value}
-          onClose={() => state.closeTerms()}
-        />
+        {state.isTermsOpen.value && (
+          <LegalDialog
+            document="terms-of-service"
+            onClose={() => state.closeTerms()}
+          />
+        )}
 
-        <PrivacyPolicyModal
-          isOpen={state.isPrivacyOpen.value}
-          onClose={() => state.closePrivacy()}
-        />
+        {state.isPrivacyOpen.value && (
+          <LegalDialog
+            document="privacy-policy"
+            onClose={() => state.closePrivacy()}
+          />
+        )}
 
-        <CodeOfConductModal
-          isOpen={state.isCodeOfConductOpen.value}
-          onClose={() => state.closeCodeOfConduct()}
-        />
+        {state.isCodeOfConductOpen.value && (
+          <LegalDialog
+            document="code-of-conduct"
+            onClose={() => state.closeCodeOfConduct()}
+          />
+        )}
 
         <OnboardingModals
           onboarding={state.onboarding}
@@ -382,12 +382,14 @@ function MainContent(props: {
         <OfflineDownloadPrompt
           offline={state.bibleData.offline}
           toast={state.app.toast}
+          isMobile={state.app.isMobile.value}
           className={`${webkitClass}`}
         />
 
         <OfflineUpdatePrompt
           offline={state.bibleData.offline}
           toast={state.app.toast}
+          isMobile={state.app.isMobile.value}
           className={`${webkitClass}`}
         />
 
