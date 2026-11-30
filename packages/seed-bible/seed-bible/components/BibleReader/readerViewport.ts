@@ -111,6 +111,14 @@ export function measureReaderViewport(
 /** Breathing room left above a verse scrolled to the top of the reader. */
 const READ_ALONG_TOP_GAP_PX = 16;
 
+/** Smooth, unless the user has asked their system for reduced motion. */
+function readerScrollBehavior(): ScrollBehavior {
+  const reduceMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return reduceMotion ? "auto" : "smooth";
+}
+
 /**
  * Glides `verse` to the top of the visible reader, unless it is already
  * entirely on screen — so a listener following the narration never has to
@@ -132,10 +140,7 @@ export function revealReadAlongVerse(
   };
   if (rect.top >= top && rect.bottom <= bottom) return;
 
-  const reduceMotion =
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const behavior: ScrollBehavior = reduceMotion ? "auto" : "smooth";
+  const behavior = readerScrollBehavior();
   const target = scroller ?? window;
 
   const isFirstVerse =
@@ -162,13 +167,14 @@ export function revealReadAlongVerse(
 
 /**
  * Puts `verse` at the top of the visible reader, including when it is already
- * somewhere on screen. Follow uses this so a reader who can see fewer verses
- * than the person they follow stays pinned to one verse of that range instead
- * of merely keeping it in view.
+ * somewhere on screen. Follow uses this so a reader's view starts where the
+ * view of the person they follow starts, instead of merely keeping that
+ * verse in view.
  *
- * Instant, not smooth: a stream of position updates would otherwise queue
- * animations that fight the next one, and the scroll events from those
- * animations look like the user leaving.
+ * Smooth unless the user asks for reduced motion. A newer request retargets
+ * a scroll still in flight rather than queueing behind it, and the scroll
+ * events it fires don't count as the user leaving: follow only listens to
+ * scrolls that start from a wheel, touch, key or pointer.
  */
 export function alignVerseToReaderTop(
   verse: HTMLElement,
@@ -183,9 +189,10 @@ export function alignVerseToReaderTop(
   if (!(target instanceof HTMLElement)) {
     return;
   }
+  const behavior = readerScrollBehavior();
   if (isFirstVerse) {
     if (target.scrollTop !== 0) {
-      target.scrollTop = 0;
+      target.scrollTo({ top: 0, behavior });
     }
     return;
   }
@@ -202,7 +209,7 @@ export function alignVerseToReaderTop(
   if (Math.abs(delta) < 2) {
     return;
   }
-  target.scrollTop += delta;
+  target.scrollTo({ top: target.scrollTop + delta, behavior });
 }
 
 /**

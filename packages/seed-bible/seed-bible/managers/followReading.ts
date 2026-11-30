@@ -45,16 +45,13 @@ export function verseSpansOverlap(left: VerseSpan, right: VerseSpan): boolean {
 }
 
 /**
- * The verse a follower should pin to the top of their screen.
- *
- * Starts as the leader's first visible verse. A verse the follower has
- * already chosen stays put while it is still inside the leader's span, so a
- * reader who can see fewer verses than the leader is not snapped back to the
- * top of that span on every update. `reset` drops the choice — a new chapter,
- * or resume — and pins to the leader's first verse again.
+ * The verse a follower should pin to the top of their screen: the leader's
+ * first visible verse, so the follower's view starts where the leader's does
+ * and moves with it in both directions.
  *
  * No span yet (the leader has only reported a chapter) keeps the previous
- * choice, unless this is a reset, in which case there is nothing to pin to.
+ * choice, unless this is a reset — a new chapter, or resume — in which case
+ * there is nothing to pin to.
  */
 export function followAnchorForLeader(
   span: VerseSpan | null,
@@ -63,14 +60,6 @@ export function followAnchorForLeader(
 ): number | null {
   if (!span) {
     return reset ? null : anchorVerse;
-  }
-  if (
-    !reset &&
-    anchorVerse !== null &&
-    anchorVerse >= span.first &&
-    anchorVerse <= span.last
-  ) {
-    return anchorVerse;
   }
   return span.first;
 }

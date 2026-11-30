@@ -3150,7 +3150,36 @@ describe("SessionsManager", () => {
       expect(mockMap.set).not.toHaveBeenCalled();
     });
 
-    it("keeps a hand-chosen verse inside a wider range when the leader scrolls", async () => {
+    it("moves back up with the leader while their old top verse is still on screen", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        firstVerse: 13,
+        lastVerse: 22,
+      });
+      await waitFor(() => session.participantPositions.value.has("conn-1"));
+
+      expect(session.followUser("conn-1")).toBe(true);
+      await waitFor(() => session.followScroll.value?.verse === 13);
+      session.readingState.visibleVerseRange.value = { first: 13, last: 18 };
+
+      // The leader scrolls up a little. Verse 13 is still in their view, but
+      // their view now starts at 10, so the follower's must too.
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        firstVerse: 10,
+        lastVerse: 19,
+      });
+
+      await waitFor(() => session.followScroll.value?.verse === 10);
+      expect(session.followAnchor.value).toBe(10);
+      expect(session.follow.value?.status).toBe("active");
+    });
+
+    it("pulls a hand scroll that stayed inside the leader's range back to their top verse when they move", async () => {
       const session = await join();
       await connect(session, "conn-1", "user-1");
       publishPosition("conn-1", {
@@ -3167,7 +3196,7 @@ describe("SessionsManager", () => {
       session.setFollowScrollGesture(true);
       session.readingState.visibleVerseRange.value = { first: 13, last: 18 };
       session.noteFollowScroll();
-      expect(session.followAnchor.value).toBe(13);
+      session.setFollowScrollGesture(false);
 
       publishPosition("conn-1", {
         bookId: "GEN",
@@ -3175,13 +3204,10 @@ describe("SessionsManager", () => {
         firstVerse: 12,
         lastVerse: 22,
       });
-      session.setFollowScrollGesture(false);
 
-      // The screen already starts at verse 13, which is still inside 12–22,
-      // so follow must not ask the reader to jump to the leader's new top.
+      await waitFor(() => session.followScroll.value?.verse === 12);
       expect(session.follow.value?.status).toBe("active");
-      expect(session.followAnchor.value).toBe(13);
-      expect(session.followScroll.value?.verse).not.toBe(12);
+      expect(session.followAnchor.value).toBe(12);
     });
 
     it("pauses after a hand scroll stays outside the leader, and resume jumps back", async () => {

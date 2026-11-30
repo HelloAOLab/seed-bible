@@ -56,10 +56,11 @@ describe("follow reading", () => {
     ).toBe(false);
   });
 
-  it("keeps an anchor inside the leader's verse span and resets it outside", () => {
+  it("pins to the leader's first verse, even when the old anchor is still inside their span", () => {
     const span = { first: 10, last: 20 };
     expect(followAnchorForLeader(span, null, false)).toBe(10);
-    expect(followAnchorForLeader(span, 13, false)).toBe(13);
+    // The leader scrolled up from 13 to 10: follow goes up with them.
+    expect(followAnchorForLeader(span, 13, false)).toBe(10);
     expect(followAnchorForLeader(span, 9, false)).toBe(10);
     expect(followAnchorForLeader(span, 13, true)).toBe(10);
     expect(followAnchorForLeader(null, 13, false)).toBe(13);
