@@ -7742,6 +7742,44 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
       expect(areas.get("step-0-note")).toEqual({ first: 1, last: 1 });
     });
 
+    it("gives a compare step's third passage an area of its own", async () => {
+      const { observed, show } = stubIntersections();
+      const second = createFixture();
+      const third = createFixture();
+      const playing = renderStep(
+        [
+          {
+            type: "bible-verse",
+            ref: { bookId: "GEN", chapter: 1, verse: 1 },
+            compare: {
+              ref: { bookId: "GEN", chapter: 1, verse: 1 },
+              more: [{ bookId: "GEN", chapter: 1, verse: 2 }],
+            },
+          },
+        ],
+        {
+          compact: true,
+          compareReadingStates: [second.readingState, third.readingState],
+          sharedSession: session({}),
+        }
+      );
+      await act(async () => {
+        await playing.jumpTo(0);
+      });
+
+      const thirdVerse = () =>
+        container
+          .querySelectorAll(".sb-playlist-compare-column")[2]
+          ?.querySelector(".sb-verse");
+      await vi.waitFor(() => expect(observed).toContain(thirdVerse()));
+      show(thirdVerse()!);
+
+      const areas = playing.tab!.readingState.visibleAreas.value;
+      expect(areas.get("step-0-3")).toEqual({ first: 2, last: 2 });
+      // Not reported as the second passage's.
+      expect(areas.get("step-0-second")).toBeUndefined();
+    });
+
     it("draws no gutter outside a shared session", async () => {
       renderStep([THREE_PARAGRAPHS], { compact: true });
       await vi.waitFor(() => expect(paragraphs()).toHaveLength(3));
@@ -7853,6 +7891,79 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
           expect.objectContaining({
             verses: [2],
             className: "sb-verse-number-flare",
+          }),
+        ]);
+      });
+
+      it("from a third passage keep running while its verse stays selected, and fade once it isn't", async () => {
+        const { session, decorations } = createVerseFlareSession({
+          userId: "host",
+          connectionId: "connection-host",
+          hostUserId: "host",
+        });
+        const second = createFixture();
+        const third = createFixture();
+        const playing = renderStep(
+          [
+            {
+              ...COMPARE,
+              compare: {
+                ref: { bookId: "GEN", chapter: 1, verse: 1 },
+                more: [{ bookId: "GEN", chapter: 1, verse: 2 }],
+              },
+            },
+          ],
+          {
+            compact: true,
+            compareReadingStates: [second.readingState, third.readingState],
+            sharedSession: session,
+          }
+        );
+        await act(async () => {
+          await playing.jumpTo(0);
+        });
+        const thirdVerse = () =>
+          columns()[2]?.querySelector<HTMLElement>(
+            '.sb-verse[data-verse-number="2"]'
+          );
+        await vi.waitFor(() => expect(thirdVerse()).toBeTruthy());
+        act(() => {
+          thirdVerse()!
+            .querySelector(".sb-verse-decorator")!
+            .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+        const verse = third.chapterData.value!.chapter.content.find(
+          (entry): entry is ChapterVerse =>
+            entry.type === "verse" && entry.number === 2
+        )!;
+        act(() => {
+          third.selectedVerses.value = [
+            { bookId: "GEN", chapterNumber: 1, translationId: "BSB", verse },
+          ];
+        });
+        // Neither of the other passages has it selected.
+        act(() => {
+          (
+            stepTab.readingState.selectedVerses as typeof third.selectedVerses
+          ).value = [];
+          second.selectedVerses.value = [];
+        });
+
+        expect(decorations.value).toEqual([
+          expect.objectContaining({
+            verses: [2],
+            className: "sb-verse-number-flare",
+          }),
+        ]);
+
+        act(() => {
+          third.selectedVerses.value = [];
+        });
+        // Fading out, as one from the tab's own passage does.
+        expect(decorations.value).toEqual([
+          expect.objectContaining({
+            verses: [2],
+            className: "sb-verse-number-flare sb-verse-number-flare-ending",
           }),
         ]);
       });
@@ -8101,6 +8212,57 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
         ).toContain("Footnote text");
         click(document.querySelector(".sb-footnote-dialog .sb-dialog-close"));
         expect(second.readingState.selectFootnote).toHaveBeenCalledWith(null);
+      });
+
+      it("opens a footnote from a third passage, and closes it from the same box", async () => {
+        const second = createFixture();
+        const third = createFixture();
+        const playing = renderStep(
+          [
+            {
+              ...COMPARE,
+              compare: {
+                ref: { bookId: "GEN", chapter: 1, verse: 2 },
+                // Verse 1 has a footnote.
+                more: [{ bookId: "GEN", chapter: 1, verse: 1 }],
+              },
+            },
+          ],
+          {
+            compact: true,
+            compareReadingStates: [second.readingState, third.readingState],
+          }
+        );
+        await act(async () => {
+          await playing.jumpTo(0);
+        });
+
+        click(
+          columns()[2]!.querySelector(
+            '.sb-inline-footnote-button[aria-label="Open footnote 7"]'
+          )
+        );
+
+        expect(third.readingState.selectFootnote).toHaveBeenCalledWith(7);
+        expect(second.readingState.selectFootnote).not.toHaveBeenCalled();
+        expect(stepState.tabs.activeReadingState(stepTab)).toBe(
+          third.readingState
+        );
+
+        const chapter = third.chapterData.value!;
+        act(() => {
+          third.selectedFootnote.value = {
+            note: chapter.chapter.footnotes[0]!,
+            verse: null,
+            chapter,
+          };
+        });
+        expect(
+          document.querySelector(".sb-footnote-dialog .sb-dialog-body")
+            ?.textContent
+        ).toContain("Footnote text");
+        click(document.querySelector(".sb-footnote-dialog .sb-dialog-close"));
+        expect(third.readingState.selectFootnote).toHaveBeenCalledWith(null);
       });
 
       it("lays out a footnote from its second passage in that passage's direction", async () => {

@@ -17,6 +17,7 @@ import {
   createPlaylistManager,
   type StartPlayingOptions,
   comparePassages,
+  withComparePassages,
   createPlayingState,
   expandCrossChapterItem,
   groupVersesIntoPlaylistItems,
@@ -1169,6 +1170,105 @@ describe("createPlaylistManager", () => {
       playlist
     );
     expect(getDataMock).toHaveBeenCalledWith("user-9", "playlist-9");
+  });
+
+  describe("a compare step with more than two passages, saved and loaded", () => {
+    const threePassages: PlaylistItemData = {
+      type: "bible-verse",
+      ref: { bookId: "GEN", chapter: 15, verse: 6 },
+      translationId: "KJV",
+      noteTitle: "Faith counted as righteousness",
+      note: "<p>Three writers.</p>",
+      compare: {
+        ref: { bookId: "ROM", chapter: 4, verse: 3 },
+        more: [
+          { bookId: "JAS", chapter: 2, verse: 23 },
+          { bookId: "GAL", chapter: 3, verse: 6 },
+        ],
+      },
+    };
+
+    it("comes back with every passage, in order", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      const playlist = makePlaylist({
+        id: "playlist-x",
+        items: [threePassages],
+      });
+
+      await manager.savePlaylist(playlist);
+      // As the records server stores and returns it.
+      const stored = JSON.parse(
+        JSON.stringify(recordDataMock.mock.calls[0]![2])
+      );
+      getDataMock.mockResolvedValueOnce({ success: true, data: stored });
+      const loaded = await manager.loadPlaylist("user-1", "playlist-x");
+
+      expect(loaded.items[0]).toEqual(threePassages);
+      const item = loaded.items[0]!;
+      expect(item.type === "bible-verse" && comparePassages(item)).toEqual([
+        { bookId: "GEN", chapter: 15, verse: 6 },
+        { bookId: "ROM", chapter: 4, verse: 3 },
+        { bookId: "JAS", chapter: 2, verse: 23 },
+        { bookId: "GAL", chapter: 3, verse: 6 },
+      ]);
+    });
+
+    it("keeps the first two where a version that only knows two passages reads them", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+
+      await manager.savePlaylist(
+        makePlaylist({ id: "playlist-x", items: [threePassages] })
+      );
+
+      const saved = recordDataMock.mock.calls[0]![2] as Playlist;
+      expect(saved.items[0]).toMatchObject({
+        ref: { bookId: "GEN", chapter: 15, verse: 6 },
+        compare: { ref: { bookId: "ROM", chapter: 4, verse: 3 } },
+      });
+    });
+
+    it("loads a compare step saved before there could be more than two", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      const older = makePlaylist({
+        id: "playlist-old",
+        items: [
+          {
+            type: "bible-verse",
+            ref: { bookId: "JHN", chapter: 1 },
+            compare: { ref: { bookId: "GEN", chapter: 1 } },
+          },
+        ],
+      });
+      getDataMock.mockResolvedValueOnce({ success: true, data: older });
+
+      const loaded = await manager.loadPlaylist("user-9", "playlist-old");
+
+      const item = loaded.items[0]!;
+      expect(item.type === "bible-verse" && comparePassages(item)).toEqual([
+        { bookId: "JHN", chapter: 1 },
+        { bookId: "GEN", chapter: 1 },
+      ]);
+    });
+
+    it("refuses a playlist whose extra passage isn't a passage", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      // Valid, then broken as a bad write might leave it: no chapter.
+      const bad = JSON.parse(
+        JSON.stringify(
+          makePlaylist({ id: "playlist-bad", items: [threePassages] })
+        )
+      );
+      bad.items[0].compare.more[1] = { bookId: "GAL" };
+      getDataMock.mockResolvedValueOnce({ success: true, data: bad });
+
+      await expect(
+        manager.loadPlaylist("user-9", "playlist-bad")
+      ).rejects.toThrow();
+    });
   });
 
   it("loadPlaylist throws when the record cannot be fetched", async () => {
@@ -7216,6 +7316,71 @@ describe("createPlayingState", () => {
         expect.any(Object)
       );
     });
+  });
+});
+
+describe("a compare step's passages", () => {
+  const scripture: Extract<PlaylistItemData, { type: "bible-verse" }> = {
+    type: "bible-verse",
+    ref: { bookId: "GEN", chapter: 15, verse: 6 },
+    translationId: "KJV",
+    note: "<p>Notice.</p>",
+    noteTitle: "Faith",
+    minutes: 4,
+    pauseForGroup: true,
+  };
+  const ROM = { bookId: "ROM", chapter: 4, verse: 3 };
+  const JAS = { bookId: "JAS", chapter: 2, verse: 23 };
+  const GAL = { bookId: "GAL", chapter: 3, verse: 6 };
+
+  it("are just the passage for a step that isn't a compare", () => {
+    expect(comparePassages(scripture)).toEqual([scripture.ref]);
+  });
+
+  it("are the first, the second, then any more, in order", () => {
+    expect(
+      comparePassages({ ...scripture, compare: { ref: ROM, more: [JAS, GAL] } })
+    ).toEqual([scripture.ref, ROM, JAS, GAL]);
+  });
+
+  it("can be set to more than two, keeping the step's note, translation and settings", () => {
+    const item = withComparePassages(
+      { ...scripture, compare: { ref: ROM, layout: "stacked" } },
+      [ROM, JAS, GAL]
+    );
+
+    expect(item).toEqual({
+      ...scripture,
+      ref: ROM,
+      compare: { ref: JAS, layout: "stacked", more: [GAL] },
+    });
+    expect(PlaylistItem.safeParse(item).success).toBe(true);
+  });
+
+  it("leaves no empty list of more behind when set back to two", () => {
+    const item = withComparePassages(
+      { ...scripture, compare: { ref: ROM, more: [JAS] } },
+      [scripture.ref, JAS]
+    );
+
+    expect(item.compare).toEqual({ ref: JAS });
+  });
+
+  it("make a plain scripture step a compare, padding a single passage to two", () => {
+    expect(withComparePassages(scripture, [JAS]).compare).toEqual({ ref: JAS });
+    expect(withComparePassages(scripture, [JAS])).toMatchObject({ ref: JAS });
+    expect(withComparePassages(scripture, []).compare).toEqual({
+      ref: scripture.ref,
+    });
+  });
+
+  it("leaves the step it was given as it was", () => {
+    const original = { ...scripture, compare: { ref: ROM, more: [JAS] } };
+    const copy = JSON.parse(JSON.stringify(original));
+
+    withComparePassages(original, [GAL, ROM]);
+
+    expect(original).toEqual(copy);
   });
 });
 
