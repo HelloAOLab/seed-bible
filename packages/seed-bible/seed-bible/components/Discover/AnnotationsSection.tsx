@@ -418,22 +418,22 @@ function AnnotationGroupSection(props: {
                       className="sb-context-menu-item--danger"
                       onClick={(e) => {
                         e.stopPropagation();
-                        // Capture adjacent items before the modal opens; the
-                        // list rebuilds after deletion and the DOM nodes will
-                        // have been replaced.
-                        const annotationItem =
-                          document.querySelector<HTMLElement>(
-                            `[data-annotation-id="${annotation.id}"]`
-                          );
-                        const nextItem =
-                          annotationItem?.nextElementSibling as HTMLElement | null;
-                        const prevItem =
-                          annotationItem?.previousElementSibling as HTMLElement | null;
-                        const groupHeader = annotationItem
-                          ?.closest(".sb-annotation-group")
-                          ?.querySelector<HTMLElement>(
-                            ".sb-annotation-group-header"
-                          );
+                        // Record the IDs of the annotations that are adjacent
+                        // in the flat list. We store IDs rather than elements
+                        // because the entire group (and its DOM nodes) may be
+                        // removed when the last note in that group is deleted.
+                        const allItems = Array.from(
+                          document.querySelectorAll<HTMLElement>(
+                            "[data-annotation-id]"
+                          )
+                        );
+                        const idx = allItems.findIndex(
+                          (el) => el.dataset.annotationId === annotation.id
+                        );
+                        const nextEl = idx >= 0 ? allItems[idx + 1] : undefined;
+                        const prevEl = idx > 0 ? allItems[idx - 1] : undefined;
+                        const nextId = nextEl?.dataset.annotationId ?? null;
+                        const prevId = prevEl?.dataset.annotationId ?? null;
                         openDeleteAnnotationConfirm(
                           modals,
                           annotations,
@@ -444,17 +444,24 @@ function AnnotationGroupSection(props: {
                             await annotations.deleteAnnotationAndRefresh(
                               annotation
                             );
-                            // After the list rebuilds, focus the adjacent note
-                            // or the group header if this was the last one.
+                            // Re-query by ID after the list rebuilds. If no
+                            // adjacent note exists (last annotation deleted),
+                            // fall back to the section heading or create button.
                             requestAnimationFrame(() => {
+                              const focusById = (
+                                id: string | null | undefined
+                              ) =>
+                                id
+                                  ? document.querySelector<HTMLElement>(
+                                      `[data-annotation-id="${id}"] .sb-annotation-item-menu`
+                                    )
+                                  : null;
                               (
-                                nextItem?.querySelector<HTMLElement>(
-                                  ".sb-annotation-item-menu"
-                                ) ??
-                                prevItem?.querySelector<HTMLElement>(
-                                  ".sb-annotation-item-menu"
-                                ) ??
-                                groupHeader
+                                focusById(nextId) ??
+                                focusById(prevId) ??
+                                document.querySelector<HTMLElement>(
+                                  ".sb-discover-section-title, .sb-dcp-create-btn"
+                                )
                               )?.focus({ preventScroll: true });
                             });
                           }

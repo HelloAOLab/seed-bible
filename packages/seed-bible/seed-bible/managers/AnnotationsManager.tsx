@@ -154,6 +154,23 @@ export interface AnnotationsManager {
   cancelEditingAnnotation: () => void;
 
   /**
+   * What triggered the annotation editor, so the form can return focus to
+   * the right element when it closes. Set by `createNewAnnotation` and
+   * `editAnnotation`; cleared by `leaveAnnotationEditor`.
+   *
+   * "create" — the user pressed the Create pill or the "Create a note" link
+   * inside the Discover panel (the button is removed when the form opens).
+   * "row" — the user pressed ⋮ → Edit on an existing note row.
+   *
+   * `null` means the editor was opened from outside the panel (e.g. the
+   * verse toolbar), so the original trigger is still in the DOM.
+   */
+  readonly editorReturnFocus:
+    | { kind: "create" }
+    | { kind: "row"; id: string }
+    | null;
+
+  /**
    * Deletes an annotation, updates the chapter cache, and clears the editing
    * draft if it was the one being edited. Rethrows on failure.
    */
@@ -1376,6 +1393,17 @@ export function createAnnotationsManager(
   // `null` means Discover was closed.
   let viewBeforeEditing: DiscoverView | null = null;
 
+  // Identifies what triggered the editor so the form can return focus to the
+  // right element when it closes. Buttons inside the Discover panel are
+  // removed when the form opens (the whole content panel unmounts), so by the
+  // time CreateAnnotationForm's useEffect runs, focus is already on <body>.
+  // Storing a kind+id here lets the form query for the right element after the
+  // content panel comes back. Cleared by leaveAnnotationEditor.
+  let editorReturnFocus:
+    | { kind: "create" }
+    | { kind: "row"; id: string }
+    | null = null;
+
   const rememberViewBeforeEditing = () => {
     const current = discover.view.peek();
     // A second open while the editor is already up keeps the original
@@ -1393,6 +1421,7 @@ export function createAnnotationsManager(
       discover.view.value = viewBeforeEditing;
     }
     viewBeforeEditing = null;
+    editorReturnFocus = null;
   };
 
   const activeTab = computed(
@@ -1502,6 +1531,7 @@ export function createAnnotationsManager(
         updatedAtMs: now,
       },
     });
+    editorReturnFocus = { kind: "create" };
     rememberViewBeforeEditing();
     discover.view.value = "create_annotation";
   };
@@ -1510,6 +1540,7 @@ export function createAnnotationsManager(
     isDraftingNewAnnotation.value = false;
     draftTabId.value = null;
     editingAnnotation.value = { ...annotation };
+    editorReturnFocus = { kind: "row", id: annotation.id };
     rememberViewBeforeEditing();
     discover.view.value = "create_annotation";
   };
@@ -1591,6 +1622,9 @@ export function createAnnotationsManager(
     saveEditingAnnotation,
     cancelEditingAnnotation,
     deleteAnnotationAndRefresh,
+    get editorReturnFocus() {
+      return editorReturnFocus;
+    },
     isDraftingNewAnnotation: computed(() => isDraftingNewAnnotation.value),
     hasRecordOverride: !!recordOverride,
     sync,
