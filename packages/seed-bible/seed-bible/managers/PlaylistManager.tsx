@@ -1118,6 +1118,28 @@ export function createPlayingState(
     ]);
   };
 
+  /**
+   * Whether a compare step's passages after the first are each open beside
+   * the tab's own: the same step can come back with a passage added, taken
+   * out or moved (a peer's edited queue), which nothing else would notice.
+   * True for any other step, and where there's nowhere to open them.
+   */
+  const comparePassagesOpen = (item: ScripturePlaylistItem): boolean => {
+    if (!item.compare || !createCompareReadingState) {
+      return true;
+    }
+    const others = comparePassages(item).slice(1);
+    const open = compareReadingStates.peek();
+    return (
+      open.length === others.length &&
+      others.every(
+        (ref, index) =>
+          open[index]!.bookId.peek() === ref.bookId &&
+          open[index]!.chapterNumber.peek() === ref.chapter
+      )
+    );
+  };
+
   const navigateToCurrentItem = async () => {
     const tab = resolveTab();
     const navigation = ++navigationCount;
@@ -1375,7 +1397,8 @@ export function createPlayingState(
         if (
           !hasShownStep ||
           current.ref.bookId !== tab.readingState.bookId.peek() ||
-          current.ref.chapter !== tab.readingState.chapterNumber.peek()
+          current.ref.chapter !== tab.readingState.chapterNumber.peek() ||
+          !comparePassagesOpen(current)
         ) {
           navigation = navigateToCurrentItem();
         }

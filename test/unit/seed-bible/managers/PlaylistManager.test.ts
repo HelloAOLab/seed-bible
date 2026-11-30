@@ -7233,24 +7233,55 @@ describe("playing a compare step", () => {
   });
   type VerseRefLike = { bookId: string; chapter: number; verse?: number };
 
+  /** Keeps a reading state's book and chapter where it's sent, as a real one does. */
+  function followsNavigation(readingState: {
+    bookId: { value: string | null };
+    chapterNumber: { value: number };
+  }) {
+    return vi.fn(
+      async (_translation: string, bookId: string, chapter: number) => {
+        readingState.bookId.value = bookId;
+        readingState.chapterNumber.value = chapter;
+      }
+    );
+  }
+  function readingStateAt(options: unknown) {
+    const navigate = vi.fn();
+    const readingState = { ...makeReadingState(navigate), dispose: vi.fn() };
+    navigate.mockImplementation(followsNavigation(readingState));
+    const { initialBookId, initialChapterNumber } = options as {
+      initialBookId: string;
+      initialChapterNumber: number;
+    };
+    readingState.bookId.value = initialBookId;
+    readingState.chapterNumber.value = initialChapterNumber;
+    return { readingState, navigate };
+  }
+
   function play(items: PlaylistItemData[]) {
-    const tabNavigate = vi.fn(async () => undefined);
+    const tabNavigate = vi.fn();
     const tab = makeTab("tab-1", tabNavigate);
-    const secondNavigate = vi.fn(async () => undefined);
+    tabNavigate.mockImplementation(followsNavigation(tab.readingState));
+    const secondNavigate = vi.fn();
     const second = {
       ...makeReadingState(secondNavigate),
       dispose: vi.fn(),
     };
+    secondNavigate.mockImplementation(followsNavigation(second));
     // The first one made is `second`; any after it are new each time.
     const made: (typeof second)[] = [];
-    const createCompareReadingState = vi.fn((_options: unknown) => {
-      const readingState =
-        made.length === 0
-          ? second
-          : {
-              ...makeReadingState(vi.fn(async () => undefined)),
-              dispose: vi.fn(),
-            };
+    const createCompareReadingState = vi.fn((options: unknown) => {
+      let readingState = second;
+      if (made.length === 0) {
+        const { initialBookId, initialChapterNumber } = options as {
+          initialBookId: string;
+          initialChapterNumber: number;
+        };
+        second.bookId.value = initialBookId;
+        second.chapterNumber.value = initialChapterNumber;
+      } else {
+        readingState = readingStateAt(options).readingState;
+      }
       made.push(readingState);
       return { readingState, dispose: readingState.dispose };
     });
@@ -7375,6 +7406,83 @@ describe("playing a compare step", () => {
 
     expect(createCompareReadingState).toHaveBeenCalledTimes(1);
     expect(secondNavigate).toHaveBeenCalledWith("BSB", "LUK", 6);
+  });
+
+  it("opens a passage added to the playing step when a peer's queue brings it", async () => {
+    const step = compareStep(
+      { bookId: "JHN", chapter: 1 },
+      { bookId: "GEN", chapter: 1 }
+    );
+    const { playing, createCompareReadingState, made } = play([step]);
+    await playing.jumpTo(0);
+
+    const grown = compareStep(
+      { bookId: "JHN", chapter: 1 },
+      { bookId: "GEN", chapter: 1 },
+      undefined,
+      [{ bookId: "PSA", chapter: 33 }]
+    );
+    await playing.setState({
+      playlists: playing.playlists.value,
+      queue: [grown],
+      step: 0,
+    });
+
+    expect(createCompareReadingState).toHaveBeenLastCalledWith({
+      initialTranslationId: "BSB",
+      initialBookId: "PSA",
+      initialChapterNumber: 33,
+    });
+    expect(playing.compareReadingStates.value).toEqual(made);
+    expect(made).toHaveLength(2);
+  });
+
+  it("lets go of a passage taken out of the playing step, and follows one that moved", async () => {
+    const { playing, made, secondNavigate } = play([
+      compareStep(
+        { bookId: "JHN", chapter: 1 },
+        { bookId: "GEN", chapter: 1 },
+        undefined,
+        [{ bookId: "PSA", chapter: 33 }]
+      ),
+    ]);
+    await playing.jumpTo(0);
+    const third = made[1]!;
+
+    await playing.setState({
+      playlists: playing.playlists.value,
+      queue: [
+        compareStep(
+          { bookId: "JHN", chapter: 1 },
+          { bookId: "EXO", chapter: 3 }
+        ),
+      ],
+      step: 0,
+    });
+
+    expect(third.dispose).toHaveBeenCalled();
+    expect(playing.compareReadingStates.value).toEqual([made[0]]);
+    expect(secondNavigate).toHaveBeenLastCalledWith("BSB", "EXO", 3);
+  });
+
+  it("leaves the passages alone when the playing step comes back unchanged", async () => {
+    const step = compareStep(
+      { bookId: "JHN", chapter: 1 },
+      { bookId: "GEN", chapter: 1 }
+    );
+    const { playing, tabNavigate, secondNavigate } = play([step]);
+    await playing.jumpTo(0);
+    tabNavigate.mockClear();
+    secondNavigate.mockClear();
+
+    await playing.setState({
+      playlists: playing.playlists.value,
+      queue: [step],
+      step: 0,
+    });
+
+    expect(tabNavigate).not.toHaveBeenCalled();
+    expect(secondNavigate).not.toHaveBeenCalled();
   });
 
   it("highlights neither passage, since only the passages are shown", async () => {

@@ -23,6 +23,27 @@ import { compareColumnsClass } from "../PlaylistCompareStep/PlaylistCompareStep"
 
 type ScriptureItem = Extract<PlaylistItemData, { type: "bible-verse" }>;
 
+/**
+ * A key for each passage that stays with it as others are added or taken
+ * out: its reference, numbered when the same one appears more than once.
+ */
+function keysByReference(passages: VerseRef[]): string[] {
+  const seen = new Map<string, number>();
+  return passages.map((ref) => {
+    const base = [
+      ref.bookId,
+      ref.chapter,
+      ref.verse ?? "",
+      ref.endVerse ?? "",
+      ref.endChapter ?? "",
+      ref.toEndOfChapter ? "end" : "",
+    ].join("-");
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return `${base}#${count}`;
+  });
+}
+
 /** How many verses either side of a passage show, faded, to extend it into. */
 const CONTEXT_VERSES = 2;
 /** How many more each "Earlier verses" or "Later verses" shows. */
@@ -77,10 +98,14 @@ export function PlaylistCompareEditor(props: {
     }
   };
 
+  // By reference rather than position, so taking a passage out doesn't hand
+  // its "earlier/later verses" to the one that moves into its place.
+  const passageKeys = keysByReference(passages);
+
   const passage = (ref: VerseRef, which: number) => {
     const label = passageLabel(ref, resolveBookName);
     return (
-      <section key={which} className="sb-playlist-compare-column">
+      <section key={passageKeys[which]} className="sb-playlist-compare-column">
         <h3
           className="sb-playlist-compare-passage sb-pe-compare-heading"
           dir="auto"

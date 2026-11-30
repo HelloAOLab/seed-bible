@@ -760,9 +760,10 @@
   margin: 0 auto;
 }
 
-/* Room for three passages to a row, as the reader gives them. */
+/* Room for three passages to a row: the reader's width for them
+   (BibleReader.inline.css), so both show as many to a row. */
 .sb-pe-compare-page--wide {
-  max-width: 63rem;
+  max-width: calc(var(--sb-scripture-width, 68ch) * 1.5);
 }
 
 /* Desktop: the title as the reader's header shows a playing step's, ruled off
