@@ -37,7 +37,7 @@ function sectionLabel(t: Translate, section: Section): string {
     case "overview":
       return t("admin-section-overview", { defaultValue: "Overview" });
     case "admins":
-      return t("admin-section-admins", { defaultValue: "Admin users" });
+      return t("admin-section-admins", { defaultValue: "Users" });
     case "moderation":
       return t("admin-section-moderation", { defaultValue: "Moderation" });
     case "announcements":
@@ -49,8 +49,8 @@ function sectionLabel(t: Translate, section: Section): string {
 
 function roleLabel(t: Translate, role: StudioRole): string {
   return role === "admin"
-    ? t("admin-role-lead", { defaultValue: "Lead admin" })
-    : t("admin-role-admin", { defaultValue: "Admin" });
+    ? t("admin-role-admin", { defaultValue: "Admin" })
+    : t("admin-role-member", { defaultValue: "Member" });
 }
 
 function adminErrorMessage(t: Translate, error: unknown): string {
@@ -63,7 +63,7 @@ function adminErrorMessage(t: Translate, error: unknown): string {
   }
   if (code === "not_authorized") {
     return t("admin-error-not-authorized", {
-      defaultValue: "Only a Lead admin can do that.",
+      defaultValue: "Only an Admin can do that.",
     });
   }
   return t("admin-error-failed", {
@@ -105,7 +105,7 @@ export function AdminPage(props: { state: SeedBibleState }) {
         >
           {t("admin-no-access-hint", {
             defaultValue:
-              "This page is only for Seed Bible admins. Ask a Lead admin to add you.",
+              "This page is only for the Seed Bible team. Ask an Admin to add you.",
           })}
         </EmptyState>
       </div>
@@ -219,7 +219,7 @@ function OverviewSection(props: { onManageAdmins: () => void }) {
         ))}
       </ul>
       <Button icon="admin_panel_settings" onClick={props.onManageAdmins}>
-        {t("admin-manage-admins", { defaultValue: "Manage admin users" })}
+        {t("admin-manage-admins", { defaultValue: "Manage users" })}
       </Button>
     </>
   );
@@ -266,7 +266,7 @@ function AdminUsersSection(props: { state: SeedBibleState }) {
       id: `remove-admin-${member.userId}`,
       title: {
         key: "admin-remove-confirm-title",
-        defaultValue: "Remove admin?",
+        defaultValue: "Remove from the Admin page?",
       },
       message: (t) =>
         t("admin-remove-confirm-message", {
@@ -285,14 +285,14 @@ function AdminUsersSection(props: { state: SeedBibleState }) {
       <p className="sb-admin-page-intro">
         {t("admin-users-intro", {
           defaultValue:
-            "Everyone here can open the Admin page. Lead admins can also add and remove admins.",
+            "Everyone here can open the Admin page. Admins can also add and remove people; Members can't.",
         })}
       </p>
 
       {canManage && (
         <form className="sb-admin-add" onSubmit={(e) => void add(e)}>
           <label className="sb-admin-add-label" htmlFor="sb-admin-add-email">
-            {t("admin-add", { defaultValue: "Add an admin" })}
+            {t("admin-add", { defaultValue: "Add someone" })}
           </label>
           <div className="sb-admin-add-row">
             <TextInput
@@ -341,18 +341,18 @@ function AdminUsersSection(props: { state: SeedBibleState }) {
           }
         >
           {t("admin-users-load-failed", {
-            defaultValue: "Couldn't load the admin list.",
+            defaultValue: "Couldn't load the list of users.",
           })}
         </EmptyState>
       ) : members === null ? (
         <LoadingStatus>
-          {t("admin-users-loading", { defaultValue: "Loading admins…" })}
+          {t("admin-users-loading", { defaultValue: "Loading users…" })}
         </LoadingStatus>
       ) : (
         <ul
           className="sb-admin-users"
           aria-label={t("admin-section-admins", {
-            defaultValue: "Admin users",
+            defaultValue: "Users",
           })}
         >
           {members.map((member) => {

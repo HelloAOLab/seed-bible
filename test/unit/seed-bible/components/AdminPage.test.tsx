@@ -161,19 +161,19 @@ describe("AdminPage", () => {
 
   it("lists every admin, marking the signed-in one", async () => {
     await renderAs("ann");
-    await openSection("Admin users");
+    await openSection("Users");
 
     expect(listedNames()).toEqual(["Ann (you)", "Bo"]);
     expect(
       Array.from(container.querySelectorAll(".sb-admin-user-role")).map(
         (role) => role.textContent
       )
-    ).toEqual(["Lead admin", "Admin"]);
+    ).toEqual(["Admin", "Member"]);
   });
 
-  it("lets a lead admin add an admin by email", async () => {
+  it("lets an Admin add someone by email", async () => {
     await renderAs("ann");
-    await openSection("Admin users");
+    await openSection("Users");
 
     const input = container.querySelector<HTMLInputElement>(
       "#sb-admin-add-email"
@@ -195,7 +195,7 @@ describe("AdminPage", () => {
 
   it("explains when no account uses the email", async () => {
     await renderAs("ann");
-    await openSection("Admin users");
+    await openSection("Users");
 
     const input = container.querySelector<HTMLInputElement>(
       "#sb-admin-add-email"
@@ -217,9 +217,9 @@ describe("AdminPage", () => {
     expect(listedNames()).toEqual(["Ann (you)", "Bo"]);
   });
 
-  it("removes an admin once confirmed", async () => {
+  it("removes someone once confirmed", async () => {
     await renderAs("ann");
-    await openSection("Admin users");
+    await openSection("Users");
 
     act(() =>
       container
@@ -239,9 +239,9 @@ describe("AdminPage", () => {
     expect(listedNames()).toEqual(["Ann (you)"]);
   });
 
-  it("offers no add or remove controls to a plain admin", async () => {
+  it("offers no add or remove controls to a Member", async () => {
     await renderAs("bo");
-    await openSection("Admin users");
+    await openSection("Users");
 
     expect(listedNames()).toEqual(["Ann", "Bo (you)"]);
     expect(container.querySelector("form")).toBeNull();

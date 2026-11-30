@@ -555,7 +555,7 @@ export function ProfilePane(props: ProfileScreenProps) {
             icon="admin_panel_settings"
             title={t("admin-title", { defaultValue: "Admin" })}
             subtitle={t("admin-profile-subtitle", {
-              defaultValue: "Manage Seed Bible and its admins",
+              defaultValue: "Manage Seed Bible and its team",
             })}
             onClick={props.onOpenAdmin}
           />
