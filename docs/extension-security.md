@@ -1,8 +1,8 @@
 # Extension security model
 
-Extensions that users install from a link don't run as ordinary scripts inside the Seed Bible page. Each one runs in its own sandboxed iframe that can't see the page, the user's sign-in, or any user data. The extension lists the permissions it needs in `extension.json`, and the user approves them when installing. After that, the extension reaches the app only by sending messages to a broker in the host page, and the broker checks every message against what the user approved.
+Seed Bible runs every extension installed from a link in a sandbox, so users can try an extension without handing it their account or their data. Your extension's code runs in its own iframe, which can't see the Seed Bible page, the user's sign-in, or their data. You list the permissions your extension needs in `extension.json`, and the user approves them when installing. After that, your extension reaches the app only by sending messages to a broker in the Seed Bible page, and the broker checks each message against what the user approved.
 
-This page explains what the sandbox protects, how it works, and what each permission allows. To write a sandboxed extension, start with the [developer guide](./developer-guide.md) and keep the [extension API reference](./extension-api.md) open beside it.
+This page is for extension developers, and for anyone deciding whether to trust an extension. It explains what the sandbox protects, how it works, what each permission allows, and what users see. To write a sandboxed extension, start with the [developer guide](./developer-guide.md) and keep the [extension API reference](./extension-api.md) open beside it.
 
 ---
 
@@ -15,24 +15,26 @@ Every extension is one of two kinds. Where the code comes from decides which, ne
 | **Built-in**                     | Compiled into the app from the `packages/` folder of the Seed Bible repository, after code review                                         | In the page, with full access to the app        | Not enforced. Code review is the safeguard.                       |
 | **Sandboxed** (installed from a link) | Anything loaded from a URL: a hosted extension set, an `?extensionSet=` link, an extension uploaded with `publish`, or a project running under `dev` | In its own sandboxed iframe, through the broker | Enforced: only what the manifest declares and the user grants     |
 
-An extension loaded from a URL always runs sandboxed. There's no setting that trusts a URL with full access. If an extension needs full access, contribute it to the repository as a [built-in extension](./built-in-extensions.md), where it goes through code review.
+An extension loaded from a URL always runs sandboxed. There's no setting that trusts a URL with full access. If your extension needs full access, contribute it to the repository as a [built-in extension](./built-in-extensions.md), where it goes through code review.
 
 ---
 
-## 2. What the sandbox protects
+## 2. What the sandbox protects, and what it doesn't
 
-A sandboxed extension can't do any of the following:
+The following table lists the main risks from an extension installed from a link, and how far the sandbox protects against each:
 
-- **Take over the user's account.** It can't read the sign-in session, cookies, or the app's `localStorage`, and it can't call CasualOS as the user.
-- **Change the app.** It can't read or change the app's page. Its UI appears only inside areas that Seed Bible draws a border around and labels with the extension's name, so it can't draw a fake sign-in dialog or change the text of a verse.
-- **See data the user didn't share.** It gets no user data unless the user approved a permission that covers it.
-- **Gain permissions quietly.** Permissions are declared in `extension.json`, shown to the user in plain language at install, and can be turned off later in Settings. An update that asks for anything new has to ask the user again.
+| Risk                                               | Protected? | How                                                                                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stealing the sign-in session to take over the account | **Yes** | The session lives on the app's origin. The extension's frame has a separate origin (§3.2) that can't read it, and no broker message returns it.                                                                                                                                                                                                                                   |
+| Reading data the user didn't grant                 | **Yes**    | The data never enters the frame. The broker checks every request.                                                                                                                                                                                                                                                                                    |
+| Changing the app's UI or faking a sign-in dialog   | **Yes**    | The frame can't reach the app's page. Its UI appears only in labeled frames that Seed Bible draws.                                                                                                                                                                                                                                                  |
+| Adding permissions through an update               | **Yes**    | Permissions come from the manifest, new ones need the user's approval, and the bundle is pinned by its hash.                                                                                                                                                                                                                                       |
+| Installing itself through a shared link            | **Yes**    | Links that offer a sandboxed extension always show the consent dialog (§5.4).                                                                                                                                                                                                                                                                        |
+| Sending _granted_ data to an undeclared server     | **Partly** | The frame's Content Security Policy (§3.3) blocks `fetch` and similar requests to undeclared hosts. But browsers don't fully stop a frame from leaking data; for example, it can navigate itself to another site with the data in the address. Treat the network list as what the extension says it talks to, and treat the data it was granted as the real protection.                |
+| Freezing the app with an infinite loop             | **Partly** | An extension's frame usually shares the page's process. Seed Bible checks each background frame regularly, and stops an extension that misses two checks in a row for the rest of the visit and tells the user. A tight loop can still stall the page briefly before that happens.                                                                 |
+| A malicious built-in extension                     | **No**     | Built-in extensions run with full access. Code review in the repository is the safeguard.                                                                                                                                                                                                                                                           |
 
-The sandbox doesn't cover these cases:
-
-- **Built-in extensions.** They're reviewed in pull requests and compiled into the app, and they keep full access.
-- **Misuse of data the user granted.** If the user lets an extension read their highlights, a malicious extension can find a way to send them out (§7). The protection is that it only gets the highlights if the user agreed.
-- **The user's own browser extensions, or a compromised device.**
+The sandbox also doesn't protect against the user's own browser extensions or a compromised device.
 
 ---
 
@@ -59,13 +61,15 @@ The sandbox doesn't cover these cases:
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
+The sandbox has three parts:
+
 - **Background frame.** One hidden iframe for each installed sandboxed extension. It runs the extension's `main` function, for work that needs no visible UI: registering a toolbar button, answering Discover or chat requests, reacting to navigation. It's like the background page of a browser extension.
-- **View frames.** When the extension opens a pane (or a dialog, a settings panel, or a custom Discover card), Seed Bible creates a new iframe in that spot and renders one of the extension's named views in it. One extension can have several view frames open at once.
+- **View frames.** When the extension opens a pane, a dialog, or a settings panel, Seed Bible creates a new iframe in that spot and renders one of the extension's named views in it. One extension can have several view frames open at once.
 - **The broker.** Code in the Seed Bible page that owns every frame, receives every message from them, checks it against a schema and against the user's grant, and only then calls into the app. The broker is the security boundary.
 
 ### 3.2 The iframe
 
-Each frame is created with `sandbox="allow-scripts"` and without `allow-same-origin`. That gives the frame a unique opaque origin: the browser treats it as a website with no address, unrelated to Seed Bible and to every other frame. As a result:
+Each frame is created with `sandbox="allow-scripts"` and without `allow-same-origin`. That gives the frame a unique opaque origin: the browser treats it as a website with no address, unrelated to Seed Bible and to every other frame. As a result, the frame has these limits:
 
 - It can't read the app's `localStorage`, cookies, or IndexedDB, so the sign-in session is out of reach.
 - It can't touch `window.parent.document`, so it can't read or change the app's page.
@@ -74,8 +78,10 @@ Each frame is created with `sandbox="allow-scripts"` and without `allow-same-ori
 
 ### 3.3 Loading the code
 
-1. Seed Bible fetches the extension's bundle from the URL in its manifest.
-2. It checks the bundle against the `integrity` hash in the manifest (`sha384-…`, the same format as HTML's subresource integrity). If they don't match, the extension doesn't load. This stops anyone from swapping the code at that URL after the user approved it.
+When it starts a sandboxed extension, Seed Bible takes these steps:
+
+1. Seed Bible fetches the extension's bundle from the URL listed for it in the extension set.
+2. It checks the bundle against the `integrity` hash in the manifest (`sha384-…`, the same format as HTML's subresource integrity; `sha256-` and `sha512-` also work). If they don't match, the extension doesn't load. This stops anyone from swapping the code at that URL after the user approved it.
 3. It writes the frame's HTML: a small fixed bootstrap script and a Content Security Policy (CSP). A CSP is a list of rules the browser enforces on a page, including which servers it may contact. This policy lets the frame reach only the hosts the user approved (§4) and Google Fonts, for the app's fonts. Requests, images, media, and fonts from anywhere else are refused. The bootstrap loads the verified bundle from a `blob:` URL.
 
    The policy allows inline and `blob:` scripts. Pinning a single script wouldn't add protection, because the extension's own code already runs in the frame. What the policy limits is where data can go, and that part is strict.
@@ -92,7 +98,7 @@ An extension hosted somewhere else that declares the same ID is a different exte
 
 ### 3.5 What the extension code looks like
 
-The SDK entry point `seed-bible/extensions` gives the extension an `sb` object. It looks like the built-in API, but every call that reaches user data is `async` (it's a message to the broker and a reply), and app state arrives as read-only signals that the broker keeps up to date.
+The SDK entry point `seed-bible/extensions` gives your extension an `sb` object. It looks like the built-in API, but every call that reaches user data is `async` (it's a message to the broker and a reply), and app state arrives as read-only signals that the broker keeps up to date.
 
 ```tsx
 import { defineExtension } from "seed-bible/extensions";
@@ -140,20 +146,20 @@ Seed Bible owns every registration. When an extension is uninstalled, loses a pe
 
 | Built-in API                                                                       | Sandboxed equivalent                                                                                                                                                                                                                                                                                                                                                              |
 | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tools.registerToolbarTool`, `…VerseToolbarTool`, `…QuickTool`, `…BelowReaderTool` | Same shape, but declarative. `icon` is an SVG string that Seed Bible renders as an `<img src="data:image/svg+xml…">` (SVG inside an `<img>` can't run scripts), or a name from the app's icon set. `isVisible` is a boolean or a signal the extension owns; change it with `tool.update(patch)`. A submenu is an `items` array of plain data. |
+| `tools.registerToolbarTool`, `…VerseToolbarTool`, `…QuickTool`, `…BelowReaderTool` | Same shape, but declarative. `icon` is `{ svg }`, an SVG string of up to 16 KB that Seed Bible renders as an `<img src="data:image/svg+xml…">` (SVG inside an `<img>` can't run scripts), or `{ material }`, a [Material Symbols](https://fonts.google.com/icons) name. `isVisible` is a boolean or a signal the extension owns; change it with `tool.update(patch)`. A submenu is an `items` array of plain data. |
 | `panes.openPane({ component })`                                                    | `sb.panes.open({ view, placement, title })`. Seed Bible draws the pane's frame and title bar, labeled with the extension's name, and puts a view frame inside.                                                                                                                                                                                                                     |
-| `discover.registerDiscoverProvider`                                                | `sb.discover`, with `discover()` as an async call that times out after 5 seconds. Results are plain data that Seed Bible renders (cross-references, text). A result's image loads only from one of the manifest's `network` hosts. A custom content type is a view frame sized to its content.                                                                                      |
-| `chats.registerProvider`                                                           | `sb.chats`, with `generateResponse` as an async call. Needs `chat:respond`, checked again on every message. A reply is a single text message, and an extension that doesn't answer within 60 seconds stays quiet.                                                                                                                                                                 |
+| `discover.registerDiscoverProvider`                                                | `sb.discover`, with `discover()` as an async call that times out after 5 seconds. Results are plain data that Seed Bible renders (cross-references, text). A result's image loads only from one of the manifest's `network` hosts.                                                                                      |
+| `chats.registerProvider`                                                           | `sb.chats.registerProvider({ id, name, shared, respond })`, with `respond` as an async call. Needs `chat:respond`, checked again on every message. A reply is a single text message, and an extension that doesn't answer within 60 seconds stays quiet.                                                                                                                                                                 |
 | `modals.openModal`                                                                 | `sb.modals`: a text dialog, or a view frame inside a dialog whose title bar names the extension. One at a time, and only right after the user interacts with the extension. Never a full-screen overlay without Seed Bible's frame around it.                                                                                                                                       |
-| `app.toast`                                                                        | Text only, rate-limited, shown with the extension's name.                                                                                                                                                                                                                                                                                                                         |
+| `app.toast`                                                                        | Text only, up to 300 characters, shown with the extension's name.                                                                                                                                                                                                                                                                                                                         |
 | `extensionSettings.getValue`, `meta.settings`                                      | Unchanged, and no permission needed: an extension can always read its own settings.                                                                                                                                                                                                                                                                                               |
 | `extensionSettings.fetchWithSensitiveValues`                                       | `sb.sensitive.fetch()`. The broker sends the request through the CasualOS proxy record, and the secret never enters the frame.                                                                                                                                                                                                                                                     |
 | `extensions.registerSettingsPanel`                                                 | `sb.settings.registerPanel`: a view frame on the extension's Settings tab.                                                                                                                                                                                                                                                                                                        |
 | `PortalComponent` (embedding an `ao.bot` pattern)                                  | `sb.portals.open`, needing `embed:casualos`. Seed Bible draws a pane with the `ao.bot` iframe in it. A frame nested inside the sandbox would inherit its opaque origin, and `ao.bot` doesn't run there.                                                                                                                                                                               |
-| Theme and language                                                                 | Sent to every frame automatically: the `--sb-*` CSS variables, light or dark mode, the language and text direction, and the app's fonts. Sandboxed UI matches the app without asking for anything.                                                                                                                                                                                 |
+| Theme and language                                                                 | Sent to every frame automatically: the `--sb-*` CSS variables, the language and text direction, and the app's fonts. Sandboxed UI matches the app without asking for anything.                                                                                                                                                                                 |
 | `context.os`, the sign-in session, the app's internal state                        | Not available. No permission grants them.                                                                                                                                                                                                                                                                                                                                         |
 
-A sandboxed extension can't declare `dependencies` on other extensions or export code to them. A manifest that declares `dependencies` is refused.
+Your extension can't declare `dependencies` on other extensions or export code to them. Seed Bible refuses a sandboxed extension whose manifest declares `dependencies`.
 
 ### 3.7 What every sandboxed extension gets without asking
 
@@ -161,7 +167,7 @@ These are safe to give every extension, which keeps the install prompt short:
 
 - **UI contributions:** buttons, panes, and dialogs. The user sees all of these, and they're labeled with the extension's name.
 - **Its own settings,** and brokered use of its sensitive settings.
-- **Its own storage:** `sb.storage.get` and `sb.storage.set`, a small key-value store that Seed Bible keeps for it, with a size limit. Opaque-origin frames can't use `localStorage`, so this takes its place.
+- **Its own storage:** `sb.storage.get` and `sb.storage.set`, a key-value store of up to 256 KB that Seed Bible keeps for it. Opaque-origin frames can't use `localStorage`, so this takes its place.
 
   The store is kept on the device. While the user is signed in, it's also synced to a private record in their account, readable only by them, so it follows them to other devices. Devices are merged key by key, and the newer write wins. Deleted keys are remembered for 90 days, so an older copy can't bring them back. Signed-out use stays on the device, and each account's copy is kept apart, so one person's extension data never ends up in another person's account on a shared device. Uninstalling clears the account's copy, and other devices drop theirs when they next sync.
 
@@ -177,7 +183,7 @@ Registering a Discover provider is the exception: it needs `reading:position`, b
 
 ### 4.1 Declaring them
 
-Permissions go in `extension.json`, next to the `settings` and `sensitive` fields:
+Declare permissions in your `extension.json`, next to the `settings` and `sensitive` fields:
 
 ```json
 {
@@ -191,6 +197,8 @@ Permissions go in `extension.json`, next to the `settings` and `sensitive` field
 }
 ```
 
+Each field controls one part of what your extension can do:
+
 - **`permissions`** are required. The user approves all of them at install, or the extension isn't installed.
 - **`optionalPermissions`** are requested later, when they're needed, with `await sb.permissions.request("highlights:write")`. This keeps the install prompt short and lets the user say yes to the extension but no to one of its features. The install dialog lists them under "Only if you agree later", so a later request isn't a surprise.
 
@@ -199,7 +207,7 @@ Permissions go in `extension.json`, next to the `settings` and `sensitive` field
 - **`network`** lists every host the extension may contact with `fetch`. It goes into the frame's CSP. Hosts already named in the `sensitive` section don't need repeating.
 - **`integrity`** pins the bundle (§3.3). `publish` fills it in.
 - **`icon`** is a link to a square image shown in place of the extension's initials. It can be relative to the set, and it's kept only if it resolves to an `https:` link (or `http://localhost` during development). It's shown with an `<img>`, so it can't run code. `publish` uploads it alongside the bundle.
-- **`version`** is required for sandboxed extensions. Grants are recorded against it, so Seed Bible can tell an update apart from the version the user approved (§5.2).
+- **`version`** is optional. Whether an update needs the user's approval again depends on the permissions and hosts it asks for, not on its version number (§5.2).
 
 The manifest that counts is the one in the hosted extension set, which Seed Bible reads before running any code. The bundle can't ask for anything the manifest doesn't list.
 
@@ -248,7 +256,7 @@ Why the permissions work this way:
 - **The microphone and camera go through Seed Bible, not the frame.** Browsers allow microphone and camera access only in a page with a real origin, and a sandboxed frame's origin is opaque. So Seed Bible opens the device itself, in a dialog titled with the extension's name. Nothing is captured until the user presses the dialog's button, and the extension gets only the finished recording or photo, never a live stream. Real-time uses, such as live transcription or video calls, aren't possible from a sandboxed extension.
 - **Actions the user starts need a recent interaction with the extension:** starting or resuming audio, copying, recording, and taking photos, like dialogs and permission requests (§4.1).
 - **Audio plays through the app's player,** so it shows in the reader's playback controls, where the user can always pause or stop it. It ends when the user plays something else there or closes the tab. An extension can pause, seek, or stop only what it started. Audio files load in the app's page, so they must come from the manifest's `network` hosts.
-- **A CasualOS portal runs outside the sandbox.** `embed:casualos` opens an `ao.bot` iframe that Seed Bible draws, so the pattern runs on `ao.bot` with whatever `ao.bot` can do in that browser. The extension can't change which instance or pattern loads, and it can only message portals it opened. It's low risk for Seed Bible's own data, which `ao.bot` can't reach, but nobody reviews the pattern itself.
+- **A CasualOS portal runs outside the sandbox.** `embed:casualos` opens an `ao.bot` iframe that Seed Bible draws, so the pattern runs on `ao.bot` with whatever `ao.bot` can do in that browser. The extension chooses the pattern and instance, can't set the query parameters Seed Bible reserves, and can only message portals it opened. It's low risk for Seed Bible's own data, which `ao.bot` can't reach, but nobody reviews the pattern itself.
 
 ### 4.3 Never available
 
@@ -268,7 +276,7 @@ No permission grants these, and the broker has no message for them:
 
 Choosing **Install** in Settings → Extensions opens a dialog before any of the extension's code runs:
 
-> **Install "Verse Art"?**
+> **Install Verse Art?**
 > Version 1.2.0 · from **verse-art.example**
 >
 > _Seed Bible hasn't reviewed this extension. It runs separately and only gets what's listed here._
@@ -284,7 +292,7 @@ Choosing **Install** in Settings → Extensions opens a dialog before any of the
 >
 > Cancel · **Install**
 
-Permissions are grouped into cards by what they reach: your reading; your highlights, notes and saves; you and other people; audio and maps; your device; and the internet. High-risk permissions carry a **Sensitive** tag.
+Permissions are grouped into cards by what they reach: your reading; your highlights, notes and saves; you and the people you read with; audio and maps; your device; and the internet. High-risk permissions carry a **Sensitive** tag.
 
 The "from" line shows the host of the bundle URL, so a user can see when an extension called "Official Bible Tools" is served from somewhere unexpected. A bundle uploaded to Seed Bible's own storage with `publish` is the exception, because that host tells the user nothing. For those, the line names the uploader, from the public profile of their account ("a Seed Bible User" if they haven't set a name), with their picture and a **Friend**, **Not a friend**, or **You** badge. The uploader chooses that name, so it says who published the extension, not that they're trustworthy.
 
@@ -292,17 +300,17 @@ When an extension asks for an optional permission while running, the dialog show
 
 ### 5.2 Updates
 
-When a new version asks for nothing new, it updates without a prompt. When it asks for anything new (a permission or a network host), the new version doesn't load. The old version keeps running if its pinned bundle is still available; otherwise the extension is paused. The user sees a notice, "Verse Art wants new permissions", listing only what's new. Chrome handles extension updates the same way.
+When a new version asks for nothing new, it updates without a prompt. When it asks for anything new (a permission or a network host), Seed Bible shows a dialog, "Verse Art wants new permissions", listing only what's new, with **Cancel** and **Allow**. The new version runs only if the user chooses **Allow**. If they cancel, the extension doesn't run.
 
 ### 5.3 Managing permissions
 
 Every extension in Settings → Extensions has its own page. Before it's installed, the page shows what the extension can do, in the same cards as the install dialog, and an **Install** button. After it's installed, the page has these tabs:
 
-- **About,** with **Uninstall**.
+- **About.** On a phone, **Uninstall** is on this tab. On a computer, it sits beside the extension's name.
 - **Settings,** when the extension has any.
 - **Permissions,** for a sandboxed extension that's running. What the extension needs to work at all, and the hosts it can contact, are marked **Needed**. Each optional permission has a switch. Changing a switch saves the grant and restarts the extension with exactly the new set, and a banner confirms the change. Uninstalling is the only way to take away something marked Needed.
 
-On a computer, Settings → Extensions opens a full-screen Extensions page. It lists extensions as cards, filtered by All, Installed, or Available, and by who made them: Seed Bible, or others from a link.
+The list of extensions can be filtered by All, Installed, or Available, and by whether an extension is built in or added from a link.
 
 Grants are saved with the user's installed extensions, on the device and in their profile, so approving on one device carries to the others, and turning a permission off on one device isn't undone by another.
 
@@ -311,7 +319,7 @@ Grants are saved with the user's installed extensions, on the device and in thei
 Three kinds of link can name extensions to install. For sandboxed extensions, all three stop at the consent dialog:
 
 - **`?autoinstall-<id>=true`** opens the consent dialog for that extension. It never installs it without the user choosing **Install**.
-- **A shared `?customization=` link** that names extensions to install shows the consent dialog for each sandboxed one the first time the customization is applied.
+- **A shared `?customization=` link** that names extensions to install shows the consent dialog for each sandboxed one. If the user cancels, the dialog appears again the next time the customization is applied.
 - **`?extensionSet=<url>`** lists a hosted set's extensions for that visit, the same as adding the link in Settings. Combined with `autoinstall-<id>=true`, it opens that extension's consent dialog. With the set named in the link, `<id>` can be the ID the extension declares; without it, a sandboxed extension is offered only for its full ID, including where it's hosted (§3.4).
 
 Sets load only over `https:` (or from `localhost`, for development) and without cookies. After the user installs an extension from a set, Seed Bible remembers the set's URL, on the device and in the profile, so the extension loads again on later visits and other devices. Uninstalling forgets it.
@@ -322,26 +330,13 @@ Sets load only over `https:` (or from `localhost`, for development) and without 
 
 ## 6. Developer tools
 
-- **`create-seed-bible-extension`** generates a sandboxed project: `defineExtension` from `seed-bible/extensions`, a `permissions` array in `extension.json`, and a test that uses `createTestHost` from `seed-bible/extensions/testing`. The test host runs the extension through the real SDK against a stand-in for the app, and checks every call against the permissions the test grants. The app, the test host, and the command-line tools all read the permission each call needs from one table, so they always agree.
-- **`seed-bible-extension-scripts dev`** serves the extension from `localhost` and opens Seed Bible with an `?extensionSet=` link to it. You run into a missing permission on your own machine, not in a user's bug report. The consent dialog appears once, and the grant is remembered like any other.
+These tools check your extension against the sandbox's rules while you build it:
+
+- **`create-seed-bible-extension`** generates a sandboxed project: `defineExtension` from `seed-bible/extensions`, a `permissions` array in `extension.json`, and a test that uses `createTestHost` from `seed-bible/extensions/testing`. The test host runs the extension through the real SDK against a stand-in for the app, and checks every call against the permissions the test grants. The app and the test host read the permission each call needs from the same table, and the command-line tools are tested against it, so they agree.
+- **`seed-bible-extension-scripts dev`** serves the extension from `localhost` and opens Seed Bible with an `?extensionSet=` link to it. You find a missing permission on your own machine, not in a user's bug report. The consent dialog appears once, and the grant is remembered like any other.
 - **`check`** reads your code for `sb.*` calls. A call whose permission isn't declared is an error, and a declared permission nothing uses is a warning. `build` and `publish` run it for you.
 - **`build`** produces the sandbox bundle, with Preact deduplicated, so a project on a different Preact version than Seed Bible's still works. **`package`** writes the same bundle as static files for any host. **`publish`** uploads it to Seed Bible's storage and fills in `integrity`.
 - **Errors are explicit.** A call without permission rejects with a `SandboxError` whose `code` is `"permission_denied"`, never a silent `undefined`.
 - A view that fails to load or render is reported in the console with the extension's ID, instead of leaving a blank pane.
 
 A project written with `registerExtension` from `seed-bible` is a [built-in extension](./built-in-extensions.md). A project that imports `seed-bible/extensions` always runs sandboxed; there's no option to run it in the page.
-
----
-
-## 7. What this does and doesn't protect against
-
-| Threat                                             | Protected? | How                                                                                                                                                                                                                                                                                                                                                  |
-| -------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Stealing the sign-in session to take over the account | **Yes** | The session lives on the app's origin. The frame's opaque origin can't read it, and no broker message returns it.                                                                                                                                                                                                                                   |
-| Reading data the user didn't grant                 | **Yes**    | The data never enters the frame. The broker checks every request.                                                                                                                                                                                                                                                                                    |
-| Changing the app's UI or faking a sign-in dialog   | **Yes**    | The frame can't reach the app's page. Its UI appears only in labeled frames that Seed Bible draws.                                                                                                                                                                                                                                                  |
-| Adding permissions through an update               | **Yes**    | Permissions come from the manifest, new ones need the user's approval, and the bundle is pinned by its hash.                                                                                                                                                                                                                                       |
-| Installing itself through a shared link            | **Yes**    | Links that offer a sandboxed extension always show the consent dialog (§5.4).                                                                                                                                                                                                                                                                        |
-| Sending _granted_ data to an undeclared server     | **Partly** | The CSP blocks `fetch` and similar requests to undeclared hosts. But browsers don't fully stop a frame from leaking data; for example, it can navigate itself to another site with the data in the address. Treat the network list as what the extension says it talks to, and treat the data it was granted as the real protection.                |
-| Freezing the app with an infinite loop             | **Partly** | An opaque-origin frame usually shares the page's process. Seed Bible checks each background frame regularly, and stops an extension that misses two checks in a row for the rest of the visit and tells the user. A tight loop can still stall the page briefly before that happens.                                                                 |
-| A malicious built-in extension                     | **No**     | Built-in extensions run with full access. Code review in the repository is the safeguard.                                                                                                                                                                                                                                                           |
