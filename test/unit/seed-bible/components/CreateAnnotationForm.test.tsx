@@ -656,7 +656,7 @@ describe("CreateAnnotationForm", () => {
       await flushLazyLoad();
     });
 
-    expect(latestAutofocus).toBe("end");
+    expect(latestAutofocus).toBe("start");
   });
 
   it("autofocuses the editor when editing an existing annotation", async () => {
@@ -680,6 +680,6 @@ describe("CreateAnnotationForm", () => {
       await flushLazyLoad();
     });
 
-    expect(latestAutofocus).toBe("end");
+    expect(latestAutofocus).toBe("start");
   });
 });
