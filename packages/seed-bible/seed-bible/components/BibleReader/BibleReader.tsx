@@ -105,7 +105,6 @@ import { passageChapter } from "../PlaylistCompareStep/passageChapter";
 import { passageLabel, playlistItemLabel } from "../playlistItemLabel";
 import {
   comparePassages,
-  hasScriptureNote,
   type PlaylistItemData,
   type VerseRef as PlaylistVerseRef,
 } from "../../managers/PlaylistManager";
@@ -3903,14 +3902,8 @@ export function BibleReader(props: BibleReaderProps) {
             };
           }),
         ]}
-        note={
-          hasScriptureNote(item)
-            ? {
-                title: item.noteTitle?.trim() || null,
-                html: item.note?.trim() ? item.note : null,
-              }
-            : null
-        }
+        // Its note title is the step's title, shown as the page's heading.
+        note={item.note?.trim() ? item.note : null}
         onReferenceClick={(ref) => void playbackHere?.visitReference(ref)}
         onStepClick={(index) => void playbackHere?.jumpTo(index)}
         wrapNote={withAreaPresence(`${stepArea}-note`)}

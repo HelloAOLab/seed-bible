@@ -1403,6 +1403,15 @@ describe("the playlist editor", () => {
       });
     });
 
+    it("is headed by the title its author gave it, when it has one", async () => {
+      openWorkspace([{ ...COMPARE, noteTitle: "Two births" }], 0);
+      await loaded();
+
+      expect(
+        container.querySelector(".sb-playlist-step-page-title")?.textContent
+      ).toBe("Two births");
+    });
+
     it("removes any passage while two remain", async () => {
       openWorkspace(
         [

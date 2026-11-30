@@ -15,7 +15,8 @@ export function PlaylistCompareStep(props: {
   /** Null where the reader's own header carries the title instead. */
   title: string | null;
   passages: ComparePassage[];
-  note: { title: string | null; html: string | null } | null;
+  /** The author's note on the passages, as sanitized HTML. */
+  note: string | null;
   /** A note's links to passages and to other steps. */
   onReferenceClick?: (ref: VerseRef) => void;
   onStepClick?: (index: number) => void;
@@ -44,20 +45,13 @@ export function PlaylistCompareStep(props: {
       </div>
       {note ? (
         <section className="sb-playlist-compare-note">
-          {note.title ? (
-            <h3 className="sb-playlist-compare-note-title" dir="auto">
-              {note.title}
-            </h3>
-          ) : null}
-          {note.html
-            ? wrapNote(
-                <PlaylistHtmlContent
-                  html={note.html}
-                  onReferenceClick={props.onReferenceClick}
-                  onStepClick={props.onStepClick}
-                />
-              )
-            : null}
+          {wrapNote(
+            <PlaylistHtmlContent
+              html={note}
+              onReferenceClick={props.onReferenceClick}
+              onStepClick={props.onStepClick}
+            />
+          )}
         </section>
       ) : null}
     </article>

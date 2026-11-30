@@ -89,16 +89,7 @@ function htmlToText(html: string): string {
     .trim();
 }
 
-/**
- * A compare step's custom title, which is stored as its note title and names
- * the step; null for any other step or an untitled compare.
- */
-export function compareStepTitle(item: PlaylistItemData): string | null {
-  return (
-    (item.type === "bible-verse" && item.compare && item.noteTitle?.trim()) ||
-    null
-  );
-}
+export { compareStepTitle } from "../playlistItemLabel";
 
 /** A step's name in the step list. */
 export function playlistStepLabel(
@@ -109,11 +100,8 @@ export function playlistStepLabel(
   const kind = playlistStepKind(item);
   switch (kind) {
     case "scripture":
-      return playlistItemLabel(item, t, resolveBookName);
     case "compare":
-      return (
-        compareStepTitle(item) ?? playlistItemLabel(item, t, resolveBookName)
-      );
+      return playlistItemLabel(item, t, resolveBookName);
     case "question":
     case "note": {
       if (item.type !== "html") {

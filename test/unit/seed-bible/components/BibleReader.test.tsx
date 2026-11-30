@@ -7886,12 +7886,12 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
       });
     });
 
-    it("shows each passage in its own column, cut to its verses, and titles it Compare … to …", async () => {
+    it("shows each passage in its own column, cut to its verses, under the title its author gave it", async () => {
       await renderCompare({ compact: true });
 
       expect(
         compare()?.querySelector(".sb-playlist-step-page-title")?.textContent
-      ).toBe("Compare Genesis 1:1 to Genesis 1:2");
+      ).toBe("Look closer");
       expect(
         columns().map(
           (column) =>
@@ -7918,6 +7918,7 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
         [
           {
             ...COMPARE,
+            noteTitle: undefined,
             compare: {
               ref: { bookId: "GEN", chapter: 1, verse: 2 },
               // The fixture's chapter has two verses; this is all of it.
@@ -8003,14 +8004,11 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
     });
 
     it.each([true, false])(
-      "shows its note once, below both passages (compact: %s)",
+      "shows its note once, below both passages, and its title only as the page's (compact: %s)",
       async (compact) => {
         await renderCompare({ compact });
 
         const note = compare()?.querySelector(".sb-playlist-compare-note");
-        expect(
-          note?.querySelector(".sb-playlist-compare-note-title")?.textContent
-        ).toBe("Look closer");
         await vi.waitFor(() =>
           expect(note?.textContent).toContain("Notice the poetry.")
         );
@@ -8022,6 +8020,11 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
         ).toBe(true);
         expect(container.textContent?.split("Notice the poetry.").length).toBe(
           2
+        );
+        expect(note?.textContent).not.toContain("Look closer");
+        // On a phone the step's pill names it too, so count only the page.
+        expect(compare()?.textContent?.split("Look closer").length).toBe(
+          compact ? 2 : 1
         );
       }
     );
@@ -8155,11 +8158,31 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
 
       expect(
         container.querySelector(".sb-bible-reader-heading")?.textContent
-      ).toBe("Compare Genesis 1:1 to Genesis 1:2");
+      ).toBe("Look closer");
       expect(
         compare()?.querySelector(".sb-playlist-step-page-title")
       ).toBeNull();
     });
+
+    it.each([
+      ["no title", undefined],
+      ["a blank title", "   "],
+    ])(
+      "is titled Compare … to … when its author gave it %s",
+      async (_case, noteTitle) => {
+        const playing = renderStep([{ ...COMPARE, noteTitle }], {
+          compact: true,
+          compareReadingState: createFixture().readingState,
+        });
+        await act(async () => {
+          await playing.jumpTo(0);
+        });
+
+        expect(
+          compare()?.querySelector(".sb-playlist-step-page-title")?.textContent
+        ).toBe("Compare Genesis 1:1 to Genesis 1:2");
+      }
+    );
   });
 
   describe("a question step", () => {

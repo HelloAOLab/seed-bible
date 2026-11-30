@@ -39,8 +39,7 @@
   padding-inline: var(--sb-reader-gutter-inset);
 }
 
-.sb-playlist-compare-passage,
-.sb-playlist-compare-note-title {
+.sb-playlist-compare-passage {
   margin: 0 0 0.5rem;
   font-family: var(--sb-font-family);
   font-size: 0.875rem;
