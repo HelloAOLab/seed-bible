@@ -20,12 +20,12 @@ Once the page opens, the address in the browser changes to a shorter form (for e
 
 ### Reading parameters
 
-| Parameter     | Value                                                                                                                                                                                                                       | Example                       |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| `translation` | A translation ID (see [Translation IDs](#translation-ids)). If omitted, Seed Bible picks one from the reader's language (see [Default translation for each language](#default-translation-for-each-language)).              | `BSB`, `NASB2020`, `spa_onbv` |
-| `book`        | The book's standard three-letter code, in capitals (the USFM code used across Bible software).                                                                                                                              | `GEN`, `PSA`, `JHN`, `REV`    |
-| `chapter`     | Chapter number.                                                                                                                                                                                                             | `1`, `23`, `119`              |
-| `verse`       | The verses to highlight: one verse, a range, or a comma-separated list (ranges can go in the list too).                                                                                                                     | `16`, `3-7`, `3,5,7`          |
+| Parameter     | Value                                                                                                                                                                                                          | Example                       |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `translation` | A translation ID (see [Translation IDs](#translation-ids)). If omitted, Seed Bible picks one from the reader's language (see [Default translation for each language](#default-translation-for-each-language)). | `BSB`, `NASB2020`, `spa_onbv` |
+| `book`        | The book's standard three-letter code, in capitals (the USFM code used across Bible software).                                                                                                                 | `GEN`, `PSA`, `JHN`, `REV`    |
+| `chapter`     | Chapter number.                                                                                                                                                                                                | `1`, `23`, `119`              |
+| `verse`       | The verses to highlight: one verse, a range, or a comma-separated list (ranges can go in the list too).                                                                                                        | `16`, `3-7`, `3,5,7`          |
 | `lang`        | The language for menus and labels. Without `translation`, it also picks the default Bible translation (see the default translation table). Usually the standard two-letter code; Indonesian is `ind` and Filipino is `fil`. | `en`, `es`, `ar`, `fr`, `zh`  |
 
 ### Display parameters
