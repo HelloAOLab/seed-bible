@@ -1433,10 +1433,8 @@
   "verse-of-the-day": "VERSE OF THE DAY",
   "verse-of-the-day-loading": "Loading the verse of the day…",
   "remove-from-folder": "Remove from folder",
-  "save-folders": "In {{folders}}",
   "delete-save-confirm-title": "Delete save?",
   "delete-save-confirm-message": "Delete save for {{reference}}? This can't be undone.",
-  "delete-save-confirm-message-folders": "Delete save for {{reference}} from {{folders}}? This can't be undone.",
   "delete-save-failed": "Couldn't delete the save.",
   "delete-save-folder-confirm-title": "Delete folder?",
   "delete-save-folder-confirm-message": "Delete folder \"{{name}}\"?",
@@ -1685,5 +1683,16 @@
   "reading-plan-qr-subtitle": "Let others scan to open this reading plan.",
   "reading-plan-qr-alt": "QR code to open this reading plan",
   "reading-plan-qr-scan-description": "Opens this reading plan on their phone.",
-  "reading-plan-qr-error": "Couldn't generate a QR code. Copy the reading plan link to share it instead."
+  "reading-plan-qr-error": "Couldn't generate a QR code. Copy the reading plan link to share it instead.",
+  "discover-videos": "Videos",
+  "discover-websites": "Websites",
+  "discover-people": "People",
+  "discover-places": "Places",
+  "discover-events": "Events",
+  "discover-groups": "Groups",
+  "discover-objects": "Objects",
+  "discover-topics": "Topics",
+  "discover-also-known-as": "Also known as",
+  "joining-session": "Joining session…",
+  "joining-session-description": "Please wait while we connect you to the shared session."
 }

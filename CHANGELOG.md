@@ -4,6 +4,16 @@
 
 ### ✨ Added
 
+- Add native iOS and Android apps, built with Capacitor from the same code as the website.
+  - Links shared from the apps point at seedbible.org, and seedbible.org links open in the app when it's installed.
+  - Both apps use the Seed Bible icon, including iOS's dark and tinted icon styles. The Android splash screen plays the seed-growing intro from the Books button; the iOS launch screen shows the finished icon.
+  - CI builds both apps: test builds for pull requests, signed store builds from `main`, and every `develop` build goes to Google Play's Internal testing.
+- In a shared session where only hosts can navigate, reading a different chapter from the group now shows where the group is above the toolbar, with a Rejoin button to go back.
+- In a shared session, see who is reading elsewhere and which passage they're on: in the participants list, and on their faded avatar on the session's tab.
+  - On desktop, open the participant list right inside the session's tab. It stays open or closed the way you left it on that device.
+  - Hosts can ask someone reading elsewhere to come back. They get a request above the toolbar with Not now and Rejoin group, and the host can ask again after 30 seconds.
+- Let Custom Branding replace the Books, Search, Today, Share, Chat and Discover icons with its own SVGs, drawn in the theme's icon color.
+- Let third-party extensions suggest people, places, events and other details, videos and websites for a chapter in the Discover panel, shown in their own sections. Theographic's people, places and events share these sections, so each appears once even with several providers installed.
 - Add a content library to Custom Branding: add links to your videos and articles with the passages they cover, and everyone using your Custom Branding finds them in Discover on those chapters.
   - Each library has its own categories, which become Discover's filters and sections.
   - The library is stored in its own record, not your personal one.
@@ -28,12 +38,20 @@
 
 ### 🔧 Changed
 
+- Group saves by folder on the Your content screen, instead of listing them all together. ([#2270](https://github.com/HelloAOLab/seed-bible/pull/2270))
+  - A save in several folders shows under each one, and its menu offers "Remove from folder" instead of Delete, as in the sidebar.
+  - Save cards no longer show how many folders a save is in.
 - Start new shared sessions with "Only host can navigate" turned on, so participants follow the host until the host turns it off in session settings.
 - While playing a playlist, the compact Discover panel (under the chapter on phones, beside the reader on computers) no longer shows on note, question, video and link steps, where it listed content for a chapter that wasn't on screen. On compare steps it stays, always below the two passages, since there's no room for it beside them.
+- Editing a note puts the cursor at the start of the note instead of the end, so you see it from the top. ([#2275](https://github.com/HelloAOLab/seed-bible/pull/2275))
 
 ### 🐛 Fixed
 
+- The note editor grows with a long note, up to half the screen, then scrolls inside its box, instead of the text spilling out past its border. ([#2266](https://github.com/HelloAOLab/seed-bible/issues/2266))
+
 ### 🗑️ Removed
+
+- The iPhone and Android apps no longer offer "Add extensions from a link", and ignore install links and extensions installed from a link on the website, since app store rules don't allow running code that wasn't reviewed with the app. Built-in extensions work as before, and the website is unchanged.
 
 ## v1.20.0 — 2026-11-25
 
