@@ -136,8 +136,18 @@
   gap: 0.5rem;
 }
 
-.sb-admin-add-email {
+.sb-admin-add-id {
   flex: 1 1 16rem;
+}
+
+.sb-admin-add-hint {
+  margin: 0;
+  color: var(--sb-admin-page-muted);
+  font-size: var(--sb-font-size-13);
+}
+
+.sb-admin-add-hint[data-invalid] {
+  color: var(--sb-danger-color);
 }
 
 .sb-admin-users {

@@ -28,6 +28,15 @@ async function settle(): Promise<void> {
   }
 }
 
+/** Accounts that exist but aren't in the studio yet, by user ID. */
+const ACCOUNTS: Record<string, { name: string | null; email: string | null }> =
+  {
+    "0b6e3f2a-4c1d-4e8f-9a7b-2d5c8e1f3a60": {
+      name: "Cy",
+      email: "cy@example.org",
+    },
+  };
+
 /**
  * CasualOS in memory: the admin studio holds `members`, and the signed-in
  * user (`me`) is in it with the role `members` gives them.
@@ -56,16 +65,17 @@ function fakeOs(members: StudioMember[]) {
     success: true,
     members: [...studio],
   }));
-  vi.spyOn(os, "addStudioMember").mockImplementation(
-    async (_studioId, email, role) => {
-      if (email === "nobody@example.com") {
+  vi.spyOn(os, "addStudioMemberById").mockImplementation(
+    async (_studioId, userId, role) => {
+      const account = ACCOUNTS[userId];
+      if (!account) {
         return {
           success: false,
           errorCode: "user_not_found",
           errorMessage: "",
         };
       }
-      studio.push({ userId: `id-${email}`, role, name: null, email });
+      studio.push({ userId, role, ...account });
       return { success: true };
     }
   );
@@ -171,48 +181,65 @@ describe("AdminPage", () => {
     ).toEqual(["Admin", "Member"]);
   });
 
-  it("lets an Admin add someone by email", async () => {
-    await renderAs("ann");
-    await openSection("Users");
+  const CY_ID = "0b6e3f2a-4c1d-4e8f-9a7b-2d5c8e1f3a60";
+  const UNKNOWN_ID = "11111111-2222-4333-8444-555555555555";
 
-    const input = container.querySelector<HTMLInputElement>(
-      "#sb-admin-add-email"
-    )!;
+  const typeUserId = (value: string) => {
+    const input =
+      container.querySelector<HTMLInputElement>("#sb-admin-add-id")!;
     act(() => {
-      input.value = "cy@example.org";
+      input.value = value;
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
+  };
+  const submit = async () => {
     act(() => {
       container
         .querySelector("form")!
         .dispatchEvent(new Event("submit", { cancelable: true }));
     });
     await settle();
+  };
+  const addButton = () =>
+    container.querySelector<HTMLButtonElement>('form button[type="submit"]')!;
 
-    expect(listedNames()).toContain("cy@example.org");
-    expect(toast).toHaveBeenCalledWith("Added cy@example.org");
+  it("lets an Admin add someone by user ID, naming them once added", async () => {
+    await renderAs("ann");
+    await openSection("Users");
+
+    typeUserId(`  ${CY_ID.toUpperCase()} `);
+    await submit();
+
+    expect(listedNames()).toContain("Cy");
+    expect(toast).toHaveBeenCalledWith("Added Cy");
+    expect(
+      container.querySelector<HTMLInputElement>("#sb-admin-add-id")!.value
+    ).toBe("");
   });
 
-  it("explains when no account uses the email", async () => {
+  it("won't add something that isn't a user ID", async () => {
     await renderAs("ann");
     await openSection("Users");
 
-    const input = container.querySelector<HTMLInputElement>(
-      "#sb-admin-add-email"
-    )!;
-    act(() => {
-      input.value = "nobody@example.com";
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    act(() => {
-      container
-        .querySelector("form")!
-        .dispatchEvent(new Event("submit", { cancelable: true }));
-    });
-    await settle();
+    typeUserId("cy@example.org");
+
+    expect(addButton().disabled).toBe(true);
+    expect(container.querySelector(".sb-admin-add-hint")?.textContent).toBe(
+      "That doesn't look like a user ID."
+    );
+    await submit();
+    expect(listedNames()).toEqual(["Ann (you)", "Bo"]);
+  });
+
+  it("explains when no account has the user ID", async () => {
+    await renderAs("ann");
+    await openSection("Users");
+
+    typeUserId(UNKNOWN_ID);
+    await submit();
 
     expect(toast).toHaveBeenCalledWith(
-      expect.stringContaining("No Seed Bible account uses that email")
+      expect.stringContaining("No Seed Bible account has that user ID")
     );
     expect(listedNames()).toEqual(["Ann (you)", "Bo"]);
   });

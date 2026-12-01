@@ -13,6 +13,7 @@ import { Select } from "../Select/Select";
 import { EmptyState } from "../EmptyState/EmptyState";
 import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
+import { parseUserId } from "../FriendsPane/friendLinks";
 
 export const ADMIN_PANE_ID = "admin-pane";
 
@@ -58,7 +59,7 @@ function adminErrorMessage(t: Translate, error: unknown): string {
   if (code === "user_not_found") {
     return t("admin-error-user-not-found", {
       defaultValue:
-        "No Seed Bible account uses that email. Ask them to sign in to Seed Bible once, then add them again.",
+        "No Seed Bible account has that user ID. Check that it was copied in full.",
     });
   }
   if (code === "not_authorized") {
@@ -229,7 +230,9 @@ function AdminUsersSection(props: { state: SeedBibleState }) {
   const { state } = props;
   const { admin, login } = state;
   const { t } = useI18n();
-  const email = useSignal("");
+  const userIdInput = useSignal("");
+  const parsedId = parseUserId(userIdInput.value);
+  const idLooksWrong = userIdInput.value.trim() !== "" && !parsedId;
   const role = useSignal<StudioRole>("member");
   const adding = useSignal(false);
   const canManage = admin.canManageAdmins.value;
@@ -241,16 +244,22 @@ function AdminUsersSection(props: { state: SeedBibleState }) {
 
   const add = async (event: Event) => {
     event.preventDefault();
-    const address = email.value.trim();
-    if (!address) {
+    const newUserId = parseUserId(userIdInput.value);
+    if (!newUserId) {
       return;
     }
     adding.value = true;
     try {
-      await admin.addAdmin(address, role.value);
-      email.value = "";
+      await admin.addAdmin(newUserId, role.value);
+      userIdInput.value = "";
+      const added = admin.members
+        .peek()
+        ?.find((member) => member.userId === newUserId);
       state.app.toast(
-        t("admin-added", { email: address, defaultValue: "Added {{email}}" })
+        t("admin-added", {
+          name: added?.name || added?.email || newUserId,
+          defaultValue: "Added {{name}}",
+        })
       );
     } catch (error) {
       console.error("Failed to add an admin:", error);
@@ -291,21 +300,23 @@ function AdminUsersSection(props: { state: SeedBibleState }) {
 
       {canManage && (
         <form className="sb-admin-add" onSubmit={(e) => void add(e)}>
-          <label className="sb-admin-add-label" htmlFor="sb-admin-add-email">
+          <label className="sb-admin-add-label" htmlFor="sb-admin-add-id">
             {t("admin-add", { defaultValue: "Add someone" })}
           </label>
           <div className="sb-admin-add-row">
             <TextInput
-              id="sb-admin-add-email"
-              className="sb-admin-add-email"
-              type="email"
+              id="sb-admin-add-id"
+              className="sb-admin-add-id"
               autoComplete="off"
-              placeholder={t("admin-add-email-placeholder", {
-                defaultValue: "Their sign-in email",
+              spellcheck={false}
+              placeholder={t("admin-add-id-placeholder", {
+                defaultValue: "Their user ID",
               })}
-              value={email.value}
+              invalid={idLooksWrong}
+              aria-describedby="sb-admin-add-hint"
+              value={userIdInput.value}
               onValueInput={(value) => {
-                email.value = value;
+                userIdInput.value = value;
               }}
             />
             <Select
@@ -323,11 +334,25 @@ function AdminUsersSection(props: { state: SeedBibleState }) {
               variant="primary"
               icon="person_add"
               loading={adding.value}
-              disabled={!email.value.trim()}
+              disabled={!parsedId}
             >
               {t("admin-add-button", { defaultValue: "Add" })}
             </Button>
           </div>
+          <p
+            id="sb-admin-add-hint"
+            className="sb-admin-add-hint"
+            data-invalid={idLooksWrong || undefined}
+          >
+            {idLooksWrong
+              ? t("admin-add-id-invalid", {
+                  defaultValue: "That doesn't look like a user ID.",
+                })
+              : t("admin-add-id-hint", {
+                  defaultValue:
+                    "They can copy their user ID from their Friends screen.",
+                })}
+          </p>
         </form>
       )}
 

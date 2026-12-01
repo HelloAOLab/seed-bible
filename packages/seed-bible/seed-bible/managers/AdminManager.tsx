@@ -36,8 +36,8 @@ export interface AdminManager {
   members: ReadonlySignal<StudioMember[] | null>;
   membersLoadFailed: ReadonlySignal<boolean>;
   refreshMembers: () => Promise<void>;
-  /** Adds someone by the email they sign in with. Throws an `AdminError`. */
-  addAdmin: (email: string, role: StudioRole) => Promise<void>;
+  /** Adds someone by their user ID. Throws an `AdminError`. */
+  addAdmin: (userId: string, role: StudioRole) => Promise<void>;
   /** Throws an `AdminError`; CasualOS refuses removing yourself. */
   removeAdmin: (userId: string) => Promise<void>;
   /** Stops following sign-in changes. */
@@ -106,8 +106,8 @@ export function createAdminManager(
     }
   };
 
-  const addAdmin = async (email: string, role: StudioRole) => {
-    const result = await os.addStudioMember(ADMIN_STUDIO_ID, email, role);
+  const addAdmin = async (userId: string, role: StudioRole) => {
+    const result = await os.addStudioMemberById(ADMIN_STUDIO_ID, userId, role);
     if (!result.success) {
       throw new AdminError(result.errorCode, result.errorMessage);
     }
