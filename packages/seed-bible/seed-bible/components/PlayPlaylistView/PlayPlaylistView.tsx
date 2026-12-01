@@ -30,7 +30,8 @@ interface PlayPlaylistViewProps {
  * The list of steps of the playlist that's playing, shown in the Discover
  * pane: the same overview as the playlist's own page, with each step opening
  * it, a drag handle to reorder it, and the current step highlighted. On a
- * phone, where this fills the screen, Continue Reading goes back to the step.
+ * phone, where this fills the screen, Continue Reading goes back to the step,
+ * and Start over goes to the first one.
  * The header has the page's save star, since the reader's own star is hidden
  * while a playlist plays. A queue with no stored playlist behind it, like a
  * reading plan's day, has nothing to save.
@@ -109,6 +110,17 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
                 defaultValue: "Continue Reading",
               }),
               onClick: () => playlists.openQueueItem(Math.max(currentIndex, 0)),
+            }
+          : null
+      }
+      // As on the playlist's page: once past the first step, a way back to it.
+      secondaryAction={
+        playlists.isMobile.value && currentIndex > 0
+          ? {
+              label: t("playlist-page-start-over", {
+                defaultValue: "Start over",
+              }),
+              onClick: () => playlists.openQueueItem(0),
             }
           : null
       }

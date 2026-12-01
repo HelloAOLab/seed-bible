@@ -4753,6 +4753,7 @@ export function createSeedBibleState(
     };
     const isOwner =
       !!login.userId.value && playlist.authorUserId === login.userId.value;
+    const resume = playlists.playlistPageResume.value;
     return (
       <PlaylistPagePane
         playlist={playlist}
@@ -4762,9 +4763,13 @@ export function createSeedBibleState(
           return book?.name ?? book?.commonName ?? bookId;
         }}
         onStart={startSharedPage}
-        {...(playlists.playlistPageResumeStep.value !== null
-          ? { onContinue: playlists.continuePlaylistPage }
+        {...(resume
+          ? {
+              onContinue: playlists.continuePlaylistPage,
+              resumeItemIndex: resume.itemIndex,
+            }
           : {})}
+        progressLoading={playlists.playHistoryLoading.value}
         onBack={leave}
         isSaved={saves.isPlaylistSaved(playlist.recordName, playlist.id)}
         onSave={() => openSaveModalForPlaylist(state, playlist)}

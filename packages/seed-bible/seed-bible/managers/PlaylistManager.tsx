@@ -680,6 +680,25 @@ const MAX_CHAPTER_NUMBER = 150;
  * count that index in the same expanded steps this produces — a list of
  * readings and the queue built from it are not the same length.
  */
+/**
+ * Which of a playlist's items a step of its queue belongs to. Playback steps
+ * through the queue, where an item spanning chapters is one step per chapter,
+ * so the two are numbered differently. Null when the step is past the end.
+ */
+export function playlistItemIndexOfStep(
+  items: readonly PlaylistItemData[],
+  step: number
+): number | null {
+  let start = 0;
+  for (let index = 0; index < items.length; index++) {
+    start += expandCrossChapterItem(items[index]!).length;
+    if (step < start) {
+      return index;
+    }
+  }
+  return null;
+}
+
 export function expandCrossChapterItem(
   item: PlaylistItemData
 ): PlaylistItemData[] {
@@ -3578,7 +3597,7 @@ export function createPlaylistManager(
   /**
    * Loads a history row's playlist and opens its page, as pressing play on it
    * anywhere else does. A session left partway shows there as Continue Reading
-   * (see `playlistPageResumeStep`); starting from the page resets the
+   * (see `playlistPageResume`); starting from the page resets the
    * playlist's history row to the new session.
    */
   const playFromHistory = async (entry: PlaylistPlayHistory): Promise<void> => {
@@ -3603,18 +3622,37 @@ export function createPlaylistManager(
     }
   };
 
+  /**
+   * Whose play history `userPlaylistHistory` holds, once it has finished
+   * loading (or failed to). A long history takes several requests, one after
+   * another, so a screen that depends on it can say it's still loading.
+   */
+  const playHistoryLoadedFor = signal<string | null>(null);
+
+  /** True while the signed-in user's play history is still loading. */
+  const playHistoryLoading = computed(
+    () =>
+      login.userId.value !== null &&
+      playHistoryLoadedFor.value !== login.userId.value
+  );
+
   const syncPlayHistory = async () => {
-    if (!login.userId.value) {
+    const userId = login.userId.value;
+    if (!userId) {
       userPlaylistHistory.value = [];
       activePlayHistoryId.value = null;
       activePlayHistoryStartedAtMs.value = null;
+      playHistoryLoadedFor.value = null;
       return;
     }
 
     try {
-      userPlaylistHistory.value = await loadPlayHistory(login.userId.value);
+      userPlaylistHistory.value = await loadPlayHistory(userId);
     } catch (error) {
       console.error("Failed to sync playlist play history:", error);
+    }
+    if (login.userId.peek() === userId) {
+      playHistoryLoadedFor.value = userId;
     }
   };
 
@@ -4095,12 +4133,16 @@ export function createPlaylistManager(
   };
 
   /**
-   * The step to continue the current playlist page's playlist from, when the
+   * Where to continue the current playlist page's playlist from, when the
    * user's play history has them partway through it; else null. Past the
    * first step and not finished, since continuing from the first step is
-   * just starting.
+   * just starting. `step` is the queue step to start at; `itemIndex` is the
+   * item it belongs to, for the page's list of items.
    */
-  const playlistPageResumeStep = computed<number | null>(() => {
+  const playlistPageResume = computed<{
+    step: number;
+    itemIndex: number | null;
+  } | null>(() => {
     const page = playlistPage.value;
     if (!page) {
       return null;
@@ -4119,7 +4161,10 @@ export function createPlaylistManager(
     ) {
       return null;
     }
-    return entry.currentStep;
+    return {
+      step: entry.currentStep,
+      itemIndex: playlistItemIndexOfStep(page.item.items, entry.currentStep),
+    };
   });
 
   const startPlaylistPageAt = (step: number): void => {
@@ -4146,10 +4191,10 @@ export function createPlaylistManager(
 
   /**
    * Starts the current playlist page's playlist where the user left off
-   * (`playlistPageResumeStep`), or from the first item when they hadn't.
+   * (`playlistPageResume`), or from the first item when they hadn't.
    */
   const continuePlaylistPage = (): void =>
-    startPlaylistPageAt(playlistPageResumeStep.peek() ?? 0);
+    startPlaylistPageAt(playlistPageResume.peek()?.step ?? 0);
 
   /**
    * The step the URL is playing, 1-based, when it's a playing playlist's own
@@ -4791,7 +4836,8 @@ export function createPlaylistManager(
     getPlaylistPageSeed: playlistPageLoader.getSeed,
     startPlaylistPage,
     continuePlaylistPage,
-    playlistPageResumeStep,
+    playlistPageResume,
+    playHistoryLoading,
     openPlaylistPage,
     openPlaylistPageFor,
     finishedPlaylist:

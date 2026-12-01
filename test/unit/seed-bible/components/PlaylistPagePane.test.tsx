@@ -59,7 +59,8 @@ describe("PlaylistPagePane", () => {
     owner?: { onEdit: () => void; onDelete: () => void },
     isSaved = false,
     /** Given when the user is partway through the playlist. */
-    onContinue?: () => void
+    onContinue?: () => void,
+    progress: { resumeItemIndex?: number; progressLoading?: boolean } = {}
   ) {
     const onStart = vi.fn();
     const onBack = vi.fn();
@@ -78,6 +79,7 @@ describe("PlaylistPagePane", () => {
           onShare={onShare}
           {...owner}
           {...(onContinue ? { onContinue } : {})}
+          {...progress}
         />,
         container
       );
@@ -271,6 +273,44 @@ describe("PlaylistPagePane", () => {
 
     click(".sb-playlist-page-start-secondary");
     expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("highlights the item the user is partway through", () => {
+    renderPane(makePlaylist(), null, undefined, false, vi.fn(), {
+      resumeItemIndex: 1,
+    });
+
+    const rows = Array.from(
+      container.querySelectorAll(".sb-playlist-page-item")
+    );
+    expect(rows.map((row) => row.getAttribute("aria-current"))).toEqual([
+      null,
+      "step",
+      null,
+    ]);
+    expect(
+      rows.map((row) => row.classList.contains("sb-playlist-step-row--current"))
+    ).toEqual([false, true, false]);
+  });
+
+  it("waits to say Start Reading until it knows whether the user is partway through", () => {
+    const { onStart } = renderPane(
+      makePlaylist(),
+      null,
+      undefined,
+      false,
+      undefined,
+      { progressLoading: true }
+    );
+
+    const start = container.querySelector<HTMLButtonElement>(
+      ".sb-playlist-page-start"
+    )!;
+    expect(start.getAttribute("aria-busy")).toBe("true");
+    expect(start.querySelector(".sb-spinner")).not.toBeNull();
+    expect(start.disabled).toBe(true);
+    act(() => start.click());
+    expect(onStart).not.toHaveBeenCalled();
   });
 
   it("only offers Start Reading when the user isn't partway through", () => {

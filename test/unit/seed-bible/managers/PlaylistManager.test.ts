@@ -3549,7 +3549,7 @@ describe("createPlaylistManager", () => {
       await flush();
       expect(manager.playing.value).toBeNull();
       expect(manager.playlistPage.value?.item).toEqual(playlist);
-      expect(manager.playlistPageResumeStep.value).toBe(1);
+      expect(manager.playlistPageResume.value?.step).toBe(1);
 
       manager.continuePlaylistPage();
       await flush();
@@ -3593,7 +3593,7 @@ describe("createPlaylistManager", () => {
 
       await manager.playFromHistory(prior);
       await flush();
-      expect(manager.playlistPageResumeStep.value).toBeNull();
+      expect(manager.playlistPageResume.value).toBeNull();
       manager.startPlaylistPage();
       await flush();
 
@@ -4769,12 +4769,41 @@ describe("createPlaylistManager", () => {
         return manager;
       }
 
+      it("points at the item they were on when an item spans chapters", async () => {
+        listAllDataByMarkerMock.mockResolvedValue({
+          success: true,
+          items: [{ data: makeHistory({ currentStep: 3, totalSteps: 5 }) }],
+        });
+        const manager = makeManager("user-1");
+        await flush();
+        // John 1–3 plays as three steps, one per chapter, so step 3 is the
+        // second item.
+        manager.openPlaylistPage(
+          makePlaylist({
+            items: [
+              {
+                type: "bible-verse",
+                ref: { bookId: "JHN", chapter: 1, endChapter: 3 },
+              },
+              { type: "html", html: "b" },
+              { type: "html", html: "c" },
+            ],
+          })
+        );
+        await flush();
+
+        expect(manager.playlistPageResume.value).toEqual({
+          step: 3,
+          itemIndex: 1,
+        });
+      });
+
       it("offers to continue from the step they were on", async () => {
         const manager = await openPageWithHistory([
           makeHistory({ currentStep: 1, totalSteps: 3 }),
         ]);
 
-        expect(manager.playlistPageResumeStep.value).toBe(1);
+        expect(manager.playlistPageResume.value?.step).toBe(1);
 
         manager.continuePlaylistPage();
         await flush();
@@ -4795,15 +4824,15 @@ describe("createPlaylistManager", () => {
         const finished = await openPageWithHistory([
           makeHistory({ currentStep: 2, totalSteps: 3 }),
         ]);
-        expect(finished.playlistPageResumeStep.value).toBeNull();
+        expect(finished.playlistPageResume.value).toBeNull();
 
         const neverPlayed = await openPageWithHistory([]);
-        expect(neverPlayed.playlistPageResumeStep.value).toBeNull();
+        expect(neverPlayed.playlistPageResume.value).toBeNull();
 
         const onFirstStep = await openPageWithHistory([
           makeHistory({ currentStep: 0, totalSteps: 3 }),
         ]);
-        expect(onFirstStep.playlistPageResumeStep.value).toBeNull();
+        expect(onFirstStep.playlistPageResume.value).toBeNull();
       });
 
       it("goes by this playlist's history, not another one's", async () => {
@@ -4815,7 +4844,40 @@ describe("createPlaylistManager", () => {
           }),
         ]);
 
-        expect(manager.playlistPageResumeStep.value).toBeNull();
+        expect(manager.playlistPageResume.value).toBeNull();
+      });
+    });
+
+    describe("the user's play history loading", () => {
+      it("is loading until the history arrives", async () => {
+        let resolveHistory: (value: unknown) => void = () => {};
+        listAllDataByMarkerMock.mockReturnValue(
+          new Promise((resolve) => {
+            resolveHistory = resolve;
+          })
+        );
+        const manager = makeManager("user-1");
+        await flush();
+        expect(manager.playHistoryLoading.value).toBe(true);
+
+        resolveHistory({ success: true, items: [] });
+        await flush();
+        expect(manager.playHistoryLoading.value).toBe(false);
+      });
+
+      it("stops loading when the history can't be read", async () => {
+        listAllDataByMarkerMock.mockRejectedValue(new Error("offline"));
+        const manager = makeManager("user-1");
+        await flush();
+
+        expect(manager.playHistoryLoading.value).toBe(false);
+      });
+
+      it("isn't loading for someone signed out, who has none", async () => {
+        const manager = makeManager(null);
+        await flush();
+
+        expect(manager.playHistoryLoading.value).toBe(false);
       });
     });
 

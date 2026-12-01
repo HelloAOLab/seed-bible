@@ -27,6 +27,14 @@ export function PlaylistPagePane(props: {
   onStart: () => void;
   /** Given when the user is partway through; picks up where they left off. */
   onContinue?: () => void;
+  /** The item they're partway through, highlighted in the list. */
+  resumeItemIndex?: number | null;
+  /**
+   * While the user's play history is still loading, so whether they're
+   * partway through isn't known yet: the button waits rather than saying
+   * Start Reading and then changing.
+   */
+  progressLoading?: boolean;
   onBack: () => void;
   /** Whether the playlist is in the user's saves; fills the star. */
   isSaved: boolean;
@@ -113,6 +121,7 @@ export function PlaylistPagePane(props: {
               label: t("start-reading", { defaultValue: "Start Reading" }),
               onClick: props.onStart,
               disabled: playlist.items.length === 0,
+              loading: props.progressLoading,
             }
       }
       secondaryAction={
@@ -131,6 +140,8 @@ export function PlaylistPagePane(props: {
           key={index}
           item={item}
           resolveBookName={resolveBookName}
+          current={index === props.resumeItemIndex}
+          ariaCurrent={index === props.resumeItemIndex ? "step" : undefined}
         />
       ))}
     </PlaylistOverview>

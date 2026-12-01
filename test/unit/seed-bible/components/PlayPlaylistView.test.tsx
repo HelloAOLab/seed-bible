@@ -929,6 +929,47 @@ describe("PlayPlaylistView", () => {
       expect(openQueueItem).toHaveBeenCalledWith(1);
     });
 
+    const startOverButton = () =>
+      container.querySelector<HTMLButtonElement>(
+        ".sb-playlist-page-start-secondary"
+      );
+
+    it("on a phone, sits beside Start over once past the first step, which goes back to it", () => {
+      const playing = createPlayingState([twoSteps()]);
+      playing.currentIndex.value = 1;
+      const { playlists, openQueueItem } = createMockPlaylists(
+        playing,
+        null,
+        false,
+        true
+      );
+      renderView(playlists);
+
+      expect(
+        Array.from(
+          container.querySelectorAll(".sb-playlist-page-footer button")
+        ).map((button) => button.textContent)
+      ).toEqual(["Start over", "Continue Reading"]);
+
+      act(() => {
+        startOverButton()!.click();
+      });
+      expect(openQueueItem).toHaveBeenCalledWith(0);
+    });
+
+    it("has no Start over on the first step, where it would do nothing", () => {
+      const { playlists } = createMockPlaylists(
+        createPlayingState([twoSteps()]),
+        null,
+        false,
+        true
+      );
+      renderView(playlists);
+
+      expect(startButton()?.textContent).toBe("Continue Reading");
+      expect(startOverButton()).toBeNull();
+    });
+
     it("is not shown on wider screens, where the step is already beside the list", () => {
       const { playlists } = createMockPlaylists(
         createPlayingState([twoSteps()])

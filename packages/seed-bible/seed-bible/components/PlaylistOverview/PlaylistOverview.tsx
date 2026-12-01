@@ -38,7 +38,13 @@ export function PlaylistOverview(props: {
   /** The steps, for the count and time estimate. */
   items: readonly PlaylistItemData[];
   /** The button pinned below the steps, if any. */
-  action?: { label: string; onClick: () => void; disabled?: boolean } | null;
+  action?: {
+    label: string;
+    onClick: () => void;
+    disabled?: boolean;
+    /** A spinner covers the label, while what it should say is unknown. */
+    loading?: boolean;
+  } | null;
   /** A smaller button before `action`, for a second way to start. */
   secondaryAction?: { label: string; onClick: () => void } | null;
   className?: string;
@@ -118,6 +124,7 @@ export function PlaylistOverview(props: {
             size="lg"
             className="sb-playlist-page-start"
             disabled={action.disabled}
+            loading={action.loading}
             onClick={action.onClick}
           >
             {action.label}
@@ -235,6 +242,8 @@ export function PlaylistStepRow(props: {
         current ? " sb-playlist-step-row--current" : ""
       }${props.className ? ` ${props.className}` : ""}`}
       dir="auto"
+      // On the row itself when there's no button to carry it.
+      aria-current={props.onOpen ? undefined : props.ariaCurrent}
     >
       {props.dragHandleProps ? (
         <button
