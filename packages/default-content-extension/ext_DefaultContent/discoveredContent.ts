@@ -1,4 +1,5 @@
 import type { DiscoverContext } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { resolveLinkMedia } from "@packages/seed-bible/seed-bible/managers/resolveLinkMedia";
 import { z } from "zod";
 import discoveredContentData from "./discoveredContent.json";
 import bibleProjectData from "./bibleProject.json";
@@ -135,10 +136,20 @@ export interface DiscoveredContentItem {
   imageUrl?: string;
   references: DiscoveredContentReference[];
   /**
-   * Plays the video in the reader, beside the scripture (above it on an
-   * upright phone), instead of in a modal. Off when absent.
+   * Whether a video plays in the reader, beside the scripture (above it on
+   * an upright phone), instead of in a modal. When absent, a link that
+   * points at a video plays inline; `false` keeps it in a modal. Anything
+   * that isn't a video always opens in a modal. See {@link playsInline}.
    */
   playInline?: boolean;
+}
+
+/** Whether clicking `item` should play it in the reader rather than a modal. */
+export function playsInline(
+  item: Pick<DiscoveredContentItem, "url" | "playInline">
+): boolean {
+  if (item.playInline === false) return false;
+  return resolveLinkMedia(item.url).kind !== "link";
 }
 
 export const discoveredContent =
