@@ -68,6 +68,8 @@ function createMockPlaylists(
       isMobile: signal(isMobile),
       goBackFromPlayingView,
       openQueueItem,
+      getPlaylistUrl: (playlist: Playlist) =>
+        `https://example.com/${playlist.recordName}.${playlist.id}`,
     } as unknown as PlaylistManager,
     goBackFromPlayingView,
     openQueueItem,
@@ -111,6 +113,7 @@ function createState(savedId: string | null = null) {
       getPlaylistSave: () => save,
     },
     modals: { openModal },
+    app: { toast: vi.fn() },
   } as unknown as SeedBibleState;
   return { state, openModal };
 }
@@ -247,8 +250,35 @@ describe("PlayPlaylistView", () => {
       expect(created.openModal.mock.calls[0]![0].id).toBe("save-edit-save-1");
     });
 
-    it("has no star while a reading plan's day plays", () => {
-      // Built the way the reading plans pane builds it, so the star shows up
+    it("has a Share button that opens the playlist's share window", () => {
+      const openModal = vi.fn();
+      act(() => {
+        render(
+          <PlayPlaylistView
+            playlists={
+              createMockPlaylists(createPlayingState([createPlaylist()]))
+                .playlists
+            }
+            tabs={createMockTabs()}
+            modals={{ openModal } as unknown as ModalManager}
+            state={state}
+          />,
+          container
+        );
+      });
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(".sb-playlist-page-share")!
+          .click();
+      });
+      expect(openModal.mock.calls[0]![0].id).toBe(
+        "share-playlist-user-1-playlist-1"
+      );
+    });
+
+    it("has no star or Share while a reading plan's day plays", () => {
+      // Built the way the reading plans pane builds it, so the buttons show up
       // here if a day's queue ever starts looking like a stored playlist.
       const day = readingPlanDayPlaylist(
         {
@@ -264,6 +294,7 @@ describe("PlayPlaylistView", () => {
 
       expect(container.querySelector(".sb-playlist-page-title")).not.toBeNull();
       expect(saveButton()).toBeNull();
+      expect(container.querySelector(".sb-playlist-page-share")).toBeNull();
     });
 
     it("has no close button; the back button is the way out", () => {

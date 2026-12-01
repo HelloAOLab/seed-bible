@@ -14,6 +14,7 @@ import {
   SaveStarIcon,
   savePlaylistLabel,
 } from "../Tabs/Tabs";
+import { openPlaylistShareModal } from "../Discover/PlaylistRow";
 import {
   PlaylistOverview,
   PlaylistStepRow,
@@ -32,9 +33,9 @@ interface PlayPlaylistViewProps {
  * it, a drag handle to reorder it, and the current step highlighted. On a
  * phone, where this fills the screen, Continue Reading goes back to the step,
  * and Start over goes to the first one.
- * The header has the page's save star, since the reader's own star is hidden
- * while a playlist plays. A queue with no stored playlist behind it, like a
- * reading plan's day, has nothing to save.
+ * The header has the page's save star and Share, since the reader's own are
+ * hidden while a playlist plays. A queue with no stored playlist behind it,
+ * like a reading plan's day, has nothing to save or link to.
  */
 export function PlayPlaylistView(props: PlayPlaylistViewProps) {
   const { playlists, tabs, state } = props;
@@ -83,15 +84,31 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
       onBack={() => playlists.goBackFromPlayingView()}
       headerActions={
         saveTarget ? (
-          <IconButton
-            size="lg"
-            className={`sb-playlist-page-back sb-playlist-page-save${
-              isSaved ? " sb-playlist-page-save-saved" : ""
-            }`}
-            icon={<SaveStarIcon isSaved={isSaved} size={24} />}
-            label={savePlaylistLabel(t, isSaved)}
-            onClick={() => openSaveModalForPlaylist(state, saveTarget)}
-          />
+          <>
+            <IconButton
+              size="lg"
+              className={`sb-playlist-page-back sb-playlist-page-save${
+                isSaved ? " sb-playlist-page-save-saved" : ""
+              }`}
+              icon={<SaveStarIcon isSaved={isSaved} size={24} />}
+              label={savePlaylistLabel(t, isSaved)}
+              onClick={() => openSaveModalForPlaylist(state, saveTarget)}
+            />
+            <IconButton
+              size="lg"
+              className="sb-playlist-page-back sb-playlist-page-share"
+              icon="share"
+              label={t("share", { defaultValue: "Share" })}
+              onClick={() =>
+                openPlaylistShareModal({
+                  playlist: saveTarget,
+                  playlists,
+                  modals: props.modals,
+                  app: state.app,
+                })
+              }
+            />
+          </>
         ) : null
       }
       titleAccessory={
