@@ -19,19 +19,12 @@ import { VerifiedExtensionsSection } from "./VerifiedExtensionsSection";
 export const ADMIN_PANE_ID = "admin-pane";
 
 type Translate = ReturnType<typeof useI18n>["t"];
-type Section =
-  | "overview"
-  | "admins"
-  | "verified"
-  | "moderation"
-  | "announcements";
+type Section = "overview" | "admins" | "verified";
 
 const SECTIONS: { id: Section; icon: string }[] = [
   { id: "overview", icon: "dashboard" },
   { id: "admins", icon: "admin_panel_settings" },
   { id: "verified", icon: "verified" },
-  { id: "moderation", icon: "flag" },
-  { id: "announcements", icon: "campaign" },
 ];
 
 /** Pane header title. A component so it can call `useI18n`. */
@@ -49,12 +42,6 @@ function sectionLabel(t: Translate, section: Section): string {
     case "verified":
       return t("admin-section-verified", {
         defaultValue: "Verified extensions",
-      });
-    case "moderation":
-      return t("admin-section-moderation", { defaultValue: "Moderation" });
-    case "announcements":
-      return t("admin-section-announcements", {
-        defaultValue: "Announcements",
       });
   }
 }
@@ -160,40 +147,9 @@ export function AdminPage(props: { state: SeedBibleState }) {
           {section.value === "verified" && (
             <VerifiedExtensionsSection state={state} />
           )}
-          {section.value === "moderation" && (
-            <ComingSoon
-              icon="flag"
-              hint={t("admin-moderation-hint", {
-                defaultValue:
-                  "Review reported notes, playlists and extensions here.",
-              })}
-            />
-          )}
-          {section.value === "announcements" && (
-            <ComingSoon
-              icon="campaign"
-              hint={t("admin-announcements-hint", {
-                defaultValue:
-                  "Post a message that every reader sees on the Today page.",
-              })}
-            />
-          )}
         </main>
       </div>
     </div>
-  );
-}
-
-function ComingSoon(props: { icon: string; hint: string }) {
-  const { t } = useI18n();
-  return (
-    <EmptyState
-      size="panel"
-      icon={props.icon}
-      title={t("admin-coming-soon", { defaultValue: "Coming soon" })}
-    >
-      {props.hint}
-    </EmptyState>
   );
 }
 
