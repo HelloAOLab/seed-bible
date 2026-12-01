@@ -30,13 +30,11 @@
 /* On desktop the floating reader toolbar can drift over this pane and cover
    the end of the list or the lexicon's attribution footer; reserve clearance
    for it. Mobile panes render fullscreen and already inset for the toolbar. */
-@media (min-width: 481px) {
-  .sb-word-study-scroll {
-    padding-bottom: calc(
-      var(--sb-reader-toolbar-bottom) + var(--sb-reader-toolbar-button-height) +
-        0.75rem
-    );
-  }
+:where(html:not([data-sb-app-layout="mobile"])) .sb-word-study-scroll {
+  padding-bottom: calc(
+    var(--sb-reader-toolbar-bottom) + var(--sb-reader-toolbar-button-height) +
+      0.75rem
+  );
 }
 
 .sb-word-study-scroll[hidden] {
