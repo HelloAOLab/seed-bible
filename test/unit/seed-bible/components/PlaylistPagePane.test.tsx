@@ -57,7 +57,9 @@ describe("PlaylistPagePane", () => {
     playlist: Playlist,
     authorName: string | null = null,
     owner?: { onEdit: () => void; onDelete: () => void },
-    isSaved = false
+    isSaved = false,
+    /** Given when the user is partway through the playlist. */
+    onContinue?: () => void
   ) {
     const onStart = vi.fn();
     const onBack = vi.fn();
@@ -75,6 +77,7 @@ describe("PlaylistPagePane", () => {
           onSave={onSave}
           onShare={onShare}
           {...owner}
+          {...(onContinue ? { onContinue } : {})}
         />,
         container
       );
@@ -244,6 +247,40 @@ describe("PlaylistPagePane", () => {
 
     click(".sb-playlist-page-back");
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers to continue, or start over, when the user is partway through", () => {
+    const onContinue = vi.fn();
+    const { onStart, click } = renderPane(
+      makePlaylist(),
+      null,
+      undefined,
+      false,
+      onContinue
+    );
+
+    expect(
+      Array.from(
+        container.querySelectorAll(".sb-playlist-page-footer button")
+      ).map((button) => button.textContent)
+    ).toEqual(["Start over", "Continue Reading"]);
+
+    click(".sb-playlist-page-start");
+    expect(onContinue).toHaveBeenCalledTimes(1);
+    expect(onStart).not.toHaveBeenCalled();
+
+    click(".sb-playlist-page-start-secondary");
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("only offers Start Reading when the user isn't partway through", () => {
+    renderPane(makePlaylist());
+
+    expect(
+      Array.from(
+        container.querySelectorAll(".sb-playlist-page-footer button")
+      ).map((button) => button.textContent)
+    ).toEqual(["Start Reading"]);
   });
 
   it("can't be started when it has no items", () => {

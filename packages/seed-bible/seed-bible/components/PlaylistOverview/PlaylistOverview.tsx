@@ -39,6 +39,8 @@ export function PlaylistOverview(props: {
   items: readonly PlaylistItemData[];
   /** The button pinned below the steps, if any. */
   action?: { label: string; onClick: () => void; disabled?: boolean } | null;
+  /** A smaller button before `action`, for a second way to start. */
+  secondaryAction?: { label: string; onClick: () => void } | null;
   className?: string;
   children: ComponentChildren;
 }) {
@@ -102,6 +104,15 @@ export function PlaylistOverview(props: {
       </div>
       {action ? (
         <div className="sb-playlist-page-footer">
+          {props.secondaryAction ? (
+            <Button
+              size="lg"
+              className="sb-playlist-page-start-secondary"
+              onClick={props.secondaryAction.onClick}
+            >
+              {props.secondaryAction.label}
+            </Button>
+          ) : null}
           <Button
             variant="primary"
             size="lg"

@@ -3576,70 +3576,18 @@ export function createPlaylistManager(
   };
 
   /**
-   * Loads a history row's playlist and starts it at `step`. Resolves false
-   * when the user declines to pause Audio Reader, without starting and
-   * without an error, so the screen that asked can stay put.
+   * Loads a history row's playlist and opens its page, as pressing play on it
+   * anywhere else does. A session left partway shows there as Continue Reading
+   * (see `playlistPageResumeStep`); starting from the page resets the
+   * playlist's history row to the new session.
    */
-  const openHistoryPlayback = async (
-    entry: PlaylistPlayHistory,
-    step: number
-  ): Promise<boolean> => {
-    const generation = beginOpeningPlayback();
-    try {
-      const playlist = await loadPlaylist(
-        entry.playlistRecordName,
-        entry.playlistId
-      );
-      const agreed = await confirmPauseIfNarrationPlaying();
-      if (!agreed) {
-        finishOpeningPlayback(generation);
-        return false;
-      }
-      const playingState = startPlayingNow(playlist, step, { openItem: true });
-      if (!playingState) {
-        throw new Error("Cannot play a playlist without an open tab.");
-      }
-      await playingState.whenSettled();
-      return true;
-    } catch (error) {
-      finishOpeningPlayback(generation);
-      throw error;
-    }
-  };
-
-  /**
-   * Loads the playlist for a history row and starts playback at the saved step.
-   * The playlist's history row is reset to this new session.
-   * Resolves false when the user declines to pause Audio Reader.
-   */
-  const continueFromHistory = (entry: PlaylistPlayHistory): Promise<boolean> =>
-    openHistoryPlayback(entry, Math.max(0, entry.currentStep));
-
-  /**
-   * Loads the playlist for a history row and opens its page, as pressing play
-   * on it anywhere else does. Starting it from there resets the playlist's
-   * history row to the new session.
-   */
-  const replayFromHistory = async (
-    entry: PlaylistPlayHistory
-  ): Promise<boolean> => {
+  const playFromHistory = async (entry: PlaylistPlayHistory): Promise<void> => {
     const playlist = await loadPlaylist(
       entry.playlistRecordName,
       entry.playlistId
     );
     openPlaylistPage(playlist);
-    return true;
   };
-
-  /**
-   * Continues a history row, or replays it when that session already finished.
-   * Resolves true once the first item (or the replayed playlist's page) is on
-   * screen, or false when the user declines to pause Audio Reader.
-   */
-  const playFromHistory = (entry: PlaylistPlayHistory): Promise<boolean> =>
-    isPlaylistPlayHistoryComplete(entry)
-      ? replayFromHistory(entry)
-      : continueFromHistory(entry);
 
   const syncPlaylists = async () => {
     if (!login.userId.value) {
@@ -4147,10 +4095,34 @@ export function createPlaylistManager(
   };
 
   /**
-   * Starts the current playlist page's playlist from its first item and
-   * leaves the playlist page for the reader.
+   * The step to continue the current playlist page's playlist from, when the
+   * user's play history has them partway through it; else null. Past the
+   * first step and not finished, since continuing from the first step is
+   * just starting.
    */
-  const startPlaylistPage = (): void => {
+  const playlistPageResumeStep = computed<number | null>(() => {
+    const page = playlistPage.value;
+    if (!page) {
+      return null;
+    }
+    const key = playlistPlayHistoryKey({
+      playlistRecordName: page.item.recordName,
+      playlistId: page.item.id,
+    });
+    const entry = userPlaylistHistory.value.find(
+      (row) => playlistPlayHistoryKey(row) === key
+    );
+    if (
+      !entry ||
+      entry.currentStep <= 0 ||
+      isPlaylistPlayHistoryComplete(entry)
+    ) {
+      return null;
+    }
+    return entry.currentStep;
+  });
+
+  const startPlaylistPageAt = (step: number): void => {
     const page = playlistPage.peek();
     if (!page) {
       return;
@@ -4160,11 +4132,24 @@ export function createPlaylistManager(
     // the page's own entry into the first step's path (enabling playback
     // replaces the current URL), leaving nothing to go back to. Wait until
     // playback is actually starting: Cancel must leave the user on this page.
-    startPlaying(page.item, 0, {
+    startPlaying(page.item, step, {
       sharedOpening: true,
       onStart: () => tabs.leaveStaticPage({ push: true }),
     });
   };
+
+  /**
+   * Starts the current playlist page's playlist from its first item and
+   * leaves the playlist page for the reader.
+   */
+  const startPlaylistPage = (): void => startPlaylistPageAt(0);
+
+  /**
+   * Starts the current playlist page's playlist where the user left off
+   * (`playlistPageResumeStep`), or from the first item when they hadn't.
+   */
+  const continuePlaylistPage = (): void =>
+    startPlaylistPageAt(playlistPageResumeStep.peek() ?? 0);
 
   /**
    * The step the URL is playing, 1-based, when it's a playing playlist's own
@@ -4790,8 +4775,6 @@ export function createPlaylistManager(
     openQueueItem,
     startPlaying,
     stopPlaying,
-    continueFromHistory,
-    replayFromHistory,
     playFromHistory,
     removePlayHistory,
     getPlaylistUrl,
@@ -4807,6 +4790,8 @@ export function createPlaylistManager(
     initialPlaylistPageLoadPromise: playlistPageLoader.initialLoadPromise,
     getPlaylistPageSeed: playlistPageLoader.getSeed,
     startPlaylistPage,
+    continuePlaylistPage,
+    playlistPageResumeStep,
     openPlaylistPage,
     openPlaylistPageFor,
     finishedPlaylist:

@@ -2934,55 +2934,6 @@ describe("createPlaylistManager", () => {
       expect(lastNavigation.currentUrl.value.pathname).toBe("/en/BSB/exodus/2");
     });
 
-    it("continueFromHistory waits for the answer and does not start on cancel", async () => {
-      const tab = makeTab("tab-1", selectTranslationAndChapterMock);
-      const playlist = htmlPlaylist();
-      getDataMock.mockResolvedValue({ success: true, data: playlist });
-      const manager = makeManager("user-1", makeTabs(tab));
-      await flush();
-      const audio = listen(tab.readingState, 12);
-
-      const pending = manager.continueFromHistory(makeHistory());
-      await flush();
-
-      expect(manager.playing.value).toBeNull();
-      expect(audio.isPlaying.value).toBe(true);
-
-      const dialog = renderPauseDialog();
-      try {
-        dialog.click("Cancel");
-      } finally {
-        dialog.cleanup();
-      }
-      await expect(pending).resolves.toBe(false);
-      expect(manager.playing.value).toBeNull();
-      expect(audio.pause).not.toHaveBeenCalled();
-      expect(audio.isPlaying.value).toBe(true);
-    });
-
-    it("continueFromHistory starts after the user agrees to pause Audio Reader", async () => {
-      const tab = makeTab("tab-1", selectTranslationAndChapterMock);
-      const playlist = htmlPlaylist();
-      getDataMock.mockResolvedValue({ success: true, data: playlist });
-      const manager = makeManager("user-1", makeTabs(tab));
-      await flush();
-      listen(tab.readingState, 12);
-
-      const pending = manager.playFromHistory(makeHistory());
-      await flush();
-      expect(manager.playing.value).toBeNull();
-
-      const dialog = renderPauseDialog();
-      try {
-        dialog.click("Play playlist");
-      } finally {
-        dialog.cleanup();
-      }
-
-      await expect(pending).resolves.toBe(true);
-      expect(manager.playing.value).not.toBeNull();
-    });
-
     it("switching tabs does not resume Audio Reader or move the playlist's chapter", async () => {
       const first = makeTab("tab-1", selectTranslationAndChapterMock);
       const second = makeTab("tab-2", selectTranslationAndChapterMock);
@@ -3567,7 +3518,7 @@ describe("createPlaylistManager", () => {
       expect(entry.currentStep).toBe(1);
     });
 
-    it("continueFromHistory resumes at the saved step and resets the same playlist row", async () => {
+    it("continuing from history opens the page, whose Continue Reading resumes at the saved step on the same playlist row", async () => {
       const prior = makeHistory({
         id: "hist-prior",
         currentStep: 1,
@@ -3594,7 +3545,13 @@ describe("createPlaylistManager", () => {
       await flush();
       expect(manager.userPlaylistHistory.value).toHaveLength(1);
 
-      await manager.continueFromHistory(prior);
+      await manager.playFromHistory(prior);
+      await flush();
+      expect(manager.playing.value).toBeNull();
+      expect(manager.playlistPage.value?.item).toEqual(playlist);
+      expect(manager.playlistPageResumeStep.value).toBe(1);
+
+      manager.continuePlaylistPage();
       await flush();
 
       expect(manager.playing.value?.currentIndex.value).toBe(1);
@@ -3634,8 +3591,9 @@ describe("createPlaylistManager", () => {
       const manager = makeManager("user-1");
       await flush();
 
-      await manager.replayFromHistory(prior);
+      await manager.playFromHistory(prior);
       await flush();
+      expect(manager.playlistPageResumeStep.value).toBeNull();
       manager.startPlaylistPage();
       await flush();
 
@@ -4680,44 +4638,7 @@ describe("createPlaylistManager", () => {
     expect(manager.openingPlayback.value).toBe(false);
   });
 
-  it("continueFromHistory stays pending until the chapter loads", async () => {
-    let resolveChapter: () => void = () => {};
-    selectTranslationAndChapterMock.mockReturnValue(
-      new Promise<void>((resolve) => {
-        resolveChapter = resolve;
-      })
-    );
-    const playlist = makePlaylist({
-      items: [
-        {
-          type: "bible-verse",
-          ref: { bookId: "JHN", chapter: 3, verse: 16 },
-        },
-      ],
-    });
-    getDataMock.mockResolvedValue({ success: true, data: playlist });
-    const manager = makeManager("user-1");
-    await flush();
-
-    let settled = false;
-    const pending = manager.continueFromHistory(
-      makeHistory({ currentStep: 0, totalSteps: 2 })
-    );
-    void pending.then(() => {
-      settled = true;
-    });
-
-    await flush();
-    expect(settled).toBe(false);
-    expect(manager.openingPlayback.value).toBe(true);
-
-    resolveChapter();
-    await pending;
-    expect(settled).toBe(true);
-    expect(manager.openingPlayback.value).toBe(false);
-  });
-
-  it("replayFromHistory opens the playlist's page, leaving the reader where it is", async () => {
+  it("playFromHistory opens the playlist's page, leaving the reader where it is", async () => {
     const playlist = makePlaylist({
       items: [
         {
@@ -4731,7 +4652,7 @@ describe("createPlaylistManager", () => {
     const manager = makeManager("user-1");
     await flush();
 
-    await manager.replayFromHistory(
+    await manager.playFromHistory(
       makeHistory({ currentStep: 1, totalSteps: 2 })
     );
     await flush();
@@ -4828,6 +4749,76 @@ describe("createPlaylistManager", () => {
       );
     });
 
+    describe("when the user is partway through it", () => {
+      const threeSteps = (): Playlist["items"] => [
+        { type: "html", html: "a" },
+        { type: "html", html: "b" },
+        { type: "html", html: "c" },
+      ];
+
+      /** Opens the playlist's page with `rows` as the user's play history. */
+      async function openPageWithHistory(rows: PlaylistPlayHistory[]) {
+        listAllDataByMarkerMock.mockResolvedValue({
+          success: true,
+          items: rows.map((data) => ({ data })),
+        });
+        const manager = makeManager("user-1");
+        await flush();
+        manager.openPlaylistPage(makePlaylist({ items: threeSteps() }));
+        await flush();
+        return manager;
+      }
+
+      it("offers to continue from the step they were on", async () => {
+        const manager = await openPageWithHistory([
+          makeHistory({ currentStep: 1, totalSteps: 3 }),
+        ]);
+
+        expect(manager.playlistPageResumeStep.value).toBe(1);
+
+        manager.continuePlaylistPage();
+        await flush();
+        expect(manager.playing.value?.currentIndex.value).toBe(1);
+      });
+
+      it("starts over from the first step when asked", async () => {
+        const manager = await openPageWithHistory([
+          makeHistory({ currentStep: 1, totalSteps: 3 }),
+        ]);
+
+        manager.startPlaylistPage();
+        await flush();
+        expect(manager.playing.value?.currentIndex.value).toBe(0);
+      });
+
+      it("doesn't offer to continue a playlist they finished, never started, or only began", async () => {
+        const finished = await openPageWithHistory([
+          makeHistory({ currentStep: 2, totalSteps: 3 }),
+        ]);
+        expect(finished.playlistPageResumeStep.value).toBeNull();
+
+        const neverPlayed = await openPageWithHistory([]);
+        expect(neverPlayed.playlistPageResumeStep.value).toBeNull();
+
+        const onFirstStep = await openPageWithHistory([
+          makeHistory({ currentStep: 0, totalSteps: 3 }),
+        ]);
+        expect(onFirstStep.playlistPageResumeStep.value).toBeNull();
+      });
+
+      it("goes by this playlist's history, not another one's", async () => {
+        const manager = await openPageWithHistory([
+          makeHistory({
+            playlistRecordName: "someone-else",
+            currentStep: 1,
+            totalSteps: 3,
+          }),
+        ]);
+
+        expect(manager.playlistPageResumeStep.value).toBeNull();
+      });
+    });
+
     it("just plays a playlist that has no record, so no page", async () => {
       const manager = makeManager("user-1");
       await flush();
@@ -4846,7 +4837,7 @@ describe("createPlaylistManager", () => {
     });
   });
 
-  it("playFromHistory opens a finished session's page and continues an unfinished one", async () => {
+  it("playFromHistory opens the page for a finished session and an unfinished one alike", async () => {
     const playlist = makePlaylist({
       items: [
         { type: "html", html: "a" },
@@ -4868,26 +4859,9 @@ describe("createPlaylistManager", () => {
     await manager.playFromHistory(
       makeHistory({ currentStep: 1, totalSteps: 3 })
     );
-    expect(manager.playing.value?.currentIndex.value).toBe(1);
-  });
-
-  it("continueFromHistory rejects when there is no tab to play on", async () => {
-    const tabs = {
-      tabs: signal([]),
-      selectedTabId: signal(""),
-    } as unknown as TabsArg;
-    const playlist = makePlaylist({
-      items: [{ type: "html", html: "a" }],
-    });
-    getDataMock.mockResolvedValue({ success: true, data: playlist });
-    const manager = makeManager("user-1", tabs);
     await flush();
-
-    await expect(manager.continueFromHistory(makeHistory())).rejects.toThrow(
-      "Cannot play a playlist without an open tab."
-    );
-    await flush();
-    expect(manager.openingPlayback.value).toBe(false);
+    expect(manager.playing.value).toBeNull();
+    expect(manager.playlistPage.value?.item).toEqual(playlist);
   });
 
   describe("moving between a playing playlist's steps and its list", () => {

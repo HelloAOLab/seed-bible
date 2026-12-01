@@ -1523,6 +1523,7 @@
   "custom-icon-too-large": "That SVG is too large. Icons can be up to 256 KB.",
   "custom-icon-upload-failed": "Couldn't upload that icon. Please try again.",
   "start-reading": "Start Reading",
+  "playlist-page-start-over": "Start over",
   "continue-reading": "Continue Reading",
   "playlist-page-total-minutes": "~{{minutes}} min",
   "done": "Done",

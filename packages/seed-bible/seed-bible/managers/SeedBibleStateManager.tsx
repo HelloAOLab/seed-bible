@@ -4762,6 +4762,9 @@ export function createSeedBibleState(
           return book?.name ?? book?.commonName ?? bookId;
         }}
         onStart={startSharedPage}
+        {...(playlists.playlistPageResumeStep.value !== null
+          ? { onContinue: playlists.continuePlaylistPage }
+          : {})}
         onBack={leave}
         isSaved={saves.isPlaylistSaved(playlist.recordName, playlist.id)}
         onSave={() => openSaveModalForPlaylist(state, playlist)}
