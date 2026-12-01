@@ -771,7 +771,7 @@ describe("inline video", () => {
     expect(manager.inlineVideoTabId.value).toBeNull();
   });
 
-  it("keeps the same video and its tab when it's played again", () => {
+  it("keeps the same video when it's played again, moving it to the tab it was played from", () => {
     let selectedTabId = "tab-1";
     const manager = createDiscoverManager({
       selectedTabId: () => selectedTabId,
@@ -779,11 +779,24 @@ describe("inline video", () => {
 
     manager.playInline(video);
     const playing = manager.inlineVideo.value;
+    manager.pauseInlineVideo();
     selectedTabId = "tab-2";
     manager.playInline({ ...video });
 
     expect(manager.inlineVideo.value).toBe(playing);
+    expect(manager.inlineVideoTabId.value).toBe("tab-2");
+    expect(manager.inlineVideoPaused.value).toBe(false);
+  });
+
+  it("leaves a paused video paused when it's played again from its own tab", () => {
+    const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
+
+    manager.playInline(video);
+    manager.pauseInlineVideo();
+    manager.playInline({ ...video });
+
     expect(manager.inlineVideoTabId.value).toBe("tab-1");
+    expect(manager.inlineVideoPaused.value).toBe(true);
   });
 
   it("closes the Discover pane on a phone, where it would cover the player", () => {

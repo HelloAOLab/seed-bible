@@ -239,8 +239,9 @@ export interface DiscoverManager {
   /**
    * Plays a video in the reader instead of a modal: beside the scripture on
    * wide screens and phones held sideways, above it on phones held upright.
-   * Replaces whatever video was playing there. On a phone it also closes the
-   * Discover pane, which would otherwise cover the player.
+   * Replaces whatever video was playing there. Playing the video that's
+   * already open from another tab moves it to that tab. On a phone it also
+   * closes the Discover pane, which would otherwise cover the player.
    */
   playInline: (video: DiscoverInlineVideo) => void;
   /** Closes the inline player. */
@@ -490,8 +491,17 @@ export function createDiscoverManager(
         if (options.isCompactReader?.()) {
           view.value = null;
         }
-        if (inlineVideo.peek()?.id === video.id) return;
-        inlineVideoTabId.value = options.selectedTabId?.() ?? null;
+        const tabId = options.selectedTabId?.() ?? null;
+        if (inlineVideo.peek()?.id === video.id) {
+          // Played again from another tab's Discover panel: it moves there
+          // and carries on, rather than staying where it was.
+          if (tabId !== inlineVideoTabId.peek()) {
+            inlineVideoTabId.value = tabId;
+            inlineVideoPaused.value = false;
+          }
+          return;
+        }
+        inlineVideoTabId.value = tabId;
         inlineVideo.value = video;
         inlineVideoPaused.value = false;
       });
