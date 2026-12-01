@@ -994,7 +994,8 @@ function getDefaultQuickToolbarTools(
             !!context.app
         ),
       onSelect: (context) => {
-        openShareModal(context, getShareUrl(context.readingState));
+        const { url, embeddable } = getReaderShareLink(context.readingState);
+        openShareModal(context, url, undefined, { embeddable });
       },
     },
   ];
@@ -1609,6 +1610,30 @@ export interface ToolsManager {
  * @param readingState The Bible reading state to generate the URL from.
  * @returns A URL object representing the sharable link for the current reading state.
  */
+/**
+ * What Share passes on for a reader as a whole: the address it's showing.
+ * That's its passage (`getShareUrl`), except while an extension owns the
+ * reader's address, as a playing saved playlist does with its current step;
+ * then it's that address, so the link opens the playlist at that step. Such a
+ * link isn't a passage, so it can't be embedded.
+ */
+export function getReaderShareLink(readingState: BibleReadingState): {
+  url: URL;
+  embeddable: boolean;
+} {
+  const pathOverride = readingState.getUrlPathOverride();
+  if (!pathOverride) {
+    return { url: getShareUrl(readingState), embeddable: true };
+  }
+  const { basePath } = readInjectedConfig();
+  return {
+    url: toShareableUrl(
+      new URL(`${basePath}${pathOverride}`, window.location.origin)
+    ),
+    embeddable: false,
+  };
+}
+
 export function getShareUrl(readingState: BibleReadingState) {
   const current = new URL(window.location.href);
   current.search = "";
@@ -1682,7 +1707,9 @@ type ShareSheetContext = {
 export function openShareModal(
   context: ShareSheetContext,
   shareUrl: URL,
-  shareText?: string
+  shareText?: string,
+  /** `embeddable: false` leaves out Embed, for a link that isn't a passage. */
+  options: { embeddable?: boolean } = {}
 ) {
   const modals = context.modals;
   const app = context.app;
@@ -1697,6 +1724,7 @@ export function openShareModal(
         modals={modals}
         session={context.sharedSession ?? null}
         shareUrl={shareUrl}
+        hideEmbed={options.embeddable === false}
         themes={context.embedThemes}
         customizationLocator={context.customizationLocator}
         onClose={() => modals.closeModal(modalId)}

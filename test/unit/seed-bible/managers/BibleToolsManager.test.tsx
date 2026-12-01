@@ -9,6 +9,7 @@ vi.mock("@packages/seed-bible/seed-bible/components/icons", () => ({
 
 import {
   createBibleToolsManager,
+  getReaderShareLink,
   getShareUrl,
   readingPlanDayPlaylist,
   type BibleToolContext,
@@ -336,6 +337,52 @@ describe("getShareUrl", () => {
     );
 
     expect(url.toString()).toBe("https://example.test/es/spa_onbv/john/3");
+  });
+});
+
+describe("getReaderShareLink", () => {
+  beforeEach(() => {
+    jsdom.reconfigure({ url: "https://example.test/en/NIV/genesis/1" });
+  });
+
+  /** A reader whose address an extension (a playing playlist) may own. */
+  const readerShowing = (pathOverride: string | null) =>
+    createShareUrlReadingState({
+      getUrlPathOverride: () => pathOverride,
+    } as Partial<BibleReadingState>) as any;
+
+  it("shares the passage, which can be embedded, when the reader shows one", () => {
+    const link = getReaderShareLink(readerShowing(null));
+
+    expect(link.url.toString()).toBe("https://example.test/en/NIV/genesis/1");
+    expect(link.embeddable).toBe(true);
+  });
+
+  it("shares the playlist step the reader is on, which can't be embedded", () => {
+    const link = getReaderShareLink(
+      readerShowing("/en/playlist/user-1.playlist-9/psalms/2")
+    );
+
+    expect(link.url.toString()).toBe(
+      "https://example.test/en/playlist/user-1.playlist-9/psalms/2"
+    );
+    expect(link.embeddable).toBe(false);
+  });
+
+  it("points a playlist step at the public website when shared from the native apps", () => {
+    jsdom.reconfigure({ url: "https://localhost/en/NIV/genesis/1" });
+    const remove = injectNativeAppConfig();
+    try {
+      const link = getReaderShareLink(
+        readerShowing("/en/playlist/user-1.playlist-9/psalms/2")
+      );
+
+      expect(link.url.toString()).toBe(
+        "https://seedbible.org/en/playlist/user-1.playlist-9/psalms/2"
+      );
+    } finally {
+      remove();
+    }
   });
 });
 
@@ -1930,6 +1977,7 @@ describe("createBibleToolsManager", () => {
           bookId: signal("GEN"),
           chapterNumber: signal(1),
           selectedVerses: signal([]),
+          getUrlPathOverride: () => null,
           discoverContentPanelInline: signal(false),
           discoveredCrossReferences: signal([]),
           discoveredStudyNotes: signal([]),

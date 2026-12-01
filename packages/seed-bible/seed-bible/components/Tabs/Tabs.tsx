@@ -39,7 +39,10 @@ import {
   TabSessionParticipants,
   isTabParticipantsListExpanded,
 } from "../SessionParticipants/SessionParticipants";
-import { getShareUrl, openShareModal } from "../../managers/BibleToolsManager";
+import {
+  getReaderShareLink,
+  openShareModal,
+} from "../../managers/BibleToolsManager";
 import {
   isConnectedUserHost,
   VIEWING_AREA_HOSTS_ONLY_MIN_USERS,
@@ -879,6 +882,7 @@ export function openShareSessionModal(
 function openShareSheetForCurrentTab(state: SeedBibleState) {
   const tab = state.app.selectedTab.value;
   if (!tab) return;
+  const shareLink = getReaderShareLink(tab.readingState);
   openShareModal(
     {
       modals: state.modals,
@@ -888,7 +892,9 @@ function openShareSheetForCurrentTab(state: SeedBibleState) {
       embedThemes: state.theme.themes,
       customizationLocator: state.customizations.activeCustomizationLocator,
     },
-    getShareUrl(tab.readingState)
+    shareLink.url,
+    undefined,
+    { embeddable: shareLink.embeddable }
   );
 }
 
