@@ -17,6 +17,7 @@ import {
   createTodayManager,
   getTodayPageRedirect,
   isTodayPagePath,
+  openTodayAnnotationThread,
   openTodayPassage,
   shouldRedirectToTodayPage,
   type TodayManager,
@@ -227,6 +228,10 @@ import {
   type AnnotationsManager,
 } from "../managers/AnnotationsManager";
 import { syncAnnotationConflictModal } from "../components/AnnotationConflictModal/AnnotationConflictModal";
+import {
+  closeUnsavedAnnotationConfirm,
+  openUnsavedAnnotationConfirm,
+} from "../components/CreateAnnotationForm/unsavedAnnotationConfirm";
 import { createAdoptionPrompt } from "../components/AdoptDeviceContentModal/AdoptDeviceContentModal";
 import {
   createModalManager,
@@ -1139,7 +1144,11 @@ export function createSeedBibleState(
     {
       confirmAdoption: (owner) => askToAdopt(owner, "notes"),
       friendIds: friends.friendIds,
+      friendsLoaded: friends.hasLoaded,
       friendReads,
+      confirmDiscardUnsavedAnnotation: (onDiscard) =>
+        openUnsavedAnnotationConfirm(modals, onDiscard),
+      onAnnotationEditorClosed: () => closeUnsavedAnnotationConfirm(modals),
     }
   );
   const yourContent = createYourContentManager({
@@ -3703,16 +3712,20 @@ export function createSeedBibleState(
   });
 
   const handleOpenDiscover = () => {
-    if (!playlists.view.peek()) {
-      playlists.view.value = playlists.playing.peek()
-        ? "play_playlist"
-        : "discover";
-    } else {
-      playlists.view.value = null;
-    }
+    annotations.runAfterLeavingAnnotationEditor(() => {
+      if (!playlists.view.peek()) {
+        playlists.view.value = playlists.playing.peek()
+          ? "play_playlist"
+          : "discover";
+      } else {
+        playlists.view.value = null;
+      }
+    });
   };
   const handleCloseDiscover = () => {
-    playlists.view.value = null;
+    annotations.runAfterLeavingAnnotationEditor(() => {
+      playlists.view.value = null;
+    });
   };
 
   effect(() => {
@@ -4464,6 +4477,11 @@ export function createSeedBibleState(
     closeProfile();
     openTodayPassage(state, today, target);
   };
+  const openAnnotationThreadFromContent = (annotation: Annotation) => {
+    closeYourContent();
+    closeProfile();
+    openTodayAnnotationThread(state, today, annotation);
+  };
   // One history entry for closing these screens and opening the playlist, so
   // Back returns straight to them.
   const playPlaylistFromContent = (playlist: Playlist) =>
@@ -4561,6 +4579,7 @@ export function createSeedBibleState(
     <YourContentPane
       state={state}
       onOpenPassage={openPassageFromContent}
+      onOpenAnnotationThread={openAnnotationThreadFromContent}
       onPlayPlaylist={playPlaylistFromContent}
       onEditPlaylist={editPlaylistFromContent}
       onEditAnnotation={editAnnotationFromContent}

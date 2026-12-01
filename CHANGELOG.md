@@ -4,6 +4,10 @@
 
 ### ✨ Added
 
+- Reply to your own and your friends' notes; replies appear under the note in Discover and in Your content. ([#2169](https://github.com/HelloAOLab/seed-bible/pull/2169))
+  - Replying to a reply quotes that reply, and in the thread it says "Replied to {name}" with a link back to it.
+  - Deleting a note keeps its replies, each saying the note it answered was removed.
+
 ### 🔧 Changed
 
 ### 🐛 Fixed
