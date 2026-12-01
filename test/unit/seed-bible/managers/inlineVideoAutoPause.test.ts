@@ -46,6 +46,7 @@ function setup() {
   const onScreenTabIds = signal<string[]>(["tab-1"]);
   const openTabIds = signal<string[]>(["tab-1", "tab-2"]);
   const isPlaylistPlaying = signal(false);
+  const pauseInBackground = signal(true);
   let visibility: DocumentVisibilityState = "visible";
   const doc = Object.defineProperty(new EventTarget(), "visibilityState", {
     get: () => visibility,
@@ -58,6 +59,7 @@ function setup() {
     onScreenTabIds,
     openTabIds,
     isPlaylistPlaying,
+    pauseInBackground,
     document: doc,
   });
 
@@ -68,6 +70,7 @@ function setup() {
     onScreenTabIds,
     openTabIds,
     isPlaylistPlaying,
+    pauseInBackground,
     stop,
     goToBackground() {
       visibility = "hidden";
@@ -167,7 +170,7 @@ describe("startInlineVideoAutoPause", () => {
     expect(s.discover.inlineVideoPaused.value).toBe(true);
   });
 
-  it("pauses the video when the app goes to the background, and doesn't resume it on return", () => {
+  it("pauses the video when the app goes to the background on a phone, and doesn't resume it on return", () => {
     const s = track(setup());
     s.discover.playInline(video);
 
@@ -176,6 +179,16 @@ describe("startInlineVideoAutoPause", () => {
 
     s.comeBack();
     expect(s.discover.inlineVideoPaused.value).toBe(true);
+  });
+
+  it("keeps the video playing in the background where it isn't asked to pause (desktop)", () => {
+    const s = track(setup());
+    s.pauseInBackground.value = false;
+    s.discover.playInline(video);
+
+    s.goToBackground();
+
+    expect(s.discover.inlineVideoPaused.value).toBe(false);
   });
 
   it("starts a newly picked video playing even if the last one was paused", () => {

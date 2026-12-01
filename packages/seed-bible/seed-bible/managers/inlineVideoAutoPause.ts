@@ -24,6 +24,12 @@ export interface InlineVideoAutoPauseOptions {
   openTabIds: ReadonlySignal<readonly string[]>;
   /** Whether a playlist is playing. */
   isPlaylistPlaying: ReadonlySignal<boolean>;
+  /**
+   * Whether to pause when the app goes to the background. On a phone that's
+   * leaving the app; on desktop it's switching tabs or windows, where letting
+   * a video play on while doing something else is the point.
+   */
+  pauseInBackground: ReadonlySignal<boolean>;
   /** Left out where there's no page (server rendering). */
   document?: Document;
 }
@@ -31,8 +37,9 @@ export interface InlineVideoAutoPauseOptions {
 /**
  * Pauses the reader's inline video when nobody would want it to keep playing:
  * the reader is covered, its tab leaves the screen, other audio starts (chapter
- * narration or a playlist), or the app goes to the background. Starting the
- * video pauses chapter narration in turn, so only one plays at a time.
+ * narration or a playlist), or the app goes to the background on a phone.
+ * Starting the video pauses chapter narration in turn, so only one plays at a
+ * time.
  *
  * Each rule reacts to its own trigger starting, so the reader can press play
  * again afterwards without being paused straight back. Nothing here resumes
@@ -83,7 +90,9 @@ export function startInlineVideoAutoPause(
 
   const doc = options.document;
   const onVisibilityChange = () => {
-    if (doc?.visibilityState === "hidden") pause();
+    if (doc?.visibilityState === "hidden" && options.pauseInBackground.peek()) {
+      pause();
+    }
   };
   doc?.addEventListener("visibilitychange", onVisibilityChange);
 

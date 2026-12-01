@@ -5271,6 +5271,28 @@ describe("pausing the inline video when the reader is covered", () => {
     state.dispose();
   });
 
+  it("pauses it on a phone when the app goes to the background, but not on desktop", async () => {
+    let visibility: DocumentVisibilityState = "visible";
+    const visibilityState = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility);
+    try {
+      const desktop = await createState();
+      desktop.discover.playInline(video);
+      const phone = await phoneStateWithVideo();
+
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+
+      expect(phone.discover.inlineVideoPaused.value).toBe(true);
+      expect(desktop.discover.inlineVideoPaused.value).toBe(false);
+      phone.dispose();
+      desktop.dispose();
+    } finally {
+      visibilityState.mockRestore();
+    }
+  });
+
   it("keeps it playing on desktop when a pane opens beside the reader", async () => {
     const state = await createState();
     expect(state.app.isCompactReader.value).toBe(false);

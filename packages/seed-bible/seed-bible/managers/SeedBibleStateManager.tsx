@@ -1991,6 +1991,7 @@ export function createSeedBibleState(
     ),
     openTabIds: computed(() => tabs.tabs.value.map((tab) => tab.id)),
     isPlaylistPlaying: computed(() => !!playlists.playing.value),
+    pauseInBackground: isCompactReader,
     document: typeof document === "undefined" ? undefined : document,
   });
 
