@@ -2267,16 +2267,18 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
     const measure = () => {
       const verse = verseToolbarRef.current;
+      const wrap = toolbarWrapRef.current;
+      const toolbar = wrap?.querySelector(".sb-reader-toolbar");
+      const nav = wrap?.querySelector(".sb-reader-floating-nav");
+      const navHeightPx = nav instanceof HTMLElement ? navHeight(nav) : 0;
+
       if (verse?.classList.contains("sb-verse-toolbar-mobile")) {
         write(verse.offsetHeight);
         return;
       }
 
-      const wrap = toolbarWrapRef.current;
-      const toolbar = wrap?.querySelector(".sb-reader-toolbar");
-      const nav = wrap?.querySelector(".sb-reader-floating-nav");
       if (nav instanceof HTMLElement && !(toolbar instanceof HTMLElement)) {
-        write(navHeight(nav));
+        write(navHeightPx);
         return;
       }
       if (!(toolbar instanceof HTMLElement)) return;
@@ -2379,6 +2381,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     isSmallScreen.value,
     isMinimalEmbed.value,
     activeMobileTab.value,
+    sessionState.value?.follow?.value?.connectionId,
+    sessionState.value?.follow?.value?.status,
   ]);
 
   // Clicking anywhere outside a verse or the verse toolbar dismisses the

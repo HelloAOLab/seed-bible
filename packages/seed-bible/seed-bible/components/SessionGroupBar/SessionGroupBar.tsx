@@ -15,10 +15,25 @@ const MAX_LISTENER_AVATARS = 4;
 export function isSessionGroupBarShown(session: BibleReadingSession): boolean {
   return (
     session.isAwayFromGroup.value ||
+    getFollowedUser(session) !== null ||
     session.audioOffer.value !== null ||
     session.leadsSharedAudio.value ||
     groupAudioListened(session) !== null
   );
+}
+
+/**
+ * Whom this reader is following, while that person is still in the session.
+ */
+function getFollowedUser(session: BibleReadingSession) {
+  const follow = session.follow.value;
+  if (!follow) {
+    return null;
+  }
+  const user = session.connectedUsers.value.find(
+    (item) => item.connectionId === follow.connectionId
+  );
+  return user ? { user, paused: follow.status === "paused" } : null;
 }
 
 /** The host's audio this reader is listening along to, if any. */
@@ -38,6 +53,9 @@ function groupAudioListened(session: BibleReadingSession) {
  * the group it instead offers the audio a host is sharing, until they answer
  * that; shows the host who is sharing audio who has joined them; and tells a
  * listener whether they're in step with the host, with a way back if not.
+ * Following someone outranks all of those except a question waiting on an
+ * answer (a host's come-back request or audio offer): it names who they
+ * follow and offers to stop, or after scrolling away, to resume.
  * Renders nothing otherwise.
  */
 export function SessionGroupBar({
@@ -51,6 +69,76 @@ export function SessionGroupBar({
 }) {
   const { t, isRtl } = useI18n();
   const rejoinIcon = <MaterialIcon className="rtl-mirror">undo</MaterialIcon>;
+
+  const followed = getFollowedUser(session);
+  const awaitsAnswer = session.isAwayFromGroup.value
+    ? session.incomingComeBackRequest.value !== null
+    : session.audioOffer.value !== null;
+  if (followed && !awaitsAnswer) {
+    const name = getUserDisplayName(followed.user);
+    return (
+      <div
+        className={`sb-session-group-bar sb-session-group-bar-${layout} sb-session-group-bar-follow`}
+        dir={isRtl ? "rtl" : "ltr"}
+      >
+        <span
+          className="sb-session-group-bar-leader sb-session-group-bar-followed"
+          style={{ "--sb-followed-color": followed.user.visual.color }}
+          aria-hidden="true"
+        >
+          <Avatar
+            imageUrl={followed.user.profile?.pictureUrl ?? null}
+            visual={followed.user.visual}
+            title={name}
+          />
+        </span>
+        {followed.paused ? (
+          // Two buttons leave little room, so the name gets a line of its own.
+          <span className="sb-session-group-bar-label sb-session-group-bar-follow-paused">
+            <span className="sb-session-group-bar-follow-name">{name}</span>
+            <span className="sb-session-group-bar-request-subtitle">
+              {t("follow-paused", { defaultValue: "Paused following" })}
+            </span>
+          </span>
+        ) : (
+          <span className="sb-session-group-bar-label">
+            {t("following-user", {
+              defaultValue: "Following {{name}}",
+              name,
+            })}
+          </span>
+        )}
+        <Button
+          variant="secondary"
+          shape="pill"
+          icon={followed.paused ? undefined : "close"}
+          className="sb-session-group-bar-stop"
+          aria-label={t("stop-following-user", {
+            defaultValue: "Stop following {{name}}",
+            name,
+          })}
+          onClick={() => session.stopFollowing()}
+        >
+          {t("stop", { defaultValue: "Stop" })}
+        </Button>
+        {followed.paused && (
+          <Button
+            variant="secondary"
+            shape="pill"
+            icon={rejoinIcon}
+            className="sb-session-group-bar-resume"
+            aria-label={t("resume-following-user", {
+              defaultValue: "Resume following {{name}}",
+              name,
+            })}
+            onClick={() => session.resumeFollowing()}
+          >
+            {t("resume", { defaultValue: "Resume" })}
+          </Button>
+        )}
+      </div>
+    );
+  }
 
   if (!session.isAwayFromGroup.value) {
     const offer = session.audioOffer.value;
