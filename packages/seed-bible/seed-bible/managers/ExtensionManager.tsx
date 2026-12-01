@@ -1,3 +1,4 @@
+import { MAX_SCREENSHOTS } from "../extensions/mediaLimits";
 import { effect, signal, type ReadonlySignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { orderBy, union } from "es-toolkit";
@@ -177,6 +178,13 @@ export interface ExtensionMeta {
    * and only an https: link (or http://localhost while developing) is kept.
    */
   icon?: string;
+
+  /**
+   * Links to images showing the extension, with optional translation keys for
+   * captions. In a fetched `ExtensionSet` they may be relative to the set,
+   * and only https: links (or http://localhost while developing) are kept.
+   */
+  screenshots?: { src: string; caption?: string }[];
 }
 
 /**
@@ -726,12 +734,16 @@ function isUploadedExtension(value: unknown): value is UploadedExtension {
 }
 
 /**
- * Runtime type guard for a fetched `ExtensionSet`. Used by
- * `discoverExtensionSet` to validate arbitrary JSON from a URL before
- * tracking it — `loadListTranslations` isn't checked since it's
- * function-valued and can never appear in real JSON, so a fetched set simply
- * never has it.
+ * Whether this build can add extensions from a link. Off in the iPhone and
+ * Android apps: App Store review doesn't allow an app to run code it didn't
+ * ship with and nobody reviewed (guideline 2.5.2), so those apps only offer
+ * the built-in extensions. A function, not a constant, so tests can stub the
+ * build mode.
  */
+export function linkedExtensionsSupported(): boolean {
+  return import.meta.env.MODE !== "native";
+}
+
 /**
  * Where an `ExtensionSet` may be fetched from: anywhere over HTTPS, or a
  * local development server (see `seed-bible-extension-scripts dev`).
@@ -749,21 +761,41 @@ export function isExtensionSetUrl(value: string): boolean {
   }
 }
 
-/**
- * `meta` with its icon resolved against the set it came from, or without
- * one when it isn't a link Seed Bible will show.
- */
-function withResolvedIcon(meta: ExtensionMeta, setUrl: string): ExtensionMeta {
-  const { icon, ...rest } = meta;
-  if (typeof icon !== "string") {
-    return rest;
+function withResolvedMedia(meta: ExtensionMeta, setUrl: string): ExtensionMeta {
+  const { icon, screenshots, ...rest } = meta;
+  const result: ExtensionMeta = { ...rest };
+  const resolve = (src: string): string | undefined => {
+    try {
+      const resolved = new URL(src, setUrl).href;
+      return isExtensionSetUrl(resolved) ? resolved : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  if (typeof icon === "string") {
+    const resolved = resolve(icon);
+    if (resolved) {
+      result.icon = resolved;
+    }
   }
-  try {
-    const resolved = new URL(icon, setUrl).href;
-    return isExtensionSetUrl(resolved) ? { ...rest, icon: resolved } : rest;
-  } catch {
-    return rest;
+  if (
+    Array.isArray(screenshots) &&
+    screenshots.every(
+      (entry) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        typeof entry.src === "string" &&
+        (entry.caption === undefined || typeof entry.caption === "string")
+    )
+  ) {
+    result.screenshots = screenshots
+      .flatMap((entry) => {
+        const src = resolve(entry.src);
+        return src ? [{ ...entry, src }] : [];
+      })
+      .slice(0, MAX_SCREENSHOTS);
   }
+  return result;
 }
 
 /**
@@ -783,6 +815,13 @@ function unwrapRecordData(url: string, body: unknown): unknown {
   return body;
 }
 
+/**
+ * Runtime type guard for a fetched `ExtensionSet`. Used by
+ * `discoverExtensionSet` to validate arbitrary JSON from a URL before
+ * tracking it — `loadListTranslations` isn't checked since it's
+ * function-valued and can never appear in real JSON, so a fetched set simply
+ * never has it.
+ */
 function isExtensionSet(value: unknown): value is ExtensionSet {
   if (typeof value !== "object" || value === null) {
     return false;
@@ -954,6 +993,41 @@ export function createExtensionManager(
   const knownExtensionsSetsByExtensionId = new Map<string, ExtensionSet>();
   const installedExtensionIds = new Set<string>();
   const pendingInstallations = new Map<string, Promise<boolean>>();
+  const fullTranslations = new WeakMap<
+    object,
+    Promise<ExtensionMeta["translations"]>
+  >();
+
+  /** Loads all caption and UI translations without installing the extension. */
+  const loadExtensionTranslations = (
+    extension: Extension
+  ): Promise<ExtensionMeta["translations"]> => {
+    const id = extension.meta.id;
+    const source =
+      extension.loadFullTranslations ?? extension.meta.translations;
+    const cached = fullTranslations.get(source);
+    if (cached) {
+      return cached;
+    }
+
+    const pending = Promise.resolve()
+      .then(() =>
+        extension.loadFullTranslations
+          ? extension.loadFullTranslations()
+          : extension.meta.translations
+      )
+      .then((translations) => {
+        addTranslations(id, translations);
+        return translations;
+      });
+    fullTranslations.set(source, pending);
+    pending.catch(() => {
+      if (fullTranslations.get(source) === pending) {
+        fullTranslations.delete(source);
+      }
+    });
+    return pending;
+  };
   // The extension ids an active customization wants installed (see
   // `reconcileInstalledExtensions`), or null when none is active. While set,
   // the viewer's own defaults and saved extensions are left alone.
@@ -1940,10 +2014,7 @@ export function createExtensionManager(
       installStack.add(extensionId);
 
       if (isSandboxedExtension(uploaded)) {
-        const translations = uploaded.loadFullTranslations
-          ? await uploaded.loadFullTranslations()
-          : uploaded.meta.translations;
-        addTranslations(extensionId, translations);
+        const translations = await loadExtensionTranslations(uploaded);
         const installed = await installSandboxedExtension(
           uploaded,
           translations
@@ -1984,10 +2055,7 @@ export function createExtensionManager(
         }
       }
 
-      const translations = uploaded.loadFullTranslations
-        ? await uploaded.loadFullTranslations()
-        : uploaded.meta.translations;
-      addTranslations(uploaded.meta.id, translations);
+      await loadExtensionTranslations(uploaded);
 
       if ("import" in uploaded && uploaded.import) {
         try {
@@ -2091,6 +2159,12 @@ export function createExtensionManager(
   const discoverExtensionSet = async (
     url: string
   ): Promise<ExtensionSet | null> => {
+    // Covers every way in: Settings, `?extensionSet=` links, and the sources
+    // remembered from installs on the website, which stay saved (and come
+    // back there) but aren't loaded here.
+    if (!linkedExtensionsSupported()) {
+      return null;
+    }
     if (!isExtensionSetUrl(url)) {
       console.error(
         `Failed to discover extension set at '${url}': only https: URLs (or http://localhost while developing) can be added.`
@@ -2114,7 +2188,7 @@ export function createExtensionManager(
         return null;
       }
 
-      // A bundle's (and an icon's) URL may be relative to the set, so a
+      // Bundle and media URLs may be relative to the set, so a
       // folder from `seed-bible-extension-scripts package` works wherever
       // it's hosted.
       const set = withSourcedIds({
@@ -2124,7 +2198,7 @@ export function createExtensionManager(
             ? {
                 ...extension,
                 url: new URL(extension.url, url).href,
-                meta: withResolvedIcon(extension.meta, url),
+                meta: withResolvedMedia(extension.meta, url),
               }
             : extension
         ),
@@ -2214,6 +2288,14 @@ export function createExtensionManager(
     const url = new URL(window.location.href);
     const setUrl = url.searchParams.get("extensionSet");
     if (!setUrl) {
+      return;
+    }
+    // Logged here rather than in `discoverExtensionSet`, which also runs for
+    // every source remembered from the website on each start.
+    if (!linkedExtensionsSupported()) {
+      console.warn(
+        `Ignoring ?extensionSet=${setUrl}: this app can't install extensions from a link.`
+      );
       return;
     }
     const set = await discoverExtensionSet(setUrl);
@@ -2504,6 +2586,7 @@ export function createExtensionManager(
     loadSavedExtensions,
     loadExtensionSet,
     loadExtension,
+    loadExtensionTranslations,
     unloadExtension,
     discoverExtensionSet,
     reconcileInstalledExtensions,

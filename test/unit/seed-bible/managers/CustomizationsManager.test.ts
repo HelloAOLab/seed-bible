@@ -5,6 +5,9 @@ import {
   CUSTOMIZATION_COLOR_FIELDS,
   CUSTOMIZATION_CONTRAST_PAIRS,
   CUSTOMIZATION_MARKER,
+  CustomizationSaveConflictError,
+  CustomizationSharingError,
+  MOVED_CUSTOMIZATION_MARKER,
   getContrastRatio,
   getExtensionAvailability,
   getFontPresetsForField,
@@ -29,6 +32,7 @@ import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsMana
 import {
   createTheme,
   DARK_THEME,
+  LIGHT_THEME,
   SYSTEM_THEME_ID,
 } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 import type { SettingsManager } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
@@ -52,6 +56,7 @@ describe("CustomizationsManager", () => {
   let listAllDataByMarkerMock: Mock;
   let recordFileMock: Mock;
   let getDataMock: Mock;
+  let listStudiosMock: Mock;
   let warnSpy: Mock;
   let login: Mocked<LoginManager>;
   let os: CasualOSManager;
@@ -60,6 +65,9 @@ describe("CustomizationsManager", () => {
 
   beforeEach(() => {
     os = CasualOSManager();
+    listStudiosMock = vi
+      .spyOn(os, "listStudios")
+      .mockResolvedValue({ success: true, studios: [] });
     getDataMock = vi.spyOn(os, "getData").mockResolvedValue({
       success: false,
       errorCode: "data_not_found",
@@ -620,6 +628,43 @@ describe("CustomizationsManager", () => {
     );
     expect(resolved.variables.readerBackground).toBe(
       lightPreset.variables.readerBackground
+    );
+  });
+  it("resetEditingVariantField() removes the book title font override and inherits from the base preset", async () => {
+    const { manager, theme } = createManager();
+    const created = await manager.create();
+    const variantId = created.variants[0]!.id;
+
+    manager.startEditing(created.id);
+
+    const lightPreset = theme.themes.value.find((t) => t.id === "light")!;
+
+    manager.setEditingVariantFont(
+      variantId,
+      "bookTitleFontFamily",
+      "Roboto, sans-serif"
+    );
+
+    expect(
+      manager.editingCustomization.value!.variants[0]!.themes
+        .bookTitleFontFamily
+    ).toBe("Roboto, sans-serif");
+
+    // Selecting Default should remove the override, not save a special
+    // "default" string or the Light theme's font as an explicit override.
+    manager.resetEditingVariantField(variantId, "bookTitleFontFamily");
+
+    const variant = manager.editingCustomization.value!.variants[0]!;
+
+    expect(variant.themes).not.toHaveProperty("bookTitleFontFamily");
+
+    const resolved = buildBibleThemeFromCustomizationTheme(
+      variant,
+      lightPreset
+    );
+
+    expect(resolved.variables.bookTitleFontFamily).toBe(
+      lightPreset.variables.bookTitleFontFamily
     );
   });
 
@@ -1387,6 +1432,34 @@ describe("CustomizationsManager", () => {
     expect(
       manager.customizations.value[0]?.variants[0]?.themes.verseFontFamily
     ).toBe("Playfair Display, serif");
+  });
+  it("buildBibleThemeFromCustomizationTheme() preserves an explicit Newsreader book title font override", async () => {
+    const { manager, theme } = createManager();
+    const created = await manager.create();
+    const variantId = created.variants[0]!.id;
+
+    manager.startEditing(created.id);
+
+    const lightPreset = theme.themes.value.find((t) => t.id === "light")!;
+
+    manager.setEditingVariantFont(
+      variantId,
+      "bookTitleFontFamily",
+      "Newsreader, serif"
+    );
+
+    const variant = manager.editingCustomization.value!.variants[0]!;
+
+    // The actual font-family value must be stored, not a "default" marker.
+    expect(variant.themes.bookTitleFontFamily).toBe("Newsreader, serif");
+
+    const resolved = buildBibleThemeFromCustomizationTheme(
+      variant,
+      lightPreset
+    );
+
+    // The resolved theme must retain the explicitly selected font.
+    expect(resolved.variables.bookTitleFontFamily).toBe("Newsreader, serif");
   });
 
   it("setEditingVariantFont() on one variant never touches a sibling variant's fonts", async () => {
@@ -2378,21 +2451,30 @@ describe("CustomizationsManager", () => {
     expect(record.variants[0]?.name).toBe(created.variants[0]!.name);
   });
 
-  it("setEditingDefaultVariant() updates the draft's default variant id, and no-ops for an unknown id", async () => {
+  it("setEditingDefaultVariant() sets the default for the variant's own base scheme, and no-ops for an unknown id", async () => {
     const { manager } = createManager();
     const created = await manager.create();
     manager.startEditing(created.id);
-    const second = manager.addEditingVariant();
+    const firstLight = created.variants[0]!;
+    manager.applyPresetToEditingVariant(firstLight.id, LIGHT_THEME.id);
+    const secondLight = manager.addEditingVariant()!;
+    manager.applyPresetToEditingVariant(secondLight.id, LIGHT_THEME.id);
+    const firstDark = manager.addEditingVariant()!;
+    manager.applyPresetToEditingVariant(firstDark.id, DARK_THEME.id);
+    const secondDark = manager.addEditingVariant()!;
+    manager.applyPresetToEditingVariant(secondDark.id, DARK_THEME.id);
 
-    manager.setEditingDefaultVariant(second!.id);
-    expect(manager.editingCustomization.value?.defaultVariantId).toBe(
-      second!.id
-    );
+    manager.setEditingDefaultVariant(secondLight.id);
+    manager.setEditingDefaultVariant(secondDark.id);
+    const expected = {
+      defaultLightVariantId: secondLight.id,
+      defaultDarkVariantId: secondDark.id,
+      defaultVariantId: secondLight.id,
+    };
+    expect(manager.editingCustomization.value).toMatchObject(expected);
 
     manager.setEditingDefaultVariant("variant_does_not_exist");
-    expect(manager.editingCustomization.value?.defaultVariantId).toBe(
-      second!.id
-    );
+    expect(manager.editingCustomization.value).toMatchObject(expected);
   });
 
   it("removeEditingVariant() removes a non-default variant and leaves defaultVariantId untouched", async () => {
@@ -3127,6 +3209,7 @@ describe("CustomizationsManager", () => {
           updatedAt: 1,
         },
       ],
+      defaultLightVariantId: "variant_shared",
       defaultVariantId: "variant_shared",
       logoUrl: null,
       createdAt: 1,
@@ -3571,6 +3654,323 @@ describe("CustomizationsManager", () => {
     expect(manager.linkedCustomization.value).toBeNull();
   });
 
+  describe("light and dark defaults", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    /** A stored record with one variant per `[id, baseTheme]` pair. */
+    function makeRecord(
+      id: string,
+      variants: [string, string][],
+      defaults: {
+        defaultVariantId: string;
+        defaultLightVariantId?: string;
+        defaultDarkVariantId?: string;
+      }
+    ) {
+      return {
+        id,
+        name: id,
+        variants: variants.map(([variantId, baseTheme]) => ({
+          id: variantId,
+          name: variantId,
+          baseTheme,
+          themes: {},
+          highlightColors: {},
+          createdAt: 1,
+          updatedAt: 1,
+        })),
+        ...defaults,
+        logoUrl: null,
+        createdAt: 1,
+        updatedAt: 1,
+      };
+    }
+
+    const legacyRecord = makeRecord(
+      "customization_legacy",
+      [
+        ["day", "light"],
+        ["night", "dark"],
+        ["midnight", "dark"],
+      ],
+      { defaultVariantId: "midnight" }
+    );
+
+    const whiteLabelRecord = makeRecord(
+      "customization_white_label",
+      [
+        ["brand_a", "brand"],
+        ["brand_b", "brand"],
+      ],
+      { defaultVariantId: "brand_b" }
+    );
+
+    function listRecords(...records: ReturnType<typeof makeRecord>[]) {
+      listAllDataByMarkerMock.mockResolvedValue({
+        success: true,
+        items: records.map((data) => ({ address: data.id, data })),
+      });
+    }
+
+    it("load() fills in a legacy record's light and dark defaults from its old default, else the first variant of each kind", async () => {
+      listRecords(legacyRecord, whiteLabelRecord);
+      const { manager } = createManager();
+
+      await manager.load();
+
+      const [legacy, whiteLabel] = manager.customizations.value;
+      expect(legacy).toMatchObject({
+        defaultLightVariantId: "day",
+        defaultDarkVariantId: "midnight",
+        defaultVariantId: "midnight",
+      });
+      expect(whiteLabel?.defaultLightVariantId).toBeUndefined();
+      expect(whiteLabel?.defaultDarkVariantId).toBeUndefined();
+      expect(whiteLabel?.defaultVariantId).toBe("brand_b");
+    });
+
+    it("load() keeps a stored default of the right kind and replaces one that points at a variant of the other kind", async () => {
+      listRecords(
+        makeRecord(
+          "customization_mixed",
+          [
+            ["day", "light"],
+            ["dusk", "light"],
+            ["night", "dark"],
+          ],
+          {
+            defaultVariantId: "day",
+            defaultLightVariantId: "dusk",
+            defaultDarkVariantId: "day",
+          }
+        )
+      );
+      const { manager } = createManager();
+
+      await manager.load();
+
+      expect(manager.customizations.value[0]).toMatchObject({
+        defaultLightVariantId: "dusk",
+        defaultDarkVariantId: "night",
+      });
+    });
+
+    it("shows a linked legacy record's old default to a System viewer on a dark device, not its first dark variant", async () => {
+      stubColorScheme(true);
+      getDataMock.mockResolvedValue({ success: true, data: legacyRecord });
+      const { manager, theme } = createManager();
+      theme.setTheme(SYSTEM_THEME_ID);
+
+      await manager.loadByLocator("owner.customization_legacy");
+
+      expect(manager.isFollowingSystemScheme.value).toBe(true);
+      expect(manager.activeVariant.value?.id).toBe("midnight");
+    });
+
+    it("getPreviewVariant() uses the default for the app theme's scheme, else the fallback default", async () => {
+      const schemed = makeRecord(
+        "customization_schemed",
+        [
+          ["day", "light"],
+          ["dusk", "light"],
+          ["night", "dark"],
+          ["midnight", "dark"],
+        ],
+        {
+          defaultVariantId: "day",
+          defaultLightVariantId: "dusk",
+          defaultDarkVariantId: "midnight",
+        }
+      );
+      listRecords(schemed, whiteLabelRecord);
+      const { manager } = createManager();
+      await manager.load();
+      const [loadedSchemed, loadedWhiteLabel] = manager.customizations.value;
+
+      expect(manager.getPreviewVariant(loadedSchemed!)?.id).toBe("dusk");
+      expect(manager.getPreviewVariant(loadedWhiteLabel!)?.id).toBe("brand_b");
+
+      settings.setThemeId("dark");
+
+      expect(manager.getPreviewVariant(loadedSchemed!)?.id).toBe("midnight");
+      expect(manager.getPreviewVariant(loadedWhiteLabel!)?.id).toBe("brand_b");
+    });
+
+    it("setEditingDefaultVariant() on a brand-based variant sets the fallback default, not a light or dark one", async () => {
+      listRecords(whiteLabelRecord);
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing(whiteLabelRecord.id);
+
+      manager.setEditingDefaultVariant("brand_a");
+
+      const draft = manager.editingCustomization.value;
+      expect(draft?.defaultVariantId).toBe("brand_a");
+      expect(draft?.defaultLightVariantId).toBeUndefined();
+      expect(draft?.defaultDarkVariantId).toBeUndefined();
+    });
+
+    it("setEditingDefaultVariant() moves the fallback default along with the light or dark default of its own kind only", async () => {
+      listRecords(
+        makeRecord(
+          "customization_sync",
+          [
+            ["day", "light"],
+            ["dusk", "light"],
+            ["night", "dark"],
+            ["midnight", "dark"],
+          ],
+          { defaultVariantId: "day" }
+        )
+      );
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_sync");
+
+      manager.setEditingDefaultVariant("midnight");
+
+      expect(manager.editingCustomization.value?.defaultVariantId).toBe("day");
+
+      manager.setEditingDefaultVariant("dusk");
+
+      expect(manager.editingCustomization.value?.defaultVariantId).toBe("dusk");
+    });
+
+    it("removeEditingVariant() moves a removed fallback default to a remaining variant of the same kind", async () => {
+      listRecords(
+        makeRecord(
+          "customization_mixed_brand",
+          [
+            ["day", "light"],
+            ["acme_a", "acme"],
+            ["acme_b", "acme"],
+          ],
+          { defaultVariantId: "acme_b" }
+        )
+      );
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_mixed_brand");
+
+      manager.removeEditingVariant("acme_b");
+
+      expect(manager.editingCustomization.value?.defaultVariantId).toBe(
+        "acme_a"
+      );
+    });
+
+    it("removeEditingVariant() moves a removed fallback default with none of its kind left to the other kind's default", async () => {
+      listRecords(
+        makeRecord(
+          "customization_last_light",
+          [
+            ["day", "light"],
+            ["night", "dark"],
+            ["midnight", "dark"],
+          ],
+          {
+            defaultVariantId: "day",
+            defaultLightVariantId: "day",
+            defaultDarkVariantId: "midnight",
+          }
+        )
+      );
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_last_light");
+
+      manager.removeEditingVariant("day");
+
+      const draft = manager.editingCustomization.value!;
+      expect(draft.defaultVariantId).toBe("midnight");
+      settings.setThemeId("light");
+      expect(manager.getPreviewVariant(draft)?.id).toBe("midnight");
+    });
+
+    it("applyPresetToEditingVariant() moves the fallback default to its new kind's default when its base changes", async () => {
+      listRecords(
+        makeRecord(
+          "customization_switch_kind",
+          [
+            ["day", "light"],
+            ["sunrise", "light"],
+            ["midnight", "dark"],
+          ],
+          {
+            defaultVariantId: "day",
+            defaultLightVariantId: "day",
+            defaultDarkVariantId: "midnight",
+          }
+        )
+      );
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_switch_kind");
+
+      manager.applyPresetToEditingVariant("day", "dark");
+
+      expect(manager.editingCustomization.value).toMatchObject({
+        defaultVariantId: "midnight",
+        defaultLightVariantId: "sunrise",
+        defaultDarkVariantId: "midnight",
+      });
+    });
+
+    it("moves a loaded record's fallback default to the default of its kind when the two disagree", async () => {
+      listRecords(
+        makeRecord(
+          "customization_out_of_step",
+          [
+            ["dusk", "light"],
+            ["night", "dark"],
+            ["midnight", "dark"],
+          ],
+          {
+            defaultVariantId: "night",
+            defaultLightVariantId: "dusk",
+            defaultDarkVariantId: "midnight",
+          }
+        )
+      );
+      const { manager } = createManager();
+
+      await manager.load();
+
+      expect(manager.customizations.value[0]?.defaultVariantId).toBe(
+        "midnight"
+      );
+    });
+
+    it("shows the fallback default, not the first variant based on it, to a viewer on a brand app theme", async () => {
+      getDataMock.mockResolvedValue({ success: true, data: whiteLabelRecord });
+      const { manager } = createManager();
+      settings.setThemeId("brand");
+
+      await manager.loadByLocator("owner.customization_white_label");
+
+      expect(manager.activeVariant.value?.id).toBe("brand_b");
+      expect(
+        manager.getPreviewVariant(manager.activeCustomization.value!)?.id
+      ).toBe("brand_b");
+    });
+
+    it("shows the fallback default, not the first variant based on it, when an embed link names its brand theme", async () => {
+      getDataMock.mockResolvedValue({ success: true, data: whiteLabelRecord });
+      const { manager } = createManager(
+        createNavigationManager({
+          initialHref: "http://localhost/?embed=minimal&app.themeId=brand",
+        })
+      );
+      settings.setThemeId("brand");
+
+      await manager.loadByLocator("owner.customization_white_label");
+
+      expect(manager.activeVariant.value?.id).toBe("brand_b");
+    });
+  });
+
   describe("system color scheme", () => {
     afterEach(() => {
       vi.unstubAllGlobals();
@@ -3624,6 +4024,75 @@ describe("CustomizationsManager", () => {
       settings.setThemeId("light");
 
       expect(manager.activeVariant.value?.id).toBe(lightVariantId);
+    });
+
+    it("uses the default for the embed link's theme, not the first variant based on it", async () => {
+      const { manager } = createManager(
+        createNavigationManager({
+          initialHref: "http://localhost/?embed=minimal&app.themeId=dark",
+        })
+      );
+      await createLightAndDarkCustomization(manager);
+      const defaultDark = manager.addEditingVariant()!;
+      manager.applyPresetToEditingVariant(defaultDark.id, "dark");
+      manager.setEditingDefaultVariant(defaultDark.id);
+      settings.setThemeId("dark");
+
+      expect(manager.activeVariant.value?.id).toBe(defaultDark.id);
+    });
+
+    it("moves the dark default to the first remaining dark variant when it's removed, and clears it when none is left", async () => {
+      const { manager } = createManager();
+      const { darkVariantId } = await createLightAndDarkCustomization(manager);
+      const defaultDark = manager.addEditingVariant()!;
+      manager.applyPresetToEditingVariant(defaultDark.id, "dark");
+      manager.setEditingDefaultVariant(defaultDark.id);
+
+      manager.removeEditingVariant(defaultDark.id);
+
+      expect(manager.editingCustomization.value?.defaultDarkVariantId).toBe(
+        darkVariantId
+      );
+
+      manager.removeEditingVariant(darkVariantId);
+
+      expect(
+        manager.editingCustomization.value?.defaultDarkVariantId
+      ).toBeUndefined();
+    });
+
+    it("moves the dark default to the first remaining dark variant when its base changes to light, leaving the light default alone", async () => {
+      const { manager } = createManager();
+      const { lightVariantId, darkVariantId } =
+        await createLightAndDarkCustomization(manager);
+      const defaultDark = manager.addEditingVariant()!;
+      manager.applyPresetToEditingVariant(defaultDark.id, "dark");
+      manager.setEditingDefaultVariant(defaultDark.id);
+
+      manager.applyPresetToEditingVariant(defaultDark.id, "light");
+
+      expect(manager.editingCustomization.value).toMatchObject({
+        defaultLightVariantId: lightVariantId,
+        defaultDarkVariantId: darkVariantId,
+      });
+    });
+
+    it("makes the first dark variant added to a light-only customization its dark default", async () => {
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      manager.applyPresetToEditingVariant(created.variants[0]!.id, "light");
+      expect(
+        manager.editingCustomization.value?.defaultDarkVariantId
+      ).toBeUndefined();
+
+      settings.setThemeId("dark");
+      const dark = manager.addEditingVariant()!;
+
+      expect(dark.baseTheme).toBe("dark");
+      expect(manager.editingCustomization.value?.defaultDarkVariantId).toBe(
+        dark.id
+      );
     });
 
     it("follows the device between a customization's light and dark variants once the viewer picks System", async () => {
@@ -3696,6 +4165,877 @@ describe("CustomizationsManager", () => {
       expect(created.variants[0]?.baseTheme).toBe("dark");
       expect(added.baseTheme).toBe("dark");
       expect(manager.resolveVariantBaseTheme(added).id).toBe("dark");
+    });
+  });
+  describe("shared customizations (CasualOS studios)", () => {
+    /** Data stored per record, the way the records server keeps it. */
+    let records: Map<string, Map<string, { data: unknown; marker?: string }>>;
+    /** Studios the signed-in user is in, with their role. */
+    let studios: {
+      studioId: string;
+      displayName: string;
+      role: "admin" | "member";
+    }[];
+
+    const store = (recordName: string) => {
+      let record = records.get(recordName);
+      if (!record) {
+        record = new Map();
+        records.set(recordName, record);
+      }
+      return record;
+    };
+
+    /** A customization saved in a studio, as another member's save would leave it. */
+    const sharedCustomization = (
+      studioId: string,
+      id: string,
+      updatedAt = 1000
+    ) => {
+      const variant = {
+        id: "variant-1",
+        name: "Light",
+        baseTheme: "light",
+        themes: {},
+        highlightColors: {},
+        createdAt: 1,
+        updatedAt: 1,
+      };
+      return {
+        id,
+        name: "Grace Church",
+        studioId,
+        variants: [variant],
+        defaultVariantId: variant.id,
+        logoUrl: null,
+        icons: {},
+        createdAt: 1,
+        updatedAt,
+        extensionSettings: {},
+        extensionSettingDefaults: {},
+        extensionSensitiveProxies: {},
+      };
+    };
+
+    beforeEach(() => {
+      records = new Map();
+      studios = [];
+      listStudiosMock.mockImplementation(async () => ({
+        success: true,
+        studios: structuredClone(studios),
+      }));
+      getDataMock.mockImplementation(
+        async (recordName: string, address: string) => {
+          const entry = records.get(recordName)?.get(address);
+          return entry
+            ? { success: true, data: structuredClone(entry.data) }
+            : { success: false, errorCode: "data_not_found", errorMessage: "" };
+        }
+      );
+      recordDataMock.mockImplementation(
+        async (
+          recordName: string,
+          address: string,
+          data: unknown,
+          options: { marker?: string }
+        ) => {
+          store(recordName).set(address, {
+            data: structuredClone(data),
+            marker: options.marker,
+          });
+          return { success: true };
+        }
+      );
+      eraseDataMock.mockImplementation(
+        async (recordName: string, address: string) => {
+          const erased = records.get(recordName)?.delete(address);
+          return erased
+            ? { success: true }
+            : { success: false, errorCode: "data_not_found", errorMessage: "" };
+        }
+      );
+      listAllDataByMarkerMock.mockImplementation(
+        async (recordName: string, marker: string) => ({
+          success: true,
+          items: [...(records.get(recordName)?.entries() ?? [])]
+            .filter(([, entry]) => entry.marker === marker)
+            .map(([address, entry]) => ({
+              address,
+              data: structuredClone(entry.data),
+            })),
+        })
+      );
+    });
+
+    const joinStudio = (
+      studioId: string,
+      role: "admin" | "member" = "member"
+    ) => {
+      studios.push({ studioId, displayName: studioId, role });
+    };
+
+    const saveAsAnotherMember = (
+      studioId: string,
+      id: string,
+      updatedAt: number
+    ) => {
+      const current = records.get(studioId)!.get(id)!.data as ReturnType<
+        typeof sharedCustomization
+      >;
+      store(studioId).set(id, {
+        data: { ...current, name: "Renamed by someone else", updatedAt },
+        marker: CUSTOMIZATION_MARKER,
+      });
+    };
+
+    it("load() lists the customizations of every studio the user is in, alongside their own", async () => {
+      const { manager } = createManager();
+      const own = await manager.create();
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: sharedCustomization("studio-1", "customization_shared"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+
+      await manager.load();
+
+      expect(manager.customizations.value.map((c) => c.id).sort()).toEqual(
+        [own.id, "customization_shared"].sort()
+      );
+      const shared = manager.customizations.value.find(
+        (c) => c.id === "customization_shared"
+      )!;
+      expect(manager.getStudioRole(shared)).toBe("member");
+    });
+
+    it("load() skips a record in a studio that says it belongs to another studio", async () => {
+      joinStudio("studio-1");
+      store("studio-1").set("customization_stray", {
+        data: sharedCustomization("studio-2", "customization_stray"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const { manager } = createManager();
+
+      await manager.load();
+
+      expect(manager.customizations.value).toEqual([]);
+    });
+
+    it("load() still shows the user's own customizations when their studios can't be listed", async () => {
+      const { manager } = createManager();
+      const own = await manager.create();
+      listStudiosMock.mockResolvedValue({
+        success: false,
+        errorCode: "server_error",
+        errorMessage: "",
+      });
+
+      await manager.load();
+
+      expect(manager.customizations.value.map((c) => c.id)).toEqual([own.id]);
+    });
+
+    it("saves a shared customization's edits into its studio's record, and links to it there", async () => {
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: sharedCustomization("studio-1", "customization_shared"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_shared");
+
+      manager.updateEditingName("New name");
+      await manager.saveEditingCustomization();
+
+      expect(
+        (
+          records.get("studio-1")!.get("customization_shared")!.data as {
+            name: string;
+          }
+        ).name
+      ).toBe("New name");
+      expect(records.get("user-1")?.has("customization_shared")).toBeFalsy();
+      expect(manager.activeCustomizationLocator.value).toBe(
+        "studio-1.customization_shared"
+      );
+      expect(
+        manager.getShareLink(manager.editingCustomization.value!)
+      ).toContain("customization=studio-1.customization_shared");
+    });
+
+    it("keeps saving a shared draft while nobody else saves it", async () => {
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: sharedCustomization("studio-1", "customization_shared"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_shared");
+
+      manager.updateEditingName("First");
+      await manager.saveEditingCustomization();
+      manager.updateEditingName("Second");
+      await manager.saveEditingCustomization();
+
+      expect(manager.saveConflict.value).toBeNull();
+      expect(
+        (
+          records.get("studio-1")!.get("customization_shared")!.data as {
+            name: string;
+          }
+        ).name
+      ).toBe("Second");
+    });
+
+    it("refuses to save over someone else's newer save, and reports the conflict instead", async () => {
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: sharedCustomization("studio-1", "customization_shared"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_shared");
+      saveAsAnotherMember("studio-1", "customization_shared", 2000);
+
+      manager.updateEditingName("Mine");
+      await expect(manager.saveEditingCustomization()).rejects.toBeInstanceOf(
+        CustomizationSaveConflictError
+      );
+
+      expect(
+        (
+          records.get("studio-1")!.get("customization_shared")!.data as {
+            name: string;
+          }
+        ).name
+      ).toBe("Renamed by someone else");
+      expect(manager.saveConflict.value?.theirs.name).toBe(
+        "Renamed by someone else"
+      );
+      expect(manager.hasUnsavedChanges.value).toBe(true);
+    });
+
+    it("resolveSaveConflict('use-theirs') swaps the draft for the other save", async () => {
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: sharedCustomization("studio-1", "customization_shared"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_shared");
+      saveAsAnotherMember("studio-1", "customization_shared", 2000);
+      manager.updateEditingName("Mine");
+      await manager.saveEditingCustomization().catch(() => undefined);
+
+      await manager.resolveSaveConflict("use-theirs");
+
+      expect(manager.saveConflict.value).toBeNull();
+      expect(manager.editingCustomization.value?.name).toBe(
+        "Renamed by someone else"
+      );
+      expect(manager.hasUnsavedChanges.value).toBe(false);
+      // Later edits build on their copy, so they save without a conflict.
+      manager.updateEditingName("After");
+      await manager.saveEditingCustomization();
+      expect(
+        (
+          records.get("studio-1")!.get("customization_shared")!.data as {
+            name: string;
+          }
+        ).name
+      ).toBe("After");
+    });
+
+    it("resolveSaveConflict('keep-mine') saves the draft over the other save", async () => {
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: sharedCustomization("studio-1", "customization_shared"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_shared");
+      saveAsAnotherMember("studio-1", "customization_shared", 2000);
+      manager.updateEditingName("Mine");
+      await manager.saveEditingCustomization().catch(() => undefined);
+
+      await manager.resolveSaveConflict("keep-mine");
+
+      expect(manager.saveConflict.value).toBeNull();
+      expect(
+        (
+          records.get("studio-1")!.get("customization_shared")!.data as {
+            name: string;
+          }
+        ).name
+      ).toBe("Mine");
+    });
+
+    it("an auto-save that hits a conflict reports it without logging an error", async () => {
+      vi.useFakeTimers();
+      try {
+        joinStudio("studio-1");
+        store("studio-1").set("customization_shared", {
+          data: sharedCustomization("studio-1", "customization_shared"),
+          marker: CUSTOMIZATION_MARKER,
+        });
+        const errorSpy = vi
+          .spyOn(console, "error")
+          .mockImplementation(() => undefined);
+        const { manager } = createManager();
+        await manager.load();
+        manager.startEditing("customization_shared");
+        saveAsAnotherMember("studio-1", "customization_shared", 2000);
+
+        manager.updateEditingName("Mine");
+        await vi.advanceTimersByTimeAsync(5000);
+
+        expect(manager.saveConflict.value).not.toBeNull();
+        expect(errorSpy).not.toHaveBeenCalled();
+        errorSpy.mockRestore();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("doesn't check personal customizations for conflicts", async () => {
+      const { manager } = createManager();
+      const own = await manager.create();
+      manager.startEditing(own.id);
+      getDataMock.mockClear();
+
+      manager.updateEditingName("Renamed");
+      await manager.saveEditingCustomization();
+
+      expect(getDataMock).not.toHaveBeenCalled();
+      expect(manager.saveConflict.value).toBeNull();
+    });
+
+    it("lets a member who isn't its creator delete it, leaving a key only the creator may erase", async () => {
+      const pointer = (recordName: string, address: string) => ({
+        recordName,
+        address,
+        host: "api.example.com",
+        defaultHost: "api.example.com",
+        visibility: "public" as const,
+        requestMapping: { "headers.authorization.bearer": "apiKey" },
+        keys: ["apiKey"],
+      });
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: {
+          ...sharedCustomization("studio-1", "customization_shared"),
+          extensionSensitiveProxies: {
+            "ext-1": { old: pointer("creator-1", "creator-proxy") },
+            "ext-2": { current: pointer("studio-1", "studio-proxy") },
+          },
+        },
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const eraseProxyMock = vi
+        .spyOn(os, "eraseProxy")
+        .mockImplementation(async (recordName) =>
+          recordName === "creator-1"
+            ? {
+                success: false,
+                errorCode: "not_authorized",
+                errorMessage: "",
+              }
+            : { success: true }
+        );
+      const { manager } = createManager();
+      await manager.load();
+
+      await manager.remove("customization_shared");
+
+      expect(records.get("studio-1")!.has("customization_shared")).toBe(false);
+      expect(eraseProxyMock).toHaveBeenCalledWith("studio-1", "studio-proxy");
+      expect(manager.customizations.value).toEqual([]);
+    });
+
+    it("still stops a delete when a key in the studio's own record can't be erased", async () => {
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: {
+          ...sharedCustomization("studio-1", "customization_shared"),
+          extensionSensitiveProxies: {
+            "ext-1": {
+              current: {
+                recordName: "studio-1",
+                address: "studio-proxy",
+                host: "api.example.com",
+                defaultHost: "api.example.com",
+                visibility: "public",
+                requestMapping: { "headers.authorization.bearer": "apiKey" },
+                keys: ["apiKey"],
+              },
+            },
+          },
+        },
+        marker: CUSTOMIZATION_MARKER,
+      });
+      vi.spyOn(os, "eraseProxy").mockResolvedValue({
+        success: false,
+        errorCode: "not_authorized",
+        errorMessage: "",
+      });
+      const { manager } = createManager();
+      await manager.load();
+
+      await expect(manager.remove("customization_shared")).rejects.toThrow(
+        "not_authorized"
+      );
+      expect(records.get("studio-1")!.has("customization_shared")).toBe(true);
+    });
+
+    it("records a new content library during a save conflict, and keeps it when using their version", async () => {
+      joinStudio("studio-1", "admin");
+      store("studio-1").set("customization_shared", {
+        data: sharedCustomization("studio-1", "customization_shared"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_shared");
+      saveAsAnotherMember("studio-1", "customization_shared", 2000);
+      manager.updateEditingName("Mine");
+      await manager.saveEditingCustomization().catch(() => undefined);
+      expect(manager.saveConflict.value).not.toBeNull();
+
+      await manager.setEditingContentRecordName("seedbible-content-1");
+
+      const stored = records.get("studio-1")!.get("customization_shared")!
+        .data as { name: string; contentRecordName?: string };
+      expect(stored.contentRecordName).toBe("seedbible-content-1");
+      // Their rename is kept: only the library was written.
+      expect(stored.name).toBe("Renamed by someone else");
+
+      await manager.resolveSaveConflict("use-theirs");
+      expect(manager.editingCustomization.value?.contentRecordName).toBe(
+        "seedbible-content-1"
+      );
+    });
+
+    it("says so when edits waiting to save as the editor closed hit someone else's save", async () => {
+      vi.useFakeTimers();
+      try {
+        joinStudio("studio-1");
+        store("studio-1").set("customization_shared", {
+          data: sharedCustomization("studio-1", "customization_shared"),
+          marker: CUSTOMIZATION_MARKER,
+        });
+        const { manager } = createManager();
+        await manager.load();
+        manager.startEditing("customization_shared");
+        saveAsAnotherMember("studio-1", "customization_shared", 2000);
+        manager.updateEditingName("Mine");
+
+        manager.stopEditing();
+        await vi.waitFor(() =>
+          expect(manager.editsDroppedAfterClose.value).not.toBeNull()
+        );
+
+        expect(manager.editsDroppedAfterClose.value?.name).toBe("Mine");
+        expect(manager.saveConflict.value).toBeNull();
+        expect(
+          (
+            records.get("studio-1")!.get("customization_shared")!.data as {
+              name: string;
+            }
+          ).name
+        ).toBe("Renamed by someone else");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps a viewer's theme and extension choices made through the address from before the move", async () => {
+      joinStudio("studio-1");
+      const shared = {
+        ...sharedCustomization("studio-1", "customization_shared"),
+        movedFromRecordName: "creator-1",
+        extensionSettings: {
+          "ext.a": "available" as const,
+          "ext.b": "available" as const,
+        },
+      };
+      shared.variants = [
+        ...shared.variants,
+        { ...shared.variants[0]!, id: "variant-2", name: "Dark" },
+      ];
+      store("studio-1").set("customization_shared", {
+        data: shared,
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const oldLocator = "creator-1.customization_shared";
+      store("user-1").set(VARIANT_SELECTIONS_ADDRESS, {
+        data: { selections: { [oldLocator]: "variant-2" } },
+        marker: "publicRead",
+      });
+      store("user-1").set(EXTENSION_PREFERENCES_ADDRESS, {
+        data: {
+          extraExtensionIds: { [oldLocator]: ["ext.a"] },
+          removedExtensionIds: {},
+        },
+        marker: "publicRead",
+      });
+      const viewerNav = createNavigationManager({
+        initialHref:
+          "http://localhost/?customization=studio-1.customization_shared",
+      });
+      const { manager } = createManager(viewerNav);
+      await manager.initialCustomizationLoadPromise;
+
+      await vi.waitFor(() =>
+        expect(manager.activeVariant.value?.id).toBe("variant-2")
+      );
+      await vi.waitFor(() =>
+        expect(manager.activeExtensionIds.value).toEqual(["ext.a"])
+      );
+
+      // The first change under the new address brings the old choices along.
+      await manager.addExtensionToActiveCustomization("ext.b");
+
+      expect([...manager.activeExtensionIds.value].sort()).toEqual([
+        "ext.a",
+        "ext.b",
+      ]);
+      const saved = records.get("user-1")!.get(EXTENSION_PREFERENCES_ADDRESS)!
+        .data as { extraExtensionIds: Record<string, string[]> };
+      expect(
+        [...saved.extraExtensionIds["studio-1.customization_shared"]!].sort()
+      ).toEqual(["ext.a", "ext.b"]);
+    });
+
+    describe("shareWithOthers()", () => {
+      let createStudioMock: Mock;
+
+      beforeEach(() => {
+        createStudioMock = vi
+          .spyOn(os, "createStudio")
+          .mockResolvedValue({ success: true, studioId: "studio-new" });
+        vi.spyOn(os, "getFileRecordName").mockImplementation(async (url) =>
+          url.startsWith("https://files.example.com/user-1/") ? "user-1" : null
+        );
+        vi.spyOn(os, "readFile").mockResolvedValue(
+          new Blob(["logo"], { type: "image/png" })
+        );
+        recordFileMock.mockImplementation(async (recordName: string) => ({
+          success: true,
+          url: `https://files.example.com/${recordName}/copied.png`,
+        }));
+      });
+
+      it("moves the customization into a new studio, with its own files, and leaves a note at the old address", async () => {
+        const { manager } = createManager();
+        const own = await manager.create();
+        manager.startEditing(own.id);
+        recordFileMock.mockResolvedValueOnce({
+          success: true,
+          url: "https://files.example.com/user-1/logo.png",
+        });
+        await manager.uploadLogo(
+          new File(["logo"], "logo.png", { type: "image/png" })
+        );
+
+        const moved = await manager.shareWithOthers(own.id);
+
+        expect(createStudioMock).toHaveBeenCalledWith(own.name);
+        expect(moved.studioId).toBe("studio-new");
+        expect(moved.logoUrl).toBe(
+          "https://files.example.com/studio-new/copied.png"
+        );
+        const studioCopy = records.get("studio-new")!.get(own.id)!;
+        expect(studioCopy.marker).toBe(CUSTOMIZATION_MARKER);
+        expect((studioCopy.data as { studioId: string }).studioId).toBe(
+          "studio-new"
+        );
+        expect(records.get("user-1")!.get(own.id)).toEqual({
+          data: { movedTo: { recordName: "studio-new", id: own.id } },
+          marker: MOVED_CUSTOMIZATION_MARKER,
+        });
+        expect(manager.editingCustomization.value?.studioId).toBe("studio-new");
+        expect(manager.getStudioRole(moved)).toBe("admin");
+        expect(manager.activeCustomizationLocator.value).toBe(
+          `studio-new.${own.id}`
+        );
+      });
+
+      it("lists the moved customization once after a reload", async () => {
+        const { manager } = createManager();
+        const own = await manager.create();
+        await manager.shareWithOthers(own.id);
+        joinStudio("studio-new", "admin");
+
+        await manager.load();
+
+        expect(manager.customizations.value.map((c) => c.id)).toEqual([own.id]);
+        expect(manager.customizations.value[0]!.studioId).toBe("studio-new");
+      });
+
+      it("keeps a file it can't copy at its old address rather than failing", async () => {
+        vi.mocked(os.readFile).mockRejectedValue(new Error("offline"));
+        const { manager } = createManager();
+        const own = await manager.create();
+        manager.startEditing(own.id);
+        recordFileMock.mockResolvedValueOnce({
+          success: true,
+          url: "https://files.example.com/user-1/logo.png",
+        });
+        await manager.uploadLogo(
+          new File(["logo"], "logo.png", { type: "image/png" })
+        );
+
+        const moved = await manager.shareWithOthers(own.id);
+
+        expect(moved.logoUrl).toBe("https://files.example.com/user-1/logo.png");
+      });
+
+      it("keeps only the original when the note can't be left at the old address", async () => {
+        const { manager } = createManager();
+        const own = await manager.create();
+        recordDataMock.mockImplementation(
+          async (
+            recordName: string,
+            address: string,
+            data: unknown,
+            options: { marker?: string }
+          ) => {
+            if (options.marker === MOVED_CUSTOMIZATION_MARKER) {
+              return {
+                success: false,
+                errorCode: "server_error",
+                errorMessage: "",
+              };
+            }
+            store(recordName).set(address, {
+              data: structuredClone(data),
+              marker: options.marker,
+            });
+            return { success: true };
+          }
+        );
+
+        await expect(manager.shareWithOthers(own.id)).rejects.toBeInstanceOf(
+          CustomizationSharingError
+        );
+
+        expect(records.get("studio-new")?.has(own.id)).toBeFalsy();
+        expect(manager.customizations.value[0]!.studioId).toBeUndefined();
+        expect(records.get("user-1")!.get(own.id)!.marker).toBe(
+          CUSTOMIZATION_MARKER
+        );
+      });
+
+      it("reports a studio that can't be created, and changes nothing", async () => {
+        createStudioMock.mockResolvedValue({
+          success: false,
+          errorCode: "not_authorized",
+          errorMessage: "",
+        });
+        const { manager } = createManager();
+        const own = await manager.create();
+
+        await expect(manager.shareWithOthers(own.id)).rejects.toMatchObject({
+          code: "not_authorized",
+        });
+        expect(manager.customizations.value[0]!.studioId).toBeUndefined();
+      });
+
+      it("a link made before the move opens the studio's copy", async () => {
+        const { manager: owner } = createManager();
+        const own = await owner.create();
+        await owner.shareWithOthers(own.id);
+
+        const viewerNav = createNavigationManager({
+          initialHref: `http://localhost/?customization=user-1.${own.id}`,
+        });
+        const { manager: viewer } = createManager(viewerNav);
+        await viewer.initialCustomizationLoadPromise;
+
+        expect(viewer.linkedCustomization.value?.studioId).toBe("studio-new");
+        expect(viewer.activeCustomizationLocator.value).toBe(
+          `studio-new.${own.id}`
+        );
+      });
+
+      it("a page rendered on the server for a link from before the move keeps the studio's copy once it loads", async () => {
+        const { manager: owner } = createManager();
+        const own = await owner.create();
+        await owner.shareWithOthers(own.id);
+        const linkedNav = createNavigationManager({
+          initialHref: `http://localhost/?customization=user-1.${own.id}`,
+        });
+        const { manager: server } = createManager(linkedNav);
+        await server.initialCustomizationLoadPromise;
+
+        const seed = JSON.parse(
+          JSON.stringify(server.getInitialCustomizationSeed())
+        ) as InitialCustomizationSeed;
+        getDataMock.mockClear();
+        const { manager: client } = createManager(linkedNav, seed);
+        await client.initialCustomizationLoadPromise;
+
+        expect(seed.customization?.studioId).toBe("studio-new");
+        expect(client.linkedCustomization.value?.studioId).toBe("studio-new");
+        expect(client.activeCustomizationLocator.value).toBe(
+          `studio-new.${own.id}`
+        );
+        // The seed was used as it is, not fetched again.
+        expect(
+          getDataMock.mock.calls.filter(([, address]) => address === own.id)
+        ).toEqual([]);
+      });
+
+      it("saves edits that waited behind a share into the studio, not back over the note", async () => {
+        let release: () => void = () => undefined;
+        createStudioMock.mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              release = () =>
+                resolve({ success: true, studioId: "studio-new" });
+            })
+        );
+        const { manager } = createManager();
+        const own = await manager.create();
+        manager.startEditing(own.id);
+        recordFileMock.mockResolvedValueOnce({
+          success: true,
+          url: "https://files.example.com/user-1/logo.png",
+        });
+        await manager.uploadLogo(
+          new File(["logo"], "logo.png", { type: "image/png" })
+        );
+
+        const sharing = manager.shareWithOthers(own.id);
+        await vi.waitFor(() => expect(createStudioMock).toHaveBeenCalled());
+        manager.updateEditingName("Renamed during the share");
+        const saving = manager.saveEditingCustomization();
+        release();
+        await sharing;
+        await saving;
+
+        expect(records.get("user-1")!.get(own.id)!.marker).toBe(
+          MOVED_CUSTOMIZATION_MARKER
+        );
+        const studioCopy = records.get("studio-new")!.get(own.id)!.data as {
+          name: string;
+          studioId: string;
+          logoUrl: string;
+        };
+        expect(studioCopy).toMatchObject({
+          name: "Renamed during the share",
+          studioId: "studio-new",
+          logoUrl: "https://files.example.com/studio-new/copied.png",
+        });
+      });
+
+      it("uses the studio from a failed attempt again when trying once more", async () => {
+        const { manager } = createManager();
+        const own = await manager.create();
+        const storeData = recordDataMock.getMockImplementation()!;
+        recordDataMock.mockImplementation(
+          async (
+            recordName: string,
+            address: string,
+            data: unknown,
+            options: { marker?: string }
+          ) =>
+            options.marker === MOVED_CUSTOMIZATION_MARKER
+              ? { success: false, errorCode: "server_error", errorMessage: "" }
+              : storeData(recordName, address, data, options)
+        );
+        await expect(manager.shareWithOthers(own.id)).rejects.toBeInstanceOf(
+          CustomizationSharingError
+        );
+        recordDataMock.mockImplementation(storeData);
+
+        const moved = await manager.shareWithOthers(own.id);
+
+        expect(createStudioMock).toHaveBeenCalledTimes(1);
+        expect(moved.studioId).toBe("studio-new");
+      });
+
+      it("follows only one moved note, so two pointing at each other can't loop", async () => {
+        store("a").set("customization_x", {
+          data: { movedTo: { recordName: "b", id: "customization_x" } },
+          marker: MOVED_CUSTOMIZATION_MARKER,
+        });
+        store("b").set("customization_x", {
+          data: { movedTo: { recordName: "a", id: "customization_x" } },
+          marker: MOVED_CUSTOMIZATION_MARKER,
+        });
+        const { manager } = createManager();
+
+        await manager.loadByLocator("a.customization_x");
+
+        expect(manager.linkedCustomization.value).toBeNull();
+        const loopReads = getDataMock.mock.calls.filter(
+          ([recordName]) => recordName === "a" || recordName === "b"
+        );
+        expect(loopReads).toEqual([
+          ["a", "customization_x"],
+          ["b", "customization_x"],
+        ]);
+      });
+    });
+
+    describe("members", () => {
+      it("adds someone by email and reports an unknown email by its code", async () => {
+        const addMock = vi
+          .spyOn(os, "addStudioMember")
+          .mockResolvedValueOnce({ success: true })
+          .mockResolvedValueOnce({
+            success: false,
+            errorCode: "user_not_found",
+            errorMessage: "",
+          });
+        const shared = sharedCustomization("studio-1", "customization_shared");
+        const { manager } = createManager();
+
+        await manager.addMember(shared, "  friend@example.com ", "member");
+        await expect(
+          manager.addMember(shared, "nobody@example.com", "admin")
+        ).rejects.toMatchObject({ code: "user_not_found" });
+
+        expect(addMock).toHaveBeenNthCalledWith(
+          1,
+          "studio-1",
+          "friend@example.com",
+          "member"
+        );
+      });
+
+      it("refuses member changes on a customization that isn't shared", async () => {
+        const addMock = vi.spyOn(os, "addStudioMember");
+        const { manager } = createManager();
+        const own = await manager.create();
+
+        await expect(
+          manager.addMember(own, "friend@example.com", "member")
+        ).rejects.toMatchObject({ code: "not_shared" });
+        expect(addMock).not.toHaveBeenCalled();
+      });
+
+      it("removes someone and surfaces a refusal", async () => {
+        vi.spyOn(os, "removeStudioMember").mockResolvedValue({
+          success: false,
+          errorCode: "not_authorized",
+          errorMessage: "",
+        });
+        const { manager } = createManager();
+
+        await expect(
+          manager.removeMember(
+            sharedCustomization("studio-1", "customization_shared"),
+            "user-2"
+          )
+        ).rejects.toMatchObject({ code: "not_authorized" });
+      });
     });
   });
 });
