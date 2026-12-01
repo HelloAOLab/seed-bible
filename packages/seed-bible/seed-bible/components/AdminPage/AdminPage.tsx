@@ -14,15 +14,22 @@ import { EmptyState } from "../EmptyState/EmptyState";
 import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
 import { parseUserId } from "../FriendsPane/friendLinks";
+import { VerifiedExtensionsSection } from "./VerifiedExtensionsSection";
 
 export const ADMIN_PANE_ID = "admin-pane";
 
 type Translate = ReturnType<typeof useI18n>["t"];
-type Section = "overview" | "admins" | "moderation" | "announcements";
+type Section =
+  | "overview"
+  | "admins"
+  | "verified"
+  | "moderation"
+  | "announcements";
 
 const SECTIONS: { id: Section; icon: string }[] = [
   { id: "overview", icon: "dashboard" },
   { id: "admins", icon: "admin_panel_settings" },
+  { id: "verified", icon: "verified" },
   { id: "moderation", icon: "flag" },
   { id: "announcements", icon: "campaign" },
 ];
@@ -39,6 +46,10 @@ function sectionLabel(t: Translate, section: Section): string {
       return t("admin-section-overview", { defaultValue: "Overview" });
     case "admins":
       return t("admin-section-admins", { defaultValue: "Users" });
+    case "verified":
+      return t("admin-section-verified", {
+        defaultValue: "Verified extensions",
+      });
     case "moderation":
       return t("admin-section-moderation", { defaultValue: "Moderation" });
     case "announcements":
@@ -146,6 +157,9 @@ export function AdminPage(props: { state: SeedBibleState }) {
             />
           )}
           {section.value === "admins" && <AdminUsersSection state={state} />}
+          {section.value === "verified" && (
+            <VerifiedExtensionsSection state={state} />
+          )}
           {section.value === "moderation" && (
             <ComingSoon
               icon="flag"
