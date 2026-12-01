@@ -34,9 +34,9 @@ export interface ProfileScreenProps {
   /** Opens the playlist history screen. */
   onOpenPlaylistHistory: () => void;
   /**
-   * Resumes or replays the featured playlist. Resolves once playback has
-   * started (the profile can close); rejects when the playlist cannot be
-   * opened, leaving this screen up.
+   * Opens the featured playlist's page, where it can be continued or played
+   * again. Resolves once the page is open (the profile can close); rejects
+   * when the playlist cannot be loaded, leaving this screen up.
    */
   onContinuePlaylist: (entry: PlaylistPlayHistory) => void | Promise<void>;
   /** Opens the "Your content" screen. */

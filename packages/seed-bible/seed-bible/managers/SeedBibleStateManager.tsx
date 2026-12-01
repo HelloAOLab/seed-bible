@@ -4627,8 +4627,8 @@ export function createSeedBibleState(
   });
 
   // Playlist history, another fullscreen screen reached from Profile.
-  // Playing a row leaves once playback has started, so the reader (and, on
-  // desktop, the playlist player) is what's in front.
+  // Choosing a row leaves once its playlist's page is open, so that page is
+  // what's in front.
   const leavePlaylistHistory = () => {
     closePlaylistHistory();
     closeProfile();

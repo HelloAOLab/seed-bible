@@ -1663,12 +1663,12 @@ describe("SavesManager", () => {
       expect(written.saves.map((save) => save.id)).toEqual(["save-a"]);
     });
 
-    it("puts the old title back when the new one can't be stored", async () => {
+    it("puts the old title back when the new one can't be stored, and tries again next time", async () => {
       setPlaylists([storedPlaylist("a", "Advent")], {
         a: livePlaylist("Advent week 1"),
       });
       const manager = await loadManager();
-      recordDataMock.mockResolvedValue({
+      recordDataMock.mockResolvedValueOnce({
         success: false,
         errorCode: "server_error",
         errorMessage: "Server error.",
@@ -1677,6 +1677,31 @@ describe("SavesManager", () => {
       await checkAll(manager);
 
       expect(manager.playlistSaves.value[0]?.title).toBe("Advent");
+
+      await checkAll(manager);
+
+      expect(manager.playlistSaves.value[0]?.title).toBe("Advent week 1");
+      const written = recordDataMock.mock.calls.at(-1)![2] as {
+        saves: { title: string }[];
+      };
+      expect(written.saves.map((save) => save.title)).toEqual([
+        "Advent week 1",
+      ]);
+    });
+
+    it("checks a deleted playlist again each time, and opens it once it's back", async () => {
+      setPlaylists([storedPlaylist("a", "Advent")], {});
+      const manager = await loadManager();
+      await checkAll(manager);
+      expect(manager.isPlaylistSaveUnavailable("save-a")).toBe(true);
+
+      setPlaylists([storedPlaylist("a", "Advent")], {
+        a: livePlaylist("Advent"),
+      });
+      await checkAll(manager);
+
+      expect(playlistReads()).toHaveLength(2);
+      expect(manager.isPlaylistSaveUnavailable("save-a")).toBe(false);
     });
 
     it("forgets what it found when the user signs out", async () => {

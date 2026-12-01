@@ -61,7 +61,7 @@ import { SearchBar } from "../SearchBar/SearchBar";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
 import { Spinner } from "../Spinner/Spinner";
 import { ReadingPlanOptionsMenu } from "../ReadingPlansPane/ReadingPlanOptionsMenu";
-import { useI18n } from "../../i18n";
+import { useI18n, type I18nHook } from "../../i18n";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { UserImagesGrid } from "./UserImages";
 import { CustomizationCard } from "../CustomizationEditPane/CustomizationCard";
@@ -697,6 +697,13 @@ function SavePill(props: {
   );
 }
 
+/** What a saved playlist's card is called, which is also what search matches. */
+function savedPlaylistName(save: PlaylistSave, t: I18nHook["t"]): string {
+  return (
+    save.title ?? t("untitled-playlist", { defaultValue: "Untitled playlist" })
+  );
+}
+
 /**
  * A saved playlist's card: the playlist icon, which screen readers hear as
  * "Playlist", its title and when it was saved. Showing it checks the playlist
@@ -721,10 +728,7 @@ function SavedPlaylistPill(props: {
       state={state}
       save={save}
       folder={props.folder}
-      name={
-        save.title ??
-        t("untitled-playlist", { defaultValue: "Untitled playlist" })
-      }
+      name={savedPlaylistName(save, t)}
       icon={
         <MaterialIcon
           className="sb-content-save-icon"
@@ -1066,7 +1070,7 @@ export function YourContentPane(props: YourContentScreenProps) {
     .sort(compareSaves);
   // Newest saved first. They follow a folder's passages, as in the sidebar.
   const visiblePlaylistSaves = saves.playlistSaves.value
-    .filter((save) => matches(save.title))
+    .filter((save) => matches(savedPlaylistName(save, t)))
     .sort(comparePlaylistSaves);
   const visibleSaveCount = visibleSaves.length + visiblePlaylistSaves.length;
   // One group per folder, in the sidebar's folder order. A save filed in

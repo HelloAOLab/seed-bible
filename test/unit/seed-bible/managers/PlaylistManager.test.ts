@@ -5046,6 +5046,15 @@ describe("createPlaylistManager", () => {
         expect(onFirstStep.playlistPageResume.value).toBeNull();
       });
 
+      it("doesn't offer to continue from a step the playlist no longer has", async () => {
+        // They stopped on step 5 of 6; the owner has since cut it to three.
+        const manager = await openPageWithHistory([
+          makeHistory({ currentStep: 4, totalSteps: 6 }),
+        ]);
+
+        expect(manager.playlistPageResume.value).toBeNull();
+      });
+
       it("goes by this playlist's history, not another one's", async () => {
         const manager = await openPageWithHistory([
           makeHistory({
@@ -5082,6 +5091,44 @@ describe("createPlaylistManager", () => {
         await flush();
 
         expect(manager.playHistoryLoading.value).toBe(false);
+      });
+
+      it("stops waiting after five seconds, and still offers to continue once the history arrives", async () => {
+        let resolveHistory: (value: unknown) => void = () => {};
+        listAllDataByMarkerMock.mockReturnValue(
+          new Promise((resolve) => {
+            resolveHistory = resolve;
+          })
+        );
+        vi.useFakeTimers();
+        try {
+          const manager = makeManager("user-1");
+          await vi.advanceTimersByTimeAsync(0);
+          manager.openPlaylistPage(
+            makePlaylist({
+              items: [
+                { type: "html", html: "a" },
+                { type: "html", html: "b" },
+                { type: "html", html: "c" },
+              ],
+            })
+          );
+          await vi.advanceTimersByTimeAsync(4900);
+          expect(manager.playHistoryLoading.value).toBe(true);
+
+          await vi.advanceTimersByTimeAsync(100);
+          expect(manager.playHistoryLoading.value).toBe(false);
+          expect(manager.playlistPageResume.value).toBeNull();
+
+          resolveHistory({
+            success: true,
+            items: [{ data: makeHistory({ currentStep: 1, totalSteps: 3 }) }],
+          });
+          await vi.advanceTimersByTimeAsync(0);
+          expect(manager.playlistPageResume.value?.step).toBe(1);
+        } finally {
+          vi.useRealTimers();
+        }
       });
 
       it("isn't loading for someone signed out, who has none", async () => {

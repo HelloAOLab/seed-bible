@@ -1846,6 +1846,26 @@ describe("YourContentPane", () => {
       ]);
     });
 
+    it("finds an untitled saved playlist by the name its card shows", () => {
+      const untitled = {
+        ...playlistSave("untitled", "", 1761998400000),
+        title: null,
+      };
+      const { state, query } = createState({
+        saves: [save("a", 1)],
+        playlistSaves: [untitled],
+      });
+      renderPane(state);
+
+      act(() => {
+        query.value = "untitled";
+      });
+
+      expect(folders()).toEqual([
+        { name: "My Saves", saves: ["Untitled playlist"] },
+      ]);
+    });
+
     it("leaves out a folder with nothing in it", () => {
       const { state } = createState({
         saveCategories: ["My Saves", "Empty"],

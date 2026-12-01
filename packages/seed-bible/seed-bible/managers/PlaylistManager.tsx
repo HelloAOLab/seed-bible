@@ -485,6 +485,14 @@ export type PlayingState = ReturnType<typeof createPlayingState>;
 const PLAYLIST_PLAY_HISTORY_MARKER = "publicRead:playlistPlayHistory";
 
 /**
+ * How long a playlist's page waits for the play history before offering Start
+ * Reading anyway. Long enough for a long history on a normal connection, so
+ * the button doesn't switch to Continue Reading under the user's finger; a
+ * slow or stuck load shouldn't keep them from starting the playlist.
+ */
+const PLAY_HISTORY_WAIT_MS = 5000;
+
+/**
  * Bound on how many playlists we keep in history. One row per playlist, so
  * this is a cap on distinct playlists, not on play sessions.
  */
@@ -673,17 +681,6 @@ function jsonEqual(a: unknown, b: unknown): boolean {
 const MAX_CHAPTER_NUMBER = 150;
 
 /**
- * Expands a `bible-verse` item spanning multiple chapters into one item per
- * chapter in the range, so playback (queue stepping, highlighting) advances
- * chapter by chapter instead of only ever visiting the first chapter. Other
- * item types, and bible-verse items that don't cross a chapter boundary, pass
- * through unchanged.
- *
- * Exported because callers that pass a `startIndex` to `startPlaying` have to
- * count that index in the same expanded steps this produces — a list of
- * readings and the queue built from it are not the same length.
- */
-/**
  * Which of a playlist's items a step of its queue belongs to. Playback steps
  * through the queue, where an item spanning chapters is one step per chapter,
  * so the two are numbered differently. Null when the step is past the end.
@@ -702,6 +699,17 @@ export function playlistItemIndexOfStep(
   return null;
 }
 
+/**
+ * Expands a `bible-verse` item spanning multiple chapters into one item per
+ * chapter in the range, so playback (queue stepping, highlighting) advances
+ * chapter by chapter instead of only ever visiting the first chapter. Other
+ * item types, and bible-verse items that don't cross a chapter boundary, pass
+ * through unchanged.
+ *
+ * Exported because callers that pass a `startIndex` to `startPlaying` have to
+ * count that index in the same expanded steps this produces — a list of
+ * readings and the queue built from it are not the same length.
+ */
 export function expandCrossChapterItem(
   item: PlaylistItemData
 ): PlaylistItemData[] {
@@ -3753,13 +3761,21 @@ export function createPlaylistManager(
    * another, so a screen that depends on it can say it's still loading.
    */
   const playHistoryLoadedFor = signal<string | null>(null);
+  /** Whose play history has taken longer than `PLAY_HISTORY_WAIT_MS`. */
+  const playHistoryWaitOverFor = signal<string | null>(null);
 
-  /** True while the signed-in user's play history is still loading. */
-  const playHistoryLoading = computed(
-    () =>
-      login.userId.value !== null &&
-      playHistoryLoadedFor.value !== login.userId.value
-  );
+  /**
+   * True while the signed-in user's play history is still loading, for up to
+   * `PLAY_HISTORY_WAIT_MS`.
+   */
+  const playHistoryLoading = computed(() => {
+    const userId = login.userId.value;
+    return (
+      userId !== null &&
+      playHistoryLoadedFor.value !== userId &&
+      playHistoryWaitOverFor.value !== userId
+    );
+  });
 
   const syncPlayHistory = async () => {
     const userId = login.userId.value;
@@ -3768,9 +3784,15 @@ export function createPlaylistManager(
       activePlayHistoryId.value = null;
       activePlayHistoryStartedAtMs.value = null;
       playHistoryLoadedFor.value = null;
+      playHistoryWaitOverFor.value = null;
       return;
     }
 
+    setTimeout(() => {
+      if (login.userId.peek() === userId) {
+        playHistoryWaitOverFor.value = userId;
+      }
+    }, PLAY_HISTORY_WAIT_MS);
     try {
       userPlaylistHistory.value = await loadPlayHistory(userId);
     } catch (error) {
@@ -4262,11 +4284,12 @@ export function createPlaylistManager(
    * user's play history has them partway through it; else null. Past the
    * first step and not finished, since continuing from the first step is
    * just starting. `step` is the queue step to start at; `itemIndex` is the
-   * item it belongs to, for the page's list of items.
+   * item it belongs to, for the page's list of items. Null as well when the
+   * playlist has since lost that step, so the page offers Start Reading.
    */
   const playlistPageResume = computed<{
     step: number;
-    itemIndex: number | null;
+    itemIndex: number;
   } | null>(() => {
     const page = playlistPage.value;
     if (!page) {
@@ -4286,10 +4309,11 @@ export function createPlaylistManager(
     ) {
       return null;
     }
-    return {
-      step: entry.currentStep,
-      itemIndex: playlistItemIndexOfStep(page.item.items, entry.currentStep),
-    };
+    const itemIndex = playlistItemIndexOfStep(
+      page.item.items,
+      entry.currentStep
+    );
+    return itemIndex === null ? null : { step: entry.currentStep, itemIndex };
   });
 
   const startPlaylistPageAt = (step: number): void => {

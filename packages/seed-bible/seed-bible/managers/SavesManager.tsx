@@ -600,14 +600,15 @@ export interface SavesManager {
    * session, for a saved playlist that is about to be shown. A new title or
    * cover replaces the stored one, and checks asked for together are stored
    * in one write. A deleted playlist is marked unavailable (see
-   * `isPlaylistSaveUnavailable`). A read that fails changes nothing, and the
-   * check runs again the next time it's asked for.
+   * `isPlaylistSaveUnavailable`), and is checked again each time it's shown,
+   * in case it was only missing for a moment. A read or write that fails
+   * changes nothing, and the check runs again the next time it's asked for.
    */
   checkPlaylistSave: (save: PlaylistSave) => void;
 
   /**
-   * True when a saved playlist's playlist was found deleted this session.
-   * Reactive.
+   * True when a saved playlist's playlist was found deleted the last time it
+   * was checked this session. Reactive.
    */
   isPlaylistSaveUnavailable: (id: string) => boolean;
 
@@ -1227,6 +1228,7 @@ export function createSavesManager(
           labels.set(save.id, read.value);
         } else if (read.status === "absent") {
           deleted.push(save.id);
+          checkedPlaylistSaves.delete(save.id);
         } else {
           checkedPlaylistSaves.delete(save.id);
         }
@@ -1240,11 +1242,16 @@ export function createSavesManager(
     );
     if (login.userId.peek() !== userId) return;
 
-    if (deleted.length > 0) {
-      unavailablePlaylistSaves.value = new Set([
-        ...unavailablePlaylistSaves.peek(),
-        ...deleted,
-      ]);
+    // A playlist found again (it was only missing for a moment) is available.
+    const wasUnavailable = unavailablePlaylistSaves.peek();
+    const unavailable = new Set(wasUnavailable);
+    for (const id of labels.keys()) unavailable.delete(id);
+    for (const id of deleted) unavailable.add(id);
+    if (
+      unavailable.size !== wasUnavailable.size ||
+      [...unavailable].some((id) => !wasUnavailable.has(id))
+    ) {
+      unavailablePlaylistSaves.value = unavailable;
     }
     // Against the list as it is now, since the user may have changed it while
     // the playlists were loading.
@@ -1268,6 +1275,8 @@ export function createSavesManager(
       await commit(next, categories.peek());
     } catch (error) {
       console.warn("Could not store saved playlists' new titles.", error);
+      // The list is back to the old titles, so look again next time.
+      for (const id of labels.keys()) checkedPlaylistSaves.delete(id);
     }
   };
 

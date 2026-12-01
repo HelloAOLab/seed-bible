@@ -1609,11 +1609,6 @@ export interface ToolsManager {
 }
 
 /**
- * Generates a sharable URL for the given reading state.
- * @param readingState The Bible reading state to generate the URL from.
- * @returns A URL object representing the sharable link for the current reading state.
- */
-/**
  * True when this reader is playing a saved playlist (one that owns the
  * reader's address) and its list of steps is open beside it, which only a
  * wider screen does; a phone shows one or the other.
@@ -1650,6 +1645,11 @@ export function getReaderShareLink(readingState: BibleReadingState): {
   };
 }
 
+/**
+ * Generates a sharable URL for the given reading state.
+ * @param readingState The Bible reading state to generate the URL from.
+ * @returns A URL object representing the sharable link for the current reading state.
+ */
 export function getShareUrl(readingState: BibleReadingState) {
   const current = new URL(window.location.href);
   current.search = "";
