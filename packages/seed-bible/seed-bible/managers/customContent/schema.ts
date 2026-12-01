@@ -182,6 +182,23 @@ export const contentItemOriginSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/**
+ * Who an item is shown to. `default` shows it only to readers whose app
+ * language or Bible translation is in the item's language (or to everyone,
+ * when it has none); `always` shows it to everyone reading its passages.
+ */
+export const CONTENT_ITEM_FILTERS = ["default", "always"] as const;
+
+export type ContentItemFilter = (typeof CONTENT_ITEM_FILTERS)[number];
+
+/** Facts about an item itself, as opposed to where it shows. */
+export const contentItemMetadataSchema = z.object({
+  /** A UI language code (`"es"`), or an ISO 639-3 one (`"spa"`). */
+  language: z.string().min(2).max(20).optional(),
+});
+
+export type ContentItemMetadata = z.infer<typeof contentItemMetadataSchema>;
+
 export const contentItemSchema = z.object({
   id: z.string().min(1),
   url: z.string().min(1).max(MAX_CONTENT_URL_LENGTH),
@@ -195,6 +212,9 @@ export const contentItemSchema = z.object({
   references: z.array(contentReferenceSchema),
   /** A video embedded in the page, opened instead of the page itself. */
   mediaUrl: z.string().max(MAX_CONTENT_URL_LENGTH).optional(),
+  metadata: contentItemMetadataSchema.optional(),
+  /** Absent means `default`. */
+  filter: z.enum(CONTENT_ITEM_FILTERS).optional(),
   /** Where an imported item came from. Absent for items added by hand. */
   origin: contentItemOriginSchema.optional(),
   error: z.string().optional(),
@@ -232,6 +252,10 @@ export const contentChapterEntrySchema = z.object({
   image: z.string().optional(),
   author: z.string().optional(),
   categoryIds: z.array(z.string()),
+  /** The item's language, so Discover can leave out items in other languages. */
+  language: z.string().optional(),
+  /** Absent means `default`. */
+  filter: z.enum(CONTENT_ITEM_FILTERS).optional(),
   /** The verses of this chapter the item covers. Empty means the whole chapter. */
   verses: z.array(z.number().int().positive()),
   /** Clipped to this chapter: Discover drops results whose reference is another chapter. */

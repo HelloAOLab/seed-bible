@@ -218,6 +218,8 @@ export function createApp(
     importPollMs?: number;
     /** Chat providers, as extensions would register them. */
     chatProviders?: ChatProvider[];
+    /** The reader's app language. */
+    uiLanguage?: string;
   }
 ) {
   const os = CasualOSManager();
@@ -245,6 +247,7 @@ export function createApp(
     importService: options.importService,
     importPollMs: options.importPollMs,
     chats: { providers: signal(options.chatProviders ?? []) },
+    uiLanguage: signal(options.uiLanguage ?? "en"),
   });
   return { os, login, customizations, discover, modals, customContent };
 }

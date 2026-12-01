@@ -152,6 +152,13 @@ interface ContentItem {
   /** First is the primary category — it decides which Discover section the item lands in. */
   categoryIds: string[];
   references: ContentReference[];
+  /** Facts about the content itself. */
+  metadata?: {
+    /** A UI language code ("es"); an ISO 639-3 code ("spa") also works. */
+    language?: string;
+  };
+  /** Who sees it in Discover; absent means "default". See below. */
+  filter?: "default" | "always";
   /** Why the item failed, for the editor to show. */
   error?: string;
   createdAt: number;
@@ -171,6 +178,13 @@ interface ContentReference {
 ```
 
 `source` matters for review: references the owner typed are never overwritten by a later "re-classify", and the editor can show AI-suggested ones differently.
+
+**Language and filter.** An item can say what language it's in, and how Discover uses that:
+
+- `default` (or absent): shown only to readers whose app language _or_ Bible translation is in the item's language. A Spanish sermon shows to someone reading a Spanish Bible, and to someone with the app in Spanish reading an English Bible, but not to someone reading in English with an English app. An item with no language is shown to everyone.
+- `always`: shown to everyone reading its passages, whatever its language.
+
+Codes are compared by language, not spelling: `es`, `es-MX` and `spa` are the same, as are `he` and `iw`. Both fields are copied into each chapter entry (below), so Discover filters without reading the private item. Changing either on a published item rebuilds its chapters like any other edit.
 
 ### 4.5 Chapter index record (public, what Discover reads)
 
@@ -192,6 +206,10 @@ interface ContentChapterEntry {
   image?: string;
   author?: string;
   categoryIds: string[];
+  /** Copied from the item, so Discover can filter by language. */
+  language?: string;
+  /** Present only when "always". */
+  filter?: "always";
   /**
    * The verses of *this* chapter the item covers. Empty = the whole chapter.
    * Matches DiscoverContentResult.verses, so selecting a verse in the reader
@@ -645,6 +663,7 @@ discover: async ({ book, chapter }) => {
 
 - **One read per chapter, at most.** And zero reads for chapters the manifest says are empty. `DiscoverManager` already caches each provider's answer per chapter for the session, so returning to a chapter is free.
 - **Categories → filter chips.** Each category is registered as a content type (`title: category.name`, `hiddenByDefault`, `priority` from the category). The primary category (first in `categoryIds`) decides the section, so an item never appears twice in the same chapter. Secondary categories are shown as small tags on the card.
+- **Language.** Entries in a language the reader doesn't read are left out (§4.4), unless set to always show. "The reader's languages" are the Bible translation's (`DiscoverContext.language`) and the app's. `DiscoverManager` keys its cache on both, so changing either asks the provider again.
 - **Verse narrowing** works automatically through `verses`: selecting verse 16 in John 3 shows only items about John 3:16 (plus whole-chapter items).
 - **Errors return `[]`** and log a warning, so a missing or corrupt chapter record never takes down cross-references or other providers.
 

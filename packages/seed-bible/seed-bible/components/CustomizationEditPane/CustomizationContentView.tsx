@@ -9,8 +9,10 @@ import {
 } from "../../managers/CustomContentManager";
 import type {
   ContentItem,
+  ContentItemFilter,
   ContentReference,
 } from "../../managers/customContent/schema";
+import { LANG_META } from "../../i18n/languageMeta";
 import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import {
   contentBookName,
@@ -54,6 +56,9 @@ interface ItemDraft {
   image: string;
   author: string;
   categoryId: string;
+  /** Empty when the item's language isn't set. */
+  language: string;
+  filter: ContentItemFilter;
   /** References separated by `;` or new lines, e.g. "John 10:1-18; Psalm 23". */
   verses: string;
   published: boolean;
@@ -127,9 +132,24 @@ const EMPTY_DRAFT: ItemDraft = {
   image: "",
   author: "",
   categoryId: "",
+  language: "",
+  filter: "default",
   verses: "",
   published: false,
 };
+
+/** The languages an item can be marked as, by their own names; aliases (`iw` for `he`) are left out. */
+const LANGUAGE_OPTIONS: { code: string; name: string }[] = (() => {
+  const seen = new Set<string>();
+  return Object.entries(LANG_META)
+    .filter(([, meta]) => !seen.has(meta.display) && seen.add(meta.display))
+    .map(([code, meta]) => ({ code, name: meta.display }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+})();
+
+function languageName(code: string): string {
+  return LANG_META[code]?.display ?? code;
+}
 
 function draftFromItem(
   item: ContentItem,
@@ -143,6 +163,8 @@ function draftFromItem(
     image: item.image ?? "",
     author: item.author ?? "",
     categoryId: item.categoryIds[0] ?? "",
+    language: item.metadata?.language ?? "",
+    filter: item.filter ?? "default",
     verses: item.references
       .map((reference) => formatReference(reference, books))
       .join("; "),
@@ -595,6 +617,18 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
                         >
                           {statusLabel(t, item.status)}
                         </span>
+                        {item.metadata?.language && (
+                          <span>
+                            {item.filter === "always"
+                              ? t("custom-content-item-language-always", {
+                                  language: languageName(
+                                    item.metadata.language
+                                  ),
+                                  defaultValue: "{{language}} · always shown",
+                                })
+                              : languageName(item.metadata.language)}
+                          </span>
+                        )}
                         <span dir="auto">{displayUrl(item.url)}</span>
                       </span>
                       <span className="sb-ccl-item-meta">
@@ -854,6 +888,8 @@ function ItemForm(props: {
         author: current.author,
         categoryIds: current.categoryId ? [current.categoryId] : [],
         references: parsed.references,
+        language: current.language,
+        filter: current.filter,
       },
       publish
     );
@@ -956,6 +992,64 @@ function ItemForm(props: {
               {category.name}
             </option>
           ))}
+        </SelectField>
+        <SelectField
+          id="sb-ccl-language"
+          className="sb-ccl-field"
+          label={t("custom-content-language", { defaultValue: "Language" })}
+          value={form.value.language}
+          onValueChange={set("language")}
+        >
+          <option value="">
+            {t("custom-content-language-unset", {
+              defaultValue: "Not set",
+            })}
+          </option>
+          {form.value.language && !LANG_META[form.value.language] && (
+            <option value={form.value.language}>{form.value.language}</option>
+          )}
+          {LANGUAGE_OPTIONS.map((option) => (
+            <option key={option.code} value={option.code}>
+              {option.name}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField
+          id="sb-ccl-filter"
+          className="sb-ccl-field"
+          label={t("custom-content-visibility", {
+            defaultValue: "Who sees it",
+          })}
+          hint={
+            form.value.filter === "always"
+              ? t("custom-content-visibility-always-hint", {
+                  defaultValue:
+                    "Shown to everyone reading its passages, whatever their language.",
+                })
+              : form.value.language
+                ? t("custom-content-visibility-default-hint", {
+                    language: languageName(form.value.language),
+                    defaultValue:
+                      "Shown only to readers whose app or Bible is in {{language}}.",
+                  })
+                : t("custom-content-visibility-no-language-hint", {
+                    defaultValue:
+                      "With no language set, everyone reading its passages sees it.",
+                  })
+          }
+          value={form.value.filter}
+          onValueChange={set("filter")}
+        >
+          <option value="default">
+            {t("custom-content-visibility-default", {
+              defaultValue: "Readers of its language (default)",
+            })}
+          </option>
+          <option value="always">
+            {t("custom-content-visibility-always", {
+              defaultValue: "Always show",
+            })}
+          </option>
         </SelectField>
         <TextField
           id="sb-ccl-author"

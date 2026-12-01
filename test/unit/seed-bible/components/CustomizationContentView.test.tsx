@@ -201,6 +201,47 @@ describe("CustomizationContentView", () => {
     expect(named("sb-ccl-category").labels[0]!.textContent).toBe("Category");
   });
 
+  it("saves an item's language and who sees it, and shows them in the list", async () => {
+    const server = fakeRecordsServer();
+    const { customContent } = await renderEditor(server);
+    const choose = async (id: string, value: string) => {
+      const select = container.querySelector<HTMLSelectElement>(`#${id}`)!;
+      await act(() => {
+        select.value = value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    };
+
+    await createLibrary();
+    await click(button("Add content"));
+    await type("Link", "https://gracecommunity.org/sermons/el-buen-pastor");
+    await type("Title", "El Buen Pastor");
+    await type("Passages it covers", "John 10");
+    expect(container.textContent).toContain(
+      "With no language set, everyone reading its passages sees it."
+    );
+    await choose("sb-ccl-language", "es");
+    expect(container.textContent).toContain(
+      "Shown only to readers whose app or Bible is in Español."
+    );
+    await choose("sb-ccl-filter", "always");
+    await click(button("Publish"));
+    await waitForCondition(() => container.textContent!.includes("Published"));
+
+    const [item] = customContent.items.value;
+    expect(item?.metadata).toEqual({ language: "es" });
+    expect(item?.filter).toBe("always");
+    expect(container.textContent).toContain("Español · always shown");
+
+    await click(button("Edit"));
+    expect(
+      container.querySelector<HTMLSelectElement>("#sb-ccl-language")!.value
+    ).toBe("es");
+    expect(
+      container.querySelector<HTMLSelectElement>("#sb-ccl-filter")!.value
+    ).toBe("always");
+  });
+
   it("names the new-category box by a label that's hidden on screen", async () => {
     const server = fakeRecordsServer();
     await renderEditor(server);
