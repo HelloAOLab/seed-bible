@@ -191,8 +191,7 @@
       opacity 0.15s ease,
       width 0.15s ease,
       padding 0.15s ease,
-      margin 0.15s ease,
-      visibility 0s;
+      margin 0.15s ease;
   }
 
   :where(html:not([data-sb-app-layout="mobile"]))
@@ -202,7 +201,10 @@
       .sb-discover-item--dragging
     )
     > .sb-discover-item-drag-handle {
-    visibility: hidden;
+    /* pointer-events: none instead of visibility: hidden so the button stays
+       in the tab order. visibility: hidden removes it, making it unreachable
+       by keyboard before the row is hovered — a chicken-and-egg problem. */
+    pointer-events: none;
     width: 0;
     padding-inline: 0;
     margin-inline-end: -8px;
@@ -211,7 +213,6 @@
       opacity 0.15s ease,
       width 0.15s ease,
       padding 0.15s ease,
-      margin 0.15s ease,
-      visibility 0s 0.15s;
+      margin 0.15s ease;
   }
 }

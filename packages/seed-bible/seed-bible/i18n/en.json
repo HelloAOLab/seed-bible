@@ -711,6 +711,7 @@
   "remove-offline-translation-failed": "Couldn't remove the download.",
   "remove": "Remove",
   "drag-to-reorder-playlist-item": "Drag to reorder",
+  "reorder-step-announcement": "Step moved to position {{position}} of {{total}}",
   "unsaved-item-confirm-message": "You've started adding an item that hasn't been added to the playlist yet. What would you like to do?",
   "discard-and-save": "Discard and save",
   "add-and-save": "Add and save",
