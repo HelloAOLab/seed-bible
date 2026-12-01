@@ -164,6 +164,19 @@ describe("CreateAnnotationForm when the rich text editor can't load", () => {
     expect(saveButton.disabled).toBe(true);
   });
 
+  it("puts the cursor at the start of an existing note", async () => {
+    const { textarea } = await renderForm(
+      createAnnotation({
+        data: { type: "comment", html: "<p>Already written</p>" },
+      })
+    );
+
+    expect(textarea.value).toBe("Already written");
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.selectionStart).toBe(0);
+    expect(textarea.selectionEnd).toBe(0);
+  });
+
   it("shows the notice as a banner outside the text box, not inside it", async () => {
     const { textarea } = await renderForm(createAnnotation());
     const notice = container.querySelector(
