@@ -7,7 +7,11 @@ import { MAX_COMPARE_PASSAGES } from "../../managers/ComparePagePath";
 import { toShareableUrl } from "../../app/publicLinks";
 import { passageLabel } from "../playlistItemLabel";
 import { Button } from "../Button/Button";
+import { IconButton } from "../IconButton/IconButton";
 import { EmptyState } from "../EmptyState/EmptyState";
+import { PaneHeader } from "../PaneHeader/PaneHeader";
+import { ShareIcon } from "../icons";
+import { openLinkShareModal } from "../ShareModal/openLinkShareModal";
 import type { ScriptureChapterLoader } from "../PlaylistItemInlinePreview/PlaylistItemInlinePreview";
 import {
   ComparePassageColumn,
@@ -26,9 +30,13 @@ export function ComparePaneTitle() {
  * {@link MAX_COMPARE_PASSAGES} passages side by side, all in one translation,
  * edited the way a playlist's compare step is. A passage's reference opens
  * the book selector for a new chapter, tapping its first and last verse
- * chooses its verses, and passages can be added and removed. Everything it
+ * chooses its verses, and passages can be added and removed. The book
+ * selector's translation switch changes the page's translation. Everything it
  * shows lives in the URL, so every change is a URL change and the address is
  * always the page's share link.
+ *
+ * On a phone it carries the reader's header (share, and the translation chip
+ * that opens the translation list); on desktop, the usual pane header.
  */
 export function ComparePage(props: { state: SeedBibleState }) {
   const { state } = props;
@@ -80,35 +88,66 @@ export function ComparePage(props: { state: SeedBibleState }) {
     return null;
   }
 
-  const addPassage = () => {
-    pick.cancel();
-    app.pickChapter(
-      (bookId, chapter) =>
-        update((current) =>
-          current.length < MAX_COMPARE_PASSAGES
-            ? [...current, { bookId, chapter }]
-            : current
-        ),
-      passages[passages.length - 1]?.bookId
-    );
-  };
-
-  const copyLink = async () => {
-    const url = toShareableUrl(state.navigation.currentUrl.peek()).href;
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch (error) {
-      // Also covers no clipboard at all (an insecure origin, some webviews).
-      console.error("Failed to copy the compare link.", error);
-      app.toast(
-        t("compare-page-link-copy-failed", {
-          defaultValue: "Couldn't copy the link",
+  const title =
+    passages.length > 0
+      ? t("compare-page-title", {
+          references: passages
+            .map((passage) => passageLabel(passage, resolveBookName))
+            .join(", "),
+          defaultValue: "Compare {{references}}",
         })
-      );
-      return;
-    }
-    app.toast(t("compare-page-link-copied", { defaultValue: "Link copied" }));
+      : t("compare-page-title-empty", { defaultValue: "Compare" });
+
+  const isMobile = app.isMobile.value;
+  const translation =
+    state.bibleData.availableTranslations.value.find(
+      (item) => item.id === translationId
+    ) ?? null;
+  const translationLabel = translation?.shortName ?? translationId;
+
+  /**
+   * Opens the book selector on the page's translation, handing the chapter
+   * picked to `onPick` and a translation switched to back to the page.
+   */
+  const openSelector = (
+    onPick: (bookId: string, chapter: number) => void,
+    options: { bookId?: string; selectingTranslation?: boolean } = {}
+  ) => {
+    pick.cancel();
+    app.pickChapter(onPick, {
+      ...options,
+      translationId,
+      onTranslationPick: (next) =>
+        app.showComparePage(app.comparePage.peek()?.passages ?? [], {
+          translationId: next,
+          replace: true,
+        }),
+    });
   };
+  const addChapter = (bookId: string, chapter: number) =>
+    update((current) =>
+      current.length < MAX_COMPARE_PASSAGES
+        ? [...current, { bookId, chapter }]
+        : current
+    );
+  const addPassage = () =>
+    openSelector(addChapter, { bookId: passages[passages.length - 1]?.bookId });
+
+  const share = () =>
+    openLinkShareModal({
+      id: "share-compare-page",
+      modals: state.modals,
+      app,
+      url: toShareableUrl(state.navigation.currentUrl.peek()).href,
+      title: title,
+      kind: "compare",
+      copiedMessage: t("compare-page-link-copied", {
+        defaultValue: "Comparison link copied",
+      }),
+      copyFailedMessage: t("compare-page-link-copy-failed", {
+        defaultValue: "Couldn't copy the comparison link",
+      }),
+    });
 
   const addButton =
     passages.length < MAX_COMPARE_PASSAGES ? (
@@ -125,23 +164,50 @@ export function ComparePage(props: { state: SeedBibleState }) {
   return (
     <div
       className={`sb-pe-compare-editor sb-compare-page${
-        app.isMobile.value ? " sb-pe-compare-editor--mobile" : ""
+        isMobile ? " sb-pe-compare-editor--mobile" : ""
       }`}
     >
+      {isMobile ? (
+        // The reader's own mobile header, with what applies to the page.
+        <div className="sb-bible-reader-mobile-header sb-compare-page-mobile-header">
+          <IconButton
+            className="sb-bible-reader-mobile-header-back"
+            icon={state.i18n.isRtl.value ? "arrow_forward" : "arrow_back"}
+            label={t("compare-page-back", { defaultValue: "Back to reading" })}
+            onClick={app.closeComparePage}
+          />
+          <div className="sb-bible-reader-mobile-header-text" />
+          <div className="sb-bible-reader-mobile-header-actions">
+            <IconButton
+              icon={<ShareIcon />}
+              label={t("share", { defaultValue: "Share" })}
+              onClick={share}
+            />
+            <button
+              type="button"
+              className="sb-bible-reader-mobile-header-translation"
+              aria-label={t("change-translation", {
+                name: translation?.name ?? translationLabel,
+                defaultValue: "Change translation ({{name}})",
+              })}
+              onClick={() =>
+                openSelector(addChapter, { selectingTranslation: true })
+              }
+            >
+              {translationLabel}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <PaneHeader title={ComparePaneTitle} onClose={app.closeComparePage} />
+      )}
       <div className="sb-pe-compare-scroll">
         <article
           className="sb-playlist-step-page sb-playlist-compare sb-pe-compare-page"
           data-passages={passages.length}
         >
           <h2 className="sb-playlist-step-page-title" dir="auto">
-            {passages.length > 0
-              ? t("compare-page-title", {
-                  references: passages
-                    .map((passage) => passageLabel(passage, resolveBookName))
-                    .join(", "),
-                  defaultValue: "Compare {{references}}",
-                })
-              : t("compare-page-title-empty", { defaultValue: "Compare" })}
+            {title}
           </h2>
           {passages.length === 0 ? (
             <EmptyState
@@ -165,14 +231,16 @@ export function ComparePage(props: { state: SeedBibleState }) {
               </p>
               <div className="sb-compare-page-actions">
                 {addButton}
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon="link"
-                  onClick={() => void copyLink()}
-                >
-                  {t("compare-page-copy-link", { defaultValue: "Copy link" })}
-                </Button>
+                {isMobile ? null : (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<ShareIcon />}
+                    onClick={share}
+                  >
+                    {t("share", { defaultValue: "Share" })}
+                  </Button>
+                )}
               </div>
               <div className="sb-playlist-compare-columns">
                 {passages.map((passage, index) => (
@@ -184,18 +252,17 @@ export function ComparePage(props: { state: SeedBibleState }) {
                     resolveBookName={resolveBookName}
                     firstPicked={pick.firstPicked(index)}
                     onVerse={(verse) => pick.tapVerse(index, verse)}
-                    onChangeChapter={() => {
-                      pick.cancel();
-                      app.pickChapter(
+                    onChangeChapter={() =>
+                      openSelector(
                         (bookId, chapter) =>
                           update((current) =>
                             current.map((p, i) =>
                               i === index ? { bookId, chapter } : p
                             )
                           ),
-                        passage.bookId
-                      );
-                    }}
+                        { bookId: passage.bookId }
+                      )
+                    }
                     onRemove={
                       passages.length > 1
                         ? () => {

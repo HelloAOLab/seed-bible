@@ -294,7 +294,7 @@ const SearchBar = (props: {
         <div class="testament-selection starterAnimation">
           {!isMobile.value && (
             <>
-              {!bibleSelectorState.picking.value && (
+              {bibleSelectorState.canSwitchTranslation.value && (
                 <div
                   class="sidebar-translation-selector flex-between-center"
                   style={

@@ -24,6 +24,16 @@
   }
 }
 
+/* The reader's mobile header floats over the reader's own scroller; here it
+   heads the page's column instead, with the passages scrolling under it. */
+.sb-compare-page .sb-bible-reader-mobile-header {
+  position: relative;
+}
+
+.sb-compare-page .sb-pane-header {
+  flex-shrink: 0;
+}
+
 /* On mobile the toolbar is a bar pinned below the pane, which is already
    inset above it (see PaneLayout.css). */
 :where(html[data-sb-app-layout="mobile"]) .sb-compare-page {

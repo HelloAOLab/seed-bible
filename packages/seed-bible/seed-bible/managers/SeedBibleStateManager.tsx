@@ -540,12 +540,22 @@ export interface AppState {
   /**
    * Asks for a chapter in the reader's book selector, calling `onPick` with
    * the one chosen; nothing is called if the user backs out. `bookId` is the
-   * book to start in.
+   * book to start in. With `onTranslationPick`, the selector shows
+   * `translationId` and offers a translation switch, handing the translation
+   * chosen to it; `selectingTranslation` opens straight on that list.
    */
   pickChapter: (
     onPick: (bookId: string, chapter: number) => void,
-    bookId?: string
+    options?: {
+      bookId?: string;
+      translationId?: string;
+      onTranslationPick?: (translationId: string) => void;
+      selectingTranslation?: boolean;
+    }
   ) => void;
+
+  /** Closes the Compare page, back to the reader. */
+  closeComparePage: () => void;
 
   /**
    * Starts the shared playlist or reading plan the current page shows (its
@@ -1607,15 +1617,22 @@ export function createSeedBibleState(
   // on mobile every pane is displayed fullscreen, so opening one closes the
   // rest.
   const panes = createPanes(isMobile);
-  const pickChapter: AppState["pickChapter"] = (onPick, bookId) => {
+  const pickChapter: AppState["pickChapter"] = (onPick, options = {}) => {
     const slot = tabsLayout.slots
       .peek()
       .find((candidate) => candidate.id === tabsLayout.selectedSlotId.peek());
     if (!slot) {
       return;
     }
-    selector.selectingTranslation.value = false;
-    void selector.setOpen(true, slot, { onChapterPick: onPick, bookId });
+    const { selectingTranslation = false, ...rest } = options;
+    // Set after `setOpen` starts but before its load finishes, so a
+    // translation list is on screen straight away.
+    const opening = selector.setOpen(true, slot, {
+      ...rest,
+      onChapterPick: onPick,
+    });
+    selector.selectingTranslation.value = selectingTranslation;
+    void opening;
   };
   const playlists = createPlaylistManager(
     os,
@@ -1632,7 +1649,7 @@ export function createSeedBibleState(
     options.initialPlaylistPageSeed,
     {
       friendReads,
-      pickChapter,
+      pickChapter: (onPick, bookId) => pickChapter(onPick, { bookId }),
     }
   );
   // True only while `hydrateFromStorage` below is applying the saved tab state.
@@ -4270,6 +4287,7 @@ export function createSeedBibleState(
       comparePage,
       showComparePage,
       pickChapter,
+      closeComparePage: () => panes.closePane(COMPARE_PANE_ID),
       startSharedPage,
       resumeSharedPage,
       currentToast,
@@ -4860,6 +4878,8 @@ export function createSeedBibleState(
         placement: "fullscreen",
         title: renderComparePaneTitle,
         component: renderComparePane,
+        // The page draws its own: the reader's header on a phone.
+        showHeader: false,
       });
     } else {
       panes.closePane(COMPARE_PANE_ID);

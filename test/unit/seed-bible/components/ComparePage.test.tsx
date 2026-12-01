@@ -1,7 +1,10 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { ComparePage } from "@packages/seed-bible/seed-bible/components/ComparePage/ComparePage";
-import { COMPARE_PANE_ID } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
+import {
+  COMPARE_PANE_ID,
+  MOBILE_BREAKPOINT,
+} from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import {
   createTestSeedBibleState,
@@ -210,6 +213,84 @@ describe("ComparePage", () => {
       )
     );
     expect(columnVerses(0).length).toBeGreaterThan(0);
+  });
+
+  it("switches the page's translation from the book selector, leaving the reader's alone", async () => {
+    const state = await open("/en/compare/NIV/MAT.1");
+    const readerTranslation =
+      state.app.selectedTab.value!.readingState.translationId.value;
+
+    await waitFor(() => !!button(/^Matthew 1: choose a different chapter$/));
+    act(() => button(/^Matthew 1: choose a different chapter$/)!.click());
+    await waitFor(() => state.selector.isOpen.value);
+    expect(state.selector.canSwitchTranslation.value).toBe(true);
+    await waitFor(() => state.selector.selectedTranslationId.value === "NIV");
+    await act(async () => {
+      await state.selector.pickTranslation("AAB");
+    });
+
+    expect(path(state)).toBe("/en/compare/AAB/MAT.1");
+    expect(state.selector.isOpen.value).toBe(false);
+    expect(state.app.comparePage.value).not.toBeNull();
+    expect(state.app.selectedTab.value!.readingState.translationId.value).toBe(
+      readerTranslation
+    );
+  });
+
+  it("carries the reader's header on a phone: its share button and translation chip", async () => {
+    const state = await open("/en/compare/NIV/MAT.1");
+    act(() => {
+      (state.app.viewportWidth as unknown as { value: number }).value =
+        MOBILE_BREAKPOINT;
+    });
+
+    const header = container.querySelector(".sb-bible-reader-mobile-header");
+    expect(header).not.toBeNull();
+    expect(container.querySelector(".sb-pane-header")).toBeNull();
+    const chip = header!.querySelector<HTMLButtonElement>(
+      ".sb-bible-reader-mobile-header-translation"
+    )!;
+    expect(chip.textContent).toBe("NIV");
+
+    act(() => chip.click());
+    await waitFor(() => state.selector.isOpen.value);
+    expect(state.selector.selectingTranslation.value).toBe(true);
+    await act(async () => {
+      await state.selector.pickTranslation("AAB");
+    });
+    expect(path(state)).toBe("/en/compare/AAB/MAT.1");
+
+    act(() =>
+      Array.from(header!.querySelectorAll("button"))
+        .find((b) => b.getAttribute("aria-label") === "Share")!
+        .click()
+    );
+    expect(
+      state.modals.modals.value.some(
+        (modal) => modal.id === "share-compare-page"
+      )
+    ).toBe(true);
+
+    act(() => button("Back to reading")!.click());
+    expect(state.app.comparePage.value).toBeNull();
+  });
+
+  it("has the pane header on desktop, whose close button returns to the reader", async () => {
+    const state = await open("/en/compare/AAB/GEN.1");
+
+    expect(
+      container.querySelector(".sb-bible-reader-mobile-header")
+    ).toBeNull();
+    expect(container.querySelector(".sb-pane-header")?.textContent).toContain(
+      "Compare"
+    );
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(".sb-pane-header button")!
+        .click()
+    );
+
+    expect(state.app.comparePage.value).toBeNull();
   });
 
   it("opens as a fullscreen pane, and closing it returns to the reader", async () => {

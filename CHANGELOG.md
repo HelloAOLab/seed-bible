@@ -10,6 +10,7 @@
 - Compare up to four passages side by side on a page you can share with a link: `/{lang}/compare/{translation}/{references}`, e.g. `/en/compare/BSB/JHN 3+MAT 1+REV 1`. ([#2277](https://github.com/HelloAOLab/seed-bible/issues/2277))
   - References can be written as `John 3:16-18` or `John.3.16-18`, joined by `+`.
   - Passages are edited as in a playlist's compare step: a passage's reference opens the book selector, tapping its first and last verse chooses its verses, and passages can be added and removed.
+  - Change the translation from the book selector, as in the reader. On a phone the page has the reader's header, with Share and the translation button.
 
 ### 🔧 Changed
 

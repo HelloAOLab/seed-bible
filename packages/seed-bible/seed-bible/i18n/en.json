@@ -1713,10 +1713,15 @@
   "compare-page-title-empty": "Compare",
   "compare-page-meta-description": "{{title}}: Bible passages side by side on Seed Bible.",
   "compare-page-add-passage": "Add passage",
-  "compare-page-copy-link": "Copy link",
-  "compare-page-link-copied": "Link copied",
-  "compare-page-link-copy-failed": "Couldn't copy the link",
   "compare-page-empty-title": "Nothing to compare yet",
   "compare-page-empty-body": "Add a passage, then another to read beside it.",
-  "compare-page-remove-passage": "Remove {{passage}}"
+  "compare-page-remove-passage": "Remove {{passage}}",
+  "compare-qr-error": "Couldn't generate a QR code. Copy the comparison link to share it instead.",
+  "compare-qr-subtitle": "Let others scan to open this comparison.",
+  "compare-qr-alt": "QR code to open this comparison",
+  "compare-qr-scan-description": "Opens this comparison on their phone.",
+  "compare-page-share-title": "Share comparison",
+  "compare-page-back": "Back to reading",
+  "compare-page-link-copied": "Comparison link copied",
+  "compare-page-link-copy-failed": "Couldn't copy the comparison link"
 }
