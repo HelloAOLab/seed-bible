@@ -7,6 +7,7 @@ import type {
   AnnotationsManager,
 } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { TabsManager } from "@packages/seed-bible/seed-bible/managers/TabsManager";
+import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const actual = await vi.importActual<
@@ -104,6 +105,13 @@ async function flushSave() {
   await Promise.resolve();
 }
 
+function createMockLoginManager(): LoginManager {
+  return {
+    userId: signal<string | null>(null),
+    getUserProfile: vi.fn().mockResolvedValue({}),
+  } as unknown as LoginManager;
+}
+
 describe("CreateAnnotationForm when the rich text editor can't load", () => {
   let container: HTMLDivElement;
 
@@ -129,6 +137,7 @@ describe("CreateAnnotationForm when the rich text editor can't load", () => {
           onClose={vi.fn()}
           annotations={annotations}
           tabs={createMockTabsManager()}
+          login={createMockLoginManager()}
           toast={toast}
         />,
         container
@@ -153,6 +162,19 @@ describe("CreateAnnotationForm when the rich text editor can't load", () => {
       "The formatting editor couldn't load, so this note will be saved as plain text."
     );
     expect(saveButton.disabled).toBe(true);
+  });
+
+  it("puts the cursor at the start of an existing note", async () => {
+    const { textarea } = await renderForm(
+      createAnnotation({
+        data: { type: "comment", html: "<p>Already written</p>" },
+      })
+    );
+
+    expect(textarea.value).toBe("Already written");
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.selectionStart).toBe(0);
+    expect(textarea.selectionEnd).toBe(0);
   });
 
   it("shows the notice as a banner outside the text box, not inside it", async () => {
