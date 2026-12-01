@@ -17,6 +17,7 @@ import type {
 import type { TranslationBook } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { ModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
+import { readingPlanDayPlaylist } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../testUtils/mockI18n");
@@ -96,14 +97,32 @@ function createMockTab(books: TranslationBook[] = []): ReaderTab {
 }
 
 const modals = {} as ModalManager;
-const state = {} as SeedBibleState;
+
+/**
+ * The app state the view reads saves through. `savedId` is the id of the
+ * playing playlist's save, when it has one.
+ */
+function createState(savedId: string | null = null) {
+  const openModal = vi.fn();
+  const save = savedId ? { id: savedId } : undefined;
+  const state = {
+    saves: {
+      isPlaylistSaved: () => save !== undefined,
+      getPlaylistSave: () => save,
+    },
+    modals: { openModal },
+  } as unknown as SeedBibleState;
+  return { state, openModal };
+}
 
 describe("PlayPlaylistView", () => {
   let container: HTMLDivElement;
+  let state: SeedBibleState;
 
   beforeEach(() => {
     container = document.createElement("div");
     document.body.appendChild(container);
+    state = createState().state;
   });
 
   afterEach(() => {
@@ -185,6 +204,66 @@ describe("PlayPlaylistView", () => {
       expect(
         container.querySelector(".sb-playlist-page-header .sb-spinner")
       ).not.toBeNull();
+    });
+
+    const saveButton = () =>
+      container.querySelector<HTMLButtonElement>(".sb-playlist-page-save");
+
+    it("has a star that saves the playing playlist", () => {
+      const created = createState();
+      state = created.state;
+      renderView(
+        createMockPlaylists(createPlayingState([createPlaylist()])).playlists
+      );
+
+      expect(saveButton()?.getAttribute("aria-label")).toBe("Save playlist");
+      expect(
+        saveButton()?.classList.contains("sb-playlist-page-save-saved")
+      ).toBe(false);
+
+      act(() => {
+        saveButton()!.click();
+      });
+      expect(created.openModal.mock.calls[0]![0].id).toBe(
+        "save-category-playlist-user-1-playlist-1"
+      );
+    });
+
+    it("fills the star when the playing playlist is saved, and edits that save", () => {
+      const created = createState("save-1");
+      state = created.state;
+      renderView(
+        createMockPlaylists(createPlayingState([createPlaylist()])).playlists
+      );
+
+      expect(saveButton()?.getAttribute("aria-label")).toBe("Edit save");
+      expect(
+        saveButton()?.classList.contains("sb-playlist-page-save-saved")
+      ).toBe(true);
+
+      act(() => {
+        saveButton()!.click();
+      });
+      expect(created.openModal.mock.calls[0]![0].id).toBe("save-edit-save-1");
+    });
+
+    it("has no star while a reading plan's day plays", () => {
+      // Built the way the reading plans pane builds it, so the star shows up
+      // here if a day's queue ever starts looking like a stored playlist.
+      const day = readingPlanDayPlaylist(
+        {
+          address: "plan-1",
+          title: "Through the Gospels",
+          description: null,
+          heroImageUrl: null,
+          authorUserId: "someone-else",
+        },
+        [verseItem()]
+      );
+      renderView(createMockPlaylists(createPlayingState([day])).playlists);
+
+      expect(container.querySelector(".sb-playlist-page-title")).not.toBeNull();
+      expect(saveButton()).toBeNull();
     });
 
     it("has no close button; the back button is the way out", () => {

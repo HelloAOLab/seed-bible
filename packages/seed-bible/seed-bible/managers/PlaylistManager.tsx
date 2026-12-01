@@ -234,15 +234,15 @@ export type PlaylistPage = SharedPage<Playlist>;
 /** A completed playlist-page load, embedded by SSR — see `SharedPageSeed`. */
 export type PlaylistPageSeed = SharedPageSeed<Playlist>;
 
+/** A saved playlist, the only kind that finishes (see `canFinish`). */
+export type FinishedPlaylist = SimplePlaylist & Pick<Playlist, "recordName">;
+
 /**
  * True when a playlist is backed by a record, so a play-history row can reload
  * it later by `{recordName, id}`. Ad-hoc queues (a reading plan's day, say)
  * carry no record name and so can't be resumed from history.
  */
-/** A saved playlist, the only kind that finishes (see `canFinish`). */
-export type FinishedPlaylist = SimplePlaylist & Pick<Playlist, "recordName">;
-
-function isRecordedPlaylist(
+export function isRecordedPlaylist(
   playlist: SimplePlaylist
 ): playlist is SimplePlaylist & Pick<Playlist, "recordName"> {
   return typeof (playlist as Partial<Playlist>).recordName === "string";
