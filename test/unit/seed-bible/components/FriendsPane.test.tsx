@@ -172,6 +172,20 @@ describe("FriendsPane", () => {
     expect(login.login).toHaveBeenCalled();
   });
 
+  it("shows a loading line, not the empty note, while the friends are first read", async () => {
+    act(() => {
+      render(<FriendsPane state={createState()} />, container);
+    });
+
+    expect(container.querySelector(".sb-friends-loading")).not.toBeNull();
+    expect(text()).not.toContain("No friends yet.");
+
+    await waitForIdle();
+
+    expect(container.querySelector(".sb-friends-loading")).toBeNull();
+    expect(text()).toContain("No friends yet.");
+  });
+
   it("shows an empty friends list with a way to add someone", async () => {
     await renderPane(createState());
 
@@ -506,14 +520,16 @@ describe("FriendsPane", () => {
       server.requestFrom(BOB_ID);
       await renderPane(state);
 
+      // Empty name → Color + Icon from their userId (same as the avatar).
       const dialog = await openProfile(
         section("Friend requests")!,
-        "User 22222222"
+        "Cyan Tree (Anonymous)"
       );
 
       expect(dialog.textContent).toContain(
         "This person hasn't set up their profile yet."
       );
+      expect(dialog.textContent).toContain(BOB_ID);
     });
 
     it("says when a sent request's user ID belongs to no one", async () => {
@@ -524,7 +540,7 @@ describe("FriendsPane", () => {
 
       const dialog = await openProfile(
         section("Sent requests")!,
-        "User 22222222"
+        "Cyan Tree (Anonymous)"
       );
 
       expect(dialog.textContent).toContain(

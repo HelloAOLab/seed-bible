@@ -89,6 +89,8 @@ function htmlToText(html: string): string {
     .trim();
 }
 
+export { compareStepTitle } from "../playlistItemLabel";
+
 /** A step's name in the step list. */
 export function playlistStepLabel(
   item: PlaylistItemData,
@@ -98,12 +100,8 @@ export function playlistStepLabel(
   const kind = playlistStepKind(item);
   switch (kind) {
     case "scripture":
-      return playlistItemLabel(item, t, resolveBookName);
     case "compare":
-      return (
-        (item.type === "bible-verse" && item.noteTitle?.trim()) ||
-        t("playlist-step-compare-label", { defaultValue: "Compare verses" })
-      );
+      return playlistItemLabel(item, t, resolveBookName);
     case "question":
     case "note": {
       if (item.type !== "html") {

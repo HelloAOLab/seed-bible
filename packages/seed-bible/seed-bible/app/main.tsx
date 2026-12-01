@@ -19,9 +19,7 @@ import type { BibleTheme } from "../managers/ThemeManager";
 import { ModalHost } from "../components/ModalHost/ModalHost";
 import { ToastHost } from "../components/ToastHost/ToastHost";
 import { LoginModal } from "../components/LoginModal/LoginModal";
-import { TermsOfServiceModal } from "../components/TermsOfServiceModal/TermsOfServiceModal";
-import { PrivacyPolicyModal } from "../components/PrivacyPolicyModal/PrivacyPolicyModal";
-import { CodeOfConductModal } from "../components/CodeOfConductModal/CodeOfConductModal";
+import { LegalDialog } from "../components/LegalDialog/LegalDialog";
 import { useMemo } from "preact/hooks";
 import {
   AppConfigProvider,
@@ -44,10 +42,12 @@ import {
 import { Tutorial } from "../components/Tutorial/Tutorial";
 import { TutorialPrompt } from "../components/TutorialPrompt/TutorialPrompt";
 import { TutorialSkipPrompt } from "../components/TutorialSkipPrompt/TutorialSkipPrompt";
+import { DisplayNamePrompt } from "../components/DisplayNamePrompt/DisplayNamePrompt";
 import { OfflineDownloadPrompt } from "../components/OfflineDownloadPrompt/OfflineDownloadPrompt";
 import { OfflineUpdatePrompt } from "../components/OfflineDownloadPrompt/OfflineUpdatePrompt";
 import { OfflineRecoveryToast } from "../components/OfflineDownloadPrompt/OfflineRecoveryToast";
 import { customFontStylesheet } from "./fontStylesheets";
+import { JoiningSessionModal } from "../components/JoinSessionModal/JoinSessionModal";
 
 /**
  * Font `<link>`s, plus the CSS for the active Customization layered on top
@@ -336,24 +336,31 @@ function MainContent(props: {
 
         <SharedSessionsToasts state={state} />
 
-        <ModalHost manager={state.modals} />
+        <ModalHost manager={state.modals} isMobile={state.app.isMobile} />
 
         <LoginModal login={state.login} navigation={state.navigation} />
+        <JoiningSessionModal isJoiningSession={state.app.isJoiningSession} />
 
-        <TermsOfServiceModal
-          isOpen={state.isTermsOpen.value}
-          onClose={() => state.closeTerms()}
-        />
+        {state.isTermsOpen.value && (
+          <LegalDialog
+            document="terms-of-service"
+            onClose={() => state.closeTerms()}
+          />
+        )}
 
-        <PrivacyPolicyModal
-          isOpen={state.isPrivacyOpen.value}
-          onClose={() => state.closePrivacy()}
-        />
+        {state.isPrivacyOpen.value && (
+          <LegalDialog
+            document="privacy-policy"
+            onClose={() => state.closePrivacy()}
+          />
+        )}
 
-        <CodeOfConductModal
-          isOpen={state.isCodeOfConductOpen.value}
-          onClose={() => state.closeCodeOfConduct()}
-        />
+        {state.isCodeOfConductOpen.value && (
+          <LegalDialog
+            document="code-of-conduct"
+            onClose={() => state.closeCodeOfConduct()}
+          />
+        )}
 
         <OnboardingModals
           onboarding={state.onboarding}
@@ -363,6 +370,12 @@ function MainContent(props: {
           customizationName={
             state.customizations.activeCustomization.value?.name
           }
+        />
+
+        <DisplayNamePrompt
+          login={state.login}
+          onboarding={state.onboarding}
+          className={`${webkitClass}`}
         />
 
         <TutorialPrompt
@@ -376,12 +389,14 @@ function MainContent(props: {
         <OfflineDownloadPrompt
           offline={state.bibleData.offline}
           toast={state.app.toast}
+          isMobile={state.app.isMobile.value}
           className={`${webkitClass}`}
         />
 
         <OfflineUpdatePrompt
           offline={state.bibleData.offline}
           toast={state.app.toast}
+          isMobile={state.app.isMobile.value}
           className={`${webkitClass}`}
         />
 

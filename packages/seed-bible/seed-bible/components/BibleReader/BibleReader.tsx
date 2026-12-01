@@ -1,3 +1,4 @@
+import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./BibleReader.inline.css";
 import "./BibleReader.css";
 import {
@@ -72,7 +73,6 @@ import {
 } from "../../managers/SessionsManager";
 import { Avatar, getUserDisplayName } from "../Avatar/Avatar";
 import { useI18n } from "../../i18n/I18nManager";
-import { useOverlayDismiss } from "../useOverlayDismiss";
 import { MobileSettingsSheet } from "../../components/MobileSettingsSheet/MobileSettingsSheet";
 import { MobileSessionParticipants } from "../../components/SessionParticipants/SessionParticipants";
 import { InfoSettingsIcon } from "../../components/icons";
@@ -105,7 +105,7 @@ import { PlaylistCompareStep } from "../PlaylistCompareStep/PlaylistCompareStep"
 import { passageChapter } from "../PlaylistCompareStep/passageChapter";
 import { passageLabel, playlistItemLabel } from "../playlistItemLabel";
 import {
-  hasScriptureNote,
+  comparePassages,
   type PlaylistItemData,
   type VerseRef as PlaylistVerseRef,
 } from "../../managers/PlaylistManager";
@@ -129,7 +129,7 @@ import {
   isPlaylistEditorTab,
   PlaylistReaderHint,
 } from "../PlaylistEditor/PlaylistEditorWorkspace";
-import { CloseButton } from "../CloseButton/CloseButton";
+import { Dialog } from "../Dialog/Dialog";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 
@@ -327,37 +327,53 @@ function ChapterNotesButton(props: ChapterNotesButtonProps) {
       : null;
 
   return (
-    <button
-      type="button"
-      className="sb-bible-reader-mobile-header-notes"
-      // Mirrors the account button below: stop the tap here so the reader
-      // pane wrapper's pointerdown handler doesn't interfere.
-      onPointerDown={(e: PointerEvent) => e.stopPropagation()}
-      onClick={(e: MouseEvent) => {
-        e.stopPropagation();
-        if (firstAnnotatedVerse === null || !bookId || !chapterNumber) {
-          state.app.openDiscover();
-          return;
-        }
-        if (!state.settings.settings.value.discoveredContent.showContent) {
-          state.discover.view.value = "discover";
-        }
-        state.discover.scrollToVerse.value = {
-          bookId,
-          chapterNumber,
-          verseNumber: firstAnnotatedVerse,
-        };
-      }}
-      aria-label={label}
-      title={label}
-    >
-      <span className="material-symbols-outlined" aria-hidden="true">
-        sticky_note_2
-      </span>
-      <span className="sb-bible-reader-mobile-header-notes-count">
-        {noteCount}
-      </span>
-    </button>
+    <TooltipTrigger>
+      <button
+        type="button"
+        className="sb-bible-reader-mobile-header-notes"
+        // Mirrors the account button below: stop the tap here so the reader
+        // pane wrapper's pointerdown handler doesn't interfere.
+        onPointerDown={(e: PointerEvent) => e.stopPropagation()}
+        onClick={(e: MouseEvent) => {
+          e.stopPropagation();
+          if (firstAnnotatedVerse === null || !bookId || !chapterNumber) {
+            // No verse to scroll to: toggle Discover open, guarded so an open
+            // editor gets a chance to save before the view changes.
+            state.annotations.runAfterLeavingAnnotationEditor(() => {
+              state.app.openDiscover();
+            });
+            return;
+          }
+          if (state.settings.settings.value.discoveredContent.showContent) {
+            // Inline panel: no view change, so no note is at risk.
+            state.discover.scrollToVerse.value = {
+              bookId,
+              chapterNumber,
+              verseNumber: firstAnnotatedVerse,
+            };
+            return;
+          }
+          // Don't yank Discover off an unsaved note — ask first, then show
+          // the notes list (and scroll) once the editor is clear.
+          state.annotations.runAfterLeavingAnnotationEditor(() => {
+            state.discover.view.value = "discover";
+            state.discover.scrollToVerse.value = {
+              bookId,
+              chapterNumber,
+              verseNumber: firstAnnotatedVerse,
+            };
+          });
+        }}
+        aria-label={label}
+      >
+        <span className="material-symbols-outlined" aria-hidden="true">
+          sticky_note_2
+        </span>
+        <span className="sb-bible-reader-mobile-header-notes-count">
+          {noteCount}
+        </span>
+      </button>
+    </TooltipTrigger>
   );
 }
 
@@ -687,6 +703,31 @@ function splitVerseIntoSegments(
   return segments;
 }
 
+/** The small ⓘ after a verse that opens its footnote. */
+function FootnoteButton(props: {
+  noteId: number;
+  onOpen: (noteId: number) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <TooltipTrigger>
+      <button
+        className="sb-inline-footnote-button"
+        aria-label={t("open-footnote", {
+          noteId: props.noteId,
+          defaultValue: "Open footnote {{noteId}}",
+        })}
+        onClick={(event: MouseEvent) => {
+          event.stopPropagation();
+          props.onOpen(props.noteId);
+        }}
+      >
+        <span className="material-symbols-outlined">info</span>
+      </button>
+    </TooltipTrigger>
+  );
+}
+
 function renderInlineContent(
   part: ChapterVerse["content"][0],
   index: number,
@@ -845,17 +886,7 @@ function renderInlineContent(
     return (
       <span key={index} className="sb-inline-footnote">
         {"\u00A0"}
-        <button
-          className="sb-inline-footnote-button"
-          aria-label={`Open footnote ${part.noteId}`}
-          title={`Open footnote ${part.noteId}`}
-          onClick={(event: MouseEvent) => {
-            event.stopPropagation();
-            onOpenFootnote(part.noteId);
-          }}
-        >
-          <span className="material-symbols-outlined">info</span>
-        </button>
+        <FootnoteButton noteId={part.noteId} onOpen={onOpenFootnote} />
       </span>
     );
   }
@@ -3102,13 +3133,10 @@ export function BibleReader(props: BibleReaderProps) {
     selectedFootnote,
     selectFootnote,
   } = readingState;
-  // Set below, once a compare step's second passage (which can have a
-  // footnote open too) is known.
-  const closeFootnoteRef = useRef(() => selectFootnote(null));
-  const footnoteOverlayDismiss = useOverlayDismiss(() =>
-    closeFootnoteRef.current()
-  );
   const readerRootRef = useRef<HTMLDivElement>(null);
+  // Needed above for presence / highlight author labels; hooks must run before
+  // any early return, so this stays with the other hooks at the top.
+  const { t, language, isRtl } = useI18n();
 
   if (import.meta.env.SSR && !readingState.initialChapterLoadSettled.value) {
     throw readingState.chapterDataPromise;
@@ -3199,7 +3227,7 @@ export function BibleReader(props: BibleReaderProps) {
       if (!range) continue;
       found.push({
         connectionId: user.connectionId,
-        displayName: getUserDisplayName(user),
+        displayName: getUserDisplayName(user, t),
         imageUrl: user.profile?.pictureUrl ?? null,
         visual: user.visual,
         firstVerse: range.first,
@@ -3331,19 +3359,28 @@ export function BibleReader(props: BibleReaderProps) {
     }
 
     if (state.settings.settings.value.discoveredContent.showContent) {
+      // Inline panel: no view change, so no note is at risk.
       readingState.discoverContentPanelInline.value = true;
-    } else {
-      state.discover.view.value = "discover";
+      state.discover.scrollToVerse.value = {
+        bookId: verse.bookId,
+        chapterNumber: verse.chapterNumber,
+        verseNumber,
+      };
+      return;
     }
 
-    // AnnotationsSection's shared effect reacts to this target either way —
-    // scrolling to and highlighting the note's group — whether it's mounted
-    // in this tab's compact panel or the toolbar-toggled Discover pane.
-    state.discover.scrollToVerse.value = {
-      bookId: verse.bookId,
-      chapterNumber: verse.chapterNumber,
-      verseNumber,
-    };
+    // Switching Discover to the notes list unmounts the annotation editor.
+    // Ask before discarding typed text; once clear, open/scroll as usual.
+    state.annotations.runAfterLeavingAnnotationEditor(() => {
+      state.discover.view.value = "discover";
+      // AnnotationsSection's shared effect reacts to this target —
+      // scrolling to and highlighting the note's group.
+      state.discover.scrollToVerse.value = {
+        bookId: verse.bookId,
+        chapterNumber: verse.chapterNumber,
+        verseNumber,
+      };
+    });
   };
   const handleAnnotationVerseClick = annotationVerseClickIn(readingState);
 
@@ -3382,8 +3419,6 @@ export function BibleReader(props: BibleReaderProps) {
     isContentStale && (chapterData.value === null || isWaitLong);
   const dimStaleChapter = isContentStale && !showChapterSkeleton;
 
-  const { t, language, isRtl } = useI18n();
-
   // Outside a session a decoration comes from an extension or a link, which
   // nobody in particular made. In a session every decoration has an owner,
   // and one not yet recorded was just added on this device.
@@ -3411,7 +3446,7 @@ export function BibleReader(props: BibleReaderProps) {
       if (!user) return null;
       return {
         key: getConnectedUserVisualKey(user),
-        displayName: getUserDisplayName(user),
+        displayName: getUserDisplayName(user, t),
         imageUrl: user.profile?.pictureUrl ?? null,
         visual: user.visual,
       };
@@ -3555,11 +3590,12 @@ export function BibleReader(props: BibleReaderProps) {
     const activeFlares = activeVerseFlaresRef.current;
 
     return effect(() => {
-      // Either passage of a compare step, which a flare can come from.
+      // Any passage of a compare step, which a flare can come from.
       const selected = [
         ...selectedVerses.value,
-        ...(state?.playlists.playing.value?.compareReadingState.value
-          ?.selectedVerses.value ?? []),
+        ...(
+          state?.playlists.playing.value?.compareReadingStates.value ?? []
+        ).flatMap((beside) => beside.selectedVerses.value),
       ];
       if (activeFlares.size === 0) return;
 
@@ -3752,15 +3788,21 @@ export function BibleReader(props: BibleReaderProps) {
     playingStep && playingStep.type !== "bible-verse" ? playingStep : null;
   const stepPage =
     pageStep && !playbackHere?.awayFromStep.value ? pageStep : null;
-  // A compare step shows its two passages side by side instead, once its
-  // second passage has somewhere to load.
+  // A compare step shows its passages side by side instead, once each after
+  // the first has somewhere to load.
   const compareStep =
     playingStep?.type === "bible-verse" && playingStep.compare
       ? playingStep
       : null;
-  const compareReadingState = playbackHere?.compareReadingState.value ?? null;
+  const compareReadingStates = playbackHere?.compareReadingStates.value ?? [];
+  // Passages side by side leave no room for Discover beside them, so it goes
+  // below. Decided by the step rather than `comparePage` so the panel doesn't
+  // jump while the other passages are still loading.
+  const compareStepShown = !!compareStep && !playbackHere?.awayFromStep.value;
   const comparePage =
-    compareStep && compareReadingState && !playbackHere?.awayFromStep.value
+    compareStep &&
+    compareReadingStates.length === comparePassages(compareStep).length - 1 &&
+    !playbackHere?.awayFromStep.value
       ? compareStep
       : null;
   // Everyone in a session plays the same queue, so a step's position in it
@@ -3776,10 +3818,10 @@ export function BibleReader(props: BibleReaderProps) {
 
   const renderComparePage = (
     item: Extract<PlaylistItemData, { type: "bible-verse" }>,
-    second: BibleReadingState
+    others: readonly BibleReadingState[]
   ) => {
-    const compare = item.compare!;
-    // Using either passage points the verse toolbar, the note editor and
+    const [first, ...rest] = comparePassages(item);
+    // Using any passage points the verse toolbar, the note editor and
     // Discover at it (see `TabsManager.activeReadingState`).
     const focus = (target: BibleReadingState) => {
       if (currentSlot.tab && state) {
@@ -3803,12 +3845,12 @@ export function BibleReader(props: BibleReaderProps) {
         title={isCompactReader ? comparePageTitle : null}
         passages={[
           {
-            label: passageLabel(item.ref, resolveBookName),
+            label: passageLabel(first!, resolveBookName),
             content: (
               <Suspense fallback={null}>
                 <PassageContent
                   {...shared}
-                  passage={item.ref}
+                  passage={first!}
                   chapterData={chapterData}
                   chapterDataPromise={readingState.chapterDataPromise}
                   initialChapterLoadSettled={
@@ -3837,57 +3879,57 @@ export function BibleReader(props: BibleReaderProps) {
               </Suspense>
             ),
           },
-          {
-            label: passageLabel(compare.ref, resolveBookName),
-            // Works as the first does: selecting verses here points the verse
-            // toolbar, the note editor and Discover at this passage (see
-            // `TabsManager.activeReadingState`).
-            content: (
-              <Suspense fallback={null}>
-                <PassageContent
-                  {...shared}
-                  passage={compare.ref}
-                  chapterData={second.chapterData}
-                  chapterDataPromise={second.chapterDataPromise}
-                  initialChapterLoadSettled={second.initialChapterLoadSettled}
-                  selectedVerses={second.selectedVerses}
-                  highlights={second.highlights}
-                  decorations={second.decorations}
-                  selectVerse={(verse, x, y) => {
-                    focus(second);
-                    second.selectVerse(verse, x, y);
-                  }}
-                  selectFootnote={(noteId) => {
-                    focus(second);
-                    second.selectFootnote(noteId);
-                  }}
-                  selectVersesFromTextSelection={() =>
-                    selectVersesFromTextSelectionIn(second)
-                  }
-                  justConvertedSelectionRef={justConvertedSelectionRef}
-                  onAnnotationVerseClick={annotationVerseClickIn(second)}
-                  // The session's verse flares show and go out from here as
-                  // from the first: they reach this passage the way its
-                  // highlights do (see `shareDecorationsWithTab`).
-                  sharedSession={sharedSession}
-                  onHostVerseClick={handleHostVerseClick}
-                  presence={areaPresence(`${stepArea}-second`)}
-                  onVisibleVersesChange={reportVisibleArea(
-                    `${stepArea}-second`
-                  )}
-                />
-              </Suspense>
-            ),
-          },
+          ...rest.map((ref, index) => {
+            const beside = others[index]!;
+            // The second keeps the name it had when there could only be two,
+            // so people in a session on an older version still see each
+            // other there.
+            const area =
+              index === 0 ? `${stepArea}-second` : `${stepArea}-${index + 2}`;
+            return {
+              label: passageLabel(ref, resolveBookName),
+              // Works as the first does: selecting verses here points the
+              // verse toolbar, the note editor and Discover at this passage
+              // (see `TabsManager.activeReadingState`).
+              content: (
+                <Suspense fallback={null}>
+                  <PassageContent
+                    {...shared}
+                    passage={ref}
+                    chapterData={beside.chapterData}
+                    chapterDataPromise={beside.chapterDataPromise}
+                    initialChapterLoadSettled={beside.initialChapterLoadSettled}
+                    selectedVerses={beside.selectedVerses}
+                    highlights={beside.highlights}
+                    decorations={beside.decorations}
+                    selectVerse={(verse, x, y) => {
+                      focus(beside);
+                      beside.selectVerse(verse, x, y);
+                    }}
+                    selectFootnote={(noteId) => {
+                      focus(beside);
+                      beside.selectFootnote(noteId);
+                    }}
+                    selectVersesFromTextSelection={() =>
+                      selectVersesFromTextSelectionIn(beside)
+                    }
+                    justConvertedSelectionRef={justConvertedSelectionRef}
+                    onAnnotationVerseClick={annotationVerseClickIn(beside)}
+                    // The session's verse flares show and go out from here as
+                    // from the first: they reach this passage the way its
+                    // highlights do (see `shareDecorationsWithTab`).
+                    sharedSession={sharedSession}
+                    onHostVerseClick={handleHostVerseClick}
+                    presence={areaPresence(area)}
+                    onVisibleVersesChange={reportVisibleArea(area)}
+                  />
+                </Suspense>
+              ),
+            };
+          }),
         ]}
-        note={
-          hasScriptureNote(item)
-            ? {
-                title: item.noteTitle?.trim() || null,
-                html: item.note?.trim() ? item.note : null,
-              }
-            : null
-        }
+        // Its note title is the step's title, shown as the page's heading.
+        note={item.note?.trim() ? item.note : null}
         onReferenceClick={(ref) => void playbackHere?.visitReference(ref)}
         onStepClick={(index) => void playbackHere?.jumpTo(index)}
         wrapNote={withAreaPresence(`${stepArea}-note`)}
@@ -3895,21 +3937,25 @@ export function BibleReader(props: BibleReaderProps) {
     );
   };
 
-  // The footnote open in the tab's own passage, or in a compare step's second.
+  // The footnote open in the tab's own passage, or in another of a compare
+  // step's.
   const openFootnote =
     selectedFootnote.value ??
-    compareReadingState?.selectedFootnote.value ??
+    compareReadingStates
+      .map((beside) => beside.selectedFootnote.value)
+      .find((footnote) => footnote != null) ??
     null;
   const closeFootnote = () => {
     selectFootnote(null);
-    compareReadingState?.selectFootnote(null);
+    for (const beside of compareReadingStates) {
+      beside.selectFootnote(null);
+    }
   };
-  closeFootnoteRef.current = closeFootnote;
 
   const renderMainContent = () =>
-    comparePage && compareReadingState ? (
+    comparePage ? (
       <>
-        {renderComparePage(comparePage, compareReadingState)}
+        {renderComparePage(comparePage, compareReadingStates)}
         {mobileChrome?.belowContent}
       </>
     ) : stepPage ? (
@@ -4149,9 +4195,13 @@ export function BibleReader(props: BibleReaderProps) {
   // const extraContent = discoverPanel ? (
   //   <div className="sb-bible-reader-discover-panel">{discoverPanel}</div>
   // ) : null;
+  // Discover follows the passage being read, so a playlist step that fills
+  // the reader with something else (a note, question, video or link) leaves
+  // it out.
   const extraContent =
     state &&
     !isMinimalEmbed &&
+    !stepPage &&
     !state.app.isDiscoverOpen.value &&
     state.settings.settings.value.discoveredContent.showContent ? (
       <DiscoverContentPanel
@@ -4188,7 +4238,8 @@ export function BibleReader(props: BibleReaderProps) {
         onClose={state.discover.closeInlineVideo}
       />
     ) : null;
-  const discoverBelow = readingState.discoverContentPanelInline.value === false;
+  const discoverBelow =
+    readingState.discoverContentPanelInline.value === false || compareStepShown;
 
   // Playback opens on the selected tab only. Other slots in a split view
   // must not show this loader.
@@ -4479,7 +4530,7 @@ export function BibleReader(props: BibleReaderProps) {
                   dir="auto"
                 >
                   {stepPage
-                    ? playlistStepPageTitle(stepPage)
+                    ? playlistStepPageTitle(stepPage, t)
                     : comparePageTitle}
                 </h2>
               ) : (
@@ -4580,42 +4631,32 @@ export function BibleReader(props: BibleReaderProps) {
       )}
 
       {scriptureElements.showFootnotes && openFootnote && (
-        <div className="sb-footnote-modal-overlay" {...footnoteOverlayDismiss}>
-          <div
-            className="sb-footnote-modal"
-            onClick={(event: MouseEvent) => {
-              event.stopPropagation();
-            }}
-          >
-            <div className="sb-footnote-modal-header">
-              <h3 className="sb-footnote-modal-title">
-                {openFootnote.chapter.book.name}{" "}
-                {openFootnote.chapter.chapter.number}
-                {openFootnote.verse ? ":" + openFootnote.verse.number : ""}
-              </h3>
-              <CloseButton
-                className="sb-footnote-modal-close"
-                label={t("close-footnote", {
-                  defaultValue: "Close footnote",
-                })}
-                onClose={() => {
-                  closeFootnote();
-                }}
-              />
-            </div>
-
-            <div className="sb-footnote-modal-content">
-              <VerseReferenceText
-                text={openFootnote.note.text}
-                books={translationBooks.value?.books}
-                onReferenceClick={(ref) => {
-                  closeFootnote();
-                  void state?.app.openVerseReference(ref);
-                }}
-              />
-            </div>
+        <Dialog
+          // Rendered outside the reader, so it brings the reader's text size.
+          className={`sb-footnote-dialog ${readerFontSizeClass}`}
+          title={
+            <>
+              {openFootnote.chapter.book.name}{" "}
+              {openFootnote.chapter.chapter.number}
+              {openFootnote.verse ? ":" + openFootnote.verse.number : ""}
+            </>
+          }
+          closeLabel={t("close-footnote", { defaultValue: "Close footnote" })}
+          onClose={closeFootnote}
+        >
+          {/* From the passage it belongs to, which in a compare step can be
+              the second one, in another translation. */}
+          <div dir={openFootnote.chapter.translation.textDirection ?? "auto"}>
+            <VerseReferenceText
+              text={openFootnote.note.text}
+              books={translationBooks.value?.books}
+              onReferenceClick={(ref) => {
+                closeFootnote();
+                void state?.app.openVerseReference(ref);
+              }}
+            />
           </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );
