@@ -153,8 +153,10 @@
     box-shadow: 0 0 0 var(--sb-dcp-list-gutter, 0px)
       var(--sb-annotation-highlight-color);
   }
+  /* No background-color: the browser eases it back to the element's own
+     background (a Discover card's, or none for a group), so it doesn't jump
+     when the class comes off. */
   100% {
-    background-color: transparent;
     box-shadow: 0 0 0 var(--sb-dcp-list-gutter, 0px) transparent;
   }
 }
