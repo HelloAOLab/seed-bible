@@ -579,6 +579,43 @@ describe("mobile saves screen", () => {
   });
 
   describe("a saved playlist in a folder", () => {
+    /** The playlists in someone-else's record, by id. */
+    let livePlaylists: Record<string, { title: string }>;
+
+    beforeEach(() => {
+      livePlaylists = {
+        older: { title: "Advent week 1" },
+        newer: { title: "Lent week 1" },
+      };
+      vi.spyOn(state.os, "getData").mockImplementation(
+        async (recordName: string, address: string) => {
+          const live =
+            recordName === "someone-else" ? livePlaylists[address] : undefined;
+          if (!live) {
+            return {
+              success: false,
+              errorCode: "data_not_found",
+              errorMessage: "Data not found",
+            };
+          }
+          // Just the playlist: the record's own fields don't matter here.
+          return {
+            success: true,
+            data: {
+              id: address,
+              recordName,
+              authorUserId: recordName,
+              title: live.title,
+              description: null,
+              items: [],
+              createdAtMs: 1,
+              updatedAtMs: 2,
+            },
+          } as never;
+        }
+      );
+    });
+
     /** Saves two playlists a minute apart, after a passage. */
     async function saveTwoPlaylists() {
       vi.useFakeTimers({ toFake: ["Date"] });
@@ -681,6 +718,52 @@ describe("mobile saves screen", () => {
         remove.click();
       });
 
+      expect(
+        state.saves.playlistSaves.value.map((save) => save.playlistId)
+      ).toEqual(["newer"]);
+    });
+
+    it("shows and keeps a playlist's new title", async () => {
+      await saveTwoPlaylists();
+      livePlaylists.older = { title: "Advent, week one" };
+      const recordData = vi.mocked(state.os.recordData);
+      recordData.mockClear();
+
+      await openSavesScreen();
+      await waitFor(() => !!playlistRow("Advent, week one"));
+
+      expect(
+        container.querySelectorAll(".sb-save-item-playlist .sb-tab-main-title")
+      ).toHaveLength(2);
+      expect(recordData).toHaveBeenCalledTimes(1);
+      expect(state.saves.getPlaylistSave("someone-else", "older")?.title).toBe(
+        "Advent, week one"
+      );
+    });
+
+    it("says a deleted playlist is no longer available, and can still delete it", async () => {
+      await saveTwoPlaylists();
+      delete livePlaylists.older;
+
+      await openSavesScreen();
+      await waitFor(() =>
+        playlistRow("Advent week 1").textContent!.includes(
+          "No longer available"
+        )
+      );
+
+      const open = playlistRow(
+        "Advent week 1"
+      ).querySelector<HTMLButtonElement>(".sb-save-item-button")!;
+      expect(open.disabled).toBe(true);
+      expect(
+        playlistRow("Lent week 1").textContent!.includes("No longer available")
+      ).toBe(false);
+
+      const remove = await playlistMenuItem("Advent week 1", "Delete");
+      await act(async () => {
+        remove.click();
+      });
       expect(
         state.saves.playlistSaves.value.map((save) => save.playlistId)
       ).toEqual(["newer"]);

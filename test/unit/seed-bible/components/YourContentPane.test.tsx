@@ -182,6 +182,8 @@ interface StateOptions {
   highlights?: StoredHighlight[];
   saves?: Save[];
   playlistSaves?: PlaylistSave[];
+  /** Ids of saved playlists whose playlist was found deleted. */
+  unavailablePlaylistSaves?: string[];
   /** The save folders, in order. Defaults to just "My Saves". */
   saveCategories?: string[];
   /** The bookmarks the records server holds when the screen's user signs in. */
@@ -414,6 +416,9 @@ function createState(options: StateOptions = {}) {
       expandedCategories: signal([]),
       removeSave: removeSave,
       removeSaveFromCategory,
+      checkPlaylistSave: vi.fn(),
+      isPlaylistSaveUnavailable: (id: string) =>
+        (options.unavailablePlaylistSaves ?? []).includes(id),
     },
     bookmarks,
     playlists: {
@@ -1673,6 +1678,42 @@ describe("YourContentPane", () => {
       });
 
       expect(onOpenSavedPlaylist).toHaveBeenCalledWith(advent);
+    });
+
+    it("asks for each saved playlist it shows to be checked", () => {
+      const advent = playlistSave("older", "Advent week 1", 1761998400000);
+      const { state } = createState({ playlistSaves: [advent] });
+      renderPane(state);
+
+      expect(state.saves.checkPlaylistSave).toHaveBeenCalledWith(advent);
+    });
+
+    it("says a deleted playlist is no longer available, and doesn't open it", () => {
+      const { state } = createState({
+        playlistSaves: [
+          playlistSave("gone", "Advent week 1", 1761998400000),
+          playlistSave("here", "Lent week 1", 1762084800000),
+        ],
+        unavailablePlaylistSaves: ["gone"],
+      });
+      renderPane(state);
+
+      const cards = Array.from(
+        container.querySelectorAll<HTMLButtonElement>(".sb-content-save")
+      );
+      expect(
+        cards.map((card) => [
+          card.querySelector(".sb-content-save-meta")?.textContent,
+          card.disabled,
+        ])
+      ).toEqual([
+        ["Playlist•Nov 02", false],
+        ["No longer available", true],
+      ]);
+      act(() => {
+        cards[1]!.click();
+      });
+      expect(onOpenSavedPlaylist).not.toHaveBeenCalled();
     });
 
     it("finds a saved playlist by its title", () => {

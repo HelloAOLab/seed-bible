@@ -470,6 +470,8 @@ function SaveCard(props: {
   meta: ComponentChildren;
   onOpen: () => void;
   onEdit: () => void;
+  /** What it points at is gone, so it can't be opened, only removed. */
+  unavailable?: boolean;
 }) {
   const { state, save } = props;
   const { t } = useI18n();
@@ -492,8 +494,17 @@ function SaveCard(props: {
   return (
     // The pill and its menu are siblings inside the surface, because a
     // <button> cannot nest inside another one.
-    <div className="sb-content-save-row">
-      <button type="button" className="sb-content-save" onClick={props.onOpen}>
+    <div
+      className={`sb-content-save-row${
+        props.unavailable ? " sb-content-save-row-unavailable" : ""
+      }`}
+    >
+      <button
+        type="button"
+        className="sb-content-save"
+        disabled={props.unavailable}
+        onClick={props.onOpen}
+      >
         <span className="sb-content-save-name" dir="auto">
           {props.name}
         </span>
@@ -596,7 +607,11 @@ function SavePill(props: {
   );
 }
 
-/** A saved playlist's card: its title, then "Playlist" where a passage has its translation. */
+/**
+ * A saved playlist's card: its title, then "Playlist" where a passage has its
+ * translation. Showing it checks the playlist for a new title, or for having
+ * been deleted, which says so in place of both.
+ */
 function SavedPlaylistPill(props: {
   state: SeedBibleState;
   save: PlaylistSave;
@@ -606,6 +621,10 @@ function SavedPlaylistPill(props: {
 }) {
   const { state, save } = props;
   const { t, language } = useI18n();
+  useEffect(() => {
+    state.saves.checkPlaylistSave(save);
+  }, [save.id]);
+  const unavailable = state.saves.isPlaylistSaveUnavailable(save.id);
   return (
     <SaveCard
       state={state}
@@ -616,16 +635,23 @@ function SavedPlaylistPill(props: {
         t("untitled-playlist", { defaultValue: "Untitled playlist" })
       }
       meta={
-        <>
-          <span className="sb-content-save-translation">
-            {t("saved-playlist", { defaultValue: "Playlist" })}
-          </span>
-          <MetaSeparator />
-          <span className="sb-content-save-date">
-            {formatDate(save.createdAt, language, "short")}
-          </span>
-        </>
+        unavailable ? (
+          t("playlist-no-longer-available", {
+            defaultValue: "No longer available",
+          })
+        ) : (
+          <>
+            <span className="sb-content-save-translation">
+              {t("saved-playlist", { defaultValue: "Playlist" })}
+            </span>
+            <MetaSeparator />
+            <span className="sb-content-save-date">
+              {formatDate(save.createdAt, language, "short")}
+            </span>
+          </>
+        )
       }
+      unavailable={unavailable}
       onOpen={() => props.onOpen(save)}
       onEdit={() => openSaveModalForPlaylist(state, playlistOfSave(save))}
     />

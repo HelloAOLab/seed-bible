@@ -151,6 +151,19 @@ export interface PlaylistSaveTarget {
   heroImageUrl?: string | null;
 }
 
+/**
+ * The part of a playlist's own record that a save keeps a copy of. Read from
+ * the record directly, since playlists are public.
+ */
+const playlistLabelSchema = playlistSaveSchema.pick({
+  title: true,
+  heroImageUrl: true,
+});
+type PlaylistLabel = z.infer<typeof playlistLabelSchema>;
+
+/** How many saved playlists are read at once when checking them. */
+const PLAYLIST_CHECK_CONCURRENCY = 4;
+
 /** Validates what gets written, keeping fields a newer version added. */
 const writtenSaveSchema = z.union([
   saveSchema.loose(),
@@ -583,6 +596,22 @@ export interface SavesManager {
   ) => Promise<boolean>;
 
   /**
+   * Checks a saved playlist against the playlist itself, at most once a
+   * session, for a saved playlist that is about to be shown. A new title or
+   * cover replaces the stored one, and checks asked for together are stored
+   * in one write. A deleted playlist is marked unavailable (see
+   * `isPlaylistSaveUnavailable`). A read that fails changes nothing, and the
+   * check runs again the next time it's asked for.
+   */
+  checkPlaylistSave: (save: PlaylistSave) => void;
+
+  /**
+   * True when a saved playlist's playlist was found deleted this session.
+   * Reactive.
+   */
+  isPlaylistSaveUnavailable: (id: string) => boolean;
+
+  /**
    * Removes a specific save of any kind by id, from every category it belongs
    * to.
    */
@@ -659,6 +688,13 @@ export function createSavesManager(
    * applies, and on a migrating user that also costs the copy-forward.
    */
   let loadPromise: Promise<void> | null = null;
+
+  /** Ids of saved playlists whose playlist was found deleted. */
+  const unavailablePlaylistSaves = signal<ReadonlySet<string>>(new Set());
+  /** Saved playlists checked this session, or being checked now. */
+  const checkedPlaylistSaves = new Set<string>();
+  /** Checks asked for since the last batch started. */
+  let pendingPlaylistChecks: PlaylistSave[] = [];
 
   const passageSaves: ReadonlySignal<Save[]> = computed(() =>
     entries.value.filter((entry): entry is Save => !isPlaylistSave(entry))
@@ -1032,6 +1068,9 @@ export function createSavesManager(
       storedExtras = {};
       loadPromise = null;
       isFilterActive.value = false;
+      checkedPlaylistSaves.clear();
+      pendingPlaylistChecks = [];
+      unavailablePlaylistSaves.value = new Set();
       return;
     }
     if (loadedUserId.value === userId) {
@@ -1169,6 +1208,84 @@ export function createSavesManager(
       }),
       options?.categories
     );
+
+  const runPlaylistChecks = async (): Promise<void> => {
+    const toCheck = pendingPlaylistChecks;
+    pendingPlaylistChecks = [];
+    const userId = login.userId.peek();
+    const labels = new Map<string, PlaylistLabel>();
+    const deleted: string[] = [];
+    let nextIndex = 0;
+    const worker = async () => {
+      while (nextIndex < toCheck.length) {
+        const save = toCheck[nextIndex++]!;
+        const result = await os
+          .getData(save.playlistRecordName, save.playlistId)
+          .catch(() => undefined);
+        const read = readRecord(result, playlistLabelSchema, "playlist");
+        if (read.status === "found") {
+          labels.set(save.id, read.value);
+        } else if (read.status === "absent") {
+          deleted.push(save.id);
+        } else {
+          checkedPlaylistSaves.delete(save.id);
+        }
+      }
+    };
+    await Promise.all(
+      Array.from(
+        { length: Math.min(PLAYLIST_CHECK_CONCURRENCY, toCheck.length) },
+        worker
+      )
+    );
+    if (login.userId.peek() !== userId) return;
+
+    if (deleted.length > 0) {
+      unavailablePlaylistSaves.value = new Set([
+        ...unavailablePlaylistSaves.peek(),
+        ...deleted,
+      ]);
+    }
+    // Against the list as it is now, since the user may have changed it while
+    // the playlists were loading.
+    const current = entries.peek();
+    let changed = false;
+    const next = current.map((entry) => {
+      const label = labels.get(entry.id);
+      if (!label || !isPlaylistSave(entry)) return entry;
+      const heroImageUrl = label.heroImageUrl ?? null;
+      if (
+        entry.title === label.title &&
+        (entry.heroImageUrl ?? null) === heroImageUrl
+      ) {
+        return entry;
+      }
+      changed = true;
+      return { ...entry, title: label.title, heroImageUrl };
+    });
+    if (!changed) return;
+    try {
+      await commit(next, categories.peek());
+    } catch (error) {
+      console.warn("Could not store saved playlists' new titles.", error);
+    }
+  };
+
+  const checkPlaylistSave: SavesManager["checkPlaylistSave"] = (save) => {
+    if (checkedPlaylistSaves.has(save.id)) return;
+    checkedPlaylistSaves.add(save.id);
+    pendingPlaylistChecks.push(save);
+    if (pendingPlaylistChecks.length === 1) {
+      // The rows of an opened folder each ask as they appear, all in the same
+      // render. Starting the batch a tick later gathers them into one, so
+      // their changes are stored in one write.
+      void Promise.resolve().then(runPlaylistChecks);
+    }
+  };
+
+  const isPlaylistSaveUnavailable: SavesManager["isPlaylistSaveUnavailable"] = (
+    id
+  ) => unavailablePlaylistSaves.value.has(id);
 
   const removeSave: SavesManager["removeSave"] = async (id) => {
     if (!(await ensureLoaded())) return;
@@ -1377,6 +1494,8 @@ export function createSavesManager(
     isPlaylistSaved,
     getPlaylistSave,
     addPlaylistSave,
+    checkPlaylistSave,
+    isPlaylistSaveUnavailable,
     removeSave,
     removeSaveFromCategory,
     setSaveCategories,

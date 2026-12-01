@@ -383,6 +383,31 @@
   color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
 }
 
+/* A saved playlist whose playlist was deleted: it can't be opened, only
+ * removed through its menu. */
+.sb-save-item-unavailable .sb-save-item-button {
+  cursor: default;
+}
+
+/* The note goes under the title when both don't fit on one line, so the
+ * title isn't cut short. */
+.sb-save-item-playlist-text {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.5rem;
+}
+
+.sb-save-item-unavailable .sb-tab-main-title {
+  color: color-mix(in srgb, var(--sb-font-color), transparent 40%);
+}
+
+.sb-save-item-unavailable-note {
+  font-size: var(--sb-font-size-12);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
+}
+
 /* ------------------------------------------------------------------
  * Save category picker (modal)
  * ------------------------------------------------------------------ */

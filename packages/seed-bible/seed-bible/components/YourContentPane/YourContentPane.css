@@ -330,6 +330,20 @@
   cursor: pointer;
 }
 
+/* A saved playlist whose playlist was deleted: it can't be opened, only
+   removed through its menu. */
+.sb-content-save:disabled {
+  cursor: default;
+}
+
+.sb-content-save-row-unavailable:hover {
+  background: var(--sb-content-surface);
+}
+
+.sb-content-save-row-unavailable .sb-content-save-name {
+  color: var(--sb-content-muted);
+}
+
 /* The ribbon beside the name and chapter, as in the sidebar's bookmarks. */
 .sb-content-bookmark {
   flex-direction: row;

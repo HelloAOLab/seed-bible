@@ -2074,9 +2074,10 @@ function RemoveSaveMenuItem(props: {
 }
 
 /**
- * A saved playlist in a saves folder: the app's playlist icon and the title
- * it had when saved. Choosing it opens the playlist's page; its menu is a
- * passage's.
+ * A saved playlist in a saves folder: the app's playlist icon and its title.
+ * Choosing it opens the playlist's page; its menu is a passage's. Showing it
+ * checks the playlist for a new title, or for having been deleted, which
+ * leaves the row unable to open but still removable.
  */
 function SavedPlaylistItem(props: {
   key?: string;
@@ -2087,11 +2088,20 @@ function SavedPlaylistItem(props: {
 }) {
   const { state, save, folderName } = props;
   const { t } = useI18n();
+  useEffect(() => {
+    state.saves.checkPlaylistSave(save);
+  }, [save.id]);
+  const unavailable = state.saves.isPlaylistSaveUnavailable(save.id);
   return (
-    <div className="sb-save-item sb-save-item-playlist">
+    <div
+      className={`sb-save-item sb-save-item-playlist${
+        unavailable ? " sb-save-item-unavailable" : ""
+      }`}
+    >
       <button
         type="button"
         className="sb-save-item-button"
+        disabled={unavailable}
         onClick={() => props.onOpen(save)}
       >
         <MaterialIcon
@@ -2101,9 +2111,18 @@ function SavedPlaylistItem(props: {
         >
           queue_music
         </MaterialIcon>
-        <span className="sb-tab-main-title" dir="auto">
-          {save.title ??
-            t("untitled-playlist", { defaultValue: "Untitled playlist" })}
+        <span className="sb-save-item-playlist-text">
+          <span className="sb-tab-main-title" dir="auto">
+            {save.title ??
+              t("untitled-playlist", { defaultValue: "Untitled playlist" })}
+          </span>
+          {unavailable && (
+            <span className="sb-save-item-unavailable-note">
+              {t("playlist-no-longer-available", {
+                defaultValue: "No longer available",
+              })}
+            </span>
+          )}
         </span>
       </button>
       <ContextMenuWithButton
