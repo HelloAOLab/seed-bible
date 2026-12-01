@@ -365,7 +365,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   const activeFilter = useSignal<FilterKey>("all");
 
   useSignalEffect(() => {
-    const target = state.discover.scrollToVerse.value;
+    const target = state.discover.scrollToAnnotation.value;
     if (
       !target ||
       !tab ||

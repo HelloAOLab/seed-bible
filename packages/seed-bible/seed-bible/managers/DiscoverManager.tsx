@@ -129,11 +129,21 @@ export interface DiscoverProviderResults {
   results: DiscoverResult[];
 }
 
-/** A verse to scroll the Discover pane's annotations list to once it's open. */
+/**
+ * A note, or the notes on a verse, to scroll the Discover pane's annotations
+ * list to once it's open.
+ */
 export interface DiscoverScrollTarget {
   bookId: string;
   chapterNumber: number;
-  verseNumber: number;
+  /**
+   * The note to show: its thread (the note it answers, when it's a reply) is
+   * scrolled to and flashed. Works for notes on the whole chapter too, which
+   * have no verse. Takes precedence over `verseNumber`.
+   */
+  annotationId?: string;
+  /** The verse whose group of notes is scrolled to and flashed. */
+  verseNumber?: number;
   /**
    * The tab whose panel should act on the target. Set when the target is
    * raised together with a switch to a new tab: the panel is mounted per
@@ -205,10 +215,11 @@ export interface DiscoverManager {
    */
   resolveActualView: (isPlaying: boolean) => DiscoverView;
   /**
-   * Set when an annotated verse number is clicked on desktop; consumed once
-   * by the annotations section to scroll to that verse's group, then cleared.
+   * Set when an annotated verse number is clicked on desktop, or a note is
+   * opened from another screen; consumed once by the annotations section to
+   * scroll to that note or verse group, then cleared.
    */
-  scrollToVerse: Signal<DiscoverScrollTarget | null>;
+  scrollToAnnotation: Signal<DiscoverScrollTarget | null>;
 }
 
 /** How many distinct chapters (including UI locale) stay cached per session. */
@@ -275,7 +286,7 @@ export function createDiscoverManager(): DiscoverManager {
   let unregisterSharedContentTypes: (() => void) | null = null;
   const view = signal<DiscoverView>(null);
   const isDiscoverOpen = computed(() => !!view.value);
-  const scrollToVerse = signal<DiscoverScrollTarget | null>(null);
+  const scrollToAnnotation = signal<DiscoverScrollTarget | null>(null);
   // One answer per provider per chapter. Later registrations and a return
   // visit reuse it; a failed lookup is dropped so the next visit can retry.
   // `chapterOrder` is oldest first and caps how many chapter keys we keep,
@@ -419,7 +430,7 @@ export function createDiscoverManager(): DiscoverManager {
     view,
     isDiscoverOpen,
     resolveActualView,
-    scrollToVerse,
+    scrollToAnnotation,
 
     async *discover(
       context: DiscoverContext

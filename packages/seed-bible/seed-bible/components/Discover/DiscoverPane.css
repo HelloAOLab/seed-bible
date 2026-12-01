@@ -62,6 +62,37 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  border-radius: var(--sb-radius-sm);
+}
+
+/* Briefly flashed on the thread of a note opened from another screen (see
+   AnnotationsSection's `highlight`). Duration must match
+   `HIGHLIGHT_DURATION_MS` in AnnotationsSection.tsx. In the Discover panel
+   each note is an opaque card covering the thread's background, so a spread
+   shadow in the tint's colour carries the highlight past the thread's edges,
+   around the card, without moving anything. The spread is the list's side
+   gutter, `--sb-dcp-list-gutter` (see DiscoverContentPanel.css), so the
+   scrolling list never clips it. */
+.sb-annotation-thread--highlighted {
+  --sb-annotation-thread-highlight-color: color-mix(
+    in srgb,
+    var(--sb-primary-color),
+    transparent 75%
+  );
+  animation: sb-annotation-thread-highlight 2s ease-out;
+}
+
+@keyframes sb-annotation-thread-highlight {
+  0%,
+  33% {
+    background-color: var(--sb-annotation-thread-highlight-color);
+    box-shadow: 0 0 0 var(--sb-dcp-list-gutter)
+      var(--sb-annotation-thread-highlight-color);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 var(--sb-dcp-list-gutter) transparent;
+  }
 }
 
 .sb-annotation-replies {

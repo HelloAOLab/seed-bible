@@ -624,8 +624,8 @@ export function openTodayPassage(
 
 /**
  * Opens the passage a note is on, like `openTodayPassage`, and shows the note
- * in Discover: its thread unfolded, and its verse group scrolled to and
- * flashed the way clicking an annotated verse number does in the reader.
+ * in Discover: its thread unfolded, scrolled to and flashed. Works the same
+ * for notes and replies, on a verse or on the whole chapter.
  */
 export function openTodayAnnotationThread(
   state: SeedBibleState,
@@ -633,11 +633,10 @@ export function openTodayAnnotationThread(
   annotation: Annotation
 ): void {
   const { bookId, chapterNumber } = annotation;
-  const verseNumber = annotationVerseNumbers(annotation)[0];
   const tab = openTodayPassage(state, today, {
     bookId,
     chapter: chapterNumber,
-    verse: verseNumber,
+    verse: annotationVerseNumbers(annotation)[0],
   });
 
   state.annotations.setThreadOpen(
@@ -652,12 +651,10 @@ export function openTodayAnnotationThread(
     // the note is saved or cancelled and Discover returns to its notes.
     state.discover.view.value = "discover";
   }
-  if (verseNumber !== undefined) {
-    state.discover.scrollToVerse.value = {
-      bookId,
-      chapterNumber,
-      verseNumber,
-      tabId: tab.id,
-    };
-  }
+  state.discover.scrollToAnnotation.value = {
+    bookId,
+    chapterNumber,
+    annotationId: annotation.id,
+    tabId: tab.id,
+  };
 }
