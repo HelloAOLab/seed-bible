@@ -45,9 +45,12 @@
   flex-shrink: 0;
 }
 
-/* A 16:9 box the shared player (PlaylistLinkContent) fills. */
+/* A 16:9 box the shared player (PlaylistLinkContent) fills. `min-height: 0`
+   stops an iframe's default 150px height from stretching it taller than
+   16:9 when the card is narrow. */
 .sb-inline-video-frame {
   display: flex;
   aspect-ratio: 16 / 9;
   width: 100%;
+  min-height: 0;
 }

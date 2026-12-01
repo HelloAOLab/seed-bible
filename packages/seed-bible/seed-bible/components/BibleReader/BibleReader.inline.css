@@ -516,6 +516,44 @@
   padding-top: var(--sb-inline-video-height, 2.5rem);
 }
 
+/* A phone held sideways keeps this layout but is too short for the player
+   above the text, so the player docks beside the chapter instead. It still
+   slides with the header. Its width is also capped so the whole card fits
+   between the header and the bottom bars: the 16:9 video sets its height,
+   plus about 4rem for the card's title row and padding. */
+@media (orientation: landscape) {
+  .sb-reader-mobile-body--inline-video {
+    flex-direction: row;
+  }
+
+  .sb-reader-mobile-body > .sb-inline-video-slot {
+    position: relative;
+    left: auto;
+    right: auto;
+    order: 1;
+    flex: 0 0
+      min(
+        40%,
+        22.5rem,
+        calc(
+          (100dvh - 7.75rem - var(--sb-reader-bottom-chrome, 0px)) * 16 / 9 +
+            2.25rem
+        )
+      );
+    align-self: flex-start;
+    box-sizing: border-box;
+    max-height: 100%;
+    overflow-y: auto;
+    padding-inline-start: 0;
+  }
+
+  .sb-bible-reader-mobile
+    .sb-reader-mobile-body--inline-video
+    .sb-reader-swipe-panel {
+    padding-top: 2.5rem;
+  }
+}
+
 .sb-reader-swipe-viewport {
   flex: 1 1 auto;
   position: relative;
@@ -1393,8 +1431,9 @@
   }
 }
 
-/* A phone held sideways: too short for the player above the text, so it goes
-   beside it, and the Discover panel wraps below the chapter. */
+/* A short, wide desktop window: too short for the player above the text, so
+   it goes beside it, and the Discover panel wraps below the chapter. (A phone
+   held sideways keeps the mobile layout; see `.sb-reader-mobile-body`.) */
 @media (max-width: 1023px) and (orientation: landscape) and (max-height: 540px) {
   .sb-bible-reader-content--inline-video {
     flex-direction: row;
