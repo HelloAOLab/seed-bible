@@ -2796,22 +2796,11 @@ async function createBibleReadingSession(
     followState.value = { connectionId, status: "active" };
   };
 
-  const requestFollowScroll = (verse: number, force: boolean) => {
-    const follow = followState.peek();
-    const leader = follow
-      ? participantPositions.peek().get(follow.connectionId)
-      : undefined;
-    const sameChapter =
-      !!leader &&
-      readingState.bookId.peek() === leader.bookId &&
-      readingState.chapterNumber.peek() === leader.chapterNumber;
-    const range = readingState.visibleVerseRange.peek();
-    // Skip only when the screen already starts on this verse. The last
-    // request is not enough: a hand scroll can leave the reader elsewhere
-    // and the next request can be the same verse number again.
-    if (!force && sameChapter && range?.first === verse) {
-      return;
-    }
+  // Always asks, even when the reader's visible range already starts on this
+  // verse: that range counts the sliver of a verse sharing the top line, so it
+  // can claim a verse the screen doesn't actually start on. The alignment
+  // itself measures the page and does nothing when it's already in place.
+  const requestFollowScroll = (verse: number) => {
     followScrollToken += 1;
     ignoreFollowScrollUntil = Date.now() + FOLLOW_SCROLL_IGNORE_MS;
     followScroll.value = { verse, token: followScrollToken };
@@ -2915,7 +2904,6 @@ async function createBibleReadingSession(
       followAnchor.value = anchor;
     }
 
-    const fresh = appliedPositionKey === "";
     const previousLock = followLockedPosition;
     appliedPositionKey = positionKey;
     appliedBookId = leader.bookId;
@@ -2988,7 +2976,7 @@ async function createBibleReadingSession(
 
     failedPositionKey = "";
     if (anchor !== null && !userScrollActive) {
-      requestFollowScroll(anchor, fresh || resetAnchor);
+      requestFollowScroll(anchor);
     }
   };
 

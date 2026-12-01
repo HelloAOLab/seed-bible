@@ -3760,6 +3760,35 @@ describe("SessionsManager", () => {
       expect(session.follow.value?.status).toBe("active");
     });
 
+    it("still moves up a verse when its own range already claims that verse", async () => {
+      const session = await join();
+      await connect(session, "conn-1", "user-1");
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        firstVerse: 10,
+        lastVerse: 19,
+      });
+      await waitFor(() => session.participantPositions.value.has("conn-1"));
+      expect(session.followUser("conn-1")).toBe(true);
+      await waitFor(() => session.followScroll.value?.verse === 10);
+
+      // Verse 10 is at the top, but the end of verse 9 shares its first line,
+      // so the reader counts 9 as on screen too.
+      session.readingState.visibleVerseRange.value = { first: 9, last: 16 };
+      const token = session.followScroll.value!.token;
+
+      publishPosition("conn-1", {
+        bookId: "GEN",
+        chapterNumber: 1,
+        firstVerse: 9,
+        lastVerse: 18,
+      });
+
+      await waitFor(() => (session.followScroll.value?.token ?? 0) > token);
+      expect(session.followScroll.value?.verse).toBe(9);
+    });
+
     it("pulls a hand scroll that stayed inside the leader's range back to their top verse when they move", async () => {
       const session = await join();
       await connect(session, "conn-1", "user-1");
