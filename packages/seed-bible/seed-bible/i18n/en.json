@@ -1210,10 +1210,8 @@
   "verse-of-the-day": "VERSE OF THE DAY",
   "verse-of-the-day-loading": "Loading the verse of the day…",
   "remove-from-folder": "Remove from folder",
-  "save-folders": "In {{folders}}",
   "delete-save-confirm-title": "Delete save?",
   "delete-save-confirm-message": "Delete save for {{reference}}? This can't be undone.",
-  "delete-save-confirm-message-folders": "Delete save for {{reference}} from {{folders}}? This can't be undone.",
   "delete-save-failed": "Couldn't delete the save.",
   "delete-save-folder-confirm-title": "Delete folder?",
   "delete-save-folder-confirm-message": "Delete folder \"{{name}}\"?",
@@ -1711,5 +1709,6 @@
   "docs-link-label": "Docs",
   "bookmark-color-black": "Black",
   "bookmark-color-gray": "Gray",
-  "bookmark-color-white": "White"
+  "bookmark-color-white": "White",
+  "bookmark-sync-failed": "Couldn't save a bookmark to your account. It's still on this device."
 }

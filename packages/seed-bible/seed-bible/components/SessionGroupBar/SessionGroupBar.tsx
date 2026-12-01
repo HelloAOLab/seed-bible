@@ -46,11 +46,12 @@ function groupAudioListened(session: BibleReadingSession) {
 
 /**
  * Row along the top of the reader toolbar, shown to someone who may not move
- * the group and has wandered off to another chapter: says where the group is
- * and takes them back there. When a host has asked them to come back, it
- * grows into that request until they answer it. While they're with the group
- * it instead offers the audio a host is sharing, until they answer that;
- * shows the host who is sharing audio who has joined them; and tells a
+ * the group and has broken off from it: says where the group is and takes
+ * them back there. It stays until they press rejoin, even if they find their
+ * own way back to the group's chapter. When a host has asked them to come
+ * back, it grows into that request until they answer it. While they're with
+ * the group it instead offers the audio a host is sharing, until they answer
+ * that; shows the host who is sharing audio who has joined them; and tells a
  * listener whether they're in step with the host, with a way back if not.
  * Following someone outranks all of those except a question waiting on an
  * answer (a host's come-back request or audio offer): it names who they
