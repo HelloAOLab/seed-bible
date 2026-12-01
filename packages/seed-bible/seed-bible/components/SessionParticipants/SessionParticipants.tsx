@@ -421,11 +421,14 @@ export function TabSessionParticipants({
             setTabParticipantsListExpanded(false);
             // The expanded list unmounts; return focus to the collapsed toggle.
             // A ref can't be used here because the collapsed button is in a
-            // different render branch and was unmounted on expand.
+            // different render branch and was unmounted on expand. Two rAFs:
+            // one for the expanded → collapsed branch swap, one for DOM settle.
             requestAnimationFrame(() => {
-              document
-                .querySelector<HTMLElement>(".sb-tab-participants-toggle")
-                ?.focus({ preventScroll: true });
+              requestAnimationFrame(() => {
+                document
+                  .querySelector<HTMLElement>(".sb-tab-participants-toggle")
+                  ?.focus({ preventScroll: true });
+              });
             });
           }}
         />

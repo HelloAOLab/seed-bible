@@ -127,8 +127,13 @@ export interface AnnotationsManager {
    * from the reader's current text selection when one exists for that
    * chapter. No-op (with a console warning) when signed out and login is
    * declined, or when there is no active chapter to attach to.
+   *
+   * Pass `source: "discover"` when triggered from the Discover pane so that
+   * focus returns to the pane's create button after the editor closes. Omit
+   * it (or pass nothing) when triggered from the verse toolbar; in that case
+   * the toolbar button is still in the DOM and focus returns there naturally.
    */
-  createNewAnnotation: () => Promise<void>;
+  createNewAnnotation: (source?: "discover") => Promise<void>;
 
   /**
    * Opens an existing annotation for editing: sets `editingAnnotation` to a
@@ -1482,7 +1487,7 @@ export function createAnnotationsManager(
     }
   });
 
-  const createNewAnnotation = async (): Promise<void> => {
+  const createNewAnnotation = async (source?: "discover"): Promise<void> => {
     let userId = login.userId.value;
 
     // Offer a sign-in, but don't insist on one: with a local store the note is
@@ -1531,7 +1536,9 @@ export function createAnnotationsManager(
         updatedAtMs: now,
       },
     });
-    editorReturnFocus = { kind: "create" };
+    if (source === "discover") {
+      editorReturnFocus = { kind: "create" };
+    }
     rememberViewBeforeEditing();
     discover.view.value = "create_annotation";
   };

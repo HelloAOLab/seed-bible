@@ -479,12 +479,15 @@ function ScriptureNotePopoverBody(props: {
             })}
             onClose={() => {
               playing.setNoteExpanded(false);
-              // The popover unmounts; focus the Show tab so keyboard users
-              // don't lose their place.
+              // The popover (portal in document.body) unmounts; the Show tab
+              // in BibleReaderToolbar renders in its place. Two rAFs: one for
+              // the portal unmount + Show tab render, one for the DOM to settle.
               requestAnimationFrame(() => {
-                document
-                  .querySelector<HTMLElement>(".sb-scripture-note-show-tab")
-                  ?.focus({ preventScroll: true });
+                requestAnimationFrame(() => {
+                  document
+                    .querySelector<HTMLElement>(".sb-scripture-note-show-tab")
+                    ?.focus({ preventScroll: true });
+                });
               });
             }}
           />
@@ -509,17 +512,25 @@ function ScriptureNotePopoverBody(props: {
                 // remounts it. Focus must be restored via querySelector
                 // after the rAF rather than through a ref to the old node.
                 void playing.previous().then(() => {
+                  // The body remounts on each step and the new portal needs
+                  // host → placement → paint. navigateToCurrentItem() can also
+                  // update signals after it resolves, triggering another render
+                  // pass. Three rAFs cover all those cycles.
                   requestAnimationFrame(() => {
-                    if (!playing.hasPrevious.value) {
-                      // Step 1 reached — Previous disappears; focus Next.
-                      document
-                        .querySelector<HTMLElement>(".sb-tour-btn-next")
-                        ?.focus({ preventScroll: true });
-                    } else {
-                      document
-                        .querySelector<HTMLElement>(".sb-tour-btn-back")
-                        ?.focus({ preventScroll: true });
-                    }
+                    requestAnimationFrame(() => {
+                      requestAnimationFrame(() => {
+                        if (!playing.hasPrevious.value) {
+                          // Step 1 reached — Previous disappears; focus Next.
+                          document
+                            .querySelector<HTMLElement>(".sb-tour-btn-next")
+                            ?.focus({ preventScroll: true });
+                        } else {
+                          document
+                            .querySelector<HTMLElement>(".sb-tour-btn-back")
+                            ?.focus({ preventScroll: true });
+                        }
+                      });
+                    });
                   });
                 });
               }}
@@ -542,11 +553,16 @@ function ScriptureNotePopoverBody(props: {
             disabled={!playing.canPressNext.value}
             onClick={() => {
               void playing.next().then(() => {
-                // The body remounts on each step; re-query the new Next button.
+                // Three rAFs: host → placement → navigateToCurrentItem's
+                // post-resolve signal updates, before focusing the new button.
                 requestAnimationFrame(() => {
-                  document
-                    .querySelector<HTMLElement>(".sb-tour-btn-next")
-                    ?.focus({ preventScroll: true });
+                  requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                      document
+                        .querySelector<HTMLElement>(".sb-tour-btn-next")
+                        ?.focus({ preventScroll: true });
+                    });
+                  });
                 });
               });
             }}
@@ -585,12 +601,15 @@ export function ScriptureNoteShowTab(props: { playing: PlayingState }) {
       onClick={() => {
         playing.setNoteExpanded(true);
         // The Show tab unmounts and the popover opens in document.body.
-        // Move focus to the popover's Close button so the keyboard user
-        // can interact with it immediately.
+        // The popover needs two render cycles before its DOM exists: one
+        // to set `host` (the portal target), and a second after placement
+        // is computed. A double-rAF waits for both.
         requestAnimationFrame(() => {
-          document
-            .querySelector<HTMLElement>(".sb-scripture-note-header button")
-            ?.focus({ preventScroll: true });
+          requestAnimationFrame(() => {
+            document
+              .querySelector<HTMLElement>(".sb-scripture-note-header button")
+              ?.focus({ preventScroll: true });
+          });
         });
       }}
     >

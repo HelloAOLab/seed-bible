@@ -476,6 +476,19 @@ export function AddStepMenu(props: {
         !menuRef.current?.contains(target) &&
         !target.closest(".sb-pe-add-toggle, .sb-pe-empty-list-add")
       ) {
+        // Move focus to the click target's nearest focusable ancestor before
+        // closing the menu. Without this, the focused menu option is removed
+        // from the DOM and the browser sends focus to document.body, so Tab
+        // restarts from the top of the page instead of staying near the
+        // clicked element.
+        let cur = target as HTMLElement | null;
+        while (cur && cur !== document.body) {
+          if ((cur as HTMLElement).tabIndex >= 0) {
+            (cur as HTMLElement).focus({ preventScroll: true });
+            break;
+          }
+          cur = cur.parentElement;
+        }
         close(false);
       }
     };
