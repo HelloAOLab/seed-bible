@@ -7,9 +7,9 @@
 - Reply to your own and your friends' notes; replies appear under the note in Discover and in Your content. ([#2169](https://github.com/HelloAOLab/seed-bible/pull/2169))
   - Replying to a reply quotes that reply, and in the thread it says "Replied to {name}" with a link back to it.
   - Deleting a note keeps its replies, each saying the note it answered was removed.
-- Compare up to four passages side by side, each in its own translation, on a page you can share with a link: `/{lang}/compare/{references}`, e.g. `/en/compare/JHN 3+MAT 1+REV 1`. ([#2277](https://github.com/HelloAOLab/seed-bible/issues/2277))
+- Compare up to four passages side by side on a page you can share with a link: `/{lang}/compare/{translation}/{references}`, e.g. `/en/compare/BSB/JHN 3+MAT 1+REV 1`. ([#2277](https://github.com/HelloAOLab/seed-bible/issues/2277))
   - References can be written as `John 3:16-18` or `John.3.16-18`, joined by `+`.
-  - Change a passage by typing a new reference, pick each passage's translation, add or remove passages, and switch between side-by-side and stacked; the link keeps all of it.
+  - Passages are edited as in a playlist's compare step: a passage's reference opens the book selector, tapping its first and last verse chooses its verses, and passages can be added and removed.
 
 ### 🔧 Changed
 

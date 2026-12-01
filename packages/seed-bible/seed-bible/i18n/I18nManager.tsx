@@ -198,7 +198,7 @@ export function getUrlLanguage(url: URL, basePath: string): string | null {
     return sharedPage.language;
   }
 
-  const comparePage = parseComparePagePath(url, basePath);
+  const comparePage = parseComparePagePath(url.pathname, basePath);
   if (comparePage) {
     return comparePage.language;
   }

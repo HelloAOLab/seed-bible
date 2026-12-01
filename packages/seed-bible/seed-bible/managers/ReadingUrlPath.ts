@@ -28,10 +28,10 @@ export const SHARED_PAGE_PATH_SEGMENTS: Record<SharedPageKind, string> = {
 };
 
 /**
- * Second path segment of the Compare page, `/{lang}/compare/{references}`
- * (see `ComparePagePath.ts`). Lives here because `parseReadingPath` has to
- * reject it: the page's path has as many segments as the short
- * `/{translationId}/{book}/{chapter}` reading form.
+ * Second path segment of the Compare page,
+ * `/{lang}/compare/{translation}[/{references}]` (see `ComparePagePath.ts`).
+ * Lives here because `parseReadingPath` has to reject it: the page's path has
+ * as many segments as either reading form.
  */
 export const COMPARE_PAGE_PATH_SEGMENT = "compare";
 
@@ -123,9 +123,10 @@ export function parseReadingPath(
   if (segments.length === 4) {
     [language, translationId, bookSeg, chapterSeg] = segments;
     if (
-      Object.values(SHARED_PAGE_PATH_SEGMENTS).includes(
-        translationId?.toLowerCase() ?? ""
-      )
+      [
+        ...Object.values(SHARED_PAGE_PATH_SEGMENTS),
+        COMPARE_PAGE_PATH_SEGMENT,
+      ].includes(translationId?.toLowerCase() ?? "")
     ) {
       return null;
     }

@@ -33,13 +33,8 @@ import {
 } from "../components/ComparePage/ComparePage";
 import { passageLabel } from "../components/playlistItemLabel";
 import {
-  COMPARE_LAYOUT_PARAM,
-  COMPARE_TRANSLATIONS_PARAM,
-  buildComparePageHref,
   buildComparePagePath,
   parseComparePagePath,
-  type CompareLayout,
-  type ComparePassage,
   type ParsedComparePagePath,
 } from "../managers/ComparePagePath";
 import {
@@ -62,6 +57,7 @@ import {
 import type {
   FinishedPlaylist,
   PlaylistPageSeed,
+  VerseRef as PassageRef,
 } from "../managers/PlaylistManager";
 import {
   averageSessionMinutes,
@@ -525,19 +521,30 @@ export interface AppState {
   isAboutPage: ReadonlySignal<boolean>;
 
   /**
-   * What the Compare page ("/{lang}/compare/{references}") shows, when the
-   * URL is that page; else null.
+   * What the Compare page ("/{lang}/compare/{translation}/{references}")
+   * shows, when the URL is that page; else null.
    */
   comparePage: ReadonlySignal<ParsedComparePagePath | null>;
 
   /**
-   * Opens the Compare page on `passages`. With `replace`, changes the page
-   * already open (a passage, translation or layout) without adding a history
-   * entry. The URL holds everything, so it is also the page's share link.
+   * Opens the Compare page on `passages`, in `translationId` (by default the
+   * open Compare page's translation, else the reader's). With `replace`,
+   * changes the page already open without adding a history entry. The URL
+   * holds everything, so it is also the page's share link.
    */
   showComparePage: (
-    passages: readonly ComparePassage[],
-    options?: { layout?: CompareLayout; replace?: boolean }
+    passages: readonly PassageRef[],
+    options?: { translationId?: string; replace?: boolean }
+  ) => void;
+
+  /**
+   * Asks for a chapter in the reader's book selector, calling `onPick` with
+   * the one chosen; nothing is called if the user backs out. `bookId` is the
+   * book to start in.
+   */
+  pickChapter: (
+    onPick: (bookId: string, chapter: number) => void,
+    bookId?: string
   ) => void;
 
   /**
@@ -1600,6 +1607,16 @@ export function createSeedBibleState(
   // on mobile every pane is displayed fullscreen, so opening one closes the
   // rest.
   const panes = createPanes(isMobile);
+  const pickChapter: AppState["pickChapter"] = (onPick, bookId) => {
+    const slot = tabsLayout.slots
+      .peek()
+      .find((candidate) => candidate.id === tabsLayout.selectedSlotId.peek());
+    if (!slot) {
+      return;
+    }
+    selector.selectingTranslation.value = false;
+    void selector.setOpen(true, slot, { onChapterPick: onPick, bookId });
+  };
   const playlists = createPlaylistManager(
     os,
     login,
@@ -1615,18 +1632,7 @@ export function createSeedBibleState(
     options.initialPlaylistPageSeed,
     {
       friendReads,
-      pickChapter: (onPick, bookId) => {
-        const slot = tabsLayout.slots
-          .peek()
-          .find(
-            (candidate) => candidate.id === tabsLayout.selectedSlotId.peek()
-          );
-        if (!slot) {
-          return;
-        }
-        selector.selectingTranslation.value = false;
-        void selector.setOpen(true, slot, { onChapterPick: onPick, bookId });
-      },
+      pickChapter,
     }
   );
   // True only while `hydrateFromStorage` below is applying the saved tab state.
@@ -2173,23 +2179,32 @@ export function createSeedBibleState(
   );
 
   const comparePage = computed(() =>
-    parseComparePagePath(navigation.currentUrl.value, navigation.basePath)
+    parseComparePagePath(
+      navigation.currentUrl.value.pathname,
+      navigation.basePath
+    )
   );
   const isComparePage = computed(() => comparePage.value !== null);
 
-  const showComparePage = (
-    passages: readonly ComparePassage[],
-    options: { layout?: CompareLayout; replace?: boolean } = {}
+  const showComparePage: AppState["showComparePage"] = (
+    passages,
+    options = {}
   ) => {
-    const { pathname, query } = buildComparePagePath({
-      language: i18n.language.peek(),
-      passages,
-      layout: options.layout ?? comparePage.peek()?.layout,
-    });
+    const translationId =
+      options.translationId ??
+      comparePage.peek()?.translationId ??
+      selectedTab.peek()?.readingState.translationId.peek();
+    if (!translationId) {
+      return;
+    }
     navigation.updatePathAndQueryParams(
-      pathname,
+      buildComparePagePath({
+        language: i18n.language.peek(),
+        translationId,
+        passages,
+      }),
       // A verse selected in the reader means nothing on this page.
-      { ...query, verse: null },
+      { verse: null },
       options.replace ?? false
     );
   };
@@ -2418,8 +2433,8 @@ export function createSeedBibleState(
 
   /**
    * The Compare page's name, e.g. "Compare John 3, Matthew 1", with book
-   * names from the reader's translation where it's loaded (they're the ones
-   * the page shows until a passage picks its own translation).
+   * names from the page's translation once they're loaded, else the
+   * reader's (all the server has when it draws the page).
    */
   const comparePageTitle = computed<string | null>(() => {
     const page = comparePage.value;
@@ -2432,14 +2447,16 @@ export function createSeedBibleState(
       return t("compare-page-title-empty", { defaultValue: "Compare" });
     }
     const books =
-      selectedTab.value?.readingState.translationBooks.value?.books ?? [];
+      data.translationBooks.value.get(page.translationId)?.books ??
+      selectedTab.value?.readingState.translationBooks.value?.books ??
+      [];
     const resolveBookName = (bookId: string) => {
       const book = books.find((b) => b.id === bookId);
       return book?.commonName ?? book?.name ?? bookId;
     };
     return t("compare-page-title", {
       references: page.passages
-        .map((passage) => passageLabel(passage.ref, resolveBookName))
+        .map((passage) => passageLabel(passage, resolveBookName))
         .join(", "),
       defaultValue: "Compare {{references}}",
     });
@@ -2530,8 +2547,7 @@ export function createSeedBibleState(
       return truncateForMeta(
         t("compare-page-meta-description", {
           title: comparePageTitle.value,
-          defaultValue:
-            "{{title}}: Bible passages side by side, each in the translation of your choice.",
+          defaultValue: "{{title}}: Bible passages side by side on Seed Bible.",
         }),
         META_DESCRIPTION_MAX_GRAPHEMES
       );
@@ -2764,10 +2780,10 @@ export function createSeedBibleState(
 
     const compare = comparePage.value;
     if (compare) {
-      return `${navigation.basePath}${buildComparePageHref({
+      return `${navigation.basePath}${buildComparePagePath({
         language: i18n.language.value,
+        translationId: compare.translationId,
         passages: compare.passages,
-        layout: compare.layout,
       })}`;
     }
 
@@ -4253,6 +4269,7 @@ export function createSeedBibleState(
       isAboutPage,
       comparePage,
       showComparePage,
+      pickChapter,
       startSharedPage,
       resumeSharedPage,
       currentToast,
@@ -4849,20 +4866,12 @@ export function createSeedBibleState(
     }
   });
 
-  // Closing the Compare pane goes back to the reader, as for About below,
-  // without the page's own query params, which mean nothing to the reader.
+  // Closing the Compare pane goes back to the reader, as for About below.
   effect(() => {
     const paneOpen = panes.panes.value.some(
       (pane) => pane.id === COMPARE_PANE_ID
     );
     if (!paneOpen && isComparePage.peek()) {
-      navigation.updateQueryParams(
-        {
-          [COMPARE_TRANSLATIONS_PARAM]: null,
-          [COMPARE_LAYOUT_PARAM]: null,
-        },
-        true
-      );
       tabs.leaveStaticPage();
     }
   });

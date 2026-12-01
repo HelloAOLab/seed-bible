@@ -17,26 +17,25 @@ import {
 } from "../managers/testUtils/mockBibleApiData";
 import { TestHost } from "./TestHost";
 
-/**
- * The default mock API, with chapters whose text says where it came from.
- * Its NIV has only Matthew.
- */
+const verses = (prefix: string, count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    type: "verse" as const,
+    number: index + 1,
+    content: [`${prefix} ${index + 1}`],
+  }));
+
+/** The default mock API, with chapters whose text says where it came from. */
 function responses() {
   return {
     ...createDefaultManagerResponseMap(),
     [makeUrl("/api/AAB/GEN/1.json")]: createResponse(
-      makeChapter(aabBooks, "GEN", 1, [
-        { type: "heading", content: ["The Creation"] },
-        { type: "verse", number: 1, content: ["AAB Genesis one one"] },
-        { type: "verse", number: 2, content: ["AAB Genesis one two"] },
-        { type: "verse", number: 3, content: ["AAB Genesis one three"] },
-      ])
+      makeChapter(aabBooks, "GEN", 1, verses("AAB Genesis 1:", 8))
+    ),
+    [makeUrl("/api/AAB/EXO/2.json")]: createResponse(
+      makeChapter(aabBooks, "EXO", 2, verses("AAB Exodus 2:", 3))
     ),
     [makeUrl("/api/NIV/MAT/1.json")]: createResponse(
-      makeChapter(nivBooks, "MAT", 1, [
-        { type: "verse", number: 1, content: ["NIV Matthew one one"] },
-        { type: "verse", number: 2, content: ["NIV Matthew one two"] },
-      ])
+      makeChapter(nivBooks, "MAT", 1, verses("NIV Matthew 1:", 3))
     ),
   };
 }
@@ -74,147 +73,147 @@ describe("ComparePage", () => {
   }
 
   const columns = () =>
-    Array.from(container.querySelectorAll(".sb-compare-page-column"));
-  const columnText = (index: number) =>
-    columns()[index]?.querySelector(".sb-compare-page-text")?.textContent ?? "";
-  const referenceInputs = () =>
+    Array.from(container.querySelectorAll(".sb-playlist-compare-column"));
+  /** A column's verses, with whether each is part of the passage. */
+  const columnVerses = (index: number) =>
     Array.from(
-      container.querySelectorAll<HTMLInputElement>(
-        ".sb-compare-page-reference input"
-      )
-    );
-  /** The page's own path and query, without the fixture's API switch. */
-  const path = (state: SeedBibleState) => {
-    const url = new URL(state.navigation.currentUrl.value.href);
-    url.searchParams.delete("useFreeBibleAPI");
-    return decodeURIComponent(url.pathname + url.search);
-  };
-
-  it("shows each passage in its own translation, cut down to its verses", async () => {
-    await open("/en/compare/GEN 1:1-2+Matt.1.2+MAT 1?translations=,NIV,NIV");
-
-    await waitFor(() =>
-      columns().every((column) =>
-        column.querySelector(".sb-compare-page-paragraph")
-      )
-    );
-    // No translation of its own: the reader's (AAB in the fixture).
-    expect(columnText(0)).toContain("AAB Genesis one one");
-    expect(columnText(0)).toContain("AAB Genesis one two");
-    expect(columnText(0)).not.toContain("three");
-    expect(columnText(1)).toContain("NIV Matthew one two");
-    expect(columnText(1)).not.toContain("one one");
-    expect(columnText(2)).toContain("NIV Matthew one one");
-    expect(columnText(2)).toContain("NIV Matthew one two");
-    expect(referenceInputs().map((input) => input.value)).toEqual([
-      "Genesis 1:1-2",
-      "Matthew 1:2",
-      "Matthew 1",
-    ]);
-  });
-
-  it("says so when a translation doesn't have the passage's verses", async () => {
-    await open("/en/compare/GEN.1+MAT.1.40?translations=,NIV");
-
-    await waitFor(() =>
-      columnText(1).includes("These verses aren't in this translation.")
-    );
-    expect(columnText(0)).toContain("AAB Genesis one one");
-  });
-
-  it("offers a retry when a passage can't be loaded", async () => {
-    await open("/en/compare/GEN.1+EXO.40");
-
-    await waitFor(() =>
-      columnText(1).includes("Couldn't load this passage in this translation.")
-    );
-    expect(columnText(0)).toContain("AAB Genesis one one");
-    expect(
-      Array.from(columns()[1]!.querySelectorAll("button")).map((b) =>
-        b.textContent?.trim()
-      )
-    ).toContain("Try again");
-  });
-
-  it("changes a passage when a reference is typed, and refuses one it can't read", async () => {
-    const state = await open("/en/compare/GEN.1+MAT.1?translations=,NIV");
-    const input = referenceInputs()[1]!;
-
-    act(() => {
-      input.value = "Matthew 1:2";
-      input.dispatchEvent(new Event("input", { bubbles: true }));
+      columns()[index]?.querySelectorAll(".sb-pe-compare-verse") ?? []
+    ).map((verse) => ({
+      text: verse.textContent?.trim(),
+      inPassage: verse.getAttribute("aria-pressed") === "true",
+    }));
+  const verse = (column: number, number: number) =>
+    Array.from(
+      columns()[column]!.querySelectorAll<HTMLElement>(".sb-pe-compare-verse")
+    ).find(
+      (element) =>
+        element.querySelector(".sb-pe-compare-verse-number")?.textContent ===
+        String(number)
+    )!;
+  const button = (name: string | RegExp) =>
+    Array.from(container.querySelectorAll("button")).find((b) => {
+      // A button's text starts with its icon's name ("addAdd passage").
+      const label = b.getAttribute("aria-label") ?? b.textContent ?? "";
+      return typeof name === "string" ? label.endsWith(name) : name.test(label);
     });
-    act(() => {
-      input.form!.dispatchEvent(
-        new Event("submit", { bubbles: true, cancelable: true })
-      );
-    });
-    expect(path(state)).toBe("/en/compare/GEN.1+MAT.1.2?translations=,NIV");
+  const path = (state: SeedBibleState) =>
+    decodeURIComponent(state.navigation.currentUrl.value.pathname);
+
+  it("shows each passage in the path's translation, with the verses around it faded", async () => {
+    await open("/en/compare/NIV/MAT 1:2+Matt.1");
+
     await waitFor(
-      () => columnText(1) !== "" && !columnText(1).includes("one one")
+      () => columnVerses(0).length > 0 && columnVerses(1).length > 0
     );
-
-    act(() => {
-      input.value = "not a passage";
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    act(() => {
-      input.form!.dispatchEvent(
-        new Event("submit", { bubbles: true, cancelable: true })
-      );
-    });
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      "That doesn't look like a Bible passage."
+    expect(columnVerses(0)).toEqual([
+      { text: "1NIV Matthew 1: 1", inPassage: false },
+      { text: "2NIV Matthew 1: 2", inPassage: true },
+      { text: "3NIV Matthew 1: 3", inPassage: false },
+    ]);
+    expect(columnVerses(1).every((v) => v.inPassage)).toBe(true);
+    expect(container.querySelector("h2")?.textContent).toBe(
+      "Compare Matthew 1:2, Matthew 1"
     );
-    expect(path(state)).toBe("/en/compare/GEN.1+MAT.1.2?translations=,NIV");
   });
 
-  it("adds, removes and re-lays out passages through the URL", async () => {
-    const state = await open("/en/compare/GEN.1+MAT.1?translations=,NIV");
-    const button = (name: string) =>
-      Array.from(container.querySelectorAll("button")).find(
-        // A button's text starts with its icon's name ("addAdd passage").
-        (b) =>
-          b.textContent?.endsWith(name) || b.getAttribute("aria-label") === name
-      )!;
+  it("chooses a passage's verses from a first and a last tapped verse", async () => {
+    const state = await open("/en/compare/AAB/GEN.1+EXO.2");
+    await waitFor(() => columnVerses(0).length > 0);
 
-    act(() => button("Add passage").click());
-    expect(path(state)).toBe(
-      "/en/compare/GEN.1+MAT.1+MAT.1?translations=,NIV,"
-    );
+    act(() => verse(0, 5).click());
+    expect(
+      container.querySelector(".sb-pe-compare-pickbar")?.textContent
+    ).toContain("Now tap the last verse");
+    act(() => verse(0, 2).click());
 
-    act(() => button("Stacked").click());
-    expect(state.app.comparePage.value?.layout).toBe("stacked");
-
-    act(() => button("Remove passage").click());
-    expect(path(state)).toBe(
-      "/en/compare/MAT.1+MAT.1?translations=NIV,&layout=stacked"
-    );
-    expect(columns()).toHaveLength(2);
+    expect(path(state)).toBe("/en/compare/AAB/GEN.1.2-5+EXO.2");
+    expect(container.querySelector(".sb-pe-compare-pickbar")).toBeNull();
   });
 
-  it("asks for a passage when the path names none it can read", async () => {
-    const state = await open("/en/compare/nonsense");
+  it("chooses a single verse from the pick bar", async () => {
+    const state = await open("/en/compare/AAB/GEN.1+EXO.2");
+    await waitFor(() => columnVerses(1).length > 0);
+
+    act(() => verse(1, 3).click());
+    act(() => button("Just Exodus 2:3")!.click());
+
+    expect(path(state)).toBe("/en/compare/AAB/GEN.1+EXO.2.3");
+  });
+
+  it("changes a passage's chapter from the book selector", async () => {
+    const state = await open("/en/compare/AAB/GEN.1+GEN.1.3");
+
+    act(() => button(/^Genesis 1:3: choose a different chapter$/)!.click());
+    await waitFor(() => state.selector.isOpen.value);
+    await act(async () => {
+      await state.selector.selectChapter("EXO", 2);
+    });
+
+    expect(path(state)).toBe("/en/compare/AAB/GEN.1+EXO.2");
+    expect(state.app.comparePage.value).not.toBeNull();
+  });
+
+  it("adds a passage from the book selector, and leaves the page as it was when the user backs out", async () => {
+    const state = await open("/en/compare/AAB/GEN.1");
+
+    act(() => button("Add passage")!.click());
+    await waitFor(() => state.selector.isOpen.value);
+    await act(async () => {
+      await state.selector.setOpen(false);
+    });
+    expect(path(state)).toBe("/en/compare/AAB/GEN.1");
+
+    act(() => button("Add passage")!.click());
+    await waitFor(() => state.selector.isOpen.value);
+    await act(async () => {
+      await state.selector.selectChapter("EXO", 2);
+    });
+    expect(path(state)).toBe("/en/compare/AAB/GEN.1+EXO.2");
+  });
+
+  it("removes a passage, but never the last one", async () => {
+    const state = await open("/en/compare/AAB/GEN.1+EXO.2");
+
+    act(() => button("Remove Genesis 1")!.click());
+
+    expect(path(state)).toBe("/en/compare/AAB/EXO.2");
+    expect(columns()).toHaveLength(1);
+    expect(button(/^Remove /)).toBeUndefined();
+  });
+
+  it("stops offering to add passages at four", async () => {
+    await open("/en/compare/AAB/GEN.1+GEN.1+EXO.2+EXO.2");
+
+    expect(columns()).toHaveLength(4);
+    expect(button("Add passage")).toBeUndefined();
+  });
+
+  it("asks for a passage when the path names none", async () => {
+    const state = await open("/en/compare/AAB");
 
     expect(columns()).toHaveLength(0);
     expect(container.textContent).toContain("Nothing to compare yet");
-    const input = referenceInputs()[0]!;
-    act(() => {
-      input.value = "Matthew 1";
-      input.dispatchEvent(new Event("input", { bubbles: true }));
+    act(() => button("Add passage")!.click());
+    await waitFor(() => state.selector.isOpen.value);
+    await act(async () => {
+      await state.selector.selectChapter("GEN", 1);
     });
-    act(() => {
-      input.form!.dispatchEvent(
-        new Event("submit", { bubbles: true, cancelable: true })
-      );
-    });
-    expect(path(state)).toBe("/en/compare/MAT.1");
+    expect(path(state)).toBe("/en/compare/AAB/GEN.1");
   });
 
-  it("opens as a fullscreen pane, and closing it returns to the reader without its params", async () => {
-    const state = await open(
-      "/en/compare/GEN.1+MAT.1?translations=,NIV&layout=stacked"
+  it("says so when a passage can't be loaded", async () => {
+    await open("/en/compare/AAB/GEN.1+REV.22");
+
+    await waitFor(() =>
+      (columns()[1]?.textContent ?? "").includes(
+        "This passage couldn't be loaded."
+      )
     );
+    expect(columnVerses(0).length).toBeGreaterThan(0);
+  });
+
+  it("opens as a fullscreen pane, and closing it returns to the reader", async () => {
+    const state = await open("/en/compare/AAB/GEN.1+EXO.2");
     expect(
       state.panes.panes.value.some((pane) => pane.id === COMPARE_PANE_ID)
     ).toBe(true);
@@ -227,11 +226,5 @@ describe("ComparePage", () => {
     expect(state.navigation.currentUrl.value.pathname).toBe(
       "/en/AAB/genesis/1"
     );
-    expect(state.navigation.currentUrl.value.searchParams.has("layout")).toBe(
-      false
-    );
-    expect(
-      state.navigation.currentUrl.value.searchParams.has("translations")
-    ).toBe(false);
   });
 });

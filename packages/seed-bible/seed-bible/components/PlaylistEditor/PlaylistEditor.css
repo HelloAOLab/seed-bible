@@ -802,6 +802,19 @@
   }
 }
 
+/* A passage the Compare page can remove: its X at the end of the reference's
+   line. */
+.sb-pe-compare-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+
+.sb-pe-compare-remove {
+  flex-shrink: 0;
+}
+
 .sb-pe-compare-reference-icon {
   font-size: 18px;
   color: var(--sb-primary-color);
