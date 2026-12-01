@@ -277,6 +277,73 @@ describe("importing into a content library", () => {
       ]);
     });
 
+    it("takes the channel's name off video titles, and only that", async () => {
+      const { owner, worker } = await setup();
+      worker.youtube.playlists.set(PLAYLIST, {
+        title: "Sermons",
+        channel: "Grace Church",
+        items: [
+          // The channel that posted it, at the end or the start.
+          {
+            videoId: "end",
+            title: "Gospel of Mark - Chapter 1 | LUMO Gospel Films",
+            channel: "LUMO Gospel Films",
+          },
+          {
+            videoId: "start",
+            title: "LUMO Gospel Films – Gospel of Mark - Chapter 2",
+            channel: "LUMO Gospel Films",
+          },
+          // The playlist's channel, on a video another channel posted.
+          {
+            videoId: "playlist-channel",
+            title: "The Good Shepherd | Grace Church",
+            channel: "Grace Church Media",
+          },
+          // A part after a dash that isn't any channel's name.
+          {
+            videoId: "not-a-name",
+            title: "Grace – The Gift",
+            channel: "LUMO Gospel Films",
+          },
+          // Nothing would be left, so it stays as it is.
+          {
+            videoId: "only-name",
+            title: "LUMO Gospel Films",
+            channel: "LUMO Gospel Films",
+          },
+        ],
+      });
+
+      const preview = await owner.customContent.findPlaylist(
+        `https://www.youtube.com/playlist?list=${PLAYLIST}`
+      );
+      await owner.customContent.importPlaylist(preview);
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.items.value.length === 5
+      );
+
+      const titles = Object.fromEntries(
+        owner.customContent.items.value.map((item) => [
+          item.url.split("=")[1],
+          item.title,
+        ])
+      );
+      expect(titles).toEqual({
+        end: "Gospel of Mark - Chapter 1",
+        start: "Gospel of Mark - Chapter 2",
+        "playlist-channel": "The Good Shepherd",
+        "not-a-name": "Grace – The Gift",
+        "only-name": "LUMO Gospel Films",
+      });
+      // Trimming doesn't lose the passages, which were read from the full titles.
+      expect(
+        owner.customContent.items.value.find((item) => item.url.endsWith("end"))
+          ?.references
+      ).toMatchObject([{ book: "MRK", chapter: 1 }]);
+    });
+
     it("keeps a passage that came from the playlist's title once the editor reads the imported videos", async () => {
       const { owner, worker } = await setup();
       worker.youtube.playlists.set(PLAYLIST, {
