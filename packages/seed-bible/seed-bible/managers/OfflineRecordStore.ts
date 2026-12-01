@@ -125,6 +125,18 @@ export interface ServerRecord<T> {
   payload: T;
 }
 
+/** Everything an owner has, for screens that list it all at once. */
+export interface ListAllResult<T> {
+  items: T[];
+  /**
+   * False when a signed-in account's server copy couldn't be read (offline,
+   * or the request failed), so `items` is only what this device holds and may
+   * be missing records it has never seen. Always true signed out: the device
+   * is the only place that content lives.
+   */
+  complete: boolean;
+}
+
 /**
  * What a feature has to say about its records for the engine to sync them.
  * One object per feature; the engine never imports feature code.
@@ -159,6 +171,9 @@ export interface OfflineRecordStore<T> {
     owner: string,
     collection: string
   ): Promise<StoredRecord<T>[]>;
+
+  /** Every row an owner has, across all collections, tombstones included. */
+  listForOwner(owner: string): Promise<StoredRecord<T>[]>;
 
   /** One row, or null if this device has never seen that record. */
   get(owner: string, address: string): Promise<StoredRecord<T> | null>;
@@ -328,6 +343,47 @@ export function pendingRow<T>({
 }
 
 /**
+ * The records an owner has, combining what the server listed with what this
+ * device holds.
+ *
+ * With no server list (signed out, offline, or the read failed) the device is
+ * all there is, so every live local row counts. With one, the server is the
+ * truth except where a local row still has a change to push: that change is
+ * newer than anything the server holds, so a pending upsert replaces the
+ * server's copy and a pending delete hides it. A synced local row the server
+ * no longer lists was deleted elsewhere and is left out.
+ */
+export function mergeServerWithLocal<T>(
+  server: ServerRecord<T>[] | null,
+  local: StoredRecord<T>[]
+): ServerRecord<T>[] {
+  if (!server) {
+    return local
+      .filter(
+        (row): row is StoredRecord<T> & { payload: T } =>
+          !row.deleted && row.payload !== null
+      )
+      .map((row) => ({ address: row.address, payload: row.payload }));
+  }
+
+  const byAddress = new Map(server.map((record) => [record.address, record]));
+  for (const row of local) {
+    if (!row.pendingOp) {
+      continue;
+    }
+    if (row.deleted || row.payload === null) {
+      byAddress.delete(row.address);
+    } else {
+      byAddress.set(row.address, {
+        address: row.address,
+        payload: row.payload,
+      });
+    }
+  }
+  return [...byAddress.values()];
+}
+
+/**
  * Serializes a value with object keys in sorted order, so two structurally
  * equal records always produce the same string.
  *
@@ -493,6 +549,20 @@ export function createIndexedDbRecordStore<T>(
         .objectStore(RECORDS_STORE)
         .index(COLLECTION_INDEX)
         .getAll(IDBKeyRange.only([owner, collection]))
+    );
+    return rows as StoredRecord<T>[];
+  };
+
+  const listForOwner = async (owner: string): Promise<StoredRecord<T>[]> => {
+    const transaction = await connection.transaction(RECORDS_STORE, "readonly");
+    // IndexedDB orders every array after every string, so `[owner, []]` sorts
+    // after `[owner, <any collection>]` and this range spans all of them. Reusing
+    // the collection index this way avoids a schema bump for an owner index.
+    const rows = await requestToPromise(
+      transaction
+        .objectStore(RECORDS_STORE)
+        .index(COLLECTION_INDEX)
+        .getAll(IDBKeyRange.bound([owner], [owner, []]))
     );
     return rows as StoredRecord<T>[];
   };
@@ -678,6 +748,7 @@ export function createIndexedDbRecordStore<T>(
 
   return {
     listForCollection,
+    listForOwner,
     get,
     put,
     delete: deleteRow,
@@ -875,6 +946,10 @@ export function createInMemoryRecordStore<T>(): OfflineRecordStore<T> {
   return {
     listForCollection,
 
+    async listForOwner(owner) {
+      return [...rows.values()].filter((row) => row.owner === owner);
+    },
+
     async get(owner, address) {
       return rows.get(recordKey(owner, address)) ?? null;
     },
@@ -997,6 +1072,7 @@ export function withMemoryFallback<T>(
   return {
     listForCollection: (owner, collection) =>
       run((s) => s.listForCollection(owner, collection)),
+    listForOwner: (owner) => run((s) => s.listForOwner(owner)),
     get: (owner, address) => run((s) => s.get(owner, address)),
     put: (record) => run((s) => s.put(record)),
     delete: (owner, address) => run((s) => s.delete(owner, address)),
