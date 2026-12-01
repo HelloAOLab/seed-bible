@@ -26,6 +26,14 @@ export const importItemInputSchema = z.object({
   author: z.string().max(200).optional(),
   categoryIds: z.array(z.string()).max(20).optional(),
   references: z.array(contentReferenceSchema).max(50).optional(),
+  /** A thumbnail, for a video whose details came with it (a playlist's). */
+  image: z.string().max(MAX_CONTENT_URL_LENGTH).optional(),
+  /**
+   * For a video from a YouTube playlist: the playlist. Its details came
+   * with the playlist, so the link isn't previewed again, and passages
+   * given were already found from its title.
+   */
+  playlist: z.object({ playlistId: z.string().min(1).max(100) }).optional(),
   /** For a page found in Common Crawl: where its saved copy is. */
   site: z
     .object({
@@ -166,3 +174,33 @@ export const pickSitePagesRequestSchema = z.object({
 });
 
 export type PickSitePagesRequest = z.infer<typeof pickSitePagesRequestSchema>;
+
+/** Most videos one playlist lookup lists; YouTube hands them over 50 at a time. */
+export const MAX_PLAYLIST_VIDEOS = 1000;
+
+export const playlistVideoSchema = z.object({
+  videoId: z.string(),
+  url: z.string(),
+  title: z.string(),
+  description: z.string(),
+  /** Where the video sits in the playlist, from 0. */
+  position: z.number().int().nonnegative(),
+  thumbnail: z.string().optional(),
+  /** The channel that posted the video, which may not be the playlist's. */
+  channelTitle: z.string().optional(),
+});
+
+export type PlaylistVideo = z.infer<typeof playlistVideoSchema>;
+
+/** A YouTube playlist's public videos, in playlist order. */
+export const playlistLookupSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string(),
+  channelTitle: z.string().optional(),
+  videos: z.array(playlistVideoSchema),
+  /** The playlist has more than {@link MAX_PLAYLIST_VIDEOS}; only the first are listed. */
+  capped: z.boolean(),
+});
+
+export type PlaylistLookup = z.infer<typeof playlistLookupSchema>;
