@@ -1305,12 +1305,15 @@
 /* Too narrow for a side column (a tablet held upright, a narrow window): the
    player goes above the scripture and stays there while the chapter scrolls
    under it. The slot is a solid strip the width of the reader, so the text
-   disappears under it instead of showing around the card's rounded corners. */
+   disappears under it instead of showing around the card's rounded corners.
+   Its top padding keeps the card's border clear of the reader's top edge once
+   it sticks; the matching negative margin keeps the card where it starts. */
 .sb-bible-reader-content--inline-video .sb-inline-video-slot {
   order: -1;
   box-sizing: border-box;
   width: 100%;
-  padding-bottom: 0.5rem;
+  margin-top: -1rem;
+  padding: 1rem 0 0.5rem;
   background: var(--sb-reader-background);
   position: sticky;
   top: 0;
@@ -1339,7 +1342,8 @@
 
     & > .sb-inline-video-slot {
       top: 1rem;
-      padding-bottom: 0;
+      margin-top: 0;
+      padding: 0;
       background: none;
     }
 
@@ -1368,7 +1372,8 @@
       min-width: 18rem;
       max-width: 22.5rem;
       top: 1rem;
-      padding-bottom: 0;
+      margin-top: 0;
+      padding: 0;
       background: none;
     }
 
@@ -1406,7 +1411,8 @@
       flex: 0 0 min(45%, 22.5rem);
       align-self: flex-start;
       top: 0.5rem;
-      padding-bottom: 0;
+      margin-top: 0;
+      padding: 0;
       background: none;
     }
 
