@@ -181,6 +181,154 @@ describe("PlaylistLinkContent", () => {
     expect(onTimeUpdate).toHaveBeenLastCalledWith(33.2);
   });
 
+  function renderPlayer(
+    url: string,
+    props: { paused?: boolean; onPlay?: () => void } = {}
+  ) {
+    act(() => {
+      render(<PlaylistLinkContent url={url} {...props} />, container);
+    });
+  }
+
+  const messagesSentTo = (spy: {
+    mock: { calls: unknown[][] };
+  }): Record<string, unknown>[] =>
+    spy.mock.calls.map(([message]) => JSON.parse(message as string));
+
+  const sendFrom = (iframe: HTMLIFrameElement, origin: string, data: unknown) =>
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin,
+          source: iframe.contentWindow,
+          data: JSON.stringify(data),
+        })
+      );
+    });
+
+  it("asks a YouTube video to pause, keeping its place, once it's paused", () => {
+    renderPlayer("https://www.youtube.com/watch?v=abc123", { paused: false });
+    const iframe = container.querySelector("iframe")!;
+    expect(new URL(iframe.src).searchParams.get("enablejsapi")).toBe("1");
+    const post = vi.spyOn(iframe.contentWindow!, "postMessage");
+
+    renderPlayer("https://www.youtube.com/watch?v=abc123", { paused: true });
+
+    expect(container.querySelector("iframe")).toBe(iframe);
+    expect(messagesSentTo(post)).toContainEqual({
+      event: "command",
+      func: "pauseVideo",
+      args: [],
+    });
+    expect(post.mock.calls.at(-1)![1]).toBe("https://www.youtube.com");
+  });
+
+  it("asks a Vimeo video to pause once it's paused", () => {
+    renderPlayer("https://vimeo.com/12345", { paused: false });
+    const iframe = container.querySelector("iframe")!;
+    const post = vi.spyOn(iframe.contentWindow!, "postMessage");
+
+    renderPlayer("https://vimeo.com/12345", { paused: true });
+
+    expect(messagesSentTo(post)).toContainEqual({ method: "pause" });
+    expect(post.mock.calls.at(-1)![1]).toBe("https://player.vimeo.com");
+  });
+
+  it("pauses a video file once it's paused", () => {
+    renderPlayer("https://example.com/clip.mp4", { paused: false });
+    const video = container.querySelector("video")!;
+    Object.defineProperty(video, "paused", {
+      value: false,
+      configurable: true,
+    });
+    const pause = vi.spyOn(video, "pause").mockImplementation(() => {});
+
+    renderPlayer("https://example.com/clip.mp4", { paused: true });
+
+    expect(pause).toHaveBeenCalledOnce();
+  });
+
+  it("reports a YouTube video starting to play once per start, not on every status update", () => {
+    const onPlay = vi.fn();
+    renderPlayer("https://www.youtube.com/watch?v=abc123", { onPlay });
+    const iframe = container.querySelector("iframe")!;
+    const youtube = "https://www.youtube.com";
+
+    sendFrom(iframe, "https://evil.example", {
+      event: "onStateChange",
+      info: 1,
+    });
+    expect(onPlay).not.toHaveBeenCalled();
+
+    sendFrom(iframe, youtube, { event: "onStateChange", info: 1 });
+    sendFrom(iframe, youtube, {
+      event: "infoDelivery",
+      info: { playerState: 1 },
+    });
+    expect(onPlay).toHaveBeenCalledOnce();
+
+    // Paused (2), then played again.
+    sendFrom(iframe, youtube, { event: "onStateChange", info: 2 });
+    sendFrom(iframe, youtube, {
+      event: "infoDelivery",
+      info: { playerState: 1 },
+    });
+    expect(onPlay).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a Vimeo video playing once it's listened for play", () => {
+    const onPlay = vi.fn();
+    renderPlayer("https://vimeo.com/12345", { onPlay });
+    const iframe = container.querySelector("iframe")!;
+    const post = vi.spyOn(iframe.contentWindow!, "postMessage");
+    const vimeo = "https://player.vimeo.com";
+
+    sendFrom(iframe, vimeo, { event: "ready" });
+    expect(messagesSentTo(post)).toContainEqual({
+      method: "addEventListener",
+      value: "play",
+    });
+
+    sendFrom(iframe, vimeo, { event: "play" });
+    expect(onPlay).toHaveBeenCalledOnce();
+  });
+
+  it("reports a video file playing", () => {
+    const onPlay = vi.fn();
+    renderPlayer("https://example.com/clip.mp4", { onPlay });
+
+    act(() => {
+      container.querySelector("video")!.dispatchEvent(new Event("play"));
+    });
+
+    expect(onPlay).toHaveBeenCalledOnce();
+  });
+
+  it("keeps asking YouTube to send its messages until it answers", () => {
+    vi.useFakeTimers();
+    try {
+      renderPlayer("https://www.youtube.com/watch?v=abc123", {
+        onPlay: () => {},
+      });
+      const iframe = container.querySelector("iframe")!;
+      const post = vi.spyOn(iframe.contentWindow!, "postMessage");
+      const asks = () =>
+        messagesSentTo(post).filter((m) => m.event === "listening").length;
+
+      vi.advanceTimersByTime(750);
+      expect(asks()).toBe(3);
+
+      sendFrom(iframe, "https://www.youtube.com", {
+        event: "infoDelivery",
+        info: { currentTime: 1 },
+      });
+      vi.advanceTimersByTime(1000);
+      expect(asks()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("leaves a plain video link's URL alone when no playback options are given", () => {
     act(() => {
       render(

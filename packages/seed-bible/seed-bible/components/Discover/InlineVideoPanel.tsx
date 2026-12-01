@@ -23,12 +23,18 @@ const resumePositions = new WeakMap<DiscoverInlineVideo, number>();
 export function InlineVideoPanel(props: {
   video: DiscoverInlineVideo;
   onClose: () => void;
+  /** Paused for the reader (see `DiscoverManager.inlineVideoPaused`). */
+  paused?: boolean;
+  /** Runs whenever the video starts or resumes playing. */
+  onPlay?: () => void;
 }) {
-  const { video, onClose } = props;
+  const { video, onClose, paused, onPlay } = props;
   const { t } = useI18n();
   // Read once: the position keeps updating while this player plays, and
-  // feeding it back into the player's URL would reload it.
+  // feeding it back into the player's URL would reload it. A player drawn
+  // again while paused (its tab came back on screen) waits for a press.
   const [startAt] = useState(() => resumePositions.get(video));
+  const [autoplay] = useState(() => !paused);
   const isVideo = resolveLinkMedia(video.url).kind !== "link";
 
   return (
@@ -54,9 +60,11 @@ export function InlineVideoPanel(props: {
         <PlaylistLinkContent
           url={video.url}
           title={video.title}
-          autoplay
+          autoplay={autoplay}
           startAt={startAt}
           onTimeUpdate={(seconds) => resumePositions.set(video, seconds)}
+          paused={paused}
+          onPlay={onPlay}
         />
       </div>
     </section>

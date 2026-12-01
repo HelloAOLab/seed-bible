@@ -4214,20 +4214,17 @@ export function BibleReader(props: BibleReaderProps) {
     ) : null;
 
   // A video playing inline shows in one reader only, so a split view never
-  // plays it twice: the one for the tab it was started from, while that tab
-  // is on screen, or else the selected tab's. It doesn't follow the selection
-  // between the two sides of a split view, which would restart it.
+  // plays it twice: the one for the tab it was started from. It stays with
+  // that tab rather than following the selection, so it never ends up beside
+  // a chapter it has nothing to do with (while that tab is off screen it's
+  // paused; see inlineVideoAutoPause). The selected tab's reader has it only
+  // when nothing recorded where it started.
   const playingInlineVideo =
     state && !isMinimalEmbed ? state.discover.inlineVideo.value : null;
   const inlineVideoHere = (() => {
     if (!state || !playingInlineVideo || currentSlot.tab == null) return false;
     const ownerTabId = state.discover.inlineVideoTabId.value;
-    const ownerOnScreen =
-      ownerTabId != null &&
-      state.app.effectiveSlots.value.some(
-        (slot) => slot.tab?.id === ownerTabId
-      );
-    return ownerOnScreen
+    return ownerTabId != null
       ? currentSlot.tab.id === ownerTabId
       : state.tabs.selectedTabId.value === currentSlot.tab.id;
   })();
@@ -4238,6 +4235,8 @@ export function BibleReader(props: BibleReaderProps) {
         key={inlineVideo.id}
         video={inlineVideo}
         onClose={state.discover.closeInlineVideo}
+        paused={state.discover.inlineVideoPaused.value}
+        onPlay={state.discover.markInlineVideoPlaying}
       />
     ) : null;
   const inlineVideoSlotRef = usePublishSlotHeight();

@@ -3474,7 +3474,7 @@ describe("BibleReader", () => {
     expect(player()).toBeNull();
   });
 
-  it("moves the inline video to the selected tab once the tab it started in is off screen", () => {
+  it("keeps the inline video with the tab it started in, even once that tab leaves the screen", () => {
     const { discover, player, selectedTabId, effectiveSlots } =
       renderReaderWithInlineVideo({
         compact: false,
@@ -3490,7 +3490,37 @@ describe("BibleReader", () => {
       selectedTabId.value = "tab-1";
     });
 
-    expect(player()).not.toBeNull();
+    expect(player()).toBeNull();
+    expect(discover.inlineVideo.value).toEqual(inlineVideo);
+  });
+
+  it("waits for a press when a paused inline video is drawn again", () => {
+    const { discover, player, isCompactReader } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()!.querySelector("iframe")!;
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.youtube.com",
+          source: iframe.contentWindow,
+          data: JSON.stringify({
+            event: "infoDelivery",
+            info: { currentTime: 42.9 },
+          }),
+        })
+      );
+    });
+
+    act(() => discover.pauseInlineVideo());
+    act(() => {
+      isCompactReader.value = false;
+    });
+
+    const redrawn = new URL(player()!.querySelector("iframe")!.src);
+    expect(redrawn.searchParams.get("start")).toBe("42");
+    expect(redrawn.searchParams.get("autoplay")).toBeNull();
   });
 
   it("carries on from the same moment when turning the phone switches the reader's layout", () => {

@@ -1,4 +1,5 @@
 import { createBibleSelectorState } from "../managers/BibleSelectorManager";
+import { startInlineVideoAutoPause } from "./inlineVideoAutoPause";
 import type { BibleSelectorState } from "../managers/BibleSelectorManager";
 import {
   createBibleDataManager,
@@ -1972,6 +1973,25 @@ export function createSeedBibleState(
       return [preferred];
     }
     return tabsLayout.slots.value;
+  });
+
+  const disposeInlineVideoAutoPause = startInlineVideoAutoPause({
+    discover,
+    audioPlayback,
+    readerCovered: computed(
+      () =>
+        isCompactReader.value &&
+        (panes.panes.value.length > 0 ||
+          sidebar.isMobileOpen.value ||
+          sidebar.isChatPanelOpen.value ||
+          selector.isOpen.value)
+    ),
+    onScreenTabIds: computed(() =>
+      effectiveSlots.value.flatMap((slot) => (slot.tab ? [slot.tab.id] : []))
+    ),
+    openTabIds: computed(() => tabs.tabs.value.map((tab) => tab.id)),
+    isPlaylistPlaying: computed(() => !!playlists.playing.value),
+    document: typeof document === "undefined" ? undefined : document,
   });
 
   const effectiveSlotLayout = computed<TabSlotLayoutId>(() => {
@@ -4112,6 +4132,7 @@ export function createSeedBibleState(
       i18n.dispose();
       disposeReadingTicker();
       disposeLayoutAttribute();
+      disposeInlineVideoAutoPause();
     },
     app: {
       createSharedSession: handleCreateSharedSession,

@@ -4,9 +4,11 @@ import { resolveLinkMedia } from "../../managers/resolveLinkMedia";
 import type { LinkPreview } from "../../managers/linkPreview";
 import { safeImageUrl } from "../../managers/safeImageUrl";
 import { Button } from "../Button/Button";
-import { useRef } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import {
-  useYouTubeCurrentTime,
+  embedProvider,
+  pauseEmbed,
+  useEmbedMessages,
   withEmbedPlayback,
   withVideoStart,
 } from "./embedPlayback";
@@ -27,7 +29,9 @@ import {
  *
  * For a video, `autoplay` and `startAt` (seconds) control how it starts, and
  * `onTimeUpdate` reports its position while it plays: always for a video
- * file, for YouTube when YouTube answers, and not for Vimeo.
+ * file, for YouTube when YouTube answers, and not for Vimeo. Setting `paused`
+ * pauses it where it is (YouTube and Vimeo when they answer), and `onPlay`
+ * runs whenever it starts or resumes playing.
  */
 export function PlaylistLinkContent(props: {
   url: string;
@@ -37,20 +41,34 @@ export function PlaylistLinkContent(props: {
   autoplay?: boolean;
   startAt?: number;
   onTimeUpdate?: (seconds: number) => void;
+  paused?: boolean;
+  onPlay?: () => void;
 }) {
   const { t } = useI18n();
   const media = resolveLinkMedia(props.url);
+  const provider = media.kind === "embed" ? embedProvider(media.url) : null;
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  useYouTubeCurrentTime(
-    iframeRef,
-    media.kind === "embed" ? props.onTimeUpdate : undefined
-  );
+  const videoRef = useRef<HTMLVideoElement>(null);
+  useEmbedMessages(iframeRef, provider, {
+    onTime: props.onTimeUpdate,
+    onPlay: props.onPlay,
+  });
+
+  const { paused } = props;
+  useEffect(() => {
+    if (!paused) return;
+    const video = videoRef.current;
+    if (video && !video.paused) video.pause();
+    const iframe = iframeRef.current;
+    if (iframe && provider) pauseEmbed(iframe, provider);
+  }, [paused, provider]);
 
   if (media.kind === "video") {
-    const { onTimeUpdate } = props;
+    const { onTimeUpdate, onPlay } = props;
     return (
       <div className="sb-play-playlist-content-embed">
         <video
+          ref={videoRef}
           className="sb-play-playlist-content-video"
           src={withVideoStart(media.url, props.startAt)}
           controls
@@ -61,6 +79,7 @@ export function PlaylistLinkContent(props: {
               ? (event) => onTimeUpdate(event.currentTarget.currentTime)
               : undefined
           }
+          onPlay={onPlay}
         />
       </div>
     );
@@ -77,7 +96,10 @@ export function PlaylistLinkContent(props: {
               ? withEmbedPlayback(media.url, {
                   autoplay: props.autoplay,
                   startAt: props.startAt,
-                  reportTime: !!props.onTimeUpdate,
+                  enableMessages:
+                    !!props.onTimeUpdate ||
+                    !!props.onPlay ||
+                    props.paused !== undefined,
                 })
               : media.url
           }

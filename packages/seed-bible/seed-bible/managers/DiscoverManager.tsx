@@ -245,6 +245,17 @@ export interface DiscoverManager {
   playInline: (video: DiscoverInlineVideo) => void;
   /** Closes the inline player. */
   closeInlineVideo: () => void;
+  /**
+   * Whether the inline video was paused for the reader, rather than by the
+   * reader pressing pause: the reader was covered, the video's tab left the
+   * screen, something else started playing, or the app went to the
+   * background. A paused player that is drawn again doesn't start by itself.
+   */
+  inlineVideoPaused: ReadonlySignal<boolean>;
+  /** Pauses the inline video (see {@link inlineVideoPaused}). */
+  pauseInlineVideo: () => void;
+  /** Records that the inline video is playing again, e.g. the reader pressed play. */
+  markInlineVideoPlaying: () => void;
 }
 
 /** How many distinct chapters (including UI locale) stay cached per session. */
@@ -326,6 +337,7 @@ export function createDiscoverManager(
   const scrollToVerse = signal<DiscoverScrollTarget | null>(null);
   const inlineVideo = signal<DiscoverInlineVideo | null>(null);
   const inlineVideoTabId = signal<string | null>(null);
+  const inlineVideoPaused = signal(false);
   // One answer per provider per chapter. Later registrations and a return
   // visit reuse it; a failed lookup is dropped so the next visit can retry.
   // `chapterOrder` is oldest first and caps how many chapter keys we keep,
@@ -481,13 +493,22 @@ export function createDiscoverManager(
         if (inlineVideo.peek()?.id === video.id) return;
         inlineVideoTabId.value = options.selectedTabId?.() ?? null;
         inlineVideo.value = video;
+        inlineVideoPaused.value = false;
       });
     },
     closeInlineVideo() {
       batch(() => {
         inlineVideo.value = null;
         inlineVideoTabId.value = null;
+        inlineVideoPaused.value = false;
       });
+    },
+    inlineVideoPaused,
+    pauseInlineVideo() {
+      if (inlineVideo.peek()) inlineVideoPaused.value = true;
+    },
+    markInlineVideoPlaying() {
+      if (inlineVideo.peek()) inlineVideoPaused.value = false;
     },
 
     async *discover(

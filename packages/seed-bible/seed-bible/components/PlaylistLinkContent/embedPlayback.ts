@@ -6,18 +6,48 @@ export interface EmbedPlaybackOptions {
   autoplay?: boolean;
   /** Seconds into the video to start from. */
   startAt?: number;
-  /** Ask YouTube to report the playback position (see {@link useYouTubeCurrentTime}). */
-  reportTime?: boolean;
+  /**
+   * Turn on YouTube's message channel, which {@link useEmbedMessages} uses to
+   * learn the position and when the video plays, and {@link pauseEmbed} to
+   * pause it.
+   */
+  enableMessages?: boolean;
 }
 
 const YOUTUBE_ORIGIN = "https://www.youtube.com";
+const VIMEO_ORIGIN = "https://player.vimeo.com";
+
+/** YouTube's player state code for "playing". */
+const YOUTUBE_PLAYING = 1;
+
+/**
+ * How long, and how often, to keep asking YouTube to start sending messages.
+ * The player inside the frame isn't always ready for the first ask, so
+ * YouTube's own IFrame API script also repeats it until the player answers.
+ */
+const YOUTUBE_LISTEN_RETRY_MS = 250;
+const YOUTUBE_LISTEN_GIVE_UP_MS = 5000;
+
+export type EmbedProvider = "youtube" | "vimeo";
 
 function isYouTubeEmbed(url: URL): boolean {
   return url.origin === YOUTUBE_ORIGIN && url.pathname.startsWith("/embed/");
 }
 
+/** Which video site an embed URL from `resolveLinkMedia` plays on, if a known one. */
+export function embedProvider(embedUrl: string): EmbedProvider | null {
+  try {
+    const url = new URL(embedUrl);
+    if (isYouTubeEmbed(url)) return "youtube";
+    if (url.origin === VIMEO_ORIGIN) return "vimeo";
+  } catch {
+    // Not a URL; not a known provider.
+  }
+  return null;
+}
+
 /**
- * Adds autoplay, a start time and position reporting to a YouTube or Vimeo
+ * Adds autoplay, a start time and the message channel to a YouTube or Vimeo
  * embed URL from `resolveLinkMedia`. Other URLs come back unchanged.
  */
 export function withEmbedPlayback(
@@ -35,14 +65,14 @@ export function withEmbedPlayback(
   if (isYouTubeEmbed(url)) {
     if (options.autoplay) url.searchParams.set("autoplay", "1");
     if (startAt > 0) url.searchParams.set("start", String(startAt));
-    if (options.reportTime && typeof window !== "undefined") {
+    if (options.enableMessages && typeof window !== "undefined") {
       url.searchParams.set("enablejsapi", "1");
       url.searchParams.set("origin", window.location.origin);
     }
     return url.toString();
   }
 
-  if (url.hostname === "player.vimeo.com") {
+  if (url.origin === VIMEO_ORIGIN) {
     if (options.autoplay) url.searchParams.set("autoplay", "1");
     if (startAt > 0) url.hash = `t=${startAt}s`;
     return url.toString();
@@ -57,36 +87,99 @@ export function withVideoStart(videoUrl: string, startAt?: number): string {
   return start > 0 ? `${videoUrl.split("#")[0]}#t=${start}` : videoUrl;
 }
 
-/**
- * Calls `onTime` with a YouTube embed's playback position as it plays.
- *
- * Uses the messages YouTube's player sends to the page once asked to
- * ("listening"), which is what YouTube's own IFrame API script does under the
- * hood. Loading that script instead would run YouTube's code on our origin,
- * next to the reader's session. If YouTube ever stops answering, nothing is
- * reported and callers simply don't learn the position.
- */
-export function useYouTubeCurrentTime(
-  iframeRef: RefObject<HTMLIFrameElement>,
-  onTime: ((seconds: number) => void) | undefined
+function post(
+  iframe: HTMLIFrameElement,
+  provider: EmbedProvider,
+  message: object
 ) {
-  const onTimeRef = useRef(onTime);
-  onTimeRef.current = onTime;
-  const enabled = !!onTime;
+  iframe.contentWindow?.postMessage(
+    JSON.stringify(message),
+    provider === "youtube" ? YOUTUBE_ORIGIN : VIMEO_ORIGIN
+  );
+}
+
+/**
+ * Asks an embedded YouTube or Vimeo player to pause, keeping its place. A
+ * YouTube embed only listens when its URL turned on the message channel
+ * (`enableMessages`).
+ */
+export function pauseEmbed(iframe: HTMLIFrameElement, provider: EmbedProvider) {
+  if (provider === "youtube") {
+    post(iframe, provider, { event: "command", func: "pauseVideo", args: [] });
+  } else {
+    post(iframe, provider, { method: "pause" });
+  }
+}
+
+/**
+ * Listens to an embedded YouTube or Vimeo player: `onTime` gets YouTube's
+ * playback position as it plays (Vimeo's isn't asked for), and `onPlay` runs
+ * whenever either starts or resumes playing.
+ *
+ * Uses the messages the players send to the page once asked to, which is
+ * what their own API scripts do under the hood. Loading those scripts instead
+ * would run the sites' code on our origin, next to the reader's session. If a
+ * player never answers, nothing is reported.
+ */
+export function useEmbedMessages(
+  iframeRef: RefObject<HTMLIFrameElement>,
+  provider: EmbedProvider | null,
+  handlers: {
+    onTime?: (seconds: number) => void;
+    onPlay?: () => void;
+  }
+) {
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+  const enabled = !!(handlers.onTime || handlers.onPlay);
 
   useEffect(() => {
     const iframe = iframeRef.current;
-    if (!iframe || !enabled) return;
+    if (!iframe || !provider || !enabled) return;
+
+    let answered = false;
+    // YouTube repeats its state in every status update, so a late "playing"
+    // can land just after a pause was sent. Only a change into playing counts.
+    let youtubeState: unknown = null;
+    const youtubeStateIs = (state: unknown) => {
+      const startedPlaying =
+        state === YOUTUBE_PLAYING && youtubeState !== YOUTUBE_PLAYING;
+      youtubeState = state;
+      if (startedPlaying) handlersRef.current.onPlay?.();
+    };
+    let retry: ReturnType<typeof setInterval> | undefined;
+    const stopRetrying = () => {
+      if (retry !== undefined) clearInterval(retry);
+      retry = undefined;
+    };
 
     const startListening = () => {
-      iframe.contentWindow?.postMessage(
-        JSON.stringify({ event: "listening", id: 1, channel: "widget" }),
-        YOUTUBE_ORIGIN
-      );
+      if (provider === "youtube") {
+        answered = false;
+        stopRetrying();
+        const ask = () =>
+          post(iframe, provider, {
+            event: "listening",
+            id: 1,
+            channel: "widget",
+          });
+        ask();
+        const startedAt = Date.now();
+        retry = setInterval(() => {
+          if (answered || Date.now() - startedAt > YOUTUBE_LISTEN_GIVE_UP_MS) {
+            stopRetrying();
+            return;
+          }
+          ask();
+        }, YOUTUBE_LISTEN_RETRY_MS);
+      } else {
+        post(iframe, provider, { method: "addEventListener", value: "play" });
+      }
     };
 
     const onMessage = (event: MessageEvent) => {
-      if (event.origin !== YOUTUBE_ORIGIN) return;
+      const origin = provider === "youtube" ? YOUTUBE_ORIGIN : VIMEO_ORIGIN;
+      if (event.origin !== origin) return;
       if (event.source !== iframe.contentWindow) return;
       let data: unknown = event.data;
       if (typeof data === "string") {
@@ -96,10 +189,30 @@ export function useYouTubeCurrentTime(
           return;
         }
       }
-      const currentTime = (data as { info?: { currentTime?: unknown } } | null)
-        ?.info?.currentTime;
+      if (!data || typeof data !== "object") return;
+      const message = data as { event?: unknown; info?: unknown };
+
+      if (provider === "vimeo") {
+        // Vimeo is ready for listeners only once it says so.
+        if (message.event === "ready") startListening();
+        if (message.event === "play") handlersRef.current.onPlay?.();
+        return;
+      }
+
+      answered = true;
+      stopRetrying();
+      if (message.event === "onStateChange") {
+        youtubeStateIs(message.info);
+        return;
+      }
+      const info = message.info as
+        | { currentTime?: unknown; playerState?: unknown }
+        | null
+        | undefined;
+      if (info && "playerState" in info) youtubeStateIs(info.playerState);
+      const currentTime = info?.currentTime;
       if (typeof currentTime === "number" && Number.isFinite(currentTime)) {
-        onTimeRef.current?.(currentTime);
+        handlersRef.current.onTime?.(currentTime);
       }
     };
 
@@ -108,8 +221,9 @@ export function useYouTubeCurrentTime(
     // In case the player loaded before this ran.
     startListening();
     return () => {
+      stopRetrying();
       window.removeEventListener("message", onMessage);
       iframe.removeEventListener("load", startListening);
     };
-  }, [iframeRef, enabled]);
+  }, [iframeRef, provider, enabled]);
 }
