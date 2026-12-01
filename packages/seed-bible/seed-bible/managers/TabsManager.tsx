@@ -379,7 +379,7 @@ export interface TabsManager {
   ) => ReaderTab;
 
   /**
-   * Creates a reading state that belongs to no tab, for showing a second
+   * Creates a reading state that belongs to no tab, for showing another
    * passage beside a tab's own (a playing playlist's compare step). It shows
    * the user's highlights and notes like any tab, but nothing about it is
    * saved or put in the URL. Whoever creates it disposes it.
@@ -389,10 +389,11 @@ export interface TabsManager {
   ) => BibleReadingState;
 
   /**
-   * Shows `readingState` inside `tab`, beside the tab's own (a compare step's
-   * second passage), so the user can work in either. Selecting verses in one
-   * clears the other's selection, so only one is ever selected. Returns a
-   * function that ends this.
+   * Shows `readingState` inside `tab`, beside the tab's own and any others
+   * shown there (a compare step's passages after the first), so the user can
+   * work in any of them. Selecting verses in one clears the others'
+   * selections, so only one is ever selected. Returns a function that ends
+   * this.
    */
   attachReadingState: (
     tab: ReaderTab,
@@ -400,8 +401,8 @@ export interface TabsManager {
   ) => () => void;
 
   /**
-   * The reading state in `tab` the user is working in: the one shown beside
-   * the tab's own when they last selected verses or opened a footnote or note
+   * The reading state in `tab` the user is working in: one shown beside the
+   * tab's own when they last selected verses or opened a footnote or note
    * there, else the tab's own. What the verse toolbar, the note editor and
    * Discover act on; chapter navigation stays with the tab's own.
    */
@@ -863,10 +864,10 @@ export function createTabs(
       // switch while on it — would immediately replace the address bar with
       // a reading URL, since a reading tab always exists underneath.
       //
-      // `leaveStaticPage` is the escape hatch: a genuine tab-focus change (the
-      // user picked a different tab, or navigated via search) should win over
-      // this guard and take the user back to the reader — see the tab-focus
-      // effect below, the only caller that ever passes it.
+      // A tab's own moves never replace such a page. Only two callers pass
+      // `leaveStaticPage` to override this guard and return to the reader: a
+      // genuine tab-focus change (see the tab-focus effect below) and the
+      // public `leaveStaticPage()`.
       if (
         !pathOverride &&
         !options.leaveStaticPage &&
@@ -953,7 +954,8 @@ export function createTabs(
   // position signals): tears down the previous tab's subscription, and commits
   // a `replace` so the URL reflects the newly-focused tab without adding a
   // history entry. Real navigations within the tab arrive via `onNavigate` and
-  // push a single entry each.
+  // push a single entry each, except while a page with its own address is
+  // showing: a tab's own moves never replace it, so they write nothing.
   let hasFocusedTabBefore = false;
   effect(() => {
     const readingState = selectedTab.value?.readingState;
@@ -968,11 +970,20 @@ export function createTabs(
     // tab, or navigated via search — so it should leave a static page for the
     // position now being shown instead of leaving it stuck behind the URL.
     // Restoring the saved tabs is the exception: it is the tail end of mount,
-    // not a navigation, so it must not count as a focus change either.
-    const leaveStaticPage = hasFocusedTabBefore && !restoringStoredTabs;
+    // not a navigation, so it must not count as a focus change either. So is
+    // the playlist editor, which stays open over whichever tab is selected
+    // (it moves that tab to the open step) and reads its screen from the
+    // address, so writing the new tab's chapter there would close it.
+    const leaveStaticPage =
+      hasFocusedTabBefore &&
+      !restoringStoredTabs &&
+      !parsePlaylistPagePath(
+        navigation.currentUrl.peek().pathname,
+        navigation.basePath
+      )?.edit;
 
     const dispose = readingState.onNavigate((options) =>
-      commitSelectedTabToUrl({ ...options, leaveStaticPage })
+      commitSelectedTabToUrl(options)
     );
     commitSelectedTabToUrl({ replace: true, leaveStaticPage });
     hasFocusedTabBefore = true;
@@ -1406,7 +1417,7 @@ export function createTabs(
 
 /**
  * Tracks reading states shown inside a tab beside its own (a compare step's
- * second passage) and which of a tab's reading states the user is working in.
+ * passages after the first) and which of a tab's reading states the user is working in.
  * The {@link TabsManager} methods of the same names.
  */
 /**
@@ -1453,7 +1464,7 @@ function copyDecorations(
 }
 
 /**
- * Shares a reader shown beside a tab's own (a compare step's second passage)
+ * Shares a reader shown beside a tab's own (one of a compare step's passages)
  * through the tab's shared session, which publishes only the tab's own
  * decorations: everything decorated beside goes into the tab's own to be
  * published, and what comes in for the chapter beside is copied out to it.
@@ -1481,11 +1492,17 @@ export function createAttachedReadingStates(): Pick<
   TabsManager,
   "attachReadingState" | "activeReadingState" | "focusReadingState"
 > {
-  /** Reading states shown inside a tab beside its own, by tab id. */
+  /**
+   * Reading states shown inside a tab beside its own, by tab id, with the
+   * one of them the user is working in (null for the tab's own).
+   */
   const attachedReadingStates = signal<
     ReadonlyMap<
       string,
-      { readingState: BibleReadingState; active: Signal<boolean> }
+      {
+        readingStates: readonly BibleReadingState[];
+        active: Signal<BibleReadingState | null>;
+      }
     >
   >(new Map());
 
@@ -1493,17 +1510,30 @@ export function createAttachedReadingStates(): Pick<
     tab: ReaderTab,
     readingState: BibleReadingState
   ): (() => void) => {
-    const active = signal(false);
+    const current = attachedReadingStates.peek().get(tab.id);
+    const active = current?.active ?? signal<BibleReadingState | null>(null);
     attachedReadingStates.value = new Map(attachedReadingStates.peek()).set(
       tab.id,
-      { readingState, active }
+      {
+        readingStates: [...(current?.readingStates ?? []), readingState],
+        active,
+      }
     );
     const stopAttached = effect(() => {
       if (readingState.selectedVerses.value.length > 0) {
         untracked(() => {
-          active.value = true;
-          if (tab.readingState.selectedVerses.peek().length > 0) {
-            tab.readingState.clearSelectedVerses();
+          active.value = readingState;
+          const others = [
+            tab.readingState,
+            ...(attachedReadingStates.peek().get(tab.id)?.readingStates ?? []),
+          ];
+          for (const other of others) {
+            if (
+              other !== readingState &&
+              other.selectedVerses.peek().length > 0
+            ) {
+              other.clearSelectedVerses();
+            }
           }
         });
       }
@@ -1516,7 +1546,9 @@ export function createAttachedReadingStates(): Pick<
     const stopOwn = effect(() => {
       if (tab.readingState.selectedVerses.value.length > 0) {
         untracked(() => {
-          active.value = false;
+          if (active.peek() === readingState) {
+            active.value = null;
+          }
           if (readingState.selectedVerses.peek().length > 0) {
             readingState.clearSelectedVerses();
           }
@@ -1527,17 +1559,30 @@ export function createAttachedReadingStates(): Pick<
       stopAttached();
       stopOwn();
       stopMirror();
-      const next = new Map(attachedReadingStates.peek());
-      if (next.get(tab.id)?.readingState === readingState) {
-        next.delete(tab.id);
-        attachedReadingStates.value = next;
+      const entry = attachedReadingStates.peek().get(tab.id);
+      if (!entry?.readingStates.includes(readingState)) {
+        return;
       }
+      if (entry.active.peek() === readingState) {
+        entry.active.value = null;
+      }
+      const next = new Map(attachedReadingStates.peek());
+      const remaining = entry.readingStates.filter((r) => r !== readingState);
+      if (remaining.length > 0) {
+        next.set(tab.id, { ...entry, readingStates: remaining });
+      } else {
+        next.delete(tab.id);
+      }
+      attachedReadingStates.value = next;
     };
   };
 
   const activeReadingState = (tab: ReaderTab): BibleReadingState => {
     const attached = attachedReadingStates.value.get(tab.id);
-    return attached?.active.value ? attached.readingState : tab.readingState;
+    const active = attached?.active.value;
+    return active && attached.readingStates.includes(active)
+      ? active
+      : tab.readingState;
   };
 
   const focusReadingState = (
@@ -1546,7 +1591,9 @@ export function createAttachedReadingStates(): Pick<
   ): void => {
     const attached = attachedReadingStates.peek().get(tab.id);
     if (attached) {
-      attached.active.value = attached.readingState === readingState;
+      attached.active.value = attached.readingStates.includes(readingState)
+        ? readingState
+        : null;
     }
   };
 

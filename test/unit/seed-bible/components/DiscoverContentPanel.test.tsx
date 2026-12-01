@@ -102,10 +102,16 @@ function createMockTab(
     translationId?: string;
     selectTranslationAndChapter?: ReturnType<typeof vi.fn>;
     decorateVerses?: ReturnType<typeof vi.fn>;
+    showSharedSessionHint?: boolean;
+    hasHiddenDiscoveredContent?: boolean;
+    showDiscoveredContent?: boolean;
     isDiscovering?: boolean;
     showDiscoveryLoader?: boolean;
   } = {}
 ): ReaderTab {
+  const showSharedSessionHint = signal(
+    overrides.showSharedSessionHint ?? false
+  );
   return {
     id: "tab-1",
     readingState: {
@@ -124,6 +130,15 @@ function createMockTab(
       ),
       discoveredStudyNotes: signal([]),
       discoveredContent: signal(overrides.discoveredContent ?? []),
+      hasHiddenDiscoveredContent: signal(
+        overrides.hasHiddenDiscoveredContent ?? false
+      ),
+      showDiscoveredContent: signal(overrides.showDiscoveredContent ?? true),
+      userDismissedHiddenContentWarning: signal(false),
+      showSharedSessionHint,
+      dismissSharedSessionHint: () => {
+        showSharedSessionHint.value = false;
+      },
       isDiscovering: signal(overrides.isDiscovering ?? false),
       showDiscoveryLoader: signal(overrides.showDiscoveryLoader ?? false),
       selectedVerses: signal(
@@ -150,10 +165,16 @@ function createMockState(
     openVerseReference?: ReturnType<typeof vi.fn>;
     modals?: ModalManager;
     hasRecordOverride?: boolean;
-    deleteAnnotationAndRefreshImpl?: () => Promise<void>;
+    /** Erases a note. */
+    deleteAnnotationImpl?: () => Promise<void>;
+    /** Notes whose replies the manager already has unfolded. */
+    openThreadIds?: string[];
   } = {}
 ): SeedBibleState {
   const friendPlaylists = overrides.friendPlaylists ?? [];
+  const openThreadIds = signal<ReadonlySet<string>>(
+    new Set(overrides.openThreadIds ?? [])
+  );
   const readingPlansForChapter = overrides.readingPlansForChapter ?? [];
   const discover = createDiscoverManager();
   for (const definition of overrides.contentTypes ?? []) {
@@ -182,6 +203,8 @@ function createMockState(
     friends: {
       friends: signal(friendPlaylists.map((entry) => entry.friend)),
       friendIds: signal(friendPlaylists.map((entry) => entry.friend.userId)),
+      hasLoaded: signal(true),
+      isLoading: signal(false),
     },
     annotations: {
       getAnnotationsForChapter: vi.fn(() =>
@@ -191,10 +214,23 @@ function createMockState(
       visibleAnnotationsForChapter: vi.fn(
         () => overrides.annotationsForChapter ?? []
       ),
+      // Still loading unless a test settles it.
+      loadVisibleAnnotationsForChapter: vi.fn(() => new Promise(() => {})),
       createNewAnnotation: vi.fn().mockResolvedValue(undefined),
+      createReply: vi.fn().mockResolvedValue(undefined),
+      openThreadIds,
+      setThreadOpen: vi.fn((threadId: string, open: boolean) => {
+        const next = new Set(openThreadIds.value);
+        if (open) {
+          next.add(threadId);
+        } else {
+          next.delete(threadId);
+        }
+        openThreadIds.value = next;
+      }),
       editAnnotation: vi.fn(),
       deleteAnnotationAndRefresh: vi.fn(
-        overrides.deleteAnnotationAndRefreshImpl ?? (() => Promise.resolve())
+        overrides.deleteAnnotationImpl ?? (() => Promise.resolve())
       ),
       hasRecordOverride: overrides.hasRecordOverride ?? false,
       pendingCountForChapter: vi.fn(
@@ -341,6 +377,39 @@ describe("DiscoverContentPanel", () => {
     expect(container.textContent).toContain("Exodus 5:3");
   });
 
+  it("shows the shared-session hint above the content until Got it is pressed", () => {
+    const tab = createMockTab({
+      discoveredCrossReferences: RESULTS_FIXTURE,
+      showSharedSessionHint: true,
+    });
+
+    act(() => {
+      render(
+        <DiscoverContentPanel
+          variant="compact"
+          tab={tab}
+          state={createMockState()}
+        />,
+        container
+      );
+    });
+
+    const hint = container.querySelector(".sb-dcp-session-hint");
+    expect(hint?.textContent).toContain(
+      "Only you can see discovered content. Everything else in the session is shared."
+    );
+    expect(container.textContent).toContain("Exodus 5:3");
+
+    act(() => {
+      (
+        hint?.querySelector(".sb-dcp-session-hint-dismiss") as HTMLButtonElement
+      ).click();
+    });
+
+    expect(container.querySelector(".sb-dcp-session-hint")).toBeNull();
+    expect(container.textContent).toContain("Exodus 5:3");
+  });
+
   it("hides the notes section when the chapter has no notes", () => {
     const tab = createMockTab({ discoveredCrossReferences: RESULTS_FIXTURE });
     const state = createMockState({ annotationsForChapter: [] });
@@ -387,9 +456,52 @@ describe("DiscoverContentPanel", () => {
       container.querySelector(".sb-annotations-pending-sync")?.textContent
     ).toContain("waiting to sync");
     const chipLabels = Array.from(
-      container.querySelectorAll(".sb-dcp-chip")
+      container.querySelectorAll(".sb-filter-pill")
     ).map((el) => el.textContent);
     expect(chipLabels).toEqual(["All", "Notes", "Cross Refs"]);
+  });
+
+  it("shows the full hidden-content warning when nothing else is showing", () => {
+    const tab = createMockTab({ hasHiddenDiscoveredContent: true });
+    const state = createMockState({ annotationsForChapter: [] });
+
+    act(() => {
+      render(
+        <DiscoverContentPanel
+          variant="full"
+          onClose={vi.fn()}
+          tab={tab}
+          state={state}
+        />,
+        container
+      );
+    });
+
+    expect(container.querySelector(".sb-dcp-hidden-notice")).not.toBeNull();
+    expect(container.querySelector(".sb-dcp-hidden-banner")).toBeNull();
+  });
+
+  it("shows the hidden-content warning inline when a note deletion is still waiting to sync", () => {
+    const tab = createMockTab({ hasHiddenDiscoveredContent: true });
+    const state = createMockState({
+      annotationsForChapter: [],
+      pendingCountForChapter: 1,
+    });
+
+    act(() => {
+      render(
+        <DiscoverContentPanel
+          variant="full"
+          onClose={vi.fn()}
+          tab={tab}
+          state={state}
+        />,
+        container
+      );
+    });
+
+    expect(container.querySelector(".sb-dcp-hidden-banner")).not.toBeNull();
+    expect(container.querySelector(".sb-dcp-hidden-notice")).toBeNull();
   });
 
   it("renders the tab's notes (annotations) even when there are no other discovered results", () => {
@@ -493,7 +605,7 @@ describe("DiscoverContentPanel", () => {
       "You don't have any notes for this chapter."
     );
     const chipLabels = Array.from(
-      container.querySelectorAll(".sb-dcp-chip")
+      container.querySelectorAll(".sb-filter-pill")
     ).map((el) => el.textContent);
     expect(chipLabels).not.toContain("Notes");
   });
@@ -631,6 +743,31 @@ describe("DiscoverContentPanel", () => {
     expect(container.querySelector(".sb-dcp-discovery-loader")).toBeNull();
   });
 
+  it("with discovered content turned off, offers to create a note without waiting for discovery", () => {
+    const tab = createMockTab({
+      showDiscoveredContent: false,
+      isDiscovering: true,
+      showDiscoveryLoader: true,
+    });
+
+    act(() => {
+      render(
+        <DiscoverContentPanel
+          variant="full"
+          onClose={vi.fn()}
+          tab={tab}
+          state={createMockState({ annotationsForChapter: [] })}
+        />,
+        container
+      );
+    });
+
+    expect(container.querySelector(".sb-dcp-discovery-loader")).toBeNull();
+    expect(container.textContent).toContain(
+      "You don't have any notes for this chapter."
+    );
+  });
+
   it("only shows filter chips for content that is actually available", () => {
     const tab = createMockTab({ discoveredCrossReferences: RESULTS_FIXTURE });
     const state = createMockState({
@@ -645,7 +782,7 @@ describe("DiscoverContentPanel", () => {
     });
 
     const chipLabels = Array.from(
-      container.querySelectorAll(".sb-dcp-chip")
+      container.querySelectorAll(".sb-filter-pill")
     ).map((el) => el.textContent);
     expect(chipLabels).toEqual(["All", "Notes", "Cross Refs"]);
   });
@@ -663,7 +800,7 @@ describe("DiscoverContentPanel", () => {
       );
     });
 
-    expect(container.querySelector(".sb-dcp-filters")).toBeNull();
+    expect(container.querySelector(".sb-filter-pills-row")).toBeNull();
   });
 
   it("clicking a filter chip narrows the panel to only that content type", () => {
@@ -679,7 +816,7 @@ describe("DiscoverContentPanel", () => {
       );
     });
 
-    const chips = Array.from(container.querySelectorAll(".sb-dcp-chip"));
+    const chips = Array.from(container.querySelectorAll(".sb-filter-pill"));
     const crossRefsChip = chips.find(
       (el) => el.textContent === "Cross Refs"
     ) as HTMLButtonElement;
@@ -712,7 +849,7 @@ describe("DiscoverContentPanel", () => {
     });
 
     const getChip = (label: string) =>
-      Array.from(container.querySelectorAll(".sb-dcp-chip")).find(
+      Array.from(container.querySelectorAll(".sb-filter-pill")).find(
         (el) => el.textContent === label
       ) as HTMLButtonElement;
 
@@ -741,7 +878,7 @@ describe("DiscoverContentPanel", () => {
       );
     });
 
-    expect(container.querySelector(".sb-dcp-filters")).toBeNull();
+    expect(container.querySelector(".sb-filter-pills-row")).toBeNull();
     expect(container.textContent).toContain("A helpful note.");
   });
 
@@ -772,7 +909,7 @@ describe("DiscoverContentPanel", () => {
     });
 
     const getChip = (label: string) =>
-      Array.from(container.querySelectorAll(".sb-dcp-chip")).find(
+      Array.from(container.querySelectorAll(".sb-filter-pill")).find(
         (el) => el.textContent === label
       ) as HTMLButtonElement | undefined;
 
@@ -1349,7 +1486,7 @@ describe("DiscoverContentPanel", () => {
         renderFull(tab, state);
 
         const getChip = (label: string) =>
-          Array.from(container.querySelectorAll(".sb-dcp-chip")).find(
+          Array.from(container.querySelectorAll(".sb-filter-pill")).find(
             (el) => el.textContent === label
           ) as HTMLButtonElement;
 
@@ -1426,7 +1563,7 @@ describe("DiscoverContentPanel", () => {
         });
 
         const getChip = (root: HTMLElement, label: string) =>
-          Array.from(root.querySelectorAll(".sb-dcp-chip")).find(
+          Array.from(root.querySelectorAll(".sb-filter-pill")).find(
             (el) => el.textContent === label
           ) as HTMLButtonElement;
 
@@ -1457,6 +1594,305 @@ describe("DiscoverContentPanel", () => {
         render(null, exodusContainer);
         exodusContainer.remove();
       }
+    });
+
+    describe("a target raised from another screen", () => {
+      const verse7 = createAnnotation({
+        id: "verse-7",
+        verseNumber: 7,
+      } as Partial<Annotation>);
+      const target = (tabId?: string) => ({
+        bookId: "GEN",
+        chapterNumber: 1,
+        verseNumber: 7,
+        tabId,
+      });
+
+      /** Frames queue up as in a browser, so a cleanup can cancel one before it runs. */
+      function queueFrames() {
+        const frames = new Map<number, FrameRequestCallback>();
+        let next = 0;
+        const raf = vi
+          .spyOn(window, "requestAnimationFrame")
+          .mockImplementation((callback) => {
+            frames.set(++next, callback);
+            return next;
+          });
+        const caf = vi
+          .spyOn(window, "cancelAnimationFrame")
+          .mockImplementation((id) => {
+            frames.delete(id);
+          });
+        return {
+          flush: () => {
+            const pending = [...frames.values()];
+            frames.clear();
+            act(() => pending.forEach((callback) => callback(0)));
+          },
+          restore: () => {
+            raf.mockRestore();
+            caf.mockRestore();
+          },
+        };
+      }
+
+      const group = () =>
+        container.querySelector<HTMLElement>(".sb-annotation-group");
+      const isHighlighted = () =>
+        !!group()?.classList.contains("sb-annotation-group--highlighted");
+
+      it("is handled by the panel once it shows the new tab, not by the tab it showed before on the same chapter", () => {
+        const previousTab = createMockTab({ chapterData: genesis1 });
+        const newTab = {
+          ...createMockTab({ chapterData: genesis1 }),
+          id: "tab-2",
+        };
+        const state = createMockState({
+          tab: newTab,
+          annotationsForChapter: [verse7],
+        });
+        vi.useFakeTimers();
+        const frames = queueFrames();
+        scrollIntoView.mockClear();
+
+        try {
+          renderFull(previousTab, state);
+
+          // As in the app: the new tab is selected and the target raised in
+          // one go, before the panel has re-rendered with the new tab.
+          act(() => {
+            state.discover.scrollToVerse.value = target(newTab.id);
+            render(
+              <DiscoverContentPanel
+                variant="full"
+                onClose={vi.fn()}
+                tab={newTab}
+                state={state}
+              />,
+              container
+            );
+          });
+          frames.flush();
+
+          expect(state.discover.scrollToVerse.value).toBeNull();
+          expect(group()?.id).toContain("tab-2");
+          expect(scrollIntoView).toHaveBeenCalledTimes(1);
+          expect(isHighlighted()).toBe(true);
+
+          act(() => {
+            vi.advanceTimersByTime(2000);
+          });
+          expect(isHighlighted()).toBe(false);
+        } finally {
+          frames.restore();
+          vi.useRealTimers();
+        }
+      });
+
+      it("doesn't leave a highlight stuck on when the panel switches tabs mid-flash", () => {
+        const firstTab = createMockTab({ chapterData: genesis1 });
+        const secondTab = {
+          ...createMockTab({ chapterData: genesis1 }),
+          id: "tab-2",
+        };
+        const state = createMockState({
+          tab: firstTab,
+          annotationsForChapter: [verse7],
+        });
+        vi.useFakeTimers();
+        const frames = queueFrames();
+
+        try {
+          renderFull(firstTab, state);
+          act(() => {
+            state.discover.scrollToVerse.value = target();
+          });
+          expect(isHighlighted()).toBe(true);
+
+          renderFull(secondTab, state);
+          act(() => {
+            vi.advanceTimersByTime(2000);
+          });
+
+          expect(isHighlighted()).toBe(false);
+        } finally {
+          frames.restore();
+          vi.useRealTimers();
+        }
+      });
+
+      it("waits for the chapter's notes to load instead of being dropped", () => {
+        const tab = createMockTab({ chapterData: genesis1 });
+        const state = createMockState({ tab });
+        const notes = signal<Annotation[]>([]);
+        Object.assign(state.annotations, {
+          getAnnotationsForChapter: vi.fn(() => notes),
+          visibleAnnotationsForChapter: vi.fn(() => notes.value),
+        });
+        const frames = queueFrames();
+
+        try {
+          renderFull(tab, state);
+          act(() => {
+            state.discover.scrollToVerse.value = target(tab.id);
+          });
+          expect(state.discover.scrollToVerse.value).not.toBeNull();
+
+          act(() => {
+            notes.value = [verse7];
+          });
+          frames.flush();
+
+          expect(state.discover.scrollToVerse.value).toBeNull();
+          expect(isHighlighted()).toBe(true);
+        } finally {
+          frames.restore();
+        }
+      });
+
+      /** A tab whose chapter has no notes yet, and a way to add some later. */
+      function setUpEmptyChapter(options: { friendsLoaded: boolean }) {
+        const tab = createMockTab({ chapterData: genesis1 });
+        const state = createMockState({ tab, userId: "me" });
+        const notes = signal<Annotation[]>([]);
+        Object.assign(state.annotations, {
+          getAnnotationsForChapter: vi.fn(() => notes),
+          visibleAnnotationsForChapter: vi.fn(() => notes.value),
+          loadVisibleAnnotationsForChapter: vi.fn(() =>
+            Promise.resolve(notes.peek())
+          ),
+        });
+        const friendsLoaded = signal(options.friendsLoaded);
+        const friendsLoading = signal(!options.friendsLoaded);
+        Object.assign(state.friends, {
+          hasLoaded: friendsLoaded,
+          isLoading: friendsLoading,
+        });
+        return { tab, state, notes, friendsLoaded, friendsLoading };
+      }
+
+      const settle = () =>
+        act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+      it("is dropped once the chapter's notes have loaded without it, so a note added later doesn't flash", async () => {
+        const { tab, state, notes } = setUpEmptyChapter({
+          friendsLoaded: true,
+        });
+        const frames = queueFrames();
+        scrollIntoView.mockClear();
+
+        try {
+          renderFull(tab, state);
+          act(() => {
+            state.discover.scrollToVerse.value = target(tab.id);
+          });
+          await settle();
+
+          expect(state.discover.scrollToVerse.value).toBeNull();
+
+          act(() => {
+            notes.value = [verse7];
+          });
+          frames.flush();
+
+          expect(isHighlighted()).toBe(false);
+          expect(scrollIntoView).not.toHaveBeenCalled();
+        } finally {
+          frames.restore();
+        }
+      });
+
+      it("keeps waiting while the friends list is still loading, since the note may be a friend's", async () => {
+        const { tab, state, notes, friendsLoaded } = setUpEmptyChapter({
+          friendsLoaded: false,
+        });
+        const frames = queueFrames();
+
+        try {
+          renderFull(tab, state);
+          act(() => {
+            state.discover.scrollToVerse.value = target(tab.id);
+          });
+          await settle();
+
+          expect(state.discover.scrollToVerse.value).not.toBeNull();
+
+          act(() => {
+            notes.value = [verse7];
+            friendsLoaded.value = true;
+          });
+          frames.flush();
+
+          expect(state.discover.scrollToVerse.value).toBeNull();
+          expect(isHighlighted()).toBe(true);
+        } finally {
+          frames.restore();
+        }
+      });
+
+      it("is dropped once the friends list couldn't be read, so a note added later doesn't flash", async () => {
+        const { tab, state, notes, friendsLoading } = setUpEmptyChapter({
+          friendsLoaded: false,
+        });
+        const frames = queueFrames();
+        scrollIntoView.mockClear();
+
+        try {
+          renderFull(tab, state);
+          act(() => {
+            state.discover.scrollToVerse.value = target(tab.id);
+          });
+          await settle();
+          expect(state.discover.scrollToVerse.value).not.toBeNull();
+
+          act(() => {
+            friendsLoading.value = false;
+          });
+          await settle();
+
+          expect(state.discover.scrollToVerse.value).toBeNull();
+
+          act(() => {
+            notes.value = [verse7];
+          });
+          frames.flush();
+
+          expect(isHighlighted()).toBe(false);
+          expect(scrollIntoView).not.toHaveBeenCalled();
+        } finally {
+          frames.restore();
+        }
+      });
+
+      it("unfolds the targeted group if it was folded", () => {
+        const tab = createMockTab({ chapterData: genesis1 });
+        const state = createMockState({ tab, annotationsForChapter: [verse7] });
+        const frames = queueFrames();
+
+        try {
+          renderFull(tab, state);
+          const header = container.querySelector<HTMLButtonElement>(
+            ".sb-annotation-group-header"
+          )!;
+          act(() => {
+            header.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          });
+          expect(header.getAttribute("aria-expanded")).toBe("false");
+
+          act(() => {
+            state.discover.scrollToVerse.value = target(tab.id);
+          });
+
+          expect(header.getAttribute("aria-expanded")).toBe("true");
+          expect(
+            container.querySelectorAll(".sb-annotation-item")
+          ).toHaveLength(1);
+        } finally {
+          frames.restore();
+        }
+      });
     });
 
     it("shows a note's author name resolved from their profile and a formatted updated time", async () => {
@@ -1810,7 +2246,7 @@ describe("DiscoverContentPanel", () => {
         tab,
         userId: "user-1",
         modals,
-        deleteAnnotationAndRefreshImpl: () => Promise.reject(new Error("nope")),
+        deleteAnnotationImpl: () => Promise.reject(new Error("nope")),
         annotationsForChapter: [
           createAnnotation({
             id: "a1",
@@ -1854,748 +2290,375 @@ describe("DiscoverContentPanel", () => {
       render(null, modalContainer);
       modalContainer.remove();
     });
-  });
 
-  describe("filter scrolling arrows", () => {
-    const START_LABEL = "Scroll filters toward start";
-    const END_LABEL = "Scroll filters toward end";
+    describe("replies", () => {
+      const note = createAnnotation({
+        id: "note",
+        verseNumber: 3,
+        data: { type: "comment", html: "<p>The note</p>", createdAtMs: 1 },
+      } as Partial<Annotation>);
+      const reply = createAnnotation({
+        id: "reply",
+        verseNumber: 3,
+        data: {
+          type: "comment",
+          html: "<p>The reply</p>",
+          replyTo: "note",
+          createdAtMs: 2,
+        },
+      } as Partial<Annotation>);
 
-    function getRow() {
-      const row = container.querySelector<HTMLElement>(".sb-dcp-filters");
-      expect(row).not.toBeNull();
-      return row!;
-    }
+      const previews = () =>
+        Array.from(
+          container.querySelectorAll(".sb-annotation-item-preview")
+        ).map((el) => el.textContent);
 
-    function getArrow(label: string) {
-      return container.querySelector<HTMLButtonElement>(
-        `button[aria-label="${label}"]`
-      );
-    }
-
-    function setDimension(
-      element: HTMLElement,
-      property: "scrollWidth" | "clientWidth" | "scrollLeft",
-      value: number
-    ) {
-      Object.defineProperty(element, property, {
-        configurable: true,
-        writable: true,
-        value,
-      });
-    }
-
-    function setRect(element: HTMLElement, left: number, right: number) {
-      vi.spyOn(element, "getBoundingClientRect").mockReturnValue({
-        x: left,
-        y: 0,
-        left,
-        right,
-        top: 0,
-        bottom: 32,
-        width: right - left,
-        height: 32,
-        toJSON: () => ({}),
-      } as DOMRect);
-    }
-
-    function configureOverflow(row: HTMLElement) {
-      const wrapper = row.parentElement!;
-      setDimension(row, "scrollWidth", 240);
-      setDimension(row, "clientWidth", 100);
-      setDimension(wrapper, "clientWidth", 100);
-
-      act(() => {
-        window.dispatchEvent(new Event("resize"));
-      });
-    }
-
-    function renderPanel(
-      tab = createMockTab({
-        discoveredCrossReferences: RESULTS_FIXTURE,
-      }),
-      state = createMockState({
-        annotationsForChapter: [createAnnotation()],
-      })
-    ) {
-      act(() => {
-        render(
-          <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
-          container
-        );
-      });
-    }
-
-    it("shows arrows when filters overflow and hides them when they fit", () => {
-      renderPanel();
-
-      const row = getRow();
-      const wrapper = row.parentElement!;
-
-      setDimension(row, "scrollWidth", 240);
-      setDimension(row, "clientWidth", 100);
-      setDimension(wrapper, "clientWidth", 100);
-
-      act(() => {
-        window.dispatchEvent(new Event("resize"));
-      });
-
-      expect(getArrow(START_LABEL)).not.toBeNull();
-      expect(getArrow(END_LABEL)).not.toBeNull();
-
-      setDimension(row, "scrollWidth", 100);
-
-      act(() => {
-        window.dispatchEvent(new Event("resize"));
-      });
-
-      expect(getArrow(START_LABEL)).toBeNull();
-      expect(getArrow(END_LABEL)).toBeNull();
-    });
-
-    it("marks the arrow as disabled at the current scroll boundary", () => {
-      renderPanel();
-      const row = getRow();
-      configureOverflow(row);
-      setDimension(row, "scrollLeft", 0);
-      act(() => {
-        row.dispatchEvent(new Event("scroll"));
-      });
-      expect(getArrow(START_LABEL)?.getAttribute("aria-disabled")).toBe("true");
-      expect(getArrow(END_LABEL)?.getAttribute("aria-disabled")).toBe("false");
-      setDimension(row, "scrollLeft", 140);
-      act(() => {
-        row.dispatchEvent(new Event("scroll"));
-      });
-      expect(getArrow(START_LABEL)?.getAttribute("aria-disabled")).toBe(
-        "false"
-      );
-      expect(getArrow(END_LABEL)?.getAttribute("aria-disabled")).toBe("true");
-    });
-
-    it("fades only the edges the arrows can still scroll toward", () => {
-      renderPanel();
-      const row = getRow();
-      const fades = () => ({
-        left: row.hasAttribute("data-fade-left"),
-        right: row.hasAttribute("data-fade-right"),
-      });
-      configureOverflow(row);
-
-      setDimension(row, "scrollLeft", 0);
-      act(() => {
-        row.dispatchEvent(new Event("scroll"));
-      });
-      expect(fades()).toEqual({ left: false, right: true });
-
-      setDimension(row, "scrollLeft", 70);
-      act(() => {
-        row.dispatchEvent(new Event("scroll"));
-      });
-      expect(fades()).toEqual({ left: true, right: true });
-
-      setDimension(row, "scrollLeft", 140);
-      act(() => {
-        row.dispatchEvent(new Event("scroll"));
-      });
-      expect(fades()).toEqual({ left: true, right: false });
-
-      // In right-to-left the start is on the right.
-      row.style.direction = "rtl";
-      setDimension(row, "scrollLeft", 0);
-      act(() => {
-        row.dispatchEvent(new Event("scroll"));
-      });
-      expect(fades()).toEqual({ left: true, right: false });
-      expect(getArrow(START_LABEL)?.getAttribute("aria-disabled")).toBe("true");
-    });
-
-    it("updates arrow visibility when the chapter's filters change but their count stays the same", () => {
-      const state = createMockState({
-        annotationsForChapter: [createAnnotation()],
-      });
-
-      const firstTab = createMockTab({
-        discoveredCrossReferences: RESULTS_FIXTURE,
-      });
-
-      renderPanel(firstTab, state);
-
-      const row = getRow();
-      const wrapper = row.parentElement!;
-
-      expect(
-        Array.from(row.querySelectorAll(".sb-dcp-chip")).map(
-          (chip) => chip.textContent
-        )
-      ).toEqual(["All", "Notes", "Cross Refs"]);
-
-      setDimension(row, "scrollWidth", 240);
-      setDimension(row, "clientWidth", 100);
-      setDimension(wrapper, "clientWidth", 100);
-
-      act(() => {
-        window.dispatchEvent(new Event("resize"));
-      });
-
-      expect(getArrow(END_LABEL)).not.toBeNull();
-
-      // Replace Cross Refs with Content. The filter count remains three.
-      const nextTab = createMockTab({
-        discoveredContent: [
-          {
-            providerId: "p1",
-            results: [
-              {
-                type: "content",
-                title: "A related article",
-                description: "",
-                reference: { book: "GEN", chapter: 1 },
-              },
-            ],
+      describe("deleting a note that has them", () => {
+        const myReply = createAnnotation({
+          id: "my-reply",
+          verseNumber: 3,
+          data: {
+            type: "comment",
+            html: "<p>Mine</p>",
+            replyTo: "note",
+            userId: "user-1",
+            createdAtMs: 3,
           },
-        ],
+        } as Partial<Annotation>);
+        const friendReply = createAnnotation({
+          id: "friend-reply",
+          verseNumber: 3,
+          data: {
+            type: "comment",
+            html: "<p>A friend's</p>",
+            replyTo: "note",
+            userId: "friend-1",
+            createdAtMs: 2,
+          },
+        } as Partial<Annotation>);
+
+        let modalContainer: HTMLDivElement;
+        afterEach(() => {
+          render(null, modalContainer);
+          modalContainer.remove();
+        });
+
+        /**
+         * Opens the delete confirmation of `note`, which is the user's own,
+         * with replies from their record and from friend-1's.
+         */
+        function openDeleteDialog(
+          ownReplies: Annotation[],
+          friendReplies: Annotation[]
+        ) {
+          const modals = createModalManager();
+          const tab = createMockTab({ chapterData: genesis1 });
+          const state = createMockState({
+            tab,
+            userId: "user-1",
+            modals,
+          });
+          Object.assign(state.annotations, {
+            getAnnotationsForChapter: vi.fn(() =>
+              signal([note, ...ownReplies])
+            ),
+            getUserAnnotationsForChapter: vi.fn(() => signal(friendReplies)),
+          });
+          Object.assign(state.friends, { friendIds: signal(["friend-1"]) });
+          renderFull(tab, state);
+
+          const deleteItem = openNoteMenu().find((el) =>
+            el.textContent?.includes("Delete")
+          )!;
+          act(() => {
+            deleteItem.dispatchEvent(
+              new MouseEvent("click", { bubbles: true })
+            );
+          });
+          const modal = modals.modals.value.find(
+            (m) => m.id === "delete-annotation-confirm-note"
+          )!;
+          modalContainer = document.createElement("div");
+          document.body.appendChild(modalContainer);
+          act(() => {
+            render(
+              modal.content({
+                t: (key, options) => (options?.defaultValue as string) ?? key,
+              }),
+              modalContainer
+            );
+          });
+          return {
+            state,
+            confirm: () =>
+              act(async () => {
+                modalContainer
+                  .querySelector(".sb-session-settings-end")!
+                  .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+                await Promise.resolve();
+                await Promise.resolve();
+              }),
+          };
+        }
+
+        it("says how many replies it has, and deletes only the note", async () => {
+          const { state, confirm } = openDeleteDialog([myReply], [friendReply]);
+
+          expect(modalContainer.textContent).toContain(
+            "Its 2 replies will still be shown."
+          );
+          expect(
+            modalContainer.querySelector("input[type=checkbox]")
+          ).toBeNull();
+
+          await confirm();
+
+          expect(
+            state.annotations.deleteAnnotationAndRefresh
+          ).toHaveBeenCalledTimes(1);
+          expect(
+            state.annotations.deleteAnnotationAndRefresh
+          ).toHaveBeenCalledWith(note);
+        });
       });
 
-      // Set the dimensions on the existing row BEFORE rerendering.
-      // Preact should reuse the row because its structure is unchanged.
-      setDimension(row, "scrollWidth", 100);
-      setDimension(row, "clientWidth", 100);
-      setDimension(wrapper, "clientWidth", 100);
-
-      act(() => {
-        render(
-          <DiscoverContentPanel
-            variant="compact"
-            tab={nextTab}
-            state={state}
-          />,
-          container
+      it("folds a note's replies under it until its replies button is pressed", () => {
+        const selectTranslationAndChapter = vi
+          .fn()
+          .mockResolvedValue(undefined);
+        const tab = createMockTab({
+          chapterData: genesis1,
+          selectTranslationAndChapter,
+        });
+        renderFull(
+          tab,
+          createMockState({ tab, annotationsForChapter: [note, reply] })
         );
-      });
 
-      const updatedRow = getRow();
+        expect(groupTitles()).toEqual(["Genesis 1:3"]);
+        expect(previews()).toEqual(["The note"]);
+        const toggle = container.querySelector<HTMLButtonElement>(
+          ".sb-annotation-item-replies"
+        )!;
+        expect(toggle.textContent).toContain("1 reply");
+        expect(toggle.getAttribute("aria-expanded")).toBe("false");
 
-      expect(updatedRow).toBe(row);
-
-      expect(
-        Array.from(updatedRow.querySelectorAll(".sb-dcp-chip")).map(
-          (chip) => chip.textContent
-        )
-      ).toEqual(["All", "Notes", "Content"]);
-
-      // No resize event here: the effect must detect the filter change.
-      expect(getArrow(START_LABEL)).toBeNull();
-      expect(getArrow(END_LABEL)).toBeNull();
-    });
-
-    it("marks the correct arrows as disabled at RTL scroll boundaries", () => {
-      const parent = document.createElement("div");
-      parent.dir = "rtl";
-      container.appendChild(parent);
-
-      const tab = createMockTab({
-        discoveredCrossReferences: RESULTS_FIXTURE,
-      });
-      const state = createMockState({
-        annotationsForChapter: [createAnnotation()],
-      });
-
-      act(() => {
-        render(
-          <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
-          parent
-        );
-      });
-
-      const row = parent.querySelector<HTMLElement>(".sb-dcp-filters");
-      expect(row).not.toBeNull();
-
-      const rtlRow = row!;
-      rtlRow.style.direction = "rtl";
-
-      const wrapper = rtlRow.parentElement!;
-      setDimension(rtlRow, "scrollWidth", 240);
-      setDimension(rtlRow, "clientWidth", 100);
-      setDimension(wrapper, "clientWidth", 100);
-
-      // RTL start boundary.
-      setDimension(rtlRow, "scrollLeft", 0);
-
-      act(() => {
-        rtlRow.dispatchEvent(new Event("scroll"));
-      });
-
-      expect(
-        parent
-          .querySelector<HTMLButtonElement>(
-            `button[aria-label="${START_LABEL}"]`
-          )
-          ?.getAttribute("aria-disabled")
-      ).toBe("true");
-
-      expect(
-        parent
-          .querySelector<HTMLButtonElement>(`button[aria-label="${END_LABEL}"]`)
-          ?.getAttribute("aria-disabled")
-      ).toBe("false");
-
-      // RTL end boundary: browsers can report a negative scrollLeft.
-      setDimension(rtlRow, "scrollLeft", -140);
-
-      act(() => {
-        rtlRow.dispatchEvent(new Event("scroll"));
-      });
-
-      expect(
-        parent
-          .querySelector<HTMLButtonElement>(
-            `button[aria-label="${START_LABEL}"]`
-          )
-          ?.getAttribute("aria-disabled")
-      ).toBe("false");
-
-      expect(
-        parent
-          .querySelector<HTMLButtonElement>(`button[aria-label="${END_LABEL}"]`)
-          ?.getAttribute("aria-disabled")
-      ).toBe("true");
-    });
-    it("keeps the active chip visible when the arrows first appear", () => {
-      renderPanel();
-
-      const row = getRow();
-      const activeChip = Array.from(
-        row.querySelectorAll<HTMLButtonElement>(".sb-dcp-chip")
-      ).find((chip) => chip.textContent === "Cross Refs");
-
-      expect(activeChip).toBeDefined();
-
-      act(() => {
-        activeChip!.click();
-      });
-
-      expect(getArrow(END_LABEL)).toBeNull();
-
-      setRect(row, 0, 100);
-      setRect(activeChip!, 120, 170);
-      configureOverflow(row);
-
-      act(() => {
-        window.dispatchEvent(new Event("resize"));
-      });
-
-      expect(getArrow(END_LABEL)).not.toBeNull();
-
-      const updatedActiveChip = getRow().querySelector<HTMLElement>(
-        ".sb-dcp-chip--active"
-      );
-
-      expect(updatedActiveChip).not.toBeNull();
-      expect(updatedActiveChip!.getAttribute("aria-selected")).toBe("true");
-      expect(row.scrollLeft).toBeGreaterThan(0);
-    });
-    it("does not scroll when a faded arrow is clicked at the scroll boundary", () => {
-      renderPanel();
-
-      const row = getRow();
-      configureOverflow(row);
-
-      const chips = Array.from(
-        row.querySelectorAll<HTMLButtonElement>(".sb-dcp-chip")
-      );
-
-      setRect(row, 0, 100);
-
-      // Make a chip genuinely visible outside the row's left boundary.
-      chips.forEach((chip, index) => {
-        setRect(chip, -80 + index * 50, -40 + index * 50);
-      });
-
-      const scrollBy = vi.fn();
-      row.scrollBy = scrollBy;
-
-      setDimension(row, "scrollLeft", 0);
-
-      act(() => {
-        row.dispatchEvent(new Event("scroll"));
-      });
-
-      const startArrow = getArrow(START_LABEL);
-
-      expect(startArrow).not.toBeNull();
-      expect(startArrow!.getAttribute("aria-disabled")).toBe("true");
-
-      act(() => {
-        startArrow!.click();
-      });
-
-      expect(scrollBy).not.toHaveBeenCalled();
-    });
-    it("updates arrow state when the parent direction changes from LTR to RTL", () => {
-      const parent = document.createElement("div");
-      parent.dir = "ltr";
-      container.appendChild(parent);
-
-      const tab = createMockTab({
-        discoveredCrossReferences: RESULTS_FIXTURE,
-      });
-      const state = createMockState({
-        annotationsForChapter: [createAnnotation()],
-      });
-
-      const renderInParent = () => {
         act(() => {
-          render(
-            <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
-            parent
+          toggle.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+
+        expect(previews()).toEqual(["The note", "The reply"]);
+        expect(
+          container.querySelector(
+            ".sb-annotation-replies-list .sb-annotation-item-preview"
+          )?.textContent
+        ).toBe("The reply");
+        expect(toggle.getAttribute("aria-expanded")).toBe("true");
+        expect(selectTranslationAndChapter).not.toHaveBeenCalled();
+      });
+
+      it("Reply starts a reply to that note, without navigating to its verse", async () => {
+        const selectTranslationAndChapter = vi
+          .fn()
+          .mockResolvedValue(undefined);
+        const tab = createMockTab({
+          chapterData: genesis1,
+          selectTranslationAndChapter,
+        });
+        const state = createMockState({ tab, annotationsForChapter: [note] });
+        renderFull(tab, state);
+
+        await act(async () => {
+          container
+            .querySelector(".sb-annotation-item-reply")!
+            .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          await Promise.resolve();
+        });
+
+        expect(state.annotations.createReply).toHaveBeenCalledWith(note);
+        expect(selectTranslationAndChapter).not.toHaveBeenCalled();
+      });
+
+      it("shows a thread the manager has open already unfolded, as when returning from a reply", () => {
+        const tab = createMockTab({ chapterData: genesis1 });
+        renderFull(
+          tab,
+          createMockState({
+            tab,
+            annotationsForChapter: [note, reply],
+            openThreadIds: ["note"],
+          })
+        );
+
+        expect(previews()).toEqual(["The note", "The reply"]);
+        expect(
+          container
+            .querySelector(".sb-annotation-item-replies")
+            ?.getAttribute("aria-expanded")
+        ).toBe("true");
+      });
+
+      describe("a reply to a reply", () => {
+        const friendReply = createAnnotation({
+          id: "friend-reply",
+          verseNumber: 3,
+          data: {
+            type: "comment",
+            html: "<p>A friend's reply</p>",
+            replyTo: "note",
+            userId: "replied-friend",
+            createdAtMs: 2,
+          },
+        } as Partial<Annotation>);
+        const answer = createAnnotation({
+          id: "answer",
+          verseNumber: 3,
+          data: {
+            type: "comment",
+            html: "<p>The answer</p>",
+            replyTo: "note",
+            replyToReply: "friend-reply",
+            replyToReplyUserId: "replied-friend",
+            createdAtMs: 3,
+          },
+        } as Partial<Annotation>);
+
+        function renderThread(annotations: Annotation[]) {
+          const tab = createMockTab({ chapterData: genesis1 });
+          renderFull(
+            tab,
+            createMockState({
+              tab,
+              annotationsForChapter: annotations,
+              openThreadIds: ["note"],
+              getUserProfile: vi.fn(async (userId: string) => ({
+                name: userId === "replied-friend" ? "Ana" : "",
+              })),
+            })
+          );
+        }
+
+        const repliedTo = () =>
+          container.querySelector(".sb-annotation-item-replied-to");
+
+        it("stays one level deep, saying whose reply it answered", async () => {
+          renderThread([note, friendReply, answer]);
+
+          expect(previews()).toEqual([
+            "The note",
+            "A friend's reply",
+            "The answer",
+          ]);
+          expect(
+            container.querySelectorAll(".sb-annotation-replies-list")
+          ).toHaveLength(1);
+          await vi.waitFor(() => {
+            expect(repliedTo()?.textContent).toContain("Replied to Ana");
+          });
+          expect(
+            container.querySelectorAll(".sb-annotation-item-replied-to")
+          ).toHaveLength(1);
+        });
+
+        it("jumps to and flashes the reply it answered when the link is clicked", async () => {
+          renderThread([note, friendReply, answer]);
+          scrollIntoView.mockClear();
+          const link = await vi.waitFor(() => {
+            const el = repliedTo()?.querySelector("button");
+            expect(el).toBeTruthy();
+            return el!;
+          });
+
+          act(() => {
+            link.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          });
+
+          const target = container.querySelector<HTMLElement>(
+            '[data-annotation-id="friend-reply"]'
+          )!;
+          expect(target.textContent).toContain("A friend's reply");
+          expect(scrollIntoView).toHaveBeenCalledTimes(1);
+          expect(document.activeElement).toBe(target);
+          expect(target.classList).toContain("sb-annotation-item--highlighted");
+        });
+
+        it("names the author but links nowhere once the reply it answered is gone", async () => {
+          renderThread([note, answer]);
+
+          await vi.waitFor(() => {
+            expect(repliedTo()?.textContent).toContain("Replied to Ana");
+          });
+          expect(repliedTo()?.querySelector("button")).toBeNull();
+        });
+      });
+
+      describe("whose note is gone", () => {
+        const orphan = createAnnotation({
+          id: "orphan",
+          verseNumber: 5,
+          data: {
+            type: "comment",
+            html: "<p>Orphan</p>",
+            replyTo: "deleted-note",
+            createdAtMs: 1,
+          },
+        } as Partial<Annotation>);
+
+        it("shows it as a note of its own, saying the note it answered was removed", () => {
+          const tab = createMockTab({ chapterData: genesis1 });
+          renderFull(
+            tab,
+            createMockState({ tab, annotationsForChapter: [note, orphan] })
+          );
+
+          expect(groupTitles()).toEqual(["Genesis 1:3", "Genesis 1:5"]);
+          expect(previews()).toEqual(["The note", "Orphan"]);
+          const orphanItem = container.querySelector(
+            '[data-annotation-id="orphan"]'
+          )!;
+          expect(
+            orphanItem.querySelector(".sb-annotation-item-replied-to")
+              ?.textContent
+          ).toContain("Replied to a note that was removed");
+          expect(
+            orphanItem.querySelector(".sb-annotation-item-replied-to button")
+          ).toBeNull();
+          expect(
+            container.querySelectorAll(".sb-annotation-item-replied-to")
+          ).toHaveLength(1);
+        });
+
+        it("links a reply to it back to it, though they're no longer in one thread", () => {
+          const answer = createAnnotation({
+            id: "answer",
+            verseNumber: 5,
+            data: {
+              type: "comment",
+              html: "<p>Answer</p>",
+              replyTo: "deleted-note",
+              replyToReply: "orphan",
+              createdAtMs: 2,
+            },
+          } as Partial<Annotation>);
+          const tab = createMockTab({ chapterData: genesis1 });
+          renderFull(
+            tab,
+            createMockState({ tab, annotationsForChapter: [orphan, answer] })
+          );
+
+          expect(previews()).toEqual(["Orphan", "Answer"]);
+          const link = container.querySelector<HTMLButtonElement>(
+            '[data-annotation-id="answer"] .sb-annotation-item-replied-to button'
+          )!;
+          act(() => {
+            link.click();
+          });
+
+          expect(document.activeElement).toBe(
+            container.querySelector('[data-annotation-id="orphan"]')
           );
         });
-      };
-
-      renderInParent();
-
-      const row = parent.querySelector<HTMLElement>(".sb-dcp-filters")!;
-      const wrapper = row.parentElement!;
-
-      setDimension(row, "scrollWidth", 240);
-      setDimension(row, "clientWidth", 100);
-      setDimension(wrapper, "clientWidth", 100);
-
-      parent.dir = "rtl";
-      row.style.direction = "rtl";
-
-      setDimension(row, "scrollLeft", -140);
-
-      renderInParent();
-
-      act(() => {
-        row.dispatchEvent(new Event("scroll"));
       });
-
-      const startArrow = parent.querySelector<HTMLButtonElement>(
-        `button[aria-label="${START_LABEL}"]`
-      );
-
-      expect(startArrow).not.toBeNull();
-      expect(startArrow!.getAttribute("aria-disabled")).not.toBe("true");
-    });
-    it("adjusts scroll position to reveal the active chip when filters change", () => {
-      const state = createMockState({
-        annotationsForChapter: [createAnnotation()],
-      });
-
-      const firstTab = createMockTab({
-        discoveredCrossReferences: RESULTS_FIXTURE,
-      });
-
-      renderPanel(firstTab, state);
-
-      const row = getRow();
-      const activeChip = row.querySelector<HTMLElement>(".sb-dcp-chip--active");
-
-      expect(activeChip).not.toBeNull();
-
-      setDimension(row, "scrollLeft", 0);
-      setRect(row, 0, 100);
-      setRect(activeChip!, 120, 160);
-
-      const nextTab = createMockTab({
-        discoveredContent: [
-          {
-            providerId: "p1",
-            results: [
-              {
-                type: "content",
-                title: "A related article",
-                description: "",
-                reference: { book: "GEN", chapter: 1 },
-              },
-            ],
-          },
-        ],
-      });
-
-      act(() => {
-        render(
-          <DiscoverContentPanel
-            variant="compact"
-            tab={nextTab}
-            state={state}
-          />,
-          container
-        );
-      });
-
-      expect(row.scrollLeft).toBeGreaterThan(0);
-    });
-    it("scrolls toward the end when the end arrow is clicked in LTR", () => {
-      renderPanel();
-      const row = getRow();
-      configureOverflow(row);
-      setRect(row, 0, 100);
-      const chips = Array.from(
-        row.querySelectorAll<HTMLButtonElement>(".sb-dcp-chip")
-      );
-      // Place chips beyond the row's right edge.
-      chips.forEach((chip, index) => {
-        setRect(chip, index * 60, index * 60 + 50);
-      });
-      const scrollBy = vi.fn();
-      row.scrollBy = scrollBy;
-      const endArrow = getArrow(END_LABEL);
-      expect(endArrow).not.toBeNull();
-      act(() => {
-        endArrow!.click();
-      });
-
-      expect(scrollBy).toHaveBeenCalledTimes(1);
-      expect(scrollBy.mock.calls[0]![0].left).toBeGreaterThan(0);
-    });
-
-    it("scrolls toward the start when the start arrow is clicked in LTR", () => {
-      renderPanel();
-
-      const row = getRow();
-      configureOverflow(row);
-
-      const pills = Array.from(
-        row.querySelectorAll<HTMLButtonElement>(".sb-dcp-chip")
-      );
-
-      setRect(row, 0, 100);
-      pills.forEach((pill, index) => {
-        setRect(pill, -50 + index * 50, -10 + index * 50);
-      });
-
-      const scrollBy = vi.fn();
-      row.scrollBy = scrollBy;
-
-      setDimension(row, "scrollLeft", 100);
-
-      act(() => {
-        row.dispatchEvent(new Event("scroll"));
-      });
-
-      const startArrow = getArrow(START_LABEL);
-      expect(startArrow).not.toBeNull();
-      expect(startArrow!.getAttribute("aria-disabled")).toBe("false");
-
-      act(() => {
-        startArrow!.click();
-      });
-
-      expect(scrollBy).toHaveBeenCalledTimes(1);
-      expect(scrollBy.mock.calls[0]![0].left).toBeLessThan(0);
-    });
-
-    it("scrolls toward the end when the end arrow is clicked in RTL", () => {
-      const parent = document.createElement("div");
-      parent.dir = "rtl";
-      container.appendChild(parent);
-
-      const tab = createMockTab({
-        discoveredCrossReferences: RESULTS_FIXTURE,
-      });
-      const state = createMockState({
-        annotationsForChapter: [createAnnotation()],
-      });
-
-      act(() => {
-        render(
-          <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
-          parent
-        );
-      });
-
-      const row = parent.querySelector<HTMLElement>(".sb-dcp-filters")!;
-      const wrapper = row.parentElement!;
-      row.style.direction = "rtl";
-
-      setDimension(row, "scrollWidth", 240);
-      setDimension(row, "clientWidth", 100);
-      setDimension(wrapper, "clientWidth", 100);
-
-      const pills = Array.from(
-        row.querySelectorAll<HTMLButtonElement>(".sb-dcp-chip")
-      );
-
-      setRect(row, 0, 100);
-      pills.forEach((pill, index) => {
-        setRect(pill, -50 - index * 50, 10 - index * 50);
-      });
-
-      const scrollBy = vi.fn();
-      row.scrollBy = scrollBy;
-
-      setDimension(row, "scrollLeft", 0);
-
-      act(() => {
-        window.dispatchEvent(new Event("resize"));
-        row.dispatchEvent(new Event("scroll"));
-      });
-
-      const endArrow = parent.querySelector<HTMLButtonElement>(
-        `button[aria-label="${END_LABEL}"]`
-      );
-
-      expect(endArrow).not.toBeNull();
-      expect(endArrow!.getAttribute("aria-disabled")).toBe("false");
-
-      act(() => {
-        endArrow!.click();
-      });
-
-      expect(scrollBy).toHaveBeenCalledTimes(1);
-      expect(scrollBy.mock.calls[0]![0].left).toBeLessThan(0);
-    });
-
-    it("scrolls toward the start when the start arrow is clicked in RTL", () => {
-      const parent = document.createElement("div");
-      parent.dir = "rtl";
-      container.appendChild(parent);
-
-      const tab = createMockTab({
-        discoveredCrossReferences: RESULTS_FIXTURE,
-      });
-      const state = createMockState({
-        annotationsForChapter: [createAnnotation()],
-      });
-
-      act(() => {
-        render(
-          <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
-          parent
-        );
-      });
-
-      const row = parent.querySelector<HTMLElement>(".sb-dcp-filters")!;
-      const wrapper = row.parentElement!;
-      row.style.direction = "rtl";
-
-      setDimension(row, "scrollWidth", 240);
-      setDimension(row, "clientWidth", 100);
-      setDimension(wrapper, "clientWidth", 100);
-
-      const pills = Array.from(
-        row.querySelectorAll<HTMLButtonElement>(".sb-dcp-chip")
-      );
-
-      setRect(row, 0, 100);
-      pills.forEach((pill, index) => {
-        setRect(pill, 110 + index * 50, 150 + index * 50);
-      });
-
-      const scrollBy = vi.fn();
-      row.scrollBy = scrollBy;
-
-      setDimension(row, "scrollLeft", -100);
-
-      act(() => {
-        window.dispatchEvent(new Event("resize"));
-        row.dispatchEvent(new Event("scroll"));
-      });
-
-      const startArrow = parent.querySelector<HTMLButtonElement>(
-        `button[aria-label="${START_LABEL}"]`
-      );
-
-      expect(startArrow).not.toBeNull();
-      expect(startArrow!.getAttribute("aria-disabled")).toBe("false");
-
-      act(() => {
-        startArrow!.click();
-      });
-
-      expect(scrollBy).toHaveBeenCalledTimes(1);
-      expect(scrollBy.mock.calls[0]![0].left).toBeGreaterThan(0);
-    });
-
-    it("scrolls in the correct direction in RTL layout", () => {
-      const parent = document.createElement("div");
-      parent.dir = "rtl";
-      container.appendChild(parent);
-
-      const tab = createMockTab({
-        discoveredCrossReferences: RESULTS_FIXTURE,
-      });
-      const state = createMockState({
-        annotationsForChapter: [createAnnotation()],
-      });
-
-      act(() => {
-        render(
-          <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
-          parent
-        );
-      });
-
-      const row = parent.querySelector<HTMLElement>(".sb-dcp-filters");
-      expect(row).not.toBeNull();
-
-      const rtlRow = row!;
-      rtlRow.style.direction = "rtl";
-
-      const wrapper = rtlRow.parentElement!;
-      setDimension(rtlRow, "scrollWidth", 240);
-      setDimension(rtlRow, "clientWidth", 100);
-      setDimension(wrapper, "clientWidth", 100);
-
-      const chips = Array.from(
-        rtlRow.querySelectorAll<HTMLButtonElement>(".sb-dcp-chip")
-      );
-
-      expect(chips.length).toBeGreaterThan(0);
-
-      // In RTL, the next chip toward the end is clipped on the left.
-      setRect(rtlRow, 0, 100);
-      setRect(chips[0]!, -40, 0);
-
-      act(() => {
-        window.dispatchEvent(new Event("resize"));
-      });
-
-      const scrollBy = vi.fn();
-      rtlRow.scrollBy = scrollBy;
-
-      act(() => {
-        parent
-          .querySelector<HTMLButtonElement>(
-            `button[aria-label="${END_LABEL}"]`
-          )!
-          .dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      });
-
-      expect(scrollBy).toHaveBeenCalledWith(
-        expect.objectContaining({ left: -40 })
-      );
-    });
-
-    // The scroll is smooth, so a second click lands while the row hasn't
-    // moved yet (the mocked `scrollBy` never moves it). It must step on from
-    // where the first click is headed, not pick the same pill again.
-    it("steps on another pill when the arrow is clicked again mid-scroll", () => {
-      renderPanel();
-      const row = getRow();
-      configureOverflow(row);
-      setRect(row, 0, 100);
-      const chips = Array.from(
-        row.querySelectorAll<HTMLButtonElement>(".sb-dcp-chip")
-      );
-      chips.forEach((chip, index) => {
-        setRect(chip, index * 60, index * 60 + 50);
-      });
-      const scrollBy = vi.fn();
-      row.scrollBy = scrollBy;
-      const endArrow = getArrow(END_LABEL)!;
-
-      act(() => endArrow.click());
-      act(() => endArrow.click());
-
-      // First click brings the second pill's end (110) to the edge (100);
-      // the second, from there, brings the third's end (170) to it.
-      expect(scrollBy.mock.calls.map(([options]) => options.left)).toEqual([
-        10, 70,
-      ]);
     });
   });
 
@@ -2630,12 +2693,12 @@ describe("DiscoverContentPanel", () => {
     ];
 
     const chipLabels = () =>
-      Array.from(container.querySelectorAll(".sb-dcp-chip")).map(
+      Array.from(container.querySelectorAll(".sb-filter-pill")).map(
         (el) => el.textContent
       );
 
     const getChip = (label: string) =>
-      Array.from(container.querySelectorAll(".sb-dcp-chip")).find(
+      Array.from(container.querySelectorAll(".sb-filter-pill")).find(
         (el) => el.textContent === label
       ) as HTMLButtonElement;
 
@@ -2853,7 +2916,7 @@ describe("DiscoverContentPanel", () => {
     };
 
     const chipLabels = () =>
-      Array.from(container.querySelectorAll(".sb-dcp-chip")).map(
+      Array.from(container.querySelectorAll(".sb-filter-pill")).map(
         (el) => el.textContent
       );
     const sectionTitles = () =>
@@ -2908,7 +2971,9 @@ describe("DiscoverContentPanel", () => {
         })
       );
 
-      const chip = Array.from(container.querySelectorAll(".sb-dcp-chip")).find(
+      const chip = Array.from(
+        container.querySelectorAll(".sb-filter-pill")
+      ).find(
         (el) => el.textContent === "Friends' playlists"
       ) as HTMLButtonElement;
       act(() => {
@@ -2944,6 +3009,19 @@ describe("DiscoverContentPanel", () => {
 
       expect(chipLabels()).not.toContain("Friends' playlists");
       expect(sectionTitles()).not.toContain("Playlists from your friends");
+    });
+
+    it("shows the hidden-content warning inline when they are showing", () => {
+      renderFull(
+        createMockTab({ hasHiddenDiscoveredContent: true }),
+        createMockState({
+          annotationsForChapter: [],
+          friendPlaylists: [{ friend: ada, playlists: [psalms] }],
+        })
+      );
+
+      expect(container.querySelector(".sb-dcp-hidden-banner")).not.toBeNull();
+      expect(container.querySelector(".sb-dcp-hidden-notice")).toBeNull();
     });
 
     it("leaves them out of the compact panel", () => {

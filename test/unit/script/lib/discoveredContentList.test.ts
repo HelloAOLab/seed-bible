@@ -222,12 +222,12 @@ describe("buildDiscoveredContentList", () => {
     ]);
   });
 
-  it("marks a row to play inline when its Play Inline cell is ticked", async () => {
+  it("records Play Inline only where the sheet says yes or no, leaving blanks to the default", async () => {
     const csv = [
       `${header},Play Inline`,
       "Inline Video,Author,Genesis 1,https://www.youtube.com/watch?v=abc123,Desc,TRUE",
-      "Modal Video,Author,Genesis 2,https://example.com/b,Desc,FALSE",
-      "Blank Video,Author,Genesis 3,https://example.com/c,Desc,",
+      "Modal Video,Author,Genesis 2,https://youtu.be/def456,Desc,no",
+      "Blank Video,Author,Genesis 3,https://youtu.be/ghi789,Desc,",
     ].join("\n");
 
     const { items, warnings } = await buildDiscoveredContentList(
@@ -238,7 +238,7 @@ describe("buildDiscoveredContentList", () => {
     expect(warnings).toEqual([]);
     expect(items.map((item) => [item.title, item.playInline])).toEqual([
       ["Inline Video", true],
-      ["Modal Video", undefined],
+      ["Modal Video", false],
       ["Blank Video", undefined],
     ]);
   });
@@ -260,7 +260,7 @@ describe("buildDiscoveredContentList", () => {
     ]);
   });
 
-  it("leaves every row playing in a modal when there's no Play Inline column", async () => {
+  it("leaves every row to the default when there's no Play Inline column", async () => {
     const csv = [
       header,
       "Some Video,Author,Genesis 1,https://example.com/a,Desc",

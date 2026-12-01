@@ -1,3 +1,5 @@
+import { EmptyState } from "../EmptyState/EmptyState";
+import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "../ScriptureNote/ScriptureNote.css";
 import "./QuestionAnswersSheet.css";
 import "../visuallyHidden.inline.css";
@@ -10,6 +12,7 @@ import {
   type BibleReadingSession,
   type SessionQuestionAnswer,
 } from "../../managers/SessionsManager";
+import { visualAnonymousLabel } from "../../managers/Utils";
 import { Avatar } from "../Avatar/Avatar";
 import { MaterialIcon } from "../icons";
 import { Button } from "../Button/Button";
@@ -62,6 +65,8 @@ function QuestionAnswersSheetBody(props: {
     (answer) => answer.stepKey === stepKey
   );
   const mine = answers.find((answer) => answer.authorId === selfId) ?? null;
+  const answerDisplayName = (answer: SessionQuestionAnswer) =>
+    answer.name || visualAnonymousLabel(answer.visual, t);
 
   const share = () => {
     if (!draft.trim()) {
@@ -102,7 +107,11 @@ function QuestionAnswersSheetBody(props: {
           {answers.length > 0 ? (
             <span className="sb-question-answers-avatars" aria-hidden="true">
               {answers.slice(-MAX_BAR_AVATARS).map((answer) => (
-                <AnswerAvatar key={answer.authorId} answer={answer} />
+                <AnswerAvatar
+                  key={answer.authorId}
+                  answer={answer}
+                  displayName={answerDisplayName(answer)}
+                />
               ))}
             </span>
           ) : null}
@@ -120,24 +129,27 @@ function QuestionAnswersSheetBody(props: {
         <>
           <div className="sb-scripture-note-body sb-question-answers-list">
             {answers.length === 0 ? (
-              <p className="sb-question-answers-empty">
+              <EmptyState className="sb-question-answers-empty">
                 {t("question-answers-empty", {
                   defaultValue: "No one has answered yet. Be the first.",
                 })}
-              </p>
+              </EmptyState>
             ) : (
               <ul>
                 {answers.map((answer) => {
                   const isSelf = answer.authorId === selfId;
                   return (
                     <li key={answer.authorId} className="sb-question-answer">
-                      <AnswerAvatar answer={answer} />
+                      <AnswerAvatar
+                        answer={answer}
+                        displayName={answerDisplayName(answer)}
+                      />
                       <div className="sb-question-answer-main">
                         <div className="sb-question-answer-head">
                           <span className="sb-question-answer-name">
                             {isSelf
                               ? t("you", { defaultValue: "You" })
-                              : answer.name}
+                              : answerDisplayName(answer)}
                           </span>
                           {isSelf ? (
                             <span className="sb-question-answer-actions">
@@ -205,21 +217,20 @@ function QuestionAnswersSheetBody(props: {
               }
               onInput={(event) => setDraft(event.currentTarget.value)}
             />
-            <button
-              type="submit"
-              className="sb-question-answers-share"
-              disabled={!draft.trim()}
-              aria-label={t("question-answers-share", {
-                defaultValue: "Share with group",
-              })}
-              title={t("question-answers-share", {
-                defaultValue: "Share with group",
-              })}
-            >
-              <MaterialIcon>
-                {isRtl ? "arrow_back" : "arrow_forward"}
-              </MaterialIcon>
-            </button>
+            <TooltipTrigger>
+              <button
+                type="submit"
+                className="sb-question-answers-share"
+                disabled={!draft.trim()}
+                aria-label={t("question-answers-share", {
+                  defaultValue: "Share with group",
+                })}
+              >
+                <MaterialIcon>
+                  {isRtl ? "arrow_back" : "arrow_forward"}
+                </MaterialIcon>
+              </button>
+            </TooltipTrigger>
           </form>
         </>
       ) : null}
@@ -227,13 +238,16 @@ function QuestionAnswersSheetBody(props: {
   );
 }
 
-function AnswerAvatar(props: { answer: SessionQuestionAnswer }) {
-  const { answer } = props;
+function AnswerAvatar(props: {
+  answer: SessionQuestionAnswer;
+  displayName: string;
+}) {
+  const { answer, displayName } = props;
   return (
     <Avatar
       imageUrl={answer.pictureUrl}
       visual={answer.visual}
-      title={answer.name}
+      title={displayName}
     />
   );
 }

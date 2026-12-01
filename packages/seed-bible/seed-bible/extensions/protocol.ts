@@ -57,6 +57,7 @@ export function isSandboxPermission(
   );
 }
 
+/** How Seed Bible treats one permission (`SANDBOX_PERMISSION_INFO`). */
 export interface SandboxPermissionInfo {
   /** How much harm misuse could do; the consent dialog warns about `high`. */
   risk: "low" | "medium" | "high";
@@ -151,8 +152,14 @@ export type SandboxIcon =
       material: string;
     };
 
+/**
+ * Which `sb.tools.register…` method registered a tool: `toolbar` for
+ * `registerToolbarTool`, `verse` for `registerVerseToolbarTool`, `quick` for
+ * `registerQuickTool` and `belowReader` for `registerBelowReaderTool`.
+ */
 export type SandboxToolSurface = "toolbar" | "verse" | "quick" | "belowReader";
 
+/** One entry in a tool's submenu, as Seed Bible receives it. */
 export interface SandboxToolItem {
   id: string;
   title: SandboxTitle;
@@ -160,8 +167,15 @@ export interface SandboxToolItem {
   disabled?: boolean;
 }
 
+/**
+ * A tool as Seed Bible receives it from `sb.tools.register…`: the options
+ * the extension passed, with its handlers left out and `isVisible` and
+ * `isDisabled` read into plain `visible` and `disabled`. In a test, this is
+ * what `TestHost.tools` holds.
+ */
 export interface SandboxToolDefinition {
   id: string;
+  /** Which `sb.tools.register…` method registered it. */
   surface: SandboxToolSurface;
   title: SandboxTitle;
   icon: SandboxIcon;
@@ -172,6 +186,7 @@ export interface SandboxToolDefinition {
   items?: SandboxToolItem[];
 }
 
+/** The parts of a registered tool that can change after it's registered. */
 export type SandboxToolPatch = Partial<
   Omit<SandboxToolDefinition, "id" | "surface">
 >;
@@ -243,7 +258,12 @@ export interface SandboxVerseRef {
   verse?: number;
 }
 
-/** App state the host keeps every frame up to date with. */
+/**
+ * App state Seed Bible keeps every frame of an extension up to date with.
+ * Extensions read it through `sb` (`sb.reading.position`, `sb.app.isMobile`
+ * and so on); tests set it with `TestHostOptions.state` and
+ * `TestHost.setState`.
+ */
 export interface SandboxState {
   /** `--sb-*` CSS declarations: the shared size scale, then the active theme. */
   themeCss: string;
@@ -692,7 +712,88 @@ export type SandboxDiscoverResult =
       reference: SandboxReference;
       /** Plain text, up to 5,000 characters. */
       text: string;
-    };
+    }
+  | SandboxDiscoverMetadata
+  | SandboxDiscoverVideo
+  | SandboxDiscoverWebsite;
+
+/** What a `metadata` result describes; each kind gets its own section. */
+export type SandboxDiscoverMetadataKind =
+  | "person"
+  | "place"
+  | "event"
+  | "group"
+  | "object"
+  | "topic";
+
+/** A label and value shown on a `metadata` card, like `"Born"`, `"c. 1000 BC"`. */
+export interface SandboxDiscoverFact {
+  /** Up to 50 characters. */
+  label: string;
+  /** Up to 200 characters. */
+  value: string;
+}
+
+/**
+ * Something the passage mentions — a person, place, event and so on —
+ * shown as a card in that kind's section.
+ */
+export interface SandboxDiscoverMetadata {
+  type: "metadata";
+  /** Passed back to `onSelect` when the user picks it. */
+  id: string;
+  kind: SandboxDiscoverMetadataKind;
+  /** Up to 200 characters. */
+  name: string;
+  /** Up to 2,000 characters. */
+  description?: string;
+  /** The passage it appears in. */
+  reference: SandboxReference;
+  /** The verses it appears in, if not the whole reference. */
+  verses?: number[];
+  /** Other names it goes by; up to 10, each up to 100 characters. */
+  aliases?: string[];
+  /** Up to 20. */
+  facts?: SandboxDiscoverFact[];
+  /** An `https:` image on one of the manifest's `network` hosts. */
+  image?: string;
+}
+
+/** A video about the passage. Selecting it opens `url` in a new browser tab. */
+export interface SandboxDiscoverVideo {
+  type: "video";
+  /** Up to 200 characters. */
+  title: string;
+  /** Up to 2,000 characters. */
+  description?: string;
+  reference: SandboxReference;
+  verses?: number[];
+  /** An `https:` link; any host. */
+  url: string;
+  /** An `https:` image on one of the manifest's `network` hosts. */
+  thumbnail?: string;
+  /** How long the video runs, in seconds. */
+  durationSeconds?: number;
+  /** Who made it, e.g. a channel name. Up to 100 characters. */
+  author?: string;
+}
+
+/** A web page about the passage. Selecting it opens `url` in a new browser tab. */
+export interface SandboxDiscoverWebsite {
+  type: "website";
+  /** Up to 200 characters. */
+  title: string;
+  /** Up to 2,000 characters. */
+  description?: string;
+  reference: SandboxReference;
+  verses?: number[];
+  /** An `https:` link; any host. */
+  url: string;
+  /** An `https:` image on one of the manifest's `network` hosts. */
+  image?: string;
+  /** Who published it. Up to 100 characters. */
+  author?: string;
+}
 
 /** What a Discover provider's `discover` is asked about: the open chapter. */
 export interface SandboxDiscoverRequest {
@@ -766,7 +867,12 @@ export interface SandboxInit {
   strings?: SandboxStrings;
 }
 
-/** Each frame → host call, by method: what it takes and what it returns. */
+/**
+ * Every call an extension can make to Seed Bible, by method name: what it
+ * takes and what it returns. The name is the `sb` path without `sb.`, so
+ * `sb.notes.create` is `"notes.create"`. Tests use it to type the answers
+ * passed to `createTestHost`.
+ */
 export interface SandboxMethods {
   "tools.register": { params: SandboxToolDefinition; result: null };
   "tools.update": {
@@ -1005,6 +1111,7 @@ export interface SandboxMethods {
   ready: { params: { error?: string }; result: null };
 }
 
+/** The name of a call an extension can make, like `"notes.create"`. */
 export type SandboxMethod = keyof SandboxMethods;
 
 /**
@@ -1055,6 +1162,10 @@ export interface SandboxRequest<M extends SandboxMethod = SandboxMethod> {
   params: SandboxMethods[M]["params"];
 }
 
+/**
+ * Why a call to Seed Bible failed: the `code` of a `SandboxError`, which
+ * describes each one.
+ */
 export type SandboxErrorCode =
   | "permission_denied"
   | "invalid_request"

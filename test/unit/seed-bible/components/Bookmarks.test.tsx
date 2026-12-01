@@ -9,8 +9,10 @@ import {
 import {
   MAX_BOOKMARKS,
   type Bookmark,
+  type BookmarksPayload,
 } from "@packages/seed-bible/seed-bible/managers/BookmarksManager";
 import type { ModalRegistration } from "@packages/seed-bible/seed-bible/managers/ModalManager";
+import { createInMemoryRecordStore } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { Mock } from "vitest";
 import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
@@ -44,6 +46,11 @@ describe("bookmarks", () => {
   /** Bookmarks the records server holds when the user signs in. */
   let storedBookmarks: Bookmark[] | null;
   let extraContainers: HTMLDivElement[];
+  /**
+   * While set, saves to the device wait on it: held open, a save stays in
+   * progress; rejected, it fails the way a full or blocked storage does.
+   */
+  let deviceSave: Promise<void> | null;
 
   beforeEach(async () => {
     container = document.createElement("div");
@@ -51,7 +58,17 @@ describe("bookmarks", () => {
     extraContainers = [];
     storedBookmarks = null;
 
-    state = await createTestSeedBibleState();
+    deviceSave = null;
+    const deviceStore = createInMemoryRecordStore<BookmarksPayload>();
+    state = await createTestSeedBibleState({
+      bookmarksStore: {
+        ...deviceStore,
+        update: async (...args) => {
+          await deviceSave;
+          return deviceStore.update(...args);
+        },
+      },
+    });
 
     // The records server is the one boundary faked here.
     (vi.spyOn(state.os, "getData") as unknown as Mock).mockImplementation(
@@ -66,7 +83,7 @@ describe("bookmarks", () => {
     );
     recordData = vi
       .spyOn(state.os, "recordData")
-      .mockResolvedValue(undefined as never) as unknown as Mock;
+      .mockResolvedValue({ success: true } as never) as unknown as Mock;
   });
 
   afterEach(() => {
@@ -76,6 +93,11 @@ describe("bookmarks", () => {
     }
     render(null, container);
     container.remove();
+    // Stops any retry timer a failed upload started, so it can't run a sync
+    // against a later test's mocks.
+    state.bookmarks.sync.dispose();
+    state.highlights.sync.dispose();
+    state.annotations.sync.dispose();
     // Sign out before the record mocks come off, so the live login effects
     // don't reload against the unmocked client.
     state.os.sessionKey.value = null;
@@ -150,9 +172,12 @@ describe("bookmarks", () => {
     row.querySelector(".sb-bookmark-label-name")!.textContent;
   const button = (root: ParentNode, selector: string) =>
     root.querySelector<HTMLButtonElement>(selector)!;
+  // The zero-delay timer lets a change pass through the on-device store
+  // before the screen is checked.
   const click = async (element: HTMLElement) => {
     await act(async () => {
       element.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
   };
   const type = async (input: HTMLInputElement, value: string) => {
@@ -181,7 +206,9 @@ describe("bookmarks", () => {
       // The premade bookmark is the ordinary create form, already open.
       expect(rows(modal)).toHaveLength(1);
       expect(
-        modal.querySelector<HTMLInputElement>(".sb-bookmark-form-name")!.value
+        modal.querySelector<HTMLInputElement>(
+          'input[aria-label="Bookmark name"]'
+        )!.value
       ).toBe("My bookmark");
       // Nothing is stored until Save.
       expect(recordData).not.toHaveBeenCalled();
@@ -285,7 +312,9 @@ describe("bookmarks", () => {
       await click(button(modal, ".sb-bookmark-add-new"));
 
       expect(
-        modal.querySelector<HTMLInputElement>(".sb-bookmark-form-name")!.value
+        modal.querySelector<HTMLInputElement>(
+          'input[aria-label="Bookmark name"]'
+        )!.value
       ).toBe("My bookmark 3");
     });
 
@@ -295,7 +324,9 @@ describe("bookmarks", () => {
 
       await click(button(modal, ".sb-bookmark-add-new"));
       await type(
-        modal.querySelector<HTMLInputElement>(".sb-bookmark-form-name")!,
+        modal.querySelector<HTMLInputElement>(
+          'input[aria-label="Bookmark name"]'
+        )!,
         "Sermon prep"
       );
       await click(
@@ -315,6 +346,26 @@ describe("bookmarks", () => {
       expect(
         state.bookmarks.bookmarks.value.find((b) => b.id === "bm-1")
       ).toMatchObject(AAB_EXO_3);
+    });
+
+    it("offers black, gray and white in the color picker", async () => {
+      await signIn([]);
+      const modal = await openModal();
+      const swatches = Array.from(
+        modal.querySelectorAll<HTMLElement>(".sb-bookmark-form-color")
+      ).map((swatch) => swatch.getAttribute("aria-label"));
+
+      expect(swatches).toEqual([
+        "Orange",
+        "Red",
+        "Yellow",
+        "Green",
+        "Blue",
+        "Purple",
+        "Black",
+        "Gray",
+        "White",
+      ]);
     });
 
     it("disables New bookmark at the cap and says why", async () => {
@@ -359,7 +410,9 @@ describe("bookmarks", () => {
         // The sheet stays open, offering the premade bookmark again.
         expect(rows(modal)).toHaveLength(1);
         expect(
-          modal.querySelector<HTMLInputElement>(".sb-bookmark-form-name")!.value
+          modal.querySelector<HTMLInputElement>(
+            'input[aria-label="Bookmark name"]'
+          )!.value
         ).toBe("My bookmark");
       });
 
@@ -378,8 +431,8 @@ describe("bookmarks", () => {
     it("disables a row's options while a move is being saved", async () => {
       await signIn([aBookmark({ id: "a" }), aBookmark({ id: "b" })]);
       const modal = await openModal();
-      // The record write never settles, so the move stays in progress.
-      recordData.mockReturnValue(new Promise(() => {}));
+      // A save finishes once it's on the device, whatever the server does.
+      deviceSave = new Promise(() => {});
 
       await click(
         rows(modal)[0]!.querySelector<HTMLElement>(
@@ -428,8 +481,13 @@ describe("bookmarks", () => {
   describe("the reader button's icon", () => {
     const icon = (bookmarks: Bookmark[]) =>
       renderInto(<BookmarkStackIcon bookmarks={bookmarks} />);
-    /** The ribbons drawn, back to front — not the shapes inside masks. */
-    const fills = (root: HTMLElement) =>
+    /** Color ids on painted ribbons, back to front — not mask/clip shapes. */
+    const ribbonColors = (root: HTMLElement) =>
+      Array.from(root.querySelectorAll("[data-bookmark-color]")).map((el) =>
+        el.getAttribute("data-bookmark-color")
+      );
+    /** Flat fills used by the Tabs toggle (outline / current paint modes). */
+    const flatFills = (root: HTMLElement) =>
       Array.from(
         root.querySelectorAll("svg > path, .sb-bookmark-stack-ribbon")
       ).map((path) => path.getAttribute("fill"));
@@ -443,9 +501,11 @@ describe("bookmarks", () => {
     });
 
     it("is filled in the bookmark's color for one", () => {
-      expect(fills(icon([aBookmark({ colorId: "red" })]))).toEqual([
-        "var(--sb-bookmark-red-color)",
-      ]);
+      const root = icon([aBookmark({ colorId: "red" })]);
+      expect(ribbonColors(root)).toEqual(["red"]);
+      expect(
+        root.querySelector(".sb-bookmark-glyph-fill")!.getAttribute("fill")
+      ).toMatch(/^url\(#/);
     });
 
     it("fans several, most recently moved painted on top", () => {
@@ -454,10 +514,23 @@ describe("bookmarks", () => {
         aBookmark({ id: "b", colorId: "green" }),
       ]);
       // SVG paints later paths over earlier ones, so the front one is last.
-      expect(fills(root)).toEqual([
-        "var(--sb-bookmark-green-color)",
-        "var(--sb-bookmark-red-color)",
+      expect(ribbonColors(root)).toEqual(["green", "red"]);
+    });
+
+    it("gives every colored ribbon its own gradient and inside outline", () => {
+      const root = icon([
+        aBookmark({ id: "a", colorId: "black" }),
+        aBookmark({ id: "b", colorId: "white" }),
       ]);
+      expect(root.querySelectorAll("linearGradient").length).toBeGreaterThan(0);
+      expect(
+        root.querySelectorAll(".sb-bookmark-stack-ribbon[data-bookmark-color]")
+      ).toHaveLength(2);
+      // Each ribbon: fill path + clipped outline stroke.
+      expect(root.querySelectorAll("svg > g path")).toHaveLength(4);
+      expect(
+        root.querySelector("svg > g g path")!.getAttribute("stroke-width")
+      ).not.toBeNull();
     });
 
     // A cut-out reads on any background; a painted gap would only match the
@@ -480,19 +553,30 @@ describe("bookmarks", () => {
         aBookmark({ id: "b", colorId: "green" }),
       ];
       expect(
-        fills(
+        flatFills(
           renderInto(
             <BookmarkStackIcon bookmarks={bookmarks} paint="outline" />
           )
         )
       ).toEqual(["none", "none"]);
       expect(
-        fills(
+        flatFills(
           renderInto(
             <BookmarkStackIcon bookmarks={bookmarks} paint="current" />
           )
         )
       ).toEqual(["currentColor", "currentColor"]);
+      // Tabs toggle style (#2039): no gradient / inside-outline treatment.
+      expect(
+        renderInto(
+          <BookmarkStackIcon bookmarks={bookmarks} paint="outline" />
+        ).querySelector("linearGradient")
+      ).toBeNull();
+      expect(
+        renderInto(
+          <BookmarkStackIcon bookmarks={bookmarks} paint="current" />
+        ).querySelector("linearGradient")
+      ).toBeNull();
     });
 
     it("draws stacked outlines as heavy as a lone one", () => {
@@ -521,7 +605,7 @@ describe("bookmarks", () => {
           aBookmark({ id: `bm-${i}`, colorId })
         )
       );
-      expect(fills(root)).toHaveLength(3);
+      expect(ribbonColors(root)).toHaveLength(3);
     });
   });
 
@@ -564,9 +648,11 @@ describe("bookmarks", () => {
       );
       expect(markers).toHaveLength(1);
       // One small ribbon, in the most recently moved bookmark's color.
-      expect(markers[0]!.querySelector("path")!.getAttribute("fill")).toBe(
-        "var(--sb-bookmark-green-color)"
-      );
+      expect(
+        markers[0]!
+          .querySelector("[data-bookmark-color]")!
+          .getAttribute("data-bookmark-color")
+      ).toBe("green");
       expect(markers[0]!.getAttribute("aria-label")).toBe(
         "2 bookmarks on this chapter: Reading plan, Sermon prep"
       );
@@ -727,7 +813,7 @@ describe("bookmarks", () => {
       ).toBeNull();
       const modal = renderModal(openModalSpy.mock.calls[0]![0]);
       const nameInput = modal.querySelector<HTMLInputElement>(
-        ".sb-bookmark-form-name"
+        'input[aria-label="Bookmark name"]'
       )!;
       expect(nameInput.value).toBe("Reading plan");
 
@@ -759,12 +845,12 @@ describe("bookmarks", () => {
       const openModalSpy = vi.spyOn(state.modals, "openModal");
       const toast = vi.spyOn(state.app, "toast");
       vi.spyOn(console, "warn").mockImplementation(() => {});
+      // Changes queue for the server, so only the device save can fail
+      // (storage full, or blocked).
       let failWrite!: (error: Error) => void;
-      recordData.mockReturnValue(
-        new Promise((_resolve, reject) => {
-          failWrite = reject;
-        })
-      );
+      deviceSave = new Promise((_resolve, reject) => {
+        failWrite = reject;
+      });
 
       await chooseOption("Reading plan", "Edit bookmark");
       const modal = renderModal(openModalSpy.mock.calls[0]![0]);
@@ -772,7 +858,9 @@ describe("bookmarks", () => {
       const isOpen = () =>
         state.modals.modals.value.some((m) => m.id === modalId);
       await type(
-        modal.querySelector<HTMLInputElement>(".sb-bookmark-form-name")!,
+        modal.querySelector<HTMLInputElement>(
+          'input[aria-label="Bookmark name"]'
+        )!,
         "Sermon prep"
       );
       await click(button(modal, ".sb-bookmark-picker-save"));
@@ -784,7 +872,7 @@ describe("bookmarks", () => {
       expect(isOpen()).toBe(true);
 
       await act(async () => {
-        failWrite(new Error("offline"));
+        failWrite(new Error("QuotaExceededError"));
       });
 
       await vi.waitFor(() =>
@@ -794,13 +882,49 @@ describe("bookmarks", () => {
       );
       expect(isOpen()).toBe(true);
       expect(
-        modal.querySelector<HTMLInputElement>(".sb-bookmark-form-name")!.value
+        modal.querySelector<HTMLInputElement>(
+          'input[aria-label="Bookmark name"]'
+        )!.value
       ).toBe("Sermon prep");
       // Once the save has settled, it can be closed again.
       await act(async () => {
         state.modals.dismissModal(modalId);
       });
       expect(isOpen()).toBe(false);
+    });
+
+    it("saves an edit while the server can't be reached, and sends it later", async () => {
+      await signIn([aBookmark()]);
+      await act(async () => {
+        state.bookmarks.isPanelOpen.value = true;
+      });
+      await renderSidebar();
+      const openModalSpy = vi.spyOn(state.modals, "openModal");
+      const closeModal = vi.spyOn(state.modals, "closeModal");
+      const toast = vi.spyOn(state.app, "toast");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      recordData.mockRejectedValue(new Error("offline"));
+
+      await chooseOption("Reading plan", "Edit bookmark");
+      const modal = renderModal(openModalSpy.mock.calls[0]![0]);
+      await type(
+        modal.querySelector<HTMLInputElement>(
+          'input[aria-label="Bookmark name"]'
+        )!,
+        "Sermon prep"
+      );
+      await click(button(modal, ".sb-bookmark-picker-save"));
+
+      await vi.waitFor(() =>
+        expect(closeModal).toHaveBeenCalledWith(
+          openModalSpy.mock.calls[0]![0].id
+        )
+      );
+      expect(toast).not.toHaveBeenCalled();
+      expect(state.bookmarks.bookmarks.value).toEqual([
+        aBookmark({ name: "Sermon prep" }),
+      ]);
+      expect(state.bookmarks.sync.pendingCount.value).toBe(1);
     });
 
     describe("deleting from the panel", () => {
@@ -867,5 +991,72 @@ describe("bookmarks", () => {
       });
       expect(state.bookmarks.isPanelOpen.value).toBe(false);
     });
+  });
+
+  it("says so when the account refuses a bookmark change", async () => {
+    await signIn([aBookmark()]);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    recordData.mockResolvedValue({
+      success: false,
+      errorCode: "not_authorized",
+      errorMessage: "Not authorized",
+    });
+
+    await act(async () => {
+      await state.bookmarks.moveBookmark("bm-1", {
+        ...aBookmark(),
+        chapterNumber: 9,
+      });
+      await state.bookmarks.sync.sync();
+    });
+
+    await vi.waitFor(() =>
+      expect(state.app.currentToast.value?.message).toBe(
+        "Couldn't save a bookmark to your account. It's still on this device."
+      )
+    );
+  });
+
+  it("says so again when a later bookmark change is refused too", async () => {
+    // Faked so the first message can be let go without waiting it out.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await signIn([aBookmark()]);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      recordData.mockResolvedValue({
+        success: false,
+        errorCode: "not_authorized",
+        errorMessage: "Not authorized",
+      });
+      const refused =
+        "Couldn't save a bookmark to your account. It's still on this device.";
+
+      await act(async () => {
+        await state.bookmarks.moveBookmark("bm-1", AAB_GEN_1);
+        await state.bookmarks.sync.sync();
+      });
+      await vi.waitFor(() =>
+        expect(state.app.currentToast.value?.message).toBe(refused)
+      );
+      const first = state.app.currentToast.value?.id;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+
+      await act(async () => {
+        await state.bookmarks.updateBookmark("bm-1", {
+          name: "Renamed",
+          colorId: "blue",
+        });
+        await state.bookmarks.sync.sync();
+      });
+
+      await vi.waitFor(() => {
+        expect(state.app.currentToast.value?.message).toBe(refused);
+        expect(state.app.currentToast.value?.id).not.toBe(first);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

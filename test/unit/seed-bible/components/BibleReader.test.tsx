@@ -320,6 +320,13 @@ function createFixture(): ReaderFixture {
     disableExtension: vi.fn(async () => undefined),
     enableExtension: vi.fn(async () => undefined),
     isShared: signal(false),
+    showDiscoveredContent: signal(true),
+    userDismissedHiddenContentWarning: signal(false),
+    turnOnDiscoveredContent: vi.fn(),
+    hasHiddenDiscoveredContent: signal(false),
+    dismissHiddenContentWarning: vi.fn(),
+    showSharedSessionHint: signal(false),
+    dismissSharedSessionHint: vi.fn(),
     dispose: vi.fn(async () => undefined),
     enabledExtensions: signal<ReadingExtensionRuntime[]>([]),
     isExtensionEnabled: vi.fn(() => false),
@@ -502,6 +509,7 @@ function createMobileState(selectorState?: BibleSelectorState): SeedBibleState {
       getAnnotationsForChapter: vi.fn(() => signal([])),
       visibleAnnotationsForChapter: vi.fn(() => []),
       pendingCountForChapter: vi.fn(() => 0),
+      runAfterLeavingAnnotationEditor: vi.fn((cb: () => void) => cb()),
       sync: {
         pendingCount: signal(0),
       },
@@ -2918,6 +2926,7 @@ describe("BibleReader", () => {
         getAnnotationsForChapter: vi.fn(() => chapterAnnotations),
         pendingCountForChapter: vi.fn(() => 0),
         visibleAnnotationsForChapter: vi.fn(() => chapterAnnotations.value),
+        runAfterLeavingAnnotationEditor: vi.fn((cb: () => void) => cb()),
       },
     } as any as SeedBibleState;
   }
@@ -3030,7 +3039,10 @@ describe("BibleReader", () => {
     const state = createStateWithAnnotatedVerse("GEN", 1, 1, false);
     state.settings.settings.value = {
       ...state.settings.settings.value,
-      discoveredContent: { showContent: false },
+      discoveredContent: {
+        ...state.settings.settings.value.discoveredContent,
+        showContent: false,
+      },
     };
 
     act(() => {
@@ -3063,6 +3075,64 @@ describe("BibleReader", () => {
     });
     expect(readingState.discoverContentPanelInline.value).toBe(false);
     expect(selectVerse).not.toHaveBeenCalled();
+  });
+
+  it("clicking an annotated verse number while the editor is dirty defers the view switch until confirmed", () => {
+    const { slot, selectorState, readingState } = createFixture();
+    readingState.discoverContentPanelInline.value = false;
+    const state = createStateWithAnnotatedVerse("GEN", 1, 1, false);
+    state.settings.settings.value = {
+      ...state.settings.settings.value,
+      discoveredContent: {
+        ...state.settings.settings.value.discoveredContent,
+        showContent: false,
+      },
+    };
+
+    // Simulate a dirty editor: capture the deferred action without running it.
+    let deferredAction: (() => void) | undefined;
+    state.annotations.runAfterLeavingAnnotationEditor = vi.fn(
+      (cb: () => void) => {
+        deferredAction = cb;
+      }
+    );
+
+    act(() => {
+      render(
+        <BibleReader
+          currentSlot={slot}
+          selectorState={selectorState}
+          readingState={readingState}
+          state={state}
+        />,
+        container
+      );
+    });
+
+    const annotatedVerseNumber = container.querySelector(
+      '.sb-verse[data-verse-number="1"] .sb-verse-number-annotated'
+    ) as HTMLElement;
+
+    act(() => {
+      annotatedVerseNumber.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+
+    // The guard was called — confirmation is pending.
+    expect(
+      state.annotations.runAfterLeavingAnnotationEditor
+    ).toHaveBeenCalled();
+    // The view has NOT changed yet (dialog is showing).
+    expect(state.discover.view.value).not.toBe("discover");
+    // Simulating "Discard note" runs the deferred action and switches the view.
+    act(() => deferredAction!());
+    expect(state.discover.view.value).toBe("discover");
+    expect(state.discover.scrollToVerse.value).toEqual({
+      bookId: "GEN",
+      chapterNumber: 1,
+      verseNumber: 1,
+    });
   });
 
   it("clicking an annotated verse number on mobile leaves the compact discover panel placement alone and selects the verse", () => {
@@ -3531,7 +3601,10 @@ describe("BibleReader", () => {
     const state = createStateWithAnnotatedVerse("GEN", 1, 3, true);
     state.settings.settings.value = {
       ...state.settings.settings.value,
-      discoveredContent: { showContent: false },
+      discoveredContent: {
+        ...state.settings.settings.value.discoveredContent,
+        showContent: false,
+      },
     };
 
     act(() => {
@@ -5982,7 +6055,7 @@ describe("BibleReader", () => {
     });
 
     expect(container.querySelector(".sb-inline-footnote-button")).toBeNull();
-    expect(container.querySelector(".sb-footnote-modal")).toBeNull();
+    expect(document.querySelector(".sb-footnote-dialog")).toBeNull();
   });
 
   it("hides highlight classes/styles when scriptureElements.showHighlights is false", () => {
@@ -6113,16 +6186,17 @@ describe("BibleReader", () => {
       );
     });
 
-    expect(
-      container.querySelector(".sb-footnote-modal-title")?.textContent
-    ).toContain("Genesis 1:1");
-    expect(
-      container.querySelector(".sb-footnote-modal-content")?.textContent
-    ).toContain("Footnote text");
+    const dialog = document.querySelector<HTMLElement>(".sb-footnote-dialog");
+    expect(dialog?.getAttribute("role")).toBe("dialog");
+    expect(dialog?.querySelector(".sb-dialog-title")?.textContent).toContain(
+      "Genesis 1:1"
+    );
+    expect(dialog?.querySelector(".sb-dialog-body")?.textContent).toContain(
+      "Footnote text"
+    );
 
-    const closeButton = container.querySelector(
-      ".sb-footnote-modal-close"
-    ) as HTMLButtonElement | null;
+    const closeButton =
+      dialog?.querySelector<HTMLButtonElement>(".sb-dialog-close");
     expect(closeButton).not.toBeNull();
 
     act(() => {
@@ -6130,6 +6204,60 @@ describe("BibleReader", () => {
     });
 
     expect(selectFootnote).toHaveBeenCalledWith(null);
+  });
+
+  function renderOpenFootnote(
+    change: (fixture: ReaderFixture) => void = () => {}
+  ) {
+    const fixture = createFixture();
+    change(fixture);
+    fixture.selectedFootnote.value = {
+      chapter: fixture.chapterData.value!,
+      verse: null,
+      note: { noteId: 7, text: "Footnote text", caller: "+" },
+    };
+    act(() => {
+      render(
+        <BibleReader
+          currentSlot={fixture.slot}
+          selectorState={fixture.selectorState}
+          readingState={fixture.readingState}
+        />,
+        container
+      );
+    });
+    return fixture;
+  }
+
+  it("closes the footnote on Escape", () => {
+    const { selectFootnote } = renderOpenFootnote();
+    const dialog = document.querySelector<HTMLElement>(".sb-footnote-dialog")!;
+
+    act(() => {
+      dialog.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+    });
+
+    expect(selectFootnote).toHaveBeenCalledWith(null);
+  });
+
+  it("shows the footnote at the reader's text size and in the translation's direction", () => {
+    renderOpenFootnote(({ chapterData }) => {
+      const chapter = chapterData.value!;
+      chapterData.value = {
+        ...chapter,
+        translation: { ...chapter.translation, textDirection: "rtl" },
+      };
+    });
+    const text = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="dialog"] *')
+    ).findLast((el) => el.textContent === "Footnote text")!;
+
+    expect(
+      text.closest('[class*="sb-reader-font-size-"]')?.classList
+    ).toContain("sb-reader-font-size-m");
+    expect(text.closest("[dir]")?.getAttribute("dir")).toBe("rtl");
   });
 
   it("makes scripture references in footnote text clickable", () => {
@@ -6206,7 +6334,7 @@ describe("BibleReader", () => {
     });
 
     const links = Array.from(
-      container.querySelectorAll(".sb-verse-reference-link")
+      document.querySelectorAll(".sb-footnote-dialog .sb-verse-reference-link")
     ) as HTMLAnchorElement[];
     expect(links).toHaveLength(2);
     expect(links[0]?.textContent).toBe("John 3:16");
@@ -7575,15 +7703,42 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
       compact: boolean;
       /** Where a compare step's second passage is shown. */
       compareReadingState?: BibleReadingState;
+      /** Where a compare step's passages after the first are shown, in order. */
+      compareReadingStates?: BibleReadingState[];
       sharedSession?: unknown;
+      /** Gives the tab's chapter something for the compact discover panel. */
+      discoveredContent?: boolean;
     }
   ) {
     const { selectorState, readingState } = createFixture();
+    if (options.discoveredContent) {
+      (
+        readingState as { discoveredCrossReferences: Signal<unknown> }
+      ).discoveredCrossReferences = signal([
+        {
+          providerId: "p1",
+          results: [
+            {
+              type: "cross-reference",
+              reference: { chapter: 1, bookData: { name: "Genesis" } },
+              crossReference: {
+                chapter: 5,
+                verse: 3,
+                bookData: { commonName: "Exodus", name: "Exodus" },
+              },
+            },
+          ],
+        },
+      ]);
+    }
     const slot: TabSlot = {
       id: "slot-1",
       tab: { id: "tab-1", readingState } as any,
     };
-    const second = options.compareReadingState;
+    const besides =
+      options.compareReadingStates ??
+      (options.compareReadingState ? [options.compareReadingState] : []);
+    let made = 0;
     const base = createMobileState(selectorState);
     // Linked to the tab as playback links it, so the reader's handlers can
     // point the verse toolbar at it.
@@ -7591,11 +7746,14 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
       [{ id: "p", title: "P", description: null, items } as SimplePlaylist],
       slot.tab as any,
       undefined,
-      second
-        ? () => ({
-            readingState: second,
-            dispose: base.tabs.attachReadingState(slot.tab!, second),
-          })
+      besides.length > 0
+        ? () => {
+            const beside = besides[made++ % besides.length]!;
+            return {
+              readingState: beside,
+              dispose: base.tabs.attachReadingState(slot.tab!, beside),
+            };
+          }
         : undefined
     );
     const state = {
@@ -7605,6 +7763,7 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
         isMobile: signal(options.compact),
         isCompactReader: signal(options.compact),
       },
+      discover: { ...base.discover, contentTypes: signal([]) },
       playlists: {
         ...base.playlists,
         playing: signal(playing),
@@ -7922,6 +8081,44 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
       expect(areas.get("step-0-note")).toEqual({ first: 1, last: 1 });
     });
 
+    it("gives a compare step's third passage an area of its own", async () => {
+      const { observed, show } = stubIntersections();
+      const second = createFixture();
+      const third = createFixture();
+      const playing = renderStep(
+        [
+          {
+            type: "bible-verse",
+            ref: { bookId: "GEN", chapter: 1, verse: 1 },
+            compare: {
+              ref: { bookId: "GEN", chapter: 1, verse: 1 },
+              more: [{ bookId: "GEN", chapter: 1, verse: 2 }],
+            },
+          },
+        ],
+        {
+          compact: true,
+          compareReadingStates: [second.readingState, third.readingState],
+          sharedSession: session({}),
+        }
+      );
+      await act(async () => {
+        await playing.jumpTo(0);
+      });
+
+      const thirdVerse = () =>
+        container
+          .querySelectorAll(".sb-playlist-compare-column")[2]
+          ?.querySelector(".sb-verse");
+      await vi.waitFor(() => expect(observed).toContain(thirdVerse()));
+      show(thirdVerse()!);
+
+      const areas = playing.tab!.readingState.visibleAreas.value;
+      expect(areas.get("step-0-3")).toEqual({ first: 2, last: 2 });
+      // Not reported as the second passage's.
+      expect(areas.get("step-0-second")).toBeUndefined();
+    });
+
     it("draws no gutter outside a shared session", async () => {
       renderStep([THREE_PARAGRAPHS], { compact: true });
       await vi.waitFor(() => expect(paragraphs()).toHaveLength(3));
@@ -8037,6 +8234,79 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
         ]);
       });
 
+      it("from a third passage keep running while its verse stays selected, and fade once it isn't", async () => {
+        const { session, decorations } = createVerseFlareSession({
+          userId: "host",
+          connectionId: "connection-host",
+          hostUserId: "host",
+        });
+        const second = createFixture();
+        const third = createFixture();
+        const playing = renderStep(
+          [
+            {
+              ...COMPARE,
+              compare: {
+                ref: { bookId: "GEN", chapter: 1, verse: 1 },
+                more: [{ bookId: "GEN", chapter: 1, verse: 2 }],
+              },
+            },
+          ],
+          {
+            compact: true,
+            compareReadingStates: [second.readingState, third.readingState],
+            sharedSession: session,
+          }
+        );
+        await act(async () => {
+          await playing.jumpTo(0);
+        });
+        const thirdVerse = () =>
+          columns()[2]?.querySelector<HTMLElement>(
+            '.sb-verse[data-verse-number="2"]'
+          );
+        await vi.waitFor(() => expect(thirdVerse()).toBeTruthy());
+        act(() => {
+          thirdVerse()!
+            .querySelector(".sb-verse-decorator")!
+            .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+        const verse = third.chapterData.value!.chapter.content.find(
+          (entry): entry is ChapterVerse =>
+            entry.type === "verse" && entry.number === 2
+        )!;
+        act(() => {
+          third.selectedVerses.value = [
+            { bookId: "GEN", chapterNumber: 1, translationId: "BSB", verse },
+          ];
+        });
+        // Neither of the other passages has it selected.
+        act(() => {
+          (
+            stepTab.readingState.selectedVerses as typeof third.selectedVerses
+          ).value = [];
+          second.selectedVerses.value = [];
+        });
+
+        expect(decorations.value).toEqual([
+          expect.objectContaining({
+            verses: [2],
+            className: "sb-verse-number-flare",
+          }),
+        ]);
+
+        act(() => {
+          third.selectedVerses.value = [];
+        });
+        // Fading out, as one from the tab's own passage does.
+        expect(decorations.value).toEqual([
+          expect.objectContaining({
+            verses: [2],
+            className: "sb-verse-number-flare sb-verse-number-flare-ending",
+          }),
+        ]);
+      });
+
       it("show a peer's flare there", async () => {
         const { session } = createVerseFlareSession({
           userId: "me",
@@ -8066,12 +8336,12 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
       });
     });
 
-    it("shows each passage in its own column, cut to its verses, and titles it Compare … to …", async () => {
+    it("shows each passage in its own column, cut to its verses, under the title its author gave it", async () => {
       await renderCompare({ compact: true });
 
       expect(
         compare()?.querySelector(".sb-playlist-step-page-title")?.textContent
-      ).toBe("Compare Genesis 1:1 to Genesis 1:2");
+      ).toBe("Look closer");
       expect(
         columns().map(
           (column) =>
@@ -8086,6 +8356,81 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
       expect(secondColumn?.textContent).toContain("Poetry A");
       expect(secondColumn?.textContent).not.toContain("In the beginning");
       expect(chapterText()).toBe(true);
+    });
+
+    it("shows a third passage in a column of its own, and lists all three in its title", async () => {
+      const second = createFixture();
+      const third = createFixture();
+      third.highlights.value = {
+        highlights: [{ verse: 1, colorId: "yellow" }],
+      };
+      const playing = renderStep(
+        [
+          {
+            ...COMPARE,
+            noteTitle: undefined,
+            compare: {
+              ref: { bookId: "GEN", chapter: 1, verse: 2 },
+              // The fixture's chapter has two verses; this is all of it.
+              more: [{ bookId: "GEN", chapter: 1 }],
+            },
+          },
+        ],
+        {
+          compact: true,
+          compareReadingStates: [second.readingState, third.readingState],
+        }
+      );
+      await act(async () => {
+        await playing.jumpTo(0);
+      });
+
+      expect(
+        compare()?.querySelector(".sb-playlist-step-page-title")?.textContent
+      ).toBe("Compare Genesis 1:1, Genesis 1:2, and Genesis 1");
+      expect(
+        columns().map(
+          (column) =>
+            column.querySelector(".sb-playlist-compare-passage")?.textContent
+        )
+      ).toEqual(["Genesis 1:1", "Genesis 1:2", "Genesis 1"]);
+      // Laid out up to three to a row.
+      expect(
+        container.querySelector(".sb-playlist-compare-columns--many")
+      ).not.toBeNull();
+      const thirdColumn = columns()[2]!;
+      expect(thirdColumn.textContent).toContain("In the beginning");
+      expect(thirdColumn.textContent).toContain("Poetry A");
+      expect(thirdColumn.querySelector(".sb-highlight-yellow")).not.toBeNull();
+
+      // Its verses select in its own reading state.
+      const verse = thirdColumn.querySelector(
+        '.sb-verse[data-verse-number="1"]'
+      )!;
+      act(() => {
+        (verse.querySelector(".sb-verse-decorator") ?? verse).dispatchEvent(
+          new MouseEvent("click", { bubbles: true, clientX: 1, clientY: 2 })
+        );
+      });
+      expect(third.readingState.selectVerse).toHaveBeenCalledWith(
+        expect.objectContaining({
+          verse: expect.objectContaining({ number: 1 }),
+        }),
+        1,
+        2
+      );
+      expect(second.readingState.selectVerse).not.toHaveBeenCalled();
+    });
+
+    it("keeps two passages two to a row", async () => {
+      await renderCompare({ compact: true });
+
+      expect(
+        container.querySelector(".sb-playlist-compare-columns")
+      ).not.toBeNull();
+      expect(
+        container.querySelector(".sb-playlist-compare-columns--many")
+      ).toBeNull();
     });
 
     it("draws the second passage with its own highlights, as the reader does", async () => {
@@ -8109,14 +8454,11 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
     });
 
     it.each([true, false])(
-      "shows its note once, below both passages (compact: %s)",
+      "shows its note once, below both passages, and its title only as the page's (compact: %s)",
       async (compact) => {
         await renderCompare({ compact });
 
         const note = compare()?.querySelector(".sb-playlist-compare-note");
-        expect(
-          note?.querySelector(".sb-playlist-compare-note-title")?.textContent
-        ).toBe("Look closer");
         await vi.waitFor(() =>
           expect(note?.textContent).toContain("Notice the poetry.")
         );
@@ -8128,6 +8470,11 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
         ).toBe(true);
         expect(container.textContent?.split("Notice the poetry.").length).toBe(
           2
+        );
+        expect(note?.textContent).not.toContain("Look closer");
+        // On a phone the step's pill names it too, so count only the page.
+        expect(compare()?.textContent?.split("Look closer").length).toBe(
+          compact ? 2 : 1
         );
       }
     );
@@ -8199,10 +8546,97 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
           };
         });
         expect(
-          container.querySelector(".sb-footnote-modal-content")?.textContent
+          document.querySelector(".sb-footnote-dialog .sb-dialog-body")
+            ?.textContent
         ).toContain("Footnote text");
-        click(container.querySelector(".sb-footnote-modal-close"));
+        click(document.querySelector(".sb-footnote-dialog .sb-dialog-close"));
         expect(second.readingState.selectFootnote).toHaveBeenCalledWith(null);
+      });
+
+      it("opens a footnote from a third passage, and closes it from the same box", async () => {
+        const second = createFixture();
+        const third = createFixture();
+        const playing = renderStep(
+          [
+            {
+              ...COMPARE,
+              compare: {
+                ref: { bookId: "GEN", chapter: 1, verse: 2 },
+                // Verse 1 has a footnote.
+                more: [{ bookId: "GEN", chapter: 1, verse: 1 }],
+              },
+            },
+          ],
+          {
+            compact: true,
+            compareReadingStates: [second.readingState, third.readingState],
+          }
+        );
+        await act(async () => {
+          await playing.jumpTo(0);
+        });
+
+        click(
+          columns()[2]!.querySelector(
+            '.sb-inline-footnote-button[aria-label="Open footnote 7"]'
+          )
+        );
+
+        expect(third.readingState.selectFootnote).toHaveBeenCalledWith(7);
+        expect(second.readingState.selectFootnote).not.toHaveBeenCalled();
+        expect(stepState.tabs.activeReadingState(stepTab)).toBe(
+          third.readingState
+        );
+
+        const chapter = third.chapterData.value!;
+        act(() => {
+          third.selectedFootnote.value = {
+            note: chapter.chapter.footnotes[0]!,
+            verse: null,
+            chapter,
+          };
+        });
+        expect(
+          document.querySelector(".sb-footnote-dialog .sb-dialog-body")
+            ?.textContent
+        ).toContain("Footnote text");
+        click(document.querySelector(".sb-footnote-dialog .sb-dialog-close"));
+        expect(third.readingState.selectFootnote).toHaveBeenCalledWith(null);
+      });
+
+      it("lays out a footnote from its second passage in that passage's direction", async () => {
+        // A left-to-right tab beside a right-to-left passage.
+        const second = createFixture();
+        const chapter = second.chapterData.value!;
+        second.chapterData.value = {
+          ...chapter,
+          translation: { ...chapter.translation, textDirection: "rtl" },
+        };
+        const playing = renderStep(
+          [
+            {
+              ...COMPARE,
+              compare: { ref: { bookId: "GEN", chapter: 1, verse: 1 } },
+            },
+          ],
+          { compact: true, compareReadingState: second.readingState }
+        );
+        await act(async () => {
+          await playing.jumpTo(0);
+        });
+
+        act(() => {
+          second.selectedFootnote.value = {
+            note: second.chapterData.value!.chapter.footnotes[0]!,
+            verse: null,
+            chapter: second.chapterData.value!,
+          };
+        });
+
+        const text = Array.from(
+          document.querySelectorAll<HTMLElement>(".sb-footnote-dialog *")
+        ).findLast((el) => el.textContent === "Footnote text")!;
+        expect(text.closest("[dir]")?.getAttribute("dir")).toBe("rtl");
       });
 
       it("hands the verse toolbar back to the tab's own passage when it's used", async () => {
@@ -8225,11 +8659,31 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
 
       expect(
         container.querySelector(".sb-bible-reader-heading")?.textContent
-      ).toBe("Compare Genesis 1:1 to Genesis 1:2");
+      ).toBe("Look closer");
       expect(
         compare()?.querySelector(".sb-playlist-step-page-title")
       ).toBeNull();
     });
+
+    it.each([
+      ["no title", undefined],
+      ["a blank title", "   "],
+    ])(
+      "is titled Compare … to … when its author gave it %s",
+      async (_case, noteTitle) => {
+        const playing = renderStep([{ ...COMPARE, noteTitle }], {
+          compact: true,
+          compareReadingState: createFixture().readingState,
+        });
+        await act(async () => {
+          await playing.jumpTo(0);
+        });
+
+        expect(
+          compare()?.querySelector(".sb-playlist-step-page-title")?.textContent
+        ).toBe("Compare Genesis 1:1 to Genesis 1:2");
+      }
+    );
   });
 
   describe("a question step", () => {
@@ -8322,5 +8776,108 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
 
     expect(page()).toBeNull();
     expect(chapterText()).toBe(true);
+  });
+  describe("the compact discover panel", () => {
+    const panel = () =>
+      container.querySelector(".sb-bible-reader-discover-panel");
+
+    it("shows beside a scripture step", () => {
+      renderStep(
+        [{ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } }],
+        { compact: false, discoveredContent: true }
+      );
+
+      expect(chapterText()).toBe(true);
+      expect(panel()).not.toBeNull();
+    });
+
+    it.each([
+      ["note", NOTE],
+      [
+        "question",
+        {
+          type: "html" as const,
+          html: "<p>What stands out?</p>",
+          question: { answer: "<p>The light.</p>" },
+        },
+      ],
+      [
+        "video",
+        {
+          type: "link" as const,
+          url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        },
+      ],
+      [
+        "link",
+        {
+          type: "link" as const,
+          url: "https://example.com/talk",
+          preview: { title: "A talk on John" },
+        },
+      ],
+    ])("is left out of a %s step", (_kind, item) => {
+      renderStep([item], { compact: false, discoveredContent: true });
+
+      expect(page()).not.toBeNull();
+      expect(panel()).toBeNull();
+    });
+
+    it("is left out of a note step on a phone too", () => {
+      renderStep([NOTE], { compact: true, discoveredContent: true });
+
+      expect(page()).not.toBeNull();
+      expect(panel()).toBeNull();
+    });
+
+    describe("on a compare step", () => {
+      async function renderCompareWithDiscover(inline: boolean) {
+        const second = createFixture();
+        const playing = renderStep(
+          [
+            {
+              type: "bible-verse",
+              ref: { bookId: "GEN", chapter: 1, verse: 1 },
+              compare: { ref: { bookId: "GEN", chapter: 1, verse: 2 } },
+            },
+          ],
+          {
+            compact: false,
+            compareReadingState: second.readingState,
+            discoveredContent: true,
+          }
+        );
+        act(() => {
+          stepTab.readingState.discoverContentPanelInline.value = inline;
+        });
+        await act(async () => {
+          await playing.jumpTo(0);
+        });
+        return playing;
+      }
+      const below = () =>
+        container
+          .querySelector(".sb-bible-reader-content")
+          ?.classList.contains("sb-bible-reader-content--discover-below");
+
+      it("shows below the two passages, even when set to sit beside the reader", async () => {
+        await renderCompareWithDiscover(true);
+
+        expect(container.querySelector(".sb-playlist-compare")).not.toBeNull();
+        expect(panel()).not.toBeNull();
+        expect(below()).toBe(true);
+      });
+
+      it("goes back beside the reader once a link takes the reader to another passage", async () => {
+        const playing = await renderCompareWithDiscover(true);
+        await act(async () => {
+          await playing.visitReference({ book: "GEN", chapter: 1 });
+        });
+
+        expect(container.querySelector(".sb-playlist-compare")).toBeNull();
+        expect(panel()).not.toBeNull();
+        expect(below()).toBe(false);
+      });
+    });
   });
 });
