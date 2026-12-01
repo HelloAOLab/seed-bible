@@ -1,7 +1,8 @@
 import { EmptyState } from "../EmptyState/EmptyState";
 import "./PlaylistEditor.css";
+import "../visuallyHidden.inline.css";
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useRef } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type {
   NewPlaylistStepKind,
@@ -195,6 +196,7 @@ export function PlaylistStepList(props: {
   const pickIndex = playlists.editorVersePickIndex.value;
   const invalid = new Set(playlists.editingPlaylistInvalidSteps());
 
+  const [reorderAnnouncement, setReorderAnnouncement] = useState("");
   const onReorder = useCallback(
     (from: number, to: number) =>
       void playlists.reorderEditingPlaylistItem(from, to),
@@ -203,6 +205,15 @@ export function PlaylistStepList(props: {
   const { getRowClassName, getHandleProps } = useDragReorder({
     itemCount: items.length,
     onReorder,
+    onKeyboardMove: (_, to, total) => {
+      setReorderAnnouncement(
+        t("reorder-step-announcement", {
+          position: to + 1,
+          total,
+          defaultValue: "Step moved to position {{position}} of {{total}}",
+        })
+      );
+    },
   });
 
   if (items.length === 0) {
@@ -238,107 +249,119 @@ export function PlaylistStepList(props: {
   }
 
   return (
-    <ul className="sb-discover-list sb-playlist-page-items sb-pe-steps">
-      {items.map((item, index) => {
-        const active = index === openIndex;
-        return (
-          <PlaylistStepRow
-            key={index}
-            item={item}
-            resolveBookName={resolveBookName}
-            label={playlistStepLabel(item, t, resolveBookName)}
-            current={active}
-            ariaCurrent={active ? "step" : undefined}
-            className={`sb-pe-step${active ? " sb-pe-step--active" : ""}${
-              invalid.has(index) ? " sb-pe-step--invalid" : ""
-            }${getRowClassName(index)}`}
-            dragHandleProps={getHandleProps(index)}
-            dragLabel={t("drag-to-reorder-playlist-item", {
-              defaultValue: "Drag to reorder",
-            })}
-            handleClassName="sb-pe-step-handle"
-            openClassName="sb-pe-step-open"
-            onOpen={() => playlists.selectEditorStep(index)}
-            trailing={
-              active ? (
-                <div className="sb-pe-step-actions">
-                  {pickIndex === index ? (
-                    <span
-                      className="sb-pe-step-action"
-                      title={t("playlist-editor-picking-verses", {
-                        defaultValue: "Picking verses",
-                      })}
-                    >
-                      <PeIcon name="pencil" />
-                    </span>
-                  ) : (
-                    <>
-                      <IconButton
-                        size="sm"
+    <>
+      {/* Screen-reader announcement for keyboard reorders. */}
+      <span
+        className="sb-visually-hidden"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {reorderAnnouncement}
+      </span>
+      <ul className="sb-discover-list sb-playlist-page-items sb-pe-steps">
+        {items.map((item, index) => {
+          const active = index === openIndex;
+          return (
+            <PlaylistStepRow
+              key={index}
+              item={item}
+              resolveBookName={resolveBookName}
+              label={playlistStepLabel(item, t, resolveBookName)}
+              current={active}
+              ariaCurrent={active ? "step" : undefined}
+              className={`sb-pe-step${active ? " sb-pe-step--active" : ""}${
+                invalid.has(index) ? " sb-pe-step--invalid" : ""
+              }${getRowClassName(index)}`}
+              dragHandleProps={getHandleProps(index)}
+              dragLabel={t("drag-to-reorder-playlist-item", {
+                defaultValue: "Drag to reorder",
+              })}
+              handleClassName="sb-pe-step-handle"
+              openClassName="sb-pe-step-open"
+              onOpen={() => playlists.selectEditorStep(index)}
+              trailing={
+                active ? (
+                  <div className="sb-pe-step-actions">
+                    {pickIndex === index ? (
+                      <span
                         className="sb-pe-step-action"
-                        icon={<PeIcon name="copy" />}
-                        label={t("playlist-editor-duplicate-step", {
-                          defaultValue: "Duplicate step",
+                        title={t("playlist-editor-picking-verses", {
+                          defaultValue: "Picking verses",
                         })}
-                        onClick={() =>
-                          playlists.duplicateEditingPlaylistItem(index)
-                        }
-                      />
-                      <IconButton
-                        size="sm"
-                        className="sb-pe-step-action sb-pe-step-action--danger"
-                        icon={<PeIcon name="trash" />}
-                        label={t("playlist-editor-delete-step", {
-                          defaultValue: "Delete step",
-                        })}
-                        onClick={(event) => {
-                          // After deletion, focus the main open button of an
-                          // adjacent step. The delete button is only shown on
-                          // the active step, so the sibling <li> may have no
-                          // buttons in its trailing section — but it always has
-                          // the .sb-pe-step-open row button.
-                          //
-                          // Capture the step list before deletion, then query
-                          // by position after Preact has re-rendered, because
-                          // keys are indices and siblings get reused/updated.
-                          const stepsList = (
-                            event.currentTarget as HTMLElement
-                          ).closest(".sb-pe-steps");
-                          // Focus the step that will occupy this position after
-                          // deletion, falling back to the one before it.
-                          const targetIndex =
-                            index < items.length - 1 ? index : index - 1;
-                          playlists.removeEditingPlaylistItem(index);
-                          requestAnimationFrame(() => {
-                            if (targetIndex >= 0) {
-                              const targetLi =
-                                stepsList?.querySelectorAll<HTMLElement>(
-                                  ":scope > li"
-                                )[targetIndex];
-                              targetLi
-                                ?.querySelector<HTMLElement>(".sb-pe-step-open")
-                                ?.focus({ preventScroll: true });
-                            } else {
-                              // Last step deleted; the empty state's Add button
-                              // is now the only interactive target in the list.
-                              document
-                                .querySelector<HTMLElement>(
-                                  ".sb-pe-empty-list-add"
-                                )
-                                ?.focus({ preventScroll: true });
-                            }
-                          });
-                        }}
-                      />
-                    </>
-                  )}
-                </div>
-              ) : null
-            }
-          />
-        );
-      })}
-    </ul>
+                      >
+                        <PeIcon name="pencil" />
+                      </span>
+                    ) : (
+                      <>
+                        <IconButton
+                          size="sm"
+                          className="sb-pe-step-action"
+                          icon={<PeIcon name="copy" />}
+                          label={t("playlist-editor-duplicate-step", {
+                            defaultValue: "Duplicate step",
+                          })}
+                          onClick={() =>
+                            playlists.duplicateEditingPlaylistItem(index)
+                          }
+                        />
+                        <IconButton
+                          size="sm"
+                          className="sb-pe-step-action sb-pe-step-action--danger"
+                          icon={<PeIcon name="trash" />}
+                          label={t("playlist-editor-delete-step", {
+                            defaultValue: "Delete step",
+                          })}
+                          onClick={(event) => {
+                            // After deletion, focus the main open button of an
+                            // adjacent step. The delete button is only shown on
+                            // the active step, so the sibling <li> may have no
+                            // buttons in its trailing section — but it always has
+                            // the .sb-pe-step-open row button.
+                            //
+                            // Capture the step list before deletion, then query
+                            // by position after Preact has re-rendered, because
+                            // keys are indices and siblings get reused/updated.
+                            const stepsList = (
+                              event.currentTarget as HTMLElement
+                            ).closest(".sb-pe-steps");
+                            // Focus the step that will occupy this position after
+                            // deletion, falling back to the one before it.
+                            const targetIndex =
+                              index < items.length - 1 ? index : index - 1;
+                            playlists.removeEditingPlaylistItem(index);
+                            requestAnimationFrame(() => {
+                              if (targetIndex >= 0) {
+                                const targetLi =
+                                  stepsList?.querySelectorAll<HTMLElement>(
+                                    ":scope > li"
+                                  )[targetIndex];
+                                targetLi
+                                  ?.querySelector<HTMLElement>(
+                                    ".sb-pe-step-open"
+                                  )
+                                  ?.focus({ preventScroll: true });
+                              } else {
+                                // Last step deleted; the empty state's Add button
+                                // is now the only interactive target in the list.
+                                document
+                                  .querySelector<HTMLElement>(
+                                    ".sb-pe-empty-list-add"
+                                  )
+                                  ?.focus({ preventScroll: true });
+                              }
+                            });
+                          }}
+                        />
+                      </>
+                    )}
+                  </div>
+                ) : null
+              }
+            />
+          );
+        })}
+      </ul>
+    </>
   );
 }
 

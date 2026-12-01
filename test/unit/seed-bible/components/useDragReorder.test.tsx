@@ -7,10 +7,12 @@ const ROW_HEIGHT = 40;
 function Harness(props: {
   itemCount: number;
   onReorder: (from: number, to: number) => void;
+  onKeyboardMove?: (from: number, to: number, total: number) => void;
 }) {
   const { getRowClassName, getHandleProps } = useDragReorder({
     itemCount: props.itemCount,
     onReorder: props.onReorder,
+    onKeyboardMove: props.onKeyboardMove,
   });
 
   return (
@@ -285,5 +287,122 @@ describe("useDragReorder", () => {
     });
 
     expect(row(1).className).not.toContain("sb-discover-item--dragging");
+  });
+
+  describe("keyboard reorder (Shift+Arrow/Home/End)", () => {
+    function shiftKey(key: string): KeyboardEvent {
+      return new KeyboardEvent("keydown", {
+        key,
+        shiftKey: true,
+        bubbles: true,
+      });
+    }
+
+    it("moves an item up one place with Shift+ArrowUp", () => {
+      const onReorder = vi.fn();
+      act(() => {
+        render(<Harness itemCount={4} onReorder={onReorder} />, container);
+      });
+      act(() => {
+        handle(2).dispatchEvent(shiftKey("ArrowUp"));
+      });
+      expect(onReorder).toHaveBeenCalledWith(2, 1);
+    });
+
+    it("moves an item down one place with Shift+ArrowDown", () => {
+      const onReorder = vi.fn();
+      act(() => {
+        render(<Harness itemCount={4} onReorder={onReorder} />, container);
+      });
+      act(() => {
+        handle(1).dispatchEvent(shiftKey("ArrowDown"));
+      });
+      expect(onReorder).toHaveBeenCalledWith(1, 2);
+    });
+
+    it("does not move the first item further up", () => {
+      const onReorder = vi.fn();
+      act(() => {
+        render(<Harness itemCount={3} onReorder={onReorder} />, container);
+      });
+      act(() => {
+        handle(0).dispatchEvent(shiftKey("ArrowUp"));
+      });
+      expect(onReorder).not.toHaveBeenCalled();
+    });
+
+    it("does not move the last item further down", () => {
+      const onReorder = vi.fn();
+      act(() => {
+        render(<Harness itemCount={3} onReorder={onReorder} />, container);
+      });
+      act(() => {
+        handle(2).dispatchEvent(shiftKey("ArrowDown"));
+      });
+      expect(onReorder).not.toHaveBeenCalled();
+    });
+
+    it("moves an item to the top with Shift+Home", () => {
+      const onReorder = vi.fn();
+      act(() => {
+        render(<Harness itemCount={4} onReorder={onReorder} />, container);
+      });
+      act(() => {
+        handle(3).dispatchEvent(shiftKey("Home"));
+      });
+      expect(onReorder).toHaveBeenCalledWith(3, 0);
+    });
+
+    it("moves an item to the bottom with Shift+End", () => {
+      const onReorder = vi.fn();
+      act(() => {
+        render(<Harness itemCount={4} onReorder={onReorder} />, container);
+      });
+      act(() => {
+        handle(0).dispatchEvent(shiftKey("End"));
+      });
+      expect(onReorder).toHaveBeenCalledWith(0, 3);
+    });
+
+    it("calls onKeyboardMove with from, to, and total", () => {
+      const onReorder = vi.fn();
+      const onKeyboardMove = vi.fn();
+      act(() => {
+        render(
+          <Harness
+            itemCount={4}
+            onReorder={onReorder}
+            onKeyboardMove={onKeyboardMove}
+          />,
+          container
+        );
+      });
+      act(() => {
+        handle(1).dispatchEvent(shiftKey("ArrowUp"));
+      });
+      expect(onKeyboardMove).toHaveBeenCalledWith(1, 0, 4);
+    });
+
+    it("does not call onReorder or onKeyboardMove when arrow is pressed without Shift", () => {
+      const onReorder = vi.fn();
+      const onKeyboardMove = vi.fn();
+      act(() => {
+        render(
+          <Harness
+            itemCount={4}
+            onReorder={onReorder}
+            onKeyboardMove={onKeyboardMove}
+          />,
+          container
+        );
+      });
+      act(() => {
+        handle(1).dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })
+        );
+      });
+      expect(onReorder).not.toHaveBeenCalled();
+      expect(onKeyboardMove).not.toHaveBeenCalled();
+    });
   });
 });
