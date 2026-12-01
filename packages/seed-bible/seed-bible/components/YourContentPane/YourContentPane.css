@@ -70,64 +70,12 @@
   background: var(--sb-divider-color);
 }
 
-.sb-content-chips {
-  --sb-content-chips-fade-left: 0px;
-  --sb-content-chips-fade-right: 0px;
-  display: flex;
+.sb-content-filters {
   flex: 1;
-  min-width: 0;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  mask-image: linear-gradient(
-    to right,
-    transparent 0px,
-    black var(--sb-content-chips-fade-left),
-    black calc(100% - var(--sb-content-chips-fade-right)),
-    transparent 100%
-  );
-}
-
-/* Each edge fades only while chips are hidden past it (`useScrollEdgeFade`),
-   like Today's filter pills. */
-.sb-content-chips[data-fade-left] {
-  --sb-content-chips-fade-left: 1.25rem;
-}
-
-.sb-content-chips[data-fade-right] {
-  --sb-content-chips-fade-right: 1.25rem;
-}
-
-.sb-content-chips::-webkit-scrollbar {
-  display: none;
-}
-
-.sb-content-chip {
-  flex-shrink: 0;
-  padding: 7px 16px;
-  border: none;
-  border-radius: var(--sb-radius-full);
-  background: var(--sb-content-surface-strong);
-  color: var(--sb-font-color);
-  font-family: inherit;
-  font-size: var(--sb-font-size-14);
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color var(--sb-duration-fast) ease;
-}
-
-/* The same step up as Today's filter pills. */
-@media (hover: hover) {
-  .sb-content-chip:not(.sb-content-chip-active):hover {
-    background: color-mix(in srgb, var(--sb-font-color), transparent 85%);
-  }
-}
-
-.sb-content-chip-active {
-  background: var(--sb-content-accent);
-  color: var(--sb-primary-font-color);
-  font-weight: 600;
+  --sb-filter-pills-font-size: var(--sb-font-size-14);
+  --sb-filter-pills-padding: 7px 16px;
+  --sb-filter-pills-background: var(--sb-content-surface-strong);
+  --sb-filter-pills-selected-background: var(--sb-content-accent);
 }
 
 /* ---------------------------------------------------------------- sections */
@@ -201,6 +149,20 @@
 .sb-content-date {
   color: var(--sb-content-muted);
   font-size: var(--sb-font-size-13);
+}
+
+.sb-content-annotation-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  color: var(--sb-content-muted);
+  font-size: var(--sb-font-size-13);
+}
+
+.sb-content-annotation-reply-to {
+  font-weight: 600;
 }
 
 /* The verse the note is about: an accent rule, the text, then the reference. */
@@ -301,6 +263,37 @@
 
 /* --------------------------------------------------------------- saves */
 
+/* One group per save folder, its name above its cards. */
+.sb-content-save-folder + .sb-content-save-folder {
+  margin-top: 16px;
+}
+
+.sb-content-save-folder-title {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0 0 8px;
+  font-size: var(--sb-font-size-15);
+  font-weight: 700;
+}
+
+.sb-content-save-folder-title .material-symbols-outlined {
+  color: var(--sb-content-muted);
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 1.125rem;
+}
+
+.sb-content-save-folder-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-content-save-folder-size {
+  color: var(--sb-content-muted);
+  font-size: var(--sb-font-size-12);
+  font-weight: 500;
+}
+
 /* Equal-width cards in columns: as many as fit at 10rem or wider, which is
    two on a phone and three in the desktop column. */
 .sb-content-saves,
@@ -393,8 +386,8 @@
   text-transform: uppercase;
 }
 
-/* The second line: the translation, the date, then the folder count (for a
-   bookmark, the chapter then the translation). */
+/* The second line: the translation then the date (for a bookmark, the
+   chapter then the translation). */
 .sb-content-save-meta,
 .sb-content-bookmark-meta {
   display: flex;
@@ -409,16 +402,6 @@
 .sb-content-meta-sep {
   font-size: var(--sb-font-size-10);
   line-height: 1;
-}
-
-.sb-content-save-folders {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.sb-content-save-folders .material-symbols-outlined {
-  font-size: 0.875rem;
 }
 
 /* ----------------------------------------------------------- reading plans */
@@ -526,7 +509,9 @@
 }
 
 /* With room to spare, label and value share a line, which keeps the preview
-   short enough for the desktop modal's height cap. */
+   short enough for the desktop modal's height cap. A width query rather than
+   the `data-sb-app-layout` attribute, because this is about how much room there
+   is, not about phone vs. desktop. */
 @media (min-width: 481px) {
   .sb-images-preview-details {
     gap: 6px;

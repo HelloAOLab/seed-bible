@@ -185,7 +185,138 @@ describe("RecordSyncManager", () => {
     );
   }
 
+  describe("when the server can't be reached though the device says it's online", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("tries again on its own, and stops once the change is sent", async () => {
+      vi.useFakeTimers();
+      const mine = makeAnnotation("ann-1");
+      await store.put(pendingUpsert(mine, null));
+      serverHas(null);
+      recordDataMock.mockRejectedValueOnce(new Error("Failed to fetch"));
+      const sync = createSync();
+
+      await sync.sync();
+      expect((await store.get(OWNER, "ann-1"))?.pendingOp).toBe("upsert");
+
+      // No `online` event and no new change: only the retry can send it.
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect((await store.get(OWNER, "ann-1"))?.pendingOp).toBeNull();
+
+      const writes = recordDataMock.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+      expect(recordDataMock.mock.calls.length).toBe(writes);
+    });
+
+    it("doesn't use up a change's tries while the server keeps answering with an error", async () => {
+      vi.useFakeTimers();
+      await store.put(pendingUpsert(makeAnnotation("ann-1"), null));
+      serverHas(null);
+      recordDataMock.mockResolvedValue({
+        success: false,
+        errorCode: "server_error",
+      });
+      const sync = createSync();
+
+      await sync.sync();
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+
+      // Tries are counted per real attempt (a reconnect, an edit, an app
+      // start), so an outage alone can't make the change be given up.
+      expect(await store.get(OWNER, "ann-1")).toMatchObject({
+        pendingOp: "upsert",
+        attempts: 1,
+      });
+    });
+
+    it("doesn't keep trying while offline", async () => {
+      vi.useFakeTimers();
+      await store.put(pendingUpsert(makeAnnotation("ann-1"), null));
+      serverHas(null);
+      recordDataMock.mockRejectedValue(new Error("Failed to fetch"));
+      const sync = createSync();
+
+      await sync.sync();
+      const attempts = recordDataMock.mock.calls.length;
+      window.dispatchEvent(new Event("offline"));
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+
+      expect(recordDataMock.mock.calls.length).toBe(attempts);
+      window.dispatchEvent(new Event("online"));
+    });
+  });
+
+  it("drops a change the server refused at sign-out, along with synced records", async () => {
+    const onServer = makeAnnotation("ann-1", { updatedAtMs: 1_000 });
+    // Edited here, then refused by the server: no longer queued.
+    await store.put(
+      pendingUpsert(
+        makeAnnotation("ann-1", { html: "<p>mine</p>" }),
+        onServer,
+        {
+          pendingOp: null,
+        }
+      )
+    );
+    await store.put(
+      syncedRow(OWNER, "ann-2", COLLECTION, makeAnnotation("ann-2"))
+    );
+    createSync();
+
+    login.userId.value = null;
+    await vi.waitFor(async () =>
+      expect(await store.get(OWNER, "ann-2")).toBeNull()
+    );
+
+    // Not queued, so not kept: nothing would bring it back on the next
+    // sign-in, and a shared device shouldn't hold it until then.
+    expect(await store.get(OWNER, "ann-1")).toBeNull();
+  });
+
   describe("pending upsert", () => {
+    it("keeps a save that lands while a corrupt row is being dropped", async () => {
+      await store.put(
+        pendingUpsert(makeAnnotation("ann-1"), null, { payload: null })
+      );
+      const save = pendingUpsert(
+        makeAnnotation("ann-1", { html: "<p>new</p>" }),
+        null,
+        {
+          updatedAtMs: 10_000,
+        }
+      );
+      // The save lands on the first store step after the server read.
+      const inner = store;
+      let armed = false;
+      const landSave = async () => {
+        if (!armed) return;
+        armed = false;
+        await inner.put(save);
+      };
+      getDataMock.mockImplementation(async () => {
+        armed = true;
+        return { success: false, errorCode: "data_not_found" };
+      });
+      store = {
+        ...inner,
+        get: async (...args) => {
+          const row = await inner.get(...args);
+          await landSave();
+          return row;
+        },
+        update: async (...args) => {
+          await landSave();
+          return inner.update(...args);
+        },
+      };
+
+      await createSync().sync();
+
+      expect((await inner.get(OWNER, "ann-1"))?.payload).toEqual(save.payload);
+    });
+
     it("creates a note the server has never seen", async () => {
       const mine = makeAnnotation("ann-1");
       await store.put(pendingUpsert(mine, null));

@@ -4,7 +4,7 @@ This is the reference for everything a third-party (sandboxed) extension can cal
 
 If you haven't built an extension before, start with the [quick start](./developer-guide.md#1-quick-start) in the developer guide, then §4 of the guide, which walks through the same API by example. For _why_ things work the way they do (why your code runs in an iframe, why some permissions can't be required), see [`extension-security.md`](./extension-security.md).
 
-This document covers extensions written with `defineExtension` from `seed-bible/extensions`. That's every extension installed from a link. Extensions that live inside this repo under `packages/` and use `registerExtension` are trusted and get the app's full internal state instead; that's covered in §8 of the developer guide, not here.
+This document covers extensions written with `defineExtension` from `seed-bible/extensions`. That's every extension installed from a link. Built-in extensions, which are compiled into Seed Bible from its repository and use `registerExtension`, are trusted and get the app's full internal state instead; that's covered in [Built-in extensions](./built-in-extensions.md), not here.
 
 ---
 
@@ -32,10 +32,11 @@ This document covers extensions written with `defineExtension` from `seed-bible/
 
 ## 1. Conventions that apply everywhere
 
-**Imports.** Everything comes from two entry points of the `seed-bible` npm package:
+**Imports.** Everything comes from three entry points of the `seed-bible` npm package:
 
 ```ts
 import { defineExtension, SandboxError } from "seed-bible/extensions";
+import { Button, BottomSheet } from "seed-bible/components"; // shared UI, optional
 import { createTestHost } from "seed-bible/extensions/testing"; // tests only
 ```
 
@@ -72,7 +73,7 @@ Both get the same `sb` object, but a few calls only work from the background fra
 
 One naming difference to watch for: the reading position and selected verses call the chapter `chapterNumber`, while every method you call takes `chapter`.
 
-**Titles** (`SandboxTitle`) are either a plain string or `{ key, defaultValue }`, where `key` is looked up in your `extension.json` translations for the user's language, so the app can show it translated. Up to 120 characters.
+**Titles** (`SandboxTitle`) are either a plain string or `{ key, defaultValue }`, where `key` is looked up in your `extension.json` translations for the user's language, so the app can show it translated. Up to 120 characters (a `key` can be up to 200).
 
 **JSON values** (`SandboxJsonValue`) are anything `JSON.stringify` can round-trip: strings, numbers, booleans, `null`, arrays and plain objects of those. No functions, `Date`s, `Map`s or class instances.
 
@@ -89,7 +90,7 @@ function defineExtension(definition: {
 
 The module's **default export must be what `defineExtension` returns**. Seed Bible looks for it to start your extension.
 
-- **`main`** runs once in the background frame. Register tools and providers here. If it throws (or its promise rejects), the extension fails to start and the error is logged. The app waits for `main` to finish before treating the extension as ready, so don't `await` anything that waits on the user.
+- **`main`** runs once in the background frame. Register tools and providers here. If it throws (or its promise rejects), the error is logged in the console. Anything `main` registered before the error stays registered, so register your tools only once the setup they depend on has succeeded.
 - **`views`** is a map from a name you choose to a Preact component. You show one by name with `sb.panes.open({ view })`, `sb.modals.open({ view })` or `sb.settings.registerPanel(view)`. A name that isn't in `views` shows "Unknown view" in the pane.
 
 Each view component receives:
@@ -101,9 +102,11 @@ Each view component receives:
 | `surface` | `"pane"` \| `"modal"` \| `"settings"` | Where it's being shown.                                                |
 | `paneId`  | `string`                              | The pane's id (for a dialog or settings panel, an id for that).        |
 
-**Theme, fonts and language are applied for you.** Each frame's `<html>` gets the user's `lang` and `dir`, the app's fonts are loaded, and every `--sb-*` CSS variable of the active theme is defined, so `color: var(--sb-font-color)` and `background: var(--sb-background)` match the app and follow it when the user switches to dark mode. The page background and text color are already set this way.
+**Theme, fonts and language are applied for you.** Each frame's `<html>` gets the user's `lang` and `dir`, the app's fonts are loaded, and every `--sb-*` CSS variable of the active theme is defined, so `color: var(--sb-font-color)` and `background: var(--sb-background)` match the app and follow it when the user switches to dark mode. The page background and text color are already set this way, and your own CSS can override them.
 
-**Styles must be in your bundle**, as inline `style` props or CSS imported with `?inline` and put in a `<style>` element. The frame can't load a separate stylesheet file.
+**Import CSS as usual.** The frame can't load a separate stylesheet file, so `seed-bible-extension-scripts` puts every CSS file your code imports (`import "./panel.css"`) inside the bundle, and adds it to the frame's page before your code runs. Inline `style` props work too.
+
+**Seed Bible's shared components bring their own styles.** Import them from `seed-bible/components` (`Button`, `CloseButton`, `BottomSheet` and the rest) and they look the way they do in the app, in the user's theme.
 
 ```tsx
 export default defineExtension({
@@ -121,7 +124,9 @@ export default defineExtension({
     });
   },
   views: {
-    hello: ({ sb }) => <p>{sb.i18n.t("greeting", "Hello!")}</p>,
+    hello: ({ sb }) => (
+      <p>{sb.i18n.t("greeting", { defaultValue: "Hello!" })}</p>
+    ),
   },
 });
 ```
@@ -156,34 +161,64 @@ permissions: {
 - **`granted`**: what the user has granted right now, including what those imply (`highlights:write` includes `highlights:read`, for example). Updates when the user grants something.
 - **`optional`**: what your `extension.json` lists under `optionalPermissions`.
 - **`has(permission)`**: `true` if it's granted right now.
-- **`request(permissions)`** — **Needs interaction.** Asks the user for one or more optional permissions in one dialog. Resolves:
+- **`request(permissions)`**: **Needs interaction.** Asks the user for one or more optional permissions in one dialog. Resolves:
   - `true`, without asking, if everything is already granted;
   - `true` if the user agrees, `false` if they decline;
   - `false`, without asking, if the user already declined one of them since the page loaded.
 
-  Rejects with `invalid_request` if a permission isn't listed under `optionalPermissions`, or if it isn't a response to the user. Rejects with `limit_exceeded` if a request from your extension is already showing.
+  Rejects with `invalid_request` if a permission that isn't granted yet isn't listed under `optionalPermissions`, or if it isn't a response to the user. Rejects with `limit_exceeded` if a request from your extension is already showing.
 
 When the user turns an optional permission off in Settings, your extension is restarted with the new set. So check `has()` when a feature runs, rather than once at startup.
 
 ### `sb.i18n`
 
-Your extension's own translations, from the `translations` section of `extension.json`.
+Translations, through [i18next](https://www.i18next.com), the translator Seed Bible itself uses. `t` is i18next's own `t`, so [its documentation](https://www.i18next.com/translation-function/essentials) applies as it stands. The one difference: it reads your extension's strings unless you name another set.
 
 ```ts
 i18n: {
   language: ReadonlySignal<string>;           // e.g. "en", "es"
   direction: ReadonlySignal<"ltr" | "rtl">;
-  t(key: string, defaultValue?: string, values?: Record<string, string | number>): string;
+  t(key: string, options?: Record<string, unknown>): string;
 };
 ```
 
-`t` looks `key` up in the strings for the current language, falls back to `en`, then to `defaultValue`, then to the key itself. It fills `{{name}}` placeholders from `values`:
+**Your own strings** come from the `translations` section of `extension.json`. `t` looks `key` up in the current language, falls back to `en`, then to `defaultValue`, then to the key itself. The other options fill in `{{name}}` placeholders:
 
 ```ts
-sb.i18n.t("verses-found", "Found {{count}} verses", { count: 3 });
+sb.i18n.t("verses-found", { defaultValue: "Found {{count}} verses", count: 3 });
 ```
 
-`t` is synchronous and reads the current language each time, so calling it inside a component re-renders it in the new language when the user switches.
+**Plurals.** With a `count`, a `key_one` or `key_other` string wins over `key`, picked by the language's rules:
+
+```json
+"verses-found_one": "Found {{count}} verse",
+"verses-found_other": "Found {{count}} verses"
+```
+
+**Seed Bible's own strings** are the `seed-bible` set, so a button can say "Close" the way the app does, in every language the app has:
+
+```ts
+sb.i18n.t("close", { ns: "seed-bible", defaultValue: "Close" });
+```
+
+Always pass `defaultValue` for these. Seed Bible's keys aren't part of this API: one can be renamed or removed, and your extension then shows `defaultValue` instead of the bare key. The two sets never mix: without `ns`, `t` only reads your strings, even when a key exists only in Seed Bible's.
+
+**In a view**, the `useI18n` hook gives the same `t`: `useI18n(sb.extensionId)` for your strings, and `useI18n()` for Seed Bible's. Seed Bible's shared components use the same hook, so they show the user's language too.
+
+```tsx
+import { useI18n, type SandboxViewProps } from "seed-bible/extensions";
+
+function Toolbar({ sb }: SandboxViewProps) {
+  const { t } = useI18n(sb.extensionId);
+  return <p>{t("verses-found", { count: 3 })}</p>;
+}
+```
+
+`t` reads the current language each time, so calling it inside a component re-renders it in the new language when the user switches.
+
+An older form, `sb.i18n.t(key, "Default text", values)`, still works, for extensions written before `t` became i18next's. The hook's `t` only takes the options form.
+
+**Keys can't contain `:`.** The translator reads `a:b` as the key `b` in a set of strings named `a`, so the string is never found. A `.` is fine. Inside a string, `$t(other-key)` is replaced with that key's text.
 
 ### `sb.app`
 
@@ -194,7 +229,7 @@ app: {
 };
 ```
 
-- **`isMobile`**: whether the app is in its phone layout.
+- **`isMobile`**: whether the app is in its phone layout. Your frame's `<html>` carries the same answer as `data-sb-app-layout="mobile"` or `data-sb-app-layout="desktop"`, so CSS can follow it with `:where(html[data-sb-app-layout="mobile"]) .your-class` instead of checking the frame's width.
 - **`toast(message)`**: shows a short, temporary message (1–300 characters), prefixed with your extension's name so the user knows where it came from.
 
 ### `sb.identity`
@@ -250,6 +285,8 @@ An SVG icon is shown inside an `<img>`, where it can't run scripts or load anyth
 An extension can have at most **20 tools**; registering a 21st rejects with `limit_exceeded`. Selecting a tool counts as a user interaction, so `onSelect` can open dialogs, copy to the clipboard, ask for permissions and so on.
 
 ```ts
+import { signal } from "@preact/signals";
+
 const following = signal(false);
 await sb.tools.registerQuickTool({
   id: "follow",
@@ -307,7 +344,7 @@ modals: {
 - **`alert`** shows a message (1–2,000 characters) with an OK button.
 - **`open`** shows one of your `views` in the dialog, with `surface: "modal"`.
 
-Both resolve when the dialog closes. To close an `open` dialog from inside its view, there's no API yet; the user closes it.
+Both resolve when the dialog closes. To close an `open` dialog from inside its view, there's no API for that; the user closes it.
 
 ### `sb.storage`
 
@@ -342,7 +379,7 @@ settings: {
 ```
 
 - **`get(key)`**: the setting's current value. That's the user's own value if they set one, else the default from the Customization they're using, else the `default` in `extension.json`, else `null`. Always `null` for a sensitive setting (its value never reaches your code) or a key you didn't declare. No permission needed.
-- **`registerPanel(view)`** — **Main code only.** Shows one of your `views` on your extension's Settings tab (with `surface: "settings"`), for settings UI the generated form can't express. Calling it again replaces the panel.
+- **`registerPanel(view)`**: **Main code only.** Shows one of your `views` on your extension's Settings tab (with `surface: "settings"`), for settings UI the generated form can't express. Calling it again replaces the panel.
 
 Settings aren't pushed to you when they change; read them again when you need them (for example, when a pane opens).
 
@@ -363,7 +400,7 @@ sensitive: {
 
 - `url` must be `https:` on a host your `sensitive` section declares. If the user pointed that entry at a different host when saving their values, the request goes there instead, with your URL's path and query.
 - It resolves for any HTTP status, like `fetch`; check `ok` or `status`. `body` is the response as text (call `JSON.parse` yourself).
-- Rejects with `unavailable` when it can't be sent. The message starts with a reason: `signed_out`, `not_set` (the user hasn't entered the values yet), `unknown_destination` (no `sensitive` entry declares that host), `ambiguous_destination` (several do; pass `proxy`), `invalid_url` or `request_failed`.
+- Rejects with `unavailable` when it can't be sent. The message starts with a reason: `signed_out`, `not_set` (the user hasn't entered the values yet), `unknown_destination` (no `sensitive` entry declares that host), `ambiguous_destination` (several do; pass `proxy`), `invalid_url`, `not_loaded` (the user's sensitive settings couldn't be loaded) or `request_failed`.
 - Rejects with `limit_exceeded` if the response is larger than 1 MB.
 
 ```ts
@@ -438,12 +475,14 @@ bible: {
 
 ```ts
 const { books } = await sb.bible.books({ translationId: "BSB" });
-const ref = { bookId: books[0].id, chapter: books[0].firstChapterNumber };
+const first = books[0];
+if (!first) throw new Error("No books in this translation");
+const ref = { bookId: first.id, chapter: first.firstChapterNumber };
 const chapter = await sb.bible.chapter({ translationId: "BSB", ...ref });
 // Read on: chapter.next is where the next call goes.
 ```
 
-**Search.** `search()` finds verses in one translation, by words (`"living water"`) or by reference (`"John 4:10"`), best match first. Narrow it to a book with `bookId`, and to one chapter of that book with `chapter`. Results come a page at a time: `perPage` (1–50, default 10) to a page, and `page` from 1. `found` is how many verses match in all, so `Math.ceil(found / perPage)` is the number of pages.
+**Search.** `search()` finds verses in one translation, by words (`"living water"`) or by reference (`"John 4:10"`), best match first. Narrow it to a book with `bookId`, and to one chapter of that book with `chapter`. Results come a page at a time: `perPage` (1–50, default 10) to a page, and `page` from 1 to 100. `found` is how many verses match in all, so `Math.ceil(found / perPage)` is the number of pages.
 
 ```ts
 const { results, found } = await sb.bible.search({
@@ -593,13 +632,50 @@ discover: {
 
 The app calls `discover` whenever the Discover panel needs results, with `{ providerId, translationId, bookId, chapter, language }`. Return up to 50 results, each one of:
 
-| `type`              | Fields                                                                              | Shown as                                                                                                                                 |
-| ------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `"content"`         | `id`, `title`, `description`, `reference`, and optional `verses`, `author`, `image` | A card. Selecting it calls your `onSelect(id)`. (This doesn't count as a user interaction, so open a pane from it rather than a dialog.) |
-| `"cross-reference"` | `reference`, `crossReference`                                                       | A link from one passage to another.                                                                                                      |
-| `"study-note"`      | `reference`, `text` (1–5,000 characters)                                            | A note on the passage.                                                                                                                   |
+| `type`              | Fields                                                                                                      | Shown as                                                                                                                                                             |
+| ------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"content"`         | `id`, `title`, `description`, `reference`, and optional `verses`, `author`, `image`                         | A card. Selecting it calls your `onSelect(id)`. (This doesn't count as a user interaction, so open a pane from it rather than a dialog.)                             |
+| `"cross-reference"` | `reference`, `crossReference`                                                                               | A link from one passage to another.                                                                                                                                  |
+| `"study-note"`      | `reference`, `text` (1–5,000 characters)                                                                    | A note on the passage.                                                                                                                                               |
+| `"metadata"`        | `id`, `kind`, `name`, `reference`, and optional `description`, `verses`, `aliases`, `facts`, `image`        | A card in the section for its `kind` (People, Places, Events, Groups, Objects or Topics), listing its other names and facts. Selecting it calls your `onSelect(id)`. |
+| `"video"`           | `title`, `reference`, `url`, and optional `description`, `verses`, `thumbnail`, `durationSeconds`, `author` | A card in the Videos section showing the author, the link's host name and the length. Selecting it opens `url` in a new browser tab.                                 |
+| `"website"`         | `title`, `reference`, `url`, and optional `description`, `verses`, `image`, `author`                        | A card in the Websites section showing the author and the link's host name. Selecting it opens `url` in a new browser tab.                                           |
 
-`reference` is a [`SandboxReference`](#4-shared-types). `image` must be an `https:` URL on one of your `network` hosts, or it's dropped. `author` defaults to your extension's name.
+`reference` is a [`SandboxReference`](#4-shared-types). `image` and `thumbnail` must be `https:` URLs on one of your `network` hosts, or they're dropped. `author` defaults to your extension's name.
+
+A `metadata` result describes something the passage mentions. These sections are shared with the app's built-in providers (like Theographic's people, places and events), and start folded: in the compact Discover panel they're left out of "All" until the reader picks their chip, since a chapter can mention dozens of people. `kind` is one of `"person"`, `"place"`, `"event"`, `"group"` (a tribe, nation or party), `"object"` (like the ark or the temple) or `"topic"`. `aliases` is up to 10 other names, and `facts` up to 20 `{ label, value }` pairs, like `{ label: "Born", value: "c. 1000 BC" }`. Give `verses` so the card shows up when the reader selects one of them.
+
+A `video` or `website` result's `url` can be on any host, but must be `https:`; a result with any other link is dropped. Because the reader leaves the app when they follow it, the card always shows the link's host name, so they can see where it goes first.
+
+```ts
+await sb.discover.registerProvider({
+  id: "people",
+  title: "People in the passage",
+  description: "Who's who in this chapter.",
+  discover: ({ bookId, chapter }) => [
+    {
+      type: "metadata",
+      id: "nicodemus",
+      kind: "person",
+      name: "Nicodemus",
+      description: "A Pharisee who came to Jesus by night.",
+      reference: { bookId, chapter },
+      verses: [1, 4, 9],
+      facts: [{ label: "Group", value: "Pharisees" }],
+    },
+    {
+      type: "video",
+      title: "Overview: John",
+      reference: { bookId, chapter },
+      url: "https://video.example.org/watch?v=john",
+      durationSeconds: 485,
+      author: "Example Studio",
+    },
+  ],
+  onSelect: (id) =>
+    void sb.panes.open({ view: "person", title: "Person", props: { id } }),
+});
+```
 
 If `discover` takes longer than **5 seconds**, throws, or returns something that doesn't match, your provider shows nothing for that request (the error is logged in the console). Results are data, not markup: you can't render your own UI in the Discover panel.
 
@@ -656,7 +732,7 @@ audio: {
 | `resume()`           | **Needs interaction.**                                                                                                                                                                            |
 | `seek(position)`     | Seconds, or for `readAloud`, the index of the verse to read.                                                                                                                                      |
 
-Each `play…` method **resolves when playback ends**: `finished: true` if it played to the end, `false` if it was stopped (by you, by the user, by something else taking over that tab's player, or by the tab closing). Calls reject with `unavailable` if there's no reader open to play in.
+Each `play…` method **resolves when playback ends**: `finished: true` if it played to the end, `false` if it was stopped (by you, by the user, by something else taking over that tab's player, or by the tab closing). `play`, `playNarration` and `readAloud` reject with `unavailable` if there's no reader open to play in.
 
 `playback` holds what your extension is playing, or `null`: `{ kind, unit, isPlaying, position, duration }`, where `kind` is `"file"`, `"narration"` or `"speech"`, `unit` is `"seconds"` or (for speech) `"verses"`, and `duration` is `null` until the audio reports its length.
 
@@ -878,7 +954,7 @@ interface SandboxSearchQuery {
   query: string; // 1–200 characters
   bookId?: string;
   chapter?: number; // Needs bookId
-  page?: number; // From 1
+  page?: number; // From 1 to 100
   perPage?: number; // 1–50, default 10
 }
 
@@ -1011,7 +1087,9 @@ try {
   await sb.notes.create({ bookId: "JHN", chapter: 3, text: "…" });
 } catch (err) {
   if (err instanceof SandboxError && err.code === "unavailable") {
-    void sb.app.toast(sb.i18n.t("sign-in-to-save", "Sign in to save notes."));
+    void sb.app.toast(
+      sb.i18n.t("sign-in-to-save", { defaultValue: "Sign in to save notes." })
+    );
   } else {
     throw err;
   }
@@ -1020,7 +1098,7 @@ try {
 
 Errors thrown inside your own callbacks (a tool's `onSelect`, a provider's `discover` or `respond`) don't reach the user. They're logged to the browser console, and for providers the app treats them as "no results" or "no reply".
 
-**If your background frame stops responding** (it crashes, or a long synchronous loop blocks it), the app notices within about 30 seconds, stops your extension, and tells the user. It stays stopped until the page reloads.
+**If your background frame stops responding** (it crashes, or a long synchronous loop blocks it), the app notices within 45 seconds, stops your extension, and tells the user. It stays stopped until the page reloads.
 
 ---
 
@@ -1037,7 +1115,7 @@ Errors thrown inside your own callbacks (a tool's `onSelect`, a provider's `disc
 | `sb.storage`, all keys together                                  | 256 KB as JSON                       |
 | Storage key length                                               | 200 characters                       |
 | Toast message                                                    | 300 characters                       |
-| Title                                                            | 120 characters                       |
+| Title                                                            | 120 (a translation key: 200)         |
 | SVG icon                                                         | 16 KB                                |
 | Note text                                                        | 10,000 characters                    |
 | Clipboard text                                                   | 100,000 characters                   |
@@ -1085,7 +1163,7 @@ Errors thrown inside your own callbacks (a tool's `onSelect`, a provider's `disc
 
 ## 8. `extension.json`
 
-The manifest sits at the root of your project. `seed-bible-extension-scripts` validates it, and adds the `integrity` hash when it builds or publishes, so you don't write that yourself.
+The manifest sits at the root of your project. `seed-bible-extension-scripts` validates it, and adds the `integrity` hash when it packages, publishes, or serves it with `dev`, so you don't write that yourself.
 
 ```json
 {
@@ -1123,17 +1201,17 @@ The manifest sits at the root of your project. `seed-bible-extension-scripts` va
 }
 ```
 
-| Field                 | Notes                                                                                                                                                                                                                                                                                                                         |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                  | Required. Your extension's name, unique among your own extensions. Combined with where it's hosted to make [`sb.extensionId`](#sbextensionid).                                                                                                                                                                                |
-| `version`             | A string, such as `"1.2.0"`.                                                                                                                                                                                                                                                                                                  |
-| `icon`                | A square image in your project (`.png`, `.svg`, `.webp` or `.jpg`, under 256 KB), or an `https:` link to one. Shown wherever your extension is listed and in the install dialog, instead of colored initials. `publish` uploads it, `package` copies it next to the bundle, and `check` refuses one Seed Bible couldn't show. |
-| `permissions`         | Permissions the user must grant to install. Only the "Can be required" ones from [§7](#7-permissions-at-a-glance).                                                                                                                                                                                                            |
-| `optionalPermissions` | Permissions you may ask for later with `sb.permissions.request`. A permission in both lists counts as required.                                                                                                                                                                                                               |
-| `network`             | Every host your frames may contact (`fetch`, images, media, fonts), as bare hosts like `api.example.com` or `example.com:8443`. Everything else is blocked. Can't be optional.                                                                                                                                                |
-| `settings`            | Settings the user can change on your extension's Settings tab. See below.                                                                                                                                                                                                                                                     |
-| `sensitive`           | Destinations for sensitive settings. See below.                                                                                                                                                                                                                                                                               |
-| `translations`        | Strings by language code. `title` and `description` name your extension in the app; other keys are yours for `sb.i18n.t` and `{ key }` titles. `en` is the fallback.                                                                                                                                                          |
+| Field                 | Notes                                                                                                                                                                                                                                                                                                                            |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                  | Required. Your extension's name, unique among your own extensions. Combined with where it's hosted to make [`sb.extensionId`](#sbextensionid).                                                                                                                                                                                   |
+| `version`             | A string, such as `"1.2.0"`.                                                                                                                                                                                                                                                                                                     |
+| `icon`                | A square image in your project (`.png`, `.svg`, `.webp` or `.jpg`, under 256 KB), or an `https:` link to one. Shown wherever your extension is listed and in the install dialog, instead of colored initials. `publish` uploads it, `package` copies it next to the bundle, and `check` refuses one Seed Bible couldn't show.    |
+| `permissions`         | Permissions the user must grant to install. Only the "Can be required" ones from [§7](#7-permissions-at-a-glance).                                                                                                                                                                                                               |
+| `optionalPermissions` | Permissions you may ask for later with `sb.permissions.request`. A permission in both lists counts as required.                                                                                                                                                                                                                  |
+| `network`             | Every host your frames may contact (`fetch`, images, media, fonts), as bare hosts like `api.example.com` or `example.com:8443`. Everything else is blocked. Can't be optional.                                                                                                                                                   |
+| `settings`            | Settings the user can change on your extension's Settings tab. See below.                                                                                                                                                                                                                                                        |
+| `sensitive`           | Destinations for sensitive settings. See below.                                                                                                                                                                                                                                                                                  |
+| `translations`        | Strings by language code. `title` and `description` name your extension in the app; other keys are yours for `sb.i18n.t` and `{ key }` titles, with `_one` and `_other` forms for [plurals](#sbi18n). Keys can't contain `:`. Required: `en` must have a `title` and a `description`, and it's the fallback for other languages. |
 
 **A manifest that names a permission this version of Seed Bible doesn't know won't install**, rather than install without it. A sandboxed extension can't declare `dependencies`, and `autoinstall` is ignored: it's never installed without the user being asked.
 
@@ -1185,17 +1263,19 @@ function createTestHost(
 
 **`TestHostOptions`:**
 
-| Option          | Default            | What it does                                                                                                          |
-| --------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `granted`       | `[]`               | Permissions granted from the start, as if required by the manifest.                                                   |
-| `optional`      | `[]`               | What the manifest lists under `optionalPermissions`.                                                                  |
-| `allowRequests` | `true`             | How the "user" answers `sb.permissions.request`. `false` declines.                                                    |
-| `state`         | sensible defaults  | The app state frames start with: `position`, `selection`, `language`, `identity`, `session`, `isMobile`, `strings`, … |
-| `settings`      | `{}`               | Values for `sb.settings.get`.                                                                                         |
-| `answers`       | none               | Answers for calls the stand-in doesn't simulate, or replacements for ones it does. See below.                         |
-| `extensionId`   | `"test-extension"` | The value of `sb.extensionId`.                                                                                        |
+| Option            | Default                                  | What it does                                                                                                                          |
+| ----------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `granted`         | `[]`                                     | Permissions granted from the start, as if required by the manifest.                                                                   |
+| `optional`        | `[]`                                     | What the manifest lists under `optionalPermissions`.                                                                                  |
+| `allowRequests`   | `true`                                   | How the "user" answers `sb.permissions.request`. `false` declines.                                                                    |
+| `state`           | sensible defaults                        | The app state frames start with: `position`, `selection`, `language`, `identity`, `session`, `isMobile`, …                            |
+| `translations`    | `state.strings`, for its `language` only | Your strings by language, as in the `translations` section of `extension.json`. Pass `extension.json`'s own to test what users see.   |
+| `appTranslations` | none                                     | Seed Bible's own strings by language, for `ns: "seed-bible"` and shared components. Without them, each call shows its `defaultValue`. |
+| `settings`        | `{}`                                     | Values for `sb.settings.get`.                                                                                                         |
+| `answers`         | none                                     | Answers for calls the stand-in doesn't simulate, or replacements for ones it does. See below.                                         |
+| `extensionId`     | `"test-extension"`                       | The value of `sb.extensionId`.                                                                                                        |
 
-**What the stand-in simulates:** tools, panes and portals, toasts, `sb.reading.open`, storage, settings, the clipboard, Discover and chat provider registration, and permission requests. Everything else (Bible text, highlights, notes, saves, history, profile, friends, audio, devices, modals, sensitive requests) needs an answer in `answers`, keyed by the protocol's method name. Without one, the call fails with a message telling you which method to answer:
+**What the stand-in simulates:** tools, panes, opening portals, toasts, `sb.reading.open`, storage, settings, the clipboard, Discover and chat provider registration, and permission requests. Everything else (Bible text, highlights, notes, saves, history, profile, friends, audio, devices, modals, sensitive requests) needs an answer in `answers`, keyed by the protocol's method name. Without one, the call fails with a message telling you which method to answer:
 
 ```ts
 const host = await createTestHost(extension, {
@@ -1218,26 +1298,26 @@ The method name is the `sb` path without the `sb.`: `sb.notes.create` is `"notes
 
 **`TestHost`** records what your extension did and lets you act as the user:
 
-| Member                                                        | What it is                                                                                           |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `ready`                                                       | Settles when `main` has finished; rejects with its error.                                            |
-| `tools`                                                       | Registered tools by id, with their current definition (title, icon, `visible`, `disabled`, `items`). |
-| `panes`                                                       | Open panes and portals by pane id: `{ paneId, view, options }`. `view` is `null` for a portal.       |
-| `toasts`                                                      | Every toast message, in order.                                                                       |
-| `opened`                                                      | Every `sb.reading.open` reference.                                                                   |
-| `storage`                                                     | The extension's storage, as a `Map`.                                                                 |
-| `clipboard`                                                   | Everything copied.                                                                                   |
-| `calls`                                                       | Every call that passed the permission check, as `{ method, params }`.                                |
-| `requests`                                                    | Every permission prompt the user would have seen, with the answer.                                   |
-| `discoverProviders`, `chatProviders`                          | The ids of registered providers.                                                                     |
-| `granted()`                                                   | What's granted now, implied permissions included.                                                    |
-| `selectTool(id, { itemId?, selection? })`                     | Selects a tool (or a submenu item) and waits for its handler.                                        |
-| `setState(partialState)`                                      | Changes the app state, e.g. moves the reader with `{ position }`.                                    |
-| `discover(providerId, request)`                               | Asks a Discover provider for results.                                                                |
-| `chat(providerId, request)`                                   | Asks a chat provider for its reply.                                                                  |
-| `renderView(view, { props?, surface?, paneId?, container? })` | Renders a view into the test's document with its own `sb`; returns the element.                      |
-| `flush()`                                                     | Waits until every message already sent between the extension and the stand-in has arrived.           |
-| `dispose()`                                                   | Closes everything. Call it after each test.                                                          |
+| Member                                                        | What it is                                                                                                                              |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `ready`                                                       | Settles when `main` has finished; rejects with its error.                                                                               |
+| `tools`                                                       | Registered tools by id, with their current definition (title, icon, `visible`, `disabled`, `items`).                                    |
+| `panes`                                                       | Open panes and portals by pane id: `{ paneId, view, options }`. `view` is `null` for a portal.                                          |
+| `toasts`                                                      | Every toast message, in order.                                                                                                          |
+| `opened`                                                      | Every `sb.reading.open` reference.                                                                                                      |
+| `storage`                                                     | The extension's storage, as a `Map`.                                                                                                    |
+| `clipboard`                                                   | Everything copied.                                                                                                                      |
+| `calls`                                                       | Every call that passed the permission check, as `{ method, params }`.                                                                   |
+| `requests`                                                    | Every permission prompt the user would have seen, with the answer.                                                                      |
+| `discoverProviders`, `chatProviders`                          | The ids of registered providers.                                                                                                        |
+| `granted()`                                                   | What's granted now, implied permissions included.                                                                                       |
+| `selectTool(id, { itemId?, selection? })`                     | Selects a tool (or a submenu item) and waits for its handler.                                                                           |
+| `setState(partialState)`                                      | Changes the app state, e.g. moves the reader with `{ position }`. A new `language` also sends that language's strings, as the app does. |
+| `discover(providerId, request)`                               | Asks a Discover provider for results.                                                                                                   |
+| `chat(providerId, request)`                                   | Asks a chat provider for its reply.                                                                                                     |
+| `renderView(view, { props?, surface?, paneId?, container? })` | Renders a view into the test's document with its own `sb`; returns the element.                                                         |
+| `flush()`                                                     | Waits until every message already sent between the extension and the stand-in has arrived.                                              |
+| `dispose()`                                                   | Closes everything. Call it after each test.                                                                                             |
 
 In the stand-in, every call counts as a user interaction, so a test doesn't have to simulate clicks to use calls marked **Needs interaction**.
 
@@ -1264,4 +1344,4 @@ it("copies the selected verse reference", async () => {
 });
 ```
 
-For complete, working tests, see `test/unit/sandboxed-example-extension/` and the `src/init.test.tsx` that `create-seed-bible-extension` generates.
+For complete, working tests, see the [example extension's tests](../test/unit/sandboxed-example-extension/) and the `src/init.test.tsx` that `create-seed-bible-extension` generates.
