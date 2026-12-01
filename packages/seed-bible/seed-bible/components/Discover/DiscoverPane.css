@@ -158,7 +158,7 @@
 }
 
 /* Briefly flashed on the group a clicked annotated verse number just jumped
-   to (see AnnotationsSection's `highlightedGroupKey`), and on the reply a
+   to (see AnnotationsSection's `highlight`), and on the reply a
    "Replied to" link just jumped to (`jumpToAnnotation`). Duration must match
    `HIGHLIGHT_DURATION_MS` in AnnotationsSection.tsx. */
 .sb-annotation-group--highlighted,
