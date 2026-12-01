@@ -97,6 +97,12 @@
   padding: 12px 16px;
 }
 
+/* Wider than the base spacing in DiscoverPane.css, which the verse toolbar's
+   note list on mobile keeps, where room is short. */
+.sb-discover-content-panel .sb-annotation-group + .sb-annotation-group {
+  margin-top: 8px;
+}
+
 /* ── Discovered content hidden in a shared session ── */
 
 .sb-dcp-hidden-notice {

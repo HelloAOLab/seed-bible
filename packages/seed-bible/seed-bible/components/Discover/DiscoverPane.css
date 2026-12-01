@@ -386,7 +386,7 @@
 /* One verse-range group of annotations (see `AnnotationGroupSection`): a
    collapsible header plus its `.sb-discover-list` of annotation rows. */
 .sb-annotation-group + .sb-annotation-group {
-  margin-top: 8px;
+  margin-top: 4px;
 }
 
 .sb-annotation-group-header {
