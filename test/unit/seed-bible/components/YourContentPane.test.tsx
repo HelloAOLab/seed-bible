@@ -7,7 +7,10 @@ import { highlightKey } from "@packages/seed-bible/seed-bible/managers/YourConte
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { StoredHighlight } from "@packages/seed-bible/seed-bible/managers/HighlightsManager";
-import type { Save } from "@packages/seed-bible/seed-bible/managers/SavesManager";
+import type {
+  PlaylistSave,
+  Save,
+} from "@packages/seed-bible/seed-bible/managers/SavesManager";
 import {
   createBookmarksManager,
   type Bookmark,
@@ -178,6 +181,7 @@ interface StateOptions {
   annotations?: Annotation[];
   highlights?: StoredHighlight[];
   saves?: Save[];
+  playlistSaves?: PlaylistSave[];
   /** The save folders, in order. Defaults to just "My Saves". */
   saveCategories?: string[];
   /** The bookmarks the records server holds when the screen's user signs in. */
@@ -403,6 +407,7 @@ function createState(options: StateOptions = {}) {
     },
     saves: {
       saves: signal(options.saves ?? []),
+      playlistSaves: signal(options.playlistSaves ?? []),
       categories: signal(
         (options.saveCategories ?? ["My Saves"]).map((name) => ({ name }))
       ),
@@ -506,6 +511,7 @@ describe("YourContentPane", () => {
   let container: HTMLDivElement;
   let onOpenPassage: Mock<(target: unknown) => void>;
   let onPlayPlaylist: Mock<(playlist: unknown) => void>;
+  let onOpenSavedPlaylist: Mock<(save: unknown) => void>;
   let onEditPlaylist: Mock<(playlist: unknown) => void>;
   let onEditAnnotation: Mock<(annotation: unknown) => void>;
   let onCreatePlaylist: Mock<() => void>;
@@ -520,6 +526,7 @@ describe("YourContentPane", () => {
     document.body.appendChild(container);
     onOpenPassage = vi.fn((_target: unknown) => {});
     onPlayPlaylist = vi.fn((_playlist: unknown) => {});
+    onOpenSavedPlaylist = vi.fn((_save: unknown) => {});
     onEditPlaylist = vi.fn((_playlist: unknown) => {});
     onEditAnnotation = vi.fn((_annotation: unknown) => {});
     onCreatePlaylist = vi.fn(() => {});
@@ -542,6 +549,7 @@ describe("YourContentPane", () => {
           state={state}
           onOpenPassage={onOpenPassage}
           onPlayPlaylist={onPlayPlaylist}
+          onOpenSavedPlaylist={onOpenSavedPlaylist}
           onEditPlaylist={onEditPlaylist}
           onEditAnnotation={onEditAnnotation}
           onCreatePlaylist={onCreatePlaylist}
@@ -1614,6 +1622,78 @@ describe("YourContentPane", () => {
       ]);
     });
 
+    function playlistSave(
+      id: string,
+      title: string,
+      createdAt: number
+    ): PlaylistSave {
+      return {
+        id,
+        type: "playlist",
+        playlistRecordName: "someone-else",
+        playlistId: `pl-${id}`,
+        title,
+        heroImageUrl: null,
+        createdAt,
+        categories: ["My Saves"],
+      };
+    }
+
+    it("lists saved playlists after a folder's passages, newest saved first", () => {
+      const { state } = createState({
+        saves: [save("a", 1)],
+        playlistSaves: [
+          playlistSave("older", "Advent week 1", 1761998400000),
+          playlistSave("newer", "Lent week 1", 1762084800000),
+        ],
+      });
+      renderPane(state);
+
+      expect(folders()).toEqual([
+        {
+          name: "My Saves",
+          saves: ["Psalm 23:1", "Lent week 1", "Advent week 1"],
+        },
+      ]);
+      const metas = Array.from(
+        container.querySelectorAll(".sb-content-save-meta")
+      ).map((meta) => meta.textContent);
+      expect(metas.slice(1)).toEqual(["Playlist•Nov 02", "Playlist•Nov 01"]);
+    });
+
+    it("opens a saved playlist's page", () => {
+      const advent = playlistSave("older", "Advent week 1", 1761998400000);
+      const { state } = createState({ playlistSaves: [advent] });
+      renderPane(state);
+
+      act(() => {
+        (
+          container.querySelector(".sb-content-save") as HTMLButtonElement
+        ).click();
+      });
+
+      expect(onOpenSavedPlaylist).toHaveBeenCalledWith(advent);
+    });
+
+    it("finds a saved playlist by its title", () => {
+      const { state, query } = createState({
+        saves: [save("a", 1)],
+        playlistSaves: [
+          playlistSave("older", "Advent week 1", 1761998400000),
+          playlistSave("newer", "Lent week 1", 1762084800000),
+        ],
+      });
+      renderPane(state);
+
+      act(() => {
+        query.value = "advent";
+      });
+
+      expect(folders()).toEqual([
+        { name: "My Saves", saves: ["Advent week 1"] },
+      ]);
+    });
+
     it("leaves out a folder with nothing in it", () => {
       const { state } = createState({
         saveCategories: ["My Saves", "Empty"],
@@ -2483,6 +2563,7 @@ describe("YourContentPane save options", () => {
           state={created.state}
           onOpenPassage={vi.fn()}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}
@@ -2582,6 +2663,7 @@ describe("YourContentPane save options", () => {
           state={created.state}
           onOpenPassage={vi.fn()}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}
@@ -2634,6 +2716,7 @@ describe("YourContentPane save options", () => {
           state={created.state}
           onOpenPassage={onOpenPassage}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}
@@ -2679,6 +2762,7 @@ describe("YourContentPane clearing a highlight", () => {
           state={created.state}
           onOpenPassage={vi.fn()}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}
@@ -2774,6 +2858,7 @@ describe("YourContentPane clearing a highlight", () => {
           state={created.state}
           onOpenPassage={onOpenPassage}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}

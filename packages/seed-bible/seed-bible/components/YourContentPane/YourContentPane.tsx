@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect } from "preact/hooks";
 import { useComputed, useSignal } from "@preact/signals";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -5,8 +6,11 @@ import type { Annotation } from "../../managers/AnnotationsManager";
 import { annotationVerseNumbers } from "../../managers/AnnotationsManager";
 import type { StoredHighlight } from "../../managers/HighlightsManager";
 import {
+  comparePlaylistSaves,
   compareSaves,
   formatSaveVerse,
+  playlistOfSave,
+  type PlaylistSave,
   type Save,
 } from "../../managers/SavesManager";
 import { translationShortName } from "../../managers/BibleDataManager";
@@ -33,7 +37,10 @@ import {
 import { PlaylistRow } from "../Discover/PlaylistRow";
 import { HeroImageThumb } from "../HeroImageField/HeroImageField";
 import type { Bookmark } from "../../managers/BookmarksManager";
-import { openSaveModalForLocation } from "../Tabs/Tabs";
+import {
+  openSaveModalForLocation,
+  openSaveModalForPlaylist,
+} from "../Tabs/Tabs";
 import {
   BookmarkGlyph,
   confirmDeleteBookmark,
@@ -67,6 +74,8 @@ export interface YourContentScreenProps {
   onOpenPassage: (target: TodayPassageTarget) => void;
   /** Starts a playlist and leaves this screen. */
   onPlayPlaylist: (playlist: Playlist) => void;
+  /** Opens a saved playlist's page and leaves this screen. */
+  onOpenSavedPlaylist: (save: PlaylistSave) => void;
   /** Opens a playlist in the editor and leaves this screen. */
   onEditPlaylist: (playlist: Playlist) => void;
   /** Opens an annotation in the editor and leaves this screen. */
@@ -444,26 +453,26 @@ function HighlightRow(props: {
   );
 }
 
-function SavePill(props: {
+/**
+ * One save in a folder, of any kind: its name and a line of detail, opening
+ * what it points at. The menu edits its folders and takes it out of this one.
+ * As in the sidebar, a save in several folders is only taken out of this one,
+ * and stays in the rest. Only a save in just this folder is deleted, which
+ * can't be undone, so that asks first.
+ */
+function SaveCard(props: {
   state: SeedBibleState;
-  save: Save;
+  save: { id: string; categories: string[] };
   /** The folder this card is listed under. */
   folder: string;
-  onOpenPassage: (target: TodayPassageTarget) => void;
+  /** What the card is of, in its delete confirmation. */
+  name: string;
+  meta: ComponentChildren;
+  onOpen: () => void;
+  onEdit: () => void;
 }) {
   const { state, save } = props;
-  const { t, language } = useI18n();
-  const bookNames = state.today.bookNames.value;
-  const verse = verseNumbersOf(save.verse)[0];
-  const book = bookNames.get(save.bookId) ?? save.bookId;
-  const translation = useTranslationShortName(state, save.translationId);
-  // The whole range, so two saves that start on the same verse don't look
-  // like duplicates.
-  const name = `${book} ${save.chapterNumber}${formatSaveVerse(save.verse)}`;
-
-  // As in the sidebar, a save in several folders is only taken out of this
-  // one, and stays in the rest. Only a save in just this folder is deleted,
-  // which can't be undone, so that asks first.
+  const { t } = useI18n();
   const inOtherFolders = save.categories.length > 1;
   const confirmDelete = () =>
     openConfirmDeleteModal(state.modals, {
@@ -471,7 +480,7 @@ function SavePill(props: {
       title: { key: "delete-save-confirm-title", defaultValue: "Delete save?" },
       message: (t) =>
         t("delete-save-confirm-message", {
-          reference: name,
+          reference: props.name,
           defaultValue: "Delete save for {{reference}}? This can't be undone.",
         }),
       onConfirm: () => state.saves.removeSave(save.id),
@@ -480,45 +489,21 @@ function SavePill(props: {
       toast: state.app.toast,
     });
 
-  const location = {
-    translationId: save.translationId,
-    bookId: save.bookId,
-    chapterNumber: save.chapterNumber,
-    ...(save.verse !== undefined ? { verse: save.verse } : {}),
-  };
-
   return (
     // The pill and its menu are siblings inside the surface, because a
     // <button> cannot nest inside another one.
     <div className="sb-content-save-row">
-      <button
-        type="button"
-        className="sb-content-save"
-        onClick={() =>
-          props.onOpenPassage({
-            bookId: save.bookId,
-            chapter: save.chapterNumber,
-            verse,
-            translationId: save.translationId,
-          })
-        }
-      >
-        <span className="sb-content-save-name">{name}</span>
-        <span className="sb-content-save-meta">
-          <span className="sb-content-save-translation">{translation}</span>
-          <MetaSeparator />
-          <span className="sb-content-save-date">
-            {formatDate(save.createdAt, language, "short")}
-          </span>
+      <button type="button" className="sb-content-save" onClick={props.onOpen}>
+        <span className="sb-content-save-name" dir="auto">
+          {props.name}
         </span>
+        <span className="sb-content-save-meta">{props.meta}</span>
       </button>
       <ContextMenuWithButton
         buttonClassName="sb-content-save-menu"
         label={t("save-options", { defaultValue: "Save options" })}
       >
-        <ContextMenuItem
-          onClick={() => openSaveModalForLocation(state, location)}
-        >
+        <ContextMenuItem onClick={props.onEdit}>
           <MaterialIcon
             className="sb-context-menu-item-icon"
             aria-hidden="true"
@@ -556,6 +541,94 @@ function SavePill(props: {
         )}
       </ContextMenuWithButton>
     </div>
+  );
+}
+
+function SavePill(props: {
+  state: SeedBibleState;
+  save: Save;
+  /** The folder this card is listed under. */
+  folder: string;
+  onOpenPassage: (target: TodayPassageTarget) => void;
+}) {
+  const { state, save } = props;
+  const { language } = useI18n();
+  const bookNames = state.today.bookNames.value;
+  const verse = verseNumbersOf(save.verse)[0];
+  const book = bookNames.get(save.bookId) ?? save.bookId;
+  const translation = useTranslationShortName(state, save.translationId);
+  // The whole range, so two saves that start on the same verse don't look
+  // like duplicates.
+  const name = `${book} ${save.chapterNumber}${formatSaveVerse(save.verse)}`;
+
+  return (
+    <SaveCard
+      state={state}
+      save={save}
+      folder={props.folder}
+      name={name}
+      meta={
+        <>
+          <span className="sb-content-save-translation">{translation}</span>
+          <MetaSeparator />
+          <span className="sb-content-save-date">
+            {formatDate(save.createdAt, language, "short")}
+          </span>
+        </>
+      }
+      onOpen={() =>
+        props.onOpenPassage({
+          bookId: save.bookId,
+          chapter: save.chapterNumber,
+          verse,
+          translationId: save.translationId,
+        })
+      }
+      onEdit={() =>
+        openSaveModalForLocation(state, {
+          translationId: save.translationId,
+          bookId: save.bookId,
+          chapterNumber: save.chapterNumber,
+          ...(save.verse !== undefined ? { verse: save.verse } : {}),
+        })
+      }
+    />
+  );
+}
+
+/** A saved playlist's card: its title, then "Playlist" where a passage has its translation. */
+function SavedPlaylistPill(props: {
+  state: SeedBibleState;
+  save: PlaylistSave;
+  /** The folder this card is listed under. */
+  folder: string;
+  onOpen: (save: PlaylistSave) => void;
+}) {
+  const { state, save } = props;
+  const { t, language } = useI18n();
+  return (
+    <SaveCard
+      state={state}
+      save={save}
+      folder={props.folder}
+      name={
+        save.title ??
+        t("untitled-playlist", { defaultValue: "Untitled playlist" })
+      }
+      meta={
+        <>
+          <span className="sb-content-save-translation">
+            {t("saved-playlist", { defaultValue: "Playlist" })}
+          </span>
+          <MetaSeparator />
+          <span className="sb-content-save-date">
+            {formatDate(save.createdAt, language, "short")}
+          </span>
+        </>
+      }
+      onOpen={() => props.onOpen(save)}
+      onEdit={() => openSaveModalForPlaylist(state, playlistOfSave(save))}
+    />
   );
 }
 
@@ -862,12 +935,18 @@ export function YourContentPane(props: YourContentScreenProps) {
       )
     )
     .sort(compareSaves);
+  // Newest saved first. They follow a folder's passages, as in the sidebar.
+  const visiblePlaylistSaves = saves.playlistSaves.value
+    .filter((save) => matches(save.title))
+    .sort(comparePlaylistSaves);
+  const visibleSaveCount = visibleSaves.length + visiblePlaylistSaves.length;
   // One group per folder, in the sidebar's folder order. A save filed in
   // several folders shows in each, as it does in the sidebar. Folders with
   // nothing to show are left out.
   const saveFolders = (() => {
+    const all = [...visibleSaves, ...visiblePlaylistSaves];
     const names = saves.categories.value.map((category) => category.name);
-    for (const save of visibleSaves) {
+    for (const save of all) {
       for (const name of save.categories) {
         if (!names.includes(name)) {
           names.push(name);
@@ -877,7 +956,7 @@ export function YourContentPane(props: YourContentScreenProps) {
     return names
       .map((name) => ({
         name,
-        saves: visibleSaves.filter((save) => save.categories.includes(name)),
+        saves: all.filter((save) => save.categories.includes(name)),
       }))
       .filter((folder) => folder.saves.length > 0);
   })();
@@ -947,7 +1026,7 @@ export function YourContentPane(props: YourContentScreenProps) {
   const sectionCounts: Record<Exclude<ContentFilter, "all">, number> = {
     annotations: visibleAnnotations.length,
     highlights: visibleHighlights.length,
-    saves: visibleSaves.length,
+    saves: visibleSaveCount,
     bookmarks: visibleBookmarks.length,
     playlists: visiblePlaylists.length,
     "reading-plans": visibleReadingPlans.length,
@@ -998,7 +1077,7 @@ export function YourContentPane(props: YourContentScreenProps) {
         });
       case "saves":
         return t("your-content-empty-saves", {
-          defaultValue: "Passages you save will show up here.",
+          defaultValue: "Passages and playlists you save will show up here.",
         });
       case "bookmarks":
         return t("bookmarks-empty", {
@@ -1254,7 +1333,7 @@ export function YourContentPane(props: YourContentScreenProps) {
           </section>
         ) : null}
 
-        {showing("saves") && visibleSaves.length > 0 ? (
+        {showing("saves") && visibleSaveCount > 0 ? (
           <section className="sb-content-section">
             <SectionHeader
               title={t("saves", { defaultValue: "Saves" })}
@@ -1281,15 +1360,27 @@ export function YourContentPane(props: YourContentScreenProps) {
                   </span>
                 </h4>
                 <div className="sb-content-saves">
-                  {folder.saves.slice(0, limit(folder.saves)).map((b) => (
-                    <SavePill
-                      key={b.id}
-                      state={state}
-                      save={b}
-                      folder={folder.name}
-                      onOpenPassage={onOpenPassage}
-                    />
-                  ))}
+                  {folder.saves
+                    .slice(0, limit(folder.saves))
+                    .map((b) =>
+                      b.type === "playlist" ? (
+                        <SavedPlaylistPill
+                          key={b.id}
+                          state={state}
+                          save={b}
+                          folder={folder.name}
+                          onOpen={props.onOpenSavedPlaylist}
+                        />
+                      ) : (
+                        <SavePill
+                          key={b.id}
+                          state={state}
+                          save={b}
+                          folder={folder.name}
+                          onOpenPassage={onOpenPassage}
+                        />
+                      )
+                    )}
                 </div>
               </div>
             ))}

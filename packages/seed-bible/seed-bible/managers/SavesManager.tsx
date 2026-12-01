@@ -239,6 +239,24 @@ export function compareSaves(a: Save, b: Save): number {
   return aStart - bStart || aEnd - bEnd;
 }
 
+/**
+ * Saved playlists in a folder: newest saved first, which is usually the one
+ * being looked for. Not by title, which the playlist's owner can change.
+ */
+export function comparePlaylistSaves(a: PlaylistSave, b: PlaylistSave): number {
+  return b.createdAt - a.createdAt;
+}
+
+/** The playlist a save points at, as the picker and the playlist page take it. */
+export function playlistOfSave(save: PlaylistSave): PlaylistSaveTarget {
+  return {
+    recordName: save.playlistRecordName,
+    id: save.playlistId,
+    title: save.title,
+    heroImageUrl: save.heroImageUrl ?? null,
+  };
+}
+
 /** A save's verses as `[start, end]`; a whole chapter is `[0, 0]`. */
 function verseBounds(verse: SaveVerse | undefined): [number, number] {
   if (verse === undefined) return [0, 0];

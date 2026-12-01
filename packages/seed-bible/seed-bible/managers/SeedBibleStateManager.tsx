@@ -197,6 +197,8 @@ import {
 } from "../managers/HighlightsManager";
 import {
   createSavesManager,
+  playlistOfSave,
+  type PlaylistSave,
   type SavesManager,
 } from "../managers/SavesManager";
 import {
@@ -4440,6 +4442,12 @@ export function createSeedBibleState(
       closeProfile();
       playlists.openPlaylistPage(playlist);
     });
+  const openSavedPlaylistFromContent = (save: PlaylistSave) =>
+    navigation.batchWrites(() => {
+      closeYourContent();
+      closeProfile();
+      playlists.openPlaylistPageFor(playlistOfSave(save));
+    });
   const editPlaylistFromContent = (playlist: Playlist) =>
     navigation.batchWrites(() => {
       closeYourContent();
@@ -4530,6 +4538,7 @@ export function createSeedBibleState(
       state={state}
       onOpenPassage={openPassageFromContent}
       onPlayPlaylist={playPlaylistFromContent}
+      onOpenSavedPlaylist={openSavedPlaylistFromContent}
       onEditPlaylist={editPlaylistFromContent}
       onEditAnnotation={editAnnotationFromContent}
       onCreatePlaylist={createPlaylistFromContent}

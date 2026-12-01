@@ -4094,13 +4094,31 @@ export function createPlaylistManager(
       startPlaying(playlist);
       return;
     }
+    const parsed = PlaylistSchema.safeParse(playlist);
+    goToPlaylistPage(playlist, parsed.success ? parsed.data : null);
+  };
+
+  /**
+   * Goes to a playlist's page knowing only where it's stored, as a saved
+   * playlist does; the page loads the playlist itself, as from its link.
+   */
+  const openPlaylistPageFor = (
+    playlist: Pick<Playlist, "recordName" | "id" | "title">
+  ): void => {
+    goToPlaylistPage(playlist, null);
+  };
+
+  /** Shows `loaded` straight away when the caller already has it. */
+  const goToPlaylistPage = (
+    playlist: Pick<Playlist, "recordName" | "id" | "title">,
+    loaded: Playlist | null
+  ): void => {
     // As opening the link would, so the page isn't a layer over playback.
     if (playing.peek()) {
       stopPlaying();
     }
-    const parsed = PlaylistSchema.safeParse(playlist);
-    if (parsed.success) {
-      playlistPageLoader.show(getPlaylistLocator(playlist), parsed.data);
+    if (loaded) {
+      playlistPageLoader.show(getPlaylistLocator(playlist), loaded);
     }
     navigation.push(getPlaylistUrl(playlist));
     playlistPageOpenedHere = navigation.currentUrl.peek().href;
@@ -4790,6 +4808,7 @@ export function createPlaylistManager(
     getPlaylistPageSeed: playlistPageLoader.getSeed,
     startPlaylistPage,
     openPlaylistPage,
+    openPlaylistPageFor,
     finishedPlaylist:
       finishedPlaylist as ReadonlySignal<FinishedPlaylist | null>,
     closeFinishedPlaylist,

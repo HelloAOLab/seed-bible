@@ -367,6 +367,22 @@
   font-size: var(--sb-font-size-13);
 }
 
+/* A saved playlist: the app's playlist icon, then its title. Centred rather
+ * than on the text's baseline, which an icon doesn't have. */
+.sb-save-item-playlist .sb-save-item-button {
+  align-items: center;
+  gap: 0.375rem;
+}
+
+/* Two classes, to outrank the icon font's own size, which would make the row
+ * taller than a passage's. */
+.sb-save-item-playlist .sb-save-item-playlist-icon {
+  flex-shrink: 0;
+  font-size: 1rem;
+  line-height: 1;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
+}
+
 /* ------------------------------------------------------------------
  * Save category picker (modal)
  * ------------------------------------------------------------------ */

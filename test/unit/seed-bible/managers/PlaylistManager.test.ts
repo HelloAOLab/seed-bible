@@ -4802,6 +4802,32 @@ describe("createPlaylistManager", () => {
       expect(manager.playlistPage.value?.item.id).toBe("second");
     });
 
+    it("goes to a saved playlist's page knowing only where it's stored, and loads it there", async () => {
+      const playlist = makePlaylist({
+        title: "Evening Reading",
+        items: [{ type: "html", html: "a" }],
+      });
+      getDataMock.mockResolvedValue({ success: true, data: playlist });
+      const manager = makeManager("user-1");
+      await flush();
+
+      manager.openPlaylistPageFor({
+        recordName: playlist.recordName,
+        id: playlist.id,
+        title: playlist.title,
+      });
+      await flush();
+
+      expect(lastNavigation.currentUrl.value.toString()).toBe(
+        manager.getPlaylistUrl(playlist)
+      );
+      expect(manager.playlistPage.value?.item).toEqual(playlist);
+      expect(getDataMock).toHaveBeenCalledWith(
+        playlist.recordName,
+        playlist.id
+      );
+    });
+
     it("just plays a playlist that has no record, so no page", async () => {
       const manager = makeManager("user-1");
       await flush();

@@ -5,10 +5,13 @@ import "./Tabs.inline.css";
 import "./Tabs.css";
 import { useSignal } from "@preact/signals";
 import {
+  comparePlaylistSaves,
   compareSaves,
   DEFAULT_SAVE_CATEGORY,
   formatSaveVerse,
+  playlistOfSave,
   saveBelongsToCategory,
+  type PlaylistSave,
   type PlaylistSaveTarget,
   type SaveVerse,
 } from "../../managers/SavesManager";
@@ -2039,6 +2042,95 @@ interface SavesSectionProps {
 }
 
 /**
+ * A save's menu item for taking it out of one folder. That deletes the save
+ * when this is its only folder, but leaves it in any others, so the label
+ * says which.
+ */
+function RemoveSaveMenuItem(props: {
+  state: SeedBibleState;
+  save: { id: string; categories: string[] };
+  folderName: string;
+}) {
+  const { state, save, folderName } = props;
+  const { t } = useI18n();
+  const inOtherFolders = save.categories.length > 1;
+  return (
+    <ContextMenuItem
+      className="sb-tab-menu-item"
+      onClick={() => {
+        void state.saves.removeSaveFromCategory(save.id, folderName);
+      }}
+    >
+      <MaterialIcon className="sb-context-menu-item-icon" aria-hidden="true">
+        {inOtherFolders ? "folder_delete" : "delete"}
+      </MaterialIcon>
+      <span>
+        {inOtherFolders
+          ? t("remove-from-folder", { defaultValue: "Remove from folder" })
+          : t("delete", { defaultValue: "Delete" })}
+      </span>
+    </ContextMenuItem>
+  );
+}
+
+/**
+ * A saved playlist in a saves folder: the app's playlist icon and the title
+ * it had when saved. Choosing it opens the playlist's page; its menu is a
+ * passage's.
+ */
+function SavedPlaylistItem(props: {
+  key?: string;
+  state: SeedBibleState;
+  save: PlaylistSave;
+  folderName: string;
+  onOpen: (save: PlaylistSave) => void;
+}) {
+  const { state, save, folderName } = props;
+  const { t } = useI18n();
+  return (
+    <div className="sb-save-item sb-save-item-playlist">
+      <button
+        type="button"
+        className="sb-save-item-button"
+        onClick={() => props.onOpen(save)}
+      >
+        <MaterialIcon
+          className="sb-save-item-playlist-icon"
+          role="img"
+          aria-label={t("saved-playlist", { defaultValue: "Playlist" })}
+        >
+          queue_music
+        </MaterialIcon>
+        <span className="sb-tab-main-title" dir="auto">
+          {save.title ??
+            t("untitled-playlist", { defaultValue: "Untitled playlist" })}
+        </span>
+      </button>
+      <ContextMenuWithButton
+        anchorClassName="sb-tab-menu-anchor"
+        buttonClassName="sb-tab-menu-button"
+        menuClassName="sb-tab-menu"
+        label={t("save-options", { defaultValue: "Save options" })}
+      >
+        <ContextMenuItem
+          className="sb-tab-menu-item"
+          onClick={() => openSaveModalForPlaylist(state, playlistOfSave(save))}
+        >
+          <MaterialIcon
+            className="sb-context-menu-item-icon"
+            aria-hidden="true"
+          >
+            edit
+          </MaterialIcon>
+          <span>{t("edit-save", { defaultValue: "Edit save" })}</span>
+        </ContextMenuItem>
+        <RemoveSaveMenuItem state={state} save={save} folderName={folderName} />
+      </ContextMenuWithButton>
+    </div>
+  );
+}
+
+/**
  * The pinned "saves" view shown above the regular tab list when the saves
  * toggle in the sidebar header is on. Renders each category as a collapsible
  * folder containing the user's filed Bible locations. Below it, the normal tab
@@ -2058,6 +2150,9 @@ function SavesSection(props: SavesSectionProps) {
   const categories = saves.categories.value;
   // In Bible order. The list itself is in the order the saves were made.
   const allSaves = [...saves.saves.value].sort(compareSaves);
+  const allPlaylistSaves = [...saves.playlistSaves.value].sort(
+    comparePlaylistSaves
+  );
   const expanded = saves.expandedCategories.value;
   // Subscribe to the translation books cache so book-name lookups re-render
   // when a previously unloaded translation finishes loading.
@@ -2100,6 +2195,18 @@ function SavesSection(props: SavesSectionProps) {
     );
   };
 
+  // As choosing a passage does through `selectTab`: on a phone the drawer
+  // gives way to the page, and both land in one history entry.
+  const openPlaylistSave = (save: PlaylistSave) => {
+    state.navigation.batchWrites(() => {
+      closeContextMenus();
+      closeLayoutMenu();
+      state.sidebar.closeSettings();
+      state.sidebar.closeSidebar();
+      state.playlists.openPlaylistPageFor(playlistOfSave(save));
+    });
+  };
+
   const commitRename = (oldName: string) => {
     const next = renameValue.value.trim();
     renamingCategory.value = null;
@@ -2113,6 +2220,10 @@ function SavesSection(props: SavesSectionProps) {
       {categories.map((category) => {
         const items = allSaves.filter((b) =>
           saveBelongsToCategory(b, category.name)
+        );
+        // After the passages, so they stay in Bible order on their own.
+        const playlistItems = allPlaylistSaves.filter((save) =>
+          saveBelongsToCategory(save, category.name)
         );
         const isExpanded = expanded.has(category.name);
         const isRenaming = renamingCategory.value === category.name;
@@ -2224,144 +2335,125 @@ function SavesSection(props: SavesSectionProps) {
 
             {isExpanded && (
               <div className="sb-save-category-items">
-                {items.length === 0 ? (
+                {items.length === 0 && playlistItems.length === 0 ? (
                   <EmptyState className="sb-save-category-empty">
                     {t("save-folder-empty", {
                       defaultValue: "No saves here yet.",
                     })}
                   </EmptyState>
                 ) : (
-                  items.map((save) => {
-                    // Saves are pure links — they always render as a
-                    // compact entry, never as the tab itself. Clicking one
-                    // selects an open tab on the same chapter (and scrolls to
-                    // the saved verse if any), or creates a new tab at the
-                    // saved location when none is open.
-                    ensureTranslationBooks(save.translationId);
-                    const bookName =
-                      lookupBookName(save.translationId, save.bookId) ??
-                      save.bookId;
-                    const verseSuffix = formatSaveVerse(save.verse);
-                    return (
-                      <div
-                        key={save.id}
-                        className={`sb-save-item${
-                          save.verse !== undefined ? " sb-save-item-verse" : ""
-                        }`}
-                        dir="auto"
-                      >
-                        <button
-                          type="button"
-                          className="sb-save-item-button"
-                          onClick={() => {
-                            openSave(
-                              save.translationId,
-                              save.bookId,
-                              save.chapterNumber,
-                              save.verse
-                            );
-                          }}
+                  <>
+                    {items.map((save) => {
+                      // Saves are pure links — they always render as a
+                      // compact entry, never as the tab itself. Clicking one
+                      // selects an open tab on the same chapter (and scrolls to
+                      // the saved verse if any), or creates a new tab at the
+                      // saved location when none is open.
+                      ensureTranslationBooks(save.translationId);
+                      const bookName =
+                        lookupBookName(save.translationId, save.bookId) ??
+                        save.bookId;
+                      const verseSuffix = formatSaveVerse(save.verse);
+                      return (
+                        <div
+                          key={save.id}
+                          className={`sb-save-item${
+                            save.verse !== undefined
+                              ? " sb-save-item-verse"
+                              : ""
+                          }`}
+                          dir="auto"
                         >
-                          <span className="sb-tab-main-title">
-                            {`${bookName} ${save.chapterNumber}${verseSuffix}`}
-                          </span>
-                          <span className="sb-tab-main-sep" aria-hidden="true">
-                            •
-                          </span>
-                          <span className="sb-tab-main-translation">
-                            {translationShortName(
-                              translationBooksMap,
-                              save.translationId
-                            )}
-                          </span>
-                        </button>
-                        <ContextMenuWithButton
-                          anchorClassName="sb-tab-menu-anchor"
-                          buttonClassName="sb-tab-menu-button"
-                          menuClassName="sb-tab-menu"
-                          label={t("save-options", {
-                            defaultValue: "Save options",
-                          })}
-                        >
-                          <ContextMenuItem
-                            className="sb-tab-menu-item"
+                          <button
+                            type="button"
+                            className="sb-save-item-button"
                             onClick={() => {
-                              openSaveCategoryModal(
-                                state,
-                                {
-                                  kind: "passage",
-                                  location: {
-                                    translationId: save.translationId,
-                                    bookId: save.bookId,
-                                    chapterNumber: save.chapterNumber,
-                                    ...(save.verse !== undefined
-                                      ? { verse: save.verse }
-                                      : {}),
-                                  },
-                                },
-                                {
-                                  mode: "edit",
-                                  saveId: save.id,
-                                }
+                              openSave(
+                                save.translationId,
+                                save.bookId,
+                                save.chapterNumber,
+                                save.verse
                               );
                             }}
                           >
-                            <MaterialIcon
-                              className="sb-context-menu-item-icon"
+                            <span className="sb-tab-main-title">
+                              {`${bookName} ${save.chapterNumber}${verseSuffix}`}
+                            </span>
+                            <span
+                              className="sb-tab-main-sep"
                               aria-hidden="true"
                             >
-                              edit
-                            </MaterialIcon>
-                            <span>
-                              {t("edit-save", {
-                                defaultValue: "Edit save",
-                              })}
+                              •
                             </span>
-                          </ContextMenuItem>
-                          <ContextMenuItem
-                            className="sb-tab-menu-item"
-                            onClick={() => {
-                              void saves.removeSaveFromCategory(
-                                save.id,
-                                category.name
-                              );
-                            }}
+                            <span className="sb-tab-main-translation">
+                              {translationShortName(
+                                translationBooksMap,
+                                save.translationId
+                              )}
+                            </span>
+                          </button>
+                          <ContextMenuWithButton
+                            anchorClassName="sb-tab-menu-anchor"
+                            buttonClassName="sb-tab-menu-button"
+                            menuClassName="sb-tab-menu"
+                            label={t("save-options", {
+                              defaultValue: "Save options",
+                            })}
                           >
-                            {/* Only this folder's copy goes. That deletes the
-                                save when this is its only folder, but leaves
-                                it in any others, so the label says which. */}
-                            {save.categories.length > 1 ? (
-                              <>
-                                <MaterialIcon
-                                  className="sb-context-menu-item-icon"
-                                  aria-hidden="true"
-                                >
-                                  folder_delete
-                                </MaterialIcon>
-                                <span>
-                                  {t("remove-from-folder", {
-                                    defaultValue: "Remove from folder",
-                                  })}
-                                </span>
-                              </>
-                            ) : (
-                              <>
-                                <MaterialIcon
-                                  className="sb-context-menu-item-icon"
-                                  aria-hidden="true"
-                                >
-                                  delete
-                                </MaterialIcon>
-                                <span>
-                                  {t("delete", { defaultValue: "Delete" })}
-                                </span>
-                              </>
-                            )}
-                          </ContextMenuItem>
-                        </ContextMenuWithButton>
-                      </div>
-                    );
-                  })
+                            <ContextMenuItem
+                              className="sb-tab-menu-item"
+                              onClick={() => {
+                                openSaveCategoryModal(
+                                  state,
+                                  {
+                                    kind: "passage",
+                                    location: {
+                                      translationId: save.translationId,
+                                      bookId: save.bookId,
+                                      chapterNumber: save.chapterNumber,
+                                      ...(save.verse !== undefined
+                                        ? { verse: save.verse }
+                                        : {}),
+                                    },
+                                  },
+                                  {
+                                    mode: "edit",
+                                    saveId: save.id,
+                                  }
+                                );
+                              }}
+                            >
+                              <MaterialIcon
+                                className="sb-context-menu-item-icon"
+                                aria-hidden="true"
+                              >
+                                edit
+                              </MaterialIcon>
+                              <span>
+                                {t("edit-save", {
+                                  defaultValue: "Edit save",
+                                })}
+                              </span>
+                            </ContextMenuItem>
+                            <RemoveSaveMenuItem
+                              state={state}
+                              save={save}
+                              folderName={category.name}
+                            />
+                          </ContextMenuWithButton>
+                        </div>
+                      );
+                    })}
+                    {playlistItems.map((save) => (
+                      <SavedPlaylistItem
+                        key={save.id}
+                        state={state}
+                        save={save}
+                        folderName={category.name}
+                        onOpen={openPlaylistSave}
+                      />
+                    ))}
+                  </>
                 )}
               </div>
             )}
