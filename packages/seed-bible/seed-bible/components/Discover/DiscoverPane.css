@@ -133,7 +133,9 @@
    tint's colour extends the highlight past the element's edges without moving
    its content, so it stays aligned with its siblings. The spread is the
    list's side gutter, `--sb-dcp-list-gutter` (see DiscoverContentPanel.css),
-   so the scrolling list never clips it. */
+   so the scrolling list never clips it. Outside the Discover panel there is
+   no gutter, so the spread falls back to 0 and the flash is the tint alone,
+   as in the verse toolbar's note list, which can't spare the room on mobile. */
 .sb-annotation-group--highlighted,
 .sb-annotation-item--highlighted {
   --sb-annotation-highlight-color: color-mix(
@@ -148,12 +150,12 @@
   0%,
   33% {
     background-color: var(--sb-annotation-highlight-color);
-    box-shadow: 0 0 0 var(--sb-dcp-list-gutter)
+    box-shadow: 0 0 0 var(--sb-dcp-list-gutter, 0px)
       var(--sb-annotation-highlight-color);
   }
   100% {
     background-color: transparent;
-    box-shadow: 0 0 0 var(--sb-dcp-list-gutter) transparent;
+    box-shadow: 0 0 0 var(--sb-dcp-list-gutter, 0px) transparent;
   }
 }
 
