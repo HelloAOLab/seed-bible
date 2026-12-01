@@ -1072,6 +1072,7 @@ export function withMemoryFallback<T>(
   return {
     listForCollection: (owner, collection) =>
       run((s) => s.listForCollection(owner, collection)),
+    listForOwner: (owner) => run((s) => s.listForOwner(owner)),
     get: (owner, address) => run((s) => s.get(owner, address)),
     put: (record) => run((s) => s.put(record)),
     delete: (owner, address) => run((s) => s.delete(owner, address)),
