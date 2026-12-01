@@ -56,7 +56,7 @@ import {
   ContextMenuItem,
   ContextMenuWithButton,
 } from "../ContextMenu/ContextMenu";
-import { MaterialIcon } from "../icons";
+import { MaterialIcon, SeedBibleIcon } from "../icons";
 import { SearchBar } from "../SearchBar/SearchBar";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
 import { Spinner } from "../Spinner/Spinner";
@@ -544,6 +544,8 @@ function SaveCard(props: {
   /** What the card is of, in its delete confirmation. */
   name: string;
   meta: ComponentChildren;
+  /** What type of save it is, at a glance; the meta line says it in words. */
+  icon: ComponentChildren;
   onOpen: () => void;
   onEdit: () => void;
   /** What it points at is gone, so it can't be opened, only removed. */
@@ -581,10 +583,13 @@ function SaveCard(props: {
         disabled={props.unavailable}
         onClick={props.onOpen}
       >
-        <span className="sb-content-save-name" dir="auto">
-          {props.name}
+        {props.icon}
+        <span className="sb-content-save-text">
+          <span className="sb-content-save-name" dir="auto">
+            {props.name}
+          </span>
+          <span className="sb-content-save-meta">{props.meta}</span>
         </span>
-        <span className="sb-content-save-meta">{props.meta}</span>
       </button>
       <ContextMenuWithButton
         buttonClassName="sb-content-save-menu"
@@ -654,6 +659,15 @@ function SavePill(props: {
       save={save}
       folder={props.folder}
       name={name}
+      icon={
+        <SeedBibleIcon
+          size={20}
+          className="sb-content-save-icon sb-content-save-icon-scripture"
+          role={undefined}
+          aria-label={undefined}
+          aria-hidden="true"
+        />
+      }
       meta={
         <>
           <span className="sb-content-save-translation">{translation}</span>
@@ -684,9 +698,10 @@ function SavePill(props: {
 }
 
 /**
- * A saved playlist's card: its title, then "Playlist" where a passage has its
- * translation. Showing it checks the playlist for a new title, or for having
- * been deleted, which says so in place of both.
+ * A saved playlist's card: the playlist icon, which screen readers hear as
+ * "Playlist", its title and when it was saved. Showing it checks the playlist
+ * for a new title, or for having been deleted, which says so in place of the
+ * date.
  */
 function SavedPlaylistPill(props: {
   state: SeedBibleState;
@@ -710,21 +725,24 @@ function SavedPlaylistPill(props: {
         save.title ??
         t("untitled-playlist", { defaultValue: "Untitled playlist" })
       }
+      icon={
+        <MaterialIcon
+          className="sb-content-save-icon"
+          role="img"
+          aria-label={t("saved-playlist", { defaultValue: "Playlist" })}
+        >
+          queue_music
+        </MaterialIcon>
+      }
       meta={
         unavailable ? (
           t("playlist-no-longer-available", {
             defaultValue: "No longer available",
           })
         ) : (
-          <>
-            <span className="sb-content-save-translation">
-              {t("saved-playlist", { defaultValue: "Playlist" })}
-            </span>
-            <MetaSeparator />
-            <span className="sb-content-save-date">
-              {formatDate(save.createdAt, language, "short")}
-            </span>
-          </>
+          <span className="sb-content-save-date">
+            {formatDate(save.createdAt, language, "short")}
+          </span>
         )
       }
       unavailable={unavailable}

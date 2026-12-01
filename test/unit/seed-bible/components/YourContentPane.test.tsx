@@ -1751,7 +1751,30 @@ describe("YourContentPane", () => {
       const metas = Array.from(
         container.querySelectorAll(".sb-content-save-meta")
       ).map((meta) => meta.textContent);
-      expect(metas.slice(1)).toEqual(["Playlist•Nov 02", "Playlist•Nov 01"]);
+      expect(metas.slice(1)).toEqual(["Nov 02", "Nov 01"]);
+    });
+
+    it("marks saved playlists apart from saved passages with an icon", () => {
+      const { state } = createState({
+        saves: [save("a", 1)],
+        playlistSaves: [playlistSave("older", "Advent week 1", 1761998400000)],
+      });
+      renderPane(state);
+
+      const cards = Array.from(
+        container.querySelectorAll<HTMLButtonElement>(".sb-content-save")
+      );
+      expect(
+        cards.map((card) => [
+          card.querySelector(".sb-content-save-name")?.textContent,
+          card.querySelector('[role="img"]')?.getAttribute("aria-label") ??
+            null,
+          !!card.querySelector(".sb-content-save-icon"),
+        ])
+      ).toEqual([
+        ["Psalm 23:1", null, true],
+        ["Advent week 1", "Playlist", true],
+      ]);
     });
 
     it("opens a saved playlist's page", () => {
@@ -1795,7 +1818,7 @@ describe("YourContentPane", () => {
           card.disabled,
         ])
       ).toEqual([
-        ["Playlist•Nov 02", false],
+        ["Nov 02", false],
         ["No longer available", true],
       ]);
       act(() => {
