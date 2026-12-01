@@ -44,7 +44,7 @@ export function LocalSaveNotice(props: LocalSaveNoticeProps) {
           });
 
   return (
-    <div className="sb-annotation-local-save-notice">
+    <div className="sb-annotation-notice sb-annotation-local-save-notice">
       <p className="sb-annotation-local-save-notice-text" role="status">
         {message}
       </p>

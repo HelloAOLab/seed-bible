@@ -7,9 +7,10 @@
   min-height: 8rem;
 }
 
-/* Matches the info banner in `AnnotationOverrideBanner.css` so it reads as a
-   notice about the form, not as text inside the textarea below it. */
-.sb-annotation-editor-offline-notice {
+/* The editor's notices (local save, plain-text fallback). Matches the info
+   banner in `AnnotationOverrideBanner.css` so it reads as a notice about the
+   form, not as text inside the editor below it. */
+.sb-annotation-notice {
   margin: 0 0 8px;
   padding: 10px 12px;
   border-radius: var(--sb-radius-md);
@@ -18,17 +19,10 @@
   font-size: var(--sb-font-size-13);
 }
 
-/* Same look as the offline notice above, with room for a sign-in button. */
 .sb-annotation-local-save-notice {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 0 8px;
-  padding: 10px 12px;
-  border-radius: var(--sb-radius-md);
-  background: var(--sb-secondary-color);
-  color: var(--sb-secondary-font-color);
-  font-size: var(--sb-font-size-13);
 }
 
 .sb-annotation-local-save-notice-text {
