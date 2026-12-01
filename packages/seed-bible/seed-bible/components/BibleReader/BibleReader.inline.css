@@ -542,8 +542,7 @@
       );
     align-self: flex-start;
     box-sizing: border-box;
-    max-height: 100%;
-    overflow-y: auto;
+    min-width: 0;
     padding-inline-start: 0;
   }
 
