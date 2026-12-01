@@ -532,6 +532,37 @@ describe("content import worker", () => {
       expect(await off.json()).toMatchObject({ error: "playlist_unavailable" });
     });
 
+    it("fails the whole lookup when YouTube stops answering partway, rather than listing half the playlist", async () => {
+      const { worker, key } = setup();
+      withPlaylist(worker);
+      worker.youtube.pageSize.value = 5;
+      worker.youtube.failure.reason = "quotaExceeded";
+      worker.youtube.failure.fromItem = 5;
+
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
+      // The first page did come back; it's the second that failed.
+      expect(worker.youtube.pagesServed).toEqual([0]);
+      expect(response.status).toBe(502);
+      expect(await response.json()).toMatchObject({
+        error: "youtube_unavailable",
+      });
+    });
+
+    it("says YouTube couldn't be reached when it can't connect at all", async () => {
+      const { worker, key } = setup();
+      withPlaylist(worker);
+      worker.youtube.failure.offline = true;
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
+      expect(response.status).toBe(502);
+      expect(await response.json()).toMatchObject({
+        error: "youtube_unavailable",
+      });
+    });
+
     it("only answers someone signed in", async () => {
       const { worker } = setup();
       withPlaylist(worker);

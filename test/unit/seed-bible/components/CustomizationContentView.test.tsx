@@ -693,6 +693,82 @@ describe("CustomizationContentView", () => {
       expect(items[2].references).toBeUndefined();
     });
 
+    it("leaves videos already in the library out of a playlist's list and its import", async () => {
+      const server = fakeRecordsServer();
+      const { service } = stubImportService();
+      const { customContent } = await renderEditor(server, {
+        importService: service,
+      });
+      await createLibrary();
+      await act(async () => {
+        await customContent.saveItem({
+          // A different link to the playlist's first video.
+          url: "https://youtu.be/video0",
+          title: "Mark 1, added by hand",
+          description: "",
+          categoryIds: [],
+          references: [],
+        });
+      });
+      await click(button("YouTube playlist"));
+      await type(
+        "Playlist link",
+        "https://www.youtube.com/playlist?list=PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp"
+      );
+      await click(button("Find videos"));
+      await waitForCondition(() =>
+        container.textContent!.includes("LUMO: The Gospel of Mark")
+      );
+
+      expect(container.textContent).toContain(
+        "1 of 2 videos were matched to a passage."
+      );
+      expect(container.textContent).toContain("1 already in your library");
+      const rows = [...container.querySelectorAll(".sb-ccl-video")].map(
+        (row) => row.textContent
+      );
+      expect(rows).toHaveLength(2);
+      expect(rows.join()).not.toContain("Chapter 1");
+
+      await click(button("Import 2 videos"));
+      await waitForCondition(() => service.startImport.mock.calls.length > 0);
+      expect(
+        service.startImport.mock.calls[0]![1].items.map(
+          (item: { url: string }) => item.url
+        )
+      ).toEqual([
+        "https://www.youtube.com/watch?v=video1",
+        "https://www.youtube.com/watch?v=video2",
+      ]);
+    });
+
+    it("says so when YouTube can't be reached, and keeps the link to try again", async () => {
+      const server = fakeRecordsServer();
+      const { service } = stubImportService();
+      service.getPlaylist.mockRejectedValueOnce(
+        new ContentLibraryError("youtube_unavailable", "down")
+      );
+      const { toast } = await renderEditor(server, { importService: service });
+      await createLibrary();
+      await click(button("YouTube playlist"));
+      const link =
+        "https://www.youtube.com/playlist?list=PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp";
+      await type("Playlist link", link);
+      await click(button("Find videos"));
+      await waitForCondition(() => toast.mock.calls.length > 0);
+
+      expect(toast).toHaveBeenCalledWith(
+        "YouTube couldn't be reached. Please try again later."
+      );
+      expect(
+        container.querySelector<HTMLInputElement>("#sb-ccl-playlist")!.value
+      ).toBe(link);
+      await click(button("Find videos"));
+      await waitForCondition(() =>
+        container.textContent!.includes("LUMO: The Gospel of Mark")
+      );
+    });
+
     it("flags an address that isn't a website on its box, and announces why", async () => {
       const server = fakeRecordsServer();
       const { service } = stubImportService();

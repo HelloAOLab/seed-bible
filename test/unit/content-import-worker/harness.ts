@@ -449,6 +449,18 @@ export function createFakeYouTube() {
     { title: string; channel: string; items: FakePlaylistItem[] }
   >();
   const pageSize = { value: 50 };
+  /**
+   * How YouTube fails: `reason` answers that error (403) to every request
+   * for items from `fromItem` on, as when the quota runs out partway;
+   * `offline` makes every request fail to connect.
+   */
+  const failure: {
+    reason?: string;
+    fromItem?: number;
+    offline?: boolean;
+  } = {};
+  /** Item pages requested, by where each started. */
+  const pagesServed: number[] = [];
   const json = (body: unknown, status = 200) => Response.json(body, { status });
   const notFound = () =>
     json(
@@ -462,6 +474,9 @@ export function createFakeYouTube() {
     );
 
   const fetchImpl = async (url: URL): Promise<Response> => {
+    if (failure.offline) {
+      throw new TypeError("fetch failed");
+    }
     if (url.searchParams.get("key") !== YOUTUBE_KEY) {
       return json(
         { error: { code: 400, errors: [{ reason: "badRequest" }] } },
@@ -494,6 +509,13 @@ export function createFakeYouTube() {
         pageSize.value
       );
       const start = Number(url.searchParams.get("pageToken") ?? 0);
+      if (failure.reason && start >= (failure.fromItem ?? 0)) {
+        return json(
+          { error: { code: 403, errors: [{ reason: failure.reason }] } },
+          403
+        );
+      }
+      pagesServed.push(start);
       const page = playlist.items.slice(start, start + size);
       return json({
         items: page.map((item, i) => ({
@@ -517,7 +539,7 @@ export function createFakeYouTube() {
     return json({}, 404);
   };
 
-  return { playlists, pageSize, fetch: fetchImpl };
+  return { playlists, pageSize, failure, pagesServed, fetch: fetchImpl };
 }
 
 export type FakeYouTube = ReturnType<typeof createFakeYouTube>;
