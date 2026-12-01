@@ -1,0 +1,156 @@
+/* The reader's floating toolbar sits over the bottom of the page, so the last
+   lines of text get room to scroll out from under it. The numbers mirror
+   BibleReaderToolbar's own variables, so they move together. */
+.sb-compare-page {
+  --sb-compare-page-toolbar-clearance: calc(
+    var(--sb-reader-toolbar-bottom, 1.125rem) +
+      var(--sb-reader-toolbar-button-height, 3.25rem) + 1rem
+  );
+
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100%;
+  padding: 1rem 1.5rem calc(2rem + var(--sb-compare-page-toolbar-clearance));
+  background: var(--sb-reader-background);
+  color: var(--sb-reader-font-color);
+  font-family: var(--sb-font-family);
+}
+
+.sb-compare-page-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.sb-compare-page-layout,
+.sb-compare-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.sb-compare-page-actions {
+  gap: 0.5rem;
+}
+
+/* Up to three columns while each gets at least 18rem; below that they wrap,
+   down to one column on a phone. Sized by the page's own width, not the
+   window's, so a narrow pane stacks too. */
+.sb-compare-page-columns {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(max(min(100%, 18rem), calc((100% - 4rem) / 3)), 1fr)
+  );
+  gap: 2rem;
+}
+
+.sb-compare-page[data-layout="stacked"] .sb-compare-page-columns {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: var(--sb-scripture-width);
+  margin-inline: auto;
+}
+
+.sb-compare-page-column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.sb-compare-page-column-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.sb-compare-page-reference {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.sb-compare-page-reference .sb-text-input {
+  width: 100%;
+  font-weight: 700;
+}
+
+.sb-compare-page-reference-error {
+  margin: 0.25rem 0 0;
+  font-size: var(--sb-font-size-13);
+  color: var(--sb-danger-color);
+}
+
+.sb-compare-page-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  font-family: var(--sb-verse-font-family);
+  color: var(--sb-verse-font-color);
+  line-height: 1.7;
+}
+
+.sb-compare-page-chapter-number {
+  margin: 0.5rem 0 0;
+  font-family: var(--sb-book-title-font-family);
+  font-size: var(--sb-font-size-20);
+  color: var(--sb-book-title-font-color);
+}
+
+.sb-compare-page-heading {
+  margin: 0.75rem 0 0;
+  font-family: var(--sb-chapter-heading-font-family);
+  font-size: var(--sb-font-size-16);
+  font-style: var(--sb-chapter-heading-font-style);
+  color: var(--sb-chapter-heading-font-color);
+}
+
+.sb-compare-page-subtitle {
+  margin: 0;
+  font-family: var(--sb-hebrew-subtitle-font-family);
+  font-style: var(--sb-hebrew-subtitle-font-style);
+  color: var(--sb-hebrew-subtitle-font-color);
+}
+
+.sb-compare-page-paragraph {
+  margin: 0;
+}
+
+.sb-compare-page-verse-number {
+  margin-inline-end: 0.2em;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- relative to the verse text, which the reader's text size scales */
+  font-size: 0.7em;
+  font-weight: 700;
+  opacity: 0.7;
+}
+
+.sb-compare-page-message {
+  margin: 0;
+  font-family: var(--sb-font-family);
+  font-size: var(--sb-font-size-14);
+  color: var(--sb-font-color);
+}
+
+.sb-compare-page-message .sb-button {
+  align-self: flex-start;
+}
+
+.sb-compare-page-empty .sb-compare-page-reference {
+  width: min(100%, 20rem);
+}
+
+/* On mobile the toolbar is a bar pinned below the pane, which is already
+   inset above it (see PaneLayout.css). */
+:where(html[data-sb-app-layout="mobile"]) .sb-compare-page {
+  --sb-compare-page-toolbar-clearance: env(safe-area-inset-bottom, 0px);
+}
+
+@media (max-width: 40rem) {
+  .sb-compare-page {
+    padding-inline: 1rem;
+  }
+}

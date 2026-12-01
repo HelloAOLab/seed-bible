@@ -28,6 +28,21 @@ import { TodayPane, TodayPaneTitle } from "../components/TodayPane/TodayPane";
 import { openExtensionConsentModal } from "../components/ExtensionConsentModal/ExtensionConsentModal";
 import { AboutPage, AboutPaneTitle } from "../components/AboutPage/AboutPage";
 import {
+  ComparePage,
+  ComparePaneTitle,
+} from "../components/ComparePage/ComparePage";
+import { passageLabel } from "../components/playlistItemLabel";
+import {
+  COMPARE_LAYOUT_PARAM,
+  COMPARE_TRANSLATIONS_PARAM,
+  buildComparePageHref,
+  buildComparePagePath,
+  parseComparePagePath,
+  type CompareLayout,
+  type ComparePassage,
+  type ParsedComparePagePath,
+} from "../managers/ComparePagePath";
+import {
   SharedPageLoadFailedModalContent,
   SharedPageModalContent,
   SharedPageNotFoundModalContent,
@@ -316,6 +331,8 @@ const APP_META_DESCRIPTION =
 
 /** Pane id for the "/{lang}/about" page's fullscreen pane (see `isAboutPage`). */
 export const ABOUT_PANE_ID = "about-page-pane";
+/** Pane id for the "/{lang}/compare/{references}" page's fullscreen pane. */
+export const COMPARE_PANE_ID = "compare-page-pane";
 export const SHARED_PAGE_MODAL_ID = "shared-page";
 /** The fullscreen pane a shared playlist link opens on. */
 export const PLAYLIST_PAGE_PANE_ID = "playlist-page-pane";
@@ -506,6 +523,22 @@ export interface AppState {
 
   /** Whether the current URL is the static "/{lang}/about" page. */
   isAboutPage: ReadonlySignal<boolean>;
+
+  /**
+   * What the Compare page ("/{lang}/compare/{references}") shows, when the
+   * URL is that page; else null.
+   */
+  comparePage: ReadonlySignal<ParsedComparePagePath | null>;
+
+  /**
+   * Opens the Compare page on `passages`. With `replace`, changes the page
+   * already open (a passage, translation or layout) without adding a history
+   * entry. The URL holds everything, so it is also the page's share link.
+   */
+  showComparePage: (
+    passages: readonly ComparePassage[],
+    options?: { layout?: CompareLayout; replace?: boolean }
+  ) => void;
 
   /**
    * Starts the shared playlist or reading plan the current page shows (its
@@ -2139,6 +2172,28 @@ export function createSeedBibleState(
       )?.page === "about"
   );
 
+  const comparePage = computed(() =>
+    parseComparePagePath(navigation.currentUrl.value, navigation.basePath)
+  );
+  const isComparePage = computed(() => comparePage.value !== null);
+
+  const showComparePage = (
+    passages: readonly ComparePassage[],
+    options: { layout?: CompareLayout; replace?: boolean } = {}
+  ) => {
+    const { pathname, query } = buildComparePagePath({
+      language: i18n.language.peek(),
+      passages,
+      layout: options.layout ?? comparePage.peek()?.layout,
+    });
+    navigation.updatePathAndQueryParams(
+      pathname,
+      // A verse selected in the reader means nothing on this page.
+      { ...query, verse: null },
+      options.replace ?? false
+    );
+  };
+
   /** Whether the current URL is the Today page, "/{lang}/today". */
   const isTodayPage = computed(() =>
     isTodayPagePath(navigation.currentUrl.value.pathname, navigation.basePath)
@@ -2161,6 +2216,10 @@ export function createSeedBibleState(
           {},
           true
         );
+      }
+      const compare = comparePage.peek();
+      if (compare && compare.language !== language) {
+        showComparePage(compare.passages, { replace: true });
       }
     });
   }
@@ -2342,6 +2401,7 @@ export function createSeedBibleState(
   } | null>(() => {
     if (
       isAboutPage.value ||
+      isComparePage.value ||
       parseSharedPagePath(
         navigation.currentUrl.value.pathname,
         navigation.basePath
@@ -2354,6 +2414,35 @@ export function createSeedBibleState(
     return profile && name
       ? { name, pictureUrl: profile.pictureUrl ?? null }
       : null;
+  });
+
+  /**
+   * The Compare page's name, e.g. "Compare John 3, Matthew 1", with book
+   * names from the reader's translation where it's loaded (they're the ones
+   * the page shows until a passage picks its own translation).
+   */
+  const comparePageTitle = computed<string | null>(() => {
+    const page = comparePage.value;
+    if (!page) {
+      return null;
+    }
+    const { t } = i18n;
+    void i18n.language.value;
+    if (page.passages.length === 0) {
+      return t("compare-page-title-empty", { defaultValue: "Compare" });
+    }
+    const books =
+      selectedTab.value?.readingState.translationBooks.value?.books ?? [];
+    const resolveBookName = (bookId: string) => {
+      const book = books.find((b) => b.id === bookId);
+      return book?.commonName ?? book?.name ?? bookId;
+    };
+    return t("compare-page-title", {
+      references: page.passages
+        .map((passage) => passageLabel(passage.ref, resolveBookName))
+        .join(", "),
+      defaultValue: "Compare {{references}}",
+    });
   });
 
   const title = computed(() => {
@@ -2373,6 +2462,10 @@ export function createSeedBibleState(
     const getTitle = () => {
       if (isAboutPage.value) {
         return `${t("about-title", { defaultValue: "About Seed Bible" })} | ${seedBibleTitle}`;
+      }
+
+      if (comparePageTitle.value) {
+        return `${comparePageTitle.value} | ${seedBibleTitle}`;
       }
 
       // Server only: in the browser the friend link prompt is a one-off over
@@ -2428,6 +2521,17 @@ export function createSeedBibleState(
           name: person.name,
           brand: siteName.value,
           defaultValue: "{{name}} wants to be your friend on {{brand}}",
+        }),
+        META_DESCRIPTION_MAX_GRAPHEMES
+      );
+    }
+
+    if (comparePageTitle.value) {
+      return truncateForMeta(
+        t("compare-page-meta-description", {
+          title: comparePageTitle.value,
+          defaultValue:
+            "{{title}}: Bible passages side by side, each in the translation of your choice.",
         }),
         META_DESCRIPTION_MAX_GRAPHEMES
       );
@@ -2575,6 +2679,10 @@ export function createSeedBibleState(
       return t("about-title", { defaultValue: "About Seed Bible" });
     }
 
+    if (comparePageTitle.value) {
+      return comparePageTitle.value;
+    }
+
     // Ahead of Today, which is where a friend link lands.
     const person = friendLinkPerson.value;
     if (person) {
@@ -2652,6 +2760,15 @@ export function createSeedBibleState(
   const canonicalUrl = computed(() => {
     if (friendLinkPageUrl.value) {
       return friendLinkPageUrl.value;
+    }
+
+    const compare = comparePage.value;
+    if (compare) {
+      return `${navigation.basePath}${buildComparePageHref({
+        language: i18n.language.value,
+        passages: compare.passages,
+        layout: compare.layout,
+      })}`;
     }
 
     if (isAboutPage.value || isTodayPage.value) {
@@ -4134,6 +4251,8 @@ export function createSeedBibleState(
       canonicalUrl,
       socialTitle,
       isAboutPage,
+      comparePage,
+      showComparePage,
       startSharedPage,
       resumeSharedPage,
       currentToast,
@@ -4711,6 +4830,40 @@ export function createSeedBibleState(
       });
     } else {
       panes.closePane(ABOUT_PANE_ID); // no-op when already closed
+    }
+  });
+
+  const renderComparePane = () => <ComparePage state={state} />;
+  const renderComparePaneTitle = () => <ComparePaneTitle />;
+
+  effect(() => {
+    if (isComparePage.value) {
+      panes.openPane({
+        id: COMPARE_PANE_ID,
+        placement: "fullscreen",
+        title: renderComparePaneTitle,
+        component: renderComparePane,
+      });
+    } else {
+      panes.closePane(COMPARE_PANE_ID);
+    }
+  });
+
+  // Closing the Compare pane goes back to the reader, as for About below,
+  // without the page's own query params, which mean nothing to the reader.
+  effect(() => {
+    const paneOpen = panes.panes.value.some(
+      (pane) => pane.id === COMPARE_PANE_ID
+    );
+    if (!paneOpen && isComparePage.peek()) {
+      navigation.updateQueryParams(
+        {
+          [COMPARE_TRANSLATIONS_PARAM]: null,
+          [COMPARE_LAYOUT_PARAM]: null,
+        },
+        true
+      );
+      tabs.leaveStaticPage();
     }
   });
 

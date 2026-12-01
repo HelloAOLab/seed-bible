@@ -27,6 +27,14 @@ export const SHARED_PAGE_PATH_SEGMENTS: Record<SharedPageKind, string> = {
   readingPlan: "reading-plan",
 };
 
+/**
+ * Second path segment of the Compare page, `/{lang}/compare/{references}`
+ * (see `ComparePagePath.ts`). Lives here because `parseReadingPath` has to
+ * reject it: the page's path has as many segments as the short
+ * `/{translationId}/{book}/{chapter}` reading form.
+ */
+export const COMPARE_PAGE_PATH_SEGMENT = "compare";
+
 /** How the book segment was resolved to a `BookId`. */
 export type BookMatchKind = "exact" | "fuzzy" | "unresolved";
 
@@ -124,6 +132,9 @@ export function parseReadingPath(
   } else if (segments.length === 3) {
     language = null;
     [translationId, bookSeg, chapterSeg] = segments;
+    if (bookSeg?.toLowerCase() === COMPARE_PAGE_PATH_SEGMENT) {
+      return null;
+    }
   } else {
     return null;
   }
