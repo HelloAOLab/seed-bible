@@ -1988,6 +1988,7 @@ describe("createBibleToolsManager", () => {
         playlists: {
           playing: signal(null),
           isMobile: signal(false),
+          actualView: signal(null),
         } as any,
         annotations: {
           getAnnotationsForChapter: () => signal([]),
@@ -2024,6 +2025,7 @@ describe("createBibleToolsManager", () => {
         playlists: {
           playing: signal(null),
           isMobile,
+          actualView: signal(null),
         } as any,
         modals: { openModal: vi.fn(), closeModal: vi.fn() } as any,
         app: {} as any,
@@ -2048,6 +2050,7 @@ describe("createBibleToolsManager", () => {
             playlists: {
               playing: signal(null),
               isMobile: signal(true),
+              actualView: signal(null),
             } as any,
             modals: { openModal: vi.fn(), closeModal: vi.fn() } as any,
             app: {} as any,
@@ -2067,6 +2070,7 @@ describe("createBibleToolsManager", () => {
             playlists: {
               playing: signal(null),
               isMobile: signal(true),
+              actualView: signal(null),
             } as any,
             modals: { openModal, closeModal: vi.fn() } as any,
             app: {} as any,
@@ -2082,6 +2086,75 @@ describe("createBibleToolsManager", () => {
         defaultValue: "Share",
       });
       expect(openModal.mock.calls[0]?.[0]?.mobileSheet).toBe(true);
+    });
+
+    describe("while a saved playlist plays", () => {
+      /** The quick-toolbar Share for a reader playing a saved playlist. */
+      function shareTool(options: {
+        isMobile: boolean;
+        actualView: ReturnType<typeof signal<string | null>>;
+        pathOverride?: string | null;
+      }) {
+        const manager = createBibleToolsManager(testBranding);
+        const base = createQuickContext();
+        return manager
+          .getQuickTools(
+            createQuickContext({
+              readingState: {
+                ...base.readingState,
+                getUrlPathOverride: () =>
+                  options.pathOverride === undefined
+                    ? "/en/playlist/user-1.playlist-1/psalms/2"
+                    : options.pathOverride,
+              } as any,
+              playlists: {
+                playing: signal(null),
+                isMobile: signal(options.isMobile),
+                actualView: options.actualView,
+              } as any,
+              modals: { openModal: vi.fn(), closeModal: vi.fn() } as any,
+              app: {} as any,
+            })
+          )
+          .find((entry) => entry.id === "share")!;
+      }
+
+      it("hides the reader's Share beside the playlist's steps on a wider screen, which have their own", () => {
+        const tool = shareTool({
+          isMobile: false,
+          actualView: signal("play_playlist"),
+        });
+
+        expect(tool.visible.value).toBe(false);
+      });
+
+      it("brings it back when the playlist's steps are closed", () => {
+        const actualView = signal<string | null>("play_playlist");
+        const tool = shareTool({ isMobile: false, actualView });
+
+        actualView.value = null;
+
+        expect(tool.visible.value).toBe(true);
+      });
+
+      it("keeps it on a phone, where the steps aren't beside the reader", () => {
+        const tool = shareTool({
+          isMobile: true,
+          actualView: signal("play_playlist"),
+        });
+
+        expect(tool.visible.value).toBe(true);
+      });
+
+      it("keeps it for a reading plan's day, whose steps have no Share", () => {
+        const tool = shareTool({
+          isMobile: false,
+          actualView: signal("play_playlist"),
+          pathOverride: null,
+        });
+
+        expect(tool.visible.value).toBe(true);
+      });
     });
   });
 

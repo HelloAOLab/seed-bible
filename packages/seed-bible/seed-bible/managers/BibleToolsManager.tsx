@@ -985,13 +985,16 @@ function getDefaultQuickToolbarTools(
       // Header-level so Share stays visible instead of sitting in the bottom
       // toolbar (desktop) or More menu (mobile). Hidden on the
       // mobile-navigation-bar surface, which is reserved for the audio play
-      // control.
+      // control. Also hidden beside a playing saved playlist's list of steps
+      // on a wider screen: that list has its own Share for the playlist, as
+      // the reader's star and bookmark give way to its star while it plays.
       isVisible: (context) =>
         computed(
           () =>
             context.surface === "quick-toolbar" &&
             !!context.modals &&
-            !!context.app
+            !!context.app &&
+            !playlistStepsBeside(context)
         ),
       onSelect: (context) => {
         const { url, embeddable } = getReaderShareLink(context.readingState);
@@ -1610,6 +1613,19 @@ export interface ToolsManager {
  * @param readingState The Bible reading state to generate the URL from.
  * @returns A URL object representing the sharable link for the current reading state.
  */
+/**
+ * True when this reader is playing a saved playlist (one that owns the
+ * reader's address) and its list of steps is open beside it, which only a
+ * wider screen does; a phone shows one or the other.
+ */
+function playlistStepsBeside(context: QuickToolContext): boolean {
+  return (
+    !context.playlists.isMobile.value &&
+    context.playlists.actualView.value === "play_playlist" &&
+    context.readingState.getUrlPathOverride() !== null
+  );
+}
+
 /**
  * What Share passes on for a reader as a whole: the address it's showing.
  * That's its passage (`getShareUrl`), except while an extension owns the
