@@ -1,4 +1,8 @@
 // @vitest-environment node
+import {
+  PLAYLIST_CACHE_MS,
+  clearPlaylistCache,
+} from "../../../workers/content-import/src/youtube";
 import { handleRequest } from "../../../workers/content-import/src/api";
 import { runCleanup } from "../../../workers/content-import/src/cleanup";
 import {
@@ -111,6 +115,7 @@ function storedKey(worker: TestWorker, id: string) {
 }
 
 beforeEach(() => {
+  clearPlaylistCache();
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -486,12 +491,9 @@ describe("content import worker", () => {
       const { worker, key } = setup();
       withPlaylist(worker);
       worker.youtube.pageSize.value = 5;
-      const response = await call(
-        worker,
-        "GET",
-        `/playlists/${encodeURIComponent(`https://youtube.com/playlist?list=${PLAYLIST}&si=x`)}`,
-        { key }
-      );
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
       expect(response.status).toBe(200);
       const playlist = (await response.json()) as PlaylistLookup;
       expect(playlist).toMatchObject({
@@ -530,6 +532,62 @@ describe("content import worker", () => {
       const off = await call(worker, "GET", `/playlists/${PLAYLIST}`, { key });
       expect(off.status).toBe(503);
       expect(await off.json()).toMatchObject({ error: "playlist_unavailable" });
+    });
+
+    it("lists a video the playlist holds twice only once", async () => {
+      const { worker, key } = setup();
+      worker.youtube.playlists.set(PLAYLIST, {
+        title: "Gospel of Mark",
+        channel: "LUMO",
+        items: ["mark1", "mark2", "mark1"].map((videoId) => ({
+          videoId,
+          title: videoId,
+          channel: "LUMO",
+        })),
+      });
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
+      const playlist = (await response.json()) as PlaylistLookup;
+      expect(playlist.videos.map((v) => [v.videoId, v.position])).toEqual([
+        ["mark1", 0],
+        ["mark2", 1],
+      ]);
+    });
+
+    it("asks YouTube about any id shaped like a playlist's, whatever its prefix", async () => {
+      const { worker, key } = setup();
+      // An auto-generated playlist the API can't list.
+      const id = "RDCLAK5uy_kmPRjHDECIcuVwnKsx2Ng7fyNgFKWNJFs";
+      const response = await call(worker, "GET", `/playlists/${id}`, { key });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({
+        error: "playlist_not_found",
+      });
+      expect(worker.requests.some((r) => r.url.includes(`id=${id}`))).toBe(
+        true
+      );
+    });
+
+    it("answers a repeated lookup from what it found before, for a while", async () => {
+      const { worker, key } = setup();
+      withPlaylist(worker);
+      const lookUp = () =>
+        call(worker, "GET", `/playlists/${PLAYLIST}`, { key });
+      const youtubeCalls = () =>
+        worker.requests.filter((r) => r.host === "www.googleapis.com").length;
+
+      await lookUp();
+      const first = youtubeCalls();
+      expect(first).toBeGreaterThan(0);
+      const again = await lookUp();
+      expect(again.status).toBe(200);
+      expect(((await again.json()) as PlaylistLookup).videos).toHaveLength(16);
+      expect(youtubeCalls()).toBe(first);
+
+      worker.clock.now += PLAYLIST_CACHE_MS + 1;
+      await lookUp();
+      expect(youtubeCalls()).toBe(first * 2);
     });
 
     it("fails the whole lookup when YouTube stops answering partway, rather than listing half the playlist", async () => {

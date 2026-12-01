@@ -742,6 +742,44 @@ describe("CustomizationContentView", () => {
       ]);
     });
 
+    it("says every video is already in the library when they were all added after the lookup", async () => {
+      const server = fakeRecordsServer();
+      const { service } = stubImportService();
+      const { customContent } = await renderEditor(server, {
+        importService: service,
+      });
+      await createLibrary();
+      await click(button("YouTube playlist"));
+      await type(
+        "Playlist link",
+        "https://www.youtube.com/playlist?list=PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp"
+      );
+      await click(button("Find videos"));
+      await waitForCondition(() =>
+        container.textContent!.includes("Import 3 videos")
+      );
+
+      for (const n of [0, 1, 2]) {
+        await act(async () => {
+          await customContent.saveItem({
+            url: `https://www.youtube.com/watch?v=video${n}`,
+            title: `Video ${n}`,
+            description: "",
+            categoryIds: [],
+            references: [],
+          });
+        });
+      }
+      await click(button("Import 3 videos"));
+      await waitForCondition(() =>
+        container.textContent!.includes(
+          "Every video in this playlist is already in your library."
+        )
+      );
+      expect(service.startImport).not.toHaveBeenCalled();
+      expect(container.textContent).not.toContain("links are being imported");
+    });
+
     it("says so when YouTube can't be reached, and keeps the link to try again", async () => {
       const server = fakeRecordsServer();
       const { service } = stubImportService();

@@ -17,6 +17,20 @@ import type { Env } from "./platform";
 const API = "https://www.googleapis.com/youtube/v3";
 const PAGE_SIZE = 50;
 
+/**
+ * Lookups kept for a while, so pressing "Find videos" again, or several
+ * people looking up the same playlist, doesn't spend the key's quota again.
+ * Per worker instance, which is enough to stop repeats in quick succession.
+ */
+export const PLAYLIST_CACHE_MS = 10 * 60 * 1000;
+const MAX_CACHED_PLAYLISTS = 100;
+const cache = new Map<string, { lookup: PlaylistLookup; until: number }>();
+
+/** Forgets every cached lookup. For tests, whose workers share this module. */
+export function clearPlaylistCache(): void {
+  cache.clear();
+}
+
 interface Thumbnails {
   [size: string]: { url?: string } | undefined;
 }
@@ -106,7 +120,7 @@ async function get<T>(
   return json;
 }
 
-/** The playlist's title and its public videos, in playlist order. */
+/** The playlist's title and its public videos, in playlist order, cached for {@link PLAYLIST_CACHE_MS}. */
 export async function lookUpPlaylist(
   env: Env,
   deps: WorkerDeps,
@@ -120,6 +134,25 @@ export async function lookUpPlaylist(
       "Importing YouTube playlists isn't set up on this server."
     );
   }
+  const cached = cache.get(playlistId);
+  if (cached && cached.until > deps.now()) {
+    return cached.lookup;
+  }
+  const lookup = await fetchPlaylist(deps, key, playlistId);
+  cache.delete(playlistId);
+  if (cache.size >= MAX_CACHED_PLAYLISTS) {
+    // Maps keep insertion order, so the first entry is the oldest.
+    cache.delete(cache.keys().next().value!);
+  }
+  cache.set(playlistId, { lookup, until: deps.now() + PLAYLIST_CACHE_MS });
+  return lookup;
+}
+
+async function fetchPlaylist(
+  deps: WorkerDeps,
+  key: string,
+  playlistId: string
+): Promise<PlaylistLookup> {
   const playlist = await get<PlaylistResponse>(deps, "playlists", {
     part: "snippet",
     id: playlistId,
@@ -135,6 +168,8 @@ export async function lookUpPlaylist(
   }
 
   const videos: PlaylistVideo[] = [];
+  // A playlist can hold the same video more than once; it's listed once.
+  const seen = new Set<string>();
   let capped = false;
   let pageToken: string | undefined;
   do {
@@ -155,7 +190,8 @@ export async function lookUpPlaylist(
         !videoId ||
         !/^[\w-]+$/.test(videoId) ||
         item.status?.privacyStatus === "private" ||
-        !video.videoOwnerChannelTitle
+        !video.videoOwnerChannelTitle ||
+        seen.has(videoId)
       ) {
         continue;
       }
@@ -163,6 +199,7 @@ export async function lookUpPlaylist(
         capped = true;
         break;
       }
+      seen.add(videoId);
       const thumbnail = bestThumbnail(video.thumbnails);
       videos.push({
         videoId,

@@ -5,7 +5,7 @@ import {
   type ImportItemInput,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import { normalizeContentUrl } from "../../../packages/seed-bible/seed-bible/managers/customContent/normalizeUrl";
-import { parsePlaylistId } from "../../../packages/seed-bible/seed-bible/managers/customContent/youtubePlaylist";
+import { isPlaylistId } from "../../../packages/seed-bible/seed-bible/managers/customContent/youtubePlaylist";
 import { createCasualOSClient, isFatalSessionError } from "./casualos";
 import type { WorkerDeps } from "./deps";
 import {
@@ -338,8 +338,10 @@ async function route(
 
   const playlistMatch = path.match(/^\/playlists\/([^/]+)$/);
   if (request.method === "GET" && playlistMatch) {
-    const id = parsePlaylistId(decodeURIComponent(playlistMatch[1]!));
-    if (!id) {
+    // The editor reads the id out of whatever the owner pasted; here it
+    // only needs to look like one. YouTube says whether it can list it.
+    const id = decodeURIComponent(playlistMatch[1]!);
+    if (!isPlaylistId(id)) {
       throw new HttpError(400, "invalid_playlist", "That isn't a playlist.");
     }
     return { body: await lookUpPlaylist(env, deps, id), status: 200 };

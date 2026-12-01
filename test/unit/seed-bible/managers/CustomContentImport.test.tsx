@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { clearPlaylistCache } from "../../../../workers/content-import/src/youtube";
 import { handleRequest } from "../../../../workers/content-import/src/api";
 import { clearCrawlCache } from "../../../../workers/content-import/src/siteImports";
 import { createContentImportClient } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
@@ -65,6 +66,7 @@ async function setup() {
 }
 
 beforeEach(() => {
+  clearPlaylistCache();
   clearCrawlCache();
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "warn").mockImplementation(() => undefined);

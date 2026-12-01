@@ -80,6 +80,54 @@ describe("findChapterPhraseReferences", () => {
     expect(findChapterPhraseReferences("Chapter 3")).toEqual([]);
   });
 
+  it("only takes a book named right next to the chapter", () => {
+    expect(findChapterPhraseReferences("Acts of Kindness, Chapter 2")).toEqual(
+      []
+    );
+    expect(
+      findChapterPhraseReferences("Book club with Mark, then Chapter 3")
+    ).toEqual([]);
+    expect(
+      findChapterPhraseReferences("Acts of Kindness, Chapter 2", {
+        fallbackBook: "RUT",
+      })
+    ).toEqual([{ book: "RUT", chapter: 2, ...explicit }]);
+    expect(
+      findChapterPhraseReferences("Chapter 2 of the Book of Ruth")
+    ).toEqual([{ book: "RUT", chapter: 2, ...explicit }]);
+    expect(
+      findChapterPhraseReferences("Chapter 1 of the Gospel of Mark")
+    ).toEqual([{ book: "MRK", chapter: 1, ...explicit }]);
+  });
+
+  it("leaves a chapter of another work alone, even next to a book's name", () => {
+    expect(
+      findChapterPhraseReferences(
+        "Book club with Mark: Chapter 3 of Mere Christianity",
+        { fallbackBook: "MRK" }
+      )
+    ).toEqual([]);
+  });
+
+  it("doesn't join an episode number to the book after a separator", () => {
+    expect(findChapterPhraseReferences("Episode 1 - John Chapter 1")).toEqual([
+      { book: "JHN", chapter: 1, ...explicit },
+    ]);
+    expect(findChapterPhraseReferences("Part 2 | Peter Chapter 1")).toEqual([]);
+    // A hyphen with no spaces is still part of the name.
+    expect(findChapterPhraseReferences("1-John Chapter 2")).toEqual([
+      { book: "1JN", chapter: 2, ...explicit },
+    ]);
+  });
+
+  it("names each passage once", () => {
+    expect(
+      findChapterPhraseReferences("Mark Chapter 1 (Chapter 1 recap)", {
+        fallbackBook: "MRK",
+      })
+    ).toEqual([{ book: "MRK", chapter: 1, ...explicit }]);
+  });
+
   it("ignores abbreviations and chapters the book doesn't have", () => {
     // "is" would be Isaiah as an abbreviation.
     expect(findChapterPhraseReferences("This is chapter 3")).toEqual([]);
@@ -89,16 +137,14 @@ describe("findChapterPhraseReferences", () => {
 });
 
 describe("findExplicitReferences", () => {
-  it("puts a title's spelled-out chapter first, without repeating it", () => {
-    expect(
-      findExplicitReferences({
-        title: "Gospel of Mark - Chapter 1",
-        description: "It opens with Isaiah 40:3, then Mark 1 goes on.",
-      })
-    ).toEqual([
-      { book: "MRK", chapter: 1, ...explicit },
-      { book: "ISA", chapter: 40, verse: 3, ...explicit },
-    ]);
+  it("doesn't read spelled-out chapters outside a playlist", () => {
+    for (const title of [
+      "Book club with Mark: Chapter 3 of Mere Christianity",
+      "Acts of Kindness, Chapter 2",
+      "Gospel of Mark - Chapter 1",
+    ]) {
+      expect(findExplicitReferences({ title, description: "" })).toEqual([]);
+    }
   });
 });
 
@@ -135,6 +181,17 @@ describe("mapPlaylistVideos", () => {
     ]);
     // The description isn't read here; that's left to the usual suggestions.
     expect(mapped[1]!.references).toEqual([]);
+  });
+
+  it("puts a spelled-out chapter first, then other passages the title names, once each", () => {
+    const mapped = mapPlaylistVideos({
+      title: "Gospel of Mark",
+      videos: [video("Chapter 1: Mark 1 and Isaiah 40:3", 0)],
+    });
+    expect(mapped[0]!.references).toEqual([
+      { book: "MRK", chapter: 1, ...explicit },
+      { book: "ISA", chapter: 40, verse: 3, ...explicit },
+    ]);
   });
 
   it("doesn't guess a book when the playlist's title names several", () => {

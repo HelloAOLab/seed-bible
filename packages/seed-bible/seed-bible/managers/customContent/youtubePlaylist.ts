@@ -1,6 +1,6 @@
 import type { TranslationBook } from "../FreeUseBibleAPI";
-import { singleBookNamed } from "./chapterPhrases";
-import { findExplicitReferences } from "./explicitReferences";
+import { findChapterPhraseReferences, singleBookNamed } from "./chapterPhrases";
+import { findReferencesInText, referenceKey } from "./explicitReferences";
 import type { PlaylistLookup, PlaylistVideo } from "./importApi";
 import type { ContentReference } from "./schema";
 
@@ -18,6 +18,11 @@ const YOUTUBE_HOSTS = new Set([
   "music.youtube.com",
   "youtu.be",
 ]);
+
+/** Whether `id` has the shape of a playlist id, whatever kind of playlist it is. */
+export function isPlaylistId(id: string): boolean {
+  return PLAYLIST_ID.test(id);
+}
 
 /**
  * The playlist id in a YouTube link: a playlist page
@@ -42,7 +47,7 @@ export function parsePlaylistId(input: string): string | null {
     return null;
   }
   const id = url.searchParams.get("list");
-  return id && PLAYLIST_ID.test(id) ? id : null;
+  return id && isPlaylistId(id) ? id : null;
 }
 
 export interface MappedPlaylistVideo extends PlaylistVideo {
@@ -52,8 +57,14 @@ export interface MappedPlaylistVideo extends PlaylistVideo {
 
 /**
  * Each video's passages, read from its title: "Gospel of Mark - Chapter 1"
- * is Mark 1. A title that gives a chapter but no book ("Chapter 3") takes
- * the book the playlist's title names, when it names just one.
+ * is Mark 1, and "Romans 8" is Romans 8. A title that gives a chapter but
+ * no book ("Chapter 3") takes the book the playlist's title names, when it
+ * names just one.
+ *
+ * Chapters spelled out in words are only read here, not from every
+ * imported title: in a playlist, the series makes "Chapter 3" very likely
+ * a Bible chapter, while in a single title it often isn't ("Acts of
+ * Kindness, Chapter 2").
  *
  * Only titles are read here. A video whose title names nothing is left for
  * the usual suggestions after import, which also read its description.
@@ -63,12 +74,18 @@ export function mapPlaylistVideos(
   books?: TranslationBook[]
 ): MappedPlaylistVideo[] {
   const playlistBook = singleBookNamed(playlist.title, books);
-  return playlist.videos.map((video) => ({
-    ...video,
-    references: findExplicitReferences(
-      { title: video.title, description: "" },
+  return playlist.videos.map((video) => {
+    const references = findChapterPhraseReferences(video.title, {
       books,
-      playlistBook
-    ),
-  }));
+      fallbackBook: playlistBook,
+    });
+    const taken = new Set(references.map(referenceKey));
+    for (const reference of findReferencesInText(video.title, { books })) {
+      if (!taken.has(referenceKey(reference))) {
+        taken.add(referenceKey(reference));
+        references.push(reference);
+      }
+    }
+    return { ...video, references };
+  });
 }

@@ -2015,7 +2015,7 @@ function PlaylistImportForm(props: {
             t("custom-content-playlist-capped", {
               count: playlist.videos.length,
               defaultValue:
-                "The playlist is longer than one import can take, so only its first {{count}} videos are listed.",
+                "Only the playlist's first {{count}} videos are listed.",
             }),
         ]
           .filter(Boolean)
@@ -2062,10 +2062,15 @@ function PlaylistImportForm(props: {
               const ok = await run(async () => {
                 const summary = await customContent.importPlaylist(playlist);
                 onImported(
-                  t("custom-content-import-queued", {
-                    count: summary.queued,
-                    defaultValue: "{{count}} links are being imported.",
-                  })
+                  summary.queued === 0
+                    ? t("custom-content-playlist-all-imported", {
+                        defaultValue:
+                          "Every video in this playlist is already in your library.",
+                      })
+                    : t("custom-content-import-queued", {
+                        count: summary.queued,
+                        defaultValue: "{{count}} links are being imported.",
+                      })
                 );
               });
               if (ok) {

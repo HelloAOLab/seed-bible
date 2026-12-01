@@ -1,6 +1,5 @@
 import { scanVerseReferencesInText } from "../BibleDataManager";
 import type { TranslationBook } from "../FreeUseBibleAPI";
-import { findChapterPhraseReferences } from "./chapterPhrases";
 import type { ContentItem, ContentReference } from "./schema";
 
 /**
@@ -71,32 +70,12 @@ export function findReferencesInText(
     .map((entry) => entry.reference);
 }
 
-/**
- * The passages an item's title spells out in words ("Gospel of Mark -
- * Chapter 1"), then the ones its title and description name outright.
- * `fallbackBook` is the book for a title that names a chapter but no book,
- * such as a playlist's "Chapter 3" when the playlist is about one book.
- */
+/** The passages an item's title and description name outright. */
 export function findExplicitReferences(
   item: Pick<ContentItem, "title" | "description">,
-  books?: TranslationBook[],
-  fallbackBook?: string | null
+  books?: TranslationBook[]
 ): ContentReference[] {
-  const found = findChapterPhraseReferences(item.title, {
-    books,
-    fallbackBook,
-  });
-  const taken = new Set(found.map(referenceKey));
-  for (const reference of findReferencesInText(
-    `${item.title}\n${item.description}`,
-    { books }
-  )) {
-    if (!taken.has(referenceKey(reference))) {
-      taken.add(referenceKey(reference));
-      found.push(reference);
-    }
-  }
-  return found;
+  return findReferencesInText(`${item.title}\n${item.description}`, { books });
 }
 
 /**
