@@ -197,12 +197,12 @@ describe("PlayPlaylistView", () => {
       const playing = createPlayingState([createPlaylist()]);
       renderView(createMockPlaylists(playing).playlists);
       expect(
-        container.querySelector(".sb-playlist-page-header .sb-spinner")
+        container.querySelector(".sb-playlist-page-title .sb-spinner")
       ).toBeNull();
 
       renderView(createMockPlaylists(playing, null, true).playlists);
       expect(
-        container.querySelector(".sb-playlist-page-header .sb-spinner")
+        container.querySelector(".sb-playlist-page-title .sb-spinner")
       ).not.toBeNull();
     });
 

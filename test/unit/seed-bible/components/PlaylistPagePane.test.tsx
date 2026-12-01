@@ -163,6 +163,19 @@ describe("PlaylistPagePane", () => {
     });
   });
 
+  it("puts the title under the cover, out of the header's way", () => {
+    renderPane(makePlaylist());
+
+    const title = container.querySelector(".sb-playlist-page-title")!;
+    expect(
+      container.querySelector(".sb-playlist-page-header")?.textContent
+    ).not.toContain("Exodus Stories");
+    const cover = container.querySelector(".sb-playlist-page-body img")!;
+    expect(
+      cover.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
   it("shows the playlist's title, cover, author, description and items", () => {
     renderPane(makePlaylist(), "Ruth");
 

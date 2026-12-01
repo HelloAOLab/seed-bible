@@ -18,8 +18,9 @@ import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 
 /**
- * A playlist's cover, author, description and steps, with a back button and
- * title above and an optional button pinned below. Both the page a playlist's
+ * A playlist's cover, title, author, description and steps, with a back button
+ * above and an optional button pinned below. The title sits under the cover
+ * rather than in the header, so header buttons never cut a long one short. Both the page a playlist's
  * link opens on and the list of steps of a playing playlist are this, so the
  * two look the same; each supplies its own rows (`children`, as `<li>`s).
  */
@@ -65,10 +66,6 @@ export function PlaylistOverview(props: {
           label={props.backLabel}
           onClick={props.onBack}
         />
-        <h1 className="sb-playlist-page-title">
-          <span dir="auto">{title}</span>
-        </h1>
-        {props.titleAccessory}
         {props.headerActions ? (
           <div className="sb-playlist-page-header-actions">
             {props.headerActions}
@@ -79,6 +76,10 @@ export function PlaylistOverview(props: {
         {props.heroImageUrl ? (
           <HeroImageBanner url={props.heroImageUrl} alt={title} />
         ) : null}
+        <h1 className="sb-playlist-page-title sb-playlist-page-heading">
+          <span dir="auto">{title}</span>
+          {props.titleAccessory}
+        </h1>
         <div className="sb-playlist-page-about">
           {props.authorName ? (
             <p className="sb-playlist-page-author">
