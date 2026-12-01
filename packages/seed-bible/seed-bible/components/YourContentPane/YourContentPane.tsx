@@ -3,7 +3,10 @@ import { useEffect } from "preact/hooks";
 import { useComputed, useSignal } from "@preact/signals";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { Annotation } from "../../managers/AnnotationsManager";
-import { annotationVerseNumbers } from "../../managers/AnnotationsManager";
+import {
+  annotationVerseNumbers,
+  answeredNote,
+} from "../../managers/AnnotationsManager";
 import type { StoredHighlight } from "../../managers/HighlightsManager";
 import {
   comparePlaylistSaves,
@@ -34,6 +37,8 @@ import {
   AnnotationPreview,
   openDeleteAnnotationConfirm,
 } from "../Discover/AnnotationsSection";
+import { useReplyToLabel } from "../Discover/useReplyToLabel";
+import type { LoginManager } from "../../managers/LoginManager";
 import { PlaylistRow } from "../Discover/PlaylistRow";
 import { HeroImageThumb } from "../HeroImageField/HeroImageField";
 import type { Bookmark } from "../../managers/BookmarksManager";
@@ -72,6 +77,11 @@ export interface YourContentScreenProps {
   state: SeedBibleState;
   /** Opens a passage in the reader and leaves this screen. */
   onOpenPassage: (target: TodayPassageTarget) => void;
+  /**
+   * Opens the passage a note is on with its thread unfolded in Discover, and
+   * leaves this screen.
+   */
+  onOpenAnnotationThread: (annotation: Annotation) => void;
   /** Starts a playlist and leaves this screen. */
   onPlayPlaylist: (playlist: Playlist) => void;
   /** Opens a saved playlist's page and leaves this screen. */
@@ -254,10 +264,26 @@ function SectionHeader(props: {
   );
 }
 
+/** "Reply to {author}" on a reply's card, or just "Reply" when it answers the user's own note. */
+function AnnotationReplyLabel(props: {
+  replyToUserId: string | null | undefined;
+  login: LoginManager;
+}) {
+  const label = useReplyToLabel(props.replyToUserId, props.login);
+  return <span className="sb-content-annotation-reply-to">{label}</span>;
+}
+
 function AnnotationCard(props: {
   state: SeedBibleState;
   annotation: Annotation;
+  /**
+   * How many replies the user wrote to this note: the least the delete
+   * dialog can say it has when the chapter's notes can't be read.
+   */
+  ownReplyCount: number;
   onOpenPassage: (target: TodayPassageTarget) => void;
+  /** Opens a reply in Discover, under the note it answers. */
+  onOpenThread: () => void;
   onEdit: () => void;
   /** Erases the annotation, once the user has confirmed. */
   onDelete: () => Promise<void>;
@@ -280,18 +306,79 @@ function AnnotationCard(props: {
     verses
   );
 
-  const open = () =>
+  const isReply = !!annotation.data.replyTo;
+  const openPassage = () =>
     props.onOpenPassage({
       bookId: annotation.bookId,
       chapter: annotation.chapterNumber,
       verse: verses[0],
     });
 
+  // Counts friends' replies as well as the user's own, which only the
+  // chapter's notes can tell. When they couldn't all be read, the user's own
+  // are the ones known.
+  const preparingDelete = useSignal(false);
+  const confirmDelete = async () => {
+    if (preparingDelete.peek()) {
+      return;
+    }
+    let replyCount = props.ownReplyCount;
+    if (!isReply) {
+      preparingDelete.value = true;
+      try {
+        const visible =
+          await state.annotations.loadVisibleAnnotationsForChapter(
+            annotation.bookId,
+            annotation.chapterNumber
+          );
+        if (visible) {
+          replyCount = visible.filter(
+            (a) => a.data.replyTo === annotation.id
+          ).length;
+        }
+      } catch (error) {
+        console.error("Couldn't count the replies to a note:", error);
+      } finally {
+        preparingDelete.value = false;
+      }
+    }
+    openDeleteAnnotationConfirm(
+      state.modals,
+      state.annotations,
+      annotation,
+      reference,
+      state.app.toast,
+      {
+        replyCount: Math.max(replyCount, props.ownReplyCount),
+        erase: props.onDelete,
+      }
+    );
+  };
+
+  const open = () => {
+    if (isReply) {
+      props.onOpenThread();
+    } else {
+      openPassage();
+    }
+  };
+
   return (
     <div className="sb-content-annotation">
       <div className="sb-content-annotation-head">
-        <span className="sb-content-date">
-          {formatDate(annotation.data.createdAtMs, language)}
+        <span className="sb-content-annotation-meta">
+          <span className="sb-content-date">
+            {formatDate(annotation.data.createdAtMs, language)}
+          </span>
+          {isReply ? (
+            <>
+              <MetaSeparator />
+              <AnnotationReplyLabel
+                replyToUserId={answeredNote(annotation.data)?.userId}
+                login={state.login}
+              />
+            </>
+          ) : null}
         </span>
         <ContextMenuWithButton
           icon="more_horiz"
@@ -307,18 +394,7 @@ function AnnotationCard(props: {
             </MaterialIcon>
             <span>{t("edit", { defaultValue: "Edit" })}</span>
           </ContextMenuItem>
-          <ContextMenuItem
-            onClick={() =>
-              openDeleteAnnotationConfirm(
-                state.modals,
-                state.annotations,
-                annotation,
-                reference,
-                state.app.toast,
-                props.onDelete
-              )
-            }
-          >
+          <ContextMenuItem onClick={() => void confirmDelete()}>
             <MaterialIcon
               className="sb-context-menu-item-icon"
               aria-hidden="true"
@@ -939,6 +1015,15 @@ export function YourContentPane(props: YourContentScreenProps) {
       ...referenceFields(a.bookId, a.chapterNumber, annotationVerseNumbers(a))
     )
   );
+  // From the whole list, not the search's matches: a reply still goes with
+  // its note when the search hides it.
+  const ownReplyCounts = new Map<string, number>();
+  for (const annotation of yourContent.annotations.value) {
+    const noteId = annotation.data.replyTo;
+    if (noteId) {
+      ownReplyCounts.set(noteId, (ownReplyCounts.get(noteId) ?? 0) + 1);
+    }
+  }
   const verseTextByHighlight = yourContent.highlightVerseText.value;
   const visibleHighlights = yourContent.highlights.value.filter((h) =>
     matches(
@@ -1275,7 +1360,11 @@ export function YourContentPane(props: YourContentScreenProps) {
                     key={annotation.id}
                     state={state}
                     annotation={annotation}
+                    ownReplyCount={ownReplyCounts.get(annotation.id) ?? 0}
                     onOpenPassage={onOpenPassage}
+                    onOpenThread={() =>
+                      props.onOpenAnnotationThread(annotation)
+                    }
                     onEdit={() => props.onEditAnnotation(annotation)}
                     onDelete={async () => {
                       // Drop it from the list straight away — waiting on the

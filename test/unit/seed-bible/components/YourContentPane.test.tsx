@@ -14,7 +14,10 @@ import type {
 import {
   createBookmarksManager,
   type Bookmark,
+  type BookmarksManager,
+  type BookmarksPayload,
 } from "@packages/seed-bible/seed-bible/managers/BookmarksManager";
+import { createInMemoryRecordStore } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
 import type { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import type { Playlist } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
@@ -66,7 +69,7 @@ function save(id: string, verse?: number): Save {
     bookId: "PSA",
     chapterNumber: 23,
     verse,
-    createdAt: 1761955200000,
+    createdAt: 1761998400000, // Noon UTC, so it reads Nov 1 in every timezone from UTC-11 to UTC+11.
     categories: ["My Saves"],
   } as unknown as Save;
 }
@@ -199,6 +202,13 @@ interface StateOptions {
   customizations?: SeedBibleCustomization[];
   /** `null` for a signed-out reader. */
   userId?: string | null;
+  /** Profile names by user id, as the records server would return them. */
+  profileNames?: Record<string, string>;
+  /**
+   * A chapter's visible notes once loaded, or null when they couldn't all be
+   * read. Defaults to null.
+   */
+  visibleChapterNotes?: Annotation[] | null;
   unhighlightError?: Error;
   /** Verse wording per highlight key, as the manager would have read it back. */
   highlightVerseText?: Record<string, string>;
@@ -206,6 +216,7 @@ interface StateOptions {
   status?: ContentLoadStatus;
   /** Makes the server delete fail, so the optimistic removal has to roll back. */
   deleteError?: Error;
+  /** Replies the server fails to delete after deleting their note. */
   /** Full plans; the screen reads them as the list and as the loaded plans. */
   readingPlans?: ReadingPlan[];
   readingPlanProgresses?: ReadingPlanProgress[];
@@ -244,6 +255,33 @@ async function confirmDelete(dialog: HTMLElement) {
   });
 }
 
+/**
+ * A real in-memory store whose saves can be made to fail, the way a full or
+ * blocked device storage does.
+ */
+function bookmarksDeviceStore() {
+  const store = createInMemoryRecordStore<BookmarksPayload>();
+  let saveError: Error | null = null;
+  return {
+    store: {
+      ...store,
+      update: async (...args: Parameters<typeof store.update>) => {
+        if (saveError) throw saveError;
+        return store.update(...args);
+      },
+    },
+    failSaves: (error: Error) => {
+      saveError = error;
+    },
+  };
+}
+
+/**
+ * Every bookmarks manager a test made, so their sync managers (and any retry
+ * timer a failed upload started) are stopped before the next test.
+ */
+const bookmarkManagers: BookmarksManager[] = [];
+
 function createState(options: StateOptions = {}) {
   const load = vi.fn(async () => {});
   const removeAnnotation = vi.fn(() => {});
@@ -254,6 +292,9 @@ function createState(options: StateOptions = {}) {
   );
   const login = {
     userId: signal(options.userId === undefined ? "user-1" : options.userId),
+    getUserProfile: vi.fn(async (userId: string) => ({
+      name: options.profileNames?.[userId],
+    })),
   };
   // Bookmarks run on the real manager; the records server under it is the
   // one boundary faked.
@@ -296,13 +337,16 @@ function createState(options: StateOptions = {}) {
       return { success: true };
     }
   );
+  const deviceStore = bookmarksDeviceStore();
   const bookmarks = createBookmarksManager(
     {
       getData: getBookmarksRecord,
       recordData: writeBookmarksRecord,
     } as unknown as CasualOSManager,
-    login as unknown as LoginManager
+    login as unknown as LoginManager,
+    { store: deviceStore.store }
   );
+  bookmarkManagers.push(bookmarks);
   const closeModal = vi.fn();
   const removeHighlight = vi.fn((_highlight: StoredHighlight) => {});
   const highlightVerseText = signal<ReadonlyMap<string, string>>(
@@ -318,7 +362,7 @@ function createState(options: StateOptions = {}) {
       throw options.unhighlightError;
     }
   });
-  const deleteAnnotationAndRefresh = vi.fn(async () => {
+  const deleteAnnotationAndRefresh = vi.fn(async (_annotation: Annotation) => {
     if (options.deleteError) {
       throw options.deleteError;
     }
@@ -430,7 +474,12 @@ function createState(options: StateOptions = {}) {
     },
     modals: { openModal, closeModal },
     app: { toast },
-    annotations: { deleteAnnotationAndRefresh },
+    annotations: {
+      deleteAnnotationAndRefresh,
+      loadVisibleAnnotationsForChapter: vi.fn(
+        async () => options.visibleChapterNotes ?? null
+      ),
+    },
     readingPlans: {
       userReadingPlans: signal(options.readingPlans ?? []),
       fullReadingPlans: signal(
@@ -464,6 +513,8 @@ function createState(options: StateOptions = {}) {
     releaseBookmarkReads: () => releaseBookmarkReads(),
     /** What the records server holds now: the last list written, or the first. */
     savedBookmarks: () => savedBookmarks,
+    /** Makes every later save of bookmarks to the device fail. */
+    failDeviceSaves: deviceStore.failSaves,
     closeModal,
     readHighlightVerseText,
     highlightVerseText,
@@ -515,6 +566,7 @@ function photo(
 describe("YourContentPane", () => {
   let container: HTMLDivElement;
   let onOpenPassage: Mock<(target: unknown) => void>;
+  let onOpenAnnotationThread: Mock<(annotation: unknown) => void>;
   let onPlayPlaylist: Mock<(playlist: unknown) => void>;
   let onOpenSavedPlaylist: Mock<(save: unknown) => void>;
   let onEditPlaylist: Mock<(playlist: unknown) => void>;
@@ -530,6 +582,7 @@ describe("YourContentPane", () => {
     container = document.createElement("div");
     document.body.appendChild(container);
     onOpenPassage = vi.fn((_target: unknown) => {});
+    onOpenAnnotationThread = vi.fn((_annotation: unknown) => {});
     onPlayPlaylist = vi.fn((_playlist: unknown) => {});
     onOpenSavedPlaylist = vi.fn((_save: unknown) => {});
     onEditPlaylist = vi.fn((_playlist: unknown) => {});
@@ -545,6 +598,9 @@ describe("YourContentPane", () => {
   afterEach(() => {
     render(null, container);
     container.remove();
+    for (const manager of bookmarkManagers.splice(0)) {
+      manager.sync.dispose();
+    }
   });
 
   function renderPane(state: SeedBibleState) {
@@ -553,6 +609,7 @@ describe("YourContentPane", () => {
         <YourContentPane
           state={state}
           onOpenPassage={onOpenPassage}
+          onOpenAnnotationThread={onOpenAnnotationThread}
           onPlayPlaylist={onPlayPlaylist}
           onOpenSavedPlaylist={onOpenSavedPlaylist}
           onEditPlaylist={onEditPlaylist}
@@ -1131,8 +1188,10 @@ describe("YourContentPane", () => {
 
       await confirmDelete(dialog);
 
-      expect(names()).toEqual(["Morning"]);
-      expect(savedBookmarks()!.map((b) => b.name)).toEqual(["Morning"]);
+      await vi.waitFor(() => expect(names()).toEqual(["Morning"]));
+      await vi.waitFor(() =>
+        expect(savedBookmarks()!.map((b) => b.name)).toEqual(["Morning"])
+      );
     });
 
     it("does not open the chapter when the options menu is used", async () => {
@@ -1182,7 +1241,7 @@ describe("YourContentPane", () => {
       ]);
     });
 
-    it("keeps the editor open and says so when an edit can't be saved", async () => {
+    it("keeps an edit made while the server can't be reached, for sending later", async () => {
       const { state, openModal, closeModal, toast, savedBookmarks } =
         createState({
           bookmarks: [bookmark("bm1", "Sermon prep")],
@@ -1190,6 +1249,37 @@ describe("YourContentPane", () => {
         });
       vi.spyOn(console, "warn").mockImplementation(() => {});
       await renderWithBookmarks(state);
+
+      choose(rows()[0]!, "Edit");
+      const dialog = renderOpenedModal(openModal);
+      type(
+        dialog.querySelector<HTMLInputElement>(
+          'input[aria-label="Bookmark name"]'
+        )!,
+        "Advent"
+      );
+      await act(async () => {
+        dialog
+          .querySelector<HTMLButtonElement>(".sb-bookmark-picker-save")!
+          .click();
+      });
+
+      await vi.waitFor(() =>
+        expect(closeModal).toHaveBeenCalledWith("edit-bookmark-bm1")
+      );
+      expect(toast).not.toHaveBeenCalled();
+      expect(names()).toEqual(["Advent"]);
+      expect(savedBookmarks()!.map((b) => b.name)).toEqual(["Sermon prep"]);
+    });
+
+    it("keeps the editor open and says so when an edit can't be saved on the device", async () => {
+      // Changes queue for the server, so only the device save can fail
+      // (storage full, or blocked).
+      const { state, openModal, closeModal, toast, failDeviceSaves } =
+        createState({ bookmarks: [bookmark("bm1", "Sermon prep")] });
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      await renderWithBookmarks(state);
+      failDeviceSaves(new Error("QuotaExceededError"));
 
       choose(rows()[0]!, "Edit");
       const dialog = renderOpenedModal(openModal);
@@ -1216,9 +1306,7 @@ describe("YourContentPane", () => {
           'input[aria-label="Bookmark name"]'
         )!.value
       ).toBe("Advent");
-      // The manager put the old name back when the write failed.
       expect(names()).toEqual(["Sermon prep"]);
-      expect(savedBookmarks()!.map((b) => b.name)).toEqual(["Sermon prep"]);
     });
   });
 
@@ -2159,6 +2247,111 @@ describe("YourContentPane", () => {
     });
   });
 
+  describe("replies", () => {
+    function reply(replyToUserId: string): Annotation {
+      const base = annotation("r", "<p>Agreed</p>", 5);
+      return {
+        ...base,
+        data: { ...base.data, replyTo: "parent", replyToUserId },
+      } as Annotation;
+    }
+
+    const metaText = () =>
+      container.querySelector(".sb-content-annotation-meta")?.textContent;
+
+    it("says whose note a reply answers", async () => {
+      const { state } = createState({
+        annotations: [reply("ana-id")],
+        profileNames: { "ana-id": "Ana" },
+      });
+      renderPane(state);
+
+      await vi.waitFor(() => expect(metaText()).toContain("Reply to Ana"));
+    });
+
+    it("says just Reply when it answers the user's own note", async () => {
+      const { state } = createState({
+        annotations: [reply("user-1")],
+        profileNames: { "user-1": "Me" },
+      });
+      renderPane(state);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(metaText()).toContain("Reply");
+      expect(metaText()).not.toContain("Reply to");
+    });
+
+    it("leaves a note that isn't a reply unlabelled", () => {
+      const { state } = createState({
+        annotations: [annotation("a", "<p>note</p>")],
+      });
+      renderPane(state);
+
+      expect(
+        container.querySelector(".sb-content-annotation-reply-to")
+      ).toBeNull();
+    });
+
+    async function clickQuote() {
+      await act(async () => {
+        (
+          container.querySelector(".sb-content-quote") as HTMLButtonElement
+        ).click();
+      });
+    }
+
+    const parent = annotation("parent", "<p>The note</p>", 5);
+
+    it("opens a reply under the note it answers, instead of only its passage", async () => {
+      const target = reply("ana-id");
+      const { state, openModal } = createState({
+        annotations: [target],
+        visibleChapterNotes: [parent, target],
+      });
+      renderPane(state);
+
+      await clickQuote();
+
+      expect(onOpenAnnotationThread).toHaveBeenCalledWith(target);
+      expect(onOpenPassage).not.toHaveBeenCalled();
+      expect(openModal).not.toHaveBeenCalled();
+    });
+
+    it("opens a reply whose note is gone the same way, since Discover still shows it", async () => {
+      const target = reply("ana-id");
+      const { state, openModal } = createState({
+        annotations: [target],
+        visibleChapterNotes: [target],
+      });
+      renderPane(state);
+
+      await clickQuote();
+
+      expect(onOpenAnnotationThread).toHaveBeenCalledWith(target);
+      expect(openModal).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * Picks Delete from the first annotation card's menu, and waits for its
+   * confirmation, which first counts the note's replies.
+   */
+  async function chooseAnnotationDelete() {
+    act(() => {
+      (
+        container.querySelector(".sb-content-kebab") as HTMLButtonElement
+      ).click();
+    });
+    const deleteItem = Array.from(
+      document.querySelectorAll(".sb-context-menu-item")
+    ).find((el) => el.textContent?.includes("Delete")) as HTMLButtonElement;
+    await act(async () => {
+      deleteItem.click();
+    });
+  }
+
   // Once confirmed, deleting hides the card immediately rather than waiting
   // on the server — a note that stays on screen after "Delete" reads as a
   // failure.
@@ -2170,17 +2363,7 @@ describe("YourContentPane", () => {
       });
     renderPane(state);
 
-    act(() => {
-      (
-        container.querySelector(".sb-content-kebab") as HTMLButtonElement
-      ).click();
-    });
-    const deleteItem = Array.from(
-      document.querySelectorAll(".sb-context-menu-item")
-    ).find((el) => el.textContent?.includes("Delete")) as HTMLButtonElement;
-    act(() => {
-      deleteItem.click();
-    });
+    await chooseAnnotationDelete();
 
     expect(removeAnnotation).not.toHaveBeenCalled();
     const dialog = renderOpenedModal(openModal);
@@ -2192,6 +2375,56 @@ describe("YourContentPane", () => {
 
     expect(removeAnnotation).toHaveBeenCalledWith("a");
     expect(deleteAnnotationAndRefresh).toHaveBeenCalledWith(target);
+  });
+
+  describe("deleting a note with replies", () => {
+    const note = annotation("a", "<p>note</p>");
+    function replyTo(id: string, html: string, userId: string): Annotation {
+      const base = annotation(id, html);
+      return {
+        ...base,
+        data: { ...base.data, replyTo: "a", userId },
+      } as Annotation;
+    }
+    const myReply = replyTo("my-reply", "<p>Mine</p>", "user-1");
+    const friendReply = replyTo("friend-reply", "<p>A friend's</p>", "ana-id");
+
+    it("counts every reply, friends' too, and deletes only the note", async () => {
+      const { state, openModal, removeAnnotation, deleteAnnotationAndRefresh } =
+        createState({
+          annotations: [note, myReply],
+          visibleChapterNotes: [note, myReply, friendReply],
+        });
+      renderPane(state);
+
+      await chooseAnnotationDelete();
+      const dialog = renderOpenedModal(openModal);
+      expect(dialog.textContent).toContain(
+        "Its 2 replies will still be shown."
+      );
+      expect(dialog.querySelector("input[type=checkbox]")).toBeNull();
+
+      await confirmDelete(dialog);
+
+      expect(deleteAnnotationAndRefresh).toHaveBeenCalledTimes(1);
+      expect(deleteAnnotationAndRefresh).toHaveBeenCalledWith(note);
+      expect(removeAnnotation).toHaveBeenCalledWith("a");
+      expect(removeAnnotation).not.toHaveBeenCalledWith("my-reply");
+    });
+
+    it("counts only your own replies when the chapter's notes couldn't be read", async () => {
+      const { state, openModal } = createState({
+        annotations: [note, myReply],
+        visibleChapterNotes: null,
+      });
+      renderPane(state);
+
+      await chooseAnnotationDelete();
+
+      expect(renderOpenedModal(openModal).textContent).toContain(
+        "Its 1 reply will still be shown."
+      );
+    });
   });
 
   // A chip for a section with nothing in it used to render nothing at all:
@@ -2243,17 +2476,7 @@ describe("YourContentPane", () => {
       .mockImplementation(() => {});
     renderPane(state);
 
-    act(() => {
-      (
-        container.querySelector(".sb-content-kebab") as HTMLButtonElement
-      ).click();
-    });
-    const deleteItem = Array.from(
-      document.querySelectorAll(".sb-context-menu-item")
-    ).find((el) => el.textContent?.includes("Delete")) as HTMLButtonElement;
-    act(() => {
-      deleteItem.click();
-    });
+    await chooseAnnotationDelete();
     await confirmDelete(renderOpenedModal(openModal));
 
     expect(removeAnnotation).toHaveBeenCalledWith("a");
@@ -2603,6 +2826,7 @@ describe("YourContentPane save options", () => {
         <YourContentPane
           state={created.state}
           onOpenPassage={vi.fn()}
+          onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
           onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
@@ -2703,6 +2927,7 @@ describe("YourContentPane save options", () => {
         <YourContentPane
           state={created.state}
           onOpenPassage={vi.fn()}
+          onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
           onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
@@ -2756,6 +2981,7 @@ describe("YourContentPane save options", () => {
         <YourContentPane
           state={created.state}
           onOpenPassage={onOpenPassage}
+          onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
           onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
@@ -2802,6 +3028,7 @@ describe("YourContentPane clearing a highlight", () => {
         <YourContentPane
           state={created.state}
           onOpenPassage={vi.fn()}
+          onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
           onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
@@ -2898,6 +3125,7 @@ describe("YourContentPane clearing a highlight", () => {
         <YourContentPane
           state={created.state}
           onOpenPassage={onOpenPassage}
+          onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
           onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}

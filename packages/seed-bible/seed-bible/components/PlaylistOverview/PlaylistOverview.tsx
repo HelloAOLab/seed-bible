@@ -185,10 +185,7 @@ export function PlaylistOverviewItemContent(props: {
   const { item } = props;
   const { t } = useI18n();
   const compareTitle = compareStepTitle(item);
-  const name =
-    props.label ??
-    compareTitle ??
-    playlistItemLabel(item, t, props.resolveBookName);
+  const name = props.label ?? playlistItemLabel(item, t, props.resolveBookName);
   return (
     <>
       <PlaylistStepIcon item={item} />
