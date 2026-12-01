@@ -32,7 +32,10 @@ import {
   type SeedBibleCustomization,
 } from "../../managers/CustomizationsManager";
 import { UnusedSensitiveSettingsList } from "../ExtensionSettingsForm/SensitiveSettingsForm";
-import type { ExtensionListEntry } from "../../managers/ExtensionManager";
+import {
+  linkedExtensionsSupported,
+  type ExtensionListEntry,
+} from "../../managers/ExtensionManager";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   ExtensionsIcon,
@@ -1133,15 +1136,17 @@ function ExtensionsSettingsView(props: { state: SeedBibleState }) {
           t={t}
         />
 
-        <Button
-          size="lg"
-          shape="pill"
-          icon="link"
-          className="sb-extensions-add-link-button"
-          onClick={openAddFromLink}
-        >
-          {t("extension-add-link-label")}
-        </Button>
+        {linkedExtensionsSupported() && (
+          <Button
+            size="lg"
+            shape="pill"
+            icon="link"
+            className="sb-extensions-add-link-button"
+            onClick={openAddFromLink}
+          >
+            {t("extension-add-link-label")}
+          </Button>
+        )}
         <Button
           size="lg"
           shape="pill"

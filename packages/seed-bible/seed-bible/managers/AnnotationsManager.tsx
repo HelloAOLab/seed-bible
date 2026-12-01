@@ -121,6 +121,18 @@ export interface AnnotationsManager {
     chapterNumber: number
   ) => Annotation[];
 
+  /**
+   * The same notes as `visibleAnnotationsForChapter`, once every list they
+   * come from has finished loading. Resolves to null when any of those lists
+   * couldn't be read (offline, say), or while the friends list itself hasn't
+   * loaded: a note missing from the result is then not known to be gone, only
+   * unseen.
+   */
+  loadVisibleAnnotationsForChapter: (
+    bookId: string,
+    chapterNumber: number
+  ) => Promise<Annotation[] | null>;
+
   /** The annotation currently being created/edited in the pane, or null. */
   editingAnnotation: Signal<Annotation | null>;
 
@@ -135,6 +147,30 @@ export interface AnnotationsManager {
    * declined, or when there is no active chapter to attach to.
    */
   createNewAnnotation: () => Promise<void>;
+
+  /**
+   * Starts a reply to `parent` and switches the pane to the create/edit view.
+   * The draft covers the same verses as `parent` and is saved wherever the
+   * user's own notes go, not in the parent author's record. Replies are one
+   * level deep: replying to a reply answers the note at the top of its
+   * thread instead. Unlike `createNewAnnotation`, the draft ignores the
+   * reader's selection and the active tab, so it stays on the parent's
+   * verses while the user moves around. Offers a sign-in the same way
+   * `createNewAnnotation` does, and is a no-op (with a console warning) when
+   * there is still nowhere to save the reply. Unfolds the thread it answers,
+   * so the reply is in view once the composer closes.
+   */
+  createReply: (parent: Annotation) => Promise<void>;
+
+  /**
+   * Ids of the notes whose replies are unfolded in the notes lists. Held here
+   * rather than in the list, which is rebuilt every time the composer closes
+   * and would otherwise fold every thread back up.
+   */
+  readonly openThreadIds: ReadonlySignal<ReadonlySet<string>>;
+
+  /** Unfolds or folds the replies under the note `threadId`. */
+  setThreadOpen: (threadId: string, open: boolean) => void;
 
   /**
    * Opens an existing annotation for editing: sets `editingAnnotation` to a
@@ -155,9 +191,38 @@ export interface AnnotationsManager {
 
   /**
    * Discards the current edit and returns Discover to the same view
-   * `saveEditingAnnotation` would.
+   * `saveEditingAnnotation` would. When the editor reports unsaved text,
+   * asks before discarding (see {@link runAfterLeavingAnnotationEditor}).
    */
   cancelEditingAnnotation: () => void;
+
+  /**
+   * Registers how the open annotation form reports unsaved text. The form
+   * passes a checker on mount and `null` on unmount. Used by
+   * {@link isAnnotationEditorDirty} and {@link runAfterLeavingAnnotationEditor}.
+   */
+  setAnnotationEditorDirtyCheck: (check: (() => boolean) | null) => void;
+
+  /**
+   * True when the annotation editor is open and its dirty checker says the
+   * text differs from when editing started. False when nothing is being
+   * edited, the form isn't mounted yet, or the checker says clean.
+   */
+  isAnnotationEditorDirty: () => boolean;
+
+  /**
+   * Runs `action` once Discover is no longer on the annotation editor.
+   * - Editor not open: runs `action` immediately.
+   * - Editor open and clean (empty new note / unchanged existing note):
+   *   discards the draft and runs `action`.
+   * - Editor open and dirty: asks whether to discard; only on confirm does
+   *   it leave and run `action`. Keep-editing leaves the draft alone and
+   *   does not run `action`.
+   *
+   * Prefer this over assigning `discover.view` directly whenever leaving
+   * the editor might throw away typed text.
+   */
+  runAfterLeavingAnnotationEditor: (action: () => void) => void;
 
   /**
    * Deletes an annotation, updates the chapter cache, and clears the editing
@@ -196,6 +261,20 @@ export const commentAnnotationSchema = z.object({
   type: z.literal("comment"),
   html: z.string(),
   replyTo: z.string().nullable().optional(),
+  /**
+   * Who wrote the note `replyTo` points at. Kept on the reply so it can say
+   * whom it answers without loading that note, which sits in someone else's
+   * record.
+   */
+  replyToUserId: z.string().nullable().optional(),
+  /**
+   * The reply this one answers, when it answers a reply rather than the note
+   * that started the thread. `replyTo` still points at that note, so replies
+   * stay one level deep; this only says which reply in the thread prompted it.
+   */
+  replyToReply: z.string().nullable().optional(),
+  /** Who wrote the reply `replyToReply` points at. */
+  replyToReplyUserId: z.string().nullable().optional(),
   createdAtMs: z.number().nullable().optional(),
   updatedAtMs: z.number().nullable().optional(),
   userProfilePicture: z.string().nullable().optional(),
@@ -510,6 +589,9 @@ export function sortAnnotations(annotations: Annotation[]): Annotation[] {
  * A chapter's notes as the signed-in user sees them: their own plus each
  * friend's. Reading this during a render subscribes to every one of those
  * lists, so the caller updates as friends' notes arrive.
+ *
+ * A reply stays in even when the note it answers isn't here (deleted, or by
+ * someone who isn't the user's friend); see `buildThreads`.
  */
 export function visibleChapterAnnotations(
   annotations: Pick<
@@ -520,14 +602,15 @@ export function visibleChapterAnnotations(
   bookId: string,
   chapterNumber: number
 ): Annotation[] {
-  return sortAnnotations([
+  const all = [
     ...annotations.getAnnotationsForChapter(bookId, chapterNumber).value,
     ...friendIds.flatMap(
       (userId) =>
         annotations.getUserAnnotationsForChapter(userId, bookId, chapterNumber)
           .value
     ),
-  ]);
+  ];
+  return sortAnnotations(all);
 }
 
 type AnnotationsEntry = {
@@ -601,11 +684,80 @@ export interface CreateAnnotationsManagerOptions {
    */
   friendIds?: ReadonlySignal<readonly string[]>;
   /**
+   * Whether `friendIds` has been read for the signed-in account. Until it
+   * has, an empty list means "not known yet" rather than "no friends".
+   * Omitted means the list is always taken as read.
+   */
+  friendsLoaded?: ReadonlySignal<boolean>;
+  /**
    * Limits how many friends' chapters are read at once. Shared with the other
    * managers that read friends' content, so one limit covers them all.
    * Omitted means a limit of this manager's own.
    */
   friendReads?: FriendReadLimiter;
+  /**
+   * Opens the "Discard your note?" prompt when
+   * {@link AnnotationsManager.runAfterLeavingAnnotationEditor} would leave
+   * with unsaved text. Production wires this to the unsaved-annotation
+   * modal; tests inject a stub (or omit it to discard without asking).
+   */
+  confirmDiscardUnsavedAnnotation?: (onDiscard: () => void) => void;
+  /**
+   * Runs whenever the annotation editor is cleared (save, discard, or
+   * delete). Used to dismiss a still-open "Discard your note?" prompt so
+   * it can't act on an editor that's already gone.
+   */
+  onAnnotationEditorClosed?: () => void;
+}
+
+/**
+ * The note a reply answers, and its author: the reply it answered when it
+ * answered one, otherwise the note that started its thread. Null for a note
+ * that isn't a reply.
+ */
+export function answeredNote(
+  data: AnnotationData
+): { id: string; userId: string | null | undefined } | null {
+  if (data.replyToReply) {
+    return { id: data.replyToReply, userId: data.replyToReplyUserId };
+  }
+  if (data.replyTo) {
+    return { id: data.replyTo, userId: data.replyToUserId };
+  }
+  return null;
+}
+
+/** A note plus the replies written to it, oldest first. */
+export interface AnnotationReplyThread {
+  annotation: Annotation;
+  replies: Annotation[];
+}
+
+/**
+ * Splits a verse-range group into threads: each note that isn't a reply,
+ * with the replies to it hung underneath. Keeps the group's order for both
+ * notes and replies. A reply whose note isn't in the group (deleted, or by
+ * someone who isn't the user's friend) stands as a thread of its own, so
+ * deleting a note doesn't take everyone's replies to it out of view.
+ */
+export function buildThreads(group: AnnotationGroup): AnnotationReplyThread[] {
+  const noteIds = new Set(
+    group.annotations.filter((a) => !a.data.replyTo).map((a) => a.id)
+  );
+  const hasNote = (a: Annotation) =>
+    !!a.data.replyTo && noteIds.has(a.data.replyTo);
+  const threads = new Map<string, AnnotationReplyThread>();
+  for (const annotation of group.annotations) {
+    if (!hasNote(annotation) && !threads.has(annotation.id)) {
+      threads.set(annotation.id, { annotation, replies: [] });
+    }
+  }
+  for (const reply of group.annotations) {
+    if (hasNote(reply)) {
+      threads.get(reply.data.replyTo!)?.replies.push(reply);
+    }
+  }
+  return Array.from(threads.values());
 }
 
 /**
@@ -1316,6 +1468,41 @@ export function createAnnotationsManager(
     return view;
   };
 
+  const friendsListLoaded = () =>
+    untracked(() => options.friendsLoaded?.value ?? true);
+
+  const loadVisibleAnnotationsForChapter = async (
+    bookId: string,
+    chapterNumber: number
+  ): Promise<Annotation[] | null> => {
+    if (!friendsListLoaded()) {
+      return null;
+    }
+    const friendIds = untracked(() => options.friendIds?.value ?? []);
+    const ownRecordId = untracked(effectiveRecordId);
+    const sources: [string, AnnotationsEntry][] = [
+      [ownRecordId, getOrCreateEntry(ownRecordId, bookId, chapterNumber)],
+      ...friendIds.map((userId): [string, AnnotationsEntry] => [
+        userId,
+        getOrCreateEntry(userId, bookId, chapterNumber, true),
+      ]),
+    ];
+    // Callers may not have this chapter on screen, so a friend's copy is
+    // otherwise never read again.
+    await Promise.all(
+      sources.map(([recordId, entry]) => {
+        refreshFriendEntry(entry);
+        return ensureLoaded(recordId, bookId, chapterNumber, entry);
+      })
+    );
+    if (sources.some(([, entry]) => entry.loadFailed)) {
+      return null;
+    }
+    return untracked(() =>
+      visibleChapterAnnotations(manager, friendIds, bookId, chapterNumber)
+    );
+  };
+
   const upsertIntoCache = (annotation: Annotation, recordId?: string): void => {
     const cacheRecordId = recordId ?? effectiveRecordId();
     const entry = getOrCreateEntry(
@@ -1430,11 +1617,32 @@ export function createAnnotationsManager(
   // is a docked panel, not a modal).
   const draftTabId = signal<string | null>(null);
 
+  const openThreadIds = signal<ReadonlySet<string>>(new Set());
+
+  const setThreadOpen = (threadId: string, open: boolean): void => {
+    const current = openThreadIds.peek();
+    if (current.has(threadId) === open) {
+      return;
+    }
+    const next = new Set(current);
+    if (open) {
+      next.add(threadId);
+    } else {
+      next.delete(threadId);
+    }
+    openThreadIds.value = next;
+  };
+
   // The discover view underneath the editor, captured when it opens. Save and
   // cancel put this back so a note started from the reader returns to the
   // chapter, and a note opened from the notes list returns to that list.
   // `null` means Discover was closed.
   let viewBeforeEditing: DiscoverView | null = null;
+
+  // Live dirty check from CreateAnnotationForm while it is mounted. Null when
+  // the form isn't up (or hasn't registered yet), which means "not dirty" —
+  // the user can't have typed into an editor that isn't on screen.
+  let annotationEditorDirtyCheck: (() => boolean) | null = null;
 
   const rememberViewBeforeEditing = () => {
     const current = discover.view.peek();
@@ -1449,10 +1657,58 @@ export function createAnnotationsManager(
     isDraftingNewAnnotation.value = false;
     draftTabId.value = null;
     editingAnnotation.value = null;
+    annotationEditorDirtyCheck = null;
     if (discover.view.peek() === "create_annotation") {
       discover.view.value = viewBeforeEditing;
     }
     viewBeforeEditing = null;
+    options.onAnnotationEditorClosed?.();
+  };
+
+  const setAnnotationEditorDirtyCheck = (
+    check: (() => boolean) | null
+  ): void => {
+    annotationEditorDirtyCheck = check;
+  };
+
+  const isAnnotationEditorOpen = (): boolean =>
+    discover.view.peek() === "create_annotation" &&
+    editingAnnotation.peek() !== null;
+
+  const isAnnotationEditorDirty = (): boolean => {
+    if (!isAnnotationEditorOpen()) {
+      return false;
+    }
+    return annotationEditorDirtyCheck?.() ?? false;
+  };
+
+  const runAfterLeavingAnnotationEditor = (action: () => void): void => {
+    if (!isAnnotationEditorOpen()) {
+      action();
+      return;
+    }
+
+    const leaveThenAct = () => {
+      // Save/cancel may have already cleared the editor while the prompt
+      // was up; only leave when it's still open, then run the deferred work.
+      if (isAnnotationEditorOpen()) {
+        leaveAnnotationEditor();
+      }
+      action();
+    };
+
+    if (!isAnnotationEditorDirty()) {
+      leaveThenAct();
+      return;
+    }
+
+    const confirm = options.confirmDiscardUnsavedAnnotation;
+    if (!confirm) {
+      // Tests (and any caller that skips the prompt) discard immediately.
+      leaveThenAct();
+      return;
+    }
+    confirm(leaveThenAct);
   };
 
   const activeTab = computed(
@@ -1474,7 +1730,7 @@ export function createAnnotationsManager(
     const tab = tabId
       ? (tabs.tabs.value.find((t) => t.id === tabId) ?? null)
       : null;
-    if (!current || !tab) {
+    if (!current || !!current.data.replyTo || !tab) {
       return;
     }
     // The passage the user is working in, which in a compare step can be
@@ -1513,35 +1769,12 @@ export function createAnnotationsManager(
     }
   });
 
-  const createNewAnnotation = async (): Promise<void> => {
-    let userId = login.userId.value;
-
-    // Offer a sign-in, but don't insist on one: with a local store the note is
-    // kept on the device and adopted when the user does sign in. Skipped when
-    // a record override is set (no sign-in needed at all) and while offline,
-    // where signing in cannot succeed — including when there is no local
-    // store, since a prompt that can only fail is worse than saying so.
-    if (!userId && !recordOverride && sync.isOnline.value) {
-      const userInfo = await login.login();
-      userId = userInfo?.id ?? null;
-    }
-
-    // No account, no record override, and nowhere local to put it: nothing
-    // can be written.
-    if (!userId && !recordOverride && !store) {
-      console.warn("Cannot create an annotation while signed out.");
-      return;
-    }
-
-    const tab = activeTab.value;
-    const readingState = tab ? tabs.activeReadingState(tab) : null;
-    const bookId = readingState?.bookId.value ?? null;
-    const chapterNumber = readingState?.chapterNumber.value ?? null;
-    if (!tab || !bookId || !chapterNumber) {
-      console.warn("Cannot create an annotation: no active chapter.");
-      return;
-    }
-
+  const beginNewAnnotationDraft = (
+    tab: ReaderTab,
+    bookId: string,
+    chapterNumber: number,
+    userId: string | null
+  ): void => {
     const now = Date.now();
     isDraftingNewAnnotation.value = true;
     draftTabId.value = tab.id;
@@ -1566,12 +1799,123 @@ export function createAnnotationsManager(
     discover.view.value = "create_annotation";
   };
 
-  const editAnnotation = (annotation: Annotation): void => {
+  const resolveNewNoteAuthor = async (): Promise<{
+    userId: string | null;
+  } | null> => {
+    let userId = login.userId.value;
+
+    // Offer a sign-in, but don't insist on one: with a local store the note is
+    // kept on the device and adopted when the user does sign in. Skipped when
+    // a record override is set (no sign-in needed at all) and while offline,
+    // where signing in cannot succeed — including when there is no local
+    // store, since a prompt that can only fail is worse than saying so.
+    if (!userId && !recordOverride && sync.isOnline.value) {
+      const userInfo = await login.login();
+      userId = userInfo?.id ?? null;
+    }
+
+    // No account, no record override, and nowhere local to put it: nothing
+    // can be written.
+    if (!userId && !recordOverride && !store) {
+      return null;
+    }
+    return { userId };
+  };
+
+  const createNewAnnotation = async (): Promise<void> => {
+    const author = await resolveNewNoteAuthor();
+
+    if (!author) {
+      console.warn("Cannot create an annotation while signed out.");
+      return;
+    }
+
+    const tab = activeTab.value;
+    const readingState = tab ? tabs.activeReadingState(tab) : null;
+    const bookId = readingState?.bookId.value ?? null;
+    const chapterNumber = readingState?.chapterNumber.value ?? null;
+    if (!tab || !bookId || !chapterNumber) {
+      console.warn("Cannot create an annotation: no active chapter.");
+      return;
+    }
+
+    // Opening a new draft while another note is mid-edit would otherwise
+    // replace it (and drop typed text) without asking.
+    runAfterLeavingAnnotationEditor(() => {
+      beginNewAnnotationDraft(tab, bookId, chapterNumber, author.userId);
+    });
+  };
+
+  const createReply = async (parent: Annotation): Promise<void> => {
+    const {
+      id,
+      bookId,
+      chapterNumber,
+      verseNumber,
+      endVerseNumber,
+      verseNumbers,
+      data: { replyTo, replyToUserId, userId },
+    } = parent;
+
+    const author = await resolveNewNoteAuthor();
+
+    if (!author) {
+      console.warn("Cannot create an annotation while signed out.");
+      return;
+    }
+
+    const threadId = replyTo ?? id;
+    const threadAuthorId = replyTo ? replyToUserId : userId;
+
+    runAfterLeavingAnnotationEditor(() => {
+      const now = Date.now();
+      isDraftingNewAnnotation.value = true;
+      draftTabId.value = null;
+      setThreadOpen(threadId, true);
+
+      editingAnnotation.value = annotationSchema.parse({
+        id: `annotation_${uuid()}`,
+        bookId,
+        chapterNumber,
+        verseNumber,
+        endVerseNumber,
+        verseNumbers,
+        data: {
+          type: "comment",
+          html: "",
+          userId: author.userId,
+          replyTo: threadId,
+          replyToUserId: threadAuthorId,
+          ...(replyTo ? { replyToReply: id, replyToReplyUserId: userId } : {}),
+          createdAtMs: now,
+          updatedAtMs: now,
+        },
+      });
+      rememberViewBeforeEditing();
+      discover.view.value = "create_annotation";
+    });
+  };
+
+  const beginEditAnnotation = (annotation: Annotation): void => {
     isDraftingNewAnnotation.value = false;
     draftTabId.value = null;
     editingAnnotation.value = { ...annotation };
     rememberViewBeforeEditing();
     discover.view.value = "create_annotation";
+  };
+
+  const editAnnotation = (annotation: Annotation): void => {
+    // Same note already open: keep the in-progress text rather than resetting
+    // from the saved copy.
+    if (
+      isAnnotationEditorOpen() &&
+      editingAnnotation.peek()?.id === annotation.id
+    ) {
+      return;
+    }
+    runAfterLeavingAnnotationEditor(() => {
+      beginEditAnnotation(annotation);
+    });
   };
 
   const saveEditingAnnotation = async (): Promise<void> => {
@@ -1604,7 +1948,7 @@ export function createAnnotationsManager(
   };
 
   const cancelEditingAnnotation = (): void => {
-    leaveAnnotationEditor();
+    runAfterLeavingAnnotationEditor(() => {});
   };
 
   const saveAnnotationAndRefresh = async (
@@ -1624,8 +1968,14 @@ export function createAnnotationsManager(
     const recordId = effectiveRecordId();
     await deleteAnnotation(annotation.id);
     removeFromCache(annotation, recordId);
-    if (editingAnnotation.peek()?.id === annotation.id) {
-      cancelEditingAnnotation();
+    // Force-leave: the note is gone, so asking to keep editing it (or a reply
+    // to it) would be wrong even if the editor still had unsaved text.
+    const editing = editingAnnotation.peek();
+    if (
+      editing?.id === annotation.id ||
+      editing?.data.replyTo === annotation.id
+    ) {
+      leaveAnnotationEditor();
     }
   };
 
@@ -1645,11 +1995,18 @@ export function createAnnotationsManager(
         bookId,
         chapterNumber
       ),
+    loadVisibleAnnotationsForChapter,
     editingAnnotation,
     createNewAnnotation,
+    createReply,
+    openThreadIds: computed(() => openThreadIds.value),
+    setThreadOpen,
     editAnnotation,
     saveEditingAnnotation,
     cancelEditingAnnotation,
+    setAnnotationEditorDirtyCheck,
+    isAnnotationEditorDirty,
+    runAfterLeavingAnnotationEditor,
     deleteAnnotationAndRefresh,
     isDraftingNewAnnotation: computed(() => isDraftingNewAnnotation.value),
     hasRecordOverride: !!recordOverride,

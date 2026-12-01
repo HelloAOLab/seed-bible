@@ -100,6 +100,70 @@ describe("reading states shown beside a tab's own", () => {
   });
 });
 
+describe("several reading states shown beside a tab's own", () => {
+  function setupMany() {
+    const tab = { id: "tab-1", readingState: readingState() } as ReaderTab;
+    const second = readingState();
+    const third = readingState();
+    const attached = createAttachedReadingStates();
+    const detachSecond = attached.attachReadingState(tab, second);
+    const detachThird = attached.attachReadingState(tab, third);
+    return { tab, second, third, detachSecond, detachThird, ...attached };
+  }
+
+  it("makes whichever has verses selected active, clearing every other selection", () => {
+    const { tab, second, third, activeReadingState } = setupMany();
+    select(tab.readingState, 1);
+    select(second, 2);
+
+    select(third, 3);
+
+    expect(activeReadingState(tab)).toBe(third);
+    expect(tab.readingState.selectedVerses.value).toEqual([]);
+    expect(second.selectedVerses.value).toEqual([]);
+    expect(third.selectedVerses.value).toHaveLength(1);
+
+    select(second, 4);
+
+    expect(activeReadingState(tab)).toBe(second);
+    expect(third.selectedVerses.value).toEqual([]);
+  });
+
+  it("clears all of them when verses are selected in the tab's own", () => {
+    const { tab, third, activeReadingState } = setupMany();
+    select(third, 3);
+
+    select(tab.readingState, 1);
+
+    expect(activeReadingState(tab)).toBe(tab.readingState);
+    expect(third.selectedVerses.value).toEqual([]);
+  });
+
+  it("can be pointed at any of them", () => {
+    const { tab, second, third, activeReadingState, focusReadingState } =
+      setupMany();
+
+    focusReadingState(tab, third);
+    expect(activeReadingState(tab)).toBe(third);
+    focusReadingState(tab, second);
+    expect(activeReadingState(tab)).toBe(second);
+  });
+
+  it("keeps the rest when one is no longer shown", () => {
+    const { tab, second, third, detachThird, activeReadingState } = setupMany();
+    select(third, 3);
+
+    detachThird();
+
+    expect(activeReadingState(tab)).toBe(tab.readingState);
+    select(second, 2);
+    expect(activeReadingState(tab)).toBe(second);
+    // The one let go is no longer cleared along with the others.
+    select(third, 5);
+    expect(second.selectedVerses.value).toHaveLength(1);
+  });
+});
+
 describe("highlights in a reader beside a shared session's tab", () => {
   /** A reader's position and decorations, which is what's shared. */
   function decoratedReadingState(bookId: string, chapterNumber: number) {
@@ -221,5 +285,148 @@ describe("highlights in a reader beside a shared session's tab", () => {
     shared.detach();
     highlight(shared.beside, "h2", "JHN", 10);
     expect(ids(shared.own)).toEqual([]);
+  });
+});
+
+describe("highlights across several readers beside a shared session's tab", () => {
+  function decoratedReadingState(bookId: string, chapterNumber: number) {
+    const decorations = signal<VerseDecoration[]>([]);
+    return {
+      bookId: signal(bookId),
+      chapterNumber: signal(chapterNumber),
+      selectedVerses: signal<BibleSelectedVerse[]>([]),
+      clearSelectedVerses: () => {},
+      decorations,
+      decorateVerses: (
+        book: string,
+        chapter: number,
+        verses: number | number[],
+        input: Record<string, unknown>,
+        id: string
+      ) => {
+        const next = {
+          id,
+          bookId: book,
+          chapterNumber: chapter,
+          verses: Array.isArray(verses) ? verses : [verses],
+          ...input,
+        } as VerseDecoration;
+        decorations.value = [
+          ...decorations.peek().filter((d) => d.id !== id),
+          next,
+        ];
+        return id;
+      },
+      removeDecoration: (id: string) => {
+        decorations.value = decorations.peek().filter((d) => d.id !== id);
+      },
+    } as unknown as BibleReadingState;
+  }
+
+  const highlight = (
+    state: BibleReadingState,
+    id: string,
+    bookId: string,
+    chapter: number
+  ) =>
+    state.decorateVerses(
+      bookId,
+      chapter,
+      [3],
+      { className: "sb-verse-decoration-highlight" },
+      id
+    );
+  const ids = (state: BibleReadingState) =>
+    state.decorations.value.map((d) => d.id).sort();
+
+  /**
+   * A three-passage compare step in a session: the tab shows Genesis 15, the
+   * readers beside it `second` and `third`.
+   */
+  function setupThree(second: [string, number], third: [string, number]) {
+    const tab = {
+      id: "tab-1",
+      readingState: decoratedReadingState("GEN", 15),
+      sharedSession: { id: "group-abc" } as never,
+    } as unknown as ReaderTab;
+    const secondState = decoratedReadingState(...second);
+    const thirdState = decoratedReadingState(...third);
+    const attached = createAttachedReadingStates();
+    const detachSecond = attached.attachReadingState(tab, secondState);
+    const detachThird = attached.attachReadingState(tab, thirdState);
+    return {
+      own: tab.readingState,
+      second: secondState,
+      third: thirdState,
+      detachSecond,
+      detachThird,
+    };
+  }
+
+  it("shares a highlight made in the third reader, and only shows it where its chapter is", () => {
+    const { own, second, third } = setupThree(["ROM", 4], ["JAS", 2]);
+
+    highlight(third, "james", "JAS", 2);
+
+    expect(ids(own)).toEqual(["james"]);
+    expect(ids(second)).toEqual([]);
+
+    third.removeDecoration("james");
+    expect(ids(own)).toEqual([]);
+    expect(ids(third)).toEqual([]);
+  });
+
+  it("brings a peer's highlight to whichever reader shows its chapter", () => {
+    const { own, second, third } = setupThree(["ROM", 4], ["JAS", 2]);
+
+    highlight(own, "peer-romans", "ROM", 4);
+    highlight(own, "peer-james", "JAS", 2);
+
+    expect(ids(second)).toEqual(["peer-romans"]);
+    expect(ids(third)).toEqual(["peer-james"]);
+
+    own.removeDecoration("peer-james");
+    expect(ids(third)).toEqual([]);
+    expect(ids(second)).toEqual(["peer-romans"]);
+  });
+
+  it("shows a highlight in both readers beside when they're on the same chapter, and removes it from both", () => {
+    const { own, second, third } = setupThree(["ROM", 4], ["ROM", 4]);
+
+    highlight(second, "romans", "ROM", 4);
+
+    expect(ids(own)).toEqual(["romans"]);
+    expect(ids(third)).toEqual(["romans"]);
+
+    second.removeDecoration("romans");
+
+    // Gone everywhere, not copied back by the reader that still had it.
+    expect(ids(own)).toEqual([]);
+    expect(ids(second)).toEqual([]);
+    expect(ids(third)).toEqual([]);
+  });
+
+  it("removes a highlight from every reader when it's taken out of the one it was copied to", () => {
+    const { own, second, third } = setupThree(["ROM", 4], ["ROM", 4]);
+    highlight(second, "romans", "ROM", 4);
+
+    third.removeDecoration("romans");
+
+    expect(ids(own)).toEqual([]);
+    expect(ids(second)).toEqual([]);
+    expect(ids(third)).toEqual([]);
+  });
+
+  it("keeps sharing through the rest once one reader beside is gone", () => {
+    const { own, second, third, detachThird } = setupThree(
+      ["ROM", 4],
+      ["JAS", 2]
+    );
+
+    detachThird();
+    highlight(third, "james", "JAS", 2);
+    highlight(second, "romans", "ROM", 4);
+
+    expect(ids(own)).toEqual(["romans"]);
   });
 });

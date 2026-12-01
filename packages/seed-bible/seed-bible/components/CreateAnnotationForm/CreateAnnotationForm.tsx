@@ -1,9 +1,10 @@
 import "./CreateAnnotationForm.css";
 import { lazy, Suspense, type ComponentType } from "preact/compat";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   annotationVerseNumbers,
+  answeredNote,
   findAnnotationChapterData,
   formatAnnotationVerseNumbers,
   type Annotation,
@@ -11,8 +12,10 @@ import {
 } from "../../managers/AnnotationsManager";
 import { extractContentText } from "../../managers/ChapterText";
 import {
+  AnnotationAuthor,
   annotationBookName,
   annotationLocationLabel,
+  AnnotationPreview,
 } from "../Discover/AnnotationsSection";
 import { DiscoverPanelLayout } from "../Discover/DiscoverPanelHeader";
 import type { ChapterVerse } from "../../managers/FreeUseBibleAPI";
@@ -25,6 +28,8 @@ import {
   type AnnotationEditorProps,
 } from "./PlainTextAnnotationEditor";
 import { retryChunkImport } from "./retryChunkImport";
+import { useReplyToLabel } from "../Discover/useReplyToLabel";
+import type { LoginManager } from "../../managers";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import "../TextField/TextField.css";
@@ -86,6 +91,7 @@ interface CreateAnnotationFormProps {
   tabs: TabsManager;
   toast: (message: string) => void;
   onClose: () => void;
+  login: LoginManager;
 }
 
 /** Back button plus "Annotate {location}", for the form's header. */
@@ -93,33 +99,68 @@ function CreateAnnotationTitle(props: {
   annotations: AnnotationsManager;
   editing: Annotation;
   tabs: TabsManager;
+  login: LoginManager;
+  parent?: Annotation | undefined;
 }) {
-  const { annotations, editing, tabs } = props;
+  const { annotations, editing, tabs, login, parent } = props;
   const { t } = useI18n();
+  const replyLabel = useReplyToLabel(
+    answeredNote(editing.data)?.userId ?? parent?.data.userId,
+    login
+  );
 
   return (
     <div className="sb-discover-title-row">
       <IconButton
         icon="arrow_back"
         label={t("back", { defaultValue: "Back" })}
-        onClick={() => annotations.cancelEditingAnnotation()}
+        onClick={() => {
+          annotations.cancelEditingAnnotation();
+        }}
       />
       <span className="sb-discover-title" dir="auto">
-        {t("annotate-title", {
-          location: annotationLocationLabel(editing, tabs),
-          defaultValue: "Annotate {{location}}",
-        })}
+        {editing.data.replyTo
+          ? replyLabel
+          : t("annotate-title", {
+              location: annotationLocationLabel(editing, tabs),
+              defaultValue: "Annotate {{location}}",
+            })}
       </span>
+    </div>
+  );
+}
+
+function ParentPreview(props: {
+  parent: Annotation;
+  login: LoginManager;
+  verseReference: string | null;
+}) {
+  const { parent, login, verseReference } = props;
+
+  return (
+    <div className="sb-reply-parent-preview">
+      <div className="sb-reply-parent-preview-header">
+        <AnnotationAuthor login={login} userId={parent.data.userId} />
+        {verseReference && (
+          <span className="sb-reply-parent-preview-reference">
+            {verseReference}
+          </span>
+        )}
+      </div>
+      <AnnotationPreview html={parent.data.html} />
     </div>
   );
 }
 
 /** Create/edit-annotation screen shown inside the discover pane. */
 export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
-  const { annotations, tabs, toast, onClose } = props;
+  const { annotations, tabs, toast, onClose, login } = props;
   const { t } = useI18n();
   const EditorComponent = useAnnotationEditor();
   const editorRef = useRef<AnnotationEditorHandle | null>(null);
+  // TipTap may normalize HTML on load; compare against the editor's own first
+  // snapshot so an untouched existing note isn't treated as dirty.
+  const baselineHtmlRef = useRef<string | null>(null);
   // Sync re-entry gate: React `saving` state is too late for Mod+Enter
   // (disabled only blocks the button; a second key event can land before
   // setSaving re-renders). Flip this before the first await.
@@ -129,6 +170,32 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
   const [editorEmpty, setEditorEmpty] = useState(!editing?.data.html);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Tell AnnotationsManager how to detect unsaved text for this mount, so
+  // other entry points (verse-number clicks, cancel, opening another note)
+  // can ask before throwing the draft away. Baseline is seeded lazily on
+  // first check (and in onEditor) so a Strict Mode effect re-run that
+  // clears it still recovers once the editor is up.
+  useEffect(() => {
+    if (!editing) {
+      annotations.setAnnotationEditorDirtyCheck(null);
+      return;
+    }
+    annotations.setAnnotationEditorDirtyCheck(() => {
+      const editor = editorRef.current;
+      if (!editor) {
+        return false;
+      }
+      if (baselineHtmlRef.current === null) {
+        baselineHtmlRef.current = editor.getHTML();
+        return false;
+      }
+      return editor.getHTML() !== baselineHtmlRef.current;
+    });
+    return () => {
+      annotations.setAnnotationEditorDirtyCheck(null);
+    };
+  }, [annotations, editing?.id]);
 
   if (!editing) {
     return null;
@@ -150,6 +217,14 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
         .map((verse) => extractContentText(verse.content))
         .join(" ")
     : null;
+
+  const replyTo = editing.data.replyTo;
+  const parentId = answeredNote(editing.data)?.id;
+  const parent = parentId
+    ? annotations
+        .visibleAnnotationsForChapter(editing.bookId, editing.chapterNumber)
+        .find((curr) => curr.id === parentId)
+    : undefined;
 
   const doSave = async () => {
     if (savingRef.current || editorEmpty) {
@@ -195,10 +270,19 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
           annotations={annotations}
           editing={editing}
           tabs={tabs}
+          parent={parent}
+          login={login}
         />
       }
       onClose={onClose}
     >
+      {parent && (
+        <ParentPreview
+          login={login}
+          parent={parent}
+          verseReference={verseReference}
+        />
+      )}
       {verseReference ? (
         <div className="sb-annotation-verse-quote">
           <p className="sb-annotation-verse-quote-reference">
@@ -210,6 +294,12 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
         </div>
       ) : null}
 
+      {replyTo && (
+        <span className="sb-reply-editor-label">
+          {t("your-reply", { defaultValue: "Your reply" })}
+        </span>
+      )}
+
       <Suspense
         fallback={
           <div
@@ -219,11 +309,13 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
         }
       >
         <EditorComponent
+          key={editing.id}
           className="sb-text-input sb-annotation-editor"
           initialContent={editing.data.html}
-          autofocus="end"
+          autofocus="start"
           onEditor={(editor) => {
             editorRef.current = editor;
+            baselineHtmlRef.current = editor ? editor.getHTML() : null;
           }}
           onEmptyChange={setEditorEmpty}
           onModEnter={() => {
@@ -234,10 +326,12 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
 
       {error ? <p className="sb-playlist-add-error">{error}</p> : null}
 
-      <div>
+      <div className="sb-annotation-form-actions">
         <Button
           className="sb-reading-plans-back"
-          onClick={() => annotations.cancelEditingAnnotation()}
+          onClick={() => {
+            annotations.cancelEditingAnnotation();
+          }}
         >
           {t("cancel", { defaultValue: "Cancel" })}
         </Button>
@@ -260,7 +354,9 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
         >
           {saving
             ? t("saving", { defaultValue: "Saving…" })
-            : t("save", { defaultValue: "Save" })}
+            : replyTo
+              ? t("reply", { defaultValue: "Reply" })
+              : t("save", { defaultValue: "Save" })}
         </Button>
       </div>
     </DiscoverPanelLayout>

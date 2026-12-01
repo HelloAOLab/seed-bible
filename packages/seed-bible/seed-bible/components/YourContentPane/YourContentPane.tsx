@@ -2,7 +2,10 @@ import { useEffect } from "preact/hooks";
 import { useComputed, useSignal } from "@preact/signals";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { Annotation } from "../../managers/AnnotationsManager";
-import { annotationVerseNumbers } from "../../managers/AnnotationsManager";
+import {
+  annotationVerseNumbers,
+  answeredNote,
+} from "../../managers/AnnotationsManager";
 import type { StoredHighlight } from "../../managers/HighlightsManager";
 import {
   compareSaves,
@@ -30,6 +33,8 @@ import {
   AnnotationPreview,
   openDeleteAnnotationConfirm,
 } from "../Discover/AnnotationsSection";
+import { useReplyToLabel } from "../Discover/useReplyToLabel";
+import type { LoginManager } from "../../managers/LoginManager";
 import { PlaylistRow } from "../Discover/PlaylistRow";
 import { HeroImageThumb } from "../HeroImageField/HeroImageField";
 import type { Bookmark } from "../../managers/BookmarksManager";
@@ -81,6 +86,11 @@ export interface YourContentScreenProps {
   state: SeedBibleState;
   /** Opens a passage in the reader and leaves this screen. */
   onOpenPassage: (target: TodayPassageTarget) => void;
+  /**
+   * Opens the passage a note is on with its thread unfolded in Discover, and
+   * leaves this screen.
+   */
+  onOpenAnnotationThread: (annotation: Annotation) => void;
   /** Starts a playlist and leaves this screen. */
   onPlayPlaylist: (playlist: Playlist) => void;
   /** Opens a playlist in the editor and leaves this screen. */
@@ -261,10 +271,26 @@ function SectionHeader(props: {
   );
 }
 
+/** "Reply to {author}" on a reply's card, or just "Reply" when it answers the user's own note. */
+function AnnotationReplyLabel(props: {
+  replyToUserId: string | null | undefined;
+  login: LoginManager;
+}) {
+  const label = useReplyToLabel(props.replyToUserId, props.login);
+  return <span className="sb-content-annotation-reply-to">{label}</span>;
+}
+
 function AnnotationCard(props: {
   state: SeedBibleState;
   annotation: Annotation;
+  /**
+   * How many replies the user wrote to this note: the least the delete
+   * dialog can say it has when the chapter's notes can't be read.
+   */
+  ownReplyCount: number;
   onOpenPassage: (target: TodayPassageTarget) => void;
+  /** Opens a reply in Discover, under the note it answers. */
+  onOpenThread: () => void;
   onEdit: () => void;
   /** Erases the annotation, once the user has confirmed. */
   onDelete: () => Promise<void>;
@@ -287,18 +313,79 @@ function AnnotationCard(props: {
     verses
   );
 
-  const open = () =>
+  const isReply = !!annotation.data.replyTo;
+  const openPassage = () =>
     props.onOpenPassage({
       bookId: annotation.bookId,
       chapter: annotation.chapterNumber,
       verse: verses[0],
     });
 
+  // Counts friends' replies as well as the user's own, which only the
+  // chapter's notes can tell. When they couldn't all be read, the user's own
+  // are the ones known.
+  const preparingDelete = useSignal(false);
+  const confirmDelete = async () => {
+    if (preparingDelete.peek()) {
+      return;
+    }
+    let replyCount = props.ownReplyCount;
+    if (!isReply) {
+      preparingDelete.value = true;
+      try {
+        const visible =
+          await state.annotations.loadVisibleAnnotationsForChapter(
+            annotation.bookId,
+            annotation.chapterNumber
+          );
+        if (visible) {
+          replyCount = visible.filter(
+            (a) => a.data.replyTo === annotation.id
+          ).length;
+        }
+      } catch (error) {
+        console.error("Couldn't count the replies to a note:", error);
+      } finally {
+        preparingDelete.value = false;
+      }
+    }
+    openDeleteAnnotationConfirm(
+      state.modals,
+      state.annotations,
+      annotation,
+      reference,
+      state.app.toast,
+      {
+        replyCount: Math.max(replyCount, props.ownReplyCount),
+        erase: props.onDelete,
+      }
+    );
+  };
+
+  const open = () => {
+    if (isReply) {
+      props.onOpenThread();
+    } else {
+      openPassage();
+    }
+  };
+
   return (
     <div className="sb-content-annotation">
       <div className="sb-content-annotation-head">
-        <span className="sb-content-date">
-          {formatDate(annotation.data.createdAtMs, language)}
+        <span className="sb-content-annotation-meta">
+          <span className="sb-content-date">
+            {formatDate(annotation.data.createdAtMs, language)}
+          </span>
+          {isReply ? (
+            <>
+              <MetaSeparator />
+              <AnnotationReplyLabel
+                replyToUserId={answeredNote(annotation.data)?.userId}
+                login={state.login}
+              />
+            </>
+          ) : null}
         </span>
         <ContextMenuWithButton
           icon="more_horiz"
@@ -314,18 +401,7 @@ function AnnotationCard(props: {
             </MaterialIcon>
             <span>{t("edit", { defaultValue: "Edit" })}</span>
           </ContextMenuItem>
-          <ContextMenuItem
-            onClick={() =>
-              openDeleteAnnotationConfirm(
-                state.modals,
-                state.annotations,
-                annotation,
-                reference,
-                state.app.toast,
-                props.onDelete
-              )
-            }
-          >
+          <ContextMenuItem onClick={() => void confirmDelete()}>
             <MaterialIcon
               className="sb-context-menu-item-icon"
               aria-hidden="true"
@@ -463,6 +539,8 @@ function HighlightRow(props: {
 function SavePill(props: {
   state: SeedBibleState;
   save: Save;
+  /** The folder this card is listed under. */
+  folder: string;
   onOpenPassage: (target: TodayPassageTarget) => void;
 }) {
   const { state, save } = props;
@@ -474,31 +552,20 @@ function SavePill(props: {
   // The whole range, so two saves that start on the same verse don't look
   // like duplicates.
   const name = `${book} ${save.chapterNumber}${formatSaveVerse(save.verse)}`;
-  // "My Saves, Sermon prep, and Advent", joined the way the language does.
-  const folders = new Intl.ListFormat(language, { type: "conjunction" }).format(
-    save.categories
-  );
 
-  // The edit modal is where a save is taken out of just some of its folders,
-  // so Delete here removes it from all of them, after asking. Naming the
-  // folders matters most for a save that's in several.
+  // As in the sidebar, a save in several folders is only taken out of this
+  // one, and stays in the rest. Only a save in just this folder is deleted,
+  // which can't be undone, so that asks first.
+  const inOtherFolders = save.categories.length > 1;
   const confirmDelete = () =>
     openConfirmDeleteModal(state.modals, {
       id: `delete-save-confirm-${save.id}`,
       title: { key: "delete-save-confirm-title", defaultValue: "Delete save?" },
       message: (t) =>
-        save.categories.length > 1
-          ? t("delete-save-confirm-message-folders", {
-              reference: name,
-              folders,
-              defaultValue:
-                "Delete save for {{reference}} from {{folders}}? This can't be undone.",
-            })
-          : t("delete-save-confirm-message", {
-              reference: name,
-              defaultValue:
-                "Delete save for {{reference}}? This can't be undone.",
-            }),
+        t("delete-save-confirm-message", {
+          reference: name,
+          defaultValue: "Delete save for {{reference}}? This can't be undone.",
+        }),
       onConfirm: () => state.saves.removeSave(save.id),
       failedMessage: (t) =>
         t("delete-save-failed", { defaultValue: "Couldn't delete the save." }),
@@ -535,30 +602,6 @@ function SavePill(props: {
           <span className="sb-content-save-date">
             {formatDate(save.createdAt, language, "short")}
           </span>
-          {/* Only for a save filed in several folders, which is what it's
-              there to point out; the names are on hover and for screen
-              readers. */}
-          {save.categories.length > 1 ? (
-            <>
-              <MetaSeparator />
-              <span
-                className="sb-content-save-folders"
-                title={folders}
-                aria-label={t("save-folders", {
-                  folders,
-                  defaultValue: "In {{folders}}",
-                })}
-              >
-                <MaterialIcon aria-hidden="true">folder</MaterialIcon>
-                <span
-                  className="sb-content-save-folder-count"
-                  aria-hidden="true"
-                >
-                  {save.categories.length}
-                </span>
-              </span>
-            </>
-          ) : null}
         </span>
       </button>
       <ContextMenuWithButton
@@ -576,15 +619,33 @@ function SavePill(props: {
           </MaterialIcon>
           <span>{t("edit", { defaultValue: "Edit" })}</span>
         </ContextMenuItem>
-        <ContextMenuItem onClick={confirmDelete}>
-          <MaterialIcon
-            className="sb-context-menu-item-icon"
-            aria-hidden="true"
+        {inOtherFolders ? (
+          <ContextMenuItem
+            onClick={() =>
+              void state.saves.removeSaveFromCategory(save.id, props.folder)
+            }
           >
-            delete
-          </MaterialIcon>
-          <span>{t("delete", { defaultValue: "Delete" })}</span>
-        </ContextMenuItem>
+            <MaterialIcon
+              className="sb-context-menu-item-icon"
+              aria-hidden="true"
+            >
+              folder_delete
+            </MaterialIcon>
+            <span>
+              {t("remove-from-folder", { defaultValue: "Remove from folder" })}
+            </span>
+          </ContextMenuItem>
+        ) : (
+          <ContextMenuItem onClick={confirmDelete}>
+            <MaterialIcon
+              className="sb-context-menu-item-icon"
+              aria-hidden="true"
+            >
+              delete
+            </MaterialIcon>
+            <span>{t("delete", { defaultValue: "Delete" })}</span>
+          </ContextMenuItem>
+        )}
       </ContextMenuWithButton>
     </div>
   );
@@ -985,6 +1046,15 @@ export function YourContentPane(props: YourContentScreenProps) {
       ...referenceFields(a.bookId, a.chapterNumber, annotationVerseNumbers(a))
     )
   );
+  // From the whole list, not the search's matches: a reply still goes with
+  // its note when the search hides it.
+  const ownReplyCounts = new Map<string, number>();
+  for (const annotation of yourContent.annotations.value) {
+    const noteId = annotation.data.replyTo;
+    if (noteId) {
+      ownReplyCounts.set(noteId, (ownReplyCounts.get(noteId) ?? 0) + 1);
+    }
+  }
   const verseTextByHighlight = yourContent.highlightVerseText.value;
   const visibleHighlights = yourContent.highlights.value.filter((h) =>
     matches(
@@ -1007,6 +1077,25 @@ export function YourContentPane(props: YourContentScreenProps) {
       )
     )
     .sort(compareSaves);
+  // One group per folder, in the sidebar's folder order. A save filed in
+  // several folders shows in each, as it does in the sidebar. Folders with
+  // nothing to show are left out.
+  const saveFolders = (() => {
+    const names = saves.categories.value.map((category) => category.name);
+    for (const save of visibleSaves) {
+      for (const name of save.categories) {
+        if (!names.includes(name)) {
+          names.push(name);
+        }
+      }
+    }
+    return names
+      .map((name) => ({
+        name,
+        saves: visibleSaves.filter((save) => save.categories.includes(name)),
+      }))
+      .filter((folder) => folder.saves.length > 0);
+  })();
   // Most recently moved first, as in the sidebar and on Today. The chapter
   // text is worked out once here and handed to the card, since each lookup
   // of a translation not yet loaded also starts a request for it.
@@ -1415,7 +1504,11 @@ export function YourContentPane(props: YourContentScreenProps) {
                     key={annotation.id}
                     state={state}
                     annotation={annotation}
+                    ownReplyCount={ownReplyCounts.get(annotation.id) ?? 0}
                     onOpenPassage={onOpenPassage}
+                    onOpenThread={() =>
+                      props.onOpenAnnotationThread(annotation)
+                    }
                     onEdit={() => props.onEditAnnotation(annotation)}
                     onDelete={async () => {
                       // Drop it from the list straight away — waiting on the
@@ -1503,18 +1596,41 @@ export function YourContentPane(props: YourContentScreenProps) {
           <section className="sb-content-section">
             <SectionHeader
               title={t("saves", { defaultValue: "Saves" })}
-              onSeeAll={seeAll("saves", visibleSaves)}
+              onSeeAll={
+                filter === "all" &&
+                saveFolders.some(
+                  (folder) => folder.saves.length > PREVIEW_LIMIT
+                )
+                  ? () => {
+                      yourContent.filter.value = "saves";
+                    }
+                  : undefined
+              }
             />
-            <div className="sb-content-saves">
-              {visibleSaves.slice(0, limit(visibleSaves)).map((b) => (
-                <SavePill
-                  key={b.id}
-                  state={state}
-                  save={b}
-                  onOpenPassage={onOpenPassage}
-                />
-              ))}
-            </div>
+            {saveFolders.map((folder) => (
+              <div key={folder.name} className="sb-content-save-folder">
+                <h4 className="sb-content-save-folder-title" dir="auto">
+                  <MaterialIcon aria-hidden="true">folder</MaterialIcon>
+                  <span className="sb-content-save-folder-name">
+                    {folder.name}
+                  </span>
+                  <span className="sb-content-save-folder-size">
+                    {folder.saves.length}
+                  </span>
+                </h4>
+                <div className="sb-content-saves">
+                  {folder.saves.slice(0, limit(folder.saves)).map((b) => (
+                    <SavePill
+                      key={b.id}
+                      state={state}
+                      save={b}
+                      folder={folder.name}
+                      onOpenPassage={onOpenPassage}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
           </section>
         ) : null}
 
