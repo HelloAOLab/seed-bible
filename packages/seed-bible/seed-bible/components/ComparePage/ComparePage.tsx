@@ -10,7 +10,7 @@ import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import { EmptyState } from "../EmptyState/EmptyState";
 import { PaneHeader } from "../PaneHeader/PaneHeader";
-import { ShareIcon } from "../icons";
+import { ShareIcon } from "../../managers/BibleToolsManager";
 import { openLinkShareModal } from "../ShareModal/openLinkShareModal";
 import type { ScriptureChapterLoader } from "../PlaylistItemInlinePreview/PlaylistItemInlinePreview";
 import {
