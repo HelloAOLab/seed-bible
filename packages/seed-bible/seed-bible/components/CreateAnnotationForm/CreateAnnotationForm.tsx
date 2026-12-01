@@ -11,7 +11,6 @@ import {
 } from "../../managers/AnnotationsManager";
 import { extractContentText } from "../../managers/ChapterText";
 import {
-  annotationBookName,
   annotationLocationLabel,
   findAnnotationBookName,
 } from "../Discover/AnnotationsSection";
@@ -95,12 +94,18 @@ interface CreateAnnotationFormProps {
 /**
  * The draft's book name, kept when no open tab knows the book any more. A
  * translation switch can leave the draft on a book the reader's new
- * translation lacks (an NT-only one has no Leviticus), and the title would
- * otherwise drop to the raw id. Only reused for the same book id, and only
- * while nothing current can name it.
+ * translation lacks (an NT-only one has no Leviticus), and the title and verse
+ * reference would otherwise drop to the raw id. Only reused for the same book
+ * id, and only while nothing current can name it.
  */
-function useDraftBookName(editing: Annotation, tabs: TabsManager): string {
+function useDraftBookName(
+  editing: Annotation | null,
+  tabs: TabsManager
+): string | null {
   const remembered = useRef<{ bookId: string; name: string } | null>(null);
+  if (!editing) {
+    return null;
+  }
   const found = findAnnotationBookName(editing, tabs);
   if (found) {
     remembered.current = { bookId: editing.bookId, name: found };
@@ -115,11 +120,11 @@ function useDraftBookName(editing: Annotation, tabs: TabsManager): string {
 function CreateAnnotationTitle(props: {
   annotations: AnnotationsManager;
   editing: Annotation;
+  bookName: string;
   tabs: TabsManager;
 }) {
-  const { annotations, editing, tabs } = props;
+  const { annotations, editing, bookName, tabs } = props;
   const { t } = useI18n();
-  const bookName = useDraftBookName(editing, tabs);
 
   return (
     <div className="sb-discover-title-row">
@@ -153,17 +158,19 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
   const [editorEmpty, setEditorEmpty] = useState(!editing?.data.html);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const draftBookName = useDraftBookName(editing, tabs);
 
   if (!editing) {
     return null;
   }
 
+  const bookName = draftBookName ?? editing.bookId;
   const verseNumbers = annotationVerseNumbers(editing);
   const chapterData =
     verseNumbers.length > 0 ? findAnnotationChapterData(editing, tabs) : null;
   const verseReference =
     verseNumbers.length > 0
-      ? `${annotationBookName(editing, tabs)} ${editing.chapterNumber}:${formatAnnotationVerseNumbers(verseNumbers)}`
+      ? `${bookName} ${editing.chapterNumber}:${formatAnnotationVerseNumbers(verseNumbers)}`
       : null;
   const verseQuoteText = chapterData
     ? chapterData.chapter.content
@@ -218,6 +225,7 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
         <CreateAnnotationTitle
           annotations={annotations}
           editing={editing}
+          bookName={bookName}
           tabs={tabs}
         />
       }

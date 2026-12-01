@@ -324,6 +324,15 @@ describe("CreateAnnotationForm", () => {
         expect(headerTitle()).toBe("Annotate Genesis 3:2");
       });
 
+      it("names the book the same way in the verse quote as in the title", async () => {
+        await draftThenLoseTheBook();
+
+        expect(
+          container.querySelector(".sb-annotation-verse-quote-reference")
+            ?.textContent
+        ).toBe("Genesis 3:2");
+      });
+
       it("never lends that name to a different book", async () => {
         const { mock } = await draftThenLoseTheBook();
 
