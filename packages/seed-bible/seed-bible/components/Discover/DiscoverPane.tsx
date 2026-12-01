@@ -71,7 +71,11 @@ export function DiscoverPane(props: DiscoverPaneProps) {
         login={state.login}
         tabs={tabs}
         toast={props.toast}
-        onClose={close}
+        onClose={() => {
+          // X closes the whole Discover pane; ask first when the note still
+          // has unsaved text (Cancel/Back only leave the editor).
+          annotations.runAfterLeavingAnnotationEditor(close);
+        }}
       />
     );
   }

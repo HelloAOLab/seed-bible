@@ -734,12 +734,16 @@ function isUploadedExtension(value: unknown): value is UploadedExtension {
 }
 
 /**
- * Runtime type guard for a fetched `ExtensionSet`. Used by
- * `discoverExtensionSet` to validate arbitrary JSON from a URL before
- * tracking it — `loadListTranslations` isn't checked since it's
- * function-valued and can never appear in real JSON, so a fetched set simply
- * never has it.
+ * Whether this build can add extensions from a link. Off in the iPhone and
+ * Android apps: App Store review doesn't allow an app to run code it didn't
+ * ship with and nobody reviewed (guideline 2.5.2), so those apps only offer
+ * the built-in extensions. A function, not a constant, so tests can stub the
+ * build mode.
  */
+export function linkedExtensionsSupported(): boolean {
+  return import.meta.env.MODE !== "native";
+}
+
 /**
  * Where an `ExtensionSet` may be fetched from: anywhere over HTTPS, or a
  * local development server (see `seed-bible-extension-scripts dev`).
@@ -811,6 +815,13 @@ function unwrapRecordData(url: string, body: unknown): unknown {
   return body;
 }
 
+/**
+ * Runtime type guard for a fetched `ExtensionSet`. Used by
+ * `discoverExtensionSet` to validate arbitrary JSON from a URL before
+ * tracking it — `loadListTranslations` isn't checked since it's
+ * function-valued and can never appear in real JSON, so a fetched set simply
+ * never has it.
+ */
 function isExtensionSet(value: unknown): value is ExtensionSet {
   if (typeof value !== "object" || value === null) {
     return false;
@@ -2148,6 +2159,12 @@ export function createExtensionManager(
   const discoverExtensionSet = async (
     url: string
   ): Promise<ExtensionSet | null> => {
+    // Covers every way in: Settings, `?extensionSet=` links, and the sources
+    // remembered from installs on the website, which stay saved (and come
+    // back there) but aren't loaded here.
+    if (!linkedExtensionsSupported()) {
+      return null;
+    }
     if (!isExtensionSetUrl(url)) {
       console.error(
         `Failed to discover extension set at '${url}': only https: URLs (or http://localhost while developing) can be added.`
@@ -2271,6 +2288,14 @@ export function createExtensionManager(
     const url = new URL(window.location.href);
     const setUrl = url.searchParams.get("extensionSet");
     if (!setUrl) {
+      return;
+    }
+    // Logged here rather than in `discoverExtensionSet`, which also runs for
+    // every source remembered from the website on each start.
+    if (!linkedExtensionsSupported()) {
+      console.warn(
+        `Ignoring ?extensionSet=${setUrl}: this app can't install extensions from a link.`
+      );
       return;
     }
     const set = await discoverExtensionSet(setUrl);

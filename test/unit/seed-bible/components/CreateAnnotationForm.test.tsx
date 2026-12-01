@@ -1,4 +1,5 @@
 import { render } from "preact";
+import { useEffect } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { CreateAnnotationForm } from "@packages/seed-bible/seed-bible/components/CreateAnnotationForm/CreateAnnotationForm";
@@ -9,6 +10,7 @@ import type {
 } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { TabsManager } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 import { createMockLogin } from "../testUtils/mockLogin";
+import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import type { TranslationBookChapter } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
@@ -33,6 +35,9 @@ vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
 
 vi.mock("@packages/seed-bible/seed-bible/managers/Sanitization", () => ({
   sanitize: vi.fn(async (html: string) => html),
+  setSafeHtml: vi.fn(async (html: string, element: HTMLElement) => {
+    element.innerHTML = html;
+  }),
 }));
 
 /**
@@ -69,7 +74,16 @@ vi.mock(
           getHTML: () => "<p>Great verse</p>",
         };
       }
-      props.onEditor(fakeEditor);
+      // Mirror TipTapEditor and PlainTextAnnotationEditor: report the editor
+      // instance from an effect, not synchronously during render.
+      const editor = fakeEditor;
+      const onEditor = props.onEditor;
+      useEffect(() => {
+        onEditor(editor);
+        return () => {
+          onEditor(null as unknown as NonNullable<typeof fakeEditor>);
+        };
+      }, []);
       return <div className="stub-tiptap-editor" />;
     },
   })
@@ -114,14 +128,21 @@ function createMockAnnotationsManager(
   const editingAnnotation = signal(editing);
   const saveEditingAnnotation = vi.fn().mockResolvedValue(undefined);
   const cancelEditingAnnotation = vi.fn();
+  const setAnnotationEditorDirtyCheck = vi.fn();
   const annotations = {
     editingAnnotation,
     isDraftingNewAnnotation: signal(drafting),
     localSaveReason: signal<LocalSaveReason | null>(null),
     saveEditingAnnotation,
     cancelEditingAnnotation,
+    setAnnotationEditorDirtyCheck,
   } as unknown as AnnotationsManager;
-  return { annotations, saveEditingAnnotation, cancelEditingAnnotation };
+  return {
+    annotations,
+    saveEditingAnnotation,
+    cancelEditingAnnotation,
+    setAnnotationEditorDirtyCheck,
+  };
 }
 
 function createChapterVerse(number: number, text: string) {
@@ -202,6 +223,122 @@ describe("CreateAnnotationForm", () => {
     });
 
     expect(container.innerHTML).toBe("");
+  });
+
+  describe("replying", () => {
+    const reply = createAnnotation({
+      id: "reply-draft",
+      verseNumber: 2,
+      data: {
+        type: "comment",
+        html: "",
+        replyTo: "parent",
+        userId: "user-1",
+      },
+    });
+    const parentBy = (userId: string) =>
+      createAnnotation({
+        id: "parent",
+        verseNumber: 2,
+        data: { type: "comment", html: "<p>The parent note</p>", userId },
+      });
+
+    async function renderReply(visibleNotes: Annotation[], draft = reply) {
+      const mock = createMockAnnotationsManager(draft);
+      Object.assign(mock.annotations, {
+        visibleAnnotationsForChapter: () => visibleNotes,
+      });
+      const login = {
+        userId: signal<string | null>("user-1"),
+        getUserProfile: vi.fn().mockResolvedValue({ name: "Ana" }),
+      } as unknown as LoginManager;
+      await act(async () => {
+        render(
+          <CreateAnnotationForm
+            annotations={mock.annotations}
+            tabs={createMockTabsManager(createChapterData())}
+            toast={vi.fn()}
+            onClose={vi.fn()}
+            login={login}
+          />,
+          container
+        );
+        await flushLazyLoad();
+      });
+    }
+
+    const headerTitle = () =>
+      container.querySelector(".sb-discover-panel-header .sb-discover-title")
+        ?.textContent;
+
+    it("names the author of the note being answered, and shows that note", async () => {
+      await renderReply([parentBy("friend-user")]);
+
+      expect(headerTitle()).toBe("Reply to Ana");
+      const preview = container.querySelector(".sb-reply-parent-preview");
+      expect(
+        preview?.querySelector(".sb-annotation-item-preview")?.textContent
+      ).toBe("The parent note");
+      expect(
+        preview?.querySelector(".sb-annotation-comment-author-name")
+          ?.textContent
+      ).toBe("Ana");
+      expect(
+        container.querySelector(".sb-settings-save-button")?.textContent
+      ).toBe("Reply");
+    });
+
+    it("is just 'Reply' when answering your own note", async () => {
+      await renderReply([parentBy("user-1")]);
+
+      expect(headerTitle()).toBe("Reply");
+    });
+
+    it("is just 'Reply', with nothing quoted, when the note being answered is no longer shown", async () => {
+      await renderReply([]);
+
+      expect(headerTitle()).toBe("Reply");
+      expect(container.querySelector(".sb-reply-parent-preview")).toBeNull();
+    });
+
+    it("names the author the reply itself records when the note being answered isn't loaded", async () => {
+      await renderReply([], {
+        ...reply,
+        data: { ...reply.data, replyToUserId: "friend-user" },
+      });
+
+      expect(headerTitle()).toBe("Reply to Ana");
+      expect(container.querySelector(".sb-reply-parent-preview")).toBeNull();
+    });
+
+    it("shows the reply being answered, not the thread's note, when replying to a reply", async () => {
+      const friendReply = createAnnotation({
+        id: "friend-reply",
+        verseNumber: 2,
+        data: {
+          type: "comment",
+          html: "<p>The friend's reply</p>",
+          replyTo: "parent",
+          userId: "friend-user",
+        },
+      });
+      await renderReply([parentBy("user-1"), friendReply], {
+        ...reply,
+        data: {
+          ...reply.data,
+          replyToUserId: "user-1",
+          replyToReply: "friend-reply",
+          replyToReplyUserId: "friend-user",
+        },
+      });
+
+      expect(headerTitle()).toBe("Reply to Ana");
+      expect(
+        container.querySelector(
+          ".sb-reply-parent-preview .sb-annotation-item-preview"
+        )?.textContent
+      ).toBe("The friend's reply");
+    });
   });
 
   describe("header", () => {
@@ -376,6 +513,91 @@ describe("CreateAnnotationForm", () => {
 
       expect(onClose).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("registers a dirty check while mounted and clears it on unmount", async () => {
+    const { annotations, setAnnotationEditorDirtyCheck } =
+      createMockAnnotationsManager(
+        createAnnotation({ data: { type: "comment", html: "<p>Saved</p>" } })
+      );
+    const tabs = createMockTabsManager();
+
+    await act(async () => {
+      render(
+        <CreateAnnotationForm
+          onClose={vi.fn()}
+          annotations={annotations}
+          tabs={tabs}
+          toast={vi.fn()}
+          login={createMockLogin()}
+        />,
+        container
+      );
+      await flushLazyLoad();
+    });
+
+    expect(setAnnotationEditorDirtyCheck).toHaveBeenCalled();
+    const check = setAnnotationEditorDirtyCheck.mock.calls.find(
+      (call) => typeof call[0] === "function"
+    )?.[0];
+    expect(typeof check).toBe("function");
+    // Untouched editor matches the baseline snapshot taken on mount.
+    expect(check!()).toBe(false);
+    // Mutate the stub the same way TipTap would after typing.
+    fakeEditor!.getHTML = () => "<p>Changed</p>";
+    expect(check!()).toBe(true);
+
+    await act(async () => {
+      render(null, container);
+    });
+    expect(setAnnotationEditorDirtyCheck).toHaveBeenLastCalledWith(null);
+  });
+
+  it("detects typing as dirty on a second open, after the editor code is already loaded", async () => {
+    // First open: lazily loads the editor; baseline seeds from onEditor.
+    const { annotations, setAnnotationEditorDirtyCheck } =
+      createMockAnnotationsManager(
+        createAnnotation({
+          id: "ann-first",
+          data: { type: "comment", html: "" },
+        })
+      );
+    const tabs = createMockTabsManager();
+
+    await act(async () => {
+      render(
+        <CreateAnnotationForm
+          onClose={vi.fn()}
+          annotations={annotations}
+          tabs={tabs}
+          toast={vi.fn()}
+          login={createMockLogin()}
+        />,
+        container
+      );
+      await flushLazyLoad();
+    });
+
+    // Switch to a second note — editor code is already loaded, so the editor
+    // mounts immediately and its effect runs before the form's effect.
+    annotations.editingAnnotation.value = createAnnotation({
+      id: "ann-second",
+      data: { type: "comment", html: "" },
+    });
+    await act(async () => {
+      await flushLazyLoad();
+    });
+
+    const check = setAnnotationEditorDirtyCheck.mock.calls
+      .filter((call) => typeof call[0] === "function")
+      .at(-1)?.[0];
+    expect(typeof check).toBe("function");
+    // Fresh note: untouched editor should report clean.
+    expect(check!()).toBe(false);
+    // User types something into the second note.
+    fakeEditor!.getHTML = () => "<p>Draft on second note</p>";
+    // Must report dirty — this was broken before the fix.
+    expect(check!()).toBe(true);
   });
 
   it("disables Save while the editor is empty, and enables it once typed", async () => {
@@ -744,7 +966,7 @@ describe("CreateAnnotationForm", () => {
       await flushLazyLoad();
     });
 
-    expect(latestAutofocus).toBe("end");
+    expect(latestAutofocus).toBe("start");
   });
 
   it("autofocuses the editor when editing an existing annotation", async () => {
@@ -769,7 +991,7 @@ describe("CreateAnnotationForm", () => {
       await flushLazyLoad();
     });
 
-    expect(latestAutofocus).toBe("end");
+    expect(latestAutofocus).toBe("start");
   });
 
   describe("local save notice", () => {
