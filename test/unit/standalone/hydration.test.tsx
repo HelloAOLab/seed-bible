@@ -134,6 +134,7 @@ async function renderSsrDocument(
 
 describe("client hydration", () => {
   let originalFetch: typeof globalThis.fetch;
+  let disposables: Array<{ dispose(): void }> = [];
 
   beforeEach(() => {
     originalFetch = globalThis.fetch;
@@ -144,6 +145,16 @@ describe("client hydration", () => {
   });
 
   afterEach(() => {
+    // Unmount any Preact tree hydrated/rendered onto #app so its effects and
+    // signal subscriptions don't fire after jsdom tears down document.
+    const appEl = document.getElementById("app");
+    if (appEl) render(null, appEl);
+
+    // Dispose every state created in this test so their effects and signal
+    // subscriptions stop immediately rather than racing with jsdom teardown.
+    for (const s of disposables) s.dispose();
+    disposables = [];
+
     globalThis.fetch = originalFetch;
     localStorage.clear();
     vi.unstubAllGlobals();
@@ -225,6 +236,7 @@ describe("client hydration", () => {
       apiResponseSnapshot,
       initialCustomizationSeed: readInjectedCustomizationSeed(),
     });
+    disposables.push(state);
 
     await Promise.all([
       state.i18n.ready,
@@ -282,6 +294,7 @@ describe("client hydration", () => {
     const config = readInjectedConfig();
     const apiResponseSnapshot = readInjectedApiResponseSnapshot();
     const state = createSeedBibleState({ config, apiResponseSnapshot });
+    disposables.push(state);
     await Promise.all([
       state.i18n.ready,
       Promise.all(
@@ -881,6 +894,7 @@ describe("client hydration with a shared customization link", () => {
   const path = `${PATH}&customization=owner.customization_shared`;
 
   let originalFetch: typeof globalThis.fetch;
+  let disposables: Array<{ dispose(): void }> = [];
   beforeEach(() => {
     originalFetch = globalThis.fetch;
     // The server and client renders share this process, so an icon an earlier
@@ -889,6 +903,13 @@ describe("client hydration with a shared customization link", () => {
     resetSeedBibleIconIntroForTests();
   });
   afterEach(() => {
+    // Unmount any Preact tree and dispose states so their signal subscriptions
+    // don't fire after jsdom tears down document.
+    const appEl = document.getElementById("app");
+    if (appEl) render(null, appEl);
+    for (const s of disposables) s.dispose();
+    disposables = [];
+
     globalThis.fetch = originalFetch;
     localStorage.clear();
     vi.unstubAllGlobals();
@@ -925,6 +946,7 @@ describe("client hydration with a shared customization link", () => {
       apiResponseSnapshot: readInjectedApiResponseSnapshot(),
       initialCustomizationSeed: readInjectedCustomizationSeed(),
     });
+    disposables.push(state);
     await Promise.all([
       state.i18n.ready,
       Promise.all(

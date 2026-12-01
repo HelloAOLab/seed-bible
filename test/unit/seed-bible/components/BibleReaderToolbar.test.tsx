@@ -2132,6 +2132,9 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     await act(async () => {
       item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
+    // closeMoreMenu defers focus to a rAF so panels opened by onSelect can
+    // install their own focus effect first. Drain that frame before asserting.
+    await new Promise<void>((resolve) => requestAnimationFrame(resolve));
 
     expect(container.querySelector(".sb-more-menu")).toBeNull();
     expect(document.activeElement).toBe(button);

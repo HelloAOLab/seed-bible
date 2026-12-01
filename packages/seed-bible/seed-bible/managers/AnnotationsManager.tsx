@@ -139,8 +139,13 @@ export interface AnnotationsManager {
    * from the reader's current text selection when one exists for that
    * chapter. No-op (with a console warning) when signed out and login is
    * declined, or when there is no active chapter to attach to.
+   *
+   * Pass `source: "discover"` when triggered from the Discover pane so that
+   * focus returns to the pane's create button after the editor closes. Omit
+   * it (or pass nothing) when triggered from the verse toolbar; in that case
+   * the toolbar button is still in the DOM and focus returns there naturally.
    */
-  createNewAnnotation: () => Promise<void>;
+  createNewAnnotation: (source?: "discover") => Promise<void>;
 
   /**
    * Starts a reply to `parent` and switches the pane to the create/edit view.
@@ -1741,7 +1746,8 @@ export function createAnnotationsManager(
     tab: ReaderTab,
     bookId: string,
     chapterNumber: number,
-    userId: string | null
+    userId: string | null,
+    source?: "discover"
   ): void => {
     const now = Date.now();
     isDraftingNewAnnotation.value = true;
@@ -1763,7 +1769,9 @@ export function createAnnotationsManager(
         updatedAtMs: now,
       },
     });
-    editorReturnFocus = { kind: "create" };
+    if (source === "discover") {
+      editorReturnFocus = { kind: "create" };
+    }
     rememberViewBeforeEditing();
     discover.view.value = "create_annotation";
   };
@@ -1791,7 +1799,7 @@ export function createAnnotationsManager(
     return { userId };
   };
 
-  const createNewAnnotation = async (): Promise<void> => {
+  const createNewAnnotation = async (source?: "discover"): Promise<void> => {
     const author = await resolveNewNoteAuthor();
 
     if (!author) {
@@ -1811,7 +1819,13 @@ export function createAnnotationsManager(
     // Opening a new draft while another note is mid-edit would otherwise
     // replace it (and drop typed text) without asking.
     runAfterLeavingAnnotationEditor(() => {
-      beginNewAnnotationDraft(tab, bookId, chapterNumber, author.userId);
+      beginNewAnnotationDraft(
+        tab,
+        bookId,
+        chapterNumber,
+        author.userId,
+        source
+      );
     });
   };
 

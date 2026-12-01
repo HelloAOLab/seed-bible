@@ -175,7 +175,9 @@ function DiscoverCreateMenu(props: { state: SeedBibleState }) {
         </Button>
       )}
     >
-      <ContextMenuItem onClick={() => void annotations.createNewAnnotation()}>
+      <ContextMenuItem
+        onClick={() => void annotations.createNewAnnotation("discover")}
+      >
         <MaterialIcon className="sb-context-menu-item-icon">
           edit_note
         </MaterialIcon>
@@ -424,7 +426,9 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
                 shape="pill"
                 icon="add"
                 className="sb-dcp-create-btn"
-                onClick={() => void state.annotations.createNewAnnotation()}
+                onClick={() =>
+                  void state.annotations.createNewAnnotation("discover")
+                }
               >
                 {t("create-playlist", {
                   defaultValue: "Create",

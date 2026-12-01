@@ -1017,7 +1017,7 @@ export function AnnotationsSection(props: {
           <button
             type="button"
             className="sb-discover-empty-action"
-            onClick={() => void annotations.createNewAnnotation()}
+            onClick={() => void annotations.createNewAnnotation("discover")}
           >
             {t("discover-annotations-empty-create", {
               defaultValue: "Create a note",
