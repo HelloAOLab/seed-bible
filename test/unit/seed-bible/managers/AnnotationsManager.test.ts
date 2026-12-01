@@ -31,6 +31,7 @@ import {
   createFriendReadLimiter,
   FRIEND_READ_TIMEOUT_MS,
 } from "@packages/seed-bible/seed-bible/managers/friendContentFreshness";
+import type { TranslationBooks } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { Mock, Mocked } from "vitest";
 
 function createCommentAnnotation(
@@ -67,6 +68,7 @@ function createMockTab(
     id: overrides.id ?? "tab-1",
     readingState: {
       translationId: signal("BSB"),
+      translationBooks: signal<TranslationBooks | null>(null),
       bookId: signal(overrides.bookId === undefined ? "GEN" : overrides.bookId),
       chapterNumber: signal(overrides.chapterNumber ?? 1),
       selectedVerses,
@@ -1495,14 +1497,28 @@ describe("AnnotationsManager", () => {
     });
 
     describe("when the reader switches translation mid-draft", () => {
+      function catalog(...books: Array<[id: string, chapters: number]>) {
+        return {
+          books: books.map(([id, numberOfChapters]) => ({
+            id,
+            firstChapterNumber: 1,
+            numberOfChapters,
+          })),
+        } as unknown as TranslationBooks;
+      }
+      const fullBible = catalog(["GEN", 50], ["EXO", 40], ["JHN", 21]);
+      const newTestamentOnly = catalog(["MAT", 28], ["JHN", 21]);
+
       // Signing in mid-draft does this when the account prefers another
       // translation: the reader moves to it and clears its selection in one
-      // go, the same way `BibleReadingManager` applies a new position.
+      // go, the same way `BibleReadingManager` applies a new position. The
+      // reader's book catalog follows the translation in the same step.
       async function draftOnVerse3ThenSwitchTranslation(
         landsOn: { bookId: string; chapterNumber: number } = {
           bookId: "GEN",
           chapterNumber: 1,
-        }
+        },
+        books: TranslationBooks | null = fullBible
       ) {
         tab = createMockTab({
           bookId: "GEN",
@@ -1517,6 +1533,9 @@ describe("AnnotationsManager", () => {
 
         batch(() => {
           tab.readingState.translationId.value = "KJV";
+          (
+            tab.readingState.translationBooks as Signal<TranslationBooks | null>
+          ).value = books;
           tab.readingState.bookId.value = landsOn.bookId;
           tab.readingState.chapterNumber.value = landsOn.chapterNumber;
           tab.readingState.clearSelectedVerses();
@@ -1555,10 +1574,10 @@ describe("AnnotationsManager", () => {
       it("stays on its passage when the new translation lacks the book and the reader falls back to another", async () => {
         // A New Testament-only translation has no Genesis, so the reader lands
         // on its first book instead.
-        const manager = await draftOnVerse3ThenSwitchTranslation({
-          bookId: "MAT",
-          chapterNumber: 1,
-        });
+        const manager = await draftOnVerse3ThenSwitchTranslation(
+          { bookId: "MAT", chapterNumber: 1 },
+          newTestamentOnly
+        );
 
         expect(manager.editingAnnotation.value).toMatchObject({
           bookId: "GEN",
@@ -1575,10 +1594,10 @@ describe("AnnotationsManager", () => {
       });
 
       it("moves to a verse selected in the book the reader fell back to", async () => {
-        const manager = await draftOnVerse3ThenSwitchTranslation({
-          bookId: "MAT",
-          chapterNumber: 1,
-        });
+        const manager = await draftOnVerse3ThenSwitchTranslation(
+          { bookId: "MAT", chapterNumber: 1 },
+          newTestamentOnly
+        );
 
         tab.readingState.selectedVerses.value = [
           { bookId: "MAT", chapterNumber: 1, verse: { number: 5 } },
@@ -1612,6 +1631,65 @@ describe("AnnotationsManager", () => {
         expect(manager.editingAnnotation.value).toMatchObject({
           bookId: "GEN",
           chapterNumber: 2,
+          verseNumbers: null,
+        });
+      });
+
+      it("follows the reader to a passage opened in another translation that also has the note's passage", async () => {
+        // Back to a page read in another translation, or a link to a passage
+        // in a specific translation: the user chose to go there.
+        const manager = await draftOnVerse3ThenSwitchTranslation({
+          bookId: "JHN",
+          chapterNumber: 3,
+        });
+
+        await writeAndSave(manager, "<p>For God so loved the world</p>");
+
+        expect(manager.getAnnotationsForChapter("JHN", 3).value).toMatchObject([
+          { verseNumber: null, verseNumbers: null },
+        ]);
+        expect(manager.getAnnotationsForChapter("GEN", 1).value).toEqual([]);
+      });
+
+      it("stays on its passage when the new translation has the book but not its chapter", async () => {
+        // Psalm 151 is only in some translations; one without it sends the
+        // reader to the book's first chapter.
+        tab = createMockTab({
+          bookId: "PSA",
+          chapterNumber: 151,
+          selectedVerses: [
+            { bookId: "PSA", chapterNumber: 151, verse: { number: 3 } },
+          ],
+        });
+        tabs = createMockTabsManager(tab);
+        const manager = createManager();
+        await manager.createNewAnnotation();
+
+        batch(() => {
+          tab.readingState.translationId.value = "KJV";
+          (
+            tab.readingState.translationBooks as Signal<TranslationBooks | null>
+          ).value = catalog(["PSA", 150]);
+          tab.readingState.chapterNumber.value = 1;
+          tab.readingState.clearSelectedVerses();
+        });
+
+        expect(manager.editingAnnotation.value).toMatchObject({
+          bookId: "PSA",
+          chapterNumber: 151,
+          verseNumbers: [3],
+        });
+      });
+
+      it("follows the reader when the new translation's catalog isn't known", async () => {
+        const manager = await draftOnVerse3ThenSwitchTranslation(
+          { bookId: "JHN", chapterNumber: 3 },
+          null
+        );
+
+        expect(manager.editingAnnotation.value).toMatchObject({
+          bookId: "JHN",
+          chapterNumber: 3,
           verseNumbers: null,
         });
       });

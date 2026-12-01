@@ -13,6 +13,7 @@ import type { CasualOSManager } from "./OsManager";
 import type { DiscoverManager, DiscoverView } from "./DiscoverManager";
 import type { ReaderTab, TabsManager } from "./TabsManager";
 import type { TranslationBookChapter } from "./FreeUseBibleAPI";
+import { catalogContainsPassage } from "./bookChapters";
 import {
   createFriendContentFreshness,
   SkippedFriendRead,
@@ -1457,18 +1458,30 @@ export function createAnnotationsManager(
     lastTranslationId = translationId;
     lastBookId = bookId;
     lastChapterNumber = chapterNumber;
-    // A translation switch is not the user choosing another passage, so it
-    // never moves the draft. It clears the reader's selection, and it can
-    // also change the book or chapter: a translation without the current book
-    // falls back to its first one, and a missing chapter is clamped. Signing
-    // in mid-draft does this when the account prefers another translation.
-    // The draft stays put until the user selects verses, navigates, or
-    // switches reader; the effect re-runs on every draft edit (including the
-    // text written in just before saving), so one run's guard isn't enough.
+    // A translation switch clears the reader's selection, and when the new
+    // translation lacks the draft's passage it also moves the reader: a missing
+    // book falls back to the translation's first one, and a missing chapter is
+    // clamped. Signing in mid-draft does this when the account prefers another
+    // translation. Neither is the user choosing another passage, so the draft
+    // stays put until they select verses, navigate, or switch reader. A switch
+    // that lands elsewhere in a translation that has the draft's passage (Back,
+    // or a link to a passage in another translation) was the user's choice,
+    // and the draft follows. Without a catalog there can't have been a
+    // fallback, since that needs one. The effect re-runs on every draft edit
+    // (including the text written in just before saving), so one run's guard
+    // isn't enough.
     if (targeting.verseNumbers !== null || !sameReader) {
       keepDraftUntilSelectionChanges = false;
     } else if (switchedTranslation) {
-      keepDraftUntilSelectionChanges = true;
+      const books = readingState.translationBooks.peek()?.books ?? null;
+      keepDraftUntilSelectionChanges =
+        !readerMoved ||
+        (books !== null &&
+          !catalogContainsPassage(
+            books,
+            current.bookId,
+            current.chapterNumber
+          ));
     } else if (readerMoved) {
       keepDraftUntilSelectionChanges = false;
     }
