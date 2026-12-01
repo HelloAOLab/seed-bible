@@ -3318,7 +3318,11 @@ describe("BibleReader", () => {
     const sideColumn = container.querySelector(
       ".sb-bible-reader-content > .sb-bible-reader-side-column"
     );
-    expect(sideColumn?.firstElementChild).toBe(player());
+    expect(sideColumn?.contains(player())).toBe(true);
+    expect(
+      player()!.compareDocumentPosition(discoverPanel!) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(player()?.textContent).toContain("Genesis Overview");
     expect(player()?.textContent).toContain("Bible Project");
     const src = new URL(player()!.querySelector("iframe")!.src);

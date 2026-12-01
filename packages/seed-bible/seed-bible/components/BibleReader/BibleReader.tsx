@@ -93,6 +93,7 @@ import { VerseReferenceText } from "../../app/verseReferenceLink";
 import { flingSafeTapHandlers } from "../../app/flingSafeTap";
 import { DiscoverContentPanel } from "../Discover/DiscoverContentPanel";
 import { InlineVideoPanel } from "../Discover/InlineVideoPanel";
+import { usePublishSlotHeight } from "./usePublishSlotHeight";
 import {
   ReturnToStepButton,
   ScriptureNotePopover,
@@ -3153,6 +3154,7 @@ export function BibleReader(props: BibleReaderProps) {
   const prefersReducedMotionValue = prefersReducedMotion.value || undefined;
 
   const isMinimalEmbed = state?.app.isMinimalEmbed?.value ?? false;
+  const mobileHeaderHidden = !isMinimalEmbed && !!mobileChrome?.isScrolled;
   const isCompactReader =
     state?.app.isCompactReader?.value ?? state?.app.isMobile.value ?? false;
 
@@ -4188,6 +4190,7 @@ export function BibleReader(props: BibleReaderProps) {
         onClose={state.discover.closeInlineVideo}
       />
     ) : null;
+  const inlineVideoSlotRef = usePublishSlotHeight();
   const discoverBelow = readingState.discoverContentPanelInline.value === false;
 
   // Playback opens on the selected tab only. Other slots in a split view
@@ -4241,9 +4244,7 @@ export function BibleReader(props: BibleReaderProps) {
         <Fragment key="mobile">
           <div
             className={`sb-bible-reader-mobile-header${
-              !isMinimalEmbed && mobileChrome?.isScrolled
-                ? " sb-bible-reader-mobile-header-hidden"
-                : ""
+              mobileHeaderHidden ? " sb-bible-reader-mobile-header-hidden" : ""
             }`}
           >
             {!isMinimalEmbed && state.playlists.playing.value ? (
@@ -4406,7 +4407,14 @@ export function BibleReader(props: BibleReaderProps) {
             }`}
           >
             {inlineVideoPanel ? (
-              <div className="sb-reader-mobile-inline-video">
+              <div
+                ref={inlineVideoSlotRef}
+                className={`sb-inline-video-slot${
+                  mobileHeaderHidden
+                    ? " sb-inline-video-slot--header-hidden"
+                    : ""
+                }`}
+              >
                 {inlineVideoPanel}
               </div>
             ) : null}
@@ -4572,7 +4580,11 @@ export function BibleReader(props: BibleReaderProps) {
               Discover panel lays out exactly as a direct child. It's always
               rendered so opening a video doesn't remount (and reset) it. */}
             <div className="sb-bible-reader-side-column">
-              {inlineVideoPanel}
+              {inlineVideoPanel ? (
+                <div ref={inlineVideoSlotRef} className="sb-inline-video-slot">
+                  {inlineVideoPanel}
+                </div>
+              ) : null}
               {extraContent}
             </div>
           </div>

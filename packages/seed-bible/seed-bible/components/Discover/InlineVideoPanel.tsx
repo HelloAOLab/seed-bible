@@ -1,5 +1,5 @@
 import "./InlineVideoPanel.css";
-import { useCallback, useRef, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { DiscoverInlineVideo } from "../../managers/DiscoverManager";
 import { resolveLinkMedia } from "../../managers/resolveLinkMedia";
@@ -15,34 +15,6 @@ import { PlaylistLinkContent } from "../PlaylistLinkContent/PlaylistLinkContent"
 const resumePositions = new WeakMap<DiscoverInlineVideo, number>();
 
 /**
- * Publishes the panel's height as `--sb-inline-video-height` on its parent,
- * so the compact Discover panel stacked under it on desktop can stick just
- * below it instead of sliding underneath.
- */
-function usePublishHeight() {
-  const cleanupRef = useRef<(() => void) | null>(null);
-
-  return useCallback((panel: HTMLElement | null) => {
-    cleanupRef.current?.();
-    cleanupRef.current = null;
-    const parent = panel?.parentElement;
-    if (!panel || !parent || typeof ResizeObserver === "undefined") return;
-
-    const observer = new ResizeObserver(() => {
-      parent.style.setProperty(
-        "--sb-inline-video-height",
-        `${Math.ceil(panel.getBoundingClientRect().height)}px`
-      );
-    });
-    observer.observe(panel);
-    cleanupRef.current = () => {
-      observer.disconnect();
-      parent.style.removeProperty("--sb-inline-video-height");
-    };
-  }, []);
-}
-
-/**
  * The reader's inline video player: a discovered video playing beside the
  * scripture (or above it on an upright phone) instead of in a modal, so the
  * reader can follow along in the text while it plays. BibleReader decides
@@ -54,18 +26,13 @@ export function InlineVideoPanel(props: {
 }) {
   const { video, onClose } = props;
   const { t } = useI18n();
-  const panelRef = usePublishHeight();
   // Read once: the position keeps updating while this player plays, and
   // feeding it back into the player's URL would reload it.
   const [startAt] = useState(() => resumePositions.get(video));
   const isVideo = resolveLinkMedia(video.url).kind !== "link";
 
   return (
-    <section
-      ref={panelRef}
-      className="sb-inline-video"
-      aria-label={video.title}
-    >
+    <section className="sb-inline-video" aria-label={video.title}>
       <div className="sb-inline-video-header">
         <div className="sb-inline-video-heading">
           <span className="sb-inline-video-title" dir="auto">

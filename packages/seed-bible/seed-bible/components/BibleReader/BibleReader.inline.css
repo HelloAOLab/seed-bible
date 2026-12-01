@@ -476,31 +476,45 @@
 }
 
 /* Holds the swipe viewport and, while a discovered video plays inline, the
-   player above the chapter, so the text starts below it and scrolls on its
-   own. (A phone held sideways is wider than the compact layout, so it gets
-   the desktop layout's side-by-side rule further down.) */
+   player above the chapter. (A phone held sideways is wider than the compact
+   layout, so it gets the desktop layout's side-by-side rule further down.) */
 .sb-reader-mobile-body {
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
+  position: relative;
   width: 100%;
   min-height: 0;
+  overflow: clip;
 }
 
-/* The mobile header floats over the top of this column; the top padding
-   keeps the player clear of it. It stays put when the header slides away:
-   giving that room back would resize the chapter below and make the verses
-   jump while the reader scrolls. */
-.sb-reader-mobile-inline-video {
-  flex: none;
+/* The player floats over the top of the chapter, as the mobile header does,
+   and slides up with the header when it hides. Moving it with `transform`
+   leaves the chapter's size alone, so the verses never shift: the room the
+   player gives up just shows more of the text scrolling behind it. The solid
+   strip hides that text around the card's rounded corners. */
+.sb-reader-mobile-body > .sb-inline-video-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
   padding: 3.25rem 0.75rem 0.5rem;
+  background: var(--sb-reader-background);
+  transition: transform var(--sb-duration-slow) ease;
 }
 
-/* The header sits over the player now, not the chapter. */
+/* Matches the mobile header's slide (see `.sb-bible-reader-mobile-header`),
+   leaving the same 0.5rem above the card as below it. */
+.sb-reader-mobile-body > .sb-inline-video-slot--header-hidden {
+  transform: translateY(-2.75rem);
+}
+
+/* The chapter starts below the player; the slot publishes its height. */
 .sb-bible-reader-mobile
   .sb-reader-mobile-body--inline-video
   .sb-reader-swipe-panel {
-  padding-top: 0.5rem;
+  padding-top: var(--sb-inline-video-height, 2.5rem);
 }
 
 .sb-reader-swipe-viewport {
@@ -1426,19 +1440,27 @@
 
 /* Too narrow for a side column (a tablet held upright, a narrow window): the
    player goes above the scripture and stays there while the chapter scrolls
-   under it. */
-.sb-bible-reader-content--inline-video .sb-inline-video {
+   under it. The slot is a solid strip the width of the reader, so the text
+   disappears under it instead of showing around the card's rounded corners. */
+.sb-bible-reader-content--inline-video .sb-inline-video-slot {
   order: -1;
+  box-sizing: border-box;
   width: 100%;
-  max-width: var(--sb-scripture-width, 68ch);
+  padding-bottom: 0.5rem;
+  background: var(--sb-reader-background);
   position: sticky;
   top: 0;
   z-index: 1;
+
+  & > .sb-inline-video {
+    max-width: var(--sb-scripture-width, 68ch);
+    margin-inline: auto;
+  }
 }
 
 /* Beside the scripture, above the compact Discover panel, both sticking while
-   the chapter scrolls. The panel sticks just below the player (its height is
-   published by InlineVideoPanel), so the two never overlap. */
+   the chapter scrolls. The panel sticks just below the player (the slot
+   publishes its height), so the two never overlap. */
 @media (min-width: 1024px) {
   .sb-bible-reader-content--inline-video:not(
       .sb-bible-reader-content--discover-below
@@ -1451,8 +1473,10 @@
     min-width: 18rem;
     max-width: 22.5rem;
 
-    & > .sb-inline-video {
+    & > .sb-inline-video-slot {
       top: 1rem;
+      padding-bottom: 0;
+      background: none;
     }
 
     & > .sb-bible-reader-discover-panel {
@@ -1473,13 +1497,15 @@
     flex-direction: row;
     flex-wrap: wrap;
 
-    & .sb-inline-video {
+    & .sb-inline-video-slot {
       order: 0;
       flex: 1 1 0;
       align-self: flex-start;
       min-width: 18rem;
       max-width: 22.5rem;
       top: 1rem;
+      padding-bottom: 0;
+      background: none;
     }
 
     /* `contain` keeps the panel's one-line item descriptions from setting
@@ -1511,11 +1537,13 @@
       min-width: 0;
     }
 
-    & .sb-inline-video {
+    & .sb-inline-video-slot {
       order: 0;
       flex: 0 0 min(45%, 22.5rem);
       align-self: flex-start;
       top: 0.5rem;
+      padding-bottom: 0;
+      background: none;
     }
 
     /* `contain` keeps the panel's one-line item descriptions from setting
