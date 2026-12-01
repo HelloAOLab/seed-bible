@@ -94,6 +94,7 @@ import { flingSafeTapHandlers } from "../../app/flingSafeTap";
 import { DiscoverContentPanel } from "../Discover/DiscoverContentPanel";
 import { InlineVideoPanel } from "../Discover/InlineVideoPanel";
 import { usePublishSlotHeight } from "./usePublishSlotHeight";
+import { useWidthAtLeast } from "./useWidthAtLeast";
 import {
   ReturnToStepButton,
   ScriptureNotePopover,
@@ -4240,6 +4241,10 @@ export function BibleReader(props: BibleReaderProps) {
       />
     ) : null;
   const inlineVideoSlotRef = usePublishSlotHeight();
+  // The scripture's minimum width, the side column's, and the gap between
+  // them (BibleReader.inline.css): below this a video beside the text would
+  // wrap under the whole chapter, so it goes above the text instead.
+  const [readerContentRef, hasRoomBeside] = useWidthAtLeast(40);
   const discoverBelow =
     readingState.discoverContentPanelInline.value === false || compareStepShown;
 
@@ -4619,9 +4624,12 @@ export function BibleReader(props: BibleReaderProps) {
             )}
           </div>
           <div
+            ref={readerContentRef}
             className={`sb-bible-reader-content${
               discoverBelow ? " sb-bible-reader-content--discover-below" : ""
-            }${inlineVideoPanel ? " sb-bible-reader-content--inline-video" : ""}`}
+            }${inlineVideoPanel ? " sb-bible-reader-content--inline-video" : ""}${
+              hasRoomBeside ? " sb-bible-reader-content--room-beside" : ""
+            }`}
           >
             <div className="sb-bible-reader-main-content">
               {renderMainContent()}

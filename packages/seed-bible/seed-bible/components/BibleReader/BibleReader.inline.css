@@ -1341,8 +1341,9 @@
   display: contents;
 }
 
-/* Too narrow for a side column (a tablet held upright, a narrow window): the
-   player goes above the scripture and stays there while the chapter scrolls
+/* Too narrow for a side column (a tablet held upright, a narrow window, a
+   reader narrowed by a side pane or split view): the player goes above the
+   scripture and stays there while the chapter scrolls
    under it. The slot is a solid strip the width of the reader, so the text
    disappears under it instead of showing around the card's rounded corners.
    Its top padding keeps the card's border clear of the reader's top edge once
@@ -1366,9 +1367,13 @@
 
 /* Beside the scripture, above the compact Discover panel, both sticking while
    the chapter scrolls. The panel sticks just below the player (the slot
-   publishes its height), so the two never overlap. */
+   publishes its height), so the two never overlap. Only when the reader
+   itself has room (`--room-beside`, measured by BibleReader): a side pane or
+   a split view can narrow it on a wide window, and then the player goes
+   above the text as in a narrow window, rather than wrapping under the
+   whole chapter. */
 @media (min-width: 1024px) {
-  .sb-bible-reader-content--inline-video:not(
+  .sb-bible-reader-content--inline-video.sb-bible-reader-content--room-beside:not(
       .sb-bible-reader-content--discover-below
     )
     > .sb-bible-reader-side-column {
@@ -1400,7 +1405,7 @@
 
   /* The Discover panel is set to sit below the scripture: the player still
      goes beside it, and the panel wraps onto a line of its own. */
-  .sb-bible-reader-content--inline-video.sb-bible-reader-content--discover-below {
+  .sb-bible-reader-content--inline-video.sb-bible-reader-content--room-beside.sb-bible-reader-content--discover-below {
     flex-direction: row;
     flex-wrap: wrap;
 
