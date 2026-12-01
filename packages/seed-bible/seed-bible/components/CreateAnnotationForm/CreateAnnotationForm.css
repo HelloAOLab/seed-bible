@@ -1,3 +1,8 @@
+.sb-annotation-form-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .sb-annotation-editor {
   /* The pane body is a scrolling flex column, and `.sb-text-input`'s own
      min-height drops the "never shrink below the content" default, so
