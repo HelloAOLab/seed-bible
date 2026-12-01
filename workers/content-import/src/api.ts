@@ -5,6 +5,7 @@ import {
   type ImportItemInput,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import { normalizeContentUrl } from "../../../packages/seed-bible/seed-bible/managers/customContent/normalizeUrl";
+import { parsePlaylistId } from "../../../packages/seed-bible/seed-bible/managers/customContent/youtubePlaylist";
 import { createCasualOSClient, isFatalSessionError } from "./casualos";
 import type { WorkerDeps } from "./deps";
 import {
@@ -35,6 +36,7 @@ import {
   sessionKeyFingerprint,
   sessionKeyUserId,
 } from "./sessionKeys";
+import { lookUpPlaylist } from "./youtube";
 
 /** How long a checked session key is trusted before asking CasualOS again. */
 const AUTH_CACHE_MS = 60 * 1000;
@@ -332,6 +334,15 @@ async function route(
     if (request.method === "POST" && siteMatch[2] === "pick") {
       return pickSitePages(request, env, deps, caller, job);
     }
+  }
+
+  const playlistMatch = path.match(/^\/playlists\/([^/]+)$/);
+  if (request.method === "GET" && playlistMatch) {
+    const id = parsePlaylistId(decodeURIComponent(playlistMatch[1]!));
+    if (!id) {
+      throw new HttpError(400, "invalid_playlist", "That isn't a playlist.");
+    }
+    return { body: await lookUpPlaylist(env, deps, id), status: 200 };
   }
 
   if (request.method === "POST" && path === "/publish") {

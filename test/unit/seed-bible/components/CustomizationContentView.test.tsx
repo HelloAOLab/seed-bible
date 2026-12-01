@@ -470,6 +470,25 @@ describe("CustomizationContentView", () => {
           };
           return progress;
         }),
+        getPlaylist: vi.fn(async (_key: string, id: string) => ({
+          id,
+          title: "LUMO: The Gospel of Mark",
+          description: "",
+          channelTitle: "LUMO",
+          capped: false,
+          videos: [
+            "Gospel of Mark - Chapter 1 | LUMO Gospel Films",
+            "Gospel of Mark - Chapter 2 | LUMO Gospel Films",
+            "Behind the scenes",
+          ].map((title, position) => ({
+            videoId: `video${position}`,
+            url: `https://www.youtube.com/watch?v=video${position}`,
+            title,
+            description: "",
+            position,
+            channelTitle: "LUMO",
+          })),
+        })),
       } satisfies ContentImportService;
       /** The lookup finishes, having found these pages. */
       const listed = (urls: string[]) => {
@@ -620,6 +639,58 @@ describe("CustomizationContentView", () => {
         "item_0",
         "item_1",
       ]);
+    });
+
+    it("looks a YouTube playlist up, shows each video's passage, and imports them with it", async () => {
+      const server = fakeRecordsServer();
+      const { service } = stubImportService();
+      await renderEditor(server, { importService: service });
+      await createLibrary();
+      await click(button("YouTube playlist"));
+
+      await type("Playlist link", "https://www.youtube.com/watch?v=abc");
+      await click(button("Find videos"));
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        "Paste a link to a YouTube playlist"
+      );
+      expect(service.getPlaylist).not.toHaveBeenCalled();
+
+      await type(
+        "Playlist link",
+        "https://youtube.com/playlist?list=PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp&si=x"
+      );
+      await click(button("Find videos"));
+      await waitForCondition(() =>
+        container.textContent!.includes("LUMO: The Gospel of Mark")
+      );
+      expect(service.getPlaylist.mock.calls[0]![1]).toBe(
+        "PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp"
+      );
+      expect(container.textContent).toContain(
+        "2 of 3 videos were matched to a passage."
+      );
+      const rows = [...container.querySelectorAll(".sb-ccl-video")].map(
+        (row) => row.textContent
+      );
+      expect(rows[0]).toContain("Mark 1");
+      expect(rows[1]).toContain("Mark 2");
+      expect(rows[2]).toContain("No passage found");
+
+      await click(button("Import 3 videos"));
+      await waitForCondition(() =>
+        container.textContent!.includes("Importing 0 of 3")
+      );
+      const items = service.startImport.mock.calls[0]![1].items;
+      expect(items[0]).toMatchObject({
+        url: "https://www.youtube.com/watch?v=video0",
+        title: "Gospel of Mark - Chapter 1 | LUMO Gospel Films",
+        author: "LUMO",
+        playlist: { playlistId: "PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp" },
+        references: [
+          { book: "MRK", chapter: 1, source: "explicit", confidence: 1 },
+        ],
+      });
+      expect(items[2].references).toBeUndefined();
     });
 
     it("flags an address that isn't a website on its box, and announces why", async () => {

@@ -135,6 +135,18 @@ async function importOne(
       references = findPageReferences(page);
       classification = { status: "done", at: now };
     }
+  } else if (input.playlist) {
+    details = {
+      title: input.title,
+      description: input.description,
+      image: input.image,
+      author: input.author,
+    };
+    // Passages found from the playlist's titles can depend on the
+    // playlist's own title, which the editor won't have later to redo them.
+    if (references?.length) {
+      classification = { status: "done", at: now };
+    }
   } else {
     const preview = await client.getLinkPreview(input.url);
     details = preview && { ...preview, image: preview.imageUrl };
@@ -172,6 +184,14 @@ async function importOne(
     ...(mediaUrl ? { mediaUrl } : {}),
     categoryIds: input.categoryIds ?? [],
     references: references ?? [],
+    ...(input.playlist
+      ? {
+          origin: {
+            kind: "playlist",
+            playlistId: input.playlist.playlistId,
+          },
+        }
+      : {}),
     ...(input.site
       ? {
           origin: {

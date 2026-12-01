@@ -19,7 +19,10 @@ import {
   contentItemAddress,
   type ContentItem,
 } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
-import type { ImportProgress } from "@packages/seed-bible/seed-bible/managers/customContent/importApi";
+import type {
+  ImportProgress,
+  PlaylistLookup,
+} from "@packages/seed-bible/seed-bible/managers/customContent/importApi";
 import {
   APP_ORIGIN,
   createFakeCasualOS,
@@ -452,6 +455,133 @@ describe("content import worker", () => {
         status: "done",
         done: 1,
       });
+    });
+  });
+
+  describe("YouTube playlists", () => {
+    const PLAYLIST = "PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp";
+
+    function withPlaylist(worker: TestWorker) {
+      worker.youtube.playlists.set(PLAYLIST, {
+        title: "LUMO - Gospel of Mark",
+        channel: "LUMO",
+        items: [
+          ...Array.from({ length: 16 }, (_, i) => ({
+            videoId: `mark${i + 1}`,
+            title: `Gospel of Mark - Chapter ${i + 1} | LUMO Gospel Films`,
+            channel: "LUMO",
+          })),
+          { videoId: "gone", title: "Deleted video" },
+          {
+            videoId: "hidden",
+            title: "Private video",
+            channel: "LUMO",
+            privacy: "private",
+          },
+        ],
+      });
+    }
+
+    it("lists a playlist's public videos in order, page after page", async () => {
+      const { worker, key } = setup();
+      withPlaylist(worker);
+      worker.youtube.pageSize.value = 5;
+      const response = await call(
+        worker,
+        "GET",
+        `/playlists/${encodeURIComponent(`https://youtube.com/playlist?list=${PLAYLIST}&si=x`)}`,
+        { key }
+      );
+      expect(response.status).toBe(200);
+      const playlist = (await response.json()) as PlaylistLookup;
+      expect(playlist).toMatchObject({
+        id: PLAYLIST,
+        title: "LUMO - Gospel of Mark",
+        channelTitle: "LUMO",
+        capped: false,
+      });
+      expect(playlist.videos.map((v) => v.videoId)).toEqual(
+        Array.from({ length: 16 }, (_, i) => `mark${i + 1}`)
+      );
+      expect(playlist.videos[0]).toMatchObject({
+        url: "https://www.youtube.com/watch?v=mark1",
+        title: "Gospel of Mark - Chapter 1 | LUMO Gospel Films",
+        thumbnail: "https://i.ytimg.com/vi/mark1/hq.jpg",
+        channelTitle: "LUMO",
+      });
+    });
+
+    it("says when a playlist doesn't exist, isn't a playlist, or isn't set up", async () => {
+      const { worker, key } = setup();
+      const missing = await call(worker, "GET", "/playlists/PLnothingHere123", {
+        key,
+      });
+      expect(missing.status).toBe(404);
+      expect(await missing.json()).toMatchObject({
+        error: "playlist_not_found",
+      });
+
+      const junk = await call(worker, "GET", "/playlists/nope", { key });
+      expect(junk.status).toBe(400);
+      expect(await junk.json()).toMatchObject({ error: "invalid_playlist" });
+
+      withPlaylist(worker);
+      delete worker.env.YOUTUBE_API_KEY;
+      const off = await call(worker, "GET", `/playlists/${PLAYLIST}`, { key });
+      expect(off.status).toBe(503);
+      expect(await off.json()).toMatchObject({ error: "playlist_unavailable" });
+    });
+
+    it("only answers someone signed in", async () => {
+      const { worker } = setup();
+      withPlaylist(worker);
+      expect((await call(worker, "GET", `/playlists/${PLAYLIST}`)).status).toBe(
+        401
+      );
+    });
+
+    it("saves playlist videos with the details and passages it was given, without previewing them", async () => {
+      const { worker, key, casualos } = setup();
+      await startImport(worker, key, [
+        {
+          url: "https://www.youtube.com/watch?v=mark1",
+          title: "Gospel of Mark - Chapter 1",
+          description: "The beginning of the gospel.",
+          image: "https://i.ytimg.com/vi/mark1/hq.jpg",
+          author: "LUMO",
+          playlist: { playlistId: PLAYLIST },
+          references: [
+            { book: "MRK", chapter: 1, source: "explicit", confidence: 1 },
+          ],
+        },
+        {
+          url: "https://www.youtube.com/watch?v=extra",
+          title: "Behind the scenes",
+          playlist: { playlistId: PLAYLIST },
+        },
+      ]);
+      await worker.drain();
+
+      const items = libraryItems(casualos);
+      const mark = items.find((i) => i.url.endsWith("mark1"));
+      expect(mark).toMatchObject({
+        status: "needs_review",
+        title: "Gospel of Mark - Chapter 1",
+        description: "The beginning of the gospel.",
+        image: "https://i.ytimg.com/vi/mark1/hq.jpg",
+        author: "LUMO",
+        references: [{ book: "MRK", chapter: 1 }],
+        origin: { kind: "playlist", playlistId: PLAYLIST },
+        // Already matched: the editor doesn't redo it without the playlist.
+        classification: { status: "done" },
+      });
+      // A video with no passage yet is left for the editor's usual pass.
+      expect(
+        items.find((i) => i.url.endsWith("extra"))?.classification
+      ).toBeUndefined();
+      expect(casualos.calls.some((c) => c.procedure === "getLinkPreview")).toBe(
+        false
+      );
     });
   });
 
