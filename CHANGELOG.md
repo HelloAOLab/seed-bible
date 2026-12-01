@@ -10,6 +10,8 @@
 
 ### 🐛 Fixed
 
+- Leave a gap between the outline around a verse number that has a note and the words beside it, instead of the outline touching the text. Every verse number now has slightly more space after it.
+
 ### 🗑️ Removed
 
 ## v1.19.0 — 2026-11-23
