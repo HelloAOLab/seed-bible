@@ -6138,6 +6138,106 @@ describe("BibleReaderToolbar — compact embed", () => {
     }
   });
 
+  it("keeps the bars' height apart from the phone's verse sheet", async () => {
+    // The inline video docked on a sideways phone sizes itself from the bars,
+    // so the verse sheet must cover it rather than shrink it. jsdom does no
+    // layout: the pill is 50px, the tab bar 70px, the verse sheet 300px.
+    const originalResizeObserver = globalThis.ResizeObserver;
+    const originalOffsetHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "offsetHeight"
+    );
+    const resizeCallbacks: (() => void)[] = [];
+    globalThis.ResizeObserver = class {
+      constructor(callback: () => void) {
+        resizeCallbacks.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.classList.contains("sb-verse-toolbar-mobile")) return 300;
+        if (this.classList.contains("sb-reader-floating-nav")) return 50;
+        if (this.classList.contains("sb-reader-toolbar")) return 70;
+        return 0;
+      },
+    });
+    const value = (name: string) =>
+      document.documentElement.style.getPropertyValue(name);
+    const waitForValue = async (name: string, expected: string) => {
+      const deadline = Date.now() + 2000;
+      while (value(name) !== expected && Date.now() < deadline) {
+        await act(async () => {
+          resizeCallbacks.forEach((callback) => callback());
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+      }
+    };
+
+    try {
+      const state = await renderToolbar({ width: MOBILE_VIEWPORT_WIDTH });
+      await waitForValue("--sb-reader-bottom-bars", "120px");
+      expect(value("--sb-reader-bottom-bars")).toBe("120px");
+
+      const readingState =
+        state.app.currentReadingState.value!.tab.readingState;
+      const deadline = Date.now() + 2000;
+      while (!readingState.chapterData.value && Date.now() < deadline) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+      }
+      const chapter = readingState.chapterData.value!;
+      const verse = chapter.chapter.content.find(
+        (entry): entry is ChapterVerse => entry.type === "verse"
+      )!;
+      await act(async () => {
+        readingState.selectVerse(
+          {
+            bookId: chapter.book.id,
+            chapterNumber: chapter.chapter.number,
+            verse,
+            translationId: chapter.translation.id,
+          },
+          10,
+          10
+        );
+      });
+      expect(
+        container.querySelector(".sb-verse-toolbar-mobile")
+      ).not.toBeNull();
+
+      await waitForValue("--sb-reader-bottom-chrome", "300px");
+      expect(value("--sb-reader-bottom-chrome")).toBe("300px");
+      expect(value("--sb-reader-bottom-bars")).toBe("120px");
+    } finally {
+      if (originalResizeObserver) {
+        globalThis.ResizeObserver = originalResizeObserver;
+      } else {
+        // @ts-expect-error -- restore absence; jsdom has no ResizeObserver
+        delete globalThis.ResizeObserver;
+      }
+      if (originalOffsetHeight) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          "offsetHeight",
+          originalOffsetHeight
+        );
+      }
+      for (const name of [
+        "--sb-reader-bottom-inset",
+        "--sb-reader-bottom-chrome",
+        "--sb-reader-bottom-tabs",
+        "--sb-reader-bottom-bars",
+      ]) {
+        document.documentElement.style.removeProperty(name);
+      }
+    }
+  });
+
   it("reuses the compact chapter nav on a wide viewport too", async () => {
     await renderToolbar({ width: 1000, embed: true });
 

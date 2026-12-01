@@ -520,7 +520,9 @@
    above the text, so the player docks beside the chapter instead. It still
    slides with the header. Its width is also capped so the whole card fits
    between the header and the bottom bars: the 16:9 video sets its height,
-   plus about 4rem for the card's title row and padding. */
+   plus about 4rem for the card's title row and padding. The verse sheet is
+   left out of that (`--sb-reader-bottom-bars`), so it covers the player
+   instead of shrinking it. */
 @media (orientation: landscape) {
   .sb-reader-mobile-body--inline-video {
     flex-direction: row;
@@ -536,7 +538,7 @@
         40%,
         22.5rem,
         calc(
-          (100dvh - 7.75rem - var(--sb-reader-bottom-chrome, 0px)) * 16 / 9 +
+          (100dvh - 7.75rem - var(--sb-reader-bottom-bars, 0px)) * 16 / 9 +
             2.25rem
         )
       );
