@@ -2,7 +2,10 @@ import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { formatV1SessionKey } from "@casual-simulation/aux-common";
-import { Sidebar } from "@packages/seed-bible/seed-bible/components/Tabs/Tabs";
+import {
+  openSaveModalForPlaylist,
+  Sidebar,
+} from "@packages/seed-bible/seed-bible/components/Tabs/Tabs";
 import type { ModalRegistration } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import {
@@ -609,6 +612,286 @@ describe("mobile saves screen", () => {
     );
   });
 
+  describe("saving a playlist", () => {
+    const advent = {
+      recordName: "someone-else",
+      id: "pl-1",
+      title: "Advent week 1",
+      heroImageUrl: "https://example.com/advent.jpg",
+    };
+
+    /** Opens the picker for `advent` and renders what it shows. */
+    function openPicker() {
+      const openModal = vi.spyOn(state.modals, "openModal");
+      act(() => {
+        openSaveModalForPlaylist(state, advent);
+      });
+      expect(openModal).toHaveBeenCalledTimes(1);
+      const modal = openModal.mock.calls[0]![0];
+      const picker = renderModalContent(modal);
+      const folderButton = (name: string) =>
+        Array.from(
+          picker.querySelectorAll<HTMLButtonElement>(".sb-save-picker-category")
+        ).find(
+          (button) =>
+            button.querySelector(".sb-save-picker-category-name")
+              ?.textContent === name
+        )!;
+      const save = () =>
+        act(async () => {
+          picker
+            .querySelector<HTMLButtonElement>(".sb-save-picker-save")!
+            .click();
+        });
+      return { modal, folderButton, save };
+    }
+
+    it("files the playlist in the folders picked, with its title and cover", async () => {
+      await act(async () => {
+        await state.saves.createCategory("Sermon prep");
+      });
+
+      const { modal, folderButton, save } = openPicker();
+      expect(modal.id).toBe("save-category-playlist-someone-else-pl-1");
+      await act(async () => {
+        folderButton("Sermon prep").click();
+      });
+      await act(async () => {
+        folderButton("My Saves").click();
+      });
+      await save();
+
+      expect(state.saves.playlistSaves.value).toEqual([
+        expect.objectContaining({
+          playlistRecordName: "someone-else",
+          playlistId: "pl-1",
+          title: "Advent week 1",
+          heroImageUrl: "https://example.com/advent.jpg",
+          categories: ["Sermon prep"],
+        }),
+      ]);
+      expect(state.saves.saves.value).toEqual([]);
+    });
+
+    it("edits the existing save when the playlist is already saved", async () => {
+      await act(async () => {
+        await state.saves.createCategory("Sermon prep");
+        await state.saves.addPlaylistSave(advent);
+      });
+      const saveId = state.saves.playlistSaves.value[0]!.id;
+
+      const { modal, folderButton, save } = openPicker();
+      expect(modal.id).toBe(`save-edit-${saveId}`);
+      // Already filed in My Saves, so that box starts checked.
+      expect(folderButton("My Saves").getAttribute("aria-checked")).toBe(
+        "true"
+      );
+      await act(async () => {
+        folderButton("Sermon prep").click();
+      });
+      await save();
+
+      expect(state.saves.playlistSaves.value).toEqual([
+        expect.objectContaining({
+          id: saveId,
+          categories: ["My Saves", "Sermon prep"],
+        }),
+      ]);
+    });
+  });
+
+  describe("a saved playlist in a folder", () => {
+    /** The playlists in someone-else's record, by id. */
+    let livePlaylists: Record<string, { title: string }>;
+
+    beforeEach(() => {
+      livePlaylists = {
+        older: { title: "Advent week 1" },
+        newer: { title: "Lent week 1" },
+      };
+      vi.spyOn(state.os, "getData").mockImplementation(
+        async (recordName: string, address: string) => {
+          const live =
+            recordName === "someone-else" ? livePlaylists[address] : undefined;
+          if (!live) {
+            return {
+              success: false,
+              errorCode: "data_not_found",
+              errorMessage: "Data not found",
+            };
+          }
+          // Just the playlist: the record's own fields don't matter here.
+          return {
+            success: true,
+            data: {
+              id: address,
+              recordName,
+              authorUserId: recordName,
+              title: live.title,
+              description: null,
+              items: [],
+              createdAtMs: 1,
+              updatedAtMs: 2,
+            },
+          } as never;
+        }
+      );
+    });
+
+    /** Saves two playlists a minute apart, after a passage. */
+    async function saveTwoPlaylists() {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        await act(async () => {
+          vi.setSystemTime(1_000_000);
+          await state.saves.addSave("AAB", "EXO", 2);
+          await state.saves.addPlaylistSave({
+            recordName: "someone-else",
+            id: "older",
+            title: "Advent week 1",
+          });
+          vi.setSystemTime(1_060_000);
+          await state.saves.addPlaylistSave({
+            recordName: "someone-else",
+            id: "newer",
+            title: "Lent week 1",
+          });
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    const playlistRow = (title: string) =>
+      Array.from(
+        container.querySelectorAll<HTMLElement>(".sb-save-item-playlist")
+      ).find((row) => row.textContent?.includes(title))!;
+
+    /** Opens the named playlist's menu and returns its item labelled `label`. */
+    async function playlistMenuItem(title: string, label: string) {
+      await act(async () => {
+        playlistRow(title)
+          .querySelector<HTMLButtonElement>("[aria-label='Save options']")!
+          .click();
+      });
+      return Array.from(
+        document.querySelectorAll<HTMLElement>(".sb-tab-menu-item")
+      ).find((item) => item.textContent?.includes(label))!;
+    }
+
+    it("comes after the folder's passages, newest saved first", async () => {
+      await saveTwoPlaylists();
+      await openSavesScreen();
+
+      const rows = Array.from(
+        container.querySelectorAll<HTMLElement>(".sb-save-item")
+      );
+      expect(
+        rows.map((row) =>
+          row.classList.contains("sb-save-item-playlist")
+            ? row.querySelector(".sb-tab-main-title")?.textContent
+            : "passage"
+        )
+      ).toEqual(["passage", "Lent week 1", "Advent week 1"]);
+      expect(
+        playlistRow("Advent week 1")
+          .querySelector("[role='img']")
+          ?.getAttribute("aria-label")
+      ).toBe("Playlist");
+    });
+
+    it("opens the playlist's page and puts the drawer away", async () => {
+      await saveTwoPlaylists();
+      await openSavesScreen();
+      expect(state.sidebar.isMobileOpen.value).toBe(true);
+
+      await act(async () => {
+        playlistRow("Advent week 1")
+          .querySelector<HTMLButtonElement>(".sb-save-item-button")!
+          .click();
+      });
+
+      expect(state.navigation.currentUrl.value.pathname).toContain(
+        "someone-else.older"
+      );
+      expect(state.sidebar.isMobileOpen.value).toBe(false);
+    });
+
+    it("edits its folders from its menu", async () => {
+      await saveTwoPlaylists();
+      const saveId = state.saves.getPlaylistSave("someone-else", "older")!.id;
+      const openModal = vi.spyOn(state.modals, "openModal");
+      await openSavesScreen();
+
+      const edit = await playlistMenuItem("Advent week 1", "Edit save");
+      await act(async () => {
+        edit.click();
+      });
+
+      expect(openModal.mock.calls[0]![0].id).toBe(`save-edit-${saveId}`);
+    });
+
+    it("is deleted from its menu when this is its only folder", async () => {
+      await saveTwoPlaylists();
+      await openSavesScreen();
+
+      const remove = await playlistMenuItem("Advent week 1", "Delete");
+      await act(async () => {
+        remove.click();
+      });
+
+      expect(
+        state.saves.playlistSaves.value.map((save) => save.playlistId)
+      ).toEqual(["newer"]);
+    });
+
+    it("shows and keeps a playlist's new title", async () => {
+      await saveTwoPlaylists();
+      livePlaylists.older = { title: "Advent, week one" };
+      const recordData = vi.mocked(state.os.recordData);
+      recordData.mockClear();
+
+      await openSavesScreen();
+      await waitFor(() => !!playlistRow("Advent, week one"));
+
+      expect(
+        container.querySelectorAll(".sb-save-item-playlist .sb-tab-main-title")
+      ).toHaveLength(2);
+      expect(recordData).toHaveBeenCalledTimes(1);
+      expect(state.saves.getPlaylistSave("someone-else", "older")?.title).toBe(
+        "Advent, week one"
+      );
+    });
+
+    it("says a deleted playlist is no longer available, and can still delete it", async () => {
+      await saveTwoPlaylists();
+      delete livePlaylists.older;
+
+      await openSavesScreen();
+      await waitFor(() =>
+        playlistRow("Advent week 1").textContent!.includes(
+          "No longer available"
+        )
+      );
+
+      const open = playlistRow(
+        "Advent week 1"
+      ).querySelector<HTMLButtonElement>(".sb-save-item-button")!;
+      expect(open.disabled).toBe(true);
+      expect(
+        playlistRow("Lent week 1").textContent!.includes("No longer available")
+      ).toBe(false);
+
+      const remove = await playlistMenuItem("Advent week 1", "Delete");
+      await act(async () => {
+        remove.click();
+      });
+      expect(
+        state.saves.playlistSaves.value.map((save) => save.playlistId)
+      ).toEqual(["newer"]);
+    });
+  });
+
   describe("deleting a folder", () => {
     /** Picks Delete from the named folder's menu. */
     async function chooseDeleteFolder(name: string) {
@@ -678,6 +961,29 @@ describe("mobile saves screen", () => {
       expect(state.saves.saves.value.map((save) => save.categories)).toEqual([
         ["My Saves"],
       ]);
+    });
+
+    it("counts a saved playlist among the saves that go with it", async () => {
+      await act(async () => {
+        await state.saves.addPlaylistSave(
+          { recordName: "someone-else", id: "pl-1", title: "Advent week 1" },
+          { categories: ["Sermon prep"] }
+        );
+      });
+
+      await chooseDeleteFolder("Sermon prep");
+      const dialog = renderConfirmation();
+      expect(dialog.textContent).toContain(
+        "The save that's only in this folder will be deleted too."
+      );
+
+      await act(async () => {
+        dialog
+          .querySelector<HTMLButtonElement>(".sb-session-settings-end")!
+          .click();
+      });
+
+      expect(state.saves.playlistSaves.value).toEqual([]);
     });
 
     it("says only that it can't be undone for an empty folder", async () => {

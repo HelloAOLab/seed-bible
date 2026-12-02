@@ -1153,6 +1153,15 @@
     & > .sb-bible-reader-discover-panel {
       max-width: var(--sb-scripture-width, 68ch);
     }
+
+    /* As wide as the passages above it when there are three to a row, and
+       centred under them as they are. */
+    &:has(.sb-playlist-compare-columns--many)
+      > .sb-bible-reader-discover-panel {
+      max-width: calc(var(--sb-scripture-width, 68ch) * 1.5);
+      margin-inline: auto;
+      width: 100%;
+    }
   }
 }
 
@@ -1199,6 +1208,18 @@
 
   &:has(+ .sb-bible-reader-discover-panel) {
     padding-bottom: 5rem;
+  }
+
+  /* A playing step's long title can make the reader wider than this
+     column, which would otherwise sit at the start of it. */
+  &:has(> .sb-playlist-step-page) {
+    margin-inline: auto;
+  }
+
+  /* Three passages to a row need more room than the usual text column; this
+     gives each about the width it gets when there are two. */
+  &:has(> .sb-playlist-step-page .sb-playlist-compare-columns--many) {
+    max-width: calc(var(--sb-scripture-width, 68ch) * 1.5);
   }
 }
 

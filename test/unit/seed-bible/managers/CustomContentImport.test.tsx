@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { clearPlaylistCache } from "../../../../workers/content-import/src/youtube";
 import { handleRequest } from "../../../../workers/content-import/src/api";
 import { clearCrawlCache } from "../../../../workers/content-import/src/siteImports";
 import { createContentImportClient } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
@@ -65,6 +66,7 @@ async function setup() {
 }
 
 beforeEach(() => {
+  clearPlaylistCache();
   clearCrawlCache();
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -217,6 +219,169 @@ describe("importing into a content library", () => {
     expect(owner.customContent.importProgress.value?.status).toBe("cancelled");
     await worker.drain();
     expect(owner.customContent.items.value).toEqual([]);
+  });
+
+  describe("from a YouTube playlist", () => {
+    const PLAYLIST = "PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp";
+    const LINK = `https://youtube.com/playlist?list=${PLAYLIST}&si=x`;
+
+    it("skips videos already in the library, including ones added after the lookup", async () => {
+      const { owner, worker } = await setup();
+      worker.youtube.playlists.set(PLAYLIST, {
+        title: "LUMO - Gospel of Mark",
+        channel: "LUMO",
+        items: [1, 2, 3].map((chapter) => ({
+          videoId: `mark${chapter}`,
+          title: `Gospel of Mark - Chapter ${chapter} | LUMO Gospel Films`,
+          channel: "LUMO",
+        })),
+      });
+      const saveVideo = (url: string) =>
+        owner.customContent.saveItem({
+          url,
+          title: "Added by hand",
+          description: "",
+          categoryIds: [],
+          references: [],
+        });
+      await saveVideo("https://youtu.be/mark1");
+
+      const preview = await owner.customContent.findPlaylist(LINK);
+      expect(
+        preview.videos.map((video) => [video.videoId, video.alreadyInLibrary])
+      ).toEqual([
+        ["mark1", true],
+        ["mark2", false],
+        ["mark3", false],
+      ]);
+
+      // Added while the owner was looking at the list.
+      await saveVideo("https://www.youtube.com/watch?v=mark2");
+      const summary = await owner.customContent.importPlaylist(preview);
+      expect(summary).toMatchObject({ queued: 1, alreadyInLibrary: 2 });
+
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.importProgress.value?.status === "done"
+      );
+      await waitForCondition(
+        () => owner.customContent.items.value.length === 3
+      );
+      expect(
+        owner.customContent.items.value
+          .filter((item) => item.origin?.kind === "playlist")
+          .map((item) => [item.url, item.references])
+      ).toEqual([
+        [
+          "https://www.youtube.com/watch?v=mark3",
+          [{ book: "MRK", chapter: 3, source: "explicit", confidence: 1 }],
+        ],
+      ]);
+    });
+
+    it("takes the channel's name off video titles, and only that", async () => {
+      const { owner, worker } = await setup();
+      worker.youtube.playlists.set(PLAYLIST, {
+        title: "Sermons",
+        channel: "Grace Church",
+        items: [
+          // The channel that posted it, at the end or the start.
+          {
+            videoId: "end",
+            title: "Gospel of Mark - Chapter 1 | LUMO Gospel Films",
+            channel: "LUMO Gospel Films",
+          },
+          {
+            videoId: "start",
+            title: "LUMO Gospel Films – Gospel of Mark - Chapter 2",
+            channel: "LUMO Gospel Films",
+          },
+          // The playlist's channel, on a video another channel posted.
+          {
+            videoId: "playlist-channel",
+            title: "The Good Shepherd | Grace Church",
+            channel: "Grace Church Media",
+          },
+          // A part after a dash that isn't any channel's name.
+          {
+            videoId: "not-a-name",
+            title: "Grace – The Gift",
+            channel: "LUMO Gospel Films",
+          },
+          // Nothing would be left, so it stays as it is.
+          {
+            videoId: "only-name",
+            title: "LUMO Gospel Films",
+            channel: "LUMO Gospel Films",
+          },
+        ],
+      });
+
+      const preview = await owner.customContent.findPlaylist(
+        `https://www.youtube.com/playlist?list=${PLAYLIST}`
+      );
+      await owner.customContent.importPlaylist(preview);
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.items.value.length === 5
+      );
+
+      const titles = Object.fromEntries(
+        owner.customContent.items.value.map((item) => [
+          item.url.split("=")[1],
+          item.title,
+        ])
+      );
+      expect(titles).toEqual({
+        end: "Gospel of Mark - Chapter 1",
+        start: "Gospel of Mark - Chapter 2",
+        "playlist-channel": "The Good Shepherd",
+        "not-a-name": "Grace – The Gift",
+        "only-name": "LUMO Gospel Films",
+      });
+      // Trimming doesn't lose the passages, which were read from the full titles.
+      expect(
+        owner.customContent.items.value.find((item) => item.url.endsWith("end"))
+          ?.references
+      ).toMatchObject([{ book: "MRK", chapter: 1 }]);
+    });
+
+    it("keeps a passage that came from the playlist's title once the editor reads the imported videos", async () => {
+      const { owner, worker } = await setup();
+      worker.youtube.playlists.set(PLAYLIST, {
+        title: "The Book of Ruth",
+        channel: "Grace Community",
+        items: [
+          // Only the playlist's title says which book this is.
+          { videoId: "ruth2", title: "Chapter 2: Gleaning", channel: "Grace" },
+          {
+            videoId: "extra",
+            title: "A word from our pastor",
+            description: "Our theme verse is Psalm 23.",
+            channel: "Grace",
+          },
+        ],
+      });
+
+      const preview = await owner.customContent.findPlaylist(LINK);
+      await owner.customContent.importPlaylist(preview);
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.importProgress.value?.status === "done"
+      );
+      const item = (url: string) =>
+        owner.customContent.items.value.find((i) => i.url.endsWith(url));
+      // The editor reads the unmatched video's text for passages on its
+      // own; once it has, it has also had its chance at the matched one.
+      await waitForCondition(() => !!item("extra")?.classification);
+      expect(item("extra")!.references).toMatchObject([
+        { book: "PSA", chapter: 23 },
+      ]);
+
+      expect(item("ruth2")!.references).toEqual([
+        { book: "RUT", chapter: 2, source: "explicit", confidence: 1 },
+      ]);
+    });
   });
 
   describe("from a website", () => {
