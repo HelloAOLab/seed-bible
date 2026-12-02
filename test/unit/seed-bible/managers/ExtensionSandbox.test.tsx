@@ -924,6 +924,91 @@ describe("sandboxed extensions", () => {
     );
   });
 
+  describe("a customization's extension links", () => {
+    const SET_URL = "https://files.example.com/customization-set.json";
+    const setFetches = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([url]) => (url as unknown) === SET_URL).length;
+
+    it("installs an auto-installed extension from a linked set once the viewer approves it, without saving it to their own profile", async () => {
+      const extension = await publish(defineExtension({}), {
+        id: "ext.customized",
+      });
+      h.hostSet(SET_URL, [extension]);
+      const manager = createManager();
+      const id = sourced("ext.customized");
+
+      await manager.reconcileInstalledExtensions([id], [SET_URL]);
+
+      expect(h.consent).toHaveBeenCalledWith(
+        expect.objectContaining({ extensionId: id, reason: "install" })
+      );
+      expect(
+        manager.getExtensions().find((entry) => entry.id === id)?.installed
+      ).toBe(true);
+      expect(manager.getExtensionSetUrl(id)).toBe(SET_URL);
+      expect(localStorage.getItem("sb-installed-extensions")).toBeNull();
+    });
+
+    it("runs nothing when the viewer declines an auto-installed extension's permissions", async () => {
+      h.consent.mockResolvedValue(false);
+      const main = vi.fn();
+      const extension = await publish(defineExtension({ main }), {
+        id: "ext.customized-declined",
+      });
+      h.hostSet(SET_URL, [extension]);
+      const manager = createManager();
+      const id = sourced("ext.customized-declined");
+
+      await manager.reconcileInstalledExtensions([id], [SET_URL]);
+
+      expect(h.consent).toHaveBeenCalledTimes(1);
+      expect(h.frames).toEqual([]);
+      expect(main).not.toHaveBeenCalled();
+      expect(
+        manager.getExtensions().find((entry) => entry.id === id)?.installed
+      ).toBe(false);
+    });
+
+    it("lists an available extension from a linked set without installing it, fetching the link once per visit", async () => {
+      const extension = await publish(defineExtension({}), {
+        id: "ext.customized-available",
+      });
+      h.hostSet(SET_URL, [extension]);
+      const manager = createManager();
+      const id = sourced("ext.customized-available");
+
+      await manager.reconcileInstalledExtensions([], [SET_URL]);
+      await manager.reconcileInstalledExtensions([], [SET_URL]);
+
+      expect(
+        manager.getExtensions().find((entry) => entry.id === id)
+      ).toMatchObject({ installed: false });
+      expect(h.consent).not.toHaveBeenCalled();
+      expect(setFetches()).toBe(1);
+    });
+
+    it("tries a link that failed to load again on the next change", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const manager = createManager();
+      await manager.reconcileInstalledExtensions([], [SET_URL]);
+
+      const extension = await publish(defineExtension({}), {
+        id: "ext.customized-late",
+      });
+      h.hostSet(SET_URL, [extension]);
+      await manager.reconcileInstalledExtensions([], [SET_URL]);
+
+      expect(setFetches()).toBe(2);
+      expect(
+        manager
+          .getExtensions()
+          .some((entry) => entry.id === sourced("ext.customized-late"))
+      ).toBe(true);
+    });
+  });
+
   it("doesn't offer a sandboxed extension to a link that names its id without where it's from", async () => {
     const extension = await publish(defineExtension({}), { id: "ext.bare" });
     window.history.replaceState(null, "", "/?autoinstall-ext.bare=true");

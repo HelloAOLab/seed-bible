@@ -939,3 +939,11 @@ button.sb-cz-tile-swatch:focus-visible {
 .sb-cz-list-row + .sb-cz-list-row {
   border-top: 1px solid var(--sb-divider-color);
 }
+
+.sb-cz-link-url {
+  overflow-wrap: anywhere;
+}
+
+.sb-cz-add-link-button {
+  align-self: flex-start;
+}

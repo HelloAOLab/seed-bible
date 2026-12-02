@@ -1032,6 +1032,8 @@ export function createExtensionManager(
   // `reconcileInstalledExtensions`), or null when none is active. While set,
   // the viewer's own defaults and saved extensions are left alone.
   let scopedTargetIds: string[] | null = null;
+  // The extension set links that customization offers extensions from.
+  let scopedExtensionSetUrls: string[] = [];
   // False until some extension set has been loaded. A customization can be
   // active from the very first render (the server resolved it), before the
   // app has loaded the catalog its ids refer to.
@@ -2214,6 +2216,39 @@ export function createExtensionManager(
     }
   };
 
+  // One fetch per link per visit for the sets a customization links to,
+  // since the customization's extensions are reconciled again on every
+  // change to what it installs. A failed fetch is forgotten, so a later
+  // reconcile tries it again.
+  const customizationSetDiscoveries = new Map<
+    string,
+    Promise<ExtensionSet | null>
+  >();
+  const discoverCustomizationSets = async (urls: string[]) => {
+    if (import.meta.env.SSR) {
+      return;
+    }
+    await Promise.all(
+      urls.map((url) => {
+        let discovery = customizationSetDiscoveries.get(url);
+        if (!discovery) {
+          discovery = discoverExtensionSet(url).then((set) => {
+            if (!set) {
+              customizationSetDiscoveries.delete(url);
+            }
+            return set;
+          });
+          customizationSetDiscoveries.set(url, discovery);
+        }
+        return discovery;
+      })
+    );
+  };
+
+  /** The link of the set an extension was found in this visit, if it came from one. */
+  const getExtensionSetUrl = (id: string): string | null =>
+    discoveredSetUrlById.get(id) ?? null;
+
   /**
    * Computes the viewer's true default installed-extension set: the merge
    * of the IDs persisted in local storage with the IDs stored in the
@@ -2314,7 +2349,10 @@ export function createExtensionManager(
 
   const loadSavedExtensions = async () => {
     if (scopedTargetIds !== null) {
-      await reconcileInstalledExtensions(scopedTargetIds);
+      await reconcileInstalledExtensions(
+        scopedTargetIds,
+        scopedExtensionSetUrls
+      );
       return;
     }
     const savedIds = await computeSavedExtensionIds();
@@ -2341,7 +2379,10 @@ export function createExtensionManager(
     // A customization that went active while these were installing gets the
     // final say over what stays installed.
     if (scopedTargetIds !== null) {
-      await reconcileInstalledExtensions(scopedTargetIds);
+      await reconcileInstalledExtensions(
+        scopedTargetIds,
+        scopedExtensionSetUrls
+      );
     }
   };
 
@@ -2372,7 +2413,10 @@ export function createExtensionManager(
       // Only make the catalog known; the customization decides what installs.
       await loadExtensionSet(defaultExtensions, () => false);
       skippedDefaultLoad = true;
-      await reconcileInstalledExtensions(scopedTargetIds);
+      await reconcileInstalledExtensions(
+        scopedTargetIds,
+        scopedExtensionSetUrls
+      );
       return;
     }
 
@@ -2470,13 +2514,22 @@ export function createExtensionManager(
    * real default-profile storage. Pass `null` to mean "no customization is
    * active," which reconciles back to the viewer's true default set
    * (`computeSavedExtensionIds()`) rather than an explicit list.
+   * `extensionSetUrls` are the customization's links to hosted sets, fetched
+   * first so the ids of the extensions in them are known.
    */
   const reconcileInstalledExtensions = async (
-    targetIds: string[] | null
+    targetIds: string[] | null,
+    extensionSetUrls: string[] = []
   ): Promise<void> => {
     scopedTargetIds = targetIds;
+    scopedExtensionSetUrls = targetIds === null ? [] : extensionSetUrls;
     if (targetIds !== null && !hasLoadedExtensionSet && defaultExtensions) {
       // Applied by `loadDefaultExtensions` once the catalog is known.
+      return;
+    }
+    await discoverCustomizationSets(scopedExtensionSetUrls);
+    if (scopedTargetIds !== targetIds) {
+      // A newer reconcile started while the sets were being fetched.
       return;
     }
     const target =
@@ -2589,6 +2642,7 @@ export function createExtensionManager(
     loadExtensionTranslations,
     unloadExtension,
     discoverExtensionSet,
+    getExtensionSetUrl,
     reconcileInstalledExtensions,
 
     extensions: extensionsSignal,

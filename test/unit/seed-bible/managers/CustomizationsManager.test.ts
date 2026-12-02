@@ -1253,6 +1253,118 @@ describe("CustomizationsManager", () => {
     );
   });
 
+  describe("extension set links", () => {
+    const SET_URL = "https://files.example.com/set.json";
+
+    it("addEditingExtensionSetUrl() saves the link and makes its extensions available, even under a hidden default", async () => {
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      manager.setEditingDefaultExtensionAvailability("hidden");
+      recordDataMock.mockClear();
+
+      manager.addEditingExtensionSetUrl(SET_URL, ["ext.linked"]);
+      await manager.saveEditingCustomization();
+
+      expect(recordDataMock).toHaveBeenCalledWith(
+        "user-1",
+        created.id,
+        expect.objectContaining({
+          extensionSetUrls: [SET_URL],
+          extensionSettings: { "ext.linked": "available" },
+        }),
+        expect.anything()
+      );
+      expect(manager.activeExtensionSetUrls.value).toEqual([SET_URL]);
+      expect(manager.getActiveExtensionAvailability("ext.linked")).toBe(
+        "available"
+      );
+    });
+
+    it("addEditingExtensionSetUrl() keeps an availability the author already chose, and doesn't list a link twice", async () => {
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      manager.addEditingExtensionSetUrl(SET_URL, ["ext.linked"]);
+      manager.setEditingExtensionAvailability("ext.linked", "auto-installed");
+
+      manager.addEditingExtensionSetUrl(SET_URL, ["ext.linked", "ext.new"]);
+
+      expect(manager.editingCustomization.value).toMatchObject({
+        extensionSetUrls: [SET_URL],
+        extensionSettings: {
+          "ext.linked": "auto-installed",
+          "ext.new": "available",
+        },
+      });
+    });
+
+    it("an auto-installed extension from a link is one the active customization installs", async () => {
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      manager.addEditingExtensionSetUrl(SET_URL, ["ext.linked"]);
+      manager.setEditingExtensionAvailability("ext.linked", "auto-installed");
+      await manager.saveEditingCustomization();
+
+      expect(manager.activeExtensionIds.value).toEqual(["ext.linked"]);
+    });
+
+    it("removeEditingExtensionSetUrl() drops the link along with what it set for that link's extensions only", async () => {
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      manager.setEditingExtensionAvailability("ext.built-in", "hidden");
+      manager.addEditingExtensionSetUrl(SET_URL, ["ext.linked"]);
+      manager.setEditingExtensionAvailability("ext.linked", "auto-installed");
+      manager.setEditingExtensionSettingDefault("ext.linked", "color", "red");
+
+      manager.removeEditingExtensionSetUrl(SET_URL, ["ext.linked"]);
+      await manager.saveEditingCustomization();
+
+      expect(manager.activeCustomization.value).toMatchObject({
+        extensionSetUrls: [],
+        extensionSettings: { "ext.built-in": "hidden" },
+        extensionSettingDefaults: {},
+      });
+      expect(manager.activeExtensionIds.value).toEqual([]);
+      expect(manager.activeExtensionSetUrls.value).toEqual([]);
+    });
+
+    it("load() treats a record saved before links existed as having none", async () => {
+      listAllDataByMarkerMock.mockResolvedValue({
+        success: true,
+        items: [
+          {
+            address: "customization_pre-links",
+            data: {
+              id: "customization_pre-links",
+              name: "Pre-links",
+              variants: [
+                {
+                  id: "variant_a",
+                  name: "Default",
+                  themes: {},
+                  createdAt: 1,
+                  updatedAt: 1,
+                },
+              ],
+              defaultVariantId: "variant_a",
+              logoUrl: null,
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          },
+        ],
+      });
+      const { manager } = createManager();
+
+      await manager.load();
+
+      expect(manager.customizations.value[0]?.extensionSetUrls).toEqual([]);
+    });
+  });
+
   it("setEditingDefaultExtensionAvailability() no-ops when there is no open draft", async () => {
     const { manager } = createManager();
 
@@ -3215,6 +3327,7 @@ describe("CustomizationsManager", () => {
       createdAt: 1,
       updatedAt: 1,
       extensionSettings: {},
+      extensionSetUrls: [],
       extensionSettingDefaults: {},
       extensionSensitiveProxies: {},
     };

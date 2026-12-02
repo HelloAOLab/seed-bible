@@ -72,8 +72,11 @@ import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal
 import {
   firstAcceptableSettingValue,
   nonSensitiveSettings,
+  isSandboxedExtension,
+  linkedExtensionsSupported,
   type ExtensionListEntry,
 } from "../../managers/ExtensionManager";
+import { AddExtensionFromLink } from "../SettingsPage/useExtensionCatalog";
 import { Skeleton, SkeletonContainer } from "../Skeleton/Skeleton";
 import { ContentViewLoading } from "./ContentViewLoading";
 import { LazyColorPicker } from "../ColorPicker/LazyColorPicker";
@@ -1467,6 +1470,104 @@ function CustomizationEditExtensionsView(props: { state: SeedBibleState }) {
     });
   };
 
+  const isLinked = (entry: ExtensionListEntry) =>
+    entry.extension !== null && isSandboxedExtension(entry.extension);
+
+  const renderExtensionRow = (entry: ExtensionListEntry) => {
+    const availability = getExtensionAvailability(record, entry.id);
+    const isOverridden = entry.id in record.extensionSettings;
+    const selectId = `sb-customization-extension-${entry.id}`;
+    return (
+      <li className="sb-cz-list-row" key={entry.id}>
+        <span className="sb-cz-row-text">
+          <label className="sb-cz-row-label" htmlFor={selectId}>
+            {
+              // eslint-disable-next-line seed-bible-i18n/translation-missing-keys
+              t("title", { ns: entry.id, defaultValue: entry.id })
+            }
+          </label>
+          <span className="sb-cz-row-hint">
+            <ExtensionAvailabilityHint
+              availability={availability}
+              sandboxed={isLinked(entry)}
+            />
+          </span>
+        </span>
+        {Object.keys(entry.extension?.meta.settings ?? {}).length > 0 && (
+          <IconButton
+            icon="tune"
+            label={t("configure-extension-defaults", {
+              defaultValue: "Configure defaults",
+            })}
+            onClick={() => handleConfigureDefaults(entry)}
+          />
+        )}
+        <ExtensionAvailabilitySelect
+          id={selectId}
+          availability={availability}
+          value={isOverridden ? availability : USE_DEFAULT_VALUE}
+          options={[
+            {
+              value: USE_DEFAULT_VALUE,
+              label: t("extension-availability-default", {
+                availability: availabilityLabels[defaultAvailability],
+                defaultValue: "Default ({{availability}})",
+              }),
+            },
+            ...EXTENSION_AVAILABILITY_VALUES.map((value) => ({
+              value,
+              label: availabilityLabels[value],
+            })),
+          ]}
+          onChange={(value) =>
+            customizations.setEditingExtensionAvailability(
+              entry.id,
+              value === USE_DEFAULT_VALUE
+                ? null
+                : (value as ExtensionAvailability)
+            )
+          }
+        />
+      </li>
+    );
+  };
+
+  // An extension from a link is only offered here while this customization
+  // links to its set: one the author found anywhere else wouldn't reach
+  // anyone using the customization.
+  const builtInExtensions = installableExtensions.filter(
+    (entry) => !isLinked(entry)
+  );
+  const linkedExtensionsFrom = (url: string) =>
+    installableExtensions.filter(
+      (entry) =>
+        isLinked(entry) && extensions.getExtensionSetUrl(entry.id) === url
+    );
+
+  const openAddLink = () => {
+    state.modals.openModal({
+      title: {
+        key: "extension-add-link-label",
+        defaultValue: "Add extensions from a link",
+      },
+      content: () => (
+        <AddExtensionFromLink
+          onAdd={async (url) => {
+            const set = await extensions.discoverExtensionSet(url);
+            if (!set) {
+              return null;
+            }
+            customizations.addEditingExtensionSetUrl(
+              url,
+              set.extensions.map((extension) => extension.meta.id)
+            );
+            return set.extensions.length;
+          }}
+        />
+      ),
+    });
+  };
+
   return (
     <div className="sb-settings-page sb-cz-page">
       <section className="sb-settings-section sb-cz-body">
@@ -1513,7 +1614,7 @@ function CustomizationEditExtensionsView(props: { state: SeedBibleState }) {
             />
           </li>
         </ul>
-        {installableExtensions.length === 0 ? (
+        {builtInExtensions.length === 0 ? (
           <EmptyState className="sb-settings-empty-state">
             {t("no-extensions-available", {
               defaultValue: "No extensions available.",
@@ -1521,63 +1622,69 @@ function CustomizationEditExtensionsView(props: { state: SeedBibleState }) {
           </EmptyState>
         ) : (
           <ul className="sb-cz-list">
-            {installableExtensions.map((entry) => {
-              const availability = getExtensionAvailability(record, entry.id);
-              const isOverridden = entry.id in record.extensionSettings;
-              const selectId = `sb-customization-extension-${entry.id}`;
+            {builtInExtensions.map(renderExtensionRow)}
+          </ul>
+        )}
+        {((record.extensionSetUrls ?? []).length > 0 ||
+          linkedExtensionsSupported()) && (
+          <div className="sb-cz-group">
+            <h3 className="sb-settings-subheading">
+              {t("customization-extension-links", {
+                defaultValue: "Extensions from links",
+              })}
+            </h3>
+            {(record.extensionSetUrls ?? []).map((url) => {
+              const fromLink = linkedExtensionsFrom(url);
               return (
-                <li className="sb-cz-list-row" key={entry.id}>
-                  <span className="sb-cz-row-text">
-                    <label className="sb-cz-row-label" htmlFor={selectId}>
-                      {
-                        // eslint-disable-next-line seed-bible-i18n/translation-missing-keys
-                        t("title", { ns: entry.id, defaultValue: entry.id })
-                      }
-                    </label>
-                    <span className="sb-cz-row-hint">
-                      <ExtensionAvailabilityHint availability={availability} />
+                <ul className="sb-cz-list" key={url}>
+                  <li className="sb-cz-list-row">
+                    <span
+                      className="material-symbols-outlined sb-cz-row-icon"
+                      aria-hidden="true"
+                    >
+                      link
                     </span>
-                  </span>
-                  {Object.keys(entry.extension?.meta.settings ?? {}).length >
-                    0 && (
+                    <span className="sb-cz-row-text">
+                      <span className="sb-cz-row-label sb-cz-link-url">
+                        {url}
+                      </span>
+                      {fromLink.length === 0 && (
+                        <span className="sb-cz-row-hint">
+                          {t("customization-extension-link-empty", {
+                            defaultValue:
+                              "No extensions found at this link right now",
+                          })}
+                        </span>
+                      )}
+                    </span>
                     <IconButton
-                      icon="tune"
-                      label={t("configure-extension-defaults", {
-                        defaultValue: "Configure defaults",
+                      icon="delete"
+                      label={t("customization-extension-link-remove", {
+                        defaultValue: "Remove link",
                       })}
-                      onClick={() => handleConfigureDefaults(entry)}
+                      onClick={() =>
+                        customizations.removeEditingExtensionSetUrl(
+                          url,
+                          fromLink.map((entry) => entry.id)
+                        )
+                      }
                     />
-                  )}
-                  <ExtensionAvailabilitySelect
-                    id={selectId}
-                    availability={availability}
-                    value={isOverridden ? availability : USE_DEFAULT_VALUE}
-                    options={[
-                      {
-                        value: USE_DEFAULT_VALUE,
-                        label: t("extension-availability-default", {
-                          availability: availabilityLabels[defaultAvailability],
-                          defaultValue: "Default ({{availability}})",
-                        }),
-                      },
-                      ...EXTENSION_AVAILABILITY_VALUES.map((value) => ({
-                        value,
-                        label: availabilityLabels[value],
-                      })),
-                    ]}
-                    onChange={(value) =>
-                      customizations.setEditingExtensionAvailability(
-                        entry.id,
-                        value === USE_DEFAULT_VALUE
-                          ? null
-                          : (value as ExtensionAvailability)
-                      )
-                    }
-                  />
-                </li>
+                  </li>
+                  {fromLink.map(renderExtensionRow)}
+                </ul>
               );
             })}
-          </ul>
+            {linkedExtensionsSupported() && (
+              <Button
+                shape="pill"
+                icon="add_link"
+                className="sb-cz-add-link-button"
+                onClick={openAddLink}
+              >
+                {t("extension-add-link-label")}
+              </Button>
+            )}
+          </div>
         )}
       </section>
     </div>
@@ -1637,11 +1744,20 @@ const EXTENSION_AVAILABILITY_ICONS: Record<ExtensionAvailability, string> = {
 /** What an extension's availability means for someone using the customization. */
 function ExtensionAvailabilityHint(props: {
   availability: ExtensionAvailability;
+  /** Loaded from a link, so it asks each person to approve it before it runs. */
+  sandboxed?: boolean;
 }) {
   const { t } = useI18n();
   switch (props.availability) {
     case "auto-installed":
-      return (
+      return props.sandboxed ? (
+        <>
+          {t("extension-availability-auto-installed-linked-hint", {
+            defaultValue:
+              "Offered to everyone automatically; each person approves its permissions",
+          })}
+        </>
+      ) : (
         <>
           {t("extension-availability-auto-installed-hint", {
             defaultValue: "Installed for everyone automatically",
