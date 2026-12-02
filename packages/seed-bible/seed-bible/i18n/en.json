@@ -1762,6 +1762,8 @@
   "bookmark-color-black": "Black",
   "bookmark-color-gray": "Gray",
   "bookmark-color-white": "White",
+  "bookmark-sync-failed": "Couldn't save a bookmark to your account. It's still on this device.",
+  "editor-toolbar-label": "Formatting",
   "reply-title": "Reply to {{author}}",
   "your-reply": "Your reply",
   "replied-to": "Replied to {{author}}",
