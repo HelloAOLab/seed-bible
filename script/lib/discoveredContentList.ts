@@ -1,5 +1,5 @@
 import { scanVerseReferencesInText } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
-import { resolveLinkMedia } from "@packages/seed-bible/seed-bible/managers/resolveLinkMedia";
+import { isPlayableVideo } from "@packages/seed-bible/seed-bible/managers/resolveLinkMedia";
 import { createRequire } from "node:module";
 
 // Loaded via createRequire rather than a static `import { createRecordsClient }`
@@ -321,7 +321,7 @@ export async function buildDiscoveredContentList(
     // The reader's inline player can only play a video; anything else would
     // leave an empty player with just an "Open" link in it.
     let playInline = playInlineCell(row);
-    if (playInline && resolveLinkMedia(url).kind === "link") {
+    if (playInline && !isPlayableVideo(url)) {
       warnings.push(
         `Row ${sheetRow} ("${title}"): Play Inline is ticked but "${url}" isn't a video, so it will open in a pop-up.`
       );

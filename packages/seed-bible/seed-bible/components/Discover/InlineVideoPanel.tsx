@@ -2,7 +2,7 @@ import "./InlineVideoPanel.css";
 import { useState } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { DiscoverInlineVideo } from "../../managers/DiscoverManager";
-import { resolveLinkMedia } from "../../managers/resolveLinkMedia";
+import { isPlayableVideo } from "../../managers/resolveLinkMedia";
 import { CloseButton } from "../CloseButton/CloseButton";
 import { PlaylistLinkContent } from "../PlaylistLinkContent/PlaylistLinkContent";
 
@@ -35,7 +35,7 @@ export function InlineVideoPanel(props: {
   // again while paused (its tab came back on screen) waits for a press.
   const [startAt] = useState(() => resumePositions.get(video));
   const [autoplay] = useState(() => !paused);
-  const isVideo = resolveLinkMedia(video.url).kind !== "link";
+  const isVideo = isPlayableVideo(video.url);
 
   return (
     <section className="sb-inline-video" aria-label={video.title}>

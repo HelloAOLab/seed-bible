@@ -1,5 +1,5 @@
 import type { DiscoverContext } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
-import { resolveLinkMedia } from "@packages/seed-bible/seed-bible/managers/resolveLinkMedia";
+import { isPlayableVideo } from "@packages/seed-bible/seed-bible/managers/resolveLinkMedia";
 import { z } from "zod";
 import discoveredContentData from "./discoveredContent.json";
 import bibleProjectData from "./bibleProject.json";
@@ -149,7 +149,7 @@ export function playsInline(
   item: Pick<DiscoveredContentItem, "url" | "playInline">
 ): boolean {
   if (item.playInline === false) return false;
-  return resolveLinkMedia(item.url).kind !== "link";
+  return isPlayableVideo(item.url);
 }
 
 export const discoveredContent =
