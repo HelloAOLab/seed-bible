@@ -1934,8 +1934,10 @@ export function createAnnotationsManager(
       return;
     }
 
-    // A draft started signed out has no author. Signing in from the editor
-    // before saving puts the note in that account, so it gets them as author.
+    // A note written signed out has no author: a draft not yet saved, or one
+    // saved on the device, which signing in moves into the account as it was.
+    // Saving it while signed in puts it in that account, so it gets them as
+    // author, whether it's a new draft or an edit.
     const signedInAs = recordOverride ? null : login.userId.value;
     const current =
       editing.data.userId == null && signedInAs

@@ -3064,6 +3064,29 @@ describe("AnnotationsManager", () => {
       expect(saved?.payload?.data.userId).toBe("user-1");
     });
 
+    it("credits a note saved signed out to the account that edits it after signing in", async () => {
+      login.userId.value = null;
+      const manager = createOfflineManager();
+      const note = createCommentAnnotation({
+        id: "saved-signed-out",
+        data: { type: "comment", html: "<p>Hello</p>", userId: null },
+      });
+      await manager.saveAnnotation(note);
+
+      // Signing in moves the note into the account as it was, still authorless.
+      login.userId.value = "user-1";
+      await vi.waitFor(async () => {
+        const adopted = await store.get("user-1", note.id);
+        expect(adopted?.payload?.data.userId).toBeNull();
+      });
+
+      manager.editAnnotation(note);
+      await manager.saveEditingAnnotation();
+
+      const saved = await store.get("user-1", note.id);
+      expect(saved?.payload?.data.userId).toBe("user-1");
+    });
+
     describe("localSaveReason", () => {
       it("is null while signed in and online, where a note reaches the account", () => {
         const manager = createOfflineManager();
