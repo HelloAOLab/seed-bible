@@ -1,8 +1,10 @@
+import { useState } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { TabsManager } from "../../managers/TabsManager";
 import type { PlaylistManager } from "../../managers/PlaylistManager";
 import type { ModalManager } from "../../managers/ModalManager";
 import { useDragReorder } from "../useDragReorder";
+import "../visuallyHidden.inline.css";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { Spinner } from "../Spinner/Spinner";
 import {
@@ -31,11 +33,21 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
   const playing = playlists.playing.value;
   const queue = playing?.queue.value ?? [];
 
+  const [reorderAnnouncement, setReorderAnnouncement] = useState("");
   // Called unconditionally (before the `!playing` early return below) so the
   // hook's own hooks aren't called conditionally across renders.
   const { getRowClassName, getHandleProps } = useDragReorder({
     itemCount: queue.length,
     onReorder: (from, to) => playing?.reorderQueue(from, to),
+    onKeyboardMove: (_, to, total) => {
+      setReorderAnnouncement(
+        t("reorder-step-announcement", {
+          position: to + 1,
+          total,
+          defaultValue: "Step moved to position {{position}} of {{total}}",
+        })
+      );
+    },
   });
 
   if (!playing) {
@@ -56,49 +68,60 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
   };
 
   return (
-    <PlaylistOverview
-      className="sb-play-playlist"
-      title={
-        playlist?.title ??
-        t("untitled-playlist", { defaultValue: "Untitled playlist" })
-      }
-      backLabel={t("close-playlist", { defaultValue: "Close playlist" })}
-      onBack={() => playlists.goBackFromPlayingView()}
-      titleAccessory={
-        playlists.openingPlayback.value ? <Spinner size="1rem" /> : null
-      }
-      heroImageUrl={playlist?.heroImageUrl ?? null}
-      authorName={playlists.playingAuthorName.value}
-      description={playlist?.description?.trim() || null}
-      items={queue}
-      // Only a phone needs this: the list fills its screen, hiding the
-      // reader. Wider screens show the step beside the list already.
-      action={
-        playlists.isMobile.value && queue.length > 0
-          ? {
-              label: t("continue-reading", {
-                defaultValue: "Continue Reading",
-              }),
-              onClick: () => playlists.openQueueItem(Math.max(currentIndex, 0)),
-            }
-          : null
-      }
-    >
-      {queue.map((item, index) => (
-        <PlaylistStepRow
-          key={index}
-          item={item}
-          resolveBookName={resolveBookName}
-          current={index === currentIndex}
-          ariaCurrent={index === currentIndex}
-          className={`sb-play-playlist-item${getRowClassName(index)}`}
-          dragHandleProps={getHandleProps(index)}
-          dragLabel={t("drag-to-reorder-playlist-item", {
-            defaultValue: "Drag to reorder",
-          })}
-          onOpen={() => playlists.openQueueItem(index)}
-        />
-      ))}
-    </PlaylistOverview>
+    <>
+      {/* Screen-reader announcement for keyboard reorders. */}
+      <span
+        className="sb-visually-hidden"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {reorderAnnouncement}
+      </span>
+      <PlaylistOverview
+        className="sb-play-playlist"
+        title={
+          playlist?.title ??
+          t("untitled-playlist", { defaultValue: "Untitled playlist" })
+        }
+        backLabel={t("close-playlist", { defaultValue: "Close playlist" })}
+        onBack={() => playlists.goBackFromPlayingView()}
+        titleAccessory={
+          playlists.openingPlayback.value ? <Spinner size="1rem" /> : null
+        }
+        heroImageUrl={playlist?.heroImageUrl ?? null}
+        authorName={playlists.playingAuthorName.value}
+        description={playlist?.description?.trim() || null}
+        items={queue}
+        // Only a phone needs this: the list fills its screen, hiding the
+        // reader. Wider screens show the step beside the list already.
+        action={
+          playlists.isMobile.value && queue.length > 0
+            ? {
+                label: t("continue-reading", {
+                  defaultValue: "Continue Reading",
+                }),
+                onClick: () =>
+                  playlists.openQueueItem(Math.max(currentIndex, 0)),
+              }
+            : null
+        }
+      >
+        {queue.map((item, index) => (
+          <PlaylistStepRow
+            key={index}
+            item={item}
+            resolveBookName={resolveBookName}
+            current={index === currentIndex}
+            ariaCurrent={index === currentIndex}
+            className={`sb-play-playlist-item${getRowClassName(index)}`}
+            dragHandleProps={getHandleProps(index)}
+            dragLabel={t("drag-to-reorder-playlist-item", {
+              defaultValue: "Drag to reorder",
+            })}
+            onOpen={() => playlists.openQueueItem(index)}
+          />
+        ))}
+      </PlaylistOverview>
+    </>
   );
 }

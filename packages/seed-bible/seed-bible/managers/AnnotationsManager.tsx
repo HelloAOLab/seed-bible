@@ -139,8 +139,13 @@ export interface AnnotationsManager {
    * from the reader's current text selection when one exists for that
    * chapter. No-op (with a console warning) when signed out and login is
    * declined, or when there is no active chapter to attach to.
+   *
+   * Pass `source: "discover"` when triggered from the Discover pane so that
+   * focus returns to the pane's create button after the editor closes. Omit
+   * it (or pass nothing) when triggered from the verse toolbar; in that case
+   * the toolbar button is still in the DOM and focus returns there naturally.
    */
-  createNewAnnotation: () => Promise<void>;
+  createNewAnnotation: (source?: "discover") => Promise<void>;
 
   /**
    * Starts a reply to `parent` and switches the pane to the create/edit view.
@@ -217,6 +222,25 @@ export interface AnnotationsManager {
    * the editor might throw away typed text.
    */
   runAfterLeavingAnnotationEditor: (action: () => void) => void;
+
+  /**
+   * What triggered the annotation editor, so the form can return focus to
+   * the right element when it closes. Set by `createNewAnnotation` and
+   * `editAnnotation`; cleared by `leaveAnnotationEditor`.
+   *
+   * "create" — the user pressed the Create pill or the "Create a note" link
+   * inside the Discover panel (the button is removed when the form opens).
+   * "row" — the user pressed ⋮ → Edit on an existing note row.
+   * "verse-toolbar" — the user pressed Note in the in-reader verse toolbar.
+   *   The toolbar hides while the editor is open (isDraftingNewAnnotation),
+   *   so the trigger button cannot be captured at form-mount time; this kind
+   *   lets the form find the right element after the editor closes.
+   */
+  readonly editorReturnFocus:
+    | { kind: "create" }
+    | { kind: "row"; id: string }
+    | { kind: "verse-toolbar" }
+    | null;
 
   /**
    * Deletes an annotation, updates the chapter cache, and clears the editing
@@ -1583,6 +1607,17 @@ export function createAnnotationsManager(
   // the form isn't up (or hasn't registered yet), which means "not dirty" —
   // the user can't have typed into an editor that isn't on screen.
   let annotationEditorDirtyCheck: (() => boolean) | null = null;
+  // Identifies what triggered the editor so the form can return focus to the
+  // right element when it closes. Buttons inside the Discover panel are
+  // removed when the form opens (the whole content panel unmounts), so by the
+  // time CreateAnnotationForm's useEffect runs, focus is already on <body>.
+  // Storing a kind+id here lets the form query for the right element after the
+  // content panel comes back. Cleared by leaveAnnotationEditor.
+  let editorReturnFocus:
+    | { kind: "create" }
+    | { kind: "row"; id: string }
+    | { kind: "verse-toolbar" }
+    | null = null;
 
   const rememberViewBeforeEditing = () => {
     const current = discover.view.peek();
@@ -1602,6 +1637,7 @@ export function createAnnotationsManager(
       discover.view.value = viewBeforeEditing;
     }
     viewBeforeEditing = null;
+    editorReturnFocus = null;
     options.onAnnotationEditorClosed?.();
   };
 
@@ -1713,7 +1749,8 @@ export function createAnnotationsManager(
     tab: ReaderTab,
     bookId: string,
     chapterNumber: number,
-    userId: string | null
+    userId: string | null,
+    source?: "discover"
   ): void => {
     const now = Date.now();
     isDraftingNewAnnotation.value = true;
@@ -1735,6 +1772,15 @@ export function createAnnotationsManager(
         updatedAtMs: now,
       },
     });
+    if (source === "discover") {
+      editorReturnFocus = { kind: "create" };
+    } else {
+      // The verse toolbar hides immediately (isDraftingNewAnnotation = true
+      // drives isVerseToolbarVisible to false), so by the time the form mounts
+      // the trigger button is gone and document.activeElement is already body.
+      // Store a kind the form can use to re-query the right element on close.
+      editorReturnFocus = { kind: "verse-toolbar" };
+    }
     rememberViewBeforeEditing();
     discover.view.value = "create_annotation";
   };
@@ -1762,7 +1808,7 @@ export function createAnnotationsManager(
     return { userId };
   };
 
-  const createNewAnnotation = async (): Promise<void> => {
+  const createNewAnnotation = async (source?: "discover"): Promise<void> => {
     const author = await resolveNewNoteAuthor();
 
     if (!author) {
@@ -1782,7 +1828,13 @@ export function createAnnotationsManager(
     // Opening a new draft while another note is mid-edit would otherwise
     // replace it (and drop typed text) without asking.
     runAfterLeavingAnnotationEditor(() => {
-      beginNewAnnotationDraft(tab, bookId, chapterNumber, author.userId);
+      beginNewAnnotationDraft(
+        tab,
+        bookId,
+        chapterNumber,
+        author.userId,
+        source
+      );
     });
   };
 
@@ -1840,6 +1892,7 @@ export function createAnnotationsManager(
     isDraftingNewAnnotation.value = false;
     draftTabId.value = null;
     editingAnnotation.value = { ...annotation };
+    editorReturnFocus = { kind: "row", id: annotation.id };
     rememberViewBeforeEditing();
     discover.view.value = "create_annotation";
   };
@@ -1948,6 +2001,9 @@ export function createAnnotationsManager(
     isAnnotationEditorDirty,
     runAfterLeavingAnnotationEditor,
     deleteAnnotationAndRefresh,
+    get editorReturnFocus() {
+      return editorReturnFocus;
+    },
     isDraftingNewAnnotation: computed(() => isDraftingNewAnnotation.value),
     hasRecordOverride: !!recordOverride,
     sync,

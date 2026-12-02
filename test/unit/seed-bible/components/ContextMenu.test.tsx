@@ -288,6 +288,31 @@ describe("ContextMenu", () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it("puts focus back on its button when a menu item is clicked", () => {
+    const onClick = vi.fn();
+    act(() => {
+      render(
+        <ContextMenuWithButton label="More actions">
+          <ContextMenuItem onClick={onClick}>Delete</ContextMenuItem>
+        </ContextMenuWithButton>,
+        container
+      );
+    });
+    const button = container.querySelector("button")!;
+    act(() => {
+      button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    const item = document.body.querySelector<HTMLElement>('[role="menuitem"]')!;
+    item.focus();
+
+    act(() => {
+      item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(document.body.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
   it("opens from a button the caller draws, such as a Create pill", () => {
     act(() => {
       render(

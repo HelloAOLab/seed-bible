@@ -183,6 +183,9 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
   const latestRequestRef = useRef(0);
   const booksRequestRef = useRef(0);
   const debounceTimeoutRef = useRef<number | null>(null);
+  // Captures the element that opened the search panel; restored when the
+  // panel closes so keyboard users land back where they were.
+  const searchTriggerRef = useRef<HTMLElement | null>(null);
 
   // The book matches (if any) sit above the verse results and share a single
   // keyboard-navigable index: books first, then verses.
@@ -201,6 +204,27 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
       }
     };
   }, []);
+
+  // Track whether the search panel was closed by the keyboard (Escape or a
+  // close button), not by clicking outside. Focus should only return to the
+  // trigger on keyboard closes — a click outside lands on a real element and
+  // stealing focus back would be jarring.
+  const searchKeyboardCloseRef = useRef(false);
+
+  // Capture the trigger when the panel opens; return focus to it on keyboard close.
+  useEffect(() => {
+    if (isOpen) {
+      searchTriggerRef.current = document.activeElement as HTMLElement | null;
+      searchKeyboardCloseRef.current = false;
+    } else {
+      if (searchKeyboardCloseRef.current) {
+        const trigger = searchTriggerRef.current;
+        if (trigger) trigger.focus({ preventScroll: true });
+      }
+      searchTriggerRef.current = null;
+      searchKeyboardCloseRef.current = false;
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -476,6 +500,7 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
     }
     if (event.key === "Escape") {
       event.preventDefault();
+      searchKeyboardCloseRef.current = true;
       sidebar.closeSearchPanel();
     }
   };
@@ -726,6 +751,45 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
       )
     : true;
 
+  // Ref to the panel root so we can auto-focus the first interactive element.
+  const chatPanelRef = useRef<HTMLDivElement | null>(null);
+  // Captures the trigger; returned to on keyboard close only.
+  const chatTriggerRef = useRef<HTMLElement | null>(null);
+  // True when the panel was closed by the keyboard; focus should not return
+  // on click-outside dismissals (the click already moved focus somewhere).
+  const chatKeyboardCloseRef = useRef(false);
+
+  // Capture trigger when panel opens; return focus on keyboard close; auto-focus
+  // the first interactive element only if ChatView hasn't claimed focus yet.
+  useEffect(() => {
+    if (isOpen) {
+      chatTriggerRef.current = document.activeElement as HTMLElement | null;
+      chatKeyboardCloseRef.current = false;
+      // ChatView focuses the message box; only focus here when nothing inside
+      // the panel has taken focus (e.g. the chat list view). Skip on touch
+      // devices so the on-screen keyboard doesn't pop up uninvited.
+      const id = window.setTimeout(() => {
+        const panel = chatPanelRef.current;
+        if (!panel) return;
+        if (panel.contains(document.activeElement)) return;
+        if (window.matchMedia?.("(pointer: coarse)").matches) return;
+        const first = panel.querySelector<HTMLElement>(
+          "button:not([disabled]), input:not([disabled]), textarea:not([disabled])"
+        );
+        first?.focus({ preventScroll: true });
+      }, 60);
+      return () => window.clearTimeout(id);
+    } else {
+      if (chatKeyboardCloseRef.current) {
+        const trigger = chatTriggerRef.current;
+        if (trigger) trigger.focus({ preventScroll: true });
+      }
+      chatTriggerRef.current = null;
+      chatKeyboardCloseRef.current = false;
+    }
+    return undefined;
+  }, [isOpen]);
+
   useEffect(() => {
     if (!isOpen) return undefined;
 
@@ -758,6 +822,7 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        chatKeyboardCloseRef.current = true;
         sidebar.closeChatPanel();
       }
     };
@@ -792,6 +857,7 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
 
   return (
     <div
+      ref={chatPanelRef}
       className="sb-floating-chat-panel"
       role="dialog"
       aria-label={t("chat", { defaultValue: "Chat" })}
@@ -992,6 +1058,7 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
           size="sm"
           look="tinted"
           onClose={() => {
+            chatKeyboardCloseRef.current = true;
             sidebar.closeChatPanel();
           }}
         />

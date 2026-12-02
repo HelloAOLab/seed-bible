@@ -8,7 +8,7 @@ import type { BibleReadingState } from "../../managers/BibleReadingManager";
 import { useI18n } from "../../i18n/I18nManager";
 import { translateTitle } from "../../app/utils";
 import { handleHorizontalListKeyNav } from "../../app/keyboardNav";
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { PlaylistManager } from "../../managers/PlaylistManager";
 import type { FeaturesManager } from "../../managers/FeaturesManager";
 import type { AnnotationsManager } from "../../managers/AnnotationsManager";
@@ -54,6 +54,22 @@ export function QuickToolbar(props: QuickToolbarProps) {
     props;
   const { t } = useI18n();
   const [selectedToolId, setSelectedToolId] = useState<string | null>(null);
+  // Maps each tool's id to its trigger button so focus can return there after
+  // the menu is dismissed (Escape or item activation).
+  const triggerRefs = useRef(new Map<string, HTMLButtonElement | null>());
+
+  // When a tool menu opens, move focus to its first enabled item so the user
+  // doesn't have to Tab into it.
+  useEffect(() => {
+    if (!selectedToolId) return;
+    requestAnimationFrame(() => {
+      const btn = triggerRefs.current.get(selectedToolId);
+      const container = btn?.closest<HTMLElement>(".sb-quick-toolbar-item");
+      container
+        ?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')
+        ?.focus({ preventScroll: true });
+    });
+  }, [selectedToolId]);
 
   const tools = toolsManager.getQuickTools({
     readingState,
@@ -106,6 +122,9 @@ export function QuickToolbar(props: QuickToolbarProps) {
               <TooltipTrigger>
                 <button
                   type="button"
+                  ref={(el) => {
+                    triggerRefs.current.set(tool.id, el);
+                  }}
                   disabled={tool.disabled.value}
                   onClick={onSelect}
                   className="sb-quick-toolbar-card"
@@ -123,6 +142,9 @@ export function QuickToolbar(props: QuickToolbarProps) {
                 disabled={tool.disabled.value}
                 onClick={onSelect}
                 className="sb-quick-toolbar-button"
+                buttonRef={(el) => {
+                  triggerRefs.current.set(tool.id, el);
+                }}
               />
             )}
             {hasMenuItems && selectedToolId === tool.id && (
@@ -132,6 +154,9 @@ export function QuickToolbar(props: QuickToolbarProps) {
                 onKeyDown={(event) => {
                   if (event.key === "Escape") {
                     event.preventDefault();
+                    triggerRefs.current
+                      .get(tool.id)
+                      ?.focus({ preventScroll: true });
                     setSelectedToolId(null);
                     return;
                   }
@@ -148,6 +173,9 @@ export function QuickToolbar(props: QuickToolbarProps) {
                       onClick={() => {
                         item.onSelect();
                         setSelectedToolId(null);
+                        triggerRefs.current
+                          .get(tool.id)
+                          ?.focus({ preventScroll: true });
                       }}
                       className="sb-tool-context-menu-item"
                       role="menuitem"

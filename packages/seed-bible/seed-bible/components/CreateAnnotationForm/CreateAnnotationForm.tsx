@@ -170,6 +170,8 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
   const [editorEmpty, setEditorEmpty] = useState(!editing?.data.html);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Ref to the form's root element, used to scope the Escape listener.
+  const formRootRef = useRef<HTMLDivElement | null>(null);
 
   // Tell AnnotationsManager how to detect unsaved text for this mount, so
   // other entry points (verse-number clicks, cancel, opening another note)
@@ -196,6 +198,90 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
       annotations.setAnnotationEditorDirtyCheck(null);
     };
   }, [annotations, editing?.id]);
+
+  // The form has key={editing.id}, so it mounts once per note and unmounts
+  // when editing ends. Return focus to whoever opened the form.
+  //
+  // When the editor is opened from inside the Discover panel (the Create
+  // button or a ⋮ → Edit row), those buttons are removed when the panel
+  // switches to the form view, so `document.activeElement` is already
+  // `<body>` by mount time. `annotations.editorReturnFocus` records the
+  // intent before the panel switches, so we can re-query the right element
+  // after the form closes and the original content is back in the DOM.
+  //
+  // When the editor is opened from the verse toolbar, the toolbar itself hides
+  // while the form is open (isDraftingNewAnnotation hides it), so the trigger
+  // button is gone by mount time too. editorReturnFocus is "verse-toolbar" for
+  // this case, and the cleanup re-queries: on cancel the toolbar reappears and
+  // the Note button can be focused; on save the verse number is now annotated.
+  useEffect(() => {
+    const externalTrigger =
+      document.activeElement !== document.body
+        ? (document.activeElement as HTMLElement)
+        : null;
+    const returnFocus = annotations.editorReturnFocus;
+    // Captured now while editing is non-null; cleared by leaveAnnotationEditor.
+    const verseNums = editing ? annotationVerseNumbers(editing) : [];
+    return () => {
+      requestAnimationFrame(() => {
+        // Save, Cancel, Back and Escape all remove the focused control, which
+        // leaves focus on the body. If focus is somewhere else, the form was
+        // closed by a click elsewhere (another tab or Discover view), and
+        // pulling focus away from what the user chose would be wrong.
+        const active = document.activeElement;
+        if (active && active !== document.body && active.isConnected) return;
+        if (returnFocus?.kind === "create") {
+          document
+            .querySelector<HTMLElement>(".sb-dcp-create-btn")
+            ?.focus({ preventScroll: true });
+        } else if (returnFocus?.kind === "row") {
+          document
+            .querySelector<HTMLElement>(
+              `[data-annotation-id="${returnFocus.id}"] .sb-annotation-item-menu`
+            )
+            ?.focus({ preventScroll: true });
+        } else if (returnFocus?.kind === "verse-toolbar") {
+          // Cancel: verse toolbar reappears (selection still active) → Note button
+          const noteBtn = document.querySelector<HTMLElement>(
+            '[data-verse-tool-id="annotate-verse"] .sb-verse-toolbar-action'
+          );
+          if (noteBtn) {
+            noteBtn.focus({ preventScroll: true });
+            return;
+          }
+          // Save: toolbar gone but the annotated verse number is now focusable
+          for (const vn of verseNums) {
+            const annotatedNum = document.querySelector<HTMLElement>(
+              `[data-verse-number="${vn}"] .sb-verse-number-annotated`
+            );
+            if (annotatedNum) {
+              annotatedNum.focus({ preventScroll: true });
+              return;
+            }
+          }
+        } else if (externalTrigger?.isConnected) {
+          externalTrigger.focus({ preventScroll: true });
+        }
+      });
+    };
+  }, []);
+
+  // Escape cancels without saving — but only when focus is inside this form.
+  // Listening on the form root (not window) means an Escape pressed in a
+  // search panel, chat panel, or context menu that is overlaid on top of
+  // the reader does NOT also discard the note being written here.
+  useEffect(() => {
+    const root = formRootRef.current;
+    if (!root) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.isComposing && !savingRef.current) {
+        e.preventDefault();
+        annotations.cancelEditingAnnotation();
+      }
+    };
+    root.addEventListener("keydown", handleKeyDown);
+    return () => root.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   if (!editing) {
     return null;
@@ -265,6 +351,7 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
 
   return (
     <DiscoverPanelLayout
+      ref={formRootRef}
       title={
         <CreateAnnotationTitle
           annotations={annotations}

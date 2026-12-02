@@ -881,6 +881,214 @@ describe("CreateAnnotationForm", () => {
     );
   });
 
+  it("cancels editing when Escape is pressed", async () => {
+    const { annotations, cancelEditingAnnotation } =
+      createMockAnnotationsManager(createAnnotation());
+    const tabs = createMockTabsManager();
+
+    await act(async () => {
+      render(
+        <CreateAnnotationForm
+          onClose={vi.fn()}
+          annotations={annotations}
+          tabs={tabs}
+          toast={vi.fn()}
+          login={createMockLoginManager()}
+        />,
+        container
+      );
+      await flushLazyLoad();
+    });
+
+    // The Escape listener is scoped to the form root so only keypresses inside
+    // the form cancel it — not an Escape from an overlaid search/chat panel.
+    act(() => {
+      container
+        .querySelector<HTMLElement>(".sb-discover-panel-layout")!
+        .dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+        );
+    });
+
+    expect(cancelEditingAnnotation).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not cancel on Escape while saving", async () => {
+    const { annotations, cancelEditingAnnotation } =
+      createMockAnnotationsManager(createAnnotation());
+    const tabs = createMockTabsManager();
+
+    await act(async () => {
+      render(
+        <CreateAnnotationForm
+          onClose={vi.fn()}
+          annotations={annotations}
+          tabs={tabs}
+          toast={vi.fn()}
+          login={createMockLoginManager()}
+        />,
+        container
+      );
+      await flushLazyLoad();
+    });
+
+    // Flush the empty-change state so the save button is enabled.
+    act(() => {
+      typeIntoEditor();
+    });
+    // Start a save so savingRef is set before Escape fires.
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(".sb-settings-save-button")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    act(() => {
+      container
+        .querySelector<HTMLElement>(".sb-discover-panel-layout")!
+        .dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+        );
+    });
+
+    expect(cancelEditingAnnotation).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to the trigger element when the form closes", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(
+      (callback: FrameRequestCallback) => {
+        callback(0);
+        return 1;
+      }
+    );
+
+    const trigger = document.createElement("button");
+    trigger.textContent = "Open annotation";
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    const { annotations } = createMockAnnotationsManager(createAnnotation());
+    const tabs = createMockTabsManager();
+
+    await act(async () => {
+      render(
+        <CreateAnnotationForm
+          onClose={vi.fn()}
+          annotations={annotations}
+          tabs={tabs}
+          toast={vi.fn()}
+          login={createMockLoginManager()}
+        />,
+        container
+      );
+      await flushLazyLoad();
+    });
+
+    // Unmount the form — DiscoverPane removes it when editingAnnotation becomes
+    // null; focus return runs in the cleanup, not in an effect watching the signal.
+    act(() => {
+      render(null, container);
+    });
+
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
+    vi.restoreAllMocks();
+  });
+
+  describe("focus when the form closes", () => {
+    const added: HTMLElement[] = [];
+
+    // Stands in for a control that exists on the page once the form is gone
+    // (the Discover panel's Create button, a note's ⋮ button, ...).
+    function addButton(attrs: {
+      className?: string;
+      wrapperAttrs?: Record<string, string>;
+    }): HTMLButtonElement {
+      const parent = document.createElement("div");
+      for (const [key, value] of Object.entries(attrs.wrapperAttrs ?? {})) {
+        parent.setAttribute(key, value);
+      }
+      const button = document.createElement("button");
+      if (attrs.className) button.className = attrs.className;
+      parent.appendChild(button);
+      document.body.appendChild(parent);
+      added.push(parent);
+      return button;
+    }
+
+    async function mountThenClose(
+      returnFocus: AnnotationsManager["editorReturnFocus"],
+      whileOpen?: () => void
+    ) {
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation(
+        (callback: FrameRequestCallback) => {
+          callback(0);
+          return 1;
+        }
+      );
+      const { annotations } = createMockAnnotationsManager(createAnnotation());
+      Object.assign(annotations, { editorReturnFocus: returnFocus });
+      await act(async () => {
+        render(
+          <CreateAnnotationForm
+            onClose={vi.fn()}
+            annotations={annotations}
+            tabs={createMockTabsManager()}
+            toast={vi.fn()}
+            login={createMockLoginManager()}
+          />,
+          container
+        );
+        await flushLazyLoad();
+      });
+      whileOpen?.();
+      act(() => {
+        render(null, container);
+      });
+    }
+
+    afterEach(() => {
+      added.splice(0).forEach((element) => element.remove());
+    });
+
+    it("goes to the Create button when the form was opened from it", async () => {
+      const create = addButton({ className: "sb-dcp-create-btn" });
+      await mountThenClose({ kind: "create" });
+      expect(document.activeElement).toBe(create);
+    });
+
+    it("goes to the edited note's ⋮ button when opened from a row's Edit", async () => {
+      const other = addButton({
+        className: "sb-annotation-item-menu",
+        wrapperAttrs: { "data-annotation-id": "ann-2" },
+      });
+      const menu = addButton({
+        className: "sb-annotation-item-menu",
+        wrapperAttrs: { "data-annotation-id": "ann-1" },
+      });
+      await mountThenClose({ kind: "row", id: "ann-1" });
+      expect(document.activeElement).toBe(menu);
+      expect(document.activeElement).not.toBe(other);
+    });
+
+    it("goes back to the verse toolbar's Note button when opened from there", async () => {
+      const note = addButton({
+        className: "sb-verse-toolbar-action",
+        wrapperAttrs: { "data-verse-tool-id": "annotate-verse" },
+      });
+      await mountThenClose({ kind: "verse-toolbar" });
+      expect(document.activeElement).toBe(note);
+    });
+
+    it("leaves focus alone when the user moved it elsewhere before the form closed", async () => {
+      const create = addButton({ className: "sb-dcp-create-btn" });
+      const clicked = addButton({ className: "something-else" });
+      await mountThenClose({ kind: "create" }, () => clicked.focus());
+      expect(document.activeElement).toBe(clicked);
+      expect(document.activeElement).not.toBe(create);
+    });
+  });
+
   it("autofocuses the editor when creating a new annotation", async () => {
     const { annotations } = createMockAnnotationsManager(createAnnotation());
     const tabs = createMockTabsManager();

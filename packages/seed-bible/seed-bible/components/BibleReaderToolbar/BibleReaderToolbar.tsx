@@ -2568,6 +2568,19 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
   const closeMoreMenu = () => {
     isMoreMenuOpen.value = false;
+    // Item click closes the menu but doesn't move focus; return it to the More
+    // button so keyboard users don't land at the top of the page. Escape already
+    // handles its own return via the keydown listener above, and outside-click
+    // sets the signal directly, so neither goes through here.
+    // The rAF lets onSelect's synchronous re-renders settle first. An item that
+    // opens a dialog or panel takes focus before this frame runs, so only move
+    // focus to More when nothing else has it.
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body || !active.isConnected) {
+        moreButtonRef.current?.focus({ preventScroll: true });
+      }
+    });
   };
 
   const desktopTodayButton = (

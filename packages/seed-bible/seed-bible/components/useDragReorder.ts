@@ -16,6 +16,12 @@ export interface UseDragReorderOptions {
   itemCount: number;
   /** Moves the row at `from` to `to`. Called each time a dragged row passes another. */
   onReorder: (from: number, to: number) => void;
+  /**
+   * Called after a Shift+Arrow/Home/End keyboard move with the source index,
+   * destination index, and total item count. Use it to build an aria-live
+   * announcement so screen-reader users hear where the step landed.
+   */
+  onKeyboardMove?: (from: number, to: number, total: number) => void;
 }
 
 /**
@@ -37,6 +43,9 @@ export function useDragReorder(options: UseDragReorderOptions) {
   const dragStateRef = useRef<DragState | null>(null);
   const itemCountRef = useRef(options.itemCount);
   itemCountRef.current = options.itemCount;
+  // Keep a stable ref so the keyboard handler never closes over a stale callback.
+  const onKeyboardMoveRef = useRef(options.onKeyboardMove);
+  onKeyboardMoveRef.current = options.onKeyboardMove;
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
 
   useEffect(() => {
@@ -116,7 +125,40 @@ export function useDragReorder(options: UseDragReorderOptions) {
     draggingIndex === index ? " sb-discover-item--dragging" : "";
 
   const getHandleProps = (index: number) => ({
+    "data-drag-handle-index": index,
     onPointerDown: (event: PointerEvent) => startDrag(index, event),
+    onKeyDown: (event: KeyboardEvent) => {
+      if (!event.shiftKey) return;
+      const count = itemCountRef.current;
+      let newIndex = index;
+      if (event.key === "ArrowUp") newIndex = Math.max(0, index - 1);
+      else if (event.key === "ArrowDown")
+        newIndex = Math.min(count - 1, index + 1);
+      else if (event.key === "Home") newIndex = 0;
+      else if (event.key === "End") newIndex = count - 1;
+      else return;
+      // Prevent both the default browser action (page scroll, Home/End text
+      // navigation) and any outer handler that might intercept arrow keys
+      // (chapter navigation, search bar focus, etc.).
+      event.preventDefault();
+      event.stopPropagation();
+      if (newIndex === index) return;
+      onReorder(index, newIndex);
+      onKeyboardMoveRef.current?.(index, newIndex, count);
+      // After the caller re-renders with the new order, focus the handle that
+      // ended up at `newIndex`. Capture `currentTarget` now — it becomes null
+      // after the event handler returns.
+      // Found from the row, not by tag name: the list is a <ul> in the editor
+      // but an <ol> in the play view.
+      const list = (event.currentTarget as HTMLElement | null)?.closest(
+        "li"
+      )?.parentElement;
+      requestAnimationFrame(() => {
+        list
+          ?.querySelector<HTMLElement>(`[data-drag-handle-index="${newIndex}"]`)
+          ?.focus({ preventScroll: true });
+      });
+    },
   });
 
   return { getRowClassName, getHandleProps };

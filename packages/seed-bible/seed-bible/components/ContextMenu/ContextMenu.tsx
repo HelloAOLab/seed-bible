@@ -1,6 +1,7 @@
 import "./ContextMenu.css";
 import { signal, useSignal } from "@preact/signals";
 import {
+  createContext,
   type ComponentChild,
   type ComponentChildren,
   type ComponentProps,
@@ -14,7 +15,7 @@ import {
   handleVerticalListKeyNav,
 } from "../../app/keyboardNav";
 
-import { useEffect, useRef } from "preact/hooks";
+import { useContext, useEffect, useRef } from "preact/hooks";
 import { createPortal } from "preact/compat";
 import {
   IconButton,
@@ -40,6 +41,14 @@ function joinClassNames(
 export function closeContextMenus() {
   activeContextMenuId.value = null;
 }
+
+/**
+ * Provided by `ContextMenuWithButton` so that `ContextMenuItem` can return
+ * focus to the trigger button after an item is activated. Without this,
+ * `closeContextMenus()` bypasses the `returnFocusRef` in `usePopover` and
+ * focus drops to the top of the page.
+ */
+const ContextMenuReturnFocusContext = createContext<(() => void) | null>(null);
 
 function ContextMenuInner({
   children,
@@ -107,6 +116,7 @@ export function ContextMenuItem({
 }: {
   children: ComponentChildren;
 } & ComponentProps<"button">) {
+  const returnFocus = useContext(ContextMenuReturnFocusContext);
   return (
     <button
       className={joinClassNames("sb-context-menu-item", className)}
@@ -115,6 +125,7 @@ export function ContextMenuItem({
         onClick?.(event);
         if (!event.defaultPrevented) {
           closeContextMenus();
+          returnFocus?.();
         }
       }}
       {...props}
@@ -258,14 +269,18 @@ export function ContextMenuWithButton({
       )}
       {currentIsOpen &&
         createPortal(
-          <ContextMenu
-            isOpen={currentIsOpen}
-            menuElementRef={menuRef}
-            style={menuStyle}
-            className={joinClassNames("sb-context-menu", menuClassName)}
+          <ContextMenuReturnFocusContext.Provider
+            value={() => triggerRef.current?.focus({ preventScroll: true })}
           >
-            {children}
-          </ContextMenu>,
+            <ContextMenu
+              isOpen={currentIsOpen}
+              menuElementRef={menuRef}
+              style={menuStyle}
+              className={joinClassNames("sb-context-menu", menuClassName)}
+            >
+              {children}
+            </ContextMenu>
+          </ContextMenuReturnFocusContext.Provider>,
           document.body
         )}
     </div>

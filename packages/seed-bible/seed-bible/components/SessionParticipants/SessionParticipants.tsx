@@ -365,6 +365,7 @@ export function TabSessionParticipants({
 }) {
   const { t } = useI18n();
   const users = session.connectedUsers.value;
+
   if (users.length === 0) return null;
 
   if (!isTabParticipantsListExpanded.value) {
@@ -380,7 +381,16 @@ export function TabSessionParticipants({
           defaultValue: "Show participants",
         })}
         title={t("show-participants", { defaultValue: "Show participants" })}
-        onClick={() => setTabParticipantsListExpanded(true)}
+        onClick={() => {
+          setTabParticipantsListExpanded(true);
+          // The collapsed button unmounts; move focus to the Hide button that
+          // appears in the expanded state.
+          requestAnimationFrame(() => {
+            document
+              .querySelector<HTMLElement>(".sb-tab-participants-collapse")
+              ?.focus({ preventScroll: true });
+          });
+        }}
       >
         {awayCount > 0 &&
           t("session-away-count", {
@@ -407,7 +417,20 @@ export function TabSessionParticipants({
           aria-expanded="true"
           icon="expand_less"
           label={t("hide-participants", { defaultValue: "Hide participants" })}
-          onClick={() => setTabParticipantsListExpanded(false)}
+          onClick={() => {
+            setTabParticipantsListExpanded(false);
+            // The expanded list unmounts; return focus to the collapsed toggle.
+            // A ref can't be used here because the collapsed button is in a
+            // different render branch and was unmounted on expand. Two rAFs:
+            // one for the expanded → collapsed branch swap, one for DOM settle.
+            requestAnimationFrame(() => {
+              requestAnimationFrame(() => {
+                document
+                  .querySelector<HTMLElement>(".sb-tab-participants-toggle")
+                  ?.focus({ preventScroll: true });
+              });
+            });
+          }}
         />
       </div>
       <SessionParticipantList state={state} session={session} />

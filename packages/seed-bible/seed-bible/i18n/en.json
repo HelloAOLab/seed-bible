@@ -1741,5 +1741,6 @@
   "bookmark-sync-failed": "Couldn't save a bookmark to your account. It's still on this device.",
   "editor-toolbar-label": "Formatting",
   "filters": "Filters",
-  "annotation-go-to-verse": "Go to verse"
+  "annotation-go-to-verse": "Go to verse",
+  "reorder-step-announcement": "Step moved to position {{position}} of {{total}}"
 }
