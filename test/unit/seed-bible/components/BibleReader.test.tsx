@@ -3525,6 +3525,72 @@ describe("BibleReader", () => {
     expect(redrawn.searchParams.get("autoplay")).toBeNull();
   });
 
+  function reportYouTubePosition(iframe: HTMLIFrameElement, seconds: number) {
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.youtube.com",
+          source: iframe.contentWindow,
+          data: JSON.stringify({
+            event: "infoDelivery",
+            info: { currentTime: seconds },
+          }),
+        })
+      );
+    });
+  }
+
+  it("plays a paused inline video again from where it stopped when its card is tapped again", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const first = player()!.querySelector("iframe")!;
+    reportYouTubePosition(first, 42.9);
+    act(() => discover.pauseInlineVideo());
+
+    act(() => discover.playInline({ ...inlineVideo }));
+
+    const replayed = player()!.querySelector("iframe")!;
+    expect(replayed).not.toBe(first);
+    const src = new URL(replayed.src);
+    expect(src.searchParams.get("start")).toBe("42");
+    expect(src.searchParams.get("autoplay")).toBe("1");
+    expect(discover.inlineVideoPaused.value).toBe(false);
+  });
+
+  it("leaves a playing inline video alone when its card is tapped again", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const first = player()!.querySelector("iframe")!;
+
+    act(() => discover.playInline({ ...inlineVideo }));
+
+    expect(player()!.querySelector("iframe")).toBe(first);
+  });
+
+  it("sends the pause again on each later pause, even when the video never said it started playing again", () => {
+    // A site that never answers the page leaves the video marked paused after
+    // the reader presses its own play button; later pauses must still reach it.
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()!.querySelector("iframe")!;
+    const post = vi.spyOn(iframe.contentWindow!, "postMessage");
+    const pausesSent = () =>
+      post.mock.calls.filter(([message]) =>
+        String(message).includes('"pauseVideo"')
+      ).length;
+
+    act(() => discover.pauseInlineVideo());
+    act(() => discover.pauseInlineVideo());
+
+    expect(pausesSent()).toBe(2);
+  });
+
   it("carries on from the same moment when turning the phone switches the reader's layout", () => {
     const { discover, player, isCompactReader } = renderReaderWithInlineVideo({
       compact: true,

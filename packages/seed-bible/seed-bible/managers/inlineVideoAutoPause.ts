@@ -38,8 +38,9 @@ export interface InlineVideoAutoPauseOptions {
  * Pauses the reader's inline video when nobody would want it to keep playing:
  * the reader is covered, its tab leaves the screen, other audio starts (chapter
  * narration or a playlist), or the app goes to the background on a phone.
- * Starting the video pauses chapter narration in turn, so only one plays at a
- * time.
+ * Starting the video pauses chapter narration in turn, so the two never play
+ * at once. (A playlist isn't paused when the video starts: it's a way of
+ * reading, not a sound.)
  *
  * Each rule reacts to its own trigger starting, so the reader can press play
  * again afterwards without being paused straight back. Nothing here resumes

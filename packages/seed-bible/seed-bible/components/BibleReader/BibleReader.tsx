@@ -4233,10 +4233,11 @@ export function BibleReader(props: BibleReaderProps) {
   const inlineVideoPanel =
     state && inlineVideo ? (
       <InlineVideoPanel
-        key={inlineVideo.id}
+        key={`${inlineVideo.id}:${state.discover.inlineVideoStarts.value}`}
         video={inlineVideo}
         onClose={state.discover.closeInlineVideo}
         paused={state.discover.inlineVideoPaused.value}
+        pauses={state.discover.inlineVideoPauses.value}
         onPlay={state.discover.markInlineVideoPlaying}
       />
     ) : null;

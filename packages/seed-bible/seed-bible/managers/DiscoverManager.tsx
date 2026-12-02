@@ -255,6 +255,18 @@ export interface DiscoverManager {
   inlineVideoPaused: ReadonlySignal<boolean>;
   /** Pauses the inline video (see {@link inlineVideoPaused}). */
   pauseInlineVideo: () => void;
+  /**
+   * Goes up on every {@link pauseInlineVideo}, even one that finds the video
+   * already paused: the player sends its pause again, in case it was started
+   * without telling the page (a video site that never answers its messages).
+   */
+  inlineVideoPauses: ReadonlySignal<number>;
+  /**
+   * Goes up whenever a play starts the inline video, including tapping it
+   * again while it's paused. The reader rebuilds the player when it changes,
+   * so the new one starts playing from where the last one was.
+   */
+  inlineVideoStarts: ReadonlySignal<number>;
   /** Records that the inline video is playing again, e.g. the reader pressed play. */
   markInlineVideoPlaying: () => void;
 }
@@ -339,6 +351,8 @@ export function createDiscoverManager(
   const inlineVideo = signal<DiscoverInlineVideo | null>(null);
   const inlineVideoTabId = signal<string | null>(null);
   const inlineVideoPaused = signal(false);
+  const inlineVideoPauses = signal(0);
+  const inlineVideoStarts = signal(0);
   // One answer per provider per chapter. Later registrations and a return
   // visit reuse it; a failed lookup is dropped so the next visit can retry.
   // `chapterOrder` is oldest first and caps how many chapter keys we keep,
@@ -493,17 +507,19 @@ export function createDiscoverManager(
         }
         const tabId = options.selectedTabId?.() ?? null;
         if (inlineVideo.peek()?.id === video.id) {
-          // Played again from another tab's Discover panel: it moves there
-          // and carries on, rather than staying where it was.
-          if (tabId !== inlineVideoTabId.peek()) {
-            inlineVideoTabId.value = tabId;
-            inlineVideoPaused.value = false;
-          }
+          // Played again from another tab's Discover panel it moves there, and
+          // tapped again while paused it plays; playing already, it's left be.
+          const moved = tabId !== inlineVideoTabId.peek();
+          if (!moved && !inlineVideoPaused.peek()) return;
+          inlineVideoTabId.value = tabId;
+          inlineVideoPaused.value = false;
+          inlineVideoStarts.value = inlineVideoStarts.peek() + 1;
           return;
         }
         inlineVideoTabId.value = tabId;
         inlineVideo.value = video;
         inlineVideoPaused.value = false;
+        inlineVideoStarts.value = inlineVideoStarts.peek() + 1;
       });
     },
     closeInlineVideo() {
@@ -514,8 +530,14 @@ export function createDiscoverManager(
       });
     },
     inlineVideoPaused,
+    inlineVideoPauses,
+    inlineVideoStarts,
     pauseInlineVideo() {
-      if (inlineVideo.peek()) inlineVideoPaused.value = true;
+      if (!inlineVideo.peek()) return;
+      batch(() => {
+        inlineVideoPaused.value = true;
+        inlineVideoPauses.value = inlineVideoPauses.peek() + 1;
+      });
     },
     markInlineVideoPlaying() {
       if (inlineVideo.peek()) inlineVideoPaused.value = false;

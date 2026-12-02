@@ -788,15 +788,39 @@ describe("inline video", () => {
     expect(manager.inlineVideoPaused.value).toBe(false);
   });
 
-  it("leaves a paused video paused when it's played again from its own tab", () => {
+  it("plays a paused video again, as a fresh start, when it's played again from its own tab", () => {
     const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
 
     manager.playInline(video);
+    const starts = manager.inlineVideoStarts.value;
     manager.pauseInlineVideo();
     manager.playInline({ ...video });
 
     expect(manager.inlineVideoTabId.value).toBe("tab-1");
-    expect(manager.inlineVideoPaused.value).toBe(true);
+    expect(manager.inlineVideoPaused.value).toBe(false);
+    expect(manager.inlineVideoStarts.value).toBe(starts + 1);
+  });
+
+  it("leaves a playing video be when it's played again from its own tab", () => {
+    const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
+
+    manager.playInline(video);
+    const starts = manager.inlineVideoStarts.value;
+    manager.playInline({ ...video });
+
+    expect(manager.inlineVideoStarts.value).toBe(starts);
+  });
+
+  it("counts every pause, even of a video that's already paused, and none without a video", () => {
+    const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
+    manager.pauseInlineVideo();
+    expect(manager.inlineVideoPauses.value).toBe(0);
+
+    manager.playInline(video);
+    manager.pauseInlineVideo();
+    manager.pauseInlineVideo();
+
+    expect(manager.inlineVideoPauses.value).toBe(2);
   });
 
   it("closes the Discover pane on a phone, where it would cover the player", () => {

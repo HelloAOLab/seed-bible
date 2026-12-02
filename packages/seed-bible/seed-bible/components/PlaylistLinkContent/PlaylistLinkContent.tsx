@@ -30,8 +30,10 @@ import {
  * For a video, `autoplay` and `startAt` (seconds) control how it starts, and
  * `onTimeUpdate` reports its position while it plays: always for a video
  * file, for YouTube when YouTube answers, and not for Vimeo. Setting `paused`
- * pauses it where it is (YouTube and Vimeo when they answer), and `onPlay`
- * runs whenever it starts or resumes playing.
+ * pauses it where it is (YouTube and Vimeo when they answer), and changing
+ * `pauseRequest` while paused sends the pause again, for a player started
+ * since without the page hearing of it. `onPlay` runs whenever it starts or
+ * resumes playing.
  */
 export function PlaylistLinkContent(props: {
   url: string;
@@ -42,6 +44,7 @@ export function PlaylistLinkContent(props: {
   startAt?: number;
   onTimeUpdate?: (seconds: number) => void;
   paused?: boolean;
+  pauseRequest?: number;
   onPlay?: () => void;
 }) {
   const { t } = useI18n();
@@ -54,14 +57,14 @@ export function PlaylistLinkContent(props: {
     onPlay: props.onPlay,
   });
 
-  const { paused } = props;
+  const { paused, pauseRequest } = props;
   useEffect(() => {
     if (!paused) return;
     const video = videoRef.current;
     if (video && !video.paused) video.pause();
     const iframe = iframeRef.current;
     if (iframe && provider) pauseEmbed(iframe, provider);
-  }, [paused, provider]);
+  }, [paused, pauseRequest, provider]);
 
   if (media.kind === "video") {
     const { onTimeUpdate, onPlay } = props;

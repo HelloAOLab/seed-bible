@@ -25,10 +25,12 @@ export function InlineVideoPanel(props: {
   onClose: () => void;
   /** Paused for the reader (see `DiscoverManager.inlineVideoPaused`). */
   paused?: boolean;
+  /** Sends the pause again when it changes (see `DiscoverManager.inlineVideoPauses`). */
+  pauses?: number;
   /** Runs whenever the video starts or resumes playing. */
   onPlay?: () => void;
 }) {
-  const { video, onClose, paused, onPlay } = props;
+  const { video, onClose, paused, pauses, onPlay } = props;
   const { t } = useI18n();
   // Read once: the position keeps updating while this player plays, and
   // feeding it back into the player's URL would reload it. A player drawn
@@ -64,6 +66,7 @@ export function InlineVideoPanel(props: {
           startAt={startAt}
           onTimeUpdate={(seconds) => resumePositions.set(video, seconds)}
           paused={paused}
+          pauseRequest={pauses}
           onPlay={onPlay}
         />
       </div>
