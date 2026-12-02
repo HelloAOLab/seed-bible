@@ -4244,9 +4244,16 @@ export function BibleReader(props: BibleReaderProps) {
     ) : null;
   const inlineVideoSlotRef = usePublishSlotHeight();
   // The scripture's minimum width, the side column's, and the gap between
-  // them (BibleReader.inline.css): below this a video beside the text would
-  // wrap under the whole chapter, so it goes above the text instead.
-  const [readerContentRef, hasRoomBeside] = useWidthAtLeast(40);
+  // them (BibleReader.inline.css): with less room than this a video beside
+  // the text would wrap under the whole chapter, so it goes above the text.
+  const [readerRoomRef, hasRoomBeside] = useWidthAtLeast(40);
+  const setReaderRoot = useCallback(
+    (element: HTMLDivElement | null) => {
+      readerRootRef.current = element;
+      readerRoomRef(element);
+    },
+    [readerRoomRef]
+  );
   const discoverBelow =
     readingState.discoverContentPanelInline.value === false || compareStepShown;
 
@@ -4274,7 +4281,7 @@ export function BibleReader(props: BibleReaderProps) {
 
   return (
     <div
-      ref={readerRootRef}
+      ref={setReaderRoot}
       className={`sb-bible-reader ${readerFontSizeClass}${
         isCompactReader ? " sb-bible-reader-mobile" : ""
       }`}
@@ -4626,7 +4633,6 @@ export function BibleReader(props: BibleReaderProps) {
             )}
           </div>
           <div
-            ref={readerContentRef}
             className={`sb-bible-reader-content${
               discoverBelow ? " sb-bible-reader-content--discover-below" : ""
             }${inlineVideoPanel ? " sb-bible-reader-content--inline-video" : ""}${
