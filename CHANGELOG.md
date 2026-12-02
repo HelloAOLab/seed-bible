@@ -4,46 +4,56 @@
 
 ### ✨ Added
 
-- Add native iOS and Android apps, built with Capacitor from the same code as the website.
-  - Links shared from the apps point at seedbible.org, and seedbible.org links open in the app when it's installed.
-  - Both apps use the Seed Bible icon, including iOS's dark and tinted icon styles. The Android splash screen plays the seed-growing intro from the Books button; the iOS launch screen shows the finished icon.
-  - CI builds both apps: test builds for pull requests, signed store builds from `main`, and every `develop` build goes to Google Play's Internal testing.
-- In a shared session where only hosts can navigate, reading a different chapter from the group now shows where the group is above the toolbar, with a Rejoin button to go back.
-- In a shared session, see who is reading elsewhere and which passage they're on: in the participants list, and on their faded avatar on the session's tab.
-  - On desktop, open the participant list right inside the session's tab. It stays open or closed the way you left it on that device.
-  - Hosts can ask someone reading elsewhere to come back. They get a request above the toolbar with Not now and Rejoin group, and the host can ask again after 30 seconds.
-- Let Custom Branding replace the Books, Search, Today, Share, Chat and Discover icons with its own SVGs, drawn in the theme's icon color.
-- Let third-party extensions suggest people, places, events and other details, videos and websites for a chapter in the Discover panel, shown in their own sections. Theographic's people, places and events share these sections, so each appears once even with several providers installed.
-- Add a content library to Custom Branding: add links to your videos and articles with the passages they cover, and everyone using your Custom Branding finds them in Discover on those chapters.
-  - Each library has its own categories, which become Discover's filters and sections.
-  - The library is stored in its own record, not your personal one.
-  - Import many links at once, pasted or from a CSV with titles, categories and passages. Imports run in the background, so they keep going after you close the page, and pause until you sign in again if your session ends.
-  - Imported content gets the passages it names found automatically.
-  - See which chapters your library covers, book by book, to find the gaps you might want to fill.
-  - Chapters with hundreds of items still show all of them in Discover.
-  - Import a whole website: enter its address, and Seed Bible finds the pages the Common Crawl web archive has saved from it. Pick the folders or pages you want; each one's passages are found in its full text, and a video embedded in the page opens directly from Discover. "Check for new pages" looks again later.
-  - Imported titles leave out the website's name ("Good Things – Frontline Bible Church" becomes "Good Things"). "Cleanup titles" does the same for items imported earlier.
-- Share a Custom Branding so other people can edit it with you. Open its People screen and choose "Share with others", then add people by the email they sign in with.
-  - A shared Custom Branding belongs to the group, not to one person's account, so it keeps working if its creator steps away.
-  - Editors can change everything about it; Managers can also add and remove people.
-  - Links shared before it was shared keep working.
-  - If someone else saves while you're editing, Seed Bible stops before overwriting their changes and asks whether to keep their version or replace it with yours.
-  - Saved extension keys and an existing content library stay in the creator's account until they're set up again.
-- Extensions can be marked Verified, shown on their cards and pages. ([#2075](https://github.com/HelloAOLab/seed-bible/pull/2075))
-  - Hovering over the Verified mark shows when the extension was verified and the reviewer's public notes.
-  - Extensions built into Seed Bible are always verified, since they're reviewed with the app's own code.
-  - Admins of the reviews record, chosen at build time with `EXTENSION_REVIEWS_RECORD_NAME`, mark an extension verified from its page, in a dialog that asks when it was verified and for public and internal notes.
-  - Internal notes are kept private to the record's admins.
-  - A verified extension's install dialog says it has been verified, instead of warning that it hasn't been reviewed.
+- Reply to your own and your friends' notes; replies appear under the note in Discover and in Your content. ([#2169](https://github.com/HelloAOLab/seed-bible/pull/2169))
+  - Replying to a reply quotes that reply, and in the thread it says "Replied to {name}" with a link back to it.
+  - Deleting a note keeps its replies, each saying the note it answered was removed.
+- Import a YouTube playlist into a Custom Branding's content library, with each video matched to the passage its title names. A chapter-by-chapter series like "Gospel of Mark - Chapter 1", "… Chapter 2" lands one video on each chapter.
+  - You see every video's match before importing; videos with no match are imported for you to add a passage or ask the AI.
 
 ### 🔧 Changed
-
-- Start new shared sessions with "Only host can navigate" turned on, so participants follow the host until the host turns it off in session settings.
-- While playing a playlist, the compact Discover panel (under the chapter on phones, beside the reader on computers) no longer shows on note, question, video and link steps, where it listed content for a chapter that wasn't on screen. On compare steps it stays, always below the two passages, since there's no room for it beside them.
 
 ### 🐛 Fixed
 
 ### 🗑️ Removed
+
+## v1.21.0 — 2026-11-30
+
+### ✨ Added
+
+- Play the Audio Reader for everyone in a shared session, in step on every device. ([#2114](https://github.com/HelloAOLab/seed-bible/pull/2114))
+  - The first time a host presses Listen, they choose whether to play for everyone or only on their own device.
+  - Others get a "Listen along" banner, and the host sees who has joined.
+  - Pausing or scrubbing your own player takes you off on your own until you press Rejoin.
+- Create, move, rename and delete bookmarks while offline; changes are saved to your account when you reconnect. ([#2262](https://github.com/HelloAOLab/seed-bible/pull/2262))
+  - Bookmarks changed on another device in the meantime are combined with yours, not overwritten.
+- Let third-party extensions suggest people, places, events and other details, videos and websites for a chapter in the Discover panel, shown in their own sections. ([#2128](https://github.com/HelloAOLab/seed-bible/pull/2128))
+  - Theographic's people, places and events share these sections, so each appears once even with several providers installed.
+- Share a Custom Branding so other people can edit it with you. Open its People screen and choose "Share with others", then add people by the email they sign in with. ([#2205](https://github.com/HelloAOLab/seed-bible/pull/2205))
+  - A shared Custom Branding belongs to the group, not to one person's account, so it keeps working if its creator steps away.
+  - Editors can change everything about it; Managers can also add and remove people.
+  - If someone else saves while you're editing, Seed Bible asks whether to keep their version or replace it with yours.
+
+### 🔧 Changed
+
+- Group saves by folder on the Your content screen, instead of listing them all together. ([#2270](https://github.com/HelloAOLab/seed-bible/pull/2270))
+  - A save in several folders shows under each one, and its menu offers "Remove from folder" instead of Delete, as in the sidebar.
+  - Save cards no longer show how many folders a save is in.
+- Show a "Joining session…" screen while a session link loads, instead of showing your own tabs first and then jumping to the session. ([#2121](https://github.com/HelloAOLab/seed-bible/pull/2121))
+- Hide the compact Discover panel on playlist note, question, video and link steps, where it listed content for a chapter that wasn't on screen. ([#2228](https://github.com/HelloAOLab/seed-bible/pull/2228))
+  - On compare steps it stays, always below the two passages.
+- Start the cursor at the beginning of a note when you edit it, instead of the end, so you see it from the top. ([#2275](https://github.com/HelloAOLab/seed-bible/pull/2275))
+- Slide bottom sheets down off the screen when they close, instead of having them vanish at once. ([#2237](https://github.com/HelloAOLab/seed-bible/pull/2237))
+
+### 🐛 Fixed
+
+- Fix long notes spilling out past the note editor's border; the editor now grows up to half the screen, then scrolls. ([#2275](https://github.com/HelloAOLab/seed-bible/pull/2275))
+- Fix the verse actions sheet on phones dipping down before rising when you expand or tap it. ([#2236](https://github.com/HelloAOLab/seed-bible/pull/2236))
+- Fix someone who read a different chapter in a session where only hosts can navigate being pulled back each time the host moved, instead of staying put until they press Rejoin. ([#2256](https://github.com/HelloAOLab/seed-bible/pull/2256))
+
+### 🗑️ Removed
+
+- Remove "Add extensions from a link" from the iPhone and Android apps, which also ignore install links and extensions installed from a link on the website, since app store rules don't allow running code that wasn't reviewed with the app. ([#2271](https://github.com/HelloAOLab/seed-bible/pull/2271))
+  - Built-in extensions work as before, and the website is unchanged.
 
 ## v1.20.0 — 2026-11-25
 

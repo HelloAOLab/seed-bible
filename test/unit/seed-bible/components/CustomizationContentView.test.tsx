@@ -470,6 +470,25 @@ describe("CustomizationContentView", () => {
           };
           return progress;
         }),
+        getPlaylist: vi.fn(async (_key: string, id: string) => ({
+          id,
+          title: "LUMO: The Gospel of Mark",
+          description: "",
+          channelTitle: "LUMO",
+          capped: false,
+          videos: [
+            "Gospel of Mark - Chapter 1 | LUMO Gospel Films",
+            "Gospel of Mark - Chapter 2 | LUMO Gospel Films",
+            "Behind the scenes",
+          ].map((title, position) => ({
+            videoId: `video${position}`,
+            url: `https://www.youtube.com/watch?v=video${position}`,
+            title,
+            description: "",
+            position,
+            channelTitle: "LUMO",
+          })),
+        })),
       } satisfies ContentImportService;
       /** The lookup finishes, having found these pages. */
       const listed = (urls: string[]) => {
@@ -620,6 +639,172 @@ describe("CustomizationContentView", () => {
         "item_0",
         "item_1",
       ]);
+    });
+
+    it("looks a YouTube playlist up, shows each video's passage, and imports them with it", async () => {
+      const server = fakeRecordsServer();
+      const { service } = stubImportService();
+      await renderEditor(server, { importService: service });
+      await createLibrary();
+      await click(button("YouTube playlist"));
+
+      await type("Playlist link", "https://www.youtube.com/watch?v=abc");
+      await click(button("Find videos"));
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        "Paste a link to a YouTube playlist"
+      );
+      expect(service.getPlaylist).not.toHaveBeenCalled();
+
+      await type(
+        "Playlist link",
+        "https://youtube.com/playlist?list=PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp&si=x"
+      );
+      await click(button("Find videos"));
+      await waitForCondition(() =>
+        container.textContent!.includes("LUMO: The Gospel of Mark")
+      );
+      expect(service.getPlaylist.mock.calls[0]![1]).toBe(
+        "PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp"
+      );
+      expect(container.textContent).toContain(
+        "2 of 3 videos were matched to a passage."
+      );
+      const rows = [...container.querySelectorAll(".sb-ccl-video")].map(
+        (row) => row.textContent
+      );
+      expect(rows[0]).toContain("Mark 1");
+      expect(rows[1]).toContain("Mark 2");
+      expect(rows[2]).toContain("No passage found");
+
+      await click(button("Import 3 videos"));
+      await waitForCondition(() =>
+        container.textContent!.includes("Importing 0 of 3")
+      );
+      const items = service.startImport.mock.calls[0]![1].items;
+      expect(items[0]).toMatchObject({
+        url: "https://www.youtube.com/watch?v=video0",
+        title: "Gospel of Mark - Chapter 1 | LUMO Gospel Films",
+        author: "LUMO",
+        playlist: { playlistId: "PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp" },
+        references: [
+          { book: "MRK", chapter: 1, source: "explicit", confidence: 1 },
+        ],
+      });
+      expect(items[2].references).toBeUndefined();
+    });
+
+    it("leaves videos already in the library out of a playlist's list and its import", async () => {
+      const server = fakeRecordsServer();
+      const { service } = stubImportService();
+      const { customContent } = await renderEditor(server, {
+        importService: service,
+      });
+      await createLibrary();
+      await act(async () => {
+        await customContent.saveItem({
+          // A different link to the playlist's first video.
+          url: "https://youtu.be/video0",
+          title: "Mark 1, added by hand",
+          description: "",
+          categoryIds: [],
+          references: [],
+        });
+      });
+      await click(button("YouTube playlist"));
+      await type(
+        "Playlist link",
+        "https://www.youtube.com/playlist?list=PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp"
+      );
+      await click(button("Find videos"));
+      await waitForCondition(() =>
+        container.textContent!.includes("LUMO: The Gospel of Mark")
+      );
+
+      expect(container.textContent).toContain(
+        "1 of 2 videos were matched to a passage."
+      );
+      expect(container.textContent).toContain("1 already in your library");
+      const rows = [...container.querySelectorAll(".sb-ccl-video")].map(
+        (row) => row.textContent
+      );
+      expect(rows).toHaveLength(2);
+      expect(rows.join()).not.toContain("Chapter 1");
+
+      await click(button("Import 2 videos"));
+      await waitForCondition(() => service.startImport.mock.calls.length > 0);
+      expect(
+        service.startImport.mock.calls[0]![1].items.map(
+          (item: { url: string }) => item.url
+        )
+      ).toEqual([
+        "https://www.youtube.com/watch?v=video1",
+        "https://www.youtube.com/watch?v=video2",
+      ]);
+    });
+
+    it("says every video is already in the library when they were all added after the lookup", async () => {
+      const server = fakeRecordsServer();
+      const { service } = stubImportService();
+      const { customContent } = await renderEditor(server, {
+        importService: service,
+      });
+      await createLibrary();
+      await click(button("YouTube playlist"));
+      await type(
+        "Playlist link",
+        "https://www.youtube.com/playlist?list=PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp"
+      );
+      await click(button("Find videos"));
+      await waitForCondition(() =>
+        container.textContent!.includes("Import 3 videos")
+      );
+
+      for (const n of [0, 1, 2]) {
+        await act(async () => {
+          await customContent.saveItem({
+            url: `https://www.youtube.com/watch?v=video${n}`,
+            title: `Video ${n}`,
+            description: "",
+            categoryIds: [],
+            references: [],
+          });
+        });
+      }
+      await click(button("Import 3 videos"));
+      await waitForCondition(() =>
+        container.textContent!.includes(
+          "Every video in this playlist is already in your library."
+        )
+      );
+      expect(service.startImport).not.toHaveBeenCalled();
+      expect(container.textContent).not.toContain("links are being imported");
+    });
+
+    it("says so when YouTube can't be reached, and keeps the link to try again", async () => {
+      const server = fakeRecordsServer();
+      const { service } = stubImportService();
+      service.getPlaylist.mockRejectedValueOnce(
+        new ContentLibraryError("youtube_unavailable", "down")
+      );
+      const { toast } = await renderEditor(server, { importService: service });
+      await createLibrary();
+      await click(button("YouTube playlist"));
+      const link =
+        "https://www.youtube.com/playlist?list=PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp";
+      await type("Playlist link", link);
+      await click(button("Find videos"));
+      await waitForCondition(() => toast.mock.calls.length > 0);
+
+      expect(toast).toHaveBeenCalledWith(
+        "YouTube couldn't be reached. Please try again later."
+      );
+      expect(
+        container.querySelector<HTMLInputElement>("#sb-ccl-playlist")!.value
+      ).toBe(link);
+      await click(button("Find videos"));
+      await waitForCondition(() =>
+        container.textContent!.includes("LUMO: The Gospel of Mark")
+      );
     });
 
     it("flags an address that isn't a website on its box, and announces why", async () => {

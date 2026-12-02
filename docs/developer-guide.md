@@ -411,6 +411,8 @@ Runs `build`, uploads the bundle to Seed Bible's own storage, and prints the ext
 
 A user pastes your link into **Settings → Extensions → Add extensions from a link**, which lists your extension under Available; installing it then shows the consent dialog. A link to Seed Bible with `?extensionSet=<your link>&autoinstall-<id>=true` opens that dialog directly. Either way, Seed Bible remembers where the extension came from (on the device and in the user's account), so it loads again on their next visit and on their other devices. Only `https:` links can be added, plus `http://localhost` while you develop.
 
+The Seed Bible apps for iPhone and Android can't install extensions from a link, because app store rules don't let an app run code that wasn't reviewed with it. There, users only get the extensions built into Seed Bible. An extension someone installed on the website keeps working there, but doesn't load in the apps.
+
 ---
 
 ## 7. Where to go from here
