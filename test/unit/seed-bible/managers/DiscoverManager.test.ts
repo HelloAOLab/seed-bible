@@ -956,6 +956,24 @@ describe("discovered media", () => {
     expect(manager.inlineVideo.value).toBeNull();
   });
 
+  it("plays a paused video again when its card is clicked again", async () => {
+    const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
+    manager.registerDiscoverProvider(
+      makeProvider("p", [mediaResult({ url: "https://youtu.be/abc123" })])
+    );
+    const [answer] = await collectAll(manager.discover(context));
+    const click = () =>
+      (answer!.results[0] as { onClick: () => void }).onClick();
+
+    click();
+    manager.pauseInlineVideo();
+    const starts = manager.inlineVideoStarts.value;
+    click();
+
+    expect(manager.inlineVideoPaused.value).toBe(false);
+    expect(manager.inlineVideoStarts.value).toBe(starts + 1);
+  });
+
   it("gives cached results the same click", async () => {
     const manager = createDiscoverManager();
     manager.registerDiscoverProvider(
