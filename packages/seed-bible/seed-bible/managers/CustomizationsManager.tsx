@@ -370,6 +370,20 @@ export const DEFAULT_EXTENSION_AVAILABILITY_VALUES = [
 export type DefaultExtensionAvailability =
   (typeof DEFAULT_EXTENSION_AVAILABILITY_VALUES)[number];
 
+/**
+ * The per-extension availability a newly created customization starts with.
+ * Developer and streaming extensions start hidden since most customizations
+ * don't want them offered; the author can change any of these afterwards.
+ */
+export const NEW_CUSTOMIZATION_EXTENSION_SETTINGS: Readonly<
+  Record<string, ExtensionAvailability>
+> = {
+  "example-extension": "hidden",
+  ext_twitchSub: "hidden",
+  ext_twitchPub: "hidden",
+  ext_audioReader: "auto-installed",
+};
+
 function pickSchemeDefault(
   variants: readonly { id: string; baseTheme: string }[],
   baseTheme: string,
@@ -2131,7 +2145,7 @@ export function createCustomizationsManager(
       icons: {},
       createdAt: now,
       updatedAt: now,
-      extensionSettings: {},
+      extensionSettings: { ...NEW_CUSTOMIZATION_EXTENSION_SETTINGS },
       extensionSettingDefaults: {},
       extensionSensitiveProxies: {},
     });
