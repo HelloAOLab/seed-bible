@@ -100,7 +100,8 @@ interface CreateAnnotationFormProps {
  * translation switch can leave the draft on a book the reader's new
  * translation lacks (an NT-only one has no Leviticus), and the title and verse
  * reference would otherwise drop to the raw id. Only reused for the same book
- * id, and only while nothing current can name it.
+ * id, and only while nothing current can name it. Null when nothing names the
+ * book, so the caller picks what to show instead.
  */
 function useDraftBookName(
   editing: Annotation | null,
@@ -117,7 +118,7 @@ function useDraftBookName(
   }
   return remembered.current?.bookId === editing.bookId
     ? remembered.current.name
-    : editing.bookId;
+    : null;
 }
 
 /** Back button plus "Annotate {location}", for the form's header. */
