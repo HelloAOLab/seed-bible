@@ -893,6 +893,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           toast={vi.fn()}
+          login={createMockLoginManager()}
         />,
         container
       );
@@ -924,6 +925,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           toast={vi.fn()}
+          login={createMockLoginManager()}
         />,
         container
       );
@@ -975,6 +977,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           toast={vi.fn()}
+          login={createMockLoginManager()}
         />,
         container
       );
