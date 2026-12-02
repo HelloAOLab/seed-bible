@@ -1816,9 +1816,8 @@ export function createAnnotationsManager(
 
     // With a local store a signed-out note is kept on the device and adopted
     // when the user signs in, so the editor opens straight away and says so
-    // itself; prompting on every note only got in the way. A sign-in is asked
-    // for only when there is nowhere local to put the note, and never offline,
-    // where it could only fail.
+    // itself. A sign-in is asked for only when there is nowhere local to put the
+    // note, and never offline, where it could only fail.
     if (!userId && !recordOverride && !store && sync.isOnline.value) {
       const userInfo = await login.login();
       userId = userInfo?.id ?? null;
