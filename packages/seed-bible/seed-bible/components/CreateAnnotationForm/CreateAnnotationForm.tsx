@@ -224,6 +224,12 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
     const verseNums = editing ? annotationVerseNumbers(editing) : [];
     return () => {
       requestAnimationFrame(() => {
+        // Save, Cancel, Back and Escape all remove the focused control, which
+        // leaves focus on the body. If focus is somewhere else, the form was
+        // closed by a click elsewhere (another tab or Discover view), and
+        // pulling focus away from what the user chose would be wrong.
+        const active = document.activeElement;
+        if (active && active !== document.body && active.isConnected) return;
         if (returnFocus?.kind === "create") {
           document
             .querySelector<HTMLElement>(".sb-dcp-create-btn")

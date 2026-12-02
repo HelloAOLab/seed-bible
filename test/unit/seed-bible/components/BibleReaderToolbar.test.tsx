@@ -2142,6 +2142,35 @@ describe("BibleReaderToolbar — desktop toolbar and More menu", () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it("leaves focus alone when the picked item opened a dialog that took it", async () => {
+    const state = await renderToolbar();
+    // Stands in for a dialog: it takes focus as soon as the item runs, before
+    // the toolbar's next-frame return to More would.
+    const dialogButton = document.createElement("button");
+    document.body.appendChild(dialogButton);
+    await act(async () => {
+      registerExtensionTool(state, "ext-one", "Extension One", () =>
+        dialogButton.focus()
+      );
+    });
+
+    moreButton()!.focus();
+    await openMenu();
+    const item = Array.from(
+      container.querySelectorAll<HTMLButtonElement>(".sb-more-menu-item")
+    ).find((el) => el.textContent?.includes("Extension One"))!;
+
+    await act(async () => {
+      item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => resolve())
+    );
+
+    expect(document.activeElement).toBe(dialogButton);
+    dialogButton.remove();
+  });
+
   it("closes the More menu on Escape and returns focus to the More button", async () => {
     const state = await renderToolbar();
     await act(async () => {

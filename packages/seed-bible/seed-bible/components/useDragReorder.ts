@@ -148,7 +148,11 @@ export function useDragReorder(options: UseDragReorderOptions) {
       // After the caller re-renders with the new order, focus the handle that
       // ended up at `newIndex`. Capture `currentTarget` now — it becomes null
       // after the event handler returns.
-      const list = (event.currentTarget as HTMLElement | null)?.closest("ul");
+      // Found from the row, not by tag name: the list is a <ul> in the editor
+      // but an <ol> in the play view.
+      const list = (event.currentTarget as HTMLElement | null)?.closest(
+        "li"
+      )?.parentElement;
       requestAnimationFrame(() => {
         list
           ?.querySelector<HTMLElement>(`[data-drag-handle-index="${newIndex}"]`)

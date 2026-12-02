@@ -6,6 +6,7 @@ const ROW_HEIGHT = 40;
 
 function Harness(props: {
   itemCount: number;
+  ordered?: boolean;
   onReorder: (from: number, to: number) => void;
   onKeyboardMove?: (from: number, to: number, total: number) => void;
 }) {
@@ -15,8 +16,9 @@ function Harness(props: {
     onKeyboardMove: props.onKeyboardMove,
   });
 
+  const List = props.ordered ? "ol" : "ul";
   return (
-    <ul>
+    <List>
       {Array.from({ length: props.itemCount }).map((_, index) => (
         <li key={index} className={"row" + getRowClassName(index)}>
           <button className="handle" {...getHandleProps(index)}>
@@ -24,7 +26,7 @@ function Harness(props: {
           </button>
         </li>
       ))}
-    </ul>
+    </List>
   );
 }
 
@@ -403,6 +405,24 @@ describe("useDragReorder", () => {
       });
       expect(onReorder).not.toHaveBeenCalled();
       expect(onKeyboardMove).not.toHaveBeenCalled();
+    });
+    describe.each([
+      ["a <ul> (the playlist editor)", false],
+      ["an <ol> (the play view)", true],
+    ])("focus after a keyboard move in %s", (_name, ordered) => {
+      it("moves focus to the handle at the new position", async () => {
+        act(() => {
+          render(
+            <Harness itemCount={3} ordered={ordered} onReorder={vi.fn()} />,
+            container
+          );
+        });
+        handle(1).focus();
+        act(() => {
+          handle(1).dispatchEvent(shiftKey("ArrowDown"));
+        });
+        await vi.waitFor(() => expect(document.activeElement).toBe(handle(2)));
+      });
     });
   });
 });

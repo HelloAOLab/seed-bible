@@ -2572,11 +2572,14 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     // button so keyboard users don't land at the top of the page. Escape already
     // handles its own return via the keydown listener above, and outside-click
     // sets the signal directly, so neither goes through here.
-    // The rAF lets onSelect's synchronous re-renders settle first. If the item
-    // opens a panel that installs its own focus-on-mount effect, that effect
-    // fires in the same frame and correctly overrides this return-to-More.
+    // The rAF lets onSelect's synchronous re-renders settle first. An item that
+    // opens a dialog or panel takes focus before this frame runs, so only move
+    // focus to More when nothing else has it.
     requestAnimationFrame(() => {
-      moreButtonRef.current?.focus({ preventScroll: true });
+      const active = document.activeElement;
+      if (!active || active === document.body || !active.isConnected) {
+        moreButtonRef.current?.focus({ preventScroll: true });
+      }
     });
   };
 

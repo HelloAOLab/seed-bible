@@ -245,6 +245,53 @@ describe("the playlist editor", () => {
       expect(items()[1]!.type).toBe("link");
     });
 
+    describe("focus after deleting a step", () => {
+      const deleteStep = (index: number) => {
+        act(() => state.playlists.selectEditorStep(index));
+        click(container.querySelector('[aria-label="Delete step"]'));
+      };
+      const openButtonOf = (index: number) => {
+        const rows =
+          container.querySelectorAll<HTMLElement>(".sb-pe-steps > li");
+        return rows[index]?.querySelector(".sb-pe-step-open");
+      };
+
+      it("lands on the step that took the deleted one's place", async () => {
+        openPanel();
+        deleteStep(1);
+
+        await vi.waitFor(() =>
+          expect(document.activeElement).toBe(openButtonOf(1))
+        );
+        expect(document.activeElement?.textContent).toContain(
+          "What does light reveal?"
+        );
+      });
+
+      it("lands on the step before it when the last step is deleted", async () => {
+        openPanel();
+        deleteStep(2);
+
+        await vi.waitFor(() =>
+          expect(document.activeElement).toBe(openButtonOf(1))
+        );
+        expect(document.activeElement?.textContent).toContain(
+          "Genesis 1 overview"
+        );
+      });
+
+      it("lands on the empty list's Add button when the only step is deleted", async () => {
+        openPanel([STEPS[0]!]);
+        deleteStep(0);
+
+        await vi.waitFor(() =>
+          expect(document.activeElement).toBe(
+            container.querySelector(".sb-pe-empty-list-add")
+          )
+        );
+      });
+    });
+
     it("lets any step be dragged while another is open beside the list on desktop", () => {
       const rowHeight = vi
         .spyOn(HTMLLIElement.prototype, "offsetHeight", "get")

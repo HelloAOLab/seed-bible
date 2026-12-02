@@ -432,8 +432,8 @@ function AnnotationItem(props: {
                   erase: async () => {
                     await annotations.deleteAnnotationAndRefresh(annotation);
                     // Once the list has rebuilt, focus the next note's menu,
-                    // else the previous one's, else the section heading or
-                    // the create button when nothing is left.
+                    // else the previous one's, else the empty list's
+                    // Create button when nothing is left.
                     requestAnimationFrame(() => {
                       const focusById = (id: string | null) =>
                         id
@@ -445,7 +445,10 @@ function AnnotationItem(props: {
                         focusById(nextId) ??
                         focusById(prevId) ??
                         document.querySelector<HTMLElement>(
-                          ".sb-discover-section-title, .sb-dcp-create-btn"
+                          ".sb-discover-empty-action"
+                        ) ??
+                        document.querySelector<HTMLElement>(
+                          ".sb-dcp-create-btn"
                         )
                       )?.focus({ preventScroll: true });
                     });
