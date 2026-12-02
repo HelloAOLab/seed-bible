@@ -52,13 +52,8 @@
   margin: var(--sb-content-padding);
 }
 
-/* ------------------------------------------------------------------- chips */
+/* ----------------------------------------------------------------- toolbar */
 
-/*
- * The chip strip scrolls sideways rather than wrapping — with six filters it
- * would otherwise take two lines on a narrow phone and push the first section
- * below the fold.
- */
 .sb-content-toolbar {
   display: flex;
   align-items: center;

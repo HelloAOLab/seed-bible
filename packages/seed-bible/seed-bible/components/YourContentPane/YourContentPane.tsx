@@ -931,10 +931,11 @@ function readingPlanStatusLabel(
 /**
  * The "Your content" screen (issue #1553): everything the reader has made —
  * annotations, highlights, saves, bookmarks, playlists, reading plans, branding
- * customizations and uploaded images — in one place, filtered by a search box and a dropdown.
+ * customizations and uploaded images — in one place, filtered by a search box
+ * and a dropdown.
  *
  * "All" shows the first few of each section with a "See all" that switches
- * the chips to that one section in full.
+ * the filter dropdown to that one section in full.
  */
 export function YourContentPane(props: YourContentScreenProps) {
   const { state, onOpenPassage } = props;
@@ -959,7 +960,7 @@ export function YourContentPane(props: YourContentScreenProps) {
   }, []);
 
   // Bookmarks load on sign-in by themselves; asking again here retries one
-  // that failed then. Tracked so the Bookmarks chip can tell "none yet" from
+  // that failed then. Tracked so the Bookmarks filter can tell "none yet" from
   // "still loading" and "couldn't load" — the list is empty in all three.
   const bookmarksLoad = useSignal<"loading" | "loaded" | "failed">("loading");
   const loadBookmarks = () => {
@@ -1168,14 +1169,14 @@ export function YourContentPane(props: YourContentScreenProps) {
   };
 
   /**
-   * Nothing to show *for the chip that's selected*. Counting every section
+   * Nothing to show *for the filter that's selected*. Counting every section
    * instead would leave a chosen-but-empty section as a blank screen, because
    * the sections it isn't showing still had content.
    */
   const stillSearching =
     needle.length > 0 && yourContent.isReadingHighlightVerseText.value;
 
-  // Only the Bookmarks chip waits on bookmarks: under "all" they are one
+  // Only the Bookmarks filter waits on bookmarks: under "all" they are one
   // section among many, and simply appear when they arrive.
   const onBookmarksChip = filter === "bookmarks" && !!userId;
   const bookmarksPending = onBookmarksChip && bookmarksLoad.value === "loading";
@@ -1258,7 +1259,6 @@ export function YourContentPane(props: YourContentScreenProps) {
         />
 
         <div className="sb-content-toolbar">
-          {/* Outside the chip strip so it stays put while the chips scroll. */}
           <ContextMenuWithButton
             buttonClassName="sb-content-create"
             trigger={(menu) => (

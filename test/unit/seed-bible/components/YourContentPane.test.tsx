@@ -887,7 +887,7 @@ describe("YourContentPane", () => {
       );
     });
 
-    it("says what will show up under the Branding chip when there is none", () => {
+    it("says what will show up under the Branding filter when there is none", () => {
       const { state, filter } = createState({ saves: [save("b1")] });
       filter.value = "branding";
       renderPane(state);
@@ -1082,7 +1082,7 @@ describe("YourContentPane", () => {
         .map((el) => el.textContent)
         .join(" | ");
 
-    it("says how to place one when the Bookmarks chip has none", async () => {
+    it("says how to place one when the Bookmarks filter has none", async () => {
       const { state, filter } = createState({ saves: [save("s1")] });
       filter.value = "bookmarks";
       await renderWithBookmarks(state);
@@ -1375,7 +1375,7 @@ describe("YourContentPane", () => {
       expect(tileSrcs()).toHaveLength(4);
     });
 
-    it("says what will show up under the Images chip when there are none", () => {
+    it("says what will show up under the Images filter when there are none", () => {
       const { state, filter } = createState({ saves: [save("b1")] });
       filter.value = "images";
       renderPane(state);
@@ -2138,13 +2138,14 @@ describe("YourContentPane", () => {
     renderPane(state);
 
     const create = container.querySelector(".sb-content-create");
-    const chips = container.querySelector(".sb-content-filters select");
-    if (!create || !chips) throw new Error("The toolbar did not render.");
+    const dropdown = container.querySelector(".sb-content-filters select");
+    if (!create || !dropdown) throw new Error("The toolbar did not render.");
     expect(create.querySelector(".sb-button-label")?.textContent).toBe(
       "Create"
     );
     expect(
-      create.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING
+      create.compareDocumentPosition(dropdown) &
+        Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });
 
@@ -2475,7 +2476,7 @@ describe("YourContentPane", () => {
     });
   });
 
-  // A chip for a section with nothing in it used to render nothing at all:
+  // A filter for a section with nothing in it used to render nothing at all:
   // the empty message counted every section, and the other sections still
   // had content.
   it("says a chosen section is empty even when other sections aren't", () => {
@@ -2832,7 +2833,7 @@ describe("YourContentPane", () => {
       expect(planRows()).toHaveLength(4);
     });
 
-    it("says the plans section is empty when that chip is chosen", () => {
+    it("says the plans section is empty when that filter is chosen", () => {
       const { state, filter } = createState({ saves: [save("b1")] });
       renderPane(state);
 
