@@ -775,7 +775,7 @@
      visible gap between that outline and the verse's first word. It's the
      same with or without a note, so notes loading doesn't move the text. */
   margin-inline-start: 0.625em;
-  margin-inline-end: 0.5em;
+  margin-inline-end: 0.55em;
   color: inherit;
   opacity: 0.7;
 }
@@ -796,10 +796,10 @@
 .sb-verse-number-annotated::after {
   content: "";
   position: absolute;
-  inset: -2px;
+  inset: -3px;
   border: 1px solid var(--sb-verse-font-color);
   /* stylelint-disable-next-line seed-bible/use-design-tokens -- reader box, sized in px to match the px inset */
-  border-radius: 5px;
+  border-radius: 4px;
 }
 
 /* The focus ring is drawn around the number's own box, which the outline
