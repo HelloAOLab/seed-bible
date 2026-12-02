@@ -7,6 +7,9 @@ import { TODAY_PANE_ID } from "@packages/seed-bible/seed-bible/managers/TodayMan
 import { PROFILE_PANE_ID } from "@packages/seed-bible/seed-bible/components/ProfilePane/ProfilePane";
 import { PLAYLIST_HISTORY_PANE_ID } from "@packages/seed-bible/seed-bible/components/PlaylistHistoryPane/PlaylistHistoryPane";
 import { EXTENSIONS_PANE_ID } from "@packages/seed-bible/seed-bible/components/ExtensionsPage/ExtensionsPage";
+import { CUSTOMIZATION_EDIT_PANE_ID } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationCard";
+import { CustomizationEditPaneLeading } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationEditPane";
+import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { READING_PLANS_PANE_ID } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import { YOUR_CONTENT_PANE_ID } from "@packages/seed-bible/seed-bible/components/YourContentPane/YourContentPane";
@@ -4710,6 +4713,206 @@ describe("the full-screen Extensions page", () => {
     expect(state.isExtensionsOpen.value).toBe(true);
     expect(state.extensionsPageEntryId.value).toBeNull();
     expect(query().get("extension")).toBeNull();
+  });
+});
+
+describe("the full-screen Custom Branding editor", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const BRANDING: SeedBibleCustomization = {
+    id: "branding-1",
+    name: "Our church",
+    variants: ["light-theme", "dark-theme"].map((id) => ({
+      id,
+      name: id,
+      baseTheme: id === "light-theme" ? "light" : "dark",
+      themes: {},
+      highlightColors: {},
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+    defaultVariantId: "light-theme",
+    logoUrl: null,
+    createdAt: 1,
+    updatedAt: 1,
+    extensionSettings: {},
+    extensionSettingDefaults: {},
+    extensionSensitiveProxies: {},
+  };
+
+  const editorPane = (state: SeedBibleState) =>
+    state.panes.panes.value.find(
+      (pane) => pane.id === CUSTOMIZATION_EDIT_PANE_ID
+    );
+  const query = () => new URL(window.location.href).searchParams;
+
+  async function createEditingState(onBack?: () => void) {
+    const state = await createState();
+    state.customizations.customizations.value = [BRANDING];
+    state.openCustomizationEditor(BRANDING.id, { onBack });
+    await Promise.resolve();
+    return state;
+  }
+
+  /** Renders the pane's back button and clicks it, if there is one. */
+  async function clickBack(state: SeedBibleState): Promise<boolean> {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const Provider = await realI18nProvider();
+    try {
+      act(() => {
+        render(
+          h(Provider, {
+            i18n: state.i18n,
+            children: h(CustomizationEditPaneLeading, { state }),
+          }),
+          container
+        );
+      });
+      const back = container.querySelector("button");
+      if (!back) {
+        return false;
+      }
+      act(() => {
+        back.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      return true;
+    } finally {
+      render(null, container);
+      container.remove();
+    }
+  }
+
+  it("opens full-screen over the screen it was opened from", async () => {
+    const state = await createState();
+    state.openAdmin();
+    await Promise.resolve();
+    state.customizations.customizations.value = [BRANDING];
+
+    state.openCustomizationEditor(BRANDING.id);
+    await Promise.resolve();
+
+    expect(state.panes.panes.value.map((pane) => pane.id)).toEqual([
+      CUSTOMIZATION_EDIT_PANE_ID,
+    ]);
+    expect(editorPane(state)?.placement).toBe("fullscreen");
+    expect(state.customizations.editingCustomization.value?.id).toBe(
+      BRANDING.id
+    );
+    expect(query().get("edit-branding")).toBe(BRANDING.id);
+  });
+
+  it("puts the section and the theme being edited in the URL", async () => {
+    const state = await createEditingState();
+
+    state.showCustomizationEditorSection("people");
+    await Promise.resolve();
+    expect(query().get("branding-section")).toBe("people");
+    expect(query().get("branding-theme")).toBeNull();
+
+    batch(() => {
+      state.customizations.editingVariantId.value = "dark-theme";
+      state.showCustomizationEditorSection("theme");
+    });
+    await Promise.resolve();
+    expect(query().get("branding-section")).toBe("theme");
+    expect(query().get("branding-theme")).toBe("dark-theme");
+  });
+
+  it("opens at a theme from a link once the Custom Brandings have loaded", async () => {
+    jsdom.reconfigure({
+      url: "https://example.com/?edit-branding=branding-1&branding-section=theme&branding-theme=dark-theme",
+    });
+    const state = await createState();
+    expect(editorPane(state)).toBeDefined();
+    expect(state.customizationEditorSection.value).toBe("theme");
+
+    state.customizations.customizations.value = [BRANDING];
+    await Promise.resolve();
+
+    expect(state.customizations.editingCustomization.value?.id).toBe(
+      BRANDING.id
+    );
+    expect(state.customizations.editingVariantId.value).toBe("dark-theme");
+  });
+
+  it("ignores a section in a link that isn't one", async () => {
+    jsdom.reconfigure({
+      url: "https://example.com/?edit-branding=branding-1&branding-section=nonsense",
+    });
+    const state = await createState();
+
+    expect(state.customizationEditorSection.value).toBeNull();
+  });
+
+  it("forgets the editor and its draft when the pane is closed", async () => {
+    const state = await createEditingState();
+    state.showCustomizationEditorSection("icons");
+    await Promise.resolve();
+
+    state.panes.closePane(CUSTOMIZATION_EDIT_PANE_ID);
+    await Promise.resolve();
+
+    expect(state.customizationEditorId.value).toBeNull();
+    expect(state.customizationEditorSection.value).toBeNull();
+    expect(state.customizations.editingCustomization.value).toBeNull();
+    expect(query().get("edit-branding")).toBeNull();
+    expect(query().get("branding-section")).toBeNull();
+  });
+
+  it("goes back from a theme to the theme list", async () => {
+    const onBack = vi.fn();
+    const state = await createEditingState(onBack);
+    batch(() => {
+      state.customizations.editingVariantId.value = "dark-theme";
+      state.showCustomizationEditorSection("theme");
+    });
+
+    expect(await clickBack(state)).toBe(true);
+
+    expect(state.customizationEditorSection.value).toBe("themes");
+    expect(editorPane(state)).toBeDefined();
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it("goes back out to the screen it was opened from", async () => {
+    const onBack = vi.fn();
+    const state = await createEditingState(onBack);
+
+    expect(await clickBack(state)).toBe(true);
+
+    expect(editorPane(state)).toBeUndefined();
+    expect(state.customizationEditorId.value).toBeNull();
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks about unsaved changes before going back out", async () => {
+    const onBack = vi.fn();
+    const state = await createEditingState(onBack);
+    state.customizations.updateEditingName("Our new name");
+    expect(state.customizations.hasUnsavedChanges.value).toBe(true);
+
+    await clickBack(state);
+
+    expect(state.modals.modals.value.map((modal) => modal.id)).toContain(
+      "customization-unsaved-changes-confirm"
+    );
+    expect(editorPane(state)).toBeDefined();
+    expect(onBack).not.toHaveBeenCalled();
+    state.customizations.discardEditingCustomization();
+  });
+
+  it("has no back button when there's nowhere to go back to", async () => {
+    const state = await createEditingState();
+
+    expect(await clickBack(state)).toBe(false);
   });
 });
 

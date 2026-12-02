@@ -15,6 +15,7 @@ import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
 import { parseUserId } from "../FriendsPane/friendLinks";
 import { VerifiedExtensionsSection } from "./VerifiedExtensionsSection";
+import { SectionNavItem, SectionPage } from "../SectionPage/SectionPage";
 
 export const ADMIN_PANE_ID = "admin-pane";
 
@@ -82,7 +83,7 @@ export function AdminPage(props: { state: SeedBibleState }) {
 
   if (access === "checking") {
     return (
-      <div className="sb-admin-page sb-admin-page-centered">
+      <div className="sb-section-page sb-admin-page-centered">
         <LoadingStatus>
           {t("admin-checking-access", {
             defaultValue: "Checking your access…",
@@ -94,7 +95,7 @@ export function AdminPage(props: { state: SeedBibleState }) {
 
   if (access === "none") {
     return (
-      <div className="sb-admin-page sb-admin-page-centered">
+      <div className="sb-section-page sb-admin-page-centered">
         <EmptyState
           size="panel"
           icon="lock"
@@ -112,44 +113,35 @@ export function AdminPage(props: { state: SeedBibleState }) {
   }
 
   return (
-    <div className="sb-admin-page">
-      <div className="sb-admin-page-columns">
-        <nav
-          className="sb-admin-page-nav"
-          aria-label={t("admin-title", { defaultValue: "Admin" })}
-        >
-          {SECTIONS.map(({ id, icon }) => (
-            <button
-              key={id}
-              type="button"
-              className="sb-admin-page-nav-item"
-              aria-current={section.value === id ? "page" : undefined}
-              onClick={() => {
-                section.value = id;
-              }}
-            >
-              <MaterialIcon aria-hidden="true">{icon}</MaterialIcon>
-              <span>{sectionLabel(t, id)}</span>
-            </button>
-          ))}
-        </nav>
-
-        <main className="sb-admin-page-main">
-          <h2 className="sb-admin-page-heading">
-            {sectionLabel(t, section.value)}
-          </h2>
-          {section.value === "overview" && (
-            <OverviewSection
-              onManageAdmins={() => (section.value = "admins")}
-            />
-          )}
-          {section.value === "admins" && <AdminUsersSection state={state} />}
-          {section.value === "verified" && (
-            <VerifiedExtensionsSection state={state} />
-          )}
-        </main>
-      </div>
-    </div>
+    <SectionPage
+      className="sb-admin-page"
+      navClassName="sb-admin-page-nav"
+      navLabel={t("admin-title", { defaultValue: "Admin" })}
+      mainClassName="sb-admin-page-main"
+      nav={SECTIONS.map(({ id, icon }) => (
+        <SectionNavItem
+          key={id}
+          className="sb-admin-page-nav-item"
+          icon={icon}
+          label={sectionLabel(t, id)}
+          selected={section.value === id}
+          onClick={() => {
+            section.value = id;
+          }}
+        />
+      ))}
+    >
+      <h2 className="sb-admin-page-heading">
+        {sectionLabel(t, section.value)}
+      </h2>
+      {section.value === "overview" && (
+        <OverviewSection onManageAdmins={() => (section.value = "admins")} />
+      )}
+      {section.value === "admins" && <AdminUsersSection state={state} />}
+      {section.value === "verified" && (
+        <VerifiedExtensionsSection state={state} />
+      )}
+    </SectionPage>
   );
 }
 

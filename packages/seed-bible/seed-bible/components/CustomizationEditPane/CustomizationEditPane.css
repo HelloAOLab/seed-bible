@@ -134,6 +134,63 @@
   flex: 1;
 }
 
+/* Full-screen editor. Its columns come from SectionPage.css. */
+
+.sb-cz-editor-centered {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sb-cz-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sb-cz-editor-main {
+  gap: 1rem;
+}
+
+.sb-cz-editor-heading {
+  margin: 0;
+  font-size: var(--sb-font-size-24);
+  font-weight: 600;
+}
+
+/* The sections were laid out for a narrow pane, whose padding they carry;
+   here the page around them already has its own. */
+.sb-cz-editor-main .sb-settings-page {
+  padding: 0;
+}
+
+.sb-cz-editor-main .sb-settings-section {
+  max-width: 44rem;
+}
+
+.sb-cz-editor-delete {
+  align-self: flex-start;
+}
+
+.sb-cz-variant-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2rem;
+}
+
+.sb-cz-variant-columns > .sb-cz-body {
+  flex: 1 1 26rem;
+  min-width: 0;
+}
+
+.sb-cz-variant-preview {
+  flex: 0 1 20rem;
+  min-width: 16rem;
+  position: sticky;
+  top: 1rem;
+}
+
 /* Customization list cards */
 
 .sb-cz-card-list {
@@ -635,64 +692,13 @@ button.sb-cz-logo:disabled {
   box-shadow: var(--sb-shadow-popover);
 }
 
-/* Floats beside the desktop side pane while the inline preview is scrolled
-   out of view. Above floating panes and the sidebar, which it sits over, but
-   below pop-overs (and the click-catchers just under them) and modals. */
-.sb-cz-floating-preview {
-  position: fixed;
-  z-index: calc(var(--sb-layer-popover) - 10);
-  padding: 0.5rem;
-  border-radius: var(--sb-radius-xl);
-  background: var(--sb-reader-background);
-  box-shadow:
-    0 0 0 1px var(--sb-divider-color),
-    var(--sb-shadow-modal);
-  animation: sb-cz-floating-preview-in 160ms ease-out;
-}
-
-/* Sits half over the preview's corner, so its circle is solid (the tinted
-   look is see-through) with a hairline ring. Two classes, to outrank the
-   CloseButton's own custom properties. */
-.sb-close-button.sb-cz-floating-preview-close {
-  --sb-icon-button-background: var(--sb-reader-background);
-  --sb-icon-button-hover-background: color-mix(
-    in srgb,
-    var(--sb-icon-button-color) 12%,
-    var(--sb-reader-background)
-  );
-
-  position: absolute;
-  top: -0.625rem;
-  inset-inline-end: -0.625rem;
-  z-index: 1;
-  box-shadow: 0 0 0 1px
-    color-mix(in srgb, var(--sb-icon-button-color), transparent 80%);
-}
-
-@keyframes sb-cz-floating-preview-in {
-  from {
-    opacity: 0;
-    transform: translateX(0.5rem);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sb-cz-floating-preview {
-    animation: none;
-  }
-}
-
-/* While a color picker is open (its host only exists then), both previews
-   sit between the picker's dimming backdrop (1100) and its dialog (1102),
-   so the color being picked can be judged against them. Clicks pass through
-   to the backdrop, so clicking a preview still cancels the picker like
+/* While a color picker is open (its host only exists then), the preview
+   sits between the picker's dimming backdrop (1100) and its dialog (1102),
+   so the color being picked can be judged against it. Clicks pass through
+   to the backdrop, so clicking the preview still cancels the picker like
    anywhere else. */
 body:has(#sb-color-picker-host) .sb-cz-live-preview-dock {
   position: relative;
-}
-
-body:has(#sb-color-picker-host) .sb-cz-live-preview-dock,
-body:has(#sb-color-picker-host) .sb-cz-floating-preview {
   z-index: calc(var(--sb-layer-prompt) + 1);
   pointer-events: none;
 }

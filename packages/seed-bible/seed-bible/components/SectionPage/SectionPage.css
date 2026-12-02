@@ -1,0 +1,116 @@
+/*
+ * The full-screen pages with a section list on the left: Admin, Extensions
+ * and the Custom Branding editor.
+ */
+.sb-section-page {
+  --sb-section-page-muted: color-mix(
+    in srgb,
+    var(--sb-font-color),
+    transparent 30%
+  );
+  box-sizing: border-box;
+  height: 100%;
+  overflow-y: auto;
+  position: relative;
+  padding: 1.75rem 2rem 3.5rem;
+  color: var(--sb-font-color);
+}
+
+/* The reader toolbar floats over the bottom of the pane, so leave room to
+   scroll the last item clear of it. On phones the pane already stops above it
+   (see PaneLayout.css). */
+:where(html:not([data-sb-app-layout="mobile"])) .sb-section-page {
+  padding-bottom: var(--sb-reader-bottom-inset, 6rem);
+}
+
+.sb-section-page > * {
+  max-width: 80rem;
+  margin-inline: auto;
+}
+
+.sb-section-page-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2rem;
+}
+
+.sb-section-page-nav {
+  flex: 1 1 12.5rem;
+  max-width: 15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.sb-section-page-main {
+  flex: 999 1 30rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-section-nav-item {
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0 0.875rem;
+  border: none;
+  border-radius: var(--sb-radius-lg);
+  background: transparent;
+  color: var(--sb-font-color);
+  font-family: inherit;
+  font-size: var(--sb-font-size-15);
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-section-nav-item:hover {
+  background: color-mix(in srgb, var(--sb-font-color), transparent 94%);
+}
+
+.sb-section-nav-item[aria-current="page"],
+.sb-section-nav-item[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--sb-primary-color), transparent 85%);
+  color: color-mix(in srgb, var(--sb-primary-color), var(--sb-font-color) 40%);
+  font-weight: 600;
+}
+
+.sb-section-nav-item-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.sb-section-nav-item-trailing {
+  font-size: var(--sb-font-size-13);
+  font-weight: 400;
+  color: var(--sb-section-page-muted);
+}
+
+.sb-section-nav-item[aria-current="page"] .sb-section-nav-item-trailing,
+.sb-section-nav-item[aria-pressed="true"] .sb-section-nav-item-trailing {
+  color: inherit;
+}
+
+.sb-section-nav-divider {
+  width: 100%;
+  margin: 0.625rem 0;
+  border: none;
+  border-top: 1px solid var(--sb-divider-color);
+}
+
+.sb-section-nav-heading {
+  padding: 0 0.875rem 0.25rem;
+  font-size: var(--sb-font-size-12);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--sb-section-page-muted);
+}
+
+@media (max-width: 40rem) {
+  .sb-section-page {
+    padding: 1rem 1rem 2.5rem;
+  }
+}
