@@ -173,6 +173,11 @@ export type ContentItemStatus = (typeof CONTENT_ITEM_STATUSES)[number];
 export const contentItemOriginSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("links") }),
   z.object({
+    kind: z.literal("playlist"),
+    /** The YouTube playlist it was imported from. */
+    playlistId: z.string(),
+  }),
+  z.object({
     kind: z.literal("site"),
     /** The `siteSources` entry it was imported through. */
     sourceId: z.string(),

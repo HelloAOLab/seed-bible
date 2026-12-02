@@ -18,6 +18,13 @@
   color: var(--sb-font-color);
 }
 
+/* The reader toolbar floats over the bottom of the pane, so leave room to
+   scroll the last card clear of it. On phones the pane already stops above it
+   (see PaneLayout.css). */
+:where(html:not([data-sb-app-layout="mobile"])) .sb-extensions-page {
+  padding-bottom: var(--sb-reader-bottom-inset, 6rem);
+}
+
 .sb-extensions-page > * {
   max-width: 80rem;
   margin-inline: auto;
