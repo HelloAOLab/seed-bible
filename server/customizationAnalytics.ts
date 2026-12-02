@@ -5,9 +5,9 @@
  * Every event a visitor sends while browsing through a Custom Branding's link
  * carries its `customization_id` (`recordName.id`, see
  * `POSTHOG_CUSTOMIZATION_PROPERTY` in `CustomizationsManager`). Reading those
- * back needs a PostHog personal API key, which can read the whole project, so
- * the query runs here rather than in the browser, and only after the caller's
- * CasualOS session shows they own the customization or belong to its studio.
+ * back needs a PostHog personal API key, so PostHog is asked here rather than
+ * in the browser, and only after the caller's CasualOS session shows they own
+ * the customization or belong to its studio.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseSessionKey } from "@casual-simulation/aux-common/records/AuthUtils";
@@ -18,9 +18,6 @@ export const CUSTOMIZATION_ANALYTICS_PATH = "/api/customization-analytics";
 export const CUSTOMIZATION_ANALYTICS_RANGES = [7, 30, 90] as const;
 export type CustomizationAnalyticsRange =
   (typeof CUSTOMIZATION_ANALYTICS_RANGES)[number];
-
-/** PostHog event property every customization visit carries. Mirrors `POSTHOG_CUSTOMIZATION_PROPERTY`. */
-const CUSTOMIZATION_PROPERTY = "customization_id";
 
 const CACHE_TTL_MS = 5 * 60_000;
 const CACHE_MAX_ENTRIES = 500;
@@ -37,7 +34,7 @@ export interface CustomizationAnalyticsConfig {
   /** PostHog's API host, e.g. `https://us.posthog.com`. */
   posthogHost: string;
   posthogProjectId: string;
-  /** A personal API key with `query:read` on the project. */
+  /** A personal API key with the `endpoint:read` scope on the project. */
   posthogApiKey: string;
   /** The CasualOS records server that issued the caller's session key. */
   recordsEndpoint: string;
@@ -238,27 +235,21 @@ async function movedFromIsGenuine(
   );
 }
 
-// One row per visit first, so a visit's length is measured from its first to
-// its last event (PostHog's own definition of session duration), then summed.
-// Events without a session ID can't be grouped into a visit and are left out.
-const ANALYTICS_QUERY = `
-SELECT
-  sum(s.page_views) AS page_views,
-  uniq(s.person_id) AS unique_users,
-  count() AS sessions,
-  avg(s.duration) AS average_session_seconds
-FROM (
-  SELECT
-    \`$session_id\` AS session_id,
-    any(person_id) AS person_id,
-    countIf(event = '$pageview') AS page_views,
-    dateDiff('second', min(timestamp), max(timestamp)) AS duration
-  FROM events
-  WHERE timestamp >= now() - toIntervalDay({days})
-    AND properties.${CUSTOMIZATION_PROPERTY} IN {locators}
-    AND \`$session_id\` != ''
-  GROUP BY session_id
-) AS s`;
+/**
+ * The PostHog endpoint that holds the analytics query. Its SQL lives in
+ * PostHog (Endpoints → `customization_analytics`), not here: it counts a
+ * customization's page views, unique users and visits, and averages each
+ * visit's first-to-last-event length, for events whose `customization_id` is
+ * either of its two variables.
+ */
+export const POSTHOG_ENDPOINT_NAME = "customization_analytics";
+
+/**
+ * Editing the endpoint's query in PostHog makes a new version, so callers pin
+ * one: a change there can't alter these numbers until this is bumped, after
+ * checking the new version still returns the columns read below.
+ */
+export const POSTHOG_ENDPOINT_VERSION = 1;
 
 async function queryPostHog(
   fetchImpl: Fetch,
@@ -268,7 +259,7 @@ async function queryPostHog(
 ): Promise<CustomizationAnalytics | null> {
   try {
     const response = await fetchImpl(
-      `${config.posthogHost}/api/projects/${encodeURIComponent(config.posthogProjectId)}/query/`,
+      `${config.posthogHost}/api/environments/${encodeURIComponent(config.posthogProjectId)}/endpoints/${POSTHOG_ENDPOINT_NAME}/run`,
       {
         method: "POST",
         headers: {
@@ -276,34 +267,59 @@ async function queryPostHog(
           Authorization: `Bearer ${config.posthogApiKey}`,
         },
         body: JSON.stringify({
-          name: "customization analytics",
-          query: {
-            kind: "HogQLQuery",
-            query: ANALYTICS_QUERY,
-            values: { locators, days },
+          version: POSTHOG_ENDPOINT_VERSION,
+          // The endpoint requires every variable. An empty previous address
+          // matches nothing, since the query ignores untagged events.
+          variables: {
+            customization_id: locators[0],
+            previous_customization_id: locators[1] ?? "",
+            lookback_days: days,
           },
         }),
       }
     );
     if (!response.ok) {
       console.warn(
-        `[customization-analytics] PostHog query failed: ${response.status}`
+        `[customization-analytics] PostHog endpoint failed: ${response.status}`
       );
       return null;
     }
-    const json = (await response.json()) as { results?: unknown[][] };
+    const json = (await response.json()) as {
+      columns?: unknown[];
+      results?: unknown[][];
+    };
+    const columns = json.columns ?? [];
     const row = json.results?.[0] ?? [];
-    const sessions = toNumber(row[2]);
+    const column = (name: string) => {
+      const index = columns.indexOf(name);
+      return index >= 0 ? toNumber(row[index]) : null;
+    };
+    const pageViews = column("page_views");
+    const uniqueUsers = column("unique_users");
+    const sessions = column("sessions");
+    const averageSessionSeconds = column("average_session_seconds");
+    if (
+      pageViews === null ||
+      uniqueUsers === null ||
+      sessions === null ||
+      averageSessionSeconds === null
+    ) {
+      console.warn(
+        `[customization-analytics] PostHog endpoint returned unexpected columns: ${JSON.stringify(columns)}`
+      );
+      return null;
+    }
     return {
       days,
-      pageViews: toNumber(row[0]),
-      uniqueUsers: toNumber(row[1]),
+      pageViews,
+      uniqueUsers,
       sessions,
-      // `avg` over no rows is NaN (null in JSON).
-      averageSessionSeconds: sessions > 0 ? Math.round(toNumber(row[3])) : 0,
+      // `avg` over no visits is null.
+      averageSessionSeconds:
+        sessions > 0 ? Math.round(averageSessionSeconds) : 0,
     };
   } catch (error) {
-    console.warn("[customization-analytics] PostHog query failed:", error);
+    console.warn("[customization-analytics] PostHog endpoint failed:", error);
     return null;
   }
 }
@@ -322,7 +338,7 @@ export interface CustomizationAnalyticsService {
 /**
  * Checks the caller may see the customization's numbers, then reads them
  * from PostHog. Numbers are cached for a few minutes per customization and
- * range, since PostHog rate-limits queries; the permission check isn't.
+ * range, since PostHog rate-limits calls; the permission check isn't.
  */
 export function createCustomizationAnalyticsService(
   config: CustomizationAnalyticsConfig | null,

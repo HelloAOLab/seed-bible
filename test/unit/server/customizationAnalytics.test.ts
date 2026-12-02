@@ -35,9 +35,16 @@ interface FakeWorld {
   studios: Record<string, string[]>;
   /** Public records, by `recordName/address`. */
   data: Record<string, unknown>;
-  /** The row PostHog returns, or a status to fail with. */
+  /** The row PostHog's endpoint returns, or a status to fail with. */
   posthog: unknown[] | number;
-  posthogRequests: { locators: string[]; days: number; auth: string }[];
+  /** The endpoint's columns, as `customization_analytics` defines them. */
+  posthogColumns: string[];
+  posthogRequests: {
+    locators: string[];
+    days: number;
+    version: number;
+    auth: string;
+  }[];
 }
 
 function fakeWorld(overrides: Partial<FakeWorld> = {}): FakeWorld {
@@ -46,6 +53,12 @@ function fakeWorld(overrides: Partial<FakeWorld> = {}): FakeWorld {
     studios: {},
     data: {},
     posthog: [42, 7, 9, 125.4],
+    posthogColumns: [
+      "page_views",
+      "unique_users",
+      "sessions",
+      "average_session_seconds",
+    ],
     posthogRequests: [],
     ...overrides,
   };
@@ -86,15 +99,34 @@ function fakeFetch(world: FakeWorld): typeof fetch {
           : json(200, { success: true, data });
       }
     }
-    if (url === `${CONFIG.posthogHost}/api/projects/123/query/`) {
+    if (
+      url ===
+      `${CONFIG.posthogHost}/api/environments/123/endpoints/customization_analytics/run`
+    ) {
+      const variables = body.variables ?? {};
+      // Like the real endpoint, every variable must be given.
+      if (
+        typeof variables.customization_id !== "string" ||
+        typeof variables.previous_customization_id !== "string" ||
+        typeof variables.lookback_days !== "number"
+      ) {
+        return json(400, { detail: "Missing variables" });
+      }
       world.posthogRequests.push({
-        locators: body.query.values.locators,
-        days: body.query.values.days,
-        auth: headers.Authorization,
+        locators: [
+          variables.customization_id,
+          variables.previous_customization_id,
+        ].filter(Boolean),
+        days: variables.lookback_days,
+        version: body.version,
+        auth: headers.Authorization ?? "",
       });
       return typeof world.posthog === "number"
         ? json(world.posthog, { detail: "nope" })
-        : json(200, { results: [world.posthog] });
+        : json(200, {
+            columns: world.posthogColumns,
+            results: [world.posthog],
+          });
     }
     throw new Error(`Unexpected request to ${url}`);
   }) as typeof fetch;
@@ -145,7 +177,12 @@ describe("customization analytics service", () => {
       },
     });
     expect(world.posthogRequests).toEqual([
-      { locators: [`${OWNER}.${ID}`], days: 30, auth: "Bearer phx_secret" },
+      {
+        locators: [`${OWNER}.${ID}`],
+        days: 30,
+        version: 1,
+        auth: "Bearer phx_secret",
+      },
     ]);
   });
 
@@ -228,7 +265,7 @@ describe("customization analytics service", () => {
       days: 30,
     });
 
-    expect(world.posthogRequests[0].locators).toEqual([
+    expect(world.posthogRequests[0]?.locators).toEqual([
       `${STUDIO}.${ID}`,
       `${OWNER}.${ID}`,
     ]);
@@ -251,7 +288,7 @@ describe("customization analytics service", () => {
       days: 30,
     });
 
-    expect(world.posthogRequests[0].locators).toEqual([`${STUDIO}.${ID}`]);
+    expect(world.posthogRequests[0]?.locators).toEqual([`${STUDIO}.${ID}`]);
   });
 
   it("reports no average when nobody visited", async () => {
@@ -324,6 +361,24 @@ describe("customization analytics service", () => {
     });
     world.posthog = [1, 1, 1, 10];
     expect((await service.get(request)).success).toBe(true);
+  });
+
+  it("refuses to guess when the endpoint's columns have changed", async () => {
+    const world = fakeWorld({
+      posthogColumns: ["views", "users", "visits", "avg_seconds"],
+    });
+    const service = createCustomizationAnalyticsService(CONFIG, {
+      fetch: fakeFetch(world),
+    });
+
+    expect(
+      await service.get({
+        sessionKey: sessionKeyFor(OWNER),
+        recordName: OWNER,
+        id: ID,
+        days: 30,
+      })
+    ).toEqual({ success: false, errorCode: "upstream_error" });
   });
 
   it("answers not_configured without PostHog settings", async () => {

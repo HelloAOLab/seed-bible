@@ -239,7 +239,7 @@ describe("CustomizationAnalyticsView", () => {
     );
     cleanup = view.cleanup;
 
-    expect(view.requests[0].body).toEqual({
+    expect(view.requests[0]?.body).toEqual({
       recordName: "studio-1",
       id: "customization_1",
       movedFromRecordName: "user-1",

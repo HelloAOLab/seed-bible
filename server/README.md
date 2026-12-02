@@ -74,15 +74,25 @@ gives the people who can edit a Custom Branding its page views, unique users and
 average session length, read from PostHog. The browser can't ask PostHog itself:
 reading data back needs a personal API key, which can read the whole project.
 So the server checks the caller's CasualOS session key first (they must own the
-Custom Branding or belong to its studio), then runs the query with the key.
-Results are cached for five minutes per Custom Branding and time range.
+Custom Branding or belong to its studio), then calls the PostHog endpoint with
+the key.
 
-| Variable                   | Default                      | Description                                                                                                              |
-| -------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `POSTHOG_PERSONAL_API_KEY` | `""`                         | PostHog personal API key with the `query:read` scope. **Until it and the project ID are set, the endpoint answers 503.** |
-| `POSTHOG_PROJECT_ID`       | `""`                         | The PostHog project the app sends events to.                                                                             |
-| `POSTHOG_API_HOST`         | `https://us.posthog.com`     | PostHog's API host (not the `i.seedbible.org` ingestion proxy).                                                          |
-| `RECORDS_ENDPOINT`         | `https://auth.seedbible.org` | The CasualOS records server that checks the caller's session key.                                                        |
+The query itself is a PostHog [endpoint](https://posthog.com/docs/endpoints)
+named `customization_analytics`, kept in PostHog rather than in this repo. The
+server pins it to one version (`POSTHOG_ENDPOINT_VERSION`), so editing the query
+in PostHog, which makes a new version, changes nothing here until that constant
+is bumped. Its variables are `customization_id`, `previous_customization_id`
+(the address before a move into a studio, or empty) and `lookback_days`; the
+server reads its `page_views`, `unique_users`, `sessions` and
+`average_session_seconds` columns. PostHog caches each result for 15 minutes,
+and the server keeps it for another 5.
+
+| Variable                   | Default                      | Description                                                                                                                 |
+| -------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `POSTHOG_PERSONAL_API_KEY` | `""`                         | PostHog personal API key with the `endpoint:read` scope. **Until it and the project ID are set, the endpoint answers 503.** |
+| `POSTHOG_PROJECT_ID`       | `""`                         | The PostHog project the app sends events to.                                                                                |
+| `POSTHOG_API_HOST`         | `https://us.posthog.com`     | PostHog's API host (not the `i.seedbible.org` ingestion proxy).                                                             |
+| `RECORDS_ENDPOINT`         | `https://auth.seedbible.org` | The CasualOS records server that checks the caller's session key.                                                           |
 
 ### SSR workers
 

@@ -194,7 +194,7 @@ export function CustomizationAnalyticsView(props: { state: SeedBibleState }) {
         <p className="sb-cz-analytics-note">
           {t("customization-analytics-note", {
             defaultValue:
-              "Your own previews while editing aren't counted. Numbers can take a few minutes to update.",
+              "Your own previews while editing aren't counted. Numbers can take up to 20 minutes to update.",
           })}
         </p>
       </section>

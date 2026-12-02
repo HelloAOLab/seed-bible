@@ -1745,7 +1745,7 @@
   "customization-analytics-unique-users": "Unique users",
   "customization-analytics-average-session": "Average session",
   "customization-analytics-loading": "Loading analytics…",
-  "customization-analytics-note": "Your own previews while editing aren't counted. Numbers can take a few minutes to update.",
+  "customization-analytics-note": "Your own previews while editing aren't counted. Numbers can take up to 20 minutes to update.",
   "customization-analytics-not-configured": "Analytics aren't available on this server yet.",
   "customization-analytics-not-logged-in": "Sign in again to see analytics.",
   "customization-analytics-not-authorized": "Only people who can edit this Custom Branding can see its analytics.",
