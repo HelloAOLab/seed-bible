@@ -475,8 +475,8 @@
 }
 
 /* Holds the swipe viewport and, while a discovered video plays inline, the
-   player above the chapter. (A phone held sideways is wider than the compact
-   layout, so it gets the desktop layout's side-by-side rule further down.) */
+   player above the chapter, or beside it on a phone held sideways (the
+   `orientation: landscape` block below). */
 .sb-reader-mobile-body {
   flex: 1 1 auto;
   display: flex;
