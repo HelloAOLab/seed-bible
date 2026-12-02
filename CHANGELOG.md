@@ -7,7 +7,7 @@
 - Reply to your own and your friends' notes; replies appear under the note in Discover and in Your content. ([#2169](https://github.com/HelloAOLab/seed-bible/pull/2169))
   - Replying to a reply quotes that reply, and in the thread it says "Replied to {name}" with a link back to it.
   - Deleting a note keeps its replies, each saying the note it answered was removed.
-- Mark a Custom Branding content library item with its language, so it only shows in Discover to readers whose app or Bible is in that language. Set an item to "Always show" to show it to everyone.
+- Mark a Custom Branding content library item with its language, so it only shows in Discover to readers whose app or Bible is in that language. Set an item to "Always show" to show it to everyone. ([#2299](https://github.com/HelloAOLab/seed-bible/pull/2299))
 
 ### 🔧 Changed
 
