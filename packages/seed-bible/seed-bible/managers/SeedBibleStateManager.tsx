@@ -1,4 +1,5 @@
 import { createBibleSelectorState } from "../managers/BibleSelectorManager";
+import { startInlineVideoAutoPause } from "./inlineVideoAutoPause";
 import type { BibleSelectorState } from "../managers/BibleSelectorManager";
 import {
   createBibleDataManager,
@@ -1062,7 +1063,11 @@ export function createSeedBibleState(
   );
   const chats = createChatsManager(login, i18n, selectedTabTranslationBooks);
   const sidebar = createSidebar({ navigation, chatsManager: chats });
-  const discover = createDiscoverManager();
+  // Both are read only when a video starts playing, after setup finishes.
+  const discover = createDiscoverManager({
+    selectedTabId: () => tabs.selectedTabId.peek(),
+    isCompactReader: () => isCompactReader.peek(),
+  });
   const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
   const customContent = createCustomContentManager({
     os,
@@ -2013,6 +2018,26 @@ export function createSeedBibleState(
       return [preferred];
     }
     return tabsLayout.slots.value;
+  });
+
+  const disposeInlineVideoAutoPause = startInlineVideoAutoPause({
+    discover,
+    audioPlayback,
+    readerCovered: computed(
+      () =>
+        isCompactReader.value &&
+        (panes.panes.value.length > 0 ||
+          sidebar.isMobileOpen.value ||
+          sidebar.isChatPanelOpen.value ||
+          selector.isOpen.value)
+    ),
+    onScreenTabIds: computed(() =>
+      effectiveSlots.value.flatMap((slot) => (slot.tab ? [slot.tab.id] : []))
+    ),
+    openTabIds: computed(() => tabs.tabs.value.map((tab) => tab.id)),
+    isPlaylistPlaying: computed(() => !!playlists.playing.value),
+    pauseInBackground: isCompactReader,
+    document: typeof document === "undefined" ? undefined : document,
   });
 
   const effectiveSlotLayout = computed<TabSlotLayoutId>(() => {
@@ -4157,6 +4182,7 @@ export function createSeedBibleState(
       i18n.dispose();
       disposeReadingTicker();
       disposeLayoutAttribute();
+      disposeInlineVideoAutoPause();
     },
     app: {
       createSharedSession: handleCreateSharedSession,

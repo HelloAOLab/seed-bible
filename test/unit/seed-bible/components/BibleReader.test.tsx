@@ -488,7 +488,11 @@ function createMobileState(selectorState?: BibleSelectorState): SeedBibleState {
     tabs: { selectedTabId: signal(""), ...createAttachedReadingStates() },
     panes: {} as any,
     modals: { openModal: vi.fn(), closeModal: vi.fn() },
-    discover: { scrollToVerse: signal(null), view: signal(null) },
+    discover: {
+      scrollToVerse: signal(null),
+      view: signal(null),
+      inlineVideo: signal(null),
+    },
     playlists: {
       playing: signal(null),
       openingPlayback: signal(false),
@@ -3286,6 +3290,424 @@ describe("BibleReader", () => {
     expect(panel()).toBeNull();
   });
 
+  /**
+   * Renders a reader for `tab-1` with a discovered cross reference (so the
+   * compact discover panel shows) and a real DiscoverManager, so tests can
+   * play and close an inline video the way an extension would.
+   */
+  function renderReaderWithInlineVideo(options: {
+    compact: boolean;
+    selectedTabId?: string;
+    /** Tabs shown in the layout's slots; this reader is always `tab-1`. */
+    tabsOnScreen?: string[];
+  }) {
+    const { selectorState, readingState } = createFixture();
+    (readingState as any).discoveredCrossReferences = signal([
+      {
+        providerId: "p1",
+        results: [
+          {
+            type: "cross-reference",
+            reference: { chapter: 1, bookData: { name: "Genesis" } },
+            crossReference: {
+              chapter: 5,
+              verse: 3,
+              bookData: { commonName: "Exodus", name: "Exodus" },
+            },
+          },
+        ],
+      },
+    ]);
+    const slot: TabSlot = {
+      id: "slot-1",
+      tab: { id: "tab-1", readingState } as any,
+    };
+    const selectedTabId = signal(options.selectedTabId ?? "tab-1");
+    const isCompactReader = signal(options.compact);
+    const discover = createDiscoverManager({
+      selectedTabId: () => selectedTabId.peek(),
+      isCompactReader: () => isCompactReader.peek(),
+    });
+    const base = createMobileState();
+    const state = {
+      ...base,
+      app: {
+        ...base.app,
+        isMobile: isCompactReader,
+        isCompactReader,
+        effectiveSlots: signal(
+          (options.tabsOnScreen ?? ["tab-1"]).map((id) => ({
+            id: `slot-${id}`,
+            tab: { id },
+          }))
+        ),
+      },
+      tabs: { ...base.tabs, selectedTabId },
+      discover,
+    } as any as SeedBibleState;
+
+    act(() => {
+      render(
+        <BibleReader
+          currentSlot={slot}
+          selectorState={selectorState}
+          readingState={readingState}
+          state={state}
+        />,
+        container
+      );
+    });
+
+    const player = () => container.querySelector(".sb-inline-video");
+    return {
+      discover,
+      player,
+      selectedTabId,
+      isCompactReader,
+      effectiveSlots: (state.app as any).effectiveSlots,
+    };
+  }
+
+  const inlineVideo = {
+    id: "video-1",
+    title: "Genesis Overview",
+    author: "Bible Project",
+    url: "https://www.youtube.com/watch?v=abc123",
+  };
+
+  it("plays an inline video beside the scripture, above the compact discover panel, until it's closed", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: false,
+    });
+    const discoverPanel = container.querySelector(
+      ".sb-bible-reader-discover-panel"
+    );
+    expect(discoverPanel).not.toBeNull();
+    expect(player()).toBeNull();
+
+    act(() => discover.playInline(inlineVideo));
+
+    const sideColumn = container.querySelector(
+      ".sb-bible-reader-content > .sb-bible-reader-side-column"
+    );
+    expect(sideColumn?.contains(player())).toBe(true);
+    expect(
+      player()!.compareDocumentPosition(discoverPanel!) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(player()?.textContent).toContain("Genesis Overview");
+    expect(player()?.textContent).toContain("Bible Project");
+    const src = new URL(player()!.querySelector("iframe")!.src);
+    expect(src.pathname).toBe("/embed/abc123");
+    expect(src.searchParams.get("autoplay")).toBe("1");
+    // The panel the reader had open stays the same element, so its filter
+    // and scroll position survive the video opening.
+    expect(sideColumn?.lastElementChild).toBe(discoverPanel);
+
+    const close = player()?.querySelector(
+      'button[aria-label="Close video"]'
+    ) as HTMLButtonElement;
+    act(() => close.click());
+
+    expect(player()).toBeNull();
+    expect(discover.inlineVideo.value).toBeNull();
+    expect(container.querySelector(".sb-bible-reader-discover-panel")).toBe(
+      discoverPanel
+    );
+  });
+
+  it("plays a direct video file inline in a video element", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: false,
+    });
+
+    act(() =>
+      discover.playInline({
+        ...inlineVideo,
+        url: "https://example.com/genesis.mp4",
+      })
+    );
+
+    expect(player()?.querySelector("video")?.getAttribute("src")).toBe(
+      "https://example.com/genesis.mp4"
+    );
+  });
+
+  it("doesn't play the inline video in a reader whose tab isn't selected", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: false,
+      selectedTabId: "tab-2",
+    });
+
+    act(() => discover.playInline(inlineVideo));
+
+    expect(player()).toBeNull();
+  });
+
+  it("keeps the inline video in the side of a split view it was started from when the other side is selected", () => {
+    const { discover, player, selectedTabId } = renderReaderWithInlineVideo({
+      compact: false,
+      tabsOnScreen: ["tab-1", "tab-2"],
+    });
+
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()?.querySelector("iframe");
+    expect(iframe).not.toBeNull();
+
+    act(() => {
+      selectedTabId.value = "tab-2";
+    });
+
+    expect(player()?.querySelector("iframe")).toBe(iframe);
+  });
+
+  it("doesn't take over a video started from the other side of a split view when this side is selected", () => {
+    const { discover, player, selectedTabId } = renderReaderWithInlineVideo({
+      compact: false,
+      selectedTabId: "tab-2",
+      tabsOnScreen: ["tab-1", "tab-2"],
+    });
+
+    act(() => discover.playInline(inlineVideo));
+    act(() => {
+      selectedTabId.value = "tab-1";
+    });
+
+    expect(player()).toBeNull();
+  });
+
+  it("keeps the inline video with the tab it started in, even once that tab leaves the screen", () => {
+    const { discover, player, selectedTabId, effectiveSlots } =
+      renderReaderWithInlineVideo({
+        compact: false,
+        selectedTabId: "tab-2",
+        tabsOnScreen: ["tab-1", "tab-2"],
+      });
+
+    act(() => discover.playInline(inlineVideo));
+    expect(player()).toBeNull();
+
+    act(() => {
+      effectiveSlots.value = [{ id: "slot-tab-1", tab: { id: "tab-1" } }];
+      selectedTabId.value = "tab-1";
+    });
+
+    expect(player()).toBeNull();
+    expect(discover.inlineVideo.value).toEqual(inlineVideo);
+  });
+
+  it("waits for a press when a paused inline video is drawn again", () => {
+    const { discover, player, isCompactReader } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()!.querySelector("iframe")!;
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.youtube.com",
+          source: iframe.contentWindow,
+          data: JSON.stringify({
+            event: "infoDelivery",
+            info: { currentTime: 42.9 },
+          }),
+        })
+      );
+    });
+
+    act(() => discover.pauseInlineVideo());
+    act(() => {
+      isCompactReader.value = false;
+    });
+
+    const redrawn = new URL(player()!.querySelector("iframe")!.src);
+    expect(redrawn.searchParams.get("start")).toBe("42");
+    expect(redrawn.searchParams.get("autoplay")).toBeNull();
+  });
+
+  function reportYouTubePosition(iframe: HTMLIFrameElement, seconds: number) {
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.youtube.com",
+          source: iframe.contentWindow,
+          data: JSON.stringify({
+            event: "infoDelivery",
+            info: { currentTime: seconds },
+          }),
+        })
+      );
+    });
+  }
+
+  it("plays a paused inline video again from where it stopped when its card is tapped again", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const first = player()!.querySelector("iframe")!;
+    reportYouTubePosition(first, 42.9);
+    act(() => discover.pauseInlineVideo());
+
+    act(() => discover.playInline({ ...inlineVideo }));
+
+    const replayed = player()!.querySelector("iframe")!;
+    expect(replayed).not.toBe(first);
+    const src = new URL(replayed.src);
+    expect(src.searchParams.get("start")).toBe("42");
+    expect(src.searchParams.get("autoplay")).toBe("1");
+    expect(discover.inlineVideoPaused.value).toBe(false);
+  });
+
+  function sendYouTubeState(iframe: HTMLIFrameElement, state: number) {
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.youtube.com",
+          source: iframe.contentWindow,
+          data: JSON.stringify({ event: "onStateChange", info: state }),
+        })
+      );
+    });
+  }
+
+  it("plays the video again when its card is tapped after the reader paused it with the player's own button", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: false,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const first = player()!.querySelector("iframe")!;
+    sendYouTubeState(first, 1);
+    reportYouTubePosition(first, 30.2);
+    sendYouTubeState(first, 2);
+
+    act(() => discover.playInline({ ...inlineVideo }));
+
+    const replayed = player()!.querySelector("iframe")!;
+    expect(replayed).not.toBe(first);
+    const src = new URL(replayed.src);
+    expect(src.searchParams.get("start")).toBe("30");
+    expect(src.searchParams.get("autoplay")).toBe("1");
+  });
+
+  it("doesn't start a video the reader paused with the player's own button when the player is drawn again", () => {
+    const { discover, player, isCompactReader } = renderReaderWithInlineVideo({
+      compact: false,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()!.querySelector("iframe")!;
+    sendYouTubeState(iframe, 1);
+    sendYouTubeState(iframe, 2);
+
+    act(() => {
+      isCompactReader.value = true;
+    });
+
+    const redrawn = new URL(player()!.querySelector("iframe")!.src);
+    expect(redrawn.searchParams.get("autoplay")).toBeNull();
+  });
+
+  it("leaves a playing inline video alone when its card is tapped again", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const first = player()!.querySelector("iframe")!;
+
+    act(() => discover.playInline({ ...inlineVideo }));
+
+    expect(player()!.querySelector("iframe")).toBe(first);
+  });
+
+  it("sends the pause again on each later pause, even when the video never said it started playing again", () => {
+    // A site that never answers the page leaves the video marked paused after
+    // the reader presses its own play button; later pauses must still reach it.
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()!.querySelector("iframe")!;
+    const post = vi.spyOn(iframe.contentWindow!, "postMessage");
+    const pausesSent = () =>
+      post.mock.calls.filter(([message]) =>
+        String(message).includes('"pauseVideo"')
+      ).length;
+
+    act(() => discover.pauseInlineVideo());
+    act(() => discover.pauseInlineVideo());
+
+    expect(pausesSent()).toBe(2);
+  });
+
+  it("carries on from the same moment when turning the phone switches the reader's layout", () => {
+    const { discover, player, isCompactReader } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()!.querySelector("iframe")!;
+
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.youtube.com",
+          source: iframe.contentWindow,
+          data: JSON.stringify({
+            event: "infoDelivery",
+            info: { currentTime: 61.4 },
+          }),
+        })
+      );
+    });
+    act(() => {
+      isCompactReader.value = false;
+    });
+
+    const resumed = new URL(player()!.querySelector("iframe")!.src);
+    expect(resumed.searchParams.get("start")).toBe("61");
+    expect(resumed.searchParams.get("autoplay")).toBe("1");
+  });
+
+  it("starts the video over when it's closed and played again", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: false,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()!.querySelector("iframe")!;
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.youtube.com",
+          source: iframe.contentWindow,
+          data: JSON.stringify({
+            event: "infoDelivery",
+            info: { currentTime: 30 },
+          }),
+        })
+      );
+    });
+
+    act(() => discover.closeInlineVideo());
+    act(() => discover.playInline({ ...inlineVideo }));
+
+    const src = new URL(player()!.querySelector("iframe")!.src);
+    expect(src.searchParams.get("start")).toBeNull();
+  });
+
+  it("puts the inline video above the chapter on a phone without remounting the swipe viewport", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    const viewport = container.querySelector(".sb-reader-swipe-viewport");
+    expect(viewport).not.toBeNull();
+
+    act(() => discover.playInline(inlineVideo));
+
+    const body = container.querySelector(".sb-reader-mobile-body");
+    expect(body?.firstElementChild?.contains(player())).toBe(true);
+    expect(viewport?.contains(player())).toBe(false);
+    expect(container.querySelector(".sb-reader-swipe-viewport")).toBe(viewport);
+  });
+
   it("clicking the mobile header notes button targets the earliest annotated verse in the compact discover panel", () => {
     const { slot, selectorState, readingState } = createFixture();
     const state = createStateWithAnnotatedVerse("GEN", 1, 3, true);
@@ -6002,7 +6424,7 @@ describe("BibleReader", () => {
       },
       tools: createBibleToolsManager(testBranding),
       tabs: { selectedTabId: signal(""), ...createAttachedReadingStates() },
-      discover: { scrollToVerse: signal(null) },
+      discover: { scrollToVerse: signal(null), inlineVideo: signal(null) },
       playlists: {
         playing: signal(null),
         openingPlayback: signal(false),
@@ -7091,6 +7513,7 @@ describe("BibleReader — compact embed header", () => {
         discover: {
           scrollToVerse: signal(null),
           contentTypes: signal([]),
+          inlineVideo: signal(null),
         },
       } as any as SeedBibleState;
     };
