@@ -209,15 +209,19 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
   // intent before the panel switches, so we can re-query the right element
   // after the form closes and the original content is back in the DOM.
   //
-  // When the editor is opened from the verse toolbar (or any other trigger
-  // that is never removed), the active element at mount time is the real
-  // trigger and `editorReturnFocus` is null — fall back to that element.
+  // When the editor is opened from the verse toolbar, the toolbar itself hides
+  // while the form is open (isDraftingNewAnnotation hides it), so the trigger
+  // button is gone by mount time too. editorReturnFocus is "verse-toolbar" for
+  // this case, and the cleanup re-queries: on cancel the toolbar reappears and
+  // the Note button can be focused; on save the verse number is now annotated.
   useEffect(() => {
     const externalTrigger =
       document.activeElement !== document.body
         ? (document.activeElement as HTMLElement)
         : null;
     const returnFocus = annotations.editorReturnFocus;
+    // Captured now while editing is non-null; cleared by leaveAnnotationEditor.
+    const verseNums = editing ? annotationVerseNumbers(editing) : [];
     return () => {
       requestAnimationFrame(() => {
         if (returnFocus?.kind === "create") {
@@ -230,6 +234,25 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
               `[data-annotation-id="${returnFocus.id}"] .sb-annotation-item-menu`
             )
             ?.focus({ preventScroll: true });
+        } else if (returnFocus?.kind === "verse-toolbar") {
+          // Cancel: verse toolbar reappears (selection still active) → Note button
+          const noteBtn = document.querySelector<HTMLElement>(
+            '[data-verse-tool-id="annotate-verse"] .sb-verse-toolbar-action'
+          );
+          if (noteBtn) {
+            noteBtn.focus({ preventScroll: true });
+            return;
+          }
+          // Save: toolbar gone but the annotated verse number is now focusable
+          for (const vn of verseNums) {
+            const annotatedNum = document.querySelector<HTMLElement>(
+              `[data-verse-number="${vn}"] .sb-verse-number-annotated`
+            );
+            if (annotatedNum) {
+              annotatedNum.focus({ preventScroll: true });
+              return;
+            }
+          }
         } else if (externalTrigger?.isConnected) {
           externalTrigger.focus({ preventScroll: true });
         }

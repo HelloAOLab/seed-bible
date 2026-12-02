@@ -231,13 +231,15 @@ export interface AnnotationsManager {
    * "create" — the user pressed the Create pill or the "Create a note" link
    * inside the Discover panel (the button is removed when the form opens).
    * "row" — the user pressed ⋮ → Edit on an existing note row.
-   *
-   * `null` means the editor was opened from outside the panel (e.g. the
-   * verse toolbar), so the original trigger is still in the DOM.
+   * "verse-toolbar" — the user pressed Note in the in-reader verse toolbar.
+   *   The toolbar hides while the editor is open (isDraftingNewAnnotation),
+   *   so the trigger button cannot be captured at form-mount time; this kind
+   *   lets the form find the right element after the editor closes.
    */
   readonly editorReturnFocus:
     | { kind: "create" }
     | { kind: "row"; id: string }
+    | { kind: "verse-toolbar" }
     | null;
 
   /**
@@ -1614,6 +1616,7 @@ export function createAnnotationsManager(
   let editorReturnFocus:
     | { kind: "create" }
     | { kind: "row"; id: string }
+    | { kind: "verse-toolbar" }
     | null = null;
 
   const rememberViewBeforeEditing = () => {
@@ -1771,6 +1774,12 @@ export function createAnnotationsManager(
     });
     if (source === "discover") {
       editorReturnFocus = { kind: "create" };
+    } else {
+      // The verse toolbar hides immediately (isDraftingNewAnnotation = true
+      // drives isVerseToolbarVisible to false), so by the time the form mounts
+      // the trigger button is gone and document.activeElement is already body.
+      // Store a kind the form can use to re-query the right element on close.
+      editorReturnFocus = { kind: "verse-toolbar" };
     }
     rememberViewBeforeEditing();
     discover.view.value = "create_annotation";
