@@ -1738,5 +1738,6 @@
   "bookmark-color-black": "Black",
   "bookmark-color-gray": "Gray",
   "bookmark-color-white": "White",
-  "bookmark-sync-failed": "Couldn't save a bookmark to your account. It's still on this device."
+  "bookmark-sync-failed": "Couldn't save a bookmark to your account. It's still on this device.",
+  "save-sync-failed": "Couldn't save to your account. Your saves are still on this device."
 }

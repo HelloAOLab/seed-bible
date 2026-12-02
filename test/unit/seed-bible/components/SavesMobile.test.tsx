@@ -254,6 +254,13 @@ describe("mobile saves screen", () => {
           .querySelector<HTMLButtonElement>(".sb-save-picker-save")!
           .click();
       });
+      // The change is kept on the device before it shows, a few steps after
+      // the click returns.
+      await act(async () => {
+        await waitFor(
+          () => state.saves.saves.value[0]?.categories[0] === "Sermon prep"
+        );
+      });
 
       expect(state.saves.saves.value[0]!.categories).toEqual(["Sermon prep"]);
       expect(state.saves.saves.value).toHaveLength(1);
@@ -376,6 +383,9 @@ describe("mobile saves screen", () => {
       await act(async () => {
         items[1]!.click();
       });
+      await act(async () => {
+        await waitFor(() => state.saves.saves.value.length === 0);
+      });
 
       expect(state.saves.saves.value).toEqual([]);
     });
@@ -392,6 +402,11 @@ describe("mobile saves screen", () => {
 
       await act(async () => {
         items[1]!.click();
+      });
+      await act(async () => {
+        await waitFor(
+          () => state.saves.saves.value[0]?.categories.length === 1
+        );
       });
 
       expect(state.saves.saves.value.map((save) => save.categories)).toEqual([
@@ -478,6 +493,11 @@ describe("mobile saves screen", () => {
         new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
       );
     });
+    await act(async () => {
+      await waitFor(() =>
+        state.saves.categories.value.some((c) => c.name === "Youth group")
+      );
+    });
 
     expect(state.saves.categories.value.map((c) => c.name)).toContain(
       "Youth group"
@@ -548,6 +568,12 @@ describe("mobile saves screen", () => {
         dialog
           .querySelector<HTMLButtonElement>(".sb-session-settings-end")!
           .click();
+      });
+      await act(async () => {
+        await waitFor(
+          () =>
+            !state.saves.categories.value.some((c) => c.name === "Sermon prep")
+        );
       });
 
       expect(state.saves.categories.value.map((c) => c.name)).not.toContain(
