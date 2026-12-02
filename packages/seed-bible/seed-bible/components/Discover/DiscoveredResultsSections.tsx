@@ -273,7 +273,23 @@ function ContentResultsList(props: {
           <li
             key={index}
             className={`sb-discover-item${result.onClick ? " sb-discover-item--clickable" : ""}`}
-            onClick={result.onClick}
+            {...(result.onClick
+              ? {
+                  role: "button",
+                  tabIndex: 0,
+                  onClick: result.onClick,
+                  onKeyDown: (e: KeyboardEvent) => {
+                    // Only handle the event when the li itself is the target —
+                    // inner buttons and links fire their own handlers; swallowing
+                    // their Enter/Space would cancel those actions.
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      result.onClick!();
+                    }
+                  },
+                }
+              : {})}
           >
             {result.image ? (
               <img

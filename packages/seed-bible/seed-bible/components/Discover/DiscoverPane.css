@@ -158,7 +158,6 @@
   align-items: flex-start;
   gap: 8px;
   border-radius: var(--sb-radius-md);
-  cursor: pointer;
 }
 
 /* Annotations can run for pages, which would leave the top-aligned ⋮
@@ -213,6 +212,33 @@
 
 .sb-annotation-item-main {
   gap: 4px;
+  /* Establishes the stacking context that keeps the nav button's z-index: -1
+     below the in-flow preview content rather than leaking past this element. */
+  position: relative;
+  isolation: isolate;
+  cursor: pointer;
+}
+
+/* Transparent stretched button — Tab stop for keyboard navigation. It sits
+   behind in-flow content (z-index: -1 within the isolated stacking context)
+   so reference links and text selection work normally. Mouse clicks on the
+   note body bubble up to the div's onClick instead. */
+.sb-annotation-item-nav {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  border: none;
+  background: none;
+  cursor: inherit;
+  z-index: -1;
+  border-radius: var(--sb-radius-sm);
+}
+
+/* Show the focus ring on the container when the hidden button is focused. */
+.sb-annotation-item-main:has(.sb-annotation-item-nav:focus-visible) {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+  border-radius: var(--sb-radius-sm);
 }
 
 .sb-annotation-item-replied-to {

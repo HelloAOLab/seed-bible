@@ -2505,7 +2505,9 @@ describe("YourContentPane", () => {
       renderPane(state);
 
       act(() => {
-        planRows()[0]!.click();
+        planRows()[0]!
+          .querySelector<HTMLElement>(".sb-content-plan-open")!
+          .click();
       });
 
       expect(onOpenReadingPlan).toHaveBeenCalledWith(plan);

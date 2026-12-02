@@ -746,7 +746,10 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         return;
       }
 
-      // Only the selected slot responds, and never while typing in a field.
+      // Only the selected slot responds, and never while typing in a field or
+      // when any interactive control has focus. A keyboard user pressing
+      // ArrowLeft while tabbing through buttons should not silently change
+      // chapters — only neutral targets (e.g. body) should trigger navigation.
       if (state.tabsLayout.selectedSlotId.value !== slot.id) {
         return;
       }
@@ -754,7 +757,12 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       if (
         target &&
         (target.isContentEditable ||
-          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
+          // Skip navigation when focus is inside a widget that uses arrow
+          // keys itself (listbox, menu, slider, tablist, translation picker).
+          !!target.closest(
+            '[role="listbox"], [role="menu"], [role="slider"], [role="tablist"], .sb-translation-list'
+          ))
       ) {
         return;
       }

@@ -23,6 +23,19 @@
   padding: 0.3125rem 0.625rem;
   cursor: pointer;
   border-radius: var(--sb-radius-sm);
+  /* button reset */
+  border: none;
+  background: none;
+  appearance: none;
+  text-align: start;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+}
+
+.sb-translation-list-language:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: -2px;
 }
 
 /* Hover is behind `hover: hover` because a touch device keeps the hover state
@@ -116,16 +129,56 @@
   flex: 0 0 auto;
 }
 
-.translation-option {
+/* Row wrapper: provides the flex layout and selected background. The pick
+   button, info button, and row actions are siblings inside it so no button
+   ever contains another interactive element. */
+.translation-option-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 0.625rem;
   margin-bottom: 0.3125rem;
   width: 100%;
+  border-radius: var(--sb-radius-sm);
+}
+
+/* The pick button fills the remaining space beside the info/action buttons. */
+.translation-option {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  flex: 1;
+  min-width: 0;
   padding: 0.3125rem;
   border-radius: var(--sb-radius-sm);
   cursor: pointer;
+  background: transparent;
+  /* button reset */
+  border: none;
+  appearance: none;
+  text-align: start;
+  font: inherit;
+  color: inherit;
+}
+
+.translation-option:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: -2px;
+}
+
+.sb-translation-list-info-btn {
+  display: inline-flex;
+  border: none;
+  background: none;
+  appearance: none;
+  padding: 0;
+  cursor: pointer;
+  color: inherit;
+}
+
+.sb-translation-list-info-btn:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  border-radius: var(--sb-radius-sm);
 }
 
 .translation-title {
