@@ -34,15 +34,17 @@ export interface ProfileScreenProps {
   /** Opens the playlist history screen. */
   onOpenPlaylistHistory: () => void;
   /**
-   * Resumes or replays the featured playlist. Resolves once playback has
-   * started (the profile can close); rejects when the playlist cannot be
-   * opened, leaving this screen up.
+   * Opens the featured playlist's page, where it can be continued or played
+   * again. Resolves once the page is open (the profile can close); rejects
+   * when the playlist cannot be loaded, leaving this screen up.
    */
   onContinuePlaylist: (entry: PlaylistPlayHistory) => void | Promise<void>;
   /** Opens the "Your content" screen. */
   onOpenYourContent: () => void;
   /** Opens the Friends screen. */
   onOpenFriends: () => void;
+  /** Opens the Admin page. Its row only shows for admins. */
+  onOpenAdmin: () => void;
 }
 
 /** Pane header title. A component so it can call `useI18n`. */
@@ -547,6 +549,17 @@ export function ProfilePane(props: ProfileScreenProps) {
           subtitle={friendsRowSubtitle(state.friends, t)}
           onClick={props.onOpenFriends}
         />
+
+        {state.admin.hasAccess.value ? (
+          <ProfileRow
+            icon="admin_panel_settings"
+            title={t("admin-title", { defaultValue: "Admin" })}
+            subtitle={t("admin-profile-subtitle", {
+              defaultValue: "Manage Seed Bible and its team",
+            })}
+            onClick={props.onOpenAdmin}
+          />
+        ) : null}
 
         <Button
           tone="danger"

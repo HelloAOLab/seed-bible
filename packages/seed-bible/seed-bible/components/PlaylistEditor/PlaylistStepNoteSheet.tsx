@@ -8,7 +8,7 @@ import {
 } from "../../managers/PlaylistManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { MaterialIcon } from "../icons";
-import { playlistItemLabel } from "../playlistItemLabel";
+import { compareLabel } from "../playlistItemLabel";
 import { NoteHeading } from "../ScriptureNote/ScriptureNote";
 import { PlaylistNoteComposer } from "./PlaylistNoteComposer";
 import { Button } from "../Button/Button";
@@ -33,7 +33,8 @@ export function PlaylistStepNoteSheet(props: {
   const { t, isRtl } = useI18n();
   const [open, setOpen] = useState(false);
   const hasNote = hasScriptureNote(item);
-  const label = playlistItemLabel(item, t, resolveBookName);
+  // Its passages, since its title (a compare step's) is shown beside them.
+  const label = compareLabel(item, t, resolveBookName);
 
   // Re-read at each edit: the title and the text are typed separately.
   const update = (changes: Partial<ScriptureItem>) => {

@@ -17,6 +17,7 @@ import type {
 import type { TranslationBook } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { ModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
+import { readingPlanDayPlaylist } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../testUtils/mockI18n");
@@ -67,6 +68,8 @@ function createMockPlaylists(
       isMobile: signal(isMobile),
       goBackFromPlayingView,
       openQueueItem,
+      getPlaylistUrl: (playlist: Playlist) =>
+        `https://example.com/${playlist.recordName}.${playlist.id}`,
     } as unknown as PlaylistManager,
     goBackFromPlayingView,
     openQueueItem,
@@ -96,14 +99,33 @@ function createMockTab(books: TranslationBook[] = []): ReaderTab {
 }
 
 const modals = {} as ModalManager;
-const state = {} as SeedBibleState;
+
+/**
+ * The app state the view reads saves through. `savedId` is the id of the
+ * playing playlist's save, when it has one.
+ */
+function createState(savedId: string | null = null) {
+  const openModal = vi.fn();
+  const save = savedId ? { id: savedId } : undefined;
+  const state = {
+    saves: {
+      isPlaylistSaved: () => save !== undefined,
+      getPlaylistSave: () => save,
+    },
+    modals: { openModal },
+    app: { toast: vi.fn() },
+  } as unknown as SeedBibleState;
+  return { state, openModal };
+}
 
 describe("PlayPlaylistView", () => {
   let container: HTMLDivElement;
+  let state: SeedBibleState;
 
   beforeEach(() => {
     container = document.createElement("div");
     document.body.appendChild(container);
+    state = createState().state;
   });
 
   afterEach(() => {
@@ -178,13 +200,101 @@ describe("PlayPlaylistView", () => {
       const playing = createPlayingState([createPlaylist()]);
       renderView(createMockPlaylists(playing).playlists);
       expect(
-        container.querySelector(".sb-playlist-page-header .sb-spinner")
+        container.querySelector(".sb-playlist-page-title .sb-spinner")
       ).toBeNull();
 
       renderView(createMockPlaylists(playing, null, true).playlists);
       expect(
-        container.querySelector(".sb-playlist-page-header .sb-spinner")
+        container.querySelector(".sb-playlist-page-title .sb-spinner")
       ).not.toBeNull();
+    });
+
+    const saveButton = () =>
+      container.querySelector<HTMLButtonElement>(".sb-playlist-page-save");
+
+    it("has a star that saves the playing playlist", () => {
+      const created = createState();
+      state = created.state;
+      renderView(
+        createMockPlaylists(createPlayingState([createPlaylist()])).playlists
+      );
+
+      expect(saveButton()?.getAttribute("aria-label")).toBe("Save playlist");
+      expect(
+        saveButton()?.classList.contains("sb-playlist-page-save-saved")
+      ).toBe(false);
+
+      act(() => {
+        saveButton()!.click();
+      });
+      expect(created.openModal.mock.calls[0]![0].id).toBe(
+        "save-category-playlist-user-1-playlist-1"
+      );
+    });
+
+    it("fills the star when the playing playlist is saved, and edits that save", () => {
+      const created = createState("save-1");
+      state = created.state;
+      renderView(
+        createMockPlaylists(createPlayingState([createPlaylist()])).playlists
+      );
+
+      expect(saveButton()?.getAttribute("aria-label")).toBe("Edit save");
+      expect(
+        saveButton()?.classList.contains("sb-playlist-page-save-saved")
+      ).toBe(true);
+
+      act(() => {
+        saveButton()!.click();
+      });
+      expect(created.openModal.mock.calls[0]![0].id).toBe("save-edit-save-1");
+    });
+
+    it("has a Share button that opens the playlist's share window", () => {
+      const openModal = vi.fn();
+      act(() => {
+        render(
+          <PlayPlaylistView
+            playlists={
+              createMockPlaylists(createPlayingState([createPlaylist()]))
+                .playlists
+            }
+            tabs={createMockTabs()}
+            modals={{ openModal } as unknown as ModalManager}
+            state={state}
+          />,
+          container
+        );
+      });
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(".sb-playlist-page-share")!
+          .click();
+      });
+      expect(openModal.mock.calls[0]![0].id).toBe(
+        "share-playlist-user-1-playlist-1"
+      );
+    });
+
+    it("has no star or Share while a reading plan's day plays", () => {
+      // Built the way the reading plans pane builds it, so the buttons show up
+      // here if a day's queue ever starts looking like a stored playlist.
+      const day = readingPlanDayPlaylist(
+        {
+          address: "plan-1",
+          title: "Through the Gospels",
+          description: null,
+          heroImageUrl: null,
+          authorUserId: "someone-else",
+        },
+        [verseItem()]
+      );
+      renderView(createMockPlaylists(createPlayingState([day])).playlists);
+
+      expect(container.querySelector(".sb-playlist-page-title")).not.toBeNull();
+      expect(saveButton()).toBeNull();
+      expect(container.querySelector(".sb-playlist-page-share")).toBeNull();
     });
 
     it("has no close button; the back button is the way out", () => {
@@ -306,6 +416,8 @@ describe("PlayPlaylistView", () => {
           resolveBookName={(bookId) => bookId}
           onStart={() => {}}
           onBack={() => {}}
+          isSaved={false}
+          onSave={() => {}}
           onShare={() => {}}
         />,
         container
@@ -846,6 +958,47 @@ describe("PlayPlaylistView", () => {
         button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       });
       expect(openQueueItem).toHaveBeenCalledWith(1);
+    });
+
+    const startOverButton = () =>
+      container.querySelector<HTMLButtonElement>(
+        ".sb-playlist-page-start-secondary"
+      );
+
+    it("on a phone, sits beside Start over once past the first step, which goes back to it", () => {
+      const playing = createPlayingState([twoSteps()]);
+      playing.currentIndex.value = 1;
+      const { playlists, openQueueItem } = createMockPlaylists(
+        playing,
+        null,
+        false,
+        true
+      );
+      renderView(playlists);
+
+      expect(
+        Array.from(
+          container.querySelectorAll(".sb-playlist-page-footer button")
+        ).map((button) => button.textContent)
+      ).toEqual(["Start over", "Continue Reading"]);
+
+      act(() => {
+        startOverButton()!.click();
+      });
+      expect(openQueueItem).toHaveBeenCalledWith(0);
+    });
+
+    it("has no Start over on the first step, where it would do nothing", () => {
+      const { playlists } = createMockPlaylists(
+        createPlayingState([twoSteps()]),
+        null,
+        false,
+        true
+      );
+      renderView(playlists);
+
+      expect(startButton()?.textContent).toBe("Continue Reading");
+      expect(startOverButton()).toBeNull();
     });
 
     it("is not shown on wider screens, where the step is already beside the list", () => {

@@ -42,10 +42,12 @@ import {
 import { Tutorial } from "../components/Tutorial/Tutorial";
 import { TutorialPrompt } from "../components/TutorialPrompt/TutorialPrompt";
 import { TutorialSkipPrompt } from "../components/TutorialSkipPrompt/TutorialSkipPrompt";
+import { DisplayNamePrompt } from "../components/DisplayNamePrompt/DisplayNamePrompt";
 import { OfflineDownloadPrompt } from "../components/OfflineDownloadPrompt/OfflineDownloadPrompt";
 import { OfflineUpdatePrompt } from "../components/OfflineDownloadPrompt/OfflineUpdatePrompt";
 import { OfflineRecoveryToast } from "../components/OfflineDownloadPrompt/OfflineRecoveryToast";
 import { customFontStylesheet } from "./fontStylesheets";
+import { JoiningSessionModal } from "../components/JoinSessionModal/JoinSessionModal";
 
 /**
  * Font `<link>`s, plus the CSS for the active Customization layered on top
@@ -337,6 +339,7 @@ function MainContent(props: {
         <ModalHost manager={state.modals} isMobile={state.app.isMobile} />
 
         <LoginModal login={state.login} navigation={state.navigation} />
+        <JoiningSessionModal isJoiningSession={state.app.isJoiningSession} />
 
         {state.isTermsOpen.value && (
           <LegalDialog
@@ -367,6 +370,12 @@ function MainContent(props: {
           customizationName={
             state.customizations.activeCustomization.value?.name
           }
+        />
+
+        <DisplayNamePrompt
+          login={state.login}
+          onboarding={state.onboarding}
+          className={`${webkitClass}`}
         />
 
         <TutorialPrompt

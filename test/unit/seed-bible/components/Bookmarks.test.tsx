@@ -9,8 +9,10 @@ import {
 import {
   MAX_BOOKMARKS,
   type Bookmark,
+  type BookmarksPayload,
 } from "@packages/seed-bible/seed-bible/managers/BookmarksManager";
 import type { ModalRegistration } from "@packages/seed-bible/seed-bible/managers/ModalManager";
+import { createInMemoryRecordStore } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { Mock } from "vitest";
 import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
@@ -44,6 +46,11 @@ describe("bookmarks", () => {
   /** Bookmarks the records server holds when the user signs in. */
   let storedBookmarks: Bookmark[] | null;
   let extraContainers: HTMLDivElement[];
+  /**
+   * While set, saves to the device wait on it: held open, a save stays in
+   * progress; rejected, it fails the way a full or blocked storage does.
+   */
+  let deviceSave: Promise<void> | null;
 
   beforeEach(async () => {
     container = document.createElement("div");
@@ -51,7 +58,17 @@ describe("bookmarks", () => {
     extraContainers = [];
     storedBookmarks = null;
 
-    state = await createTestSeedBibleState();
+    deviceSave = null;
+    const deviceStore = createInMemoryRecordStore<BookmarksPayload>();
+    state = await createTestSeedBibleState({
+      bookmarksStore: {
+        ...deviceStore,
+        update: async (...args) => {
+          await deviceSave;
+          return deviceStore.update(...args);
+        },
+      },
+    });
 
     // The records server is the one boundary faked here.
     (vi.spyOn(state.os, "getData") as unknown as Mock).mockImplementation(
@@ -66,7 +83,7 @@ describe("bookmarks", () => {
     );
     recordData = vi
       .spyOn(state.os, "recordData")
-      .mockResolvedValue(undefined as never) as unknown as Mock;
+      .mockResolvedValue({ success: true } as never) as unknown as Mock;
   });
 
   afterEach(() => {
@@ -76,6 +93,11 @@ describe("bookmarks", () => {
     }
     render(null, container);
     container.remove();
+    // Stops any retry timer a failed upload started, so it can't run a sync
+    // against a later test's mocks.
+    state.bookmarks.sync.dispose();
+    state.highlights.sync.dispose();
+    state.annotations.sync.dispose();
     // Sign out before the record mocks come off, so the live login effects
     // don't reload against the unmocked client.
     state.os.sessionKey.value = null;
@@ -150,9 +172,12 @@ describe("bookmarks", () => {
     row.querySelector(".sb-bookmark-label-name")!.textContent;
   const button = (root: ParentNode, selector: string) =>
     root.querySelector<HTMLButtonElement>(selector)!;
+  // The zero-delay timer lets a change pass through the on-device store
+  // before the screen is checked.
   const click = async (element: HTMLElement) => {
     await act(async () => {
       element.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
   };
   const type = async (input: HTMLInputElement, value: string) => {
@@ -406,8 +431,8 @@ describe("bookmarks", () => {
     it("disables a row's options while a move is being saved", async () => {
       await signIn([aBookmark({ id: "a" }), aBookmark({ id: "b" })]);
       const modal = await openModal();
-      // The record write never settles, so the move stays in progress.
-      recordData.mockReturnValue(new Promise(() => {}));
+      // A save finishes once it's on the device, whatever the server does.
+      deviceSave = new Promise(() => {});
 
       await click(
         rows(modal)[0]!.querySelector<HTMLElement>(
@@ -820,12 +845,12 @@ describe("bookmarks", () => {
       const openModalSpy = vi.spyOn(state.modals, "openModal");
       const toast = vi.spyOn(state.app, "toast");
       vi.spyOn(console, "warn").mockImplementation(() => {});
+      // Changes queue for the server, so only the device save can fail
+      // (storage full, or blocked).
       let failWrite!: (error: Error) => void;
-      recordData.mockReturnValue(
-        new Promise((_resolve, reject) => {
-          failWrite = reject;
-        })
-      );
+      deviceSave = new Promise((_resolve, reject) => {
+        failWrite = reject;
+      });
 
       await chooseOption("Reading plan", "Edit bookmark");
       const modal = renderModal(openModalSpy.mock.calls[0]![0]);
@@ -847,7 +872,7 @@ describe("bookmarks", () => {
       expect(isOpen()).toBe(true);
 
       await act(async () => {
-        failWrite(new Error("offline"));
+        failWrite(new Error("QuotaExceededError"));
       });
 
       await vi.waitFor(() =>
@@ -866,6 +891,40 @@ describe("bookmarks", () => {
         state.modals.dismissModal(modalId);
       });
       expect(isOpen()).toBe(false);
+    });
+
+    it("saves an edit while the server can't be reached, and sends it later", async () => {
+      await signIn([aBookmark()]);
+      await act(async () => {
+        state.bookmarks.isPanelOpen.value = true;
+      });
+      await renderSidebar();
+      const openModalSpy = vi.spyOn(state.modals, "openModal");
+      const closeModal = vi.spyOn(state.modals, "closeModal");
+      const toast = vi.spyOn(state.app, "toast");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      recordData.mockRejectedValue(new Error("offline"));
+
+      await chooseOption("Reading plan", "Edit bookmark");
+      const modal = renderModal(openModalSpy.mock.calls[0]![0]);
+      await type(
+        modal.querySelector<HTMLInputElement>(
+          'input[aria-label="Bookmark name"]'
+        )!,
+        "Sermon prep"
+      );
+      await click(button(modal, ".sb-bookmark-picker-save"));
+
+      await vi.waitFor(() =>
+        expect(closeModal).toHaveBeenCalledWith(
+          openModalSpy.mock.calls[0]![0].id
+        )
+      );
+      expect(toast).not.toHaveBeenCalled();
+      expect(state.bookmarks.bookmarks.value).toEqual([
+        aBookmark({ name: "Sermon prep" }),
+      ]);
+      expect(state.bookmarks.sync.pendingCount.value).toBe(1);
     });
 
     describe("deleting from the panel", () => {
@@ -932,5 +991,72 @@ describe("bookmarks", () => {
       });
       expect(state.bookmarks.isPanelOpen.value).toBe(false);
     });
+  });
+
+  it("says so when the account refuses a bookmark change", async () => {
+    await signIn([aBookmark()]);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    recordData.mockResolvedValue({
+      success: false,
+      errorCode: "not_authorized",
+      errorMessage: "Not authorized",
+    });
+
+    await act(async () => {
+      await state.bookmarks.moveBookmark("bm-1", {
+        ...aBookmark(),
+        chapterNumber: 9,
+      });
+      await state.bookmarks.sync.sync();
+    });
+
+    await vi.waitFor(() =>
+      expect(state.app.currentToast.value?.message).toBe(
+        "Couldn't save a bookmark to your account. It's still on this device."
+      )
+    );
+  });
+
+  it("says so again when a later bookmark change is refused too", async () => {
+    // Faked so the first message can be let go without waiting it out.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await signIn([aBookmark()]);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      recordData.mockResolvedValue({
+        success: false,
+        errorCode: "not_authorized",
+        errorMessage: "Not authorized",
+      });
+      const refused =
+        "Couldn't save a bookmark to your account. It's still on this device.";
+
+      await act(async () => {
+        await state.bookmarks.moveBookmark("bm-1", AAB_GEN_1);
+        await state.bookmarks.sync.sync();
+      });
+      await vi.waitFor(() =>
+        expect(state.app.currentToast.value?.message).toBe(refused)
+      );
+      const first = state.app.currentToast.value?.id;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+
+      await act(async () => {
+        await state.bookmarks.updateBookmark("bm-1", {
+          name: "Renamed",
+          colorId: "blue",
+        });
+        await state.bookmarks.sync.sync();
+      });
+
+      await vi.waitFor(() => {
+        expect(state.app.currentToast.value?.message).toBe(refused);
+        expect(state.app.currentToast.value?.id).not.toBe(first);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

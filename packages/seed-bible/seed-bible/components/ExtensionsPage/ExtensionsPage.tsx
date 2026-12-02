@@ -2,7 +2,10 @@ import { EmptyState } from "../EmptyState/EmptyState";
 import "./ExtensionsPage.css";
 import { useSignal } from "@preact/signals";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
-import type { ExtensionListEntry } from "../../managers/ExtensionManager";
+import {
+  linkedExtensionsSupported,
+  type ExtensionListEntry,
+} from "../../managers/ExtensionManager";
 import { useI18n } from "../../i18n/I18nManager";
 import { MaterialIcon } from "../icons";
 import { SearchBar } from "../SearchBar/SearchBar";
@@ -260,18 +263,20 @@ export function ExtensionsPage(props: { state: SeedBibleState }) {
           placeholder={t("extensions-search")}
         />
         <div className="sb-extensions-page-toolbar-actions">
-          <Button
-            size="lg"
-            shape="pill"
-            icon="link"
-            onClick={() =>
-              catalog.openAddFromLink((extensionId) =>
-                state.openExtensions(extensionId)
-              )
-            }
-          >
-            {t("extensions-page-add-link")}
-          </Button>
+          {linkedExtensionsSupported() && (
+            <Button
+              size="lg"
+              shape="pill"
+              icon="link"
+              onClick={() =>
+                catalog.openAddFromLink((extensionId) =>
+                  state.openExtensions(extensionId)
+                )
+              }
+            >
+              {t("extensions-page-add-link")}
+            </Button>
+          )}
           <Button
             size="lg"
             shape="pill"
@@ -298,12 +303,18 @@ export function ExtensionsPage(props: { state: SeedBibleState }) {
             "available",
             t("available-extensions", { defaultValue: "Available" })
           )}
-          <hr className="sb-extensions-page-filters-divider" />
-          <span className="sb-extensions-page-filters-title">
-            {t("extensions-page-made-by")}
-          </span>
-          {filterButton("built-in", t("extensions-page-filter-built-in"))}
-          {filterButton("linked", t("extensions-page-filter-linked"))}
+          {/* The apps only have built-in extensions, so "Built-in" would list
+              the same as "All". */}
+          {linkedExtensionsSupported() && (
+            <>
+              <hr className="sb-extensions-page-filters-divider" />
+              <span className="sb-extensions-page-filters-title">
+                {t("extensions-page-made-by")}
+              </span>
+              {filterButton("built-in", t("extensions-page-filter-built-in"))}
+              {filterButton("linked", t("extensions-page-filter-linked"))}
+            </>
+          )}
         </nav>
 
         <div className="sb-extensions-page-main">

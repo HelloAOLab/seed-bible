@@ -107,7 +107,7 @@ const PlaylistStepSettings = {
   leaderOnly: z.boolean().optional(),
 };
 
-/** How a compare step lays out its two passages for readers. */
+/** How a compare step lays out its passages for readers. */
 export const CompareLayoutSchema = z.enum(["side-by-side", "stacked"]);
 export type CompareLayout = z.infer<typeof CompareLayoutSchema>;
 
@@ -124,12 +124,15 @@ export const BibleVersePlaylistItem = z.object({
   noteTitle: z.string().optional(),
   /**
    * Makes this a compare step: `ref` is the first passage and this holds the
-   * second. Stored on a scripture item so a reader that doesn't know compare
-   * steps still shows the first passage with its note.
+   * second, then any after it in `more`. Stored on a scripture item so a
+   * reader that doesn't know compare steps still shows the first passage with
+   * its note. `more` is separate from `ref` so a reader that only knows two
+   * passages still shows the first two.
    */
   compare: z
     .object({
       ref: VerseRefSchema,
+      more: z.array(VerseRefSchema).optional(),
       layout: CompareLayoutSchema.optional(),
     })
     .optional(),
@@ -234,15 +237,15 @@ export type PlaylistPage = SharedPage<Playlist>;
 /** A completed playlist-page load, embedded by SSR — see `SharedPageSeed`. */
 export type PlaylistPageSeed = SharedPageSeed<Playlist>;
 
+/** A saved playlist, the only kind that finishes (see `canFinish`). */
+export type FinishedPlaylist = SimplePlaylist & Pick<Playlist, "recordName">;
+
 /**
  * True when a playlist is backed by a record, so a play-history row can reload
  * it later by `{recordName, id}`. Ad-hoc queues (a reading plan's day, say)
  * carry no record name and so can't be resumed from history.
  */
-/** A saved playlist, the only kind that finishes (see `canFinish`). */
-export type FinishedPlaylist = SimplePlaylist & Pick<Playlist, "recordName">;
-
-function isRecordedPlaylist(
+export function isRecordedPlaylist(
   playlist: SimplePlaylist
 ): playlist is SimplePlaylist & Pick<Playlist, "recordName"> {
   return typeof (playlist as Partial<Playlist>).recordName === "string";
@@ -482,6 +485,14 @@ export type PlayingState = ReturnType<typeof createPlayingState>;
 const PLAYLIST_PLAY_HISTORY_MARKER = "publicRead:playlistPlayHistory";
 
 /**
+ * How long a playlist's page waits for the play history before offering Start
+ * Reading anyway. Long enough for a long history on a normal connection, so
+ * the button doesn't switch to Continue Reading under the user's finger; a
+ * slow or stuck load shouldn't keep them from starting the playlist.
+ */
+const PLAY_HISTORY_WAIT_MS = 5000;
+
+/**
  * Bound on how many playlists we keep in history. One row per playlist, so
  * this is a cap on distinct playlists, not on play sessions.
  */
@@ -670,6 +681,25 @@ function jsonEqual(a: unknown, b: unknown): boolean {
 const MAX_CHAPTER_NUMBER = 150;
 
 /**
+ * Which of a playlist's items a step of its queue belongs to. Playback steps
+ * through the queue, where an item spanning chapters is one step per chapter,
+ * so the two are numbered differently. Null when the step is past the end.
+ */
+export function playlistItemIndexOfStep(
+  items: readonly PlaylistItemData[],
+  step: number
+): number | null {
+  let start = 0;
+  for (let index = 0; index < items.length; index++) {
+    start += expandCrossChapterItem(items[index]!).length;
+    if (step < start) {
+      return index;
+    }
+  }
+  return null;
+}
+
+/**
  * Expands a `bible-verse` item spanning multiple chapters into one item per
  * chapter in the range, so playback (queue stepping, highlighting) advances
  * chapter by chapter instead of only ever visiting the first chapter. Other
@@ -785,6 +815,36 @@ export function scriptureStepVerses(
   return passageVerses(item.ref, chapter);
 }
 
+type ScripturePlaylistItem = Extract<PlaylistItemData, { type: "bible-verse" }>;
+
+/** A compare step's passages in order: two at least, as many as it has. */
+export function comparePassages(item: ScripturePlaylistItem): VerseRef[] {
+  return item.compare
+    ? [item.ref, item.compare.ref, ...(item.compare.more ?? [])]
+    : [item.ref];
+}
+
+/**
+ * `item` as a compare step of `passages` (two at least; a shorter list is
+ * padded with the first), keeping its note, translation and settings.
+ */
+export function withComparePassages(
+  item: ScripturePlaylistItem,
+  passages: VerseRef[]
+): ScripturePlaylistItem {
+  const [first = item.ref, second = first, ...more] = passages;
+  const layout = item.compare?.layout;
+  return {
+    ...item,
+    ref: first,
+    compare: {
+      ref: second,
+      ...(layout ? { layout } : {}),
+      ...(more.length > 0 ? { more } : {}),
+    },
+  };
+}
+
 /**
  * The verses a passage covers within one chapter, first to last, or null when
  * it isn't in that chapter or is the whole chapter. `numberOfVerses` settles
@@ -817,8 +877,8 @@ export function createPlayingState(
   tabSource: ReaderTab | null | (() => ReaderTab | null) = null,
   onFinish?: () => void,
   /**
-   * Makes the reading state a compare step's second passage is shown in, with
-   * what to call to be done with it.
+   * Makes a reading state one of a compare step's passages after the first is
+   * shown in, with what to call to be done with it.
    */
   createCompareReadingState?: (options: InitialBibleReadingOptions) => {
     readingState: BibleReadingState;
@@ -1017,20 +1077,20 @@ export function createPlayingState(
   };
 
   /**
-   * The reading state a compare step's second passage is shown in, beside the
-   * tab's own. Made on the first compare step and kept for later ones.
+   * The reading states a compare step's passages after the first are shown
+   * in, beside the tab's own, in order. Made as compare steps need them and
+   * kept for later ones; a step with fewer passages lets the rest go.
    */
-  const compareReadingState = signal<BibleReadingState | null>(null);
-  let disposeCompareReadingState: (() => void) | null = null;
+  const compareReadingStates = signal<readonly BibleReadingState[]>([]);
+  let compareReadingStateDisposers: (() => void)[] = [];
 
   /**
-   * Opens both of a compare step's passages: the first in the tab, the second
-   * in {@link compareReadingState}. The reader shows just the two passages
-   * from the top, so neither is scrolled to or highlighted.
+   * Opens all of a compare step's passages: the first in the tab, the rest in
+   * {@link compareReadingStates}. The reader shows just the passages from the
+   * top, so none is scrolled to or highlighted.
    */
   const openComparePassages = async (
-    item: Extract<PlaylistItemData, { type: "bible-verse" }>,
-    compare: NonNullable<typeof item.compare>
+    item: ScripturePlaylistItem
   ): Promise<void> => {
     const tab = resolveTab();
     if (!tab) {
@@ -1038,34 +1098,73 @@ export function createPlayingState(
     }
     const translation =
       item.translationId ?? tab.readingState.translationId.peek();
-    const second = compareReadingState.peek();
-    const openSecond = (): Promise<void> => {
-      if (second) {
-        return second.selectTranslationAndChapter(
-          translation,
-          compare.ref.bookId,
-          compare.ref.chapter
+    const [first, ...others] = comparePassages(item);
+    const existing = compareReadingStates.peek();
+    const kept = existing.slice(0, others.length);
+    const surplus = compareReadingStateDisposers.slice(others.length);
+    compareReadingStateDisposers = compareReadingStateDisposers.slice(
+      0,
+      others.length
+    );
+    const opening: Promise<void>[] = [];
+    const states: BibleReadingState[] = [];
+    others.forEach((ref, index) => {
+      const open = kept[index];
+      if (open) {
+        states.push(open);
+        opening.push(
+          open.selectTranslationAndChapter(translation, ref.bookId, ref.chapter)
         );
-      }
-      if (createCompareReadingState) {
+      } else if (createCompareReadingState) {
         const created = createCompareReadingState({
           initialTranslationId: translation,
-          initialBookId: compare.ref.bookId,
-          initialChapterNumber: compare.ref.chapter,
+          initialBookId: ref.bookId,
+          initialChapterNumber: ref.chapter,
         });
-        disposeCompareReadingState = created.dispose;
-        compareReadingState.value = created.readingState;
+        compareReadingStateDisposers.push(created.dispose);
+        states.push(created.readingState);
       }
-      return Promise.resolve();
-    };
+    });
+    if (
+      states.length !== existing.length ||
+      states.some((state, index) => state !== existing[index])
+    ) {
+      compareReadingStates.value = states;
+    }
+    // Only once the reader has stopped showing them.
+    for (const dispose of surplus) {
+      dispose();
+    }
     await Promise.all([
       tab.readingState.selectTranslationAndChapter(
         translation,
-        item.ref.bookId,
-        item.ref.chapter
+        first!.bookId,
+        first!.chapter
       ),
-      openSecond(),
+      ...opening,
     ]);
+  };
+
+  /**
+   * Whether a compare step's passages after the first are each open beside
+   * the tab's own: the same step can come back with a passage added, taken
+   * out or moved (a peer's edited queue), which nothing else would notice.
+   * True for any other step, and where there's nowhere to open them.
+   */
+  const comparePassagesOpen = (item: ScripturePlaylistItem): boolean => {
+    if (!item.compare || !createCompareReadingState) {
+      return true;
+    }
+    const others = comparePassages(item).slice(1);
+    const open = compareReadingStates.peek();
+    return (
+      open.length === others.length &&
+      others.every(
+        (ref, index) =>
+          open[index]!.bookId.peek() === ref.bookId &&
+          open[index]!.chapterNumber.peek() === ref.chapter
+      )
+    );
   };
 
   const navigateToCurrentItem = async () => {
@@ -1085,7 +1184,7 @@ export function createPlayingState(
     }
     hasShownStep = true;
     if (item.compare) {
-      await openComparePassages(item, item.compare);
+      await openComparePassages(item);
       return;
     }
     const { ref, translationId } = item;
@@ -1325,7 +1424,8 @@ export function createPlayingState(
         if (
           !hasShownStep ||
           current.ref.bookId !== tab.readingState.bookId.peek() ||
-          current.ref.chapter !== tab.readingState.chapterNumber.peek()
+          current.ref.chapter !== tab.readingState.chapterNumber.peek() ||
+          !comparePassagesOpen(current)
         ) {
           navigation = navigateToCurrentItem();
         }
@@ -1357,9 +1457,11 @@ export function createPlayingState(
     disposeRearm();
     disposeTabWatch();
     disposeDecoration();
-    disposeCompareReadingState?.();
-    disposeCompareReadingState = null;
-    compareReadingState.value = null;
+    for (const dispose of compareReadingStateDisposers) {
+      dispose();
+    }
+    compareReadingStateDisposers = [];
+    compareReadingStates.value = [];
   };
 
   return {
@@ -1375,8 +1477,9 @@ export function createPlayingState(
     noteExpanded: noteExpanded as ReadonlySignal<boolean>,
     setNoteExpanded,
     awayFromStep: awayFromStep as ReadonlySignal<boolean>,
-    compareReadingState:
-      compareReadingState as ReadonlySignal<BibleReadingState | null>,
+    compareReadingStates: compareReadingStates as ReadonlySignal<
+      readonly BibleReadingState[]
+    >,
     detour: detour as ReadonlySignal<ReaderVerseRef | null>,
     visitReference,
     returnToStep,
@@ -2942,32 +3045,81 @@ export function createPlaylistManager(
   };
 
   /**
-   * Asks for a new chapter for one of the compare step at `index`'s passages
-   * (the reader's book selector), pointing that passage at the whole chapter
-   * picked. Nothing changes if the user backs out.
+   * Asks for a new chapter for the compare step at `index`'s passage at
+   * `passage` (0 is the first), with the reader's book selector, pointing
+   * that passage at the whole chapter picked. Nothing changes if the user
+   * backs out.
    */
-  const pickEditorComparePassage = (
-    index: number,
-    passage: "first" | "second"
-  ): void => {
+  const pickEditorComparePassage = (index: number, passage: number): void => {
     const current = editingPlaylist.peek()?.items[index];
     if (current?.type !== "bible-verse" || !current.compare) {
       return;
     }
-    const from = passage === "first" ? current.ref : current.compare.ref;
+    const from = comparePassages(current)[passage];
+    if (!from) {
+      return;
+    }
     options.pickChapter?.((bookId, chapter) => {
       const item = editingPlaylist.peek()?.items[index];
       if (item?.type !== "bible-verse" || !item.compare) {
         return;
       }
-      const ref = { bookId, chapter };
+      const passages = comparePassages(item);
+      if (passage >= passages.length) {
+        return;
+      }
+      passages[passage] = { bookId, chapter };
+      updateEditingPlaylistItem(index, withComparePassages(item, passages));
+    }, from.bookId);
+  };
+
+  /**
+   * Adds a passage to the end of the compare step at `index`: a whole chapter
+   * the user picks in the reader's book selector, or without one, the same
+   * chapter as its last passage. Nothing is added if the user backs out.
+   */
+  const addEditorComparePassage = (index: number): void => {
+    const current = editingPlaylist.peek()?.items[index];
+    if (current?.type !== "bible-verse" || !current.compare) {
+      return;
+    }
+    const add = (bookId: string, chapter: number) => {
+      const item = editingPlaylist.peek()?.items[index];
+      if (item?.type !== "bible-verse" || !item.compare) {
+        return;
+      }
       updateEditingPlaylistItem(
         index,
-        passage === "first"
-          ? { ...item, ref }
-          : { ...item, compare: { ...item.compare, ref } }
+        withComparePassages(item, [
+          ...comparePassages(item),
+          { bookId, chapter },
+        ])
       );
-    }, from.bookId);
+    };
+    const last = comparePassages(current).at(-1)!;
+    if (!options.pickChapter) {
+      add(last.bookId, last.chapter);
+      return;
+    }
+    options.pickChapter(add, last.bookId);
+  };
+
+  /**
+   * Takes the passage at `passage` out of the compare step at `index`. A
+   * compare step keeps two passages at least, so this does nothing to one
+   * with only two.
+   */
+  const removeEditorComparePassage = (index: number, passage: number): void => {
+    const item = editingPlaylist.peek()?.items[index];
+    if (item?.type !== "bible-verse" || !item.compare) {
+      return;
+    }
+    const passages = comparePassages(item);
+    if (passages.length <= 2 || passage >= passages.length) {
+      return;
+    }
+    passages.splice(passage, 1);
+    updateEditingPlaylistItem(index, withComparePassages(item, passages));
   };
 
   /** Gives the step being picked the verses picked in the reader. */
@@ -3576,70 +3728,18 @@ export function createPlaylistManager(
   };
 
   /**
-   * Loads a history row's playlist and starts it at `step`. Resolves false
-   * when the user declines to pause Audio Reader, without starting and
-   * without an error, so the screen that asked can stay put.
+   * Loads a history row's playlist and opens its page, as pressing play on it
+   * anywhere else does. A session left partway shows there as Continue Reading
+   * (see `playlistPageResume`); starting from the page resets the
+   * playlist's history row to the new session.
    */
-  const openHistoryPlayback = async (
-    entry: PlaylistPlayHistory,
-    step: number
-  ): Promise<boolean> => {
-    const generation = beginOpeningPlayback();
-    try {
-      const playlist = await loadPlaylist(
-        entry.playlistRecordName,
-        entry.playlistId
-      );
-      const agreed = await confirmPauseIfNarrationPlaying();
-      if (!agreed) {
-        finishOpeningPlayback(generation);
-        return false;
-      }
-      const playingState = startPlayingNow(playlist, step, { openItem: true });
-      if (!playingState) {
-        throw new Error("Cannot play a playlist without an open tab.");
-      }
-      await playingState.whenSettled();
-      return true;
-    } catch (error) {
-      finishOpeningPlayback(generation);
-      throw error;
-    }
-  };
-
-  /**
-   * Loads the playlist for a history row and starts playback at the saved step.
-   * The playlist's history row is reset to this new session.
-   * Resolves false when the user declines to pause Audio Reader.
-   */
-  const continueFromHistory = (entry: PlaylistPlayHistory): Promise<boolean> =>
-    openHistoryPlayback(entry, Math.max(0, entry.currentStep));
-
-  /**
-   * Loads the playlist for a history row and opens its page, as pressing play
-   * on it anywhere else does. Starting it from there resets the playlist's
-   * history row to the new session.
-   */
-  const replayFromHistory = async (
-    entry: PlaylistPlayHistory
-  ): Promise<boolean> => {
+  const playFromHistory = async (entry: PlaylistPlayHistory): Promise<void> => {
     const playlist = await loadPlaylist(
       entry.playlistRecordName,
       entry.playlistId
     );
     openPlaylistPage(playlist);
-    return true;
   };
-
-  /**
-   * Continues a history row, or replays it when that session already finished.
-   * Resolves true once the first item (or the replayed playlist's page) is on
-   * screen, or false when the user declines to pause Audio Reader.
-   */
-  const playFromHistory = (entry: PlaylistPlayHistory): Promise<boolean> =>
-    isPlaylistPlayHistoryComplete(entry)
-      ? replayFromHistory(entry)
-      : continueFromHistory(entry);
 
   const syncPlaylists = async () => {
     if (!login.userId.value) {
@@ -3655,18 +3755,51 @@ export function createPlaylistManager(
     }
   };
 
+  /**
+   * Whose play history `userPlaylistHistory` holds, once it has finished
+   * loading (or failed to). A long history takes several requests, one after
+   * another, so a screen that depends on it can say it's still loading.
+   */
+  const playHistoryLoadedFor = signal<string | null>(null);
+  /** Whose play history has taken longer than `PLAY_HISTORY_WAIT_MS`. */
+  const playHistoryWaitOverFor = signal<string | null>(null);
+
+  /**
+   * True while the signed-in user's play history is still loading, for up to
+   * `PLAY_HISTORY_WAIT_MS`.
+   */
+  const playHistoryLoading = computed(() => {
+    const userId = login.userId.value;
+    return (
+      userId !== null &&
+      playHistoryLoadedFor.value !== userId &&
+      playHistoryWaitOverFor.value !== userId
+    );
+  });
+
   const syncPlayHistory = async () => {
-    if (!login.userId.value) {
+    const userId = login.userId.value;
+    if (!userId) {
       userPlaylistHistory.value = [];
       activePlayHistoryId.value = null;
       activePlayHistoryStartedAtMs.value = null;
+      playHistoryLoadedFor.value = null;
+      playHistoryWaitOverFor.value = null;
       return;
     }
 
+    setTimeout(() => {
+      if (login.userId.peek() === userId) {
+        playHistoryWaitOverFor.value = userId;
+      }
+    }, PLAY_HISTORY_WAIT_MS);
     try {
-      userPlaylistHistory.value = await loadPlayHistory(login.userId.value);
+      userPlaylistHistory.value = await loadPlayHistory(userId);
     } catch (error) {
       console.error("Failed to sync playlist play history:", error);
+    }
+    if (login.userId.peek() === userId) {
+      playHistoryLoadedFor.value = userId;
     }
   };
 
@@ -4094,13 +4227,31 @@ export function createPlaylistManager(
       startPlaying(playlist);
       return;
     }
+    const parsed = PlaylistSchema.safeParse(playlist);
+    goToPlaylistPage(playlist, parsed.success ? parsed.data : null);
+  };
+
+  /**
+   * Goes to a playlist's page knowing only where it's stored, as a saved
+   * playlist does; the page loads the playlist itself, as from its link.
+   */
+  const openPlaylistPageFor = (
+    playlist: Pick<Playlist, "recordName" | "id" | "title">
+  ): void => {
+    goToPlaylistPage(playlist, null);
+  };
+
+  /** Shows `loaded` straight away when the caller already has it. */
+  const goToPlaylistPage = (
+    playlist: Pick<Playlist, "recordName" | "id" | "title">,
+    loaded: Playlist | null
+  ): void => {
     // As opening the link would, so the page isn't a layer over playback.
     if (playing.peek()) {
       stopPlaying();
     }
-    const parsed = PlaylistSchema.safeParse(playlist);
-    if (parsed.success) {
-      playlistPageLoader.show(getPlaylistLocator(playlist), parsed.data);
+    if (loaded) {
+      playlistPageLoader.show(getPlaylistLocator(playlist), loaded);
     }
     navigation.push(getPlaylistUrl(playlist));
     playlistPageOpenedHere = navigation.currentUrl.peek().href;
@@ -4129,10 +4280,43 @@ export function createPlaylistManager(
   };
 
   /**
-   * Starts the current playlist page's playlist from its first item and
-   * leaves the playlist page for the reader.
+   * Where to continue the current playlist page's playlist from, when the
+   * user's play history has them partway through it; else null. Past the
+   * first step and not finished, since continuing from the first step is
+   * just starting. `step` is the queue step to start at; `itemIndex` is the
+   * item it belongs to, for the page's list of items. Null as well when the
+   * playlist has since lost that step, so the page offers Start Reading.
    */
-  const startPlaylistPage = (): void => {
+  const playlistPageResume = computed<{
+    step: number;
+    itemIndex: number;
+  } | null>(() => {
+    const page = playlistPage.value;
+    if (!page) {
+      return null;
+    }
+    const key = playlistPlayHistoryKey({
+      playlistRecordName: page.item.recordName,
+      playlistId: page.item.id,
+    });
+    const entry = userPlaylistHistory.value.find(
+      (row) => playlistPlayHistoryKey(row) === key
+    );
+    if (
+      !entry ||
+      entry.currentStep <= 0 ||
+      isPlaylistPlayHistoryComplete(entry)
+    ) {
+      return null;
+    }
+    const itemIndex = playlistItemIndexOfStep(
+      page.item.items,
+      entry.currentStep
+    );
+    return itemIndex === null ? null : { step: entry.currentStep, itemIndex };
+  });
+
+  const startPlaylistPageAt = (step: number): void => {
     const page = playlistPage.peek();
     if (!page) {
       return;
@@ -4142,11 +4326,24 @@ export function createPlaylistManager(
     // the page's own entry into the first step's path (enabling playback
     // replaces the current URL), leaving nothing to go back to. Wait until
     // playback is actually starting: Cancel must leave the user on this page.
-    startPlaying(page.item, 0, {
+    startPlaying(page.item, step, {
       sharedOpening: true,
       onStart: () => tabs.leaveStaticPage({ push: true }),
     });
   };
+
+  /**
+   * Starts the current playlist page's playlist from its first item and
+   * leaves the playlist page for the reader.
+   */
+  const startPlaylistPage = (): void => startPlaylistPageAt(0);
+
+  /**
+   * Starts the current playlist page's playlist where the user left off
+   * (`playlistPageResume`), or from the first item when they hadn't.
+   */
+  const continuePlaylistPage = (): void =>
+    startPlaylistPageAt(playlistPageResume.peek()?.step ?? 0);
 
   /**
    * The step the URL is playing, 1-based, when it's a playing playlist's own
@@ -4751,6 +4948,8 @@ export function createPlaylistManager(
     addEditorStep,
     applyEditorVersePick,
     pickEditorComparePassage,
+    addEditorComparePassage,
+    removeEditorComparePassage,
     playbackToCarry,
     carryPlaybackToActiveTab,
     backFromPlaylistPage,
@@ -4772,8 +4971,6 @@ export function createPlaylistManager(
     openQueueItem,
     startPlaying,
     stopPlaying,
-    continueFromHistory,
-    replayFromHistory,
     playFromHistory,
     removePlayHistory,
     getPlaylistUrl,
@@ -4789,7 +4986,11 @@ export function createPlaylistManager(
     initialPlaylistPageLoadPromise: playlistPageLoader.initialLoadPromise,
     getPlaylistPageSeed: playlistPageLoader.getSeed,
     startPlaylistPage,
+    continuePlaylistPage,
+    playlistPageResume,
+    playHistoryLoading,
     openPlaylistPage,
+    openPlaylistPageFor,
     finishedPlaylist:
       finishedPlaylist as ReadonlySignal<FinishedPlaylist | null>,
     closeFinishedPlaylist,
