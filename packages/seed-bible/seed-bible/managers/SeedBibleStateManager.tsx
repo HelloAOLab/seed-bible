@@ -34,6 +34,7 @@ import {
   type SharedPageModalAction,
 } from "../components/SharedPageModal/SharedPageModal";
 import { PlaylistPagePane } from "../components/PlaylistPagePane/PlaylistPagePane";
+import { openSaveModalForPlaylist } from "../components/Tabs/Tabs";
 import { PlaylistFinishedPane } from "../components/PlaylistFinishedPane/PlaylistFinishedPane";
 import {
   openDeletePlaylistConfirm,
@@ -197,6 +198,8 @@ import {
 } from "../managers/HighlightsManager";
 import {
   createSavesManager,
+  playlistOfSave,
+  type PlaylistSave,
   type SavesManager,
 } from "../managers/SavesManager";
 import {
@@ -4490,6 +4493,12 @@ export function createSeedBibleState(
       closeProfile();
       playlists.openPlaylistPage(playlist);
     });
+  const openSavedPlaylistFromContent = (save: PlaylistSave) =>
+    navigation.batchWrites(() => {
+      closeYourContent();
+      closeProfile();
+      playlists.openPlaylistPageFor(playlistOfSave(save));
+    });
   const editPlaylistFromContent = (playlist: Playlist) =>
     navigation.batchWrites(() => {
       closeYourContent();
@@ -4581,6 +4590,7 @@ export function createSeedBibleState(
       onOpenPassage={openPassageFromContent}
       onOpenAnnotationThread={openAnnotationThreadFromContent}
       onPlayPlaylist={playPlaylistFromContent}
+      onOpenSavedPlaylist={openSavedPlaylistFromContent}
       onEditPlaylist={editPlaylistFromContent}
       onEditAnnotation={editAnnotationFromContent}
       onCreatePlaylist={createPlaylistFromContent}
@@ -4617,8 +4627,8 @@ export function createSeedBibleState(
   });
 
   // Playlist history, another fullscreen screen reached from Profile.
-  // Playing a row leaves once playback has started, so the reader (and, on
-  // desktop, the playlist player) is what's in front.
+  // Choosing a row leaves once its playlist's page is open, so that page is
+  // what's in front.
   const leavePlaylistHistory = () => {
     closePlaylistHistory();
     closeProfile();
@@ -4795,6 +4805,7 @@ export function createSeedBibleState(
     };
     const isOwner =
       !!login.userId.value && playlist.authorUserId === login.userId.value;
+    const resume = playlists.playlistPageResume.value;
     return (
       <PlaylistPagePane
         playlist={playlist}
@@ -4804,7 +4815,16 @@ export function createSeedBibleState(
           return book?.name ?? book?.commonName ?? bookId;
         }}
         onStart={startSharedPage}
+        {...(resume
+          ? {
+              onContinue: playlists.continuePlaylistPage,
+              resumeItemIndex: resume.itemIndex,
+            }
+          : {})}
+        progressLoading={playlists.playHistoryLoading.value}
         onBack={leave}
+        isSaved={saves.isPlaylistSaved(playlist.recordName, playlist.id)}
+        onSave={() => openSaveModalForPlaylist(state, playlist)}
         onShare={() => sharePlaylist(playlist)}
         {...(isOwner
           ? {

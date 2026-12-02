@@ -147,6 +147,7 @@ function createMockState(
     chats: createMockChats().chats,
     sidebar: { openChatPanel: vi.fn() },
     discover: { scrollToAnnotation: signal(null) },
+    saves: { isPlaylistSaved: () => false },
   } as unknown as SeedBibleState;
 }
 

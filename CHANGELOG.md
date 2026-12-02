@@ -7,6 +7,8 @@
 - Reply to your own and your friends' notes; replies appear under the note in Discover and in Your content. ([#2169](https://github.com/HelloAOLab/seed-bible/pull/2169))
   - Replying to a reply quotes that reply, and in the thread it says "Replied to {name}" with a link back to it.
   - Deleting a note keeps its replies, each saying the note it answered was removed.
+- Import a YouTube playlist into a Custom Branding's content library, with each video matched to the passage its title names. A chapter-by-chapter series like "Gospel of Mark - Chapter 1", "… Chapter 2" lands one video on each chapter.
+  - You see every video's match before importing; videos with no match are imported for you to add a passage or ask the AI.
 
 ### 🔧 Changed
 
