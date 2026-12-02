@@ -13,7 +13,7 @@ import type { CasualOSManager } from "./OsManager";
 import type { DiscoverManager, DiscoverView } from "./DiscoverManager";
 import type { ReaderTab, TabsManager } from "./TabsManager";
 import type { TranslationBookChapter } from "./FreeUseBibleAPI";
-import { catalogContainsPassage } from "./bookChapters";
+import { catalogContainsPassage, isFallbackLanding } from "./bookChapters";
 import {
   createFriendContentFreshness,
   SkippedFriendRead,
@@ -1710,6 +1710,10 @@ export function createAnnotationsManager(
     const readerMoved =
       sameReader &&
       (bookId !== lastBookId || chapterNumber !== lastChapterNumber);
+    const previousPosition = {
+      bookId: lastBookId,
+      chapterNumber: lastChapterNumber,
+    };
     lastReadingState = readingState;
     lastTranslationId = translationId;
     lastBookId = bookId;
@@ -1720,12 +1724,12 @@ export function createAnnotationsManager(
     // clamped. Signing in mid-draft does this when the account prefers another
     // translation. Neither is the user choosing another passage, so the draft
     // stays put until they select verses, navigate, or switch reader. A switch
-    // that lands elsewhere in a translation that has the draft's passage (Back,
-    // or a link to a passage in another translation) was the user's choice,
-    // and the draft follows. Without a catalog there can't have been a
-    // fallback, since that needs one. The effect re-runs on every draft edit
-    // (including the text written in just before saving), so one run's guard
-    // isn't enough.
+    // that lands anywhere else (Back, or a link to a passage in another
+    // translation) was the user's choice, and the draft follows, even when the
+    // new translation lacks the draft's passage. Without a catalog there can't
+    // have been a fallback, since that needs one. The effect re-runs on every
+    // draft edit (including the text written in just before saving), so one
+    // run's guard isn't enough.
     if (targeting.verseNumbers !== null || !sameReader) {
       keepDraftUntilSelectionChanges = false;
     } else if (switchedTranslation) {
@@ -1737,7 +1741,11 @@ export function createAnnotationsManager(
             books,
             current.bookId,
             current.chapterNumber
-          ));
+          ) &&
+          isFallbackLanding(books, previousPosition, {
+            bookId,
+            chapterNumber,
+          }));
     } else if (readerMoved) {
       keepDraftUntilSelectionChanges = false;
     }

@@ -71,3 +71,28 @@ export function catalogContainsPassage(
   }
   return resolveChapterInBook(book, chapterNumber) === chapterNumber;
 }
+
+/**
+ * Whether `landed` is where a translation switch puts the reader when this
+ * catalog can't open `from`: the same book, or the catalog's first book when it
+ * lacks that one, at either its first chapter or `from`'s chapter number
+ * resolved inside it. The switching paths differ on which of the two chapters
+ * they keep (the profile restore keeps the number, the selector starts over).
+ */
+export function isFallbackLanding(
+  books: readonly TranslationBook[],
+  from: { bookId: string | null; chapterNumber: number | null },
+  landed: { bookId: string; chapterNumber: number }
+): boolean {
+  const fallbackBook =
+    books.find((entry) => entry.id === from.bookId?.trim()) ?? books[0];
+  if (!fallbackBook || landed.bookId !== fallbackBook.id) {
+    return false;
+  }
+  return (
+    landed.chapterNumber === firstChapterOf(fallbackBook) ||
+    (from.chapterNumber != null &&
+      landed.chapterNumber ===
+        resolveChapterInBook(fallbackBook, from.chapterNumber))
+  );
+}

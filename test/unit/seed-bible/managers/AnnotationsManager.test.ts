@@ -1781,14 +1781,15 @@ describe("AnnotationsManager", () => {
           bookId: "GEN",
           chapterNumber: 1,
         },
-        books: TranslationBooks | null = fullBible
-      ) {
-        tab = createMockTab({
+        books: TranslationBooks | null = fullBible,
+        startsOn: { bookId: string; chapterNumber: number } = {
           bookId: "GEN",
           chapterNumber: 1,
-          selectedVerses: [
-            { bookId: "GEN", chapterNumber: 1, verse: { number: 3 } },
-          ],
+        }
+      ) {
+        tab = createMockTab({
+          ...startsOn,
+          selectedVerses: [{ ...startsOn, verse: { number: 3 } }],
         });
         tabs = createMockTabsManager(tab);
         const manager = createManager();
@@ -1871,6 +1872,40 @@ describe("AnnotationsManager", () => {
           chapterNumber: 1,
           verseNumbers: [5],
         });
+      });
+
+      it("stays on its passage when the fallback book keeps the reader's chapter number", async () => {
+        // Restoring the profile's translation after signing in keeps the
+        // chapter number when it falls back to the translation's first book.
+        const manager = await draftOnVerse3ThenSwitchTranslation(
+          { bookId: "MAT", chapterNumber: 19 },
+          newTestamentOnly,
+          { bookId: "LEV", chapterNumber: 19 }
+        );
+
+        await writeAndSave(manager, "<p>Be holy</p>");
+
+        expect(manager.getAnnotationsForChapter("LEV", 19).value).toMatchObject(
+          [{ verseNumber: 3, verseNumbers: [3] }]
+        );
+        expect(manager.getAnnotationsForChapter("MAT", 19).value).toEqual([]);
+      });
+
+      it("follows the reader to a passage chosen in a translation that lacks the note's book", async () => {
+        // Back to Matthew 5 read earlier in a New Testament-only translation:
+        // the reader didn't fall back, the user went there.
+        const manager = await draftOnVerse3ThenSwitchTranslation(
+          { bookId: "MAT", chapterNumber: 5 },
+          newTestamentOnly,
+          { bookId: "LEV", chapterNumber: 19 }
+        );
+
+        await writeAndSave(manager, "<p>Blessed are the poor in spirit</p>");
+
+        expect(manager.getAnnotationsForChapter("MAT", 5).value).toMatchObject([
+          { verseNumber: null, verseNumbers: null },
+        ]);
+        expect(manager.getAnnotationsForChapter("LEV", 19).value).toEqual([]);
       });
 
       it("still follows a verse selected afterwards", async () => {
