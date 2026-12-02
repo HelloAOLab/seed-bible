@@ -1238,6 +1238,7 @@
     /* As wide as the passages above it when there are three to a row, and
        centred under them as they are. */
     &:has(.sb-playlist-compare-columns--many)
+      > .sb-bible-reader-side-column
       > .sb-bible-reader-discover-panel {
       max-width: calc(var(--sb-scripture-width, 68ch) * 1.5);
       margin-inline: auto;
