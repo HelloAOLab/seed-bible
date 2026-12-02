@@ -86,6 +86,14 @@
   color: var(--sb-today-muted-font-color);
 }
 
+.sb-today-welcome-screen .sb-today-welcome-screen-logo {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 3.25rem;
+  color: var(--sb-primary-color);
+}
+
 .sb-today-welcome-screen .sb-today-welcome-screen-heading {
   display: flex;
   flex-direction: column;

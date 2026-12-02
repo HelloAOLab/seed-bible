@@ -391,6 +391,89 @@ describe("Welcome", () => {
     });
   });
 
+  describe("Seed Bible logo", () => {
+    const logo = () => q(".sb-today-welcome-screen-logo");
+    const logoIcon = () => q(".sb-today-welcome-screen-logo svg");
+    const finishVerseReveal = () =>
+      act(() => {
+        q(".sb-today-welcome-screen-verse")!.dispatchEvent(
+          new Event("transitionend", { bubbles: true })
+        );
+      });
+
+    it("holds the logo's place for a guest, but waits for the verse before showing it", async () => {
+      lastTranslationId.value = "AAB";
+      setup({ username: undefined });
+      await act(async () => {});
+
+      expect(logo()).not.toBeNull();
+      expect(logoIcon()).toBeNull();
+    });
+
+    it("plays the logo's intro for a guest once the verse has finished revealing", async () => {
+      lastTranslationId.value = "AAB";
+      setup({ username: undefined });
+      await act(async () => {});
+
+      finishVerseReveal();
+
+      expect(logoIcon()).not.toBeNull();
+      expect(
+        q(".sb-today-welcome-screen-logo .sb-seed-icon-seed")
+      ).not.toBeNull();
+    });
+
+    it("ignores a reveal that finishes inside the verse rather than on it", async () => {
+      lastTranslationId.value = "AAB";
+      setup({ username: undefined });
+      await act(async () => {});
+
+      act(() => {
+        q(".sb-today-welcome-screen-verse-highlight")!.dispatchEvent(
+          new Event("transitionend", { bubbles: true })
+        );
+      });
+
+      expect(logoIcon()).toBeNull();
+    });
+
+    it("doesn't show the logo before the verse has loaded", async () => {
+      const verse = deferred<string>();
+      lastTranslationId.value = "not-a-translation";
+      getVerseText.mockReturnValue(verse.promise);
+      setup({ username: undefined });
+      await act(async () => {});
+
+      finishVerseReveal();
+
+      expect(logoIcon()).toBeNull();
+    });
+
+    it("shows the logo anyway if the verse's reveal never reports finishing", async () => {
+      vi.useFakeTimers();
+      lastTranslationId.value = "AAB";
+      setup({ username: undefined });
+      await act(async () => {});
+      expect(logoIcon()).toBeNull();
+
+      act(() => {
+        vi.advanceTimersByTime(1500);
+      });
+
+      expect(logoIcon()).not.toBeNull();
+    });
+
+    it("never shows the logo to a signed-in reader", async () => {
+      lastTranslationId.value = "AAB";
+      setup({ username: "Gabriel" });
+      await act(async () => {});
+
+      finishVerseReveal();
+
+      expect(logo()).toBeNull();
+    });
+  });
+
   describe("book selector", () => {
     it("renders the selector text and a themed icon", () => {
       setup();

@@ -1,5 +1,5 @@
 import { useSignal } from "@preact/signals";
-import { useEffect, useMemo } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { MaterialIcon, SeedBibleIcon } from "../icons";
 import { useI18n } from "../../i18n";
 import type { LoginManager } from "../../managers/LoginManager";
@@ -19,6 +19,13 @@ import { useTimeContext } from "./TimeContext";
  * the translated string as markup.
  */
 const NAME_PLACEHOLDER = "\uE000";
+
+/**
+ * How long after the verse starts revealing to show the logo anyway, in case
+ * its `transitionend` never arrives. A little longer than the 1s reveal in
+ * TodayPane.css, so the event normally gets there first.
+ */
+const VERSE_REVEAL_FALLBACK_MS = 1500;
 
 /** Splits a marked verse on its `<hl>`/`</hl>` boundaries; odd parts were inside. */
 const HIGHLIGHT_MARKERS = /<hl>|<\/hl>/;
@@ -85,6 +92,39 @@ export const Welcome = (props: {
   const passageReady =
     welcomeBookName !== undefined && welcomeVerse.value.length > 0;
 
+  // The logo is for guests only. `mounted` keeps it out of the server render
+  // and the client's hydration pass, which can't know who is signed in.
+  const mounted = useSignal(false);
+  useLayoutEffect(() => {
+    mounted.value = true;
+  }, []);
+  const showLogo = mounted.value && !props.login.userId.value;
+
+  // Set once the verse has finished growing in; only then does the logo
+  // start its intro, so it plays after the verse rather than alongside it.
+  const verseRevealed = useSignal(false);
+  const verseRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const verse = verseRef.current;
+    if (!passageReady || verseRevealed.value || !verse) {
+      return;
+    }
+    const reveal = () => {
+      verseRevealed.value = true;
+    };
+    const onTransitionEnd = (event: Event) => {
+      if (event.target === verse) {
+        reveal();
+      }
+    };
+    verse.addEventListener("transitionend", onTransitionEnd);
+    const timeout = setTimeout(reveal, VERSE_REVEAL_FALLBACK_MS);
+    return () => {
+      verse.removeEventListener("transitionend", onTransitionEnd);
+      clearTimeout(timeout);
+    };
+  }, [passageReady, verseRevealed.value]);
+
   useEffect(() => {
     if (welcomeBookId === undefined) {
       return;
@@ -120,6 +160,20 @@ export const Welcome = (props: {
 
   return (
     <div className={"sb-today-welcome-screen"}>
+      {showLogo && (
+        // Holds the logo's space from the first paint, so the text doesn't
+        // shift down when the logo appears.
+        <div className="sb-today-welcome-screen-logo">
+          {verseRevealed.value && (
+            <SeedBibleIcon
+              animated="always"
+              width={96}
+              height={52}
+              aria-hidden="true"
+            />
+          )}
+        </div>
+      )}
       <div className="sb-today-welcome-screen-heading">
         <span className="sb-today-welcome-screen-date">{date}</span>
         <h1 className={"sb-today-welcome-screen-greeting"}>
@@ -147,6 +201,7 @@ export const Welcome = (props: {
       */}
       <div
         className={`sb-today-welcome-screen-verse${passageReady ? " sb-today-welcome-screen-passage-visible" : ""}`}
+        ref={verseRef}
       >
         <div className="sb-today-welcome-screen-reveal">
           {welcomeVerse.value.split(HIGHLIGHT_MARKERS).map((part, index) =>
