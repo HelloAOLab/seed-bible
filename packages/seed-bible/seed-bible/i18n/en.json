@@ -1739,5 +1739,6 @@
   "bookmark-color-gray": "Gray",
   "bookmark-color-white": "White",
   "bookmark-sync-failed": "Couldn't save a bookmark to your account. It's still on this device.",
-  "editor-toolbar-label": "Formatting"
+  "editor-toolbar-label": "Formatting",
+  "filters": "Filters"
 }

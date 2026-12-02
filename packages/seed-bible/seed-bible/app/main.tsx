@@ -296,6 +296,13 @@ function MainContent(props: {
         />
         {!isMinimalEmbed && <Sidebar state={state} />}
 
+        {/* The toolbar is position:fixed so it stays visually at the bottom,
+            but placing it before the Bible text in DOM order means Tab reaches
+            Today/Books/Search/More right after the sidebar — before any verse. */}
+        <Suspense fallback={null}>
+          <BibleReaderToolbar state={state} />
+        </Suspense>
+
         <div className="sb-content-row">
           {/* When a fullscreen pane (Today, Profile, Reading Plans…) covers the
               reader area, the reader's tab order must be unreachable. `inert`
@@ -330,13 +337,6 @@ function MainContent(props: {
         />
 
         <FloatingReaderPanels state={state} />
-
-        {/* The toolbar suspends during SSR until the reading position is
-            known, so its chapter links land in the server-rendered HTML.
-            Nothing suspends here on the client. */}
-        <Suspense fallback={null}>
-          <BibleReaderToolbar state={state} />
-        </Suspense>
 
         <SharedSessionsToasts state={state} />
 
