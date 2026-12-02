@@ -855,6 +855,121 @@ describe("inline video", () => {
   });
 });
 
+describe("discovered media", () => {
+  async function clickOnlyResult(
+    manager: ReturnType<typeof createDiscoverManager>,
+    result: DiscoverResult
+  ) {
+    manager.registerDiscoverProvider(makeProvider("p", [result]));
+    const [answer] = await collectAll(manager.discover(context));
+    (answer!.results[0] as { onClick: () => void }).onClick();
+  }
+
+  function mediaResult(
+    media: { url: string; playInline?: boolean },
+    onClick?: () => void
+  ): DiscoverResult {
+    return {
+      type: "content",
+      title: "Genesis Overview",
+      description: "",
+      reference: { book: "GEN", chapter: 1 },
+      author: "Bible Project",
+      media,
+      onClick,
+    };
+  }
+
+  it.each([
+    ["a YouTube link", "https://youtu.be/abc123"],
+    ["a Vimeo link", "https://vimeo.com/123456"],
+    ["a video file", "https://example.com/genesis.mp4"],
+  ])("plays %s in the reader", async (_, url) => {
+    const openModal = vi.fn();
+    const manager = createDiscoverManager({ modals: { openModal } });
+
+    await clickOnlyResult(manager, mediaResult({ url }));
+
+    expect(manager.inlineVideo.value).toEqual({
+      id: `discover-media:${url}`,
+      title: "Genesis Overview",
+      author: "Bible Project",
+      url,
+    });
+    expect(openModal).not.toHaveBeenCalled();
+  });
+
+  it("opens a video in a pop-up when it's set not to play inline", async () => {
+    const openModal = vi.fn();
+    const manager = createDiscoverManager({ modals: { openModal } });
+
+    await clickOnlyResult(
+      manager,
+      mediaResult({ url: "https://youtu.be/abc123", playInline: false })
+    );
+
+    expect(manager.inlineVideo.value).toBeNull();
+    expect(openModal).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Genesis Overview" })
+    );
+  });
+
+  it("opens a link that isn't a video in a pop-up, even when it's marked to play inline", async () => {
+    const openModal = vi.fn();
+    const manager = createDiscoverManager({ modals: { openModal } });
+
+    await clickOnlyResult(
+      manager,
+      mediaResult({ url: "https://example.com/article", playInline: true })
+    );
+
+    expect(manager.inlineVideo.value).toBeNull();
+    expect(openModal).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the media rather than calling the provider's own click handler", async () => {
+    const onClick = vi.fn();
+    const manager = createDiscoverManager();
+
+    await clickOnlyResult(
+      manager,
+      mediaResult({ url: "https://youtu.be/abc123" }, onClick)
+    );
+
+    expect(manager.inlineVideo.value?.url).toBe("https://youtu.be/abc123");
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("keeps the click of a result without media", async () => {
+    const onClick = vi.fn();
+    const manager = createDiscoverManager();
+
+    await clickOnlyResult(manager, {
+      type: "content",
+      title: "A note",
+      description: "",
+      reference: { book: "GEN", chapter: 1 },
+      onClick,
+    });
+
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(manager.inlineVideo.value).toBeNull();
+  });
+
+  it("gives cached results the same click", async () => {
+    const manager = createDiscoverManager();
+    manager.registerDiscoverProvider(
+      makeProvider("p", [mediaResult({ url: "https://youtu.be/abc123" })])
+    );
+    await collectAll(manager.discover(context));
+
+    const [cached] = manager.cachedResults(context);
+    (cached!.results[0] as { onClick: () => void }).onClick();
+
+    expect(manager.inlineVideo.value?.url).toBe("https://youtu.be/abc123");
+  });
+});
+
 describe("retainSharedContentTypes", () => {
   const ids = (manager: ReturnType<typeof createDiscoverManager>) =>
     manager.contentTypes.value.map((type) => type.id);

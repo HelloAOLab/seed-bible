@@ -203,6 +203,58 @@ describe("CustomContentManager", () => {
       ).toContain("Sermons");
     });
 
+    it("plays a video item in the reader and opens a web page in a pop-up", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=abc123",
+        title: "Video sermon",
+      });
+      await addSermon(owner.customContent, {
+        url: "https://gracecommunity.org/sermons/the-good-shepherd",
+        title: "Sermon notes",
+      });
+
+      const reader = await readerOf(server, owner.customizationId);
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      const click = (title: string) =>
+        results.find((result) => result.title === title)!.onClick!();
+
+      click("Video sermon");
+      expect(reader.discover.inlineVideo.value).toMatchObject({
+        title: "Video sermon",
+        url: "https://www.youtube.com/watch?v=abc123",
+      });
+      expect(reader.modals.modals.value).toEqual([]);
+
+      click("Sermon notes");
+      expect(reader.modals.modals.value.map((modal) => modal.title)).toEqual([
+        "Sermon notes",
+      ]);
+    });
+
+    it("opens a video item in a pop-up once it's set not to play inline, and keeps that through later saves", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const saved = await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=abc123",
+        playInline: false,
+      });
+      await owner.customContent.saveItem({
+        ...saved,
+        title: "Renamed",
+        playInline: undefined,
+      });
+
+      const reader = await readerOf(server, owner.customizationId);
+      const [result] = await discoverContent(reader.discover, "JHN", 10);
+      result!.onClick!();
+      expect(reader.discover.inlineVideo.value).toBeNull();
+      expect(reader.modals.modals.value.map((modal) => modal.title)).toEqual([
+        "Renamed",
+      ]);
+    });
+
     it("never shows drafts", async () => {
       const server = fakeRecordsServer();
       const owner = await ownerWithLibrary(server);

@@ -1067,6 +1067,7 @@ export function createSeedBibleState(
   const discover = createDiscoverManager({
     selectedTabId: () => tabs.selectedTabId.peek(),
     isCompactReader: () => isCompactReader.peek(),
+    modals,
   });
   const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
   const customContent = createCustomContentManager({
@@ -1074,7 +1075,6 @@ export function createSeedBibleState(
     login,
     customizations,
     discover,
-    modals,
     chats,
     // Set at build time; without it bulk import is off and publishing
     // happens in the browser.

@@ -759,7 +759,11 @@ export interface SandboxDiscoverMetadata {
   image?: string;
 }
 
-/** A video about the passage. Selecting it opens `url` in a new browser tab. */
+/**
+ * A video about the passage. Selecting a YouTube, Vimeo or video file link
+ * plays it in the reader, beside the scripture; any other link opens in a
+ * pop-up.
+ */
 export interface SandboxDiscoverVideo {
   type: "video";
   /** Up to 200 characters. */
@@ -776,6 +780,8 @@ export interface SandboxDiscoverVideo {
   durationSeconds?: number;
   /** Who made it, e.g. a channel name. Up to 100 characters. */
   author?: string;
+  /** `false` opens the video in a pop-up instead of playing it in the reader. */
+  playInline?: boolean;
 }
 
 /** A web page about the passage. Selecting it opens `url` in a new browser tab. */
