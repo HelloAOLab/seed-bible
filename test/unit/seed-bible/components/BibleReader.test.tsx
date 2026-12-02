@@ -3559,6 +3559,54 @@ describe("BibleReader", () => {
     expect(discover.inlineVideoPaused.value).toBe(false);
   });
 
+  function sendYouTubeState(iframe: HTMLIFrameElement, state: number) {
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.youtube.com",
+          source: iframe.contentWindow,
+          data: JSON.stringify({ event: "onStateChange", info: state }),
+        })
+      );
+    });
+  }
+
+  it("plays the video again when its card is tapped after the reader paused it with the player's own button", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: false,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const first = player()!.querySelector("iframe")!;
+    sendYouTubeState(first, 1);
+    reportYouTubePosition(first, 30.2);
+    sendYouTubeState(first, 2);
+
+    act(() => discover.playInline({ ...inlineVideo }));
+
+    const replayed = player()!.querySelector("iframe")!;
+    expect(replayed).not.toBe(first);
+    const src = new URL(replayed.src);
+    expect(src.searchParams.get("start")).toBe("30");
+    expect(src.searchParams.get("autoplay")).toBe("1");
+  });
+
+  it("doesn't start a video the reader paused with the player's own button when the player is drawn again", () => {
+    const { discover, player, isCompactReader } = renderReaderWithInlineVideo({
+      compact: false,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()!.querySelector("iframe")!;
+    sendYouTubeState(iframe, 1);
+    sendYouTubeState(iframe, 2);
+
+    act(() => {
+      isCompactReader.value = true;
+    });
+
+    const redrawn = new URL(player()!.querySelector("iframe")!.src);
+    expect(redrawn.searchParams.get("autoplay")).toBeNull();
+  });
+
   it("leaves a playing inline video alone when its card is tapped again", () => {
     const { discover, player } = renderReaderWithInlineVideo({
       compact: true,

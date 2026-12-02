@@ -247,10 +247,11 @@ export interface DiscoverManager {
   /** Closes the inline player. */
   closeInlineVideo: () => void;
   /**
-   * Whether the inline video was paused for the reader, rather than by the
-   * reader pressing pause: the reader was covered, the video's tab left the
-   * screen, something else started playing, or the app went to the
-   * background. A paused player that is drawn again doesn't start by itself.
+   * Whether the inline video is paused: by the app (the reader was covered,
+   * the video's tab left the screen, something else started playing, the app
+   * went to the background) or by the reader with the player's own controls.
+   * A paused player that is drawn again doesn't start by itself, and tapping
+   * the video again plays it.
    */
   inlineVideoPaused: ReadonlySignal<boolean>;
   /** Pauses the inline video (see {@link inlineVideoPaused}). */
@@ -269,6 +270,11 @@ export interface DiscoverManager {
   inlineVideoStarts: ReadonlySignal<number>;
   /** Records that the inline video is playing again, e.g. the reader pressed play. */
   markInlineVideoPlaying: () => void;
+  /**
+   * Records that the player paused itself, e.g. the reader pressed its pause
+   * button. Unlike {@link pauseInlineVideo} nothing is sent back to it.
+   */
+  markInlineVideoPaused: () => void;
 }
 
 /** How many distinct chapters (including UI locale) stay cached per session. */
@@ -538,6 +544,9 @@ export function createDiscoverManager(
         inlineVideoPaused.value = true;
         inlineVideoPauses.value = inlineVideoPauses.peek() + 1;
       });
+    },
+    markInlineVideoPaused() {
+      if (inlineVideo.peek()) inlineVideoPaused.value = true;
     },
     markInlineVideoPlaying() {
       if (inlineVideo.peek()) inlineVideoPaused.value = false;

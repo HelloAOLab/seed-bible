@@ -33,7 +33,8 @@ import {
  * pauses it where it is (YouTube and Vimeo when they answer), and changing
  * `pauseRequest` while paused sends the pause again, for a player started
  * since without the page hearing of it. `onPlay` runs whenever it starts or
- * resumes playing.
+ * resumes playing, and `onPause` whenever it's paused before the end, by the
+ * page or by the player's own controls.
  */
 export function PlaylistLinkContent(props: {
   url: string;
@@ -46,6 +47,7 @@ export function PlaylistLinkContent(props: {
   paused?: boolean;
   pauseRequest?: number;
   onPlay?: () => void;
+  onPause?: () => void;
 }) {
   const { t } = useI18n();
   const media = resolveLinkMedia(props.url);
@@ -55,6 +57,7 @@ export function PlaylistLinkContent(props: {
   useEmbedMessages(iframeRef, provider, {
     onTime: props.onTimeUpdate,
     onPlay: props.onPlay,
+    onPause: props.onPause,
   });
 
   const { paused, pauseRequest } = props;
@@ -67,7 +70,7 @@ export function PlaylistLinkContent(props: {
   }, [paused, pauseRequest, provider]);
 
   if (media.kind === "video") {
-    const { onTimeUpdate, onPlay } = props;
+    const { onTimeUpdate, onPlay, onPause } = props;
     return (
       <div className="sb-play-playlist-content-embed">
         <video
@@ -83,6 +86,14 @@ export function PlaylistLinkContent(props: {
               : undefined
           }
           onPlay={onPlay}
+          onPause={
+            onPause
+              ? (event) => {
+                  // A video that plays to its end pauses too; that isn't one.
+                  if (!event.currentTarget.ended) onPause();
+                }
+              : undefined
+          }
         />
       </div>
     );
@@ -102,6 +113,7 @@ export function PlaylistLinkContent(props: {
                   enableMessages:
                     !!props.onTimeUpdate ||
                     !!props.onPlay ||
+                    !!props.onPause ||
                     props.paused !== undefined,
                 })
               : media.url

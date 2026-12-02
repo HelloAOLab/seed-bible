@@ -29,8 +29,10 @@ export function InlineVideoPanel(props: {
   pauses?: number;
   /** Runs whenever the video starts or resumes playing. */
   onPlay?: () => void;
+  /** Runs whenever the video is paused, by the app or by the player's controls. */
+  onPause?: () => void;
 }) {
-  const { video, onClose, paused, pauses, onPlay } = props;
+  const { video, onClose, paused, pauses, onPlay, onPause } = props;
   const { t } = useI18n();
   // Read once: the position keeps updating while this player plays, and
   // feeding it back into the player's URL would reload it. A player drawn
@@ -68,6 +70,7 @@ export function InlineVideoPanel(props: {
           paused={paused}
           pauseRequest={pauses}
           onPlay={onPlay}
+          onPause={onPause}
         />
       </div>
     </section>

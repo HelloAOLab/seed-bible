@@ -4239,6 +4239,7 @@ export function BibleReader(props: BibleReaderProps) {
         paused={state.discover.inlineVideoPaused.value}
         pauses={state.discover.inlineVideoPauses.value}
         onPlay={state.discover.markInlineVideoPlaying}
+        onPause={state.discover.markInlineVideoPaused}
       />
     ) : null;
   const inlineVideoSlotRef = usePublishSlotHeight();

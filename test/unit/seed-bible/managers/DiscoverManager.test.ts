@@ -811,6 +811,18 @@ describe("inline video", () => {
     expect(manager.inlineVideoStarts.value).toBe(starts);
   });
 
+  it("records a pause the player made itself without asking it to pause again", () => {
+    const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
+    manager.markInlineVideoPaused();
+    expect(manager.inlineVideoPaused.value).toBe(false);
+
+    manager.playInline(video);
+    manager.markInlineVideoPaused();
+
+    expect(manager.inlineVideoPaused.value).toBe(true);
+    expect(manager.inlineVideoPauses.value).toBe(0);
+  });
+
   it("counts every pause, even of a video that's already paused, and none without a video", () => {
     const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
     manager.pauseInlineVideo();

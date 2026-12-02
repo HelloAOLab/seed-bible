@@ -183,7 +183,11 @@ describe("PlaylistLinkContent", () => {
 
   function renderPlayer(
     url: string,
-    props: { paused?: boolean; onPlay?: () => void } = {}
+    props: {
+      paused?: boolean;
+      onPlay?: () => void;
+      onPause?: () => void;
+    } = {}
   ) {
     act(() => {
       render(<PlaylistLinkContent url={url} {...props} />, container);
@@ -291,6 +295,80 @@ describe("PlaylistLinkContent", () => {
 
     sendFrom(iframe, vimeo, { event: "play" });
     expect(onPlay).toHaveBeenCalledOnce();
+  });
+
+  it("reports a YouTube video being paused once per pause, by its own controls or the page", () => {
+    const onPause = vi.fn();
+    renderPlayer("https://www.youtube.com/watch?v=abc123", { onPause });
+    const iframe = container.querySelector("iframe")!;
+    const youtube = "https://www.youtube.com";
+
+    sendFrom(iframe, youtube, { event: "onStateChange", info: 1 });
+    expect(onPause).not.toHaveBeenCalled();
+
+    sendFrom(iframe, youtube, { event: "onStateChange", info: 2 });
+    sendFrom(iframe, youtube, {
+      event: "infoDelivery",
+      info: { playerState: 2 },
+    });
+    expect(onPause).toHaveBeenCalledOnce();
+  });
+
+  it("ignores YouTube messages whose info is a bare number, such as an error", () => {
+    const onPlay = vi.fn();
+    const errors: unknown[] = [];
+    const onError = (event: ErrorEvent) => errors.push(event.error);
+    window.addEventListener("error", onError);
+    try {
+      renderPlayer("https://www.youtube.com/watch?v=abc123", { onPlay });
+      const iframe = container.querySelector("iframe")!;
+
+      sendFrom(iframe, "https://www.youtube.com", {
+        event: "onError",
+        info: 150,
+      });
+
+      expect(errors).toEqual([]);
+      expect(onPlay).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("error", onError);
+    }
+  });
+
+  it("reports a Vimeo video being paused once it's listened for pauses", () => {
+    const onPause = vi.fn();
+    renderPlayer("https://vimeo.com/12345", { onPause });
+    const iframe = container.querySelector("iframe")!;
+    const post = vi.spyOn(iframe.contentWindow!, "postMessage");
+    const vimeo = "https://player.vimeo.com";
+
+    sendFrom(iframe, vimeo, { event: "ready" });
+    expect(messagesSentTo(post)).toContainEqual({
+      method: "addEventListener",
+      value: "pause",
+    });
+
+    sendFrom(iframe, vimeo, { event: "pause" });
+    expect(onPause).toHaveBeenCalledOnce();
+  });
+
+  it("reports a video file being paused, but not when it has simply ended", () => {
+    const onPause = vi.fn();
+    renderPlayer("https://example.com/clip.mp4", { onPause });
+    const video = container.querySelector("video")!;
+    let ended = false;
+    Object.defineProperty(video, "ended", { get: () => ended });
+
+    act(() => {
+      video.dispatchEvent(new Event("pause"));
+    });
+    expect(onPause).toHaveBeenCalledOnce();
+
+    ended = true;
+    act(() => {
+      video.dispatchEvent(new Event("pause"));
+    });
+    expect(onPause).toHaveBeenCalledOnce();
   });
 
   it("reports a video file playing", () => {

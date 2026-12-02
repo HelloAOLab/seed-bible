@@ -17,8 +17,9 @@ export interface EmbedPlaybackOptions {
 const YOUTUBE_ORIGIN = "https://www.youtube.com";
 const VIMEO_ORIGIN = "https://player.vimeo.com";
 
-/** YouTube's player state code for "playing". */
+/** YouTube's player state codes for "playing" and "paused". */
 const YOUTUBE_PLAYING = 1;
+const YOUTUBE_PAUSED = 2;
 
 /**
  * How long, and how often, to keep asking YouTube to start sending messages.
@@ -113,8 +114,9 @@ export function pauseEmbed(iframe: HTMLIFrameElement, provider: EmbedProvider) {
 
 /**
  * Listens to an embedded YouTube or Vimeo player: `onTime` gets YouTube's
- * playback position as it plays (Vimeo's isn't asked for), and `onPlay` runs
- * whenever either starts or resumes playing.
+ * playback position as it plays (Vimeo's isn't asked for), `onPlay` runs
+ * whenever either starts or resumes playing, and `onPause` whenever it's
+ * paused, by the page or by the player's own controls.
  *
  * Uses the messages the players send to the page once asked to, which is
  * what their own API scripts do under the hood. Loading those scripts instead
@@ -127,11 +129,12 @@ export function useEmbedMessages(
   handlers: {
     onTime?: (seconds: number) => void;
     onPlay?: () => void;
+    onPause?: () => void;
   }
 ) {
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
-  const enabled = !!(handlers.onTime || handlers.onPlay);
+  const enabled = !!(handlers.onTime || handlers.onPlay || handlers.onPause);
 
   useEffect(() => {
     const iframe = iframeRef.current;
@@ -139,13 +142,13 @@ export function useEmbedMessages(
 
     let answered = false;
     // YouTube repeats its state in every status update, so a late "playing"
-    // can land just after a pause was sent. Only a change into playing counts.
+    // can land just after a pause was sent. Only a change of state counts.
     let youtubeState: unknown = null;
     const youtubeStateIs = (state: unknown) => {
-      const startedPlaying =
-        state === YOUTUBE_PLAYING && youtubeState !== YOUTUBE_PLAYING;
+      if (state === youtubeState) return;
       youtubeState = state;
-      if (startedPlaying) handlersRef.current.onPlay?.();
+      if (state === YOUTUBE_PLAYING) handlersRef.current.onPlay?.();
+      if (state === YOUTUBE_PAUSED) handlersRef.current.onPause?.();
     };
     let retry: ReturnType<typeof setInterval> | undefined;
     const stopRetrying = () => {
@@ -174,6 +177,7 @@ export function useEmbedMessages(
         }, YOUTUBE_LISTEN_RETRY_MS);
       } else {
         post(iframe, provider, { method: "addEventListener", value: "play" });
+        post(iframe, provider, { method: "addEventListener", value: "pause" });
       }
     };
 
@@ -196,6 +200,7 @@ export function useEmbedMessages(
         // Vimeo is ready for listeners only once it says so.
         if (message.event === "ready") startListening();
         if (message.event === "play") handlersRef.current.onPlay?.();
+        if (message.event === "pause") handlersRef.current.onPause?.();
         return;
       }
 
@@ -205,12 +210,15 @@ export function useEmbedMessages(
         youtubeStateIs(message.info);
         return;
       }
-      const info = message.info as
-        | { currentTime?: unknown; playerState?: unknown }
-        | null
-        | undefined;
-      if (info && "playerState" in info) youtubeStateIs(info.playerState);
-      const currentTime = info?.currentTime;
+      // Other events carry a bare number as their info (an error code, a
+      // playback rate), so only an object can hold a state or a position.
+      if (!message.info || typeof message.info !== "object") return;
+      const info = message.info as {
+        currentTime?: unknown;
+        playerState?: unknown;
+      };
+      if ("playerState" in info) youtubeStateIs(info.playerState);
+      const currentTime = info.currentTime;
       if (typeof currentTime === "number" && Number.isFinite(currentTime)) {
         handlersRef.current.onTime?.(currentTime);
       }
