@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { signal, type Signal } from "@preact/signals";
+import { batch, signal, type Signal } from "@preact/signals";
 import { DiscoverContentPanel } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverContentPanel";
 import type { ReaderTab } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
@@ -90,15 +90,20 @@ function typedResultOf(contentType: string, title: string) {
   };
 }
 
+interface MockChapter {
+  book: { id: string; name: string };
+  chapter: {
+    number: number;
+    content?: { type: "verse"; number: number; content: string[] }[];
+  };
+}
+
 function createMockTab(
   overrides: {
     discoveredCrossReferences?: unknown[];
     discoveredContent?: unknown[];
     selectedVerses?: number[];
-    chapterData?: {
-      book: { id: string; name: string };
-      chapter: { number: number };
-    };
+    chapterData?: MockChapter;
     translationId?: string;
     selectTranslationAndChapter?: ReturnType<typeof vi.fn>;
     decorateVerses?: ReturnType<typeof vi.fn>;
@@ -117,7 +122,9 @@ function createMockTab(
     readingState: {
       bookId: signal("GEN"),
       chapterNumber: signal(1),
-      chapterData: signal(overrides.chapterData ?? null),
+      chapterData: signal<MockChapter | null>(overrides.chapterData ?? null),
+      error: signal<string | null>(null),
+      scrollToVerse: signal<number | null>(null),
       translationBooks: signal(null),
       translationId: signal(overrides.translationId ?? "BSB"),
       selectTranslationAndChapter:
@@ -1902,6 +1909,126 @@ describe("DiscoverContentPanel", () => {
         } finally {
           frames.restore();
         }
+      });
+
+      describe("while the reader is still placing the chapter", () => {
+        const genesis1WithVerses: MockChapter = {
+          ...genesis1,
+          chapter: {
+            number: 1,
+            content: [1, 2, 3, 4, 5, 6, 7].map((number) => ({
+              type: "verse",
+              number,
+              content: [`Verse ${number}.`],
+            })),
+          },
+        };
+        const noteTarget = (tabId: string) => ({
+          bookId: "GEN",
+          chapterNumber: 1,
+          annotationId: "verse-7",
+          tabId,
+        });
+        const chapterDataOf = (tab: ReaderTab) =>
+          tab.readingState.chapterData as unknown as Signal<MockChapter | null>;
+        const flashedThread = () =>
+          container.querySelector(".sb-annotation-thread--highlighted");
+
+        it("scrolls to the note only after the chapter arrives and the reader has scrolled to the note's verse, so the note is what's left in view", () => {
+          const tab = createMockTab();
+          const state = createMockState({
+            tab,
+            annotationsForChapter: [verse7],
+          });
+          const frames = queueFrames();
+          scrollIntoView.mockClear();
+
+          try {
+            renderFull(tab, state);
+            act(() => {
+              state.discover.scrollToAnnotation.value = noteTarget(tab.id);
+            });
+            frames.flush();
+
+            expect(scrollIntoView).not.toHaveBeenCalled();
+
+            // Published together, as BibleReadingManager does.
+            act(() => {
+              batch(() => {
+                chapterDataOf(tab).value = genesis1WithVerses;
+                tab.readingState.scrollToVerse.value = 7;
+              });
+            });
+            frames.flush();
+
+            expect(scrollIntoView).not.toHaveBeenCalled();
+            expect(flashedThread()).toBeNull();
+
+            // What TabsLayout does once the verse is in view.
+            act(() => {
+              tab.readingState.scrollToVerse.value = null;
+            });
+            frames.flush();
+
+            expect(state.discover.scrollToAnnotation.value).toBeNull();
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(flashedThread()).not.toBeNull();
+            expect(scrollIntoView.mock.contexts[0]).toBe(flashedThread());
+          } finally {
+            frames.restore();
+          }
+        });
+
+        it("doesn't wait for a verse the chapter doesn't have, which the reader never scrolls to", () => {
+          const tab = createMockTab({ chapterData: genesis1WithVerses });
+          tab.readingState.scrollToVerse.value = 40;
+          const state = createMockState({
+            tab,
+            annotationsForChapter: [verse7],
+          });
+          const frames = queueFrames();
+          scrollIntoView.mockClear();
+
+          try {
+            renderFull(tab, state);
+            act(() => {
+              state.discover.scrollToAnnotation.value = noteTarget(tab.id);
+            });
+            frames.flush();
+
+            expect(state.discover.scrollToAnnotation.value).toBeNull();
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(flashedThread()).not.toBeNull();
+          } finally {
+            frames.restore();
+          }
+        });
+
+        it("doesn't wait for a chapter that failed to load", () => {
+          const tab = createMockTab();
+          (tab.readingState.error as Signal<string | null>).value =
+            "Chapter not found";
+          const state = createMockState({
+            tab,
+            annotationsForChapter: [verse7],
+          });
+          const frames = queueFrames();
+          scrollIntoView.mockClear();
+
+          try {
+            renderFull(tab, state);
+            act(() => {
+              state.discover.scrollToAnnotation.value = noteTarget(tab.id);
+            });
+            frames.flush();
+
+            expect(state.discover.scrollToAnnotation.value).toBeNull();
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(flashedThread()).not.toBeNull();
+          } finally {
+            frames.restore();
+          }
+        });
       });
 
       /** A tab whose chapter has no notes yet, and a way to add some later. */

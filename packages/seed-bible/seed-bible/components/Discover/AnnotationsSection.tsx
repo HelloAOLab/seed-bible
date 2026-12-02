@@ -48,6 +48,7 @@ import {
   type BookId,
   type VerseRef,
 } from "../../managers/BibleDataManager";
+import type { TranslationBookChapter } from "../../managers/FreeUseBibleAPI";
 
 // Loaded lazily so its (and its CSS's) bundle is only fetched for the rare
 // visitor who actually has a `recordOverride` active - see
@@ -881,6 +882,30 @@ export function AnnotationsSection(props: {
       return group ? { group, threadId: null } : null;
     };
 
+    const chapterHasVerse = (chapter: TranslationBookChapter, verse: number) =>
+      chapter.chapter.content.some(
+        (item) => item.type === "verse" && item.number === verse
+      );
+
+    // When the panel sits below the scripture text it shares the reader's
+    // scroller, so a jump to a note and a jump to its verse fight and the last
+    // one wins. The note waits for the chapter text and the verse jump, so it
+    // always lands last. A verse the chapter lacks (left out by this
+    // translation) is never jumped to or cleared, and a chapter that failed
+    // to load never arrives, so neither is waited for.
+    const isReaderStillPlacing = (target: DiscoverScrollTarget) => {
+      const { readingState } = tab;
+      const chapter = readingState.chapterData.value;
+      if (
+        chapter?.book.id !== target.bookId ||
+        chapter.chapter.number !== target.chapterNumber
+      ) {
+        return readingState.error.value === null;
+      }
+      const verse = readingState.scrollToVerse.value;
+      return verse !== null && chapterHasVerse(chapter, verse);
+    };
+
     const dispose = effect(() => {
       const target = discover.scrollToAnnotation.value;
       if (!target) return;
@@ -922,6 +947,9 @@ export function AnnotationsSection(props: {
               }
             });
         }
+        return;
+      }
+      if (isReaderStillPlacing(target)) {
         return;
       }
       discover.scrollToAnnotation.value = null; // consume once
