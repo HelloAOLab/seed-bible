@@ -805,6 +805,36 @@ function customizationRecordName(
   return customization.studioId ?? ownerId;
 }
 
+/** The time ranges, in days, a customization's analytics can cover. */
+export const CUSTOMIZATION_ANALYTICS_RANGES = [7, 30, 90] as const;
+export type CustomizationAnalyticsRange =
+  (typeof CUSTOMIZATION_ANALYTICS_RANGES)[number];
+
+/** Visitor numbers for one customization, from people who arrived through its link. */
+export interface CustomizationAnalytics {
+  days: CustomizationAnalyticsRange;
+  pageViews: number;
+  uniqueUsers: number;
+  sessions: number;
+  /** Average visit length, first to last event, in whole seconds. */
+  averageSessionSeconds: number;
+}
+
+/** Why a customization's analytics couldn't be loaded, as the server reports it. */
+export type CustomizationAnalyticsErrorCode =
+  | "not_configured"
+  | "invalid_request"
+  | "not_logged_in"
+  | "not_authorized"
+  | "upstream_error"
+  | "network_error";
+
+export class CustomizationAnalyticsError extends Error {
+  constructor(public readonly code: CustomizationAnalyticsErrorCode) {
+    super(`Couldn't load the customization's analytics: ${code}`);
+  }
+}
+
 export interface CustomizationSaveConflict {
   customizationId: string;
   /** The copy someone else saved. */
@@ -1265,6 +1295,14 @@ export interface CustomizationsManager {
   activeIcons: ReadonlySignal<CustomizationIcons>;
   /** A shareable link that auto-loads this customization via `loadByLocator`. */
   getShareLink: (customization: SeedBibleCustomization) => string;
+  /**
+   * Visitor numbers for one of the signed-in user's customizations, counting
+   * people who opened its share link. Throws a `CustomizationAnalyticsError`.
+   */
+  getAnalytics: (
+    customization: SeedBibleCustomization,
+    days: CustomizationAnalyticsRange
+  ) => Promise<CustomizationAnalytics>;
   // Synchronous, draft-only mutators. Each no-ops if `editingCustomization` is
   // null, and otherwise queues a debounced auto-save of the draft.
   updateEditingName: (name: string) => void;
@@ -3256,6 +3294,53 @@ export function createCustomizationsManager(
     ).toString();
   };
 
+  const getAnalytics = async (
+    customization: SeedBibleCustomization,
+    days: CustomizationAnalyticsRange
+  ): Promise<CustomizationAnalytics> => {
+    const userId = login.userId.value;
+    const sessionKey = os.sessionKey.peek();
+    if (!userId || !sessionKey) {
+      throw new CustomizationAnalyticsError("not_logged_in");
+    }
+    // The site's own server holds the analytics key. The native apps have no
+    // server of their own, so they ask the public site's.
+    const url = toShareableUrl(
+      new URL("/api/customization-analytics", window.location.href)
+    );
+    let body: unknown;
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionKey}`,
+        },
+        body: JSON.stringify({
+          recordName: customizationRecordName(customization, userId),
+          id: customization.id,
+          movedFromRecordName: customization.studioId
+            ? customization.movedFromRecordName
+            : undefined,
+          days,
+        }),
+      });
+      body = await response.json();
+    } catch {
+      throw new CustomizationAnalyticsError("network_error");
+    }
+    const result = body as
+      | { success: true; analytics: CustomizationAnalytics }
+      | { success: false; errorCode?: CustomizationAnalyticsErrorCode }
+      | null;
+    if (result?.success === true) {
+      return result.analytics;
+    }
+    throw new CustomizationAnalyticsError(
+      result?.errorCode ?? "upstream_error"
+    );
+  };
+
   const getStudioRole = (
     customization: SeedBibleCustomization
   ): StudioRole | null =>
@@ -3518,6 +3603,7 @@ export function createCustomizationsManager(
     removeEditingIcon,
     activeIcons,
     getShareLink,
+    getAnalytics,
     updateEditingName,
     updateEditingDefaultTranslationId,
     setEditingContentRecordName,

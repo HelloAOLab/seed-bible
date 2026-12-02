@@ -97,6 +97,7 @@ import {
   CustomizationPeopleView,
   studioRoleLabel,
 } from "./CustomizationPeopleView";
+import { CustomizationAnalyticsView } from "./CustomizationAnalyticsView";
 import { TextInput } from "../TextField/TextField";
 import "../Field/Field.css";
 
@@ -121,7 +122,8 @@ type CustomizationEditView =
   | "edit-extensions"
   | "edit-icons"
   | "edit-content"
-  | "edit-people";
+  | "edit-people"
+  | "edit-analytics";
 
 /**
  * Whether `foregroundKey` (e.g. `primaryFontColor`) has a known reading
@@ -400,6 +402,9 @@ export function CustomizationEditPaneTitle(props: {
   }
   if (view === "edit-people") {
     return <>{t("customization-people", { defaultValue: "People" })}</>;
+  }
+  if (view === "edit-analytics") {
+    return <>{t("customization-analytics", { defaultValue: "Analytics" })}</>;
   }
   if (view === "edit-variant") {
     const variant = record.variants.find(
@@ -722,6 +727,9 @@ function CustomizationEditPaneView(props: { state: SeedBibleState }) {
 
   if (view === "edit-people") {
     return <CustomizationPeopleView state={state} />;
+  }
+  if (view === "edit-analytics") {
+    return <CustomizationAnalyticsView state={state} />;
   }
   if (view === "edit-extensions") {
     return <CustomizationEditExtensionsView state={state} />;
@@ -1119,6 +1127,31 @@ function CustomizationEditMainView(props: { state: SeedBibleState }) {
                 : t("customization-people-row-hint-private", {
                     defaultValue: "Only you can edit this",
                   })}
+            </span>
+          </span>
+          <span className="material-symbols-outlined rtl-mirror">
+            chevron_right
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="sb-cz-row sb-cz-row-tall"
+          onClick={() => {
+            customizationEditView.value = "edit-analytics";
+          }}
+        >
+          <span className="material-symbols-outlined sb-cz-row-icon">
+            bar_chart
+          </span>
+          <span className="sb-cz-row-text">
+            <span className="sb-cz-row-label">
+              {t("customization-analytics", { defaultValue: "Analytics" })}
+            </span>
+            <span className="sb-cz-row-hint">
+              {t("customization-analytics-row-hint", {
+                defaultValue: "Page views, visitors and time spent",
+              })}
             </span>
           </span>
           <span className="material-symbols-outlined rtl-mirror">

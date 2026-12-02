@@ -34,6 +34,7 @@ NODE_ENV=production bun run server/dist/index.js
 | `GET /healthz`                                    | Liveness probe (returns `ok`).                    |
 | `POST /__invalidate?branch=<branch>`              | Drops the cached pointer + builds for one branch. |
 | `POST /__invalidate`                              | Drops every cached pointer.                       |
+| `POST /api/customization-analytics`               | A Custom Branding's visitor numbers (see below).  |
 
 Hashed assets are **not** served here. Each deployment's chunks are namespaced
 per branch/build (`branches/<name>/<buildId>/assets/...`) and referenced at the
@@ -65,6 +66,23 @@ All configuration is via environment variables. Defaults are applied at startup.
 | `NATIVE_APP_ID`             | `org.seedbible.app` | Bundle id / package name of the iOS and Android apps in `mobile/`, named in the two app-link files below.                                                                        |
 | `APPLE_TEAM_ID`             | `""`                | Apple Developer team id. When set, serves `/.well-known/apple-app-site-association` so iOS opens seedbible.org links in the app.                                                 |
 | `ANDROID_CERT_FINGERPRINTS` | `""`                | Comma-separated SHA-256 fingerprints of the Android app's signing certificates. When set, serves `/.well-known/assetlinks.json` so Android opens seedbible.org links in the app. |
+
+### Custom Branding analytics
+
+`POST /api/customization-analytics` ([customizationAnalytics.ts](customizationAnalytics.ts))
+gives the people who can edit a Custom Branding its page views, unique users and
+average session length, read from PostHog. The browser can't ask PostHog itself:
+reading data back needs a personal API key, which can read the whole project.
+So the server checks the caller's CasualOS session key first (they must own the
+Custom Branding or belong to its studio), then runs the query with the key.
+Results are cached for five minutes per Custom Branding and time range.
+
+| Variable                   | Default                      | Description                                                                                                              |
+| -------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `POSTHOG_PERSONAL_API_KEY` | `""`                         | PostHog personal API key with the `query:read` scope. **Until it and the project ID are set, the endpoint answers 503.** |
+| `POSTHOG_PROJECT_ID`       | `""`                         | The PostHog project the app sends events to.                                                                             |
+| `POSTHOG_API_HOST`         | `https://us.posthog.com`     | PostHog's API host (not the `i.seedbible.org` ingestion proxy).                                                          |
+| `RECORDS_ENDPOINT`         | `https://auth.seedbible.org` | The CasualOS records server that checks the caller's session key.                                                        |
 
 ### SSR workers
 

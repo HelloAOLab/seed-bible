@@ -1,0 +1,59 @@
+.sb-cz-analytics {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.sb-cz-analytics-intro,
+.sb-cz-analytics-note {
+  margin: 0;
+  font-size: var(--sb-font-size-14);
+}
+
+.sb-cz-analytics-note {
+  font-size: var(--sb-font-size-13);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 25%);
+}
+
+.sb-cz-analytics-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.sb-cz-analytics-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--sb-radius-lg);
+  background: color-mix(in srgb, var(--sb-primary-color), transparent 90%);
+}
+
+.sb-cz-analytics-stat dt {
+  font-size: var(--sb-font-size-13);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 25%);
+}
+
+.sb-cz-analytics-stat dd {
+  margin: 0;
+  font-size: var(--sb-font-size-24);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-cz-analytics-skeleton {
+  border-radius: var(--sb-radius-lg);
+}
+
+.sb-cz-analytics-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.sb-cz-analytics-error p {
+  margin: 0;
+}
