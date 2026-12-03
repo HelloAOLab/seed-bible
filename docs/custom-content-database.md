@@ -1,6 +1,6 @@
 # Custom Content Database for Customizations — Design
 
-Status: **Phases 1–5 built** · Common Crawl's index server still to try from the deployed worker (§5.7) · Owner: TBD · Last updated: 2026-10-29
+Status: **Phases 1–5 built, plus RSS feeds (§5.7.2)** · Common Crawl's index server still to try from the deployed worker (§5.7) · Owner: TBD · Last updated: 2026-12-03
 
 ## 1. Summary
 
@@ -478,6 +478,26 @@ Common Crawl provides copies of pages, but the content still belongs to each sit
 - **Only playlists read chapter phrases.** Step 1 (§5.3) for pasted links and website pages doesn't: in a playlist, the series makes "Chapter 3" very likely a Bible chapter, while in a single title it often isn't. So a single pasted LUMO video link gets no passage from its title.
 - **Importing** sends each video through the normal link import (§5.8), carrying the title, description, thumbnail and channel the API already gave, so the worker doesn't preview the link again. Items are marked `origin: { kind: "playlist", playlistId }`. A video that was matched is saved with step 1 already done (`classification.status = "done"`), because the match may have used the playlist's title, which the editor won't have when it would otherwise redo step 1. An unmatched video goes through the usual step 1 (which also reads its description) and can be sent to the AI.
 
+### 5.7.2 Following an RSS or Atom feed
+
+**Short answer:** the owner pastes a feed's address (a podcast, blog or video channel). The worker remembers it, checks it about every hour, and imports entries it hasn't seen before. Each feed has its own auto-publish setting: _Wait for my review_, or _Publish when a passage is found_, which publishes an entry by itself as soon as its title, description or full text names at least one Bible passage, and leaves the rest for review.
+
+Before: a ministry that posts a sermon every week had to paste each new link into the editor. After: they follow their podcast feed once; on Sunday afternoon the new episode lands in the library, and if its notes say "John 10:1-18", it's already in Discover on John 10.
+
+**Adding a feed.** The editor looks the feed up first (`GET /feeds/lookup?url=`), showing its name, how many entries it holds and how many are already in the library. The owner picks the auto-publish setting, an optional category for new entries, and whether to also import what the feed holds now or only what it publishes from here on. `POST /feeds` sends the entry links not to import (`skipUrls`: the ones already in the library, or all of them); the worker records them as seen and checks the feed straight away.
+
+**Seeing and managing feeds.** The editor's _RSS feeds_ section lists the library's feeds (`GET /feeds?contentRecordName=`) with when each was last checked, why a check failed, what the latest import added and published, and whether it's paused. Each row changes its settings in place (`POST /feeds/{id}`), checks now (`POST /feeds/{id}/check`), or stops following (`POST /feeds/{id}/remove`; items it added stay). Anyone who may change the library may manage its feeds. At most 20 feeds per library.
+
+**Checking** (`src/feeds/`). The scheduled job (every 15 minutes) sends each feed that's due a `{ kind: "feed" }` queue message and moves its next check an hour on. The check downloads the feed with `If-None-Match` / `If-Modified-Since`, so an unchanged feed costs one small request; reads RSS 2.0, RSS 1.0 and Atom (`parse.ts`, plain pattern matching like the page extractor); and compares each entry's normalized link (its guid when it has no link) with the feed's `feed_entries` rows. New entries, at most 200 per check (the rest come at the next), become a **feed import**: an ordinary links import (`import_jobs.kind = 'feed'`) whose items carry their details from the feed, so nothing is previewed. A failing check is noted on the feed and the next one waits longer (1, 2, 4 … hours, at most a day).
+
+**Passages and auto-publish.** Step 1 (§5.3) runs in the worker at check time over the entry's title, description and full text (`content:encoded` / Atom `content`), the way website pages are read. That's what lets a feed publish while no editor is open. An item saved published records its chapter keys on its row (`import_items.publish_keys`); when the feed import ends, the worker rebuilds those chapters once through `LibraryWriter`. If that fails, the keys are kept on the feed (`pending_publish`) and tried again with its next import or the owner's next sign-in. The library-wide AI auto-publish setting (§5.5) is separate and unchanged.
+
+**Feed imports run beside the owner's own.** They don't take the library's one import slot (the unique index skips rows with a `feed_id`), so a feed never blocks the owner from importing; instead each feed has at most one import at a time, and a check that finds one still running waits for the next. They don't write `importStatus`; their outcome is shown on the feed.
+
+**The credential, and why it must be kept fresh.** Checking needs to write to the library as its owner, and CasualOS only offers the owner's session key for that: record keys can write data but can't read the private items publishing rebuilds from (`getData` takes no record key). So unlike an import, a feed keeps the session key of the person who added it, encrypted, for as long as the feed exists. Two things end such a key: it expires (sessions last two weeks), and the app replaces its key about a week before that, which retires the old one. To keep feeds working, an app whose user has added feeds hands each new key to `POST /feeds/session` as soon as it has it (the editor remembers per user, in `localStorage`, which libraries they added feeds to, so no one else's key is sent), and opening the library does the same if one of their feeds is paused. That call gives the key to every feed they added, restarts any of their feed imports that paused, and checks paused feeds straight away. When CasualOS says a feed's key has ended (`FATAL_SESSION_ERROR_CODES`), the feed pauses (`paused_signin`) and its key is erased; the editor says whose sign-in is needed. In practice: a feed keeps working as long as the person who added it opens Seed Bible at least every two weeks. Removing a feed erases its key and cancels its import.
+
+**Entries an import didn't get to** (it expired after 7 days paused, or the queue refused it) are forgotten from `feed_entries`, so the next check offers them again, as long as the feed still lists them.
+
 ### 5.8 The import worker (Cloudflare)
 
 **Short answer:** imports and publishing run on Cloudflare Workers. The browser hands over a list of links along with the owner's CasualOS session key. The worker checks the key with CasualOS, puts one message per link on a **Cloudflare Queue**, and processes the links in the background, acting as the owner. The editor shows live progress, but nothing depends on it staying open.
@@ -678,7 +698,8 @@ A new **"Content"** section in `CustomizationEditPane`, next to Branding and Ext
 4. **Import progress:** read from the worker ("Importing 1,240 of 2,000 · 31 failed"), with Cancel, and a "Sign in again to continue" prompt if the job paused on an expired session. Closing the editor doesn't stop it.
 5. **Items list:** filter tabs _Needs review · Published · Failed_. Each row: thumbnail, title, author, category chips, reference chips (low-confidence ones outlined), Edit / Re-classify / Delete. Bulk "Publish reviewed".
 6. **Coverage:** "Content on 214 of 1,189 chapters", with **Show by book**: each of the 66 books as a row of chapter squares (filled where there's content, with the item count on hover), and **Only books with gaps** to hide books that are fully covered. Useful for ministries filling gaps.
-7. **Maintenance:** "Rebuild index" (§5.6, runs on the worker) for recovery, "Cleanup titles" (§5.7) to take site names off titles imported earlier, and **Delete library**, which deletes the content record.
+7. **RSS feeds:** the library's feeds with their state and settings, and a form to follow another (§5.7.2).
+8. **Maintenance:** "Rebuild index" (§5.6, runs on the worker) for recovery, "Cleanup titles" (§5.7) to take site names off titles imported earlier, and **Delete library**, which deletes the content record.
 
 All new strings go into `en.json` only.
 
