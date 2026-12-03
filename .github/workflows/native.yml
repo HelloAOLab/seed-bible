@@ -35,13 +35,18 @@
 #     ANDROID_KEY_ALIAS           key alias inside the keystore
 #     ANDROID_KEY_PASSWORD        key password
 #
-#   Google Play publishing (develop → Internal testing):
-#     GOOGLE_PLAY_SERVICE_ACCOUNT_JSON   the JSON key of a Google Cloud service
-#                                        account invited to the Play Console
-#                                        with "Release to testing tracks"
-#   Optional repository variable:
-#     PLAY_INTERNAL_STATUS        "draft" until the app's first Play release,
-#                                 then unset (defaults to "completed")
+#   Google Play publishing (develop → Internal testing), repository variables,
+#   not secrets: the run signs in through Workload Identity Federation, so
+#   there's no key (see mobile/README.md):
+#     GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER  projects/<number>/locations/global/
+#                                             workloadIdentityPools/<pool>/
+#                                             providers/<provider>
+#     GOOGLE_PLAY_SERVICE_ACCOUNT             email of the service account invited
+#                                             to the Play Console with "Release
+#                                             apps to testing tracks"
+#     PLAY_INTERNAL_STATUS                    optional: "draft" until the app's
+#                                             first Play release, then unset
+#                                             (defaults to "completed")
 #
 #   iOS release signing:
 #     IOS_DISTRIBUTION_CERTIFICATE_BASE64   base64 of the "Apple Distribution"
@@ -132,6 +137,11 @@ jobs:
     name: Android
     needs: web
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lets the run prove to Google which repo and branch it is, in place of
+      # a stored key. Google only accepts develop and main.
+      id-token: write
     env:
       VERSION: ${{ needs.web.outputs.version }}
       BUILD_NUMBER: ${{ needs.web.outputs.build-number }}
@@ -169,7 +179,7 @@ jobs:
           RELEASE: ${{ needs.web.outputs.release }}
           SIGNED_BRANCH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/develop' }}
           HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-          HAS_PLAY_ACCOUNT: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != '' }}
+          HAS_PLAY_ACCOUNT: ${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GOOGLE_PLAY_SERVICE_ACCOUNT != '' }}
         run: |
           if [ "$RELEASE" = "true" ]; then
             WANTED=release
@@ -187,7 +197,7 @@ jobs:
             if [ "$HAS_PLAY_ACCOUNT" = "true" ]; then
               echo "upload=true" >> "$GITHUB_OUTPUT"
             else
-              echo "::warning title=Google Play upload skipped::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON isn't set, so this build wasn't sent to Internal testing. See mobile/README.md."
+              echo "::warning title=Google Play upload skipped::The GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER and GOOGLE_PLAY_SERVICE_ACCOUNT variables aren't set, so this build wasn't sent to Internal testing. See mobile/README.md."
             fi
           fi
 
@@ -232,13 +242,24 @@ jobs:
           NOTES="develop ${GITHUB_SHA::7}: ${MESSAGE%%$'\n'*}"
           printf '%s' "${NOTES:0:500}" > "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
 
+      # Trades the run's GitHub identity for an hour-long Google credential
+      # that acts as the publishing service account.
+      # Pinned to commits, not tags, like the upload below: these steps hold
+      # the Play publishing credential, so a retagged release mustn't be able
+      # to change them.
+      - name: Sign in to Google Play
+        if: steps.mode.outputs.upload == 'true'
+        id: google-auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GOOGLE_PLAY_SERVICE_ACCOUNT }}
+
       - name: Publish to Google Play Internal testing
         if: steps.mode.outputs.upload == 'true'
-        # Pinned to a commit, not a tag: this step holds the Play publishing
-        # credential, so a retagged release mustn't be able to change it.
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
-          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          serviceAccountJson: ${{ steps.google-auth.outputs.credentials_file_path }}
           packageName: org.seedbible.app
           releaseFiles: mobile/android/app/build/outputs/bundle/release/app-release.aab
           track: internal
