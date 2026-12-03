@@ -136,6 +136,8 @@ After each push to `develop`, the workflow uploads the App Bundle to the Interna
 
    The rule names the workflow file and the repo, so **renaming `native.yml` or the repo stops the upload** until it's updated with `gcloud iam workload-identity-pools providers update-oidc seed-bible` and the same `--attribute-condition`. To publish from `main` later, change its `workflow_ref` check the same way to `assertion.workflow_ref in ['…native.yml@refs/heads/develop', '…native.yml@refs/heads/main']`, with the full names.
 
+   **Keep the `github` pool for Play publishing only.** The service account trusts every login setup ("provider") in the pool that carries this repo's ID, and the `native.yml`-on-`develop` rule lives on the `seed-bible` provider alone. A second provider added here with a looser rule would let other workflows, including ones that run on pull requests, publish to Play. Give any other GitHub-to-Google sign-in a pool of its own.
+
    Then add two GitHub **repository variables** (Settings → Secrets and variables → Actions → Variables; they aren't secret): `GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER`, set to the line the last command prints, and `GOOGLE_PLAY_SERVICE_ACCOUNT`, set to the service account's email.
 
 5. **Add testers:** in the Play Console, go to Testing → Internal testing → Testers. Add their Google accounts, and send them the opt-in link shown there.
@@ -145,6 +147,8 @@ Until the app has been published once, on any track, Google only accepts uploads
 Without the two variables, `develop` runs still build and sign, and show a warning that nothing was uploaded.
 
 **Re-running a run** that already uploaded fails at the Play step, because Google never accepts the same build number twice. Push a new commit instead, or start a fresh run with Actions → Native Apps → Run workflow on `develop`.
+
+If only the **Publish to Google Play** job failed, before anything reached Play (for example "The caller does not have permission" while Google is still taking in a newly invited service account, which can take up to a day), use **Re-run failed jobs** instead. It retries just that job with the App Bundle the run already built, and keeps the same build number, so it doesn't use up a new one.
 
 ## Links
 
