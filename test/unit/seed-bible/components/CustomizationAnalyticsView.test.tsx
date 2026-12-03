@@ -169,12 +169,38 @@ const NUMBERS = {
   success: true,
   analytics: {
     days: 30,
+    timeZone: "UTC",
     pageViews: 1234,
     uniqueUsers: 56,
     sessions: 80,
     averageSessionSeconds: 200,
+    daily: [
+      {
+        date: "2026-12-01",
+        pageViews: 1000,
+        uniqueUsers: 40,
+        sessions: 60,
+        averageSessionSeconds: 180,
+      },
+      {
+        date: "2026-12-02",
+        pageViews: 0,
+        uniqueUsers: 0,
+        sessions: 0,
+        averageSessionSeconds: null,
+      },
+      {
+        date: "2026-12-03",
+        pageViews: 234,
+        uniqueUsers: 20,
+        sessions: 20,
+        averageSessionSeconds: 260,
+      },
+    ],
   },
 };
+
+const TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 describe("CustomizationAnalyticsView", () => {
   let cleanup: (() => void) | undefined;
@@ -204,7 +230,12 @@ describe("CustomizationAnalyticsView", () => {
       {
         url: "http://localhost:3000/api/customization-analytics",
         authorization: `Bearer ${SESSION_KEY}`,
-        body: { recordName: "user-1", id: "customization_1", days: 30 },
+        body: {
+          recordName: "user-1",
+          id: "customization_1",
+          days: 30,
+          timeZone: TIME_ZONE,
+        },
       },
     ]);
   });
@@ -244,7 +275,116 @@ describe("CustomizationAnalyticsView", () => {
       id: "customization_1",
       movedFromRecordName: "user-1",
       days: 30,
+      timeZone: TIME_ZONE,
     });
+  });
+
+  it("draws each number's trend over the period, and reads a day out", async () => {
+    const view = await renderAnalytics(makeCustomization(), () => ({
+      status: 200,
+      body: NUMBERS,
+    }));
+    cleanup = view.cleanup;
+
+    const charts = Array.from(
+      view.container.querySelectorAll<HTMLElement>(".sb-trend-plot")
+    );
+    expect(charts.map((chart) => chart.getAttribute("aria-label"))).toEqual([
+      "Page views by day",
+      "Unique users by day",
+      "Average session by day",
+    ]);
+    expect(charts[0]!.closest(".sb-trend")!.textContent).toContain("Dec 1");
+    expect(charts[0]!.closest(".sb-trend")!.textContent).toContain("Dec 3");
+
+    // Arrow keys step back from today; the quiet day has no average to give.
+    const sessionChart = charts[2]!;
+    act(() => {
+      sessionChart.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })
+      );
+    });
+    expect(sessionChart.querySelector("[role=status]")?.textContent).toBe(
+      "No visitsDec 2"
+    );
+    act(() => {
+      sessionChart.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Home", bubbles: true })
+      );
+    });
+    expect(sessionChart.querySelector("[role=status]")?.textContent).toBe(
+      "3m 0sDec 1"
+    );
+  });
+
+  it("shows every day's numbers as a table, newest first", async () => {
+    const view = await renderAnalytics(makeCustomization(), () => ({
+      status: 200,
+      body: NUMBERS,
+    }));
+    cleanup = view.cleanup;
+
+    act(() => {
+      view.buttonNamed("Show as table")!.click();
+    });
+
+    const rows = Array.from(
+      view.container.querySelectorAll(".sb-cz-analytics-table tbody tr")
+    ).map((row) => Array.from(row.children).map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      ["Dec 3", "234", "20", "4m 20s"],
+      ["Dec 2", "0", "0", "—"],
+      ["Dec 1", "1,000", "40", "3m 0s"],
+    ]);
+    expect(view.container.querySelector(".sb-trend")).toBeNull();
+    expect(view.buttonNamed("Show as charts")).toBeDefined();
+  });
+
+  it("still shows the totals from a server that has no daily numbers yet", async () => {
+    const { daily: _daily, timeZone: _timeZone, ...totals } = NUMBERS.analytics;
+    const view = await renderAnalytics(makeCustomization(), () => ({
+      status: 200,
+      body: { success: true, analytics: totals },
+    }));
+    cleanup = view.cleanup;
+
+    expect(view.statValue("Page views")).toBe("1,234");
+    expect(view.container.querySelector(".sb-trend")).toBeNull();
+    expect(view.buttonNamed("Show as table")).toBeUndefined();
+  });
+
+  it("keeps the last numbers up, dimmed, while another range loads", async () => {
+    let answer: ((value: { status: number; body: unknown }) => void) | null =
+      null;
+    const view = await renderAnalytics(makeCustomization(), () => ({
+      status: 200,
+      body: NUMBERS,
+    }));
+    cleanup = view.cleanup;
+    vi.mocked(globalThis.fetch).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = ({ status, body }) =>
+            resolve(new Response(JSON.stringify(body), { status }));
+        })
+    );
+
+    act(() => {
+      view.buttonNamed("Last 7 days")!.click();
+    });
+    await settle();
+
+    const results = view.container.querySelector(".sb-cz-analytics-results");
+    expect(results?.getAttribute("aria-busy")).toBe("true");
+    expect(view.statValue("Page views")).toBe("1,234");
+
+    answer!({
+      status: 200,
+      body: { ...NUMBERS, analytics: { ...NUMBERS.analytics, pageViews: 9 } },
+    });
+    await settle();
+    expect(view.statValue("Page views")).toBe("9");
+    expect(results?.getAttribute("aria-busy")).toBe("false");
   });
 
   it("shows a dash rather than 0s when nobody has visited", async () => {

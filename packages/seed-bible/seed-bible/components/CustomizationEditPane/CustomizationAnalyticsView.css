@@ -15,9 +15,22 @@
   color: color-mix(in srgb, var(--sb-font-color), transparent 25%);
 }
 
+.sb-cz-analytics-results {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  transition: opacity var(--sb-duration-base) ease;
+}
+
+.sb-cz-analytics-dimmed {
+  opacity: 0.5;
+}
+
 .sb-cz-analytics-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
   gap: 0.75rem;
   margin: 0;
 }
@@ -40,7 +53,45 @@
   margin: 0;
   font-size: var(--sb-font-size-24);
   font-weight: 600;
+}
+
+.sb-cz-analytics-stat .sb-trend {
+  margin-top: 0.5rem;
+}
+
+.sb-cz-analytics-table-wrap {
+  align-self: stretch;
+  overflow-x: auto;
+}
+
+.sb-cz-analytics-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--sb-font-size-13);
   font-variant-numeric: tabular-nums;
+}
+
+.sb-cz-analytics-table th,
+.sb-cz-analytics-table td {
+  padding: 0.375rem 0.5rem;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- hairline divider */
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--sb-font-color), transparent 90%);
+  text-align: end;
+  white-space: nowrap;
+}
+
+.sb-cz-analytics-table th:first-child {
+  text-align: start;
+}
+
+.sb-cz-analytics-table thead th {
+  font-weight: 600;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 25%);
+}
+
+.sb-cz-analytics-table tbody th {
+  font-weight: normal;
 }
 
 .sb-cz-analytics-skeleton {

@@ -71,7 +71,8 @@ All configuration is via environment variables. Defaults are applied at startup.
 
 `POST /api/customization-analytics` ([customizationAnalytics.ts](customizationAnalytics.ts))
 gives the people who can edit a Custom Branding its page views, unique users and
-average session length, read from PostHog. The browser can't ask PostHog itself:
+average session length for the period, and the same three numbers for each day
+of it, read from PostHog. The browser can't ask PostHog itself:
 reading data back needs a personal API key, which can read the whole project.
 So the server checks the caller's CasualOS session key first (they must own the
 Custom Branding or belong to its studio), then calls the PostHog endpoint with
@@ -82,10 +83,15 @@ named `customization_analytics`, kept in PostHog rather than in this repo. The
 server pins it to one version (`POSTHOG_ENDPOINT_VERSION`), so editing the query
 in PostHog, which makes a new version, changes nothing here until that constant
 is bumped. Its variables are `customization_id`, `previous_customization_id`
-(the address before a move into a studio, or empty) and `lookback_days`; the
-server reads its `page_views`, `unique_users`, `sessions` and
-`average_session_seconds` columns. PostHog caches each result for 15 minutes,
-and the server keeps it for another 5.
+(the address before a move into a studio, or empty), `lookback_days` and
+`time_zone` (the viewer's, so days start at their midnight). It returns one row
+per day that had visits, with columns `day`, `page_views`, `unique_users`,
+`sessions` and `average_session_seconds`, plus a totals row whose `day` is
+empty. The totals come from their own row because unique users can't be added
+up across days: someone who visits on Monday and Tuesday is one visitor, not
+two. The server fills days without visits with zeros. Version 1 of the endpoint
+(totals only) is kept for servers deployed before the daily numbers. PostHog
+caches each result for 15 minutes, and the server keeps it for another 5.
 
 | Variable                   | Default                      | Description                                                                                                                                               |
 | -------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |

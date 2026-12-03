@@ -83,15 +83,32 @@ export interface CustomizationAnalyticsRequest {
   /** Where it lived before it moved into a studio, so visits from before the move still count. */
   movedFromRecordName?: string;
   days: CustomizationAnalyticsRange;
+  /** IANA time zone the days are counted in, the viewer's own. */
+  timeZone: string;
+}
+
+/** One calendar day's numbers. Visits count on the day they started. */
+export interface CustomizationAnalyticsDay {
+  /** `YYYY-MM-DD` in the request's time zone. */
+  date: string;
+  pageViews: number;
+  uniqueUsers: number;
+  sessions: number;
+  /** `null` on a day with no visits, so a chart leaves a gap rather than drawing 0s. */
+  averageSessionSeconds: number | null;
 }
 
 export interface CustomizationAnalytics {
   days: CustomizationAnalyticsRange;
+  timeZone: string;
   pageViews: number;
+  /** People across the whole period, so not the sum of `daily`'s counts. */
   uniqueUsers: number;
   sessions: number;
   /** Seconds from the first to the last event of a visit, averaged over visits. 0 with no visits. */
   averageSessionSeconds: number;
+  /** Every day of the period, oldest first, today last; days without visits are zeros. */
+  daily: CustomizationAnalyticsDay[];
 }
 
 export type CustomizationAnalyticsErrorCode =
@@ -141,12 +158,82 @@ export function parseCustomizationAnalyticsBody(
   if (!CUSTOMIZATION_ANALYTICS_RANGES.includes(range as never)) {
     return null;
   }
+  const { timeZone = "UTC" } = body as { timeZone?: unknown };
+  if (!isTimeZone(timeZone)) {
+    return null;
+  }
   return {
     recordName,
     id,
     movedFromRecordName,
     days: range as CustomizationAnalyticsRange,
+    timeZone,
   };
+}
+
+/** An IANA zone name this runtime knows, such as `America/Chicago`. */
+function isTimeZone(value: unknown): value is string {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_+\-/]{1,64}$/.test(value)) {
+    return false;
+  }
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `YYYY-MM-DD` for `timestamp` as a calendar date in `timeZone`. */
+function dateIn(timeZone: string, timestamp: number): string {
+  // en-CA formats dates as YYYY-MM-DD.
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(timestamp);
+}
+
+/** The `count` dates ending at `lastDate`, oldest first. */
+function datesEndingAt(lastDate: string, count: number): string[] {
+  const [year = 1970, month = 1, day = 1] = lastDate.split("-").map(Number);
+  return Array.from({ length: count }, (_, index) =>
+    new Date(Date.UTC(year, month - 1, day - (count - 1 - index)))
+      .toISOString()
+      .slice(0, 10)
+  );
+}
+
+/**
+ * Every day of the period, with the days PostHog returned no row for (no
+ * visits) as zeros. "Today" is worked out here and in PostHog separately, so
+ * around midnight they can disagree by a day; a row for a day this server
+ * doesn't count yet moves the period on by one rather than being dropped.
+ */
+export function fillDays(
+  rows: CustomizationAnalyticsDay[],
+  days: number,
+  timeZone: string,
+  now: number
+): CustomizationAnalyticsDay[] {
+  const byDate = new Map(rows.map((row) => [row.date, row]));
+  const latestRow = rows.reduce<string | null>(
+    (latest, row) => (latest === null || row.date > latest ? row.date : latest),
+    null
+  );
+  const today = dateIn(timeZone, now);
+  const lastDate = latestRow !== null && latestRow > today ? latestRow : today;
+  return datesEndingAt(lastDate, days).map(
+    (date) =>
+      byDate.get(date) ?? {
+        date,
+        pageViews: 0,
+        uniqueUsers: 0,
+        sessions: 0,
+        averageSessionSeconds: null,
+      }
+  );
 }
 
 async function callProcedure(
@@ -267,10 +354,10 @@ async function movedFromIsGenuine(
 
 /**
  * The PostHog endpoint that holds the analytics query. Its SQL lives in
- * PostHog (Endpoints → `customization_analytics`), not here: it counts a
- * customization's page views, unique users and visits, and averages each
- * visit's first-to-last-event length, for events whose `customization_id` is
- * either of its two variables.
+ * PostHog (Endpoints → `customization_analytics`), not here. From version 2 it
+ * returns one row per day that had visits (`day`, in `time_zone`) and one row
+ * whose `day` is null with the whole period's totals, for events whose
+ * `customization_id` is either of its two address variables.
  */
 export const POSTHOG_ENDPOINT_NAME = "customization_analytics";
 
@@ -279,13 +366,26 @@ export const POSTHOG_ENDPOINT_NAME = "customization_analytics";
  * one: a change there can't alter these numbers until this is bumped, after
  * checking the new version still returns the columns read below.
  */
-export const POSTHOG_ENDPOINT_VERSION = 1;
+export const POSTHOG_ENDPOINT_VERSION = 2;
+
+/** Rows asked for: 90 days and the totals row fit with room to spare. */
+const POSTHOG_ROW_LIMIT = 100;
+
+const POSTHOG_COLUMNS = [
+  "day",
+  "page_views",
+  "unique_users",
+  "sessions",
+  "average_session_seconds",
+] as const;
 
 async function queryPostHog(
   fetchImpl: Fetch,
   config: CustomizationAnalyticsConfig,
   locators: string[],
-  days: CustomizationAnalyticsRange
+  days: CustomizationAnalyticsRange,
+  timeZone: string,
+  now: number
 ): Promise<CustomizationAnalytics | null> {
   try {
     const response = await fetchImpl(
@@ -298,12 +398,14 @@ async function queryPostHog(
         },
         body: JSON.stringify({
           version: POSTHOG_ENDPOINT_VERSION,
+          limit: POSTHOG_ROW_LIMIT,
           // The endpoint requires every variable. An empty previous address
           // matches nothing, since the query ignores untagged events.
           variables: {
             customization_id: locators[0],
             previous_customization_id: locators[1] ?? "",
             lookback_days: days,
+            time_zone: timeZone,
           },
         }),
       }
@@ -317,36 +419,59 @@ async function queryPostHog(
     const json = (await response.json()) as {
       columns?: unknown[];
       results?: unknown[][];
+      hasMore?: boolean;
     };
     const columns = json.columns ?? [];
-    const row = json.results?.[0] ?? [];
-    const column = (name: string) => {
-      const index = columns.indexOf(name);
-      return index >= 0 ? toNumber(row[index]) : null;
-    };
-    const pageViews = column("page_views");
-    const uniqueUsers = column("unique_users");
-    const sessions = column("sessions");
-    const averageSessionSeconds = column("average_session_seconds");
-    if (
-      pageViews === null ||
-      uniqueUsers === null ||
-      sessions === null ||
-      averageSessionSeconds === null
-    ) {
+    const indexes = POSTHOG_COLUMNS.map((name) => columns.indexOf(name));
+    if (indexes.some((index) => index < 0)) {
       console.warn(
         `[customization-analytics] PostHog endpoint returned unexpected columns: ${JSON.stringify(columns)}`
       );
       return null;
     }
+    if (json.hasMore) {
+      console.warn(
+        "[customization-analytics] PostHog endpoint returned more rows than asked for"
+      );
+      return null;
+    }
+    const [dayAt, pageViewsAt, usersAt, sessionsAt, averageAt] = indexes as [
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    const rows = (json.results ?? []).map((row) => {
+      const sessions = toNumber(row[sessionsAt]);
+      return {
+        day: typeof row[dayAt] === "string" ? (row[dayAt] as string) : null,
+        pageViews: toNumber(row[pageViewsAt]),
+        uniqueUsers: toNumber(row[usersAt]),
+        sessions,
+        // `avg` over no visits is null.
+        averageSessionSeconds:
+          sessions > 0 ? Math.round(toNumber(row[averageAt])) : null,
+      };
+    });
+    const totals = rows.find((row) => row.day === null);
+    if (!totals) {
+      console.warn(
+        "[customization-analytics] PostHog endpoint returned no totals row"
+      );
+      return null;
+    }
+    const daily = rows.flatMap(({ day, ...numbers }) =>
+      day !== null ? [{ date: day, ...numbers }] : []
+    );
     return {
       days,
-      pageViews,
-      uniqueUsers,
-      sessions,
-      // `avg` over no visits is null.
-      averageSessionSeconds:
-        sessions > 0 ? Math.round(averageSessionSeconds) : 0,
+      timeZone,
+      pageViews: totals.pageViews,
+      uniqueUsers: totals.uniqueUsers,
+      sessions: totals.sessions,
+      averageSessionSeconds: totals.averageSessionSeconds ?? 0,
+      daily: fillDays(daily, days, timeZone, now),
     };
   } catch (error) {
     console.warn("[customization-analytics] PostHog endpoint failed:", error);
@@ -411,7 +536,7 @@ export function createCustomizationAnalyticsService(
         locators.push(`${request.movedFromRecordName}.${request.id}`);
       }
 
-      const cacheKey = `${request.days}:${locators.join(",")}`;
+      const cacheKey = `${request.days}:${request.timeZone}:${locators.join(",")}`;
       const cached = cache.get(cacheKey);
       if (cached && cached.expiresAt > now()) {
         return { success: true, analytics: cached.analytics };
@@ -420,7 +545,9 @@ export function createCustomizationAnalyticsService(
         fetchImpl,
         config,
         locators,
-        request.days
+        request.days,
+        request.timeZone,
+        now()
       );
       if (!analytics) {
         return { success: false, errorCode: "upstream_error" };

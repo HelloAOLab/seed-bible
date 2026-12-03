@@ -810,14 +810,31 @@ export const CUSTOMIZATION_ANALYTICS_RANGES = [7, 30, 90] as const;
 export type CustomizationAnalyticsRange =
   (typeof CUSTOMIZATION_ANALYTICS_RANGES)[number];
 
+/** One calendar day of a customization's analytics, in the viewer's time zone. */
+export interface CustomizationAnalyticsDay {
+  /** `YYYY-MM-DD`. */
+  date: string;
+  pageViews: number;
+  uniqueUsers: number;
+  sessions: number;
+  /** `null` on a day nobody visited. */
+  averageSessionSeconds: number | null;
+}
+
 /** Visitor numbers for one customization, from people who arrived through its link. */
 export interface CustomizationAnalytics {
   days: CustomizationAnalyticsRange;
   pageViews: number;
+  /** Different people across the whole period; not the sum of the daily counts. */
   uniqueUsers: number;
   sessions: number;
   /** Average visit length, first to last event, in whole seconds. */
   averageSessionSeconds: number;
+  /**
+   * Every day of the period, oldest first. Empty from a server that predates
+   * daily numbers, which then only has the totals to give.
+   */
+  daily: CustomizationAnalyticsDay[];
 }
 
 /** Why a customization's analytics couldn't be loaded, as the server reports it. */
@@ -3323,6 +3340,7 @@ export function createCustomizationsManager(
             ? customization.movedFromRecordName
             : undefined,
           days,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }),
       });
       body = await response.json();
@@ -3334,7 +3352,7 @@ export function createCustomizationsManager(
       | { success: false; errorCode?: CustomizationAnalyticsErrorCode }
       | null;
     if (result?.success === true) {
-      return result.analytics;
+      return { ...result.analytics, daily: result.analytics.daily ?? [] };
     }
     throw new CustomizationAnalyticsError(
       result?.errorCode ?? "upstream_error"

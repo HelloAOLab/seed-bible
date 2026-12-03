@@ -8,6 +8,7 @@ import { formatV1SessionKey } from "@casual-simulation/aux-common/records/AuthUt
 import {
   createCustomizationAnalyticsService,
   customizationAnalyticsConfigFromEnv,
+  fillDays,
   handleCustomizationAnalytics,
   type CustomizationAnalyticsConfig,
   type CustomizationAnalyticsService,
@@ -24,7 +25,19 @@ const CONFIG: CustomizationAnalyticsConfig = {
 const OWNER = "user-1";
 const STUDIO = "studio-1";
 const ID = "customization_abc";
+/** Midday UTC on 3 December 2026: still the 3rd in Chicago, already the 4th in Tokyo. */
+const NOW = Date.UTC(2026, 11, 3, 18);
 const KEY_EXPIRY = Date.now() + 60 * 60_000;
+
+function emptyDay(date: string) {
+  return {
+    date,
+    pageViews: 0,
+    uniqueUsers: 0,
+    sessions: 0,
+    averageSessionSeconds: null,
+  };
+}
 
 function sessionKeyFor(userId: string): string {
   return formatV1SessionKey(userId, "session", "secret", KEY_EXPIRY);
@@ -36,13 +49,18 @@ interface FakeWorld {
   studios: Record<string, string[]>;
   /** Public records, by `recordName/address`. */
   data: Record<string, unknown>;
-  /** The row PostHog's endpoint returns, or a status to fail with. */
-  posthog: unknown[] | number;
+  /**
+   * The rows PostHog's endpoint returns (`[day, page_views, unique_users,
+   * sessions, average_session_seconds]`, the totals row with a null day), or
+   * a status to fail with.
+   */
+  posthog: { rows: unknown[][]; hasMore?: boolean } | number;
   /** The endpoint's columns, as `customization_analytics` defines them. */
   posthogColumns: string[];
   posthogRequests: {
     locators: string[];
     days: number;
+    timeZone: string;
     version: number;
     auth: string;
   }[];
@@ -53,8 +71,15 @@ function fakeWorld(overrides: Partial<FakeWorld> = {}): FakeWorld {
     validKeys: new Map([[sessionKeyFor(OWNER), OWNER]]),
     studios: {},
     data: {},
-    posthog: [42, 7, 9, 125.4],
+    posthog: {
+      rows: [
+        ["2026-12-01", 30, 5, 6, 100],
+        ["2026-12-03", 12, 4, 3, 175.2],
+        [null, 42, 7, 9, 125.4],
+      ],
+    },
     posthogColumns: [
+      "day",
       "page_views",
       "unique_users",
       "sessions",
@@ -113,7 +138,8 @@ function fakeFetch(world: FakeWorld): typeof fetch {
       if (
         typeof variables.customization_id !== "string" ||
         typeof variables.previous_customization_id !== "string" ||
-        typeof variables.lookback_days !== "number"
+        typeof variables.lookback_days !== "number" ||
+        typeof variables.time_zone !== "string"
       ) {
         return json(400, { detail: "Missing variables" });
       }
@@ -123,6 +149,7 @@ function fakeFetch(world: FakeWorld): typeof fetch {
           variables.previous_customization_id,
         ].filter(Boolean),
         days: variables.lookback_days,
+        timeZone: variables.time_zone,
         version: body.version,
         auth: headers.Authorization ?? "",
       });
@@ -130,7 +157,8 @@ function fakeFetch(world: FakeWorld): typeof fetch {
         ? json(world.posthog, { detail: "nope" })
         : json(200, {
             columns: world.posthogColumns,
-            results: [world.posthog],
+            results: world.posthog.rows,
+            hasMore: world.posthog.hasMore ?? false,
           });
     }
     throw new Error(`Unexpected request to ${url}`);
@@ -163,6 +191,7 @@ describe("customization analytics service", () => {
     const world = fakeWorld();
     const service = createCustomizationAnalyticsService(CONFIG, {
       fetch: fakeFetch(world),
+      now: () => NOW,
     });
 
     const result = await service.get({
@@ -170,23 +199,23 @@ describe("customization analytics service", () => {
       recordName: OWNER,
       id: ID,
       days: 30,
+      timeZone: "UTC",
     });
 
-    expect(result).toEqual({
-      success: true,
-      analytics: {
-        days: 30,
-        pageViews: 42,
-        uniqueUsers: 7,
-        sessions: 9,
-        averageSessionSeconds: 125,
-      },
+    expect(result.success && result.analytics).toMatchObject({
+      days: 30,
+      timeZone: "UTC",
+      pageViews: 42,
+      uniqueUsers: 7,
+      sessions: 9,
+      averageSessionSeconds: 125,
     });
     expect(world.posthogRequests).toEqual([
       {
         locators: [`${OWNER}.${ID}`],
         days: 30,
-        version: 1,
+        timeZone: "UTC",
+        version: 2,
         auth: "Bearer phx_secret",
       },
     ]);
@@ -200,6 +229,7 @@ describe("customization analytics service", () => {
     });
     const service = createCustomizationAnalyticsService(CONFIG, {
       fetch: fakeFetch(world),
+      now: () => NOW,
     });
 
     const result = await service.get({
@@ -207,6 +237,7 @@ describe("customization analytics service", () => {
       recordName: STUDIO,
       id: ID,
       days: 7,
+      timeZone: "UTC",
     });
 
     expect(result.success).toBe(true);
@@ -216,6 +247,7 @@ describe("customization analytics service", () => {
     const world = fakeWorld();
     const service = createCustomizationAnalyticsService(CONFIG, {
       fetch: fakeFetch(world),
+      now: () => NOW,
     });
 
     const result = await service.get({
@@ -223,6 +255,7 @@ describe("customization analytics service", () => {
       recordName: "someone-else",
       id: ID,
       days: 30,
+      timeZone: "UTC",
     });
 
     expect(result).toEqual({ success: false, errorCode: "not_authorized" });
@@ -233,9 +266,16 @@ describe("customization analytics service", () => {
     const world = fakeWorld();
     const service = createCustomizationAnalyticsService(CONFIG, {
       fetch: fakeFetch(world),
+      now: () => NOW,
     });
     const ask = (sessionKey: string | null) =>
-      service.get({ sessionKey, recordName: OWNER, id: ID, days: 30 });
+      service.get({
+        sessionKey,
+        recordName: OWNER,
+        id: ID,
+        days: 30,
+        timeZone: "UTC",
+      });
 
     expect(await ask(null)).toEqual({
       success: false,
@@ -266,6 +306,7 @@ describe("customization analytics service", () => {
         recordName: OWNER,
         id: ID,
         days: 30,
+        timeZone: "UTC",
       })
     ).toEqual({ success: false, errorCode: "upstream_error" });
     expect(warn).toHaveBeenCalledWith(
@@ -284,6 +325,7 @@ describe("customization analytics service", () => {
     });
     const service = createCustomizationAnalyticsService(CONFIG, {
       fetch: fakeFetch(world),
+      now: () => NOW,
     });
 
     await service.get({
@@ -292,6 +334,7 @@ describe("customization analytics service", () => {
       id: ID,
       movedFromRecordName: OWNER,
       days: 30,
+      timeZone: "UTC",
     });
 
     expect(world.posthogRequests[0]?.locators).toEqual([
@@ -307,6 +350,7 @@ describe("customization analytics service", () => {
     });
     const service = createCustomizationAnalyticsService(CONFIG, {
       fetch: fakeFetch(world),
+      now: () => NOW,
     });
 
     await service.get({
@@ -315,15 +359,17 @@ describe("customization analytics service", () => {
       id: ID,
       movedFromRecordName: "victim",
       days: 30,
+      timeZone: "UTC",
     });
 
     expect(world.posthogRequests[0]?.locators).toEqual([`${STUDIO}.${ID}`]);
   });
 
   it("reports no average when nobody visited", async () => {
-    const world = fakeWorld({ posthog: [0, 0, 0, null] });
+    const world = fakeWorld({ posthog: { rows: [[null, 0, 0, 0, null]] } });
     const service = createCustomizationAnalyticsService(CONFIG, {
       fetch: fakeFetch(world),
+      now: () => NOW,
     });
 
     const result = await service.get({
@@ -331,18 +377,26 @@ describe("customization analytics service", () => {
       recordName: OWNER,
       id: ID,
       days: 90,
+      timeZone: "UTC",
     });
 
-    expect(result).toEqual({
-      success: true,
-      analytics: {
-        days: 90,
-        pageViews: 0,
-        uniqueUsers: 0,
-        sessions: 0,
-        averageSessionSeconds: 0,
-      },
+    expect(result.success && result.analytics).toMatchObject({
+      days: 90,
+      pageViews: 0,
+      uniqueUsers: 0,
+      sessions: 0,
+      averageSessionSeconds: 0,
     });
+    const daily = result.success ? result.analytics.daily : [];
+    expect(daily).toHaveLength(90);
+    expect(
+      daily.every(
+        (day) =>
+          day.pageViews === 0 &&
+          day.uniqueUsers === 0 &&
+          day.averageSessionSeconds === null
+      )
+    ).toBe(true);
   });
 
   it("reuses recent numbers but still checks permission each time", async () => {
@@ -357,6 +411,7 @@ describe("customization analytics service", () => {
       recordName: OWNER,
       id: ID,
       days: 30 as const,
+      timeZone: "UTC",
     };
 
     await service.get(request);
@@ -376,19 +431,21 @@ describe("customization analytics service", () => {
     const world = fakeWorld({ posthog: 500 });
     const service = createCustomizationAnalyticsService(CONFIG, {
       fetch: fakeFetch(world),
+      now: () => NOW,
     });
     const request = {
       sessionKey: sessionKeyFor(OWNER),
       recordName: OWNER,
       id: ID,
       days: 30 as const,
+      timeZone: "UTC",
     };
 
     expect(await service.get(request)).toEqual({
       success: false,
       errorCode: "upstream_error",
     });
-    world.posthog = [1, 1, 1, 10];
+    world.posthog = { rows: [[null, 1, 1, 1, 10]] };
     expect((await service.get(request)).success).toBe(true);
   });
 
@@ -398,6 +455,7 @@ describe("customization analytics service", () => {
     });
     const service = createCustomizationAnalyticsService(CONFIG, {
       fetch: fakeFetch(world),
+      now: () => NOW,
     });
 
     expect(
@@ -406,8 +464,124 @@ describe("customization analytics service", () => {
         recordName: OWNER,
         id: ID,
         days: 30,
+        timeZone: "UTC",
       })
     ).toEqual({ success: false, errorCode: "upstream_error" });
+  });
+
+  it("gives every day of the period, today last, with quiet days as zeros", async () => {
+    const world = fakeWorld();
+    const service = createCustomizationAnalyticsService(CONFIG, {
+      fetch: fakeFetch(world),
+      now: () => NOW,
+    });
+
+    const result = await service.get({
+      sessionKey: sessionKeyFor(OWNER),
+      recordName: OWNER,
+      id: ID,
+      days: 7,
+      timeZone: "America/Chicago",
+    });
+
+    expect(result.success && result.analytics.daily).toEqual([
+      emptyDay("2026-11-27"),
+      emptyDay("2026-11-28"),
+      emptyDay("2026-11-29"),
+      emptyDay("2026-11-30"),
+      {
+        date: "2026-12-01",
+        pageViews: 30,
+        uniqueUsers: 5,
+        sessions: 6,
+        averageSessionSeconds: 100,
+      },
+      emptyDay("2026-12-02"),
+      {
+        date: "2026-12-03",
+        pageViews: 12,
+        uniqueUsers: 4,
+        sessions: 3,
+        averageSessionSeconds: 175,
+      },
+    ]);
+    // People who came on both days count once in the total: 7, not 5 + 4.
+    expect(result.success && result.analytics.uniqueUsers).toBe(7);
+    expect(world.posthogRequests[0]?.timeZone).toBe("America/Chicago");
+  });
+
+  it("counts today in the viewer's time zone", async () => {
+    const world = fakeWorld({ posthog: { rows: [[null, 0, 0, 0, null]] } });
+    const service = createCustomizationAnalyticsService(CONFIG, {
+      fetch: fakeFetch(world),
+      now: () => NOW,
+    });
+
+    const result = await service.get({
+      sessionKey: sessionKeyFor(OWNER),
+      recordName: OWNER,
+      id: ID,
+      days: 7,
+      timeZone: "Asia/Tokyo",
+    });
+
+    const daily = result.success ? result.analytics.daily : [];
+    expect(daily[0]?.date).toBe("2026-11-28");
+    expect(daily.at(-1)?.date).toBe("2026-12-04");
+  });
+
+  it("keeps each time zone's numbers apart in the cache", async () => {
+    const world = fakeWorld();
+    const service = createCustomizationAnalyticsService(CONFIG, {
+      fetch: fakeFetch(world),
+      now: () => NOW,
+    });
+    const request = {
+      sessionKey: sessionKeyFor(OWNER),
+      recordName: OWNER,
+      id: ID,
+      days: 30 as const,
+    };
+
+    await service.get({ ...request, timeZone: "UTC" });
+    await service.get({ ...request, timeZone: "Asia/Tokyo" });
+
+    expect(world.posthogRequests.map((r) => r.timeZone)).toEqual([
+      "UTC",
+      "Asia/Tokyo",
+    ]);
+  });
+
+  it("refuses an answer without a totals row, or with rows cut off", async () => {
+    const request = {
+      sessionKey: sessionKeyFor(OWNER),
+      recordName: OWNER,
+      id: ID,
+      days: 30 as const,
+      timeZone: "UTC",
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const noTotals = fakeWorld({
+      posthog: { rows: [["2026-12-01", 3, 1, 1, 10]] },
+    });
+    expect(
+      await createCustomizationAnalyticsService(CONFIG, {
+        fetch: fakeFetch(noTotals),
+        now: () => NOW,
+      }).get(request)
+    ).toEqual({ success: false, errorCode: "upstream_error" });
+
+    const cutOff = fakeWorld({
+      posthog: { rows: [[null, 3, 1, 1, 10]], hasMore: true },
+    });
+    expect(
+      await createCustomizationAnalyticsService(CONFIG, {
+        fetch: fakeFetch(cutOff),
+        now: () => NOW,
+      }).get(request)
+    ).toEqual({ success: false, errorCode: "upstream_error" });
+    warn.mockRestore();
   });
 
   it("answers not_configured without PostHog settings", async () => {
@@ -418,8 +592,36 @@ describe("customization analytics service", () => {
         recordName: OWNER,
         id: ID,
         days: 30,
+        timeZone: "UTC",
       })
     ).toEqual({ success: false, errorCode: "not_configured" });
+  });
+});
+
+describe("fillDays", () => {
+  it("moves the period on a day when PostHog has already reached tomorrow", () => {
+    // Just before midnight here, just after it where PostHog's clock is.
+    const daily = fillDays(
+      [
+        {
+          date: "2026-12-04",
+          pageViews: 2,
+          uniqueUsers: 1,
+          sessions: 1,
+          averageSessionSeconds: 30,
+        },
+      ],
+      3,
+      "UTC",
+      NOW
+    );
+
+    expect(daily.map((day) => day.date)).toEqual([
+      "2026-12-02",
+      "2026-12-03",
+      "2026-12-04",
+    ]);
+    expect(daily.at(-1)?.pageViews).toBe(2);
   });
 });
 
@@ -479,6 +681,14 @@ describe("customization analytics endpoint", () => {
       (
         await post(
           { recordName: "a') OR 1=1 --", id: ID },
+          sessionKeyFor(OWNER)
+        )
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await post(
+          { recordName: OWNER, id: ID, timeZone: "Mars/Olympus_Mons" },
           sessionKeyFor(OWNER)
         )
       ).status
