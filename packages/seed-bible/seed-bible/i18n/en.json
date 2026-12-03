@@ -692,6 +692,7 @@
   "create-playlist-menu-item": "Playlist",
   "create-custom-branding-menu-item": "Custom Branding",
   "annotate-title": "Annotate {{location}}",
+  "with-translation": "{{label}} • {{translation}}",
   "annotation-options": "Annotation options",
   "edit-annotation": "Edit",
   "delete-annotation": "Delete",

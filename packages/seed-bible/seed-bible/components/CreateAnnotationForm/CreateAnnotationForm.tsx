@@ -116,6 +116,13 @@ function CreateAnnotationTitle(props: {
     login
   );
 
+  const label = editing.data.replyTo
+    ? replyLabel
+    : t("annotate-title", {
+        location: annotationLocationLabel(editing, tabs),
+        defaultValue: "Annotate {{location}}",
+      });
+
   return (
     <div className="sb-discover-title-row">
       <IconButton
@@ -126,13 +133,13 @@ function CreateAnnotationTitle(props: {
         }}
       />
       <span className="sb-discover-title" dir="auto">
-        {editing.data.replyTo
-          ? replyLabel
-          : t("annotate-title", {
-              location: annotationLocationLabel(editing, tabs),
-              defaultValue: "Annotate {{location}}",
-            })}
-        {translation ? ` • ${translation}` : null}
+        {translation
+          ? t("with-translation", {
+              label,
+              translation,
+              defaultValue: "{{label}} • {{translation}}",
+            })
+          : label}
       </span>
     </div>
   );

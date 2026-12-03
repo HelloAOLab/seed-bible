@@ -472,7 +472,13 @@ function NoteRow(props: {
     item.verses.length > 0
       ? `${bookName} ${item.chapter}:${formatAnnotationVerseNumbers(item.verses)}`
       : `${bookName} ${item.chapter}`;
-  const reference = translation ? `${passage} • ${translation}` : passage;
+  const reference = translation
+    ? t("with-translation", {
+        label: passage,
+        translation,
+        defaultValue: "{{label}} • {{translation}}",
+      })
+    : passage;
   const name = displayName(
     item.userId,
     props.selfUserId,
