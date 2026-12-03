@@ -846,19 +846,25 @@ function DeleteCustomizationButton(props: {
   customization: SeedBibleCustomization;
 }) {
   const { t } = useI18n();
+  const onClick = () =>
+    confirmDeleteCustomization(props.state, props.customization);
+  // In the section list it's a row like the sections, set apart in red.
+  if (!props.state.app.isMobile.value) {
+    return (
+      <SectionNavItem
+        tone="danger"
+        icon="delete"
+        label={t("delete-customization-long", {
+          defaultValue: "Delete Custom Branding",
+        })}
+        selected={false}
+        onClick={onClick}
+      />
+    );
+  }
   return (
-    <Button
-      variant="ghost"
-      tone="danger"
-      icon="delete"
-      className="sb-cz-editor-delete"
-      onClick={() =>
-        confirmDeleteCustomization(props.state, props.customization)
-      }
-    >
-      {t("delete-customization-long", {
-        defaultValue: "Delete Custom Branding",
-      })}
+    <Button variant="ghost" tone="danger" icon="delete" onClick={onClick}>
+      {t("delete-customization", { defaultValue: "Delete" })}
     </Button>
   );
 }
@@ -2042,7 +2048,7 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
   );
 
   return (
-    <div className="sb-settings-page sb-cz-page">
+    <div className="sb-settings-page sb-cz-page sb-cz-variant-page">
       <div className="sb-cz-variant-columns">
         <section className="sb-settings-section sb-cz-body">
           {isMobile && preview}

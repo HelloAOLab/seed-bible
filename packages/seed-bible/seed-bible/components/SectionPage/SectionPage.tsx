@@ -52,13 +52,17 @@ export function SectionNavItem(props: {
   icon?: string;
   /** Shown at the end of the row, such as a count. */
   trailing?: ComponentChildren;
+  /** `danger` for an action that destroys something, set apart in the list. */
+  tone?: "default" | "danger";
   className?: string;
 }) {
   const kind = props.kind ?? "current";
   return (
     <button
       type="button"
-      className={`sb-section-nav-item ${props.className ?? ""}`}
+      className={`sb-section-nav-item ${
+        props.tone === "danger" ? "sb-section-nav-item-danger" : ""
+      } ${props.className ?? ""}`}
       aria-current={kind === "current" && props.selected ? "page" : undefined}
       aria-pressed={kind === "pressed" ? props.selected : undefined}
       onClick={props.onClick}

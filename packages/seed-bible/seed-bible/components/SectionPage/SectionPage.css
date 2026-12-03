@@ -77,6 +77,14 @@
   font-weight: 600;
 }
 
+.sb-section-nav-item-danger {
+  color: var(--sb-danger-color);
+}
+
+.sb-section-nav-item-danger:hover {
+  background: color-mix(in srgb, var(--sb-danger-color), transparent 92%);
+}
+
 .sb-section-nav-item-label {
   flex: 1;
   min-width: 0;

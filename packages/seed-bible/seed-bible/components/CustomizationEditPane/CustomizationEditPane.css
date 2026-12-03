@@ -159,17 +159,38 @@
 }
 
 /* The sections were laid out for a narrow pane, whose padding they carry;
-   here the page around them already has its own. */
+   here the page around them already has its own. The width goes on the
+   whole section, so its footer lines up with what's above it. */
 .sb-cz-editor-main .sb-settings-page {
+  max-width: 44rem;
   padding: 0;
 }
 
 .sb-cz-editor-main .sb-settings-section {
-  max-width: 44rem;
+  max-width: none;
 }
 
-.sb-cz-editor-delete {
-  align-self: flex-start;
+/* A theme's controls at the usual width, plus the preview column. */
+.sb-cz-editor-main .sb-cz-variant-page {
+  max-width: 66rem;
+}
+
+/* In the pane these were inset to line up with text inside the cards; here
+   they line up with the fields and the section heading instead. */
+.sb-cz-editor-main .sb-cz-intro,
+.sb-cz-editor-main .sb-cz-group > .sb-settings-subheading {
+  padding-inline: 0;
+}
+
+/* In the pane the footer is pinned to the bottom edge. The page keeps room
+   below its content for the reader toolbar, so pinned here it would hang
+   above the bottom with the section scrolling past beneath it. It ends the
+   section instead. */
+.sb-cz-editor-main .sb-cz-footer {
+  position: static;
+  margin: 0.5rem 0 0;
+  padding: 1rem 0 0;
+  background: none;
 }
 
 .sb-cz-variant-columns {
@@ -182,6 +203,7 @@
 .sb-cz-variant-columns > .sb-cz-body {
   flex: 1 1 26rem;
   min-width: 0;
+  max-width: 44rem;
 }
 
 .sb-cz-variant-preview {
