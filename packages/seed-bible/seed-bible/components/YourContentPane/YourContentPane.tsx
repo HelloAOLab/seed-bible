@@ -610,8 +610,10 @@ function SaveCard(props: {
             onClick={() =>
               runSaveChange(
                 state,
-                t,
-                state.saves.removeSaveFromCategory(save.id, props.folder)
+                state.saves.removeSaveFromCategory(save.id, props.folder),
+                t("remove-from-folder-failed", {
+                  defaultValue: "Couldn't remove it from the folder.",
+                })
               )
             }
           >

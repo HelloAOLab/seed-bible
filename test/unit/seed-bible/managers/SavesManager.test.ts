@@ -16,7 +16,7 @@ import {
   type OfflineRecordStore,
 } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
-import { signal } from "@preact/signals";
+import { effect, signal } from "@preact/signals";
 import type { Mock, Mocked } from "vitest";
 
 function createSave(overrides: Partial<Save> = {}): Save {
@@ -2611,34 +2611,95 @@ describe("SavesManager", () => {
     }
   });
 
-  it("waits for a running load instead of reading the server alongside it on reconnect", async () => {
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
+  it("builds a change waiting when device storage fails on the reloaded list, not an empty one", async () => {
+    setRecords({
+      saves: {
+        saves: [
+          createSave({ id: "a" }),
+          createSave({ id: "b", bookId: "EXO" }),
+        ],
+        categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+      },
     });
-    getDataMock.mockImplementation(async () => {
-      await held;
-      return NOT_FOUND;
-    });
-    const savesReads = () =>
-      getDataMock.mock.calls.filter(([, address]) => address === "saves");
-
+    // Device storage that works until it doesn't, as IndexedDB can mid-session.
+    const device = createInMemoryRecordStore<SavesPayload>();
+    let broken = false;
+    store = {
+      ...device,
+      update: (owner, address, change) =>
+        broken
+          ? Promise.reject(new Error("IndexedDB failed"))
+          : device.update(owner, address, change),
+    };
     const manager = createManager();
     await flushPromises();
-    expect(savesReads()).toHaveLength(1);
+    const shown: string[][] = [];
+    const stop = effect(() => {
+      shown.push(manager.saves.value.map((save) => save.bookId));
+    });
 
-    // The connection drops and comes back while the sign-in load still waits.
-    window.dispatchEvent(new Event("offline"));
-    window.dispatchEvent(new Event("online"));
-    await flushPromises();
-    expect(savesReads()).toHaveLength(1);
-
-    release();
+    broken = true;
+    const first = manager.addSave("BSB", "PSA", 23);
+    const second = manager.addSave("BSB", "JHN", 3);
+    await expect(first).rejects.toThrow();
+    expect(await second).toBe(true);
     await settle(manager);
+    stop();
 
-    // The reload still runs once the first is done, so the server is read.
-    expect(savesReads()).toHaveLength(2);
-    expect(manager.categories.value).toEqual([{ name: DEFAULT_SAVE_CATEGORY }]);
+    // The screen never showed the waiting save on its own.
+    expect(shown.filter((books) => !books.includes("GEN"))).toEqual([]);
+    expect(manager.saves.value.map((save) => save.bookId).sort()).toEqual(
+      ["EXO", "GEN", "JHN"].sort()
+    );
+  });
+
+  describe("a load that never finishes", () => {
+    const folders = [{ name: DEFAULT_SAVE_CATEGORY }];
+
+    it("doesn't hold up the reload when the connection comes back for real", async () => {
+      setRecords({
+        saves: { saves: [createSave({ id: "a" })], categories: folders },
+      });
+      const manager = createManager();
+      await flushPromises();
+      // Back online through a sign-in page that never answers.
+      getDataMock.mockImplementation(() => new Promise(() => {}));
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+      await flushPromises();
+
+      // The real connection returns, and another device saved meanwhile.
+      setRecords({
+        saves: {
+          saves: [
+            createSave({ id: "a" }),
+            createSave({ id: "b", bookId: "EXO" }),
+          ],
+          categories: folders,
+        },
+      });
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+      await settle(manager);
+
+      expect(manager.saves.value.map((s) => s.id)).toEqual(["a", "b"]);
+    });
+
+    it("doesn't hold up the next account's load", async () => {
+      getDataMock.mockImplementation(() => new Promise(() => {}));
+      const manager = createManager();
+      await flushPromises();
+
+      login.userId.value = null;
+      setRecords({
+        saves: { saves: [createSave({ id: "theirs" })], categories: folders },
+      });
+      login.userId.value = "user-2";
+      await settle(manager);
+
+      expect(manager.saves.value.map((s) => s.id)).toEqual(["theirs"]);
+      expect(await manager.addSave("BSB", "PSA", 23)).toBe(true);
+    });
   });
 
   it("refuses offline changes where the browser has no device storage", async () => {

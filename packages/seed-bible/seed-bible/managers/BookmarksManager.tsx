@@ -381,28 +381,10 @@ export function createBookmarksManager(
    * callers either don't wait (the effects below) or go by whether the user
    * ended up loaded (`ensureLoaded`).
    */
-  /** The load running right now, if any; cleared as soon as it ends. */
-  let loadInFlight: Promise<void> | null = null;
-
   const startLoad = (userId: string): Promise<void> => {
-    // One started while another is still running (coming back online during
-    // the sign-in load, say) waits for it rather than reading the server a
-    // second time alongside it. It still runs: the running one may have
-    // started offline and never reached the server. With nothing running it
-    // starts straight away.
-    const running = loadInFlight;
-    const load = (
-      running
-        ? running.then(() => loadBookmarks(userId))
-        : loadBookmarks(userId)
-    )
-      .catch((error: unknown) => {
-        console.warn("Could not load bookmarks.", error);
-      })
-      .finally(() => {
-        if (loadInFlight === load) loadInFlight = null;
-      });
-    loadInFlight = load;
+    const load = loadBookmarks(userId).catch((error: unknown) => {
+      console.warn("Could not load bookmarks.", error);
+    });
     loadPromise = load;
     return load;
   };

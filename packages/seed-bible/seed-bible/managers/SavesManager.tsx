@@ -204,6 +204,9 @@ interface SavesList {
   legacyMigratedThrough?: number;
 }
 
+/** What a queued change reports when it finds the list no longer loaded. */
+const NOT_LOADED = Symbol("not loaded");
+
 function isPlaylistSave(entry: SaveEntry): entry is PlaylistSave {
   return entry.type === "playlist";
 }
@@ -1131,26 +1134,10 @@ export function createSavesManager(
    * callers either don't wait (the effects below) or go by whether the user
    * ended up loaded (`ensureLoaded`).
    */
-  /** The load running right now, if any; cleared as soon as it ends. */
-  let loadInFlight: Promise<void> | null = null;
-
   const startLoad = (userId: string): Promise<void> => {
-    // One started while another is still running (coming back online during
-    // the sign-in load, say) waits for it rather than reading the server a
-    // second time alongside it. It still runs: the running one may have
-    // started offline and never reached the server. With nothing running it
-    // starts straight away.
-    const running = loadInFlight;
-    const load = (
-      running ? running.then(() => loadSaves(userId)) : loadSaves(userId)
-    )
-      .catch((error: unknown) => {
-        console.warn("Could not load saves.", error);
-      })
-      .finally(() => {
-        if (loadInFlight === load) loadInFlight = null;
-      });
-    loadInFlight = load;
+    const load = loadSaves(userId).catch((error: unknown) => {
+      console.warn("Could not load saves.", error);
+    });
     loadPromise = load;
     return load;
   };
@@ -1235,79 +1222,100 @@ export function createSavesManager(
    * for the server. `change` returns null to leave the list as it is. Resolves
    * whether anything changed; rejects when the change couldn't be kept.
    */
-  const mutate = (
+  const mutate = async (
     change: (current: SavesList) => SavesList | null
-  ): Promise<boolean> =>
-    enqueue(async () => {
-      const userId = login.userId.peek();
-      if (!userId) return false;
-      let next: SavesPayload | null = null;
-      let unchanged: SavesPayload | null = null;
-      let invalid: { error: unknown } | null = null;
-      let unkept = false;
-      await store.update(userId, STORAGE_ADDRESS, (row) => {
-        if (login.userId.peek() !== userId) return undefined;
-        const current = row?.payload ?? emptySavesPayload();
-        try {
-          const changed = change(toSavesList(current));
-          next = changed && toRecord(changed);
-        } catch (error) {
-          // Bad input (a save the schema rejects), not a storage failure.
-          // Thrown out of here it would reject the store write, and the
-          // fallback would read that as broken storage and move saves to
-          // memory for the rest of the session.
-          invalid = { error };
-          return undefined;
-        }
-        if (!next) {
-          unchanged = current;
-          return undefined;
-        }
-        if (inMemoryOnly && !sync.isOnline.peek()) {
-          // Memory is gone when the app closes, and offline the change can't
-          // reach the server first, so it would look saved and then vanish.
-          // Refused here, once there is a change to refuse, so a request that
-          // changes nothing (saving a passage already saved) still succeeds.
-          // Not thrown from here, for the same reason as bad input above.
-          unkept = true;
-          return undefined;
-        }
-        return pendingRow({
-          owner: userId,
-          address: STORAGE_ADDRESS,
-          collection: STORAGE_ADDRESS,
-          payload: next,
-          base: row?.base ?? null,
-          // Strictly later than the row it replaces: the sync engine spots a
-          // change made during a push by this stamp, and two changes inside
-          // one millisecond would otherwise look like the same one.
-          updatedAtMs: Math.max(Date.now(), (row?.updatedAtMs ?? 0) + 1),
-        });
+  ): Promise<boolean> => {
+    const userId = login.userId.peek();
+    if (!userId) return false;
+    const result = await enqueue(() => applyChange(userId, change));
+    if (result !== NOT_LOADED) return result;
+    // Device storage failed while this change waited its turn, and the list
+    // is reloading into memory. Waits for that outside the queue (the reload
+    // goes through it too), then tries once more on the reloaded list.
+    if (!(await ensureLoaded()) || login.userId.peek() !== userId) {
+      return false;
+    }
+    const retried = await enqueue(() => applyChange(userId, change));
+    return retried === NOT_LOADED ? false : retried;
+  };
+
+  /** One run of {@link mutate}'s change, in the queue. */
+  const applyChange = async (
+    userId: string,
+    change: (current: SavesList) => SavesList | null
+  ): Promise<boolean | typeof NOT_LOADED> => {
+    if (login.userId.peek() !== userId) return false;
+    // Unloaded since the change was asked for: device storage failed and the
+    // store is now an empty one in memory. Building on it would show this
+    // one change as the whole list until the reload lands.
+    if (loadedUserId.peek() !== userId) return NOT_LOADED;
+    let next: SavesPayload | null = null;
+    let unchanged: SavesPayload | null = null;
+    let invalid: { error: unknown } | null = null;
+    let unkept = false;
+    await store.update(userId, STORAGE_ADDRESS, (row) => {
+      if (login.userId.peek() !== userId) return undefined;
+      const current = row?.payload ?? emptySavesPayload();
+      try {
+        const changed = change(toSavesList(current));
+        next = changed && toRecord(changed);
+      } catch (error) {
+        // Bad input (a save the schema rejects), not a storage failure.
+        // Thrown out of here it would reject the store write, and the
+        // fallback would read that as broken storage and move saves to
+        // memory for the rest of the session.
+        invalid = { error };
+        return undefined;
+      }
+      if (!next) {
+        unchanged = current;
+        return undefined;
+      }
+      if (inMemoryOnly && !sync.isOnline.peek()) {
+        // Memory is gone when the app closes, and offline the change can't
+        // reach the server first, so it would look saved and then vanish.
+        // Refused here, once there is a change to refuse, so a request that
+        // changes nothing (saving a passage already saved) still succeeds.
+        // Not thrown from here, for the same reason as bad input above.
+        unkept = true;
+        return undefined;
+      }
+      return pendingRow({
+        owner: userId,
+        address: STORAGE_ADDRESS,
+        collection: STORAGE_ADDRESS,
+        payload: next,
+        base: row?.base ?? null,
+        // Strictly later than the row it replaces: the sync engine spots a
+        // change made during a push by this stamp, and two changes inside
+        // one millisecond would otherwise look like the same one.
+        updatedAtMs: Math.max(Date.now(), (row?.updatedAtMs ?? 0) + 1),
       });
-      const failed = invalid as { error: unknown } | null;
-      if (failed) throw failed.error;
-      if (unkept) {
-        throw new Error(
-          "Saves can't be kept on this device; offline changes can't be saved."
-        );
-      }
-      const applied = next as SavesPayload | null;
-      const seen = unchanged as SavesPayload | null;
-      if (!applied) {
-        // Nothing to change, judged from the stored list. The screen can lag
-        // it (a sync's refresh may still be queued behind this), so show what
-        // the decision was made from: callers like `addSave` read the screen
-        // to say whether the passage is saved.
-        if (seen && login.userId.peek() === userId) show(seen);
-        return false;
-      }
-      // A sign-out while the save finished has already emptied the screen; the
-      // saved row stays on the device for that account, as unsent changes do.
-      if (login.userId.peek() !== userId) return true;
-      show(applied);
-      sync.notifyLocalChange();
-      return true;
     });
+    const failed = invalid as { error: unknown } | null;
+    if (failed) throw failed.error;
+    if (unkept) {
+      throw new Error(
+        "Saves can't be kept on this device; offline changes can't be saved."
+      );
+    }
+    const applied = next as SavesPayload | null;
+    const seen = unchanged as SavesPayload | null;
+    if (!applied) {
+      // Nothing to change, judged from the stored list. The screen can lag
+      // it (a sync's refresh may still be queued behind this), so show what
+      // the decision was made from: callers like `addSave` read the screen
+      // to say whether the passage is saved.
+      if (seen && login.userId.peek() === userId) show(seen);
+      return false;
+    }
+    // A sign-out while the save finished has already emptied the screen; the
+    // saved row stays on the device for that account, as unsent changes do.
+    if (login.userId.peek() !== userId) return true;
+    show(applied);
+    sync.notifyLocalChange();
+    return true;
+  };
 
   const expand = (names: readonly string[]): void => {
     const next = new Set(expandedCategories.value);

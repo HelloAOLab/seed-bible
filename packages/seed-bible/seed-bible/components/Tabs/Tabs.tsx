@@ -1210,14 +1210,12 @@ export function SaveStarIcon(props: {
  */
 export function runSaveChange(
   state: SeedBibleState,
-  t: ReturnType<typeof useI18n>["t"],
-  change: Promise<unknown>
+  change: Promise<unknown>,
+  failureMessage: string
 ): void {
   change.catch((error: unknown) => {
     console.warn("Failed to change saves:", error);
-    state.app.toast(
-      t("save-failed", { defaultValue: "Couldn't save. Please try again." })
-    );
+    state.app.toast(failureMessage);
   });
 }
 
@@ -1794,7 +1792,7 @@ function SaveCategoryPickerContent(props: {
     } catch (error) {
       console.warn("Failed to remove save:", error);
       state.app.toast(
-        t("save-failed", { defaultValue: "Couldn't save. Please try again." })
+        t("delete-save-failed", { defaultValue: "Couldn't delete the save." })
       );
     } finally {
       isSaving.value = false;
@@ -2090,8 +2088,14 @@ function RemoveSaveMenuItem(props: {
       onClick={() => {
         runSaveChange(
           state,
-          t,
-          state.saves.removeSaveFromCategory(save.id, folderName)
+          state.saves.removeSaveFromCategory(save.id, folderName),
+          inOtherFolders
+            ? t("remove-from-folder-failed", {
+                defaultValue: "Couldn't remove it from the folder.",
+              })
+            : t("delete-save-failed", {
+                defaultValue: "Couldn't delete the save.",
+              })
         );
       }}
     >
@@ -2265,7 +2269,11 @@ function SavesSection(props: SavesSectionProps) {
     renamingCategory.value = null;
     renameValue.value = "";
     if (!next || next === oldName) return;
-    runSaveChange(state, t, saves.renameCategory(oldName, next));
+    runSaveChange(
+      state,
+      saves.renameCategory(oldName, next),
+      t("save-failed", { defaultValue: "Couldn't save. Please try again." })
+    );
   };
 
   return (
@@ -2707,7 +2715,11 @@ export function Tabs(props: TabsProps) {
       while (existing.has(name)) {
         name = `${base} ${n++}`;
       }
-      runSaveChange(state, t, saves.createCategory(name));
+      runSaveChange(
+        state,
+        saves.createCategory(name),
+        t("save-failed", { defaultValue: "Couldn't save. Please try again." })
+      );
     };
 
     return (

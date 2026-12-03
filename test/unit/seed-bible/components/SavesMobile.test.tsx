@@ -371,7 +371,7 @@ describe("mobile saves screen", () => {
         window.dispatchEvent(new Event("online"));
       }
 
-      expect(toast).toHaveBeenCalledWith("Couldn't save. Please try again.");
+      expect(toast).toHaveBeenCalledWith("Couldn't delete the save.");
       expect(closeModal).not.toHaveBeenCalled();
       expect(state.saves.saves.value).toHaveLength(1);
     });
@@ -604,7 +604,7 @@ describe("mobile saves screen", () => {
       window.dispatchEvent(new Event("online"));
     }
 
-    expect(toast).toHaveBeenCalledWith("Couldn't save. Please try again.");
+    expect(toast).toHaveBeenCalledWith("Couldn't remove it from the folder.");
     expect(state.saves.saves.value[0]?.categories).toEqual([
       "My Saves",
       "Sermon prep",

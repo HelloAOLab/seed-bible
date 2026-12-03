@@ -338,31 +338,28 @@ describe("BookmarksManager", () => {
     expect(manager.bookmarks.value[0]).toMatchObject(EXO_3);
   });
 
-  it("waits for a running load instead of reading the server alongside it on reconnect", async () => {
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    getDataMock.mockImplementation(async () => {
-      await held;
-      return NOT_FOUND;
-    });
-
+  it("doesn't let a load that never finishes hold up the reload when the connection comes back", async () => {
+    records = { readingBookmarks: { bookmarks: [aBookmark({ id: "a" })] } };
     const manager = createManager();
     await flushPromises();
-    expect(getDataMock).toHaveBeenCalledTimes(1);
-
-    // The connection drops and comes back while the sign-in load still waits.
+    // Back online through a sign-in page that never answers.
+    getDataMock.mockImplementation(() => new Promise(() => {}));
     window.dispatchEvent(new Event("offline"));
     window.dispatchEvent(new Event("online"));
     await flushPromises();
-    expect(getDataMock).toHaveBeenCalledTimes(1);
 
-    release();
+    // The real connection returns, and another device added one meanwhile.
+    records = {
+      readingBookmarks: {
+        bookmarks: [aBookmark({ id: "a" }), aBookmark({ id: "b" })],
+      },
+    };
+    serveRecords();
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
     await settle(manager);
 
-    // The reload still runs once the first is done, so the server is read.
-    expect(getDataMock).toHaveBeenCalledTimes(2);
+    expect(manager.bookmarks.value.map((b) => b.id).sort()).toEqual(["a", "b"]);
   });
 
   it("shows another device's changes alongside a change the server refused", async () => {
