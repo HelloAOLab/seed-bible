@@ -1,4 +1,5 @@
 import { createBibleSelectorState } from "../managers/BibleSelectorManager";
+import { startInlineVideoAutoPause } from "./inlineVideoAutoPause";
 import type { BibleSelectorState } from "../managers/BibleSelectorManager";
 import {
   createBibleDataManager,
@@ -34,6 +35,7 @@ import {
   type SharedPageModalAction,
 } from "../components/SharedPageModal/SharedPageModal";
 import { PlaylistPagePane } from "../components/PlaylistPagePane/PlaylistPagePane";
+import { openSaveModalForPlaylist } from "../components/Tabs/Tabs";
 import { PlaylistFinishedPane } from "../components/PlaylistFinishedPane/PlaylistFinishedPane";
 import {
   openDeletePlaylistConfirm,
@@ -95,6 +97,12 @@ import {
   FriendsPaneTitle,
 } from "../components/FriendsPane/FriendsPane";
 import { setupFriendLinks } from "../components/FriendsPane/FriendLinkPrompts";
+import {
+  ADMIN_PANE_ID,
+  AdminPage,
+  AdminPaneTitle,
+} from "../components/AdminPage/AdminPage";
+import { createAdminManager, type AdminManager } from "./AdminManager";
 import {
   EXTENSIONS_PANE_ID,
   ExtensionsPage,
@@ -197,6 +205,8 @@ import {
 } from "../managers/HighlightsManager";
 import {
   createSavesManager,
+  playlistOfSave,
+  type PlaylistSave,
   type SavesManager,
 } from "../managers/SavesManager";
 import {
@@ -618,6 +628,8 @@ export interface SeedBibleState {
    * highlights, notes, playlists, reading plans and reading history are shown.
    */
   friends: FriendsManager;
+  /** Access to the Admin page and the admin users it manages. */
+  admin: AdminManager;
   /** The profile behind the `?addFriend=` link the app was opened with, for its link preview. */
   friendLinkPreview: FriendLinkPreviewLoader;
   /** Annotation manager for notes/metadata. */
@@ -710,6 +722,13 @@ export interface SeedBibleState {
   openFriends: () => void;
   /** Closes Friends (clears `friends` from the URL). */
   closeFriends: () => void;
+
+  /** True when the full-screen Admin page is showing. */
+  isAdminOpen: ReadonlySignal<boolean>;
+  /** Opens the Admin page (reflected in the URL as `?admin=open`). */
+  openAdmin: () => void;
+  /** Closes the Admin page (clears `admin` from the URL). */
+  closeAdmin: () => void;
 
   /** True when the full-screen Extensions page is showing (desktop). */
   isExtensionsOpen: ReadonlySignal<boolean>;
@@ -995,6 +1014,7 @@ export function createSeedBibleState(
     }
   });
   const friends = createFriendsManager(os, login);
+  const admin = createAdminManager(os, login);
   const friendLinkPreview = createFriendLinkPreviewLoader({
     login,
     navigation,
@@ -1043,7 +1063,11 @@ export function createSeedBibleState(
   );
   const chats = createChatsManager(login, i18n, selectedTabTranslationBooks);
   const sidebar = createSidebar({ navigation, chatsManager: chats });
-  const discover = createDiscoverManager();
+  // Both are read only when a video starts playing, after setup finishes.
+  const discover = createDiscoverManager({
+    selectedTabId: () => tabs.selectedTabId.peek(),
+    isCompactReader: () => isCompactReader.peek(),
+  });
   const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
   const customContent = createCustomContentManager({
     os,
@@ -1328,6 +1352,24 @@ export function createSeedBibleState(
     friendsOpen.value = false;
   };
 
+  // The full-screen Admin page, bound to `?admin=open`. Kept out of SSR
+  // like Profile below: it renders account data.
+  const adminOpen = signal(
+    import.meta.env.SSR
+      ? false
+      : navigation.currentUrl.value.searchParams.get("admin") === "open"
+  );
+  const isAdminOpen = computed(() => adminOpen.value);
+  const openAdmin = () => {
+    if (today.isOpen.peek()) {
+      today.close();
+    }
+    adminOpen.value = true;
+  };
+  const closeAdmin = () => {
+    adminOpen.value = false;
+  };
+
   // The full-screen Extensions page, bound to `?extensions=open` and, while
   // one extension's page is showing, `?extension=<id>`.
   const extensionsOpen = signal(
@@ -1447,6 +1489,14 @@ export function createSeedBibleState(
       },
       set value(newValue) {
         friendsOpen.value = newValue === "open";
+      },
+    },
+    admin: {
+      get value() {
+        return adminOpen.value ? "open" : null;
+      },
+      set value(newValue) {
+        adminOpen.value = newValue === "open";
       },
     },
     extensions: {
@@ -1968,6 +2018,26 @@ export function createSeedBibleState(
       return [preferred];
     }
     return tabsLayout.slots.value;
+  });
+
+  const disposeInlineVideoAutoPause = startInlineVideoAutoPause({
+    discover,
+    audioPlayback,
+    readerCovered: computed(
+      () =>
+        isCompactReader.value &&
+        (panes.panes.value.length > 0 ||
+          sidebar.isMobileOpen.value ||
+          sidebar.isChatPanelOpen.value ||
+          selector.isOpen.value)
+    ),
+    onScreenTabIds: computed(() =>
+      effectiveSlots.value.flatMap((slot) => (slot.tab ? [slot.tab.id] : []))
+    ),
+    openTabIds: computed(() => tabs.tabs.value.map((tab) => tab.id)),
+    isPlaylistPlaying: computed(() => !!playlists.playing.value),
+    pauseInBackground: isCompactReader,
+    document: typeof document === "undefined" ? undefined : document,
   });
 
   const effectiveSlotLayout = computed<TabSlotLayoutId>(() => {
@@ -4043,6 +4113,7 @@ export function createSeedBibleState(
     saves,
     bookmarks,
     friends,
+    admin,
     friendLinkPreview,
     annotations,
     chats,
@@ -4077,6 +4148,9 @@ export function createSeedBibleState(
     isFriendsOpen,
     openFriends,
     closeFriends,
+    isAdminOpen,
+    openAdmin,
+    closeAdmin,
     isExtensionsOpen,
     extensionsPageEntryId,
     openExtensions,
@@ -4108,6 +4182,7 @@ export function createSeedBibleState(
       i18n.dispose();
       disposeReadingTicker();
       disposeLayoutAttribute();
+      disposeInlineVideoAutoPause();
     },
     app: {
       createSharedSession: handleCreateSharedSession,
@@ -4413,6 +4488,7 @@ export function createSeedBibleState(
       onContinuePlaylist={continuePlaylistFromProfile}
       onOpenYourContent={openYourContent}
       onOpenFriends={openFriends}
+      onOpenAdmin={openAdmin}
     />
   );
   const renderProfilePaneTitle = () => <ProfilePaneTitle />;
@@ -4489,6 +4565,12 @@ export function createSeedBibleState(
       closeYourContent();
       closeProfile();
       playlists.openPlaylistPage(playlist);
+    });
+  const openSavedPlaylistFromContent = (save: PlaylistSave) =>
+    navigation.batchWrites(() => {
+      closeYourContent();
+      closeProfile();
+      playlists.openPlaylistPageFor(playlistOfSave(save));
     });
   const editPlaylistFromContent = (playlist: Playlist) =>
     navigation.batchWrites(() => {
@@ -4581,6 +4663,7 @@ export function createSeedBibleState(
       onOpenPassage={openPassageFromContent}
       onOpenAnnotationThread={openAnnotationThreadFromContent}
       onPlayPlaylist={playPlaylistFromContent}
+      onOpenSavedPlaylist={openSavedPlaylistFromContent}
       onEditPlaylist={editPlaylistFromContent}
       onEditAnnotation={editAnnotationFromContent}
       onCreatePlaylist={createPlaylistFromContent}
@@ -4617,8 +4700,8 @@ export function createSeedBibleState(
   });
 
   // Playlist history, another fullscreen screen reached from Profile.
-  // Playing a row leaves once playback has started, so the reader (and, on
-  // desktop, the playlist player) is what's in front.
+  // Choosing a row leaves once its playlist's page is open, so that page is
+  // what's in front.
   const leavePlaylistHistory = () => {
     closePlaylistHistory();
     closeProfile();
@@ -4675,6 +4758,31 @@ export function createSeedBibleState(
     );
     if (!paneOpen && isFriendsOpen.peek()) {
       closeFriends();
+    }
+  });
+
+  const renderAdminPane = () => <AdminPage state={state} />;
+  const renderAdminPaneTitle = () => <AdminPaneTitle />;
+
+  effect(() => {
+    if (isAdminOpen.value) {
+      panes.openPane({
+        id: ADMIN_PANE_ID,
+        placement: "fullscreen",
+        title: renderAdminPaneTitle,
+        component: renderAdminPane,
+      });
+    } else {
+      panes.closePane(ADMIN_PANE_ID); // no-op when already closed
+    }
+  });
+
+  effect(() => {
+    const paneOpen = panes.panes.value.some(
+      (pane) => pane.id === ADMIN_PANE_ID
+    );
+    if (!paneOpen && isAdminOpen.peek()) {
+      closeAdmin();
     }
   });
 
@@ -4795,6 +4903,7 @@ export function createSeedBibleState(
     };
     const isOwner =
       !!login.userId.value && playlist.authorUserId === login.userId.value;
+    const resume = playlists.playlistPageResume.value;
     return (
       <PlaylistPagePane
         playlist={playlist}
@@ -4804,7 +4913,16 @@ export function createSeedBibleState(
           return book?.name ?? book?.commonName ?? bookId;
         }}
         onStart={startSharedPage}
+        {...(resume
+          ? {
+              onContinue: playlists.continuePlaylistPage,
+              resumeItemIndex: resume.itemIndex,
+            }
+          : {})}
+        progressLoading={playlists.playHistoryLoading.value}
         onBack={leave}
+        isSaved={saves.isPlaylistSaved(playlist.recordName, playlist.id)}
+        onSave={() => openSaveModalForPlaylist(state, playlist)}
         onShare={() => sharePlaylist(playlist)}
         {...(isOwner
           ? {

@@ -1,5 +1,6 @@
 import type { JSX, VNode } from "preact";
 import {
+  batch,
   computed,
   signal,
   type ReadonlySignal,
@@ -144,6 +145,20 @@ export interface DiscoverScrollTarget {
   tabId?: string;
 }
 
+/**
+ * A video the reader chose to watch beside the scripture instead of in a
+ * modal. See {@link DiscoverManager.playInline}.
+ */
+export interface DiscoverInlineVideo {
+  /** Identifies the video; playing the same id again leaves the player as is. */
+  id: string;
+  title: string;
+  /** A YouTube or Vimeo watch link, or a direct video file. */
+  url: string;
+  /** Shown under the title, e.g. "Bible Project". */
+  author?: string;
+}
+
 export interface DiscoverManager {
   /**
    * Adds a provider, replacing any earlier one with the same `id`. Returns a
@@ -209,6 +224,57 @@ export interface DiscoverManager {
    * by the annotations section to scroll to that verse's group, then cleared.
    */
   scrollToVerse: Signal<DiscoverScrollTarget | null>;
+
+  /**
+   * The video playing in the reader's inline player, or null when none is.
+   * It stays open across chapter changes until the reader closes it.
+   */
+  inlineVideo: ReadonlySignal<DiscoverInlineVideo | null>;
+  /**
+   * The tab that was selected when the video started. Its reader keeps the
+   * player while it's on screen, so clicking into the other side of a split
+   * view doesn't move the player and restart it.
+   */
+  inlineVideoTabId: ReadonlySignal<string | null>;
+  /**
+   * Plays a video in the reader instead of a modal: beside the scripture on
+   * wide screens and phones held sideways, above it on phones held upright.
+   * Replaces whatever video was playing there. Playing the video that's
+   * already open from another tab moves it to that tab. On a phone it also
+   * closes the Discover pane, which would otherwise cover the player.
+   */
+  playInline: (video: DiscoverInlineVideo) => void;
+  /** Closes the inline player. */
+  closeInlineVideo: () => void;
+  /**
+   * Whether the inline video is paused: by the app (the reader was covered,
+   * the video's tab left the screen, something else started playing, the app
+   * went to the background) or by the reader with the player's own controls.
+   * A paused player that is drawn again doesn't start by itself, and tapping
+   * the video again plays it.
+   */
+  inlineVideoPaused: ReadonlySignal<boolean>;
+  /** Pauses the inline video (see {@link inlineVideoPaused}). */
+  pauseInlineVideo: () => void;
+  /**
+   * Goes up on every {@link pauseInlineVideo}, even one that finds the video
+   * already paused: the player sends its pause again, in case it was started
+   * without telling the page (a video site that never answers its messages).
+   */
+  inlineVideoPauses: ReadonlySignal<number>;
+  /**
+   * Goes up whenever a play starts the inline video, including tapping it
+   * again while it's paused. The reader rebuilds the player when it changes,
+   * so the new one starts playing from where the last one was.
+   */
+  inlineVideoStarts: ReadonlySignal<number>;
+  /** Records that the inline video is playing again, e.g. the reader pressed play. */
+  markInlineVideoPlaying: () => void;
+  /**
+   * Records that the player paused itself, e.g. the reader pressed its pause
+   * button. Unlike {@link pauseInlineVideo} nothing is sent back to it.
+   */
+  markInlineVideoPaused: () => void;
 }
 
 /** How many distinct chapters (including UI locale) stay cached per session. */
@@ -259,7 +325,19 @@ function registerById<T extends { id: string }>(
   };
 }
 
-export function createDiscoverManager(): DiscoverManager {
+/**
+ * App state the manager reads when a video starts playing inline. Functions
+ * rather than signals because the tabs and the layout are set up after this
+ * manager, which the tabs manager needs.
+ */
+export interface DiscoverManagerOptions {
+  selectedTabId?: () => string | null;
+  isCompactReader?: () => boolean;
+}
+
+export function createDiscoverManager(
+  options: DiscoverManagerOptions = {}
+): DiscoverManager {
   const providers = signal<readonly DiscoverProvider[]>([]);
   const registeredContentTypes = signal<
     readonly DiscoverContentTypeDefinition[]
@@ -276,6 +354,11 @@ export function createDiscoverManager(): DiscoverManager {
   const view = signal<DiscoverView>(null);
   const isDiscoverOpen = computed(() => !!view.value);
   const scrollToVerse = signal<DiscoverScrollTarget | null>(null);
+  const inlineVideo = signal<DiscoverInlineVideo | null>(null);
+  const inlineVideoTabId = signal<string | null>(null);
+  const inlineVideoPaused = signal(false);
+  const inlineVideoPauses = signal(0);
+  const inlineVideoStarts = signal(0);
   // One answer per provider per chapter. Later registrations and a return
   // visit reuse it; a failed lookup is dropped so the next visit can retry.
   // `chapterOrder` is oldest first and caps how many chapter keys we keep,
@@ -420,6 +503,54 @@ export function createDiscoverManager(): DiscoverManager {
     isDiscoverOpen,
     resolveActualView,
     scrollToVerse,
+
+    inlineVideo,
+    inlineVideoTabId,
+    playInline(video: DiscoverInlineVideo) {
+      batch(() => {
+        if (options.isCompactReader?.()) {
+          view.value = null;
+        }
+        const tabId = options.selectedTabId?.() ?? null;
+        if (inlineVideo.peek()?.id === video.id) {
+          // Played again from another tab's Discover panel it moves there, and
+          // tapped again while paused it plays; playing already, it's left be.
+          const moved = tabId !== inlineVideoTabId.peek();
+          if (!moved && !inlineVideoPaused.peek()) return;
+          inlineVideoTabId.value = tabId;
+          inlineVideoPaused.value = false;
+          inlineVideoStarts.value = inlineVideoStarts.peek() + 1;
+          return;
+        }
+        inlineVideoTabId.value = tabId;
+        inlineVideo.value = video;
+        inlineVideoPaused.value = false;
+        inlineVideoStarts.value = inlineVideoStarts.peek() + 1;
+      });
+    },
+    closeInlineVideo() {
+      batch(() => {
+        inlineVideo.value = null;
+        inlineVideoTabId.value = null;
+        inlineVideoPaused.value = false;
+      });
+    },
+    inlineVideoPaused,
+    inlineVideoPauses,
+    inlineVideoStarts,
+    pauseInlineVideo() {
+      if (!inlineVideo.peek()) return;
+      batch(() => {
+        inlineVideoPaused.value = true;
+        inlineVideoPauses.value = inlineVideoPauses.peek() + 1;
+      });
+    },
+    markInlineVideoPaused() {
+      if (inlineVideo.peek()) inlineVideoPaused.value = true;
+    },
+    markInlineVideoPlaying() {
+      if (inlineVideo.peek()) inlineVideoPaused.value = false;
+    },
 
     async *discover(
       context: DiscoverContext

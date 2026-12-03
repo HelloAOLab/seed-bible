@@ -2207,8 +2207,13 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     // when the reader is scrolled down (`body.sb-scroll-hide-bars`): the
     // phone's tab bar, under the chapter pill. Chrome riding on the pill (the
     // playlist editor's bars) drops by this much with it.
-    const write = (chromePx: number, tabsPx = 0) => {
-      const next = `${chromePx + BOTTOM_CHROME_GAP_PX}px/${tabsPx}px`;
+    // `--sb-reader-bottom-bars` is the chrome's height without the mobile
+    // verse sheet: it keeps its last value while the sheet is open, for things
+    // that should stay put and be covered by the sheet rather than resize
+    // every time a verse is tapped (the inline video docked on a sideways
+    // phone).
+    const write = (chromePx: number, tabsPx = 0, isVerseSheet = false) => {
+      const next = `${chromePx + BOTTOM_CHROME_GAP_PX}px/${tabsPx}px/${isVerseSheet}`;
       if (next === lastValue) return;
       lastValue = next;
       root.style.setProperty(
@@ -2217,6 +2222,9 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       );
       root.style.setProperty("--sb-reader-bottom-chrome", `${chromePx}px`);
       root.style.setProperty("--sb-reader-bottom-tabs", `${tabsPx}px`);
+      if (!isVerseSheet) {
+        root.style.setProperty("--sb-reader-bottom-bars", `${chromePx}px`);
+      }
     };
 
     // The session group bar also sits outside its host's box (on top of the
@@ -2241,7 +2249,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     const measure = () => {
       const verse = verseToolbarRef.current;
       if (verse?.classList.contains("sb-verse-toolbar-mobile")) {
-        write(verse.offsetHeight);
+        write(verse.offsetHeight, 0, true);
         return;
       }
 
@@ -2336,6 +2344,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       root.style.removeProperty("--sb-reader-bottom-inset");
       root.style.removeProperty("--sb-reader-bottom-chrome");
       root.style.removeProperty("--sb-reader-bottom-tabs");
+      root.style.removeProperty("--sb-reader-bottom-bars");
     };
   }, []);
 
@@ -2423,6 +2432,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       if (target.closest(".sb-verse-toolbar")) return;
       if (target.closest(".sb-pane-side-shell")) return;
       if (target.closest(".sb-bible-reader-discover-panel")) return;
+      if (target.closest(".sb-inline-video")) return;
       if (target.closest(".sb-pane-shell-detached")) return;
       if (target.closest(".sb-context-menu")) return;
       if (target.closest(".sb-tool-context-menu")) return;

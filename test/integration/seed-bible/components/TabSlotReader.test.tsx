@@ -284,6 +284,8 @@ function createMobileState(): SeedBibleState {
       playing: signal(null),
       openingPlayback: signal(false),
       view: signal(null),
+      actualView: signal(null),
+      isMobile: signal(false),
     },
     features: {
       isFeatureEnabled: vi.fn(() => signal(true)),
@@ -346,6 +348,8 @@ function createDesktopState(): SeedBibleState {
       playing: signal(null),
       openingPlayback: signal(false),
       view: signal(null),
+      actualView: signal(null),
+      isMobile: signal(false),
     },
     features: {
       isFeatureEnabled: vi.fn(() => signal(true)),
