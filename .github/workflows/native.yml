@@ -8,11 +8,12 @@
 #   APK for Android, and an iOS Simulator build. Neither needs any signing
 #   secrets, so they also run on forks. They catch native project breakage.
 # - Test releases (every push to `develop`): a signed Android App Bundle and
-#   APK, with the bundle published to Google Play's Internal testing track.
-#   iOS still makes a Simulator build here.
+#   APK, with the bundle published to Google Play's Internal testing track,
+#   and a signed iOS .ipa, uploaded to App Store Connect for TestFlight.
 # - Release builds (every push to `main`, or a manual run with "release"
-#   ticked): a signed Android App Bundle (.aab) and APK, and a signed iOS
-#   App Store .ipa, ready to upload to Google Play and App Store Connect.
+#   ticked): the same signed Android App Bundle (.aab), APK and iOS .ipa,
+#   kept only as artifacts of the run. Nothing is sent to either store, so a
+#   store release stays a deliberate, manual step.
 #
 # A signed build falls back to a check build, with a warning, if that
 # platform's signing secrets aren't configured yet.
@@ -57,7 +58,7 @@
 #                                           profile for org.seedbible.app (it
 #                                           must include Associated Domains)
 #
-#   App Store Connect upload (release builds → TestFlight):
+#   App Store Connect upload (develop → TestFlight):
 #     APP_STORE_CONNECT_API_KEY_ID          the key's Key ID
 #     APP_STORE_CONNECT_API_ISSUER_ID       the Issuer ID shown above the keys
 #     APP_STORE_CONNECT_API_KEY             the downloaded .p8 file's contents,
@@ -330,19 +331,35 @@ jobs:
         working-directory: mobile
         run: pnpm exec cap sync ios
 
+      # release:   signed App Store .ipa, kept as an artifact (main, or a manual release run)
+      # signed:    the same, then uploaded to App Store Connect for TestFlight (develop)
+      # simulator: unsigned Simulator build (pull requests, or no certificate yet)
       - name: Decide build type
         id: mode
         env:
           RELEASE: ${{ needs.web.outputs.release }}
+          SIGNED_BRANCH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/develop' }}
           HAS_CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_BASE64 != '' && secrets.IOS_PROVISIONING_PROFILE_BASE64 != '' }}
+          HAS_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID != '' && secrets.APP_STORE_CONNECT_API_ISSUER_ID != '' && secrets.APP_STORE_CONNECT_API_KEY != '' }}
         run: |
-          if [ "$RELEASE" = "true" ] && [ "$HAS_CERTIFICATE" = "true" ]; then
-            echo "mode=release" >> "$GITHUB_OUTPUT"
+          if [ "$RELEASE" = "true" ]; then
+            WANTED=release
+          elif [ "$SIGNED_BRANCH" = "true" ]; then
+            WANTED=signed
           else
-            if [ "$RELEASE" = "true" ]; then
-              echo "::warning title=iOS release skipped::The iOS signing secrets aren't set, so this is an unsigned Simulator build. See .github/workflows/native.yml."
+            WANTED=simulator
+          fi
+          if [ "$WANTED" != "simulator" ] && [ "$HAS_CERTIFICATE" != "true" ]; then
+            echo "::warning title=iOS signing skipped::The iOS signing secrets aren't set, so this is an unsigned Simulator build. See .github/workflows/native.yml."
+            WANTED=simulator
+          fi
+          echo "mode=$WANTED" >> "$GITHUB_OUTPUT"
+          if [ "$WANTED" = "signed" ]; then
+            if [ "$HAS_API_KEY" = "true" ]; then
+              echo "upload=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning title=TestFlight upload skipped::The App Store Connect API key secrets aren't set, so the .ipa was only saved as an artifact. See .github/workflows/native.yml."
             fi
-            echo "mode=simulator" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build for the iOS Simulator
@@ -367,7 +384,7 @@ jobs:
             "$RUNNER_TEMP/output/SeedBible-simulator.zip"
 
       - name: Install signing certificate and provisioning profile
-        if: steps.mode.outputs.mode == 'release'
+        if: steps.mode.outputs.mode != 'simulator'
         id: signing
         env:
           CERTIFICATE_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_BASE64 }}
@@ -407,7 +424,7 @@ jobs:
           echo "team-id=$TEAM_ID" >> "$GITHUB_OUTPUT"
 
       - name: Archive and export the App Store build
-        if: steps.mode.outputs.mode == 'release'
+        if: steps.mode.outputs.mode != 'simulator'
         working-directory: mobile/ios/App
         env:
           PROFILE_NAME: ${{ steps.signing.outputs.profile-name }}
@@ -457,27 +474,25 @@ jobs:
             ${{ runner.temp }}/output/*.zip
           if-no-files-found: error
 
-      - name: Upload to App Store Connect
-        if: steps.mode.outputs.mode == 'release'
+      # After the artifact upload, so a failed upload still leaves the .ipa
+      # downloadable from the run.
+      - name: Upload to App Store Connect for TestFlight
+        if: steps.mode.outputs.upload == 'true'
         env:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
           PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
         run: |
-          if [ -z "$KEY_ID" ] || [ -z "$ISSUER_ID" ] || [ -z "$PRIVATE_KEY" ]; then
-            echo "::warning title=iOS upload skipped::The App Store Connect API key secrets aren't set, so the .ipa was only saved as an artifact. See .github/workflows/native.yml."
-            exit 0
-          fi
           # altool only takes the key as a file named AuthKey_<id>.p8 in one
           # of a few fixed folders.
           KEY_DIR="$HOME/.appstoreconnect/private_keys"
           mkdir -p "$KEY_DIR"
+          trap 'rm -f "$KEY_DIR/AuthKey_$KEY_ID.p8"' EXIT
           printf '%s\n' "$PRIVATE_KEY" > "$KEY_DIR/AuthKey_$KEY_ID.p8"
           xcrun altool --upload-app --type ios \
             --file "$(ls "$RUNNER_TEMP"/output/*.ipa)" \
             --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
-          rm -f "$KEY_DIR/AuthKey_$KEY_ID.p8"
 
       - name: Remove the signing keychain
-        if: always() && steps.mode.outputs.mode == 'release'
+        if: always() && steps.mode.outputs.mode != 'simulator'
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
