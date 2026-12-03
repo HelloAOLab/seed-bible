@@ -785,6 +785,45 @@ export function CasualOSManager(
     },
 
     /**
+     * Every data item in a record whose address starts with `prefix`.
+     *
+     * Listing pages by "addresses after this one", which only works because
+     * the server returns a record's items sorted by address. So the items
+     * under a prefix sit together: this starts at the prefix and stops at the
+     * first address past it, rather than sweeping the whole record the way
+     * {@link listAllData} does. Throws when a page fails.
+     */
+    listDataWithPrefix: async (
+      recordName: string,
+      prefix: string
+    ): Promise<{ address: string; data: unknown }[]> => {
+      const items: { address: string; data: unknown }[] = [];
+      let lastAddress = prefix;
+      while (true) {
+        const page = await client.listData({
+          recordName,
+          address: lastAddress,
+        });
+        if (!page.success) {
+          console.error("Error listing data:", page);
+          throw new Error(`Error listing data: ${page.errorCode}`);
+        }
+        if (page.items.length === 0) {
+          return items;
+        }
+        for (const item of page.items) {
+          // An item not past the cursor means the server ignored it, and
+          // would hand back the same page forever.
+          if (item.address <= lastAddress || !item.address.startsWith(prefix)) {
+            return items;
+          }
+          items.push({ address: item.address, data: item.data });
+        }
+        lastAddress = page.items[page.items.length - 1]!.address;
+      }
+    },
+
+    /**
      * Every data item in a record, paged by address.
      *
      * The marker-scoped listing above can't answer "everything of mine",

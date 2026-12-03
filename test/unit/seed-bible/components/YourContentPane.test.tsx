@@ -23,6 +23,7 @@ import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/Logi
 import type { Playlist } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
 import type { ContentLoadStatus } from "@packages/seed-bible/seed-bible/managers/YourContentManager";
 import type { GalleryPhoto } from "@packages/seed-bible/seed-bible/managers/UserGalleryManager";
+import { createPublishedExtensionsManager } from "@packages/seed-bible/seed-bible/managers/PublishedExtensionsManager";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { LIGHT_THEME } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
@@ -181,6 +182,12 @@ function bookmark(
 }
 
 interface StateOptions {
+  /** Records under `extension-sets/` in the user's record. */
+  publishedSets?: { address: string; data: unknown }[];
+  /** Makes listing the published extensions fail. */
+  publishedListError?: Error;
+  /** Makes erasing a published set fail with this error code. */
+  publishedEraseError?: string;
   annotations?: Annotation[];
   highlights?: StoredHighlight[];
   saves?: Save[];
@@ -415,8 +422,30 @@ function createState(options: StateOptions = {}) {
     }
   });
   const closePane = vi.fn();
+  // Published extensions run on the real manager, with the records server
+  // faked under it.
+  const listDataWithPrefix = vi.fn(async () => {
+    if (options.publishedListError) throw options.publishedListError;
+    return options.publishedSets ?? [];
+  });
+  const eraseData = vi.fn(async () =>
+    options.publishedEraseError
+      ? { success: false, errorCode: options.publishedEraseError }
+      : { success: true }
+  );
+  const eraseFile = vi.fn(async () => ({ success: true }));
+  const publishedExtensions = createPublishedExtensionsManager({
+    os: { listDataWithPrefix, eraseData, eraseFile } as never,
+    login: login as unknown as LoginManager,
+    navigation: {
+      basePath: "",
+      currentUrl: signal(new URL("https://seedbible.org/")),
+    } as never,
+    recordsEndpoint: "https://records.example.com",
+  });
 
   const state = {
+    publishedExtensions,
     yourContent: {
       query,
       filter,
@@ -473,7 +502,7 @@ function createState(options: StateOptions = {}) {
       deletePlaylist: vi.fn(async () => {}),
     },
     modals: { openModal, closeModal },
-    app: { toast },
+    app: { toast, isMinimalEmbed: signal(false), siteName: signal("") },
     annotations: {
       deleteAnnotationAndRefresh,
       loadVisibleAnnotationsForChapter: vi.fn(
@@ -532,6 +561,9 @@ function createState(options: StateOptions = {}) {
     query,
     filter,
     syncPhotos,
+    listDataWithPrefix,
+    eraseData,
+    eraseFile,
     loadCustomizations,
     removeCustomization,
     getTranslationBooks,
@@ -550,6 +582,26 @@ function customization(id: string, name: string): SeedBibleCustomization {
     extensionSettingDefaults: {},
     extensionSensitiveProxies: {},
   } as unknown as SeedBibleCustomization;
+}
+
+/** A set as `seed-bible-extension-scripts publish` writes it. */
+function publishedSet(id: string, title: string, description = "") {
+  return {
+    address: `extension-sets/${id}`,
+    data: {
+      id,
+      extensions: [
+        {
+          url: `https://files.example.com/${id}.js`,
+          meta: {
+            id,
+            version: "1.2.0",
+            translations: { en: { title, description } },
+          },
+        },
+      ],
+    },
+  };
 }
 
 function photo(
@@ -1395,6 +1447,201 @@ describe("YourContentPane", () => {
       renderPane(state);
 
       expect(sectionTitles()).not.toContain("Images");
+    });
+  });
+
+  describe("published extensions", () => {
+    const rowTitles = () =>
+      Array.from(
+        container.querySelectorAll(
+          ".sb-content-extension .sb-discover-item-title"
+        )
+      ).map((el) => el.textContent);
+
+    /** Lets the list the pane asked for on open arrive. */
+    const settle = () => act(async () => {});
+
+    const openRowMenu = () => {
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            ".sb-content-extension .sb-context-menu-button"
+          )!
+          .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      return Array.from(
+        document.body.querySelectorAll<HTMLElement>(".sb-context-menu-item")
+      );
+    };
+
+    const choose = (label: string) => {
+      const item = openRowMenu().find((el) => el.textContent?.includes(label));
+      if (!item) throw new Error(`${label} was not in the menu.`);
+      act(() => {
+        item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+    };
+
+    it("lists the extensions the user has published, with their version", async () => {
+      const { state, listDataWithPrefix } = createState({
+        publishedSets: [
+          publishedSet("verse-art", "Verse Art", "Turns verses into art"),
+        ],
+      });
+      renderPane(state);
+      await settle();
+
+      expect(listDataWithPrefix).toHaveBeenCalledWith(
+        "user-1",
+        "extension-sets/"
+      );
+      expect(sectionTitles()).toContain("Extensions");
+      expect(rowTitles()).toEqual(["Verse Art"]);
+      expect(
+        container.querySelector(".sb-content-extension")?.textContent
+      ).toContain("Turns verses into art");
+      expect(
+        container.querySelector(".sb-content-extension")?.textContent
+      ).toContain("Version 1.2.0");
+    });
+
+    it("does not look for or show published extensions when signed out", async () => {
+      const { state, listDataWithPrefix } = createState({
+        userId: null,
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      expect(listDataWithPrefix).not.toHaveBeenCalled();
+      expect(sectionTitles()).not.toContain("Extensions");
+    });
+
+    it("matches a search against an extension's title and description", async () => {
+      const { state, query } = createState({
+        publishedSets: [
+          publishedSet("verse-art", "Verse Art", "Turns verses into art"),
+          publishedSet("maps", "Bible Maps", "Places on a map"),
+        ],
+      });
+      renderPane(state);
+      await settle();
+
+      act(() => {
+        query.value = "verses into";
+      });
+      expect(rowTitles()).toEqual(["Verse Art"]);
+
+      act(() => {
+        query.value = "maps";
+      });
+      expect(rowTitles()).toEqual(["Bible Maps"]);
+    });
+
+    it("shares a link that offers to install the extension, without a reading session", async () => {
+      const writeText = vi.fn(async (_text: string) => {});
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText },
+        configurable: true,
+      });
+      const { state, openModal, toast } = createState({
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      choose("Share");
+      const sheet = renderOpenedModal(openModal);
+      expect(sheet.textContent).not.toContain("session");
+
+      await act(async () => {
+        Array.from(sheet.querySelectorAll<HTMLButtonElement>("button"))
+          .find((button) => button.textContent?.includes("Share a link"))!
+          .click();
+      });
+
+      const shared = new URL(writeText.mock.calls[0]![0]);
+      expect(shared.searchParams.get("extensionSet")).toBe(
+        "https://records.example.com/api/v2/records/data?recordName=user-1&address=extension-sets%2Fverse-art"
+      );
+      expect(shared.searchParams.get("autoinstall-verse-art")).toBe("true");
+      await settle();
+      expect(toast).toHaveBeenCalledWith("Extension link copied to clipboard");
+    });
+
+    it("asks before unpublishing, then erases the set and removes the row", async () => {
+      const { state, openModal, eraseData, eraseFile } = createState({
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      choose("Delete");
+      const dialog = renderOpenedModal(openModal);
+      expect(eraseData).not.toHaveBeenCalled();
+      expect(dialog.textContent).toContain(
+        'Unpublish "Verse Art"? Its link will stop working'
+      );
+
+      await confirmDelete(dialog);
+
+      expect(eraseData).toHaveBeenCalledWith(
+        "user-1",
+        "extension-sets/verse-art"
+      );
+      expect(eraseFile).toHaveBeenCalledWith(
+        "user-1",
+        "https://files.example.com/verse-art.js"
+      );
+      expect(sectionTitles()).not.toContain("Extensions");
+    });
+
+    it("says so and keeps the extension when it can't be unpublished", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { state, openModal, toast } = createState({
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+        publishedEraseError: "not_authorized",
+      });
+      renderPane(state);
+      await settle();
+
+      choose("Delete");
+      await confirmDelete(renderOpenedModal(openModal));
+
+      expect(toast).toHaveBeenCalledWith("Couldn't unpublish the extension.");
+      expect(rowTitles()).toEqual(["Verse Art"]);
+    });
+
+    it("says what will show up under the Extensions chip when there are none", async () => {
+      const { state, filter } = createState({ saves: [save("b1")] });
+      filter.value = "extensions";
+      renderPane(state);
+      await settle();
+
+      expect(
+        container.querySelector(".sb-content-status")?.textContent
+      ).toContain("Extensions you publish to your account");
+    });
+
+    it("says the list couldn't load, rather than that there are none, and retries", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { state, filter, listDataWithPrefix } = createState({
+        publishedListError: new Error("offline"),
+      });
+      filter.value = "extensions";
+      renderPane(state);
+      await settle();
+
+      const status = container.querySelector(".sb-content-status");
+      expect(status?.textContent).toContain(
+        "Couldn't load your published extensions."
+      );
+      expect(status?.textContent).not.toContain("will show up here");
+
+      await act(async () => {
+        status!.querySelector<HTMLButtonElement>(".sb-content-retry")!.click();
+      });
+      expect(listDataWithPrefix).toHaveBeenCalledTimes(2);
     });
   });
 

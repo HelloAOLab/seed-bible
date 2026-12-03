@@ -1821,5 +1821,18 @@
   "customization-analytics-show-table": "Show as table",
   "customization-analytics-show-charts": "Show as charts",
   "customization-analytics-date": "Date",
-  "customization-analytics-daily-note": "Days follow your time zone, and a visit counts on the day it started. Someone who visits on several days counts once in the unique users total, so the daily numbers can add up to more."
+  "customization-analytics-daily-note": "Days follow your time zone, and a visit counts on the day it started. Someone who visits on several days counts once in the unique users total, so the daily numbers can add up to more.",
+  "extension-qr-error": "Couldn't generate a QR code. Copy the extension link to share it instead.",
+  "extension-qr-subtitle": "Let others scan to install this extension.",
+  "extension-qr-alt": "QR code to install this extension",
+  "extension-qr-scan-description": "Offers to install this extension on their phone.",
+  "extension-link-copied": "Extension link copied to clipboard",
+  "extension-link-copy-failed": "Couldn't copy the extension link",
+  "delete-published-extension-confirm-title": "Unpublish extension?",
+  "delete-published-extension-confirm-message": "Unpublish \"{{title}}\"? Its link will stop working, and anyone who installed it will lose it the next time they open Seed Bible. This can't be undone.",
+  "delete-published-extension-failed": "Couldn't unpublish the extension.",
+  "published-extension-version": "Version {{version}}",
+  "published-extension-options": "Options for {{title}}",
+  "your-content-empty-extensions": "Extensions you publish to your account will show up here.",
+  "published-extensions-load-failed": "Couldn't load your published extensions. Please try again."
 }

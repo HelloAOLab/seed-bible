@@ -690,6 +690,8 @@ export interface SeedBibleState {
   audioPlayback: AudioPlaybackManager;
   /** Saved photos the user has uploaded, for reuse as covers and later features. */
   gallery: UserGalleryManager;
+  /** Extensions the user has published to their account from the CLI. */
+  publishedExtensions: PublishedExtensionsManager;
   /** Aggregated computed app state and top-level UI actions. */
   app: AppState;
   /** Extension loading and runtime manager. */
@@ -847,6 +849,10 @@ import {
   createUserGalleryManager,
   type UserGalleryManager,
 } from "./UserGalleryManager";
+import {
+  createPublishedExtensionsManager,
+  type PublishedExtensionsManager,
+} from "./PublishedExtensionsManager";
 import {
   createTextToSpeechManager,
   type TextToSpeechManager,
@@ -1692,6 +1698,12 @@ export function createSeedBibleState(
     friendReads,
   });
   const gallery = createUserGalleryManager(os, login);
+  const publishedExtensions = createPublishedExtensionsManager({
+    os,
+    login,
+    navigation,
+    recordsEndpoint: os.client.endpoint,
+  });
   const textToSpeech = createTextToSpeechManager();
   const audioPlayback = createAudioPlaybackManager();
 
@@ -4272,6 +4284,7 @@ export function createSeedBibleState(
     readingPlans,
     playlists,
     gallery,
+    publishedExtensions,
     textToSpeech,
     audioPlayback,
     tutorial,

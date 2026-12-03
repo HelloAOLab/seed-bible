@@ -64,6 +64,10 @@ import { ReadingPlanOptionsMenu } from "../ReadingPlansPane/ReadingPlanOptionsMe
 import { useI18n, type I18nHook } from "../../i18n";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { UserImagesGrid } from "./UserImages";
+import {
+  PublishedExtensionsList,
+  publishedExtensionText,
+} from "./PublishedExtensions";
 import { CustomizationCard } from "../CustomizationEditPane/CustomizationCard";
 import "./YourContentPane.css";
 import { Button } from "../Button/Button";
@@ -931,7 +935,8 @@ function readingPlanStatusLabel(
 /**
  * The "Your content" screen (issue #1553): everything the reader has made —
  * annotations, highlights, saves, bookmarks, playlists, reading plans, branding
- * customizations and uploaded images — in one place, filtered by a search box and a row of chips.
+ * customizations, uploaded images and published extensions — in one place,
+ * filtered by a search box and a row of chips.
  *
  * "All" shows the first few of each section with a "See all" that switches
  * the chips to that one section in full.
@@ -947,8 +952,9 @@ export function YourContentPane(props: YourContentScreenProps) {
     readingPlans,
     gallery,
     customizations,
+    publishedExtensions,
   } = state;
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const userId = state.login.userId.value;
 
   // Every open refreshes, so a verse highlighted or annotated in the reader
@@ -974,12 +980,13 @@ export function YourContentPane(props: YourContentScreenProps) {
     );
   };
 
-  // Uploaded images, customizations and bookmarks each have their own store,
-  // not what `load` reads.
+  // Uploaded images, customizations, bookmarks and published extensions each
+  // have their own store, not what `load` reads.
   useEffect(() => {
     if (userId) {
       void gallery.syncPhotos();
       void customizations.load();
+      void publishedExtensions.load();
       loadBookmarks();
     }
   }, [userId]);
@@ -1121,6 +1128,16 @@ export function YourContentPane(props: YourContentScreenProps) {
       ? [...gallery.photos.value].sort((a, b) => b.createdAtMs - a.createdAtMs)
       : [];
 
+  const visibleExtensions = userId
+    ? publishedExtensions.published.value.filter((extension) => {
+        const { title, description } = publishedExtensionText(
+          extension.meta,
+          language
+        );
+        return matches(title, description, extension.meta.id);
+      })
+    : [];
+
   const showing = (section: ContentFilter) =>
     filter === "all" || filter === section;
   /** In "all" each section is a preview; a chosen section shows everything. */
@@ -1153,6 +1170,8 @@ export function YourContentPane(props: YourContentScreenProps) {
         return t("branding", { defaultValue: "Branding" });
       case "images":
         return t("images", { defaultValue: "Images" });
+      case "extensions":
+        return t("extensions", { defaultValue: "Extensions" });
     }
   };
 
@@ -1165,6 +1184,7 @@ export function YourContentPane(props: YourContentScreenProps) {
     "reading-plans": visibleReadingPlans.length,
     branding: visibleCustomizations.length,
     images: visibleImages.length,
+    extensions: visibleExtensions.length,
   };
 
   /**
@@ -1184,11 +1204,21 @@ export function YourContentPane(props: YourContentScreenProps) {
     bookmarksLoad.value === "failed" &&
     sectionCounts.bookmarks === 0;
 
+  // Likewise only the Extensions chip waits on, or reports, its own list.
+  const onExtensionsChip = filter === "extensions" && !!userId;
+  const extensionsStatus = publishedExtensions.status.value;
+  const extensionsPending =
+    onExtensionsChip &&
+    (extensionsStatus === "loading" || extensionsStatus === "idle");
+  const extensionsFailed = onExtensionsChip && extensionsStatus === "error";
+
   const nothingToShow =
     status === "ready" &&
     !stillSearching &&
     !bookmarksPending &&
     !bookmarksFailed &&
+    !extensionsPending &&
+    !extensionsFailed &&
     (filter === "all"
       ? Object.values(sectionCounts).every((count) => count === 0)
       : sectionCounts[filter] === 0);
@@ -1233,6 +1263,11 @@ export function YourContentPane(props: YourContentScreenProps) {
         return t("your-images-empty", {
           defaultValue:
             "Images you upload as covers for playlists and reading plans will show up here.",
+        });
+      case "extensions":
+        return t("your-content-empty-extensions", {
+          defaultValue:
+            "Extensions you publish to your account will show up here.",
         });
       case "all":
         return t("your-content-empty", {
@@ -1321,7 +1356,10 @@ export function YourContentPane(props: YourContentScreenProps) {
           />
         </div>
 
-        {status === "loading" || stillSearching || bookmarksPending ? (
+        {status === "loading" ||
+        stillSearching ||
+        bookmarksPending ||
+        extensionsPending ? (
           <p className="sb-content-status sb-content-status--loading">
             <Spinner />
             {t("loading-your-content", {
@@ -1358,6 +1396,24 @@ export function YourContentPane(props: YourContentScreenProps) {
               shape="pill"
               className="sb-content-retry"
               onClick={loadBookmarks}
+            >
+              {t("try-again", { defaultValue: "Try again" })}
+            </Button>
+          </div>
+        ) : null}
+
+        {extensionsFailed ? (
+          <div className="sb-content-status">
+            <p>
+              {t("published-extensions-load-failed", {
+                defaultValue:
+                  "Couldn't load your published extensions. Please try again.",
+              })}
+            </p>
+            <Button
+              shape="pill"
+              className="sb-content-retry"
+              onClick={() => void publishedExtensions.load()}
             >
               {t("try-again", { defaultValue: "Try again" })}
             </Button>
@@ -1598,6 +1654,19 @@ export function YourContentPane(props: YourContentScreenProps) {
             <UserImagesGrid
               state={state}
               photos={visibleImages.slice(0, limit(visibleImages))}
+            />
+          </section>
+        ) : null}
+
+        {showing("extensions") && visibleExtensions.length > 0 ? (
+          <section className="sb-content-section">
+            <SectionHeader
+              title={t("extensions", { defaultValue: "Extensions" })}
+              onSeeAll={seeAll("extensions", visibleExtensions)}
+            />
+            <PublishedExtensionsList
+              state={state}
+              extensions={visibleExtensions.slice(0, limit(visibleExtensions))}
             />
           </section>
         ) : null}
