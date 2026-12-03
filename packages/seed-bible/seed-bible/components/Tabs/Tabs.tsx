@@ -976,9 +976,14 @@ export function TabsHeader(props: TabsHeaderProps) {
         {activeLogoUrl ? (
           <span
             className="sb-sidebar-logo sb-tab-user-icon sb-tab-user-icon-has-image"
-            style={{ backgroundImage: `url(${activeLogoUrl})` }}
             aria-hidden="true"
-          />
+          >
+            <img
+              className="sb-tab-user-icon-image"
+              src={activeLogoUrl}
+              alt=""
+            />
+          </span>
         ) : (
           branding?.logo &&
           branding?.websiteUrl && (
@@ -2924,11 +2929,14 @@ export function SharedSessionsToasts(props: { state: SeedBibleState }) {
               {hostImage ? (
                 <span
                   className="sb-tab-user-icon sb-tab-user-icon-has-image"
-                  style={{
-                    borderColor: visual.color,
-                    backgroundImage: `url(${hostImage})`,
-                  }}
-                />
+                  style={{ borderColor: visual.color }}
+                >
+                  <img
+                    className="sb-tab-user-icon-image"
+                    src={hostImage}
+                    alt=""
+                  />
+                </span>
               ) : (
                 <span
                   className="sb-tab-user-icon sb-tab-user-icon-animal"

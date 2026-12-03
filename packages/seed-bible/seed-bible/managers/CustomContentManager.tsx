@@ -1,6 +1,5 @@
 import { computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { v4 as uuid } from "uuid";
-import { PlaylistLinkContent } from "../components/PlaylistLinkContent/PlaylistLinkContent";
 import type { CustomizationsManager } from "./CustomizationsManager";
 import type {
   DiscoverContentResult,
@@ -9,7 +8,6 @@ import type {
 } from "./DiscoverManager";
 import type { TranslationBook } from "./FreeUseBibleAPI";
 import type { LoginManager } from "./LoginManager";
-import type { ModalManager } from "./ModalManager";
 import type { CasualOSManager } from "./OsManager";
 import type { ChatProvider, ChatsManager } from "./ChatsManager";
 import type { ContentClassificationResult } from "./customContent/classify";
@@ -78,6 +76,11 @@ export interface ContentItemInput {
   author?: string;
   categoryIds: string[];
   references: ContentReference[];
+  /**
+   * `false` opens a video in a pop-up instead of playing it in the reader.
+   * Absent keeps what the item had.
+   */
+  playInline?: boolean;
 }
 
 export type ContentLibraryStatus =
@@ -321,14 +324,13 @@ export function createCustomContentManager(deps: {
     DiscoverManager,
     "registerDiscoverProvider" | "registerContentType"
   >;
-  modals: Pick<ModalManager, "openModal">;
   /** Chat providers registered by extensions; ones with `classifyContent` can suggest categories and passages. */
   chats: Pick<ChatsManager, "providers">;
   /** The import worker. Without one, bulk import is off and publishing happens in the browser. */
   importService?: ContentImportService | null;
   importPollMs?: number;
 }): CustomContentManager {
-  const { os, login, customizations, discover, modals, chats } = deps;
+  const { os, login, customizations, discover, chats } = deps;
   const importService = deps.importService ?? null;
   const importPollMs = deps.importPollMs ?? DEFAULT_IMPORT_POLL_MS;
   const store = storeFor(os);
@@ -934,6 +936,12 @@ export function createCustomContentManager(deps: {
         // The embedded video belongs to the page; a new link drops it.
         ...(before?.mediaUrl && before.url === url
           ? { mediaUrl: before.mediaUrl }
+          : {}),
+        // Only the opt-out is stored; playing inline is the default. Like the
+        // embedded video, it was chosen for the old link, so a new one drops it.
+        ...((input.playInline ??
+          (before?.url === url ? before.playInline : undefined)) === false
+          ? { playInline: false }
           : {}),
         ...(before?.origin ? { origin: before.origin } : {}),
         createdAt: before?.createdAt ?? now,
@@ -1688,19 +1696,6 @@ export function createCustomContentManager(deps: {
 
   // --- Reading: Discover for the active Customization's library ---
 
-  const openEntry = (entry: ContentChapterEntry): void => {
-    modals.openModal({
-      id: `custom-content-${entry.itemId}`,
-      title: entry.title,
-      content: () => (
-        <PlaylistLinkContent
-          url={entry.mediaUrl ?? entry.url}
-          title={entry.title}
-        />
-      ),
-    });
-  };
-
   /** One page of a chapter's entries; empty when it can't be read. */
   const readChapterPage = async (
     record: string,
@@ -1784,7 +1779,10 @@ export function createCustomContentManager(deps: {
             reference: entry.reference,
             author: entry.author,
             image: entry.image,
-            onClick: () => openEntry(entry),
+            media: {
+              url: entry.mediaUrl ?? entry.url,
+              playInline: entry.playInline,
+            },
           };
         });
       },

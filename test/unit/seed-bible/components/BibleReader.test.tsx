@@ -48,6 +48,7 @@ import { createRealFriendContent } from "../testUtils/realFriendContent";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import {
   createDiscoverManager,
+  createModalManager,
   type BibleReadingSession,
   type ReadingExtensionRuntime,
 } from "@packages/seed-bible/seed-bible/managers";
@@ -3325,6 +3326,7 @@ describe("BibleReader", () => {
     const selectedTabId = signal(options.selectedTabId ?? "tab-1");
     const isCompactReader = signal(options.compact);
     const discover = createDiscoverManager({
+      modals: createModalManager(),
       selectedTabId: () => selectedTabId.peek(),
       isCompactReader: () => isCompactReader.peek(),
     });
@@ -3785,7 +3787,7 @@ describe("BibleReader", () => {
   it("offers the mobile header notes button for a friend's note when the user has none, and jumps to it", async () => {
     const { slot, selectorState, readingState } = createFixture();
     const mockState = createStateWithAnnotatedVerse("GEN", 1, 3, true);
-    const discover = createDiscoverManager();
+    const discover = createDiscoverManager({ modals: createModalManager() });
 
     // The real managers, so the friend's note is loaded from the server the
     // way the app loads it.
@@ -4052,7 +4054,7 @@ describe("BibleReader", () => {
       stubLineBoxes({ 1: [40] });
       const fixture = createFixture();
 
-      const discover = createDiscoverManager();
+      const discover = createDiscoverManager({ modals: createModalManager() });
       const mockState = {
         ...annotatedState([]),
         discover,

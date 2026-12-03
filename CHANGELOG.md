@@ -7,8 +7,14 @@
 - Reply to your own and your friends' notes; replies appear under the note in Discover and in Your content. ([#2169](https://github.com/HelloAOLab/seed-bible/pull/2169))
   - Replying to a reply quotes that reply, and in the thread it says "Replied to {name}" with a link back to it.
   - Deleting a note keeps its replies, each saying the note it answered was removed.
+- Videos found in Discover play right beside the passage (above it on an upright phone) instead of in a pop-up. This works the same for Seed Bible's picks, Bible Project, a Custom Branding's content library and extensions' videos; other links still open in a pop-up. ([#2194](https://github.com/HelloAOLab/seed-bible/pull/2194), [#2293](https://github.com/HelloAOLab/seed-bible/pull/2293))
 - Import a YouTube playlist into a Custom Branding's content library, with each video matched to the passage its title names. A chapter-by-chapter series like "Gospel of Mark - Chapter 1", "… Chapter 2" lands one video on each chapter.
   - You see every video's match before importing; videos with no match are imported for you to add a passage or ask the AI.
+- Add extensions to a Custom Branding from a link, then make each one Available or Auto-installed for everyone using it.
+  - An auto-installed extension from a link still asks each person to approve its permissions before it runs.
+  - Choosing "Not now" stops it asking again until you next visit; installing it from Settings › Extensions asks again.
+  - Removing the link removes its extensions from the Custom Branding.
+- See how many people visit your Custom Branding: page views, unique users and average session length over the last 7, 30 or 90 days, with a chart of each day, under Analytics in its editor. Everyone who can edit it can see them.
 
 ### 🔧 Changed
 

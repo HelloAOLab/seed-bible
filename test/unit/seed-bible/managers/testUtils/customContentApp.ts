@@ -234,14 +234,13 @@ export function createApp(
     createCustomizationVariantSelectionsManager(os, login),
     createCustomizationExtensionPreferencesManager(os, login)
   );
-  const discover = createDiscoverManager();
   const modals = createModalManager();
+  const discover = createDiscoverManager({ modals });
   const customContent = createCustomContentManager({
     os,
     login,
     customizations,
     discover,
-    modals,
     importService: options.importService,
     importPollMs: options.importPollMs,
     chats: { providers: signal(options.chatProviders ?? []) },
