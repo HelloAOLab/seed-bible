@@ -200,6 +200,17 @@ function createMockState(
     panes: { closeFullscreenPanes: vi.fn() },
     modals: overrides.modals ?? { openModal: vi.fn(), closeModal: vi.fn() },
     discover,
+    bibleData: {
+      translationBooks: signal(
+        new Map([
+          [
+            "arb_vdv",
+            { translation: { id: "arb_vdv", shortName: "VDV" }, books: [] },
+          ],
+        ])
+      ),
+      getTranslationBooks: vi.fn(() => new Promise(() => {})),
+    },
     friends: {
       friends: signal(friendPlaylists.map((entry) => entry.friend)),
       friendIds: signal(friendPlaylists.map((entry) => entry.friend.userId)),
@@ -939,6 +950,7 @@ describe("DiscoverContentPanel", () => {
 
   describe("notes in the full panel", () => {
     const genesis1 = {
+      translation: { id: "BSB" },
       book: { id: "GEN", name: "Genesis" },
       chapter: { number: 1 },
     };
@@ -1127,6 +1139,38 @@ describe("DiscoverContentPanel", () => {
       expect(
         items[0]?.querySelector(".sb-annotation-item-preview")?.textContent
       ).toBe("Great verse");
+    });
+
+    it("names the translation each note was written in, and nothing for a note that doesn't say", () => {
+      const tab = createMockTab({ chapterData: genesis1 });
+      renderFull(
+        tab,
+        createMockState({
+          tab,
+          annotationsForChapter: [
+            createAnnotation({
+              id: "a1",
+              verseNumber: 3,
+              translationId: "arb_vdv",
+              data: { type: "comment", html: "<p>In Arabic</p>" },
+            } as Partial<Annotation>),
+            createAnnotation({
+              id: "a2",
+              verseNumber: 3,
+              data: { type: "comment", html: "<p>Older note</p>" },
+            } as Partial<Annotation>),
+          ],
+        })
+      );
+
+      const items = [...container.querySelectorAll(".sb-annotation-item")];
+      expect(
+        items.map(
+          (item) =>
+            item.querySelector(".sb-annotation-comment-translation")
+              ?.textContent ?? null
+        )
+      ).toEqual(["| VDV", null]);
     });
 
     it("clicking a verse-reference link inside a note's preview navigates to that reference, without also navigating to the note's own verse", async () => {

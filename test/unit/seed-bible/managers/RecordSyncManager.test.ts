@@ -53,8 +53,10 @@ const testDomain: SyncDomain<Annotation> = {
       : canonicalize({ ...a, data: { ...a.data, updatedAtMs: undefined } }) ===
         canonicalize({ ...b, data: { ...b.data, updatedAtMs: undefined } }),
   collection: () => COLLECTION,
-  marker: (_address, a) =>
+  markers: (_address, a) => [
     `publicRead:annotations/${a.bookId}/${a.chapterNumber}`,
+    `publicRead:annotations/BSB/${a.bookId}/${a.chapterNumber}`,
+  ],
   duplicate: (a) => ({
     address: `${a.id}-copy`,
     payload: { ...a, id: `${a.id}-copy` },
@@ -327,7 +329,10 @@ describe("RecordSyncManager", () => {
       await createSync().sync();
 
       expect(recordDataMock).toHaveBeenCalledWith(OWNER, "ann-1", mine, {
-        marker: "publicRead:annotations/GEN/1",
+        markers: [
+          "publicRead:annotations/GEN/1",
+          "publicRead:annotations/BSB/GEN/1",
+        ],
       });
       expect((await store.get(OWNER, "ann-1"))?.pendingOp).toBeNull();
     });
@@ -344,7 +349,10 @@ describe("RecordSyncManager", () => {
       await createSync().sync();
 
       expect(recordDataMock).toHaveBeenCalledWith(OWNER, "ann-1", mine, {
-        marker: "publicRead:annotations/GEN/1",
+        markers: [
+          "publicRead:annotations/GEN/1",
+          "publicRead:annotations/BSB/GEN/1",
+        ],
       });
     });
 
@@ -535,7 +543,10 @@ describe("RecordSyncManager", () => {
       await sync.resolveConflict(conflictId, "keep_mine");
 
       expect(recordDataMock).toHaveBeenCalledWith(OWNER, "ann-1", mine, {
-        marker: "publicRead:annotations/GEN/1",
+        markers: [
+          "publicRead:annotations/GEN/1",
+          "publicRead:annotations/BSB/GEN/1",
+        ],
       });
       expect(sync.conflicts.value).toEqual([]);
     });
@@ -1181,7 +1192,10 @@ describe("RecordSyncManager", () => {
       await sync.sync();
 
       expect(recordDataMock).toHaveBeenCalledWith(OWNER, "ann-1", mine, {
-        marker: "publicRead:annotations/GEN/1",
+        markers: [
+          "publicRead:annotations/GEN/1",
+          "publicRead:annotations/BSB/GEN/1",
+        ],
       });
       expect(sync.conflicts.value).toEqual([]);
     });

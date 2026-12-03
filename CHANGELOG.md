@@ -9,6 +9,10 @@
   - Deleting a note keeps its replies, each saying the note it answered was removed.
 - Import a YouTube playlist into a Custom Branding's content library, with each video matched to the passage its title names. A chapter-by-chapter series like "Gospel of Mark - Chapter 1", "… Chapter 2" lands one video on each chapter.
   - You see every video's match before importing; videos with no match are imported for you to add a passage or ask the AI.
+- Show which translation a note was written in, beside the note in Discover, the verse sheet, the editor, Your content and the friends' feed. Notes still show in every translation.
+  - Your content quotes a note's verse in the note's own translation instead of your default one.
+  - A reply takes the translation of the note it answers; notes written before this show no translation.
+  - Extensions can say which translation a note they add is about.
 
 ### 🔧 Changed
 
