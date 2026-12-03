@@ -5,12 +5,20 @@ import "./CustomizationEditPane.css";
 // imported explicitly rather than relying on `BibleSelector.tsx` happening to
 // already be in the bundle.
 import "../BibleSelector/BibleSelector.css";
-import { signal, useSignal } from "@preact/signals";
-import { lazy, Suspense } from "preact/compat";
-import { useMemo, useRef } from "preact/hooks";
+import { useSignal } from "@preact/signals";
+import { createPortal, lazy, Suspense } from "preact/compat";
+import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { ModalManager } from "../../managers/ModalManager";
+import type { PaneOpenOptions } from "../../managers/PanesManager";
+import type { CustomizationEditorSection } from "./customizationEditorSections";
+import {
+  SectionNavDivider,
+  SectionNavItem,
+  SectionPage,
+} from "../SectionPage/SectionPage";
+import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import {
   CUSTOMIZATION_COLOR_GROUPS,
   CUSTOMIZATION_CONTRAST_PAIRS,
@@ -33,6 +41,7 @@ import {
   type CustomizationThemeVariant,
   type CustomizationsManager,
   type DefaultExtensionAvailability,
+  type SeedBibleCustomization,
   type ExtensionAvailability,
   type VariantDefaultRole,
 } from "../../managers/CustomizationsManager";
@@ -81,6 +90,7 @@ import { AddExtensionFromLink } from "../SettingsPage/useExtensionCatalog";
 import { Skeleton, SkeletonContainer } from "../Skeleton/Skeleton";
 import { ContentViewLoading } from "./ContentViewLoading";
 import { LazyColorPicker } from "../ColorPicker/LazyColorPicker";
+import { isColorPickerOpen } from "../ColorPicker/colorPickerLayer";
 import { normalizeHex } from "../ColorPicker/color";
 import {
   closeContextMenus,
@@ -93,7 +103,7 @@ import { localizedThemeName } from "../SettingsPage/localizedThemeName";
 import {
   getDefaultTranslationLabel,
   isPaintableColor,
-  DockableThemeLivePreview,
+  ThemeLivePreview,
   ThemeThumbnail,
 } from "./CustomizationPreviews";
 import { Button } from "../Button/Button";
@@ -101,6 +111,7 @@ import {
   CustomizationPeopleView,
   studioRoleLabel,
 } from "./CustomizationPeopleView";
+import { CustomizationAnalyticsView } from "./CustomizationAnalyticsView";
 import { TextInput } from "../TextField/TextField";
 import "../Field/Field.css";
 
@@ -118,14 +129,6 @@ const loadContentView = () => import("./CustomizationContentView");
 const CustomizationContentView = lazy(() =>
   loadContentView().then((m) => ({ default: m.CustomizationContentView }))
 );
-
-type CustomizationEditView =
-  | "edit"
-  | "edit-variant"
-  | "edit-extensions"
-  | "edit-icons"
-  | "edit-content"
-  | "edit-people";
 
 /**
  * Whether `foregroundKey` (e.g. `primaryFontColor`) has a known reading
@@ -180,28 +183,17 @@ function ContrastBadge(props: { ratio: number; label: string }) {
 }
 
 /**
- * Which of the pane's three screens is showing.
- *
- * Module-level rather than component state because the pane's chrome — the
- * back button and the title — lives in the pane header, which the panes
- * manager renders outside this component (see `CustomizationEditPaneTitle`
- * and `CustomizationEditPaneLeading` below). There is only ever one
- * customization editor pane open at a time.
- */
-const customizationEditView = signal<CustomizationEditView>("edit");
-
-/**
- * Switches the pane to a variant's theme editor, previews it live, and marks
- * it the customization's actively-edited variant. Shared by the variants
- * list (clicking a theme) and the "customization-created" tutorial, which
- * deep-links here to walk through the editor's sections.
+ * Opens a theme's editor, previews it live, and marks it the customization's
+ * actively-edited variant. Shared by the theme list and the
+ * "customization-created" tutorial, which deep-links here to walk through the
+ * editor's sections.
  */
 function openCustomizationVariant(
   state: SeedBibleState,
   variantId: string
 ): void {
   state.customizations.editingVariantId.value = variantId;
-  customizationEditView.value = "edit-variant";
+  state.showCustomizationEditorSection("theme");
   void state.customizations.selectActiveVariant(variantId);
 }
 
@@ -223,21 +215,24 @@ export function buildCustomizationTutorialSteps(
   // Shared by every step inside the theme editor: entering re-affirms the
   // editor is open on `variantId` (idempotent — a no-op if it already is,
   // so stepping forward within the group doesn't repeatedly reselect the
-  // variant), and leaving snaps back to the main editor. Moving to the next
-  // step in the same group immediately re-applies "edit-variant" via its own
+  // variant), and leaving goes back to the theme list. Moving to the next
+  // step in the same group immediately reopens the theme via its own
   // onEnter, so the two only have a visible effect when the group's first or
-  // last step is actually being entered/left.
+  // last step is actually being entered/left. The steps before them each
+  // open the section they point at, since it may not be the one showing.
   const enterVariantEditor = () => {
     if (
-      customizationEditView.value !== "edit-variant" ||
-      state.customizations.editingVariantId.value !== variantId
+      state.customizationEditorSection.peek() !== "theme" ||
+      state.customizations.editingVariantId.peek() !== variantId
     ) {
       openCustomizationVariant(state, variantId);
     }
   };
   const leaveVariantEditor = () => {
-    customizationEditView.value = "edit";
+    state.showCustomizationEditorSection("themes");
   };
+  const enterGeneral = () => state.showCustomizationEditorSection("general");
+  const enterThemes = () => state.showCustomizationEditorSection("themes");
 
   // One static step per `CUSTOMIZATION_COLOR_GROUPS` entry. Written out
   // rather than mapped over that array so each `titleKey`/`bodyKey` is a
@@ -302,6 +297,7 @@ export function buildCustomizationTutorialSteps(
       bodyDefault:
         "This name shows up in the browser tab, the header, and anywhere else your site is referenced. Change it any time.",
       placement: "bottom",
+      onEnter: enterGeneral,
     },
     {
       id: "customization-tutorial-logo",
@@ -312,6 +308,7 @@ export function buildCustomizationTutorialSteps(
       bodyDefault:
         "Upload an image to replace the default logo shown across your site.",
       placement: "bottom",
+      onEnter: enterGeneral,
     },
     {
       id: "customization-tutorial-themes",
@@ -322,6 +319,7 @@ export function buildCustomizationTutorialSteps(
       bodyDefault:
         "A theme controls all of your site's colors and fonts. Let's open one and see what you can change.",
       placement: "top",
+      onEnter: enterThemes,
     },
     {
       id: "customization-tutorial-variant-name",
@@ -380,45 +378,91 @@ export function CustomizationEditPaneIcon() {
   return <MaterialIcon>palette</MaterialIcon>;
 }
 
-/** Pane header title: the customization/theme name, or the screen's own name. */
-export function CustomizationEditPaneTitle(props: {
-  customizations: CustomizationsManager;
-}) {
+/** The sections in the editor's list, in order, with their icons. */
+const SECTION_LIST: {
+  section: Exclude<CustomizationEditorSection, "theme">;
+  icon: string;
+}[] = [
+  { section: "general", icon: "tune" },
+  { section: "themes", icon: "palette" },
+  { section: "icons", icon: "category" },
+  { section: "extensions", icon: "extension" },
+  { section: "content", icon: "video_library" },
+  { section: "people", icon: "group" },
+  { section: "analytics", icon: "bar_chart" },
+];
+
+function sectionLabel(
+  t: I18nHook["t"],
+  section: Exclude<CustomizationEditorSection, "theme">
+): string {
+  switch (section) {
+    case "general":
+      return t("customization-general", { defaultValue: "General" });
+    case "themes":
+      return t("variants", { defaultValue: "Themes" });
+    case "icons":
+      return t("customization-icons", { defaultValue: "Icons" });
+    case "extensions":
+      return t("customization-extensions", { defaultValue: "Extensions" });
+    case "content":
+      return t("custom-content-library", { defaultValue: "Content library" });
+    case "people":
+      return t("customization-people", { defaultValue: "People" });
+    case "analytics":
+      return t("customization-analytics", { defaultValue: "Analytics" });
+  }
+}
+
+/**
+ * The section showing. On a phone nothing is chosen until a section is
+ * picked from the list; on a wider screen General shows until then.
+ */
+function shownSection(
+  state: SeedBibleState
+): CustomizationEditorSection | null {
+  const section = state.customizationEditorSection.value;
+  if (section === null && !state.app.isMobile.value) {
+    return "general";
+  }
+  return section;
+}
+
+/** The theme being edited, when a theme's editor is showing. */
+function editingVariant(
+  state: SeedBibleState
+): CustomizationThemeVariant | undefined {
+  const record = state.customizations.editingCustomization.value;
+  return record?.variants.find(
+    (v) => v.id === state.customizations.editingVariantId.value
+  );
+}
+
+/**
+ * Pane header title: the Custom Branding's name, or on a phone, the name of
+ * the section or theme showing.
+ */
+export function CustomizationEditPaneTitle(props: { state: SeedBibleState }) {
+  const { state } = props;
   const { t } = useI18n();
-  const record = props.customizations.editingCustomization.value;
-  const view = customizationEditView.value;
+  const record = state.customizations.editingCustomization.value;
+  const section = shownSection(state);
 
   if (!record) {
     return <>{t("custom-branding", { defaultValue: "Custom Branding" })}</>;
   }
-  if (view === "edit-extensions") {
-    return <>{t("customization-extensions", { defaultValue: "Extensions" })}</>;
-  }
-  if (view === "edit-icons") {
-    return <>{t("customization-icons", { defaultValue: "Icons" })}</>;
-  }
-  if (view === "edit-content") {
-    return (
-      <>{t("custom-content-library", { defaultValue: "Content library" })}</>
-    );
-  }
-  if (view === "edit-people") {
-    return <>{t("customization-people", { defaultValue: "People" })}</>;
-  }
-  if (view === "edit-variant") {
-    const variant = record.variants.find(
-      (v) => v.id === props.customizations.editingVariantId.value
-    );
-    return <span dir="auto">{variant?.name ?? record.name}</span>;
+  if (state.app.isMobile.value && section !== null) {
+    if (section === "theme") {
+      return (
+        <span dir="auto">{editingVariant(state)?.name ?? record.name}</span>
+      );
+    }
+    return <>{sectionLabel(t, section)}</>;
   }
   return <span dir="auto">{record.name}</span>;
 }
 
-/**
- * Pane header help button: replays the editor tour on the open Custom
- * Branding, whether or not it was seen before. The tour starts on the main
- * screen, so it goes back there first.
- */
+/** Puts the editor's "Take a tour" button on the open Custom Branding. */
 export function CustomizationEditPaneHelp(props: { state: SeedBibleState }) {
   const { state } = props;
   const { t } = useI18n();
@@ -445,26 +489,68 @@ export function CustomizationEditPaneHelp(props: { state: SeedBibleState }) {
           buildCustomizationTutorialSteps(state, variantId)
         );
         if (started) {
-          customizationEditView.value = "edit";
+          state.showCustomizationEditorSection("general");
         }
       }}
     />
   );
 }
 
-/** Pane header back button, shown on every screen except the main editor. */
-export function CustomizationEditPaneLeading() {
+/**
+ * Pane header actions: the tour, and Save. Wider screens also get Share,
+ * which a phone has at the end of the section list instead.
+ */
+export function CustomizationEditPaneActions(props: { state: SeedBibleState }) {
+  const { state } = props;
+  const record = state.customizations.editingCustomization.value;
+  if (!record) {
+    return null;
+  }
+  return (
+    <div className="sb-cz-editor-actions">
+      <CustomizationEditPaneHelp state={state} />
+      {!state.app.isMobile.value && (
+        <ShareButton state={state} customization={record} />
+      )}
+      <SaveButton
+        hasUnsavedChanges={state.customizations.hasUnsavedChanges.value}
+        onSave={() => void saveWithToast(state)}
+      />
+    </div>
+  );
+}
+
+/**
+ * Pane header back button: from a theme to the theme list, on a phone from
+ * a section to the section list, and otherwise out of the editor to the
+ * screen it was opened from, when there is one.
+ */
+export function CustomizationEditPaneLeading(props: { state: SeedBibleState }) {
+  const { state } = props;
   const { t } = useI18n();
-  if (customizationEditView.value === "edit") {
+  const section = shownSection(state);
+  const backOut = state.customizationEditorBack.value;
+
+  let onBack: (() => void) | null = null;
+  if (section === "theme") {
+    onBack = () => state.showCustomizationEditorSection("themes");
+  } else if (state.app.isMobile.value && section !== null) {
+    onBack = () => state.showCustomizationEditorSection(null);
+  } else if (backOut) {
+    onBack = () =>
+      whenEditsSettled(state, () => {
+        closeCustomizationEditor(state);
+        backOut();
+      });
+  }
+  if (!onBack) {
     return null;
   }
   return (
     <IconButton
-      icon="arrow_back"
+      icon={<MaterialIcon className="rtl-mirror">arrow_back</MaterialIcon>}
       label={t("back", { defaultValue: "Back" })}
-      onClick={() => {
-        customizationEditView.value = "edit";
-      }}
+      onClick={onBack}
     />
   );
 }
@@ -600,71 +686,344 @@ async function saveCustomizationOrToast(
   }
 }
 
+function closeCustomizationEditor(state: SeedBibleState): void {
+  state.panes.closePane(CUSTOMIZATION_EDIT_PANE_ID, "user");
+}
+
 /**
- * Opens (or, if already open, updates) the customization editor side pane on
- * a specific customization. Called from the Branding section of Your content.
+ * Runs `leave` now, or once the user has saved or discarded the draft's
+ * unsaved changes. Leaving any other way (a tab or chapter change, Back in
+ * the browser) saves them without asking, as closing the editor always has.
  */
-export function openCustomizationEditPane(
-  state: SeedBibleState,
-  id: string
-): void {
-  state.customizations.startEditing(id);
-  customizationEditView.value = "edit";
-  state.panes.openPane({
+function whenEditsSettled(state: SeedBibleState, leave: () => void): void {
+  if (!state.customizations.hasUnsavedChanges.peek()) {
+    leave();
+    return;
+  }
+  openUnsavedChangesConfirm(
+    state.modals,
+    () => {
+      state.customizations.discardEditingCustomization();
+      leave();
+    },
+    () => {
+      void (async () => {
+        // A failed save leaves the editor open so the changes aren't lost.
+        if (await saveCustomizationOrToast(state)) {
+          leave();
+        }
+      })();
+    }
+  );
+}
+
+/**
+ * The full-screen pane the editor opens in. The state manager opens it
+ * while `customizationEditorId` is set, and clears that when it closes.
+ */
+export function customizationEditorPaneOptions(
+  state: SeedBibleState
+): PaneOpenOptions {
+  return {
     id: CUSTOMIZATION_EDIT_PANE_ID,
-    placement: "side",
-    exclusive: true,
-    title: () => (
-      <CustomizationEditPaneTitle customizations={state.customizations} />
-    ),
+    placement: "fullscreen",
+    title: () => <CustomizationEditPaneTitle state={state} />,
     icon: () => <CustomizationEditPaneIcon />,
-    leading: () => <CustomizationEditPaneLeading />,
-    header: () => <CustomizationEditPaneHelp state={state} />,
+    leading: () => <CustomizationEditPaneLeading state={state} />,
+    header: () => <CustomizationEditPaneActions state={state} />,
     component: () => <CustomizationEditPane state={state} />,
     onClose: () => {
       state.customizations.stopEditing();
     },
-    // Blocks the header's close (X) button while the draft has unsaved
-    // edits, showing a confirmation instead of silently discarding or
-    // (invisibly) auto-saving them. Returning `false` here leaves the pane
-    // open; each modal action closes the pane itself afterward.
+    // The header's close (X) button asks about unsaved edits rather than
+    // silently discarding or (invisibly) auto-saving them.
     confirmClose: () => {
-      if (!state.customizations.hasUnsavedChanges.value) {
-        return true;
-      }
-      openUnsavedChangesConfirm(
-        state.modals,
-        () => {
-          state.customizations.discardEditingCustomization();
-          state.panes.closePane(CUSTOMIZATION_EDIT_PANE_ID, "user");
-        },
-        () => {
-          void (async () => {
-            // A failed save leaves the editor open so the changes aren't lost.
-            if (await saveCustomizationOrToast(state)) {
-              state.panes.closePane(CUSTOMIZATION_EDIT_PANE_ID, "user");
-            }
-          })();
-        }
-      );
+      whenEditsSettled(state, () => closeCustomizationEditor(state));
       return false;
     },
-  });
+  };
+}
+
+async function saveWithToast(state: SeedBibleState): Promise<void> {
+  if (await saveCustomizationOrToast(state)) {
+    state.app.toast(
+      i18n.t("customization-saved", { defaultValue: "Custom Branding saved" })
+    );
+  }
+}
+
+function ShareButton(props: {
+  state: SeedBibleState;
+  customization: SeedBibleCustomization;
+}) {
+  const { state, customization } = props;
+  const { t } = useI18n();
+  return (
+    <Button
+      icon="share"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(
+            state.customizations.getShareLink(customization)
+          );
+        } catch (error) {
+          // Also covers no clipboard at all (an insecure origin, some webviews).
+          console.error("Failed to copy the Custom Branding link.", error);
+          state.app.toast(
+            t("customization-link-copy-failed", {
+              defaultValue: "Couldn't copy the Custom Branding link",
+            })
+          );
+          return;
+        }
+        state.app.toast(
+          t("customization-link-copied", {
+            defaultValue: "Custom Branding link copied to clipboard",
+          })
+        );
+      }}
+    >
+      {t("share", { defaultValue: "Share" })}
+    </Button>
+  );
 }
 
 /**
- * Pane content for the customization editor. Switches between the main
- * editor, a single theme variant's editor, and the extensions screen. The
- * chrome around it — back button and title — is rendered by the pane header
- * (see the exports above), so this component renders only the body.
+ * The editor's body. On a wider screen, the section list beside the chosen
+ * section; on a phone, the list on its own until a section is picked.
  */
 export function CustomizationEditPane(props: { state: SeedBibleState }) {
   const { state } = props;
+  const { customizations } = state;
+  const { t } = useI18n();
+  const record = customizations.editingCustomization.value;
+  const section = shownSection(state);
+
+  if (!record && customizations.isLoading.value) {
+    return (
+      <div className="sb-section-page sb-cz-editor-centered">
+        <LoadingStatus>
+          {t("customization-loading", {
+            defaultValue: "Loading your Custom Branding…",
+          })}
+        </LoadingStatus>
+      </div>
+    );
+  }
+  if (!record) {
+    return <CustomizationNotFound />;
+  }
+
+  if (state.app.isMobile.value) {
+    return (
+      <>
+        <SaveConflictBanner state={state} />
+        {section === null ? (
+          <CustomizationSectionList state={state} customization={record} />
+        ) : (
+          <CustomizationSectionView state={state} section={section} />
+        )}
+      </>
+    );
+  }
+
+  const variant = section === "theme" ? editingVariant(state) : undefined;
   return (
-    <>
+    <SectionPage
+      className="sb-cz-editor"
+      navLabel={t("customization-sections", {
+        defaultValue: "Custom Branding sections",
+      })}
+      mainClassName="sb-cz-editor-main"
+      nav={
+        <>
+          {SECTION_LIST.map((item) => (
+            <SectionNavItem
+              key={item.section}
+              icon={item.icon}
+              label={sectionLabel(t, item.section)}
+              selected={
+                item.section === section ||
+                (item.section === "themes" && section === "theme")
+              }
+              onClick={() => state.showCustomizationEditorSection(item.section)}
+            />
+          ))}
+          <SectionNavDivider />
+          <DeleteCustomizationButton state={state} customization={record} />
+        </>
+      }
+    >
       <SaveConflictBanner state={state} />
-      <CustomizationEditPaneView state={state} />
-    </>
+      <h2 className="sb-cz-editor-heading" dir="auto">
+        {section === "theme"
+          ? (variant?.name ?? "")
+          : sectionLabel(t, section ?? "general")}
+      </h2>
+      <CustomizationSectionView state={state} section={section ?? "general"} />
+    </SectionPage>
+  );
+}
+
+function DeleteCustomizationButton(props: {
+  state: SeedBibleState;
+  customization: SeedBibleCustomization;
+}) {
+  const { t } = useI18n();
+  const onClick = () =>
+    confirmDeleteCustomization(props.state, props.customization);
+  // In the section list it's a row like the sections, set apart in red.
+  if (!props.state.app.isMobile.value) {
+    return (
+      <SectionNavItem
+        tone="danger"
+        icon="delete"
+        label={t("delete-customization-long", {
+          defaultValue: "Delete Custom Branding",
+        })}
+        selected={false}
+        onClick={onClick}
+      />
+    );
+  }
+  return (
+    <Button variant="ghost" tone="danger" icon="delete" onClick={onClick}>
+      {t("delete-customization", { defaultValue: "Delete" })}
+    </Button>
+  );
+}
+
+function CustomizationSectionView(props: {
+  state: SeedBibleState;
+  section: CustomizationEditorSection;
+}) {
+  const { state } = props;
+  switch (props.section) {
+    case "general":
+      return <CustomizationGeneralView state={state} />;
+    case "themes":
+      return <CustomizationThemesView state={state} />;
+    case "theme":
+      return <CustomizationEditVariantView state={state} />;
+    case "icons":
+      return <CustomizationEditIconsView state={state} />;
+    case "extensions":
+      return <CustomizationEditExtensionsView state={state} />;
+    case "content":
+      return (
+        <Suspense fallback={<ContentViewLoading />}>
+          <CustomizationContentView state={state} />
+        </Suspense>
+      );
+    case "people":
+      return <CustomizationPeopleView state={state} />;
+    case "analytics":
+      return <CustomizationAnalyticsView state={state} />;
+  }
+}
+
+/** A phone's first screen: each section with a summary of what's in it. */
+function CustomizationSectionList(props: {
+  state: SeedBibleState;
+  customization: SeedBibleCustomization;
+}) {
+  const { state, customization: record } = props;
+  const { customizations, extensions, bibleData } = state;
+  const { t } = useI18n();
+
+  const customIconCount = CUSTOMIZATION_ICON_IDS.filter(
+    (iconId) => !!record.icons?.[iconId]
+  ).length;
+  const studioRole = customizations.getStudioRole(record);
+  const availabilityCounts = { available: 0, "auto-installed": 0, hidden: 0 };
+  for (const entry of extensions.extensions.value) {
+    if (entry.extension !== null) {
+      availabilityCounts[getExtensionAvailability(record, entry.id)] += 1;
+    }
+  }
+
+  const hints: Record<(typeof SECTION_LIST)[number]["section"], string> = {
+    general: getDefaultTranslationLabel(
+      t,
+      record,
+      bibleData.availableTranslations.value
+    ),
+    themes: record.variants.map((variant) => variant.name).join(", "),
+    icons: t("customization-icons-summary", {
+      count: customIconCount,
+      total: CUSTOMIZATION_ICON_IDS.length,
+      defaultValue: "{{count}} of {{total}} customized",
+    }),
+    extensions: t("customization-extensions-summary", {
+      available: availabilityCounts.available,
+      auto: availabilityCounts["auto-installed"],
+      hidden: availabilityCounts.hidden,
+      defaultValue:
+        "{{available}} available · {{auto}} auto · {{hidden}} hidden",
+    }),
+    content: record.contentRecordName
+      ? t("custom-content-row-hint-ready", {
+          defaultValue: "Your videos and articles in Discover",
+        })
+      : t("custom-content-row-hint-empty", {
+          defaultValue: "Add your videos and articles to Discover",
+        }),
+    people: studioRole
+      ? t("customization-people-row-hint-shared", {
+          role: studioRoleLabel(t, studioRole),
+          defaultValue: "Shared · Your role: {{role}}",
+        })
+      : t("customization-people-row-hint-private", {
+          defaultValue: "Only you can edit this",
+        }),
+    analytics: t("customization-analytics-row-hint", {
+      defaultValue: "Page views, visitors and time spent",
+    }),
+  };
+
+  return (
+    <div className="sb-settings-page sb-cz-page">
+      <section className="sb-settings-section sb-cz-body">
+        {SECTION_LIST.map((item) => (
+          <button
+            key={item.section}
+            type="button"
+            className="sb-cz-row sb-cz-row-tall"
+            onPointerEnter={
+              item.section === "content"
+                ? () => void loadContentView()
+                : undefined
+            }
+            onFocus={
+              item.section === "content"
+                ? () => void loadContentView()
+                : undefined
+            }
+            onClick={() => state.showCustomizationEditorSection(item.section)}
+          >
+            <span className="material-symbols-outlined sb-cz-row-icon">
+              {item.icon}
+            </span>
+            <span className="sb-cz-row-text">
+              <span className="sb-cz-row-label">
+                {sectionLabel(t, item.section)}
+              </span>
+              <span className="sb-cz-row-hint" dir="auto">
+                {hints[item.section]}
+              </span>
+            </span>
+            <span className="material-symbols-outlined rtl-mirror">
+              chevron_right
+            </span>
+          </button>
+        ))}
+      </section>
+      <footer className="sb-cz-footer">
+        <DeleteCustomizationButton state={state} customization={record} />
+        <span className="sb-cz-footer-spacer" />
+        <ShareButton state={state} customization={record} />
+      </footer>
+    </div>
   );
 }
 
@@ -720,57 +1079,14 @@ function SaveConflictBanner(props: { state: SeedBibleState }) {
   );
 }
 
-function CustomizationEditPaneView(props: { state: SeedBibleState }) {
+/** The Custom Branding's name, logo and default translation. */
+function CustomizationGeneralView(props: { state: SeedBibleState }) {
   const { state } = props;
-  const view = customizationEditView.value;
-
-  if (view === "edit-people") {
-    return <CustomizationPeopleView state={state} />;
-  }
-  if (view === "edit-extensions") {
-    return <CustomizationEditExtensionsView state={state} />;
-  }
-  if (view === "edit-icons") {
-    return <CustomizationEditIconsView state={state} />;
-  }
-  if (view === "edit-content") {
-    return (
-      <Suspense fallback={<ContentViewLoading />}>
-        <CustomizationContentView state={state} />
-      </Suspense>
-    );
-  }
-  if (view === "edit-variant") {
-    return <CustomizationEditVariantView state={state} />;
-  }
-  return <CustomizationEditMainView state={state} />;
-}
-
-function CustomizationEditMainView(props: { state: SeedBibleState }) {
-  const { state } = props;
-  const { customizations, bibleData, extensions } = state;
+  const { customizations, bibleData } = state;
   const { t } = useI18n();
   const isUploadingLogo = useSignal(false);
 
   const record = customizations.editingCustomization.value;
-
-  const openVariant = (variantId: string) =>
-    openCustomizationVariant(state, variantId);
-
-  const handleAddVariant = () => {
-    const variant = customizations.addEditingVariant();
-    if (variant) {
-      openVariant(variant.id);
-    }
-  };
-
-  const handleSave = async () => {
-    if (await saveCustomizationOrToast(state)) {
-      state.app.toast(
-        t("customization-saved", { defaultValue: "Custom Branding saved" })
-      );
-    }
-  };
 
   const handleUploadLogo = () => {
     const modalId = state.modals.openModal({
@@ -819,18 +1135,6 @@ function CustomizationEditMainView(props: { state: SeedBibleState }) {
     record,
     bibleData.availableTranslations.value
   );
-
-  const customIconCount = CUSTOMIZATION_ICON_IDS.filter(
-    (iconId) => !!record.icons?.[iconId]
-  ).length;
-  const studioRole = customizations.getStudioRole(record);
-
-  const availabilityCounts = { available: 0, "auto-installed": 0, hidden: 0 };
-  for (const entry of extensions.extensions.value) {
-    if (entry.extension !== null) {
-      availabilityCounts[getExtensionAvailability(record, entry.id)] += 1;
-    }
-  }
 
   return (
     <div className="sb-settings-page sb-cz-page">
@@ -924,11 +1228,37 @@ function CustomizationEditMainView(props: { state: SeedBibleState }) {
         >
           <DefaultTranslationPickerMenuContent state={state} />
         </ContextMenuWithButton>
+      </section>
+    </div>
+  );
+}
 
+/** The Custom Branding's themes, each opening its own editor. */
+function CustomizationThemesView(props: { state: SeedBibleState }) {
+  const { state } = props;
+  const { customizations } = state;
+  const { t } = useI18n();
+
+  const record = customizations.editingCustomization.value;
+
+  const openVariant = (variantId: string) =>
+    openCustomizationVariant(state, variantId);
+
+  const handleAddVariant = () => {
+    const variant = customizations.addEditingVariant();
+    if (variant) {
+      openVariant(variant.id);
+    }
+  };
+
+  if (!record) {
+    return <CustomizationNotFound />;
+  }
+
+  return (
+    <div className="sb-settings-page sb-cz-page">
+      <section className="sb-settings-section sb-cz-body">
         <div className="sb-cz-group" data-tutorial="customization-themes">
-          <h3 className="sb-settings-subheading">
-            {t("variants", { defaultValue: "Themes" })}
-          </h3>
           <ul className="sb-cz-theme-grid">
             {record.variants.map((variant) => {
               const defaultRole = getVariantDefaultRole(variant);
@@ -1010,155 +1340,7 @@ function CustomizationEditMainView(props: { state: SeedBibleState }) {
             </li>
           </ul>
         </div>
-
-        <button
-          type="button"
-          className="sb-cz-row sb-cz-row-tall"
-          onClick={() => {
-            customizationEditView.value = "edit-icons";
-          }}
-        >
-          <span className="material-symbols-outlined sb-cz-row-icon">
-            category
-          </span>
-          <span className="sb-cz-row-text">
-            <span className="sb-cz-row-label">
-              {t("customization-icons", { defaultValue: "Icons" })}
-            </span>
-            <span className="sb-cz-row-hint">
-              {t("customization-icons-summary", {
-                count: customIconCount,
-                total: CUSTOMIZATION_ICON_IDS.length,
-                defaultValue: "{{count}} of {{total}} customized",
-              })}
-            </span>
-          </span>
-          <span className="material-symbols-outlined rtl-mirror">
-            chevron_right
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className="sb-cz-row sb-cz-row-tall"
-          onClick={() => {
-            customizationEditView.value = "edit-extensions";
-          }}
-        >
-          <span className="material-symbols-outlined sb-cz-row-icon">
-            extension
-          </span>
-          <span className="sb-cz-row-text">
-            <span className="sb-cz-row-label">
-              {t("customization-extensions", { defaultValue: "Extensions" })}
-            </span>
-            <span className="sb-cz-row-hint">
-              {t("customization-extensions-summary", {
-                available: availabilityCounts.available,
-                auto: availabilityCounts["auto-installed"],
-                hidden: availabilityCounts.hidden,
-                defaultValue:
-                  "{{available}} available · {{auto}} auto · {{hidden}} hidden",
-              })}
-            </span>
-          </span>
-          <span className="material-symbols-outlined rtl-mirror">
-            chevron_right
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className="sb-cz-row sb-cz-row-tall"
-          onPointerEnter={() => void loadContentView()}
-          onFocus={() => void loadContentView()}
-          onClick={() => {
-            customizationEditView.value = "edit-content";
-          }}
-        >
-          <span className="material-symbols-outlined sb-cz-row-icon">
-            video_library
-          </span>
-          <span className="sb-cz-row-text">
-            <span className="sb-cz-row-label">
-              {t("custom-content-library", {
-                defaultValue: "Content library",
-              })}
-            </span>
-            <span className="sb-cz-row-hint">
-              {record.contentRecordName
-                ? t("custom-content-row-hint-ready", {
-                    defaultValue: "Your videos and articles in Discover",
-                  })
-                : t("custom-content-row-hint-empty", {
-                    defaultValue: "Add your videos and articles to Discover",
-                  })}
-            </span>
-          </span>
-          <span className="material-symbols-outlined rtl-mirror">
-            chevron_right
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className="sb-cz-row sb-cz-row-tall"
-          onClick={() => {
-            customizationEditView.value = "edit-people";
-          }}
-        >
-          <span className="material-symbols-outlined sb-cz-row-icon">
-            group
-          </span>
-          <span className="sb-cz-row-text">
-            <span className="sb-cz-row-label">
-              {t("customization-people", { defaultValue: "People" })}
-            </span>
-            <span className="sb-cz-row-hint">
-              {studioRole
-                ? t("customization-people-row-hint-shared", {
-                    role: studioRoleLabel(t, studioRole),
-                    defaultValue: "Shared · Your role: {{role}}",
-                  })
-                : t("customization-people-row-hint-private", {
-                    defaultValue: "Only you can edit this",
-                  })}
-            </span>
-          </span>
-          <span className="material-symbols-outlined rtl-mirror">
-            chevron_right
-          </span>
-        </button>
       </section>
-
-      <footer className="sb-cz-footer">
-        <Button
-          variant="ghost"
-          tone="danger"
-          icon="delete"
-          onClick={() => confirmDeleteCustomization(state, record)}
-        >
-          {t("delete-customization", { defaultValue: "Delete" })}
-        </Button>
-        <span className="sb-cz-footer-spacer" />
-        <Button
-          icon="share"
-          onClick={() => {
-            navigator.clipboard.writeText(customizations.getShareLink(record));
-            state.app.toast(
-              t("customization-link-copied", {
-                defaultValue: "Custom Branding link copied to clipboard",
-              })
-            );
-          }}
-        >
-          {t("share", { defaultValue: "Share" })}
-        </Button>
-        <SaveButton
-          hasUnsavedChanges={customizations.hasUnsavedChanges.value}
-          onSave={() => void handleSave()}
-        />
-      </footer>
     </div>
   );
 }
@@ -1993,6 +2175,62 @@ function DefaultTranslationPickerMenuContent(props: { state: SeedBibleState }) {
   );
 }
 
+/**
+ * While a color picker is open, the page is dimmed, but the theme's preview
+ * should stay bright so the color being picked can be judged against it. The
+ * editor's pane is its own layer, so nothing inside it can rise above the
+ * picker's backdrop; instead a copy is laid over the preview, at the page
+ * level, between the backdrop and the picker. Clicks pass through it to the
+ * backdrop, so clicking the preview still cancels the picker like anywhere
+ * else.
+ */
+function PreviewAbovePicker(props: { children: ComponentChildren }) {
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const rect = useSignal<DOMRect | null>(null);
+  const pickerOpen = isColorPickerOpen.value;
+
+  useLayoutEffect(() => {
+    if (!pickerOpen) {
+      rect.value = null;
+      return;
+    }
+    const measure = () => {
+      rect.value = anchorRef.current?.getBoundingClientRect() ?? null;
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [pickerOpen]);
+
+  const raised = pickerOpen ? rect.value : null;
+  return (
+    <>
+      <div ref={anchorRef} className="sb-cz-live-preview-dock">
+        {props.children}
+      </div>
+      {raised &&
+        createPortal(
+          <div
+            className="sb-cz-live-preview-dock sb-cz-live-preview-raised"
+            aria-hidden="true"
+            style={{
+              top: `${raised.top}px`,
+              left: `${raised.left}px`,
+              width: `${raised.width}px`,
+            }}
+          >
+            {props.children}
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
+
 function CustomizationEditVariantView(props: { state: SeedBibleState }) {
   const { state } = props;
   const { customizations, theme } = state;
@@ -2003,14 +2241,6 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
   const variant = record?.variants.find(
     (v) => v.id === customizations.editingVariantId.value
   );
-
-  const handleSave = async () => {
-    if (await saveCustomizationOrToast(state)) {
-      state.app.toast(
-        t("customization-saved", { defaultValue: "Custom Branding saved" })
-      );
-    }
-  };
 
   if (!record || !variant) {
     return (
@@ -2026,307 +2256,317 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
   const isDefault = isDefaultVariant(record, variant);
   const canDelete = record.variants.length > 1;
   const resolvedTheme = customizations.resolveEditingVariantTheme(variant);
+  const isMobile = state.app.isMobile.value;
+  const preview = (
+    <PreviewAbovePicker>
+      <ThemeLivePreview
+        theme={resolvedTheme}
+        highlightId={previewHighlightId.value}
+      />
+    </PreviewAbovePicker>
+  );
 
   return (
-    <div className="sb-settings-page sb-cz-page">
-      <section className="sb-settings-section sb-cz-body">
-        <DockableThemeLivePreview
-          theme={resolvedTheme}
-          highlightId={previewHighlightId.value}
-          canFloat={!state.app.isMobile.value}
-        />
+    <div className="sb-settings-page sb-cz-page sb-cz-variant-page">
+      <div className="sb-cz-variant-columns">
+        <section className="sb-settings-section sb-cz-body">
+          {isMobile && preview}
 
-        <div
-          className="sb-settings-field-row"
-          data-tutorial="theme-variant-name"
-        >
-          <label
-            className="sb-field-label"
-            htmlFor="sb-customization-variant-name"
-          >
-            {t("variant-name", { defaultValue: "Name" })}
-          </label>
-          <TextInput
-            id="sb-customization-variant-name"
-            value={variant.name}
-            onChange={(event: Event) => {
-              const target = event.currentTarget as HTMLInputElement;
-              customizations.renameEditingVariant(variant.id, target.value);
-            }}
-          />
-        </div>
-
-        <div className="sb-settings-field-row" data-tutorial="theme-base">
-          <span
-            className="sb-field-label"
-            id="sb-customization-variant-base-theme"
-          >
-            {t("based-on", { defaultValue: "Based on" })}
-          </span>
           <div
-            className="sb-cz-preset-grid"
-            role="radiogroup"
-            aria-labelledby="sb-customization-variant-base-theme"
+            className="sb-settings-field-row"
+            data-tutorial="theme-variant-name"
           >
-            {theme.themes.value.map((preset) => {
-              const isSelected = preset.id === variant.baseTheme;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  className={`sb-cz-preset${
-                    isSelected ? " sb-cz-preset-selected" : ""
-                  }`}
-                  onClick={() =>
-                    customizations.applyPresetToEditingVariant(
-                      variant.id,
-                      preset.id
-                    )
-                  }
-                >
-                  <ThemeThumbnail theme={preset} />
-                  <span className="sb-cz-preset-name">
-                    {localizedThemeName(t, preset)}
-                  </span>
-                </button>
-              );
-            })}
+            <label
+              className="sb-field-label"
+              htmlFor="sb-customization-variant-name"
+            >
+              {t("variant-name", { defaultValue: "Name" })}
+            </label>
+            <TextInput
+              id="sb-customization-variant-name"
+              value={variant.name}
+              onChange={(event: Event) => {
+                const target = event.currentTarget as HTMLInputElement;
+                customizations.renameEditingVariant(variant.id, target.value);
+              }}
+            />
           </div>
-          <p className="sb-cz-hint">
-            {t("base-theme-description", {
-              defaultValue:
-                "Anything you haven't changed follows this preset. Your own edits are kept.",
-            })}
-          </p>
-        </div>
 
-        {CUSTOMIZATION_COLOR_GROUPS.map((group) => (
-          <div
-            key={group.id}
-            className="sb-cz-group"
-            data-tutorial={`theme-group-${group.id}`}
-          >
-            <h3 className="sb-settings-subheading">{group.title}</h3>
-            <ul className="sb-cz-tile-grid">
-              {group.fields.map((field) => {
-                const label = t(`customization-${field.key}`, {
-                  defaultValue: field.label,
-                });
+          <div className="sb-settings-field-row" data-tutorial="theme-base">
+            <span
+              className="sb-field-label"
+              id="sb-customization-variant-base-theme"
+            >
+              {t("based-on", { defaultValue: "Based on" })}
+            </span>
+            <div
+              className="sb-cz-preset-grid"
+              role="radiogroup"
+              aria-labelledby="sb-customization-variant-base-theme"
+            >
+              {theme.themes.value.map((preset) => {
+                const isSelected = preset.id === variant.baseTheme;
                 return (
-                  <ColorTile
-                    key={field.key}
-                    label={label}
-                    isMobile={state.app.isMobile.value}
-                    value={resolvedTheme.variables[field.key] ?? ""}
-                    isOverridden={variant.themes[field.key] !== undefined}
-                    contrastWarning={getContrastWarning(
-                      field.key,
-                      resolvedTheme
-                    )}
-                    onChange={(color) =>
-                      customizations.setEditingVariantColor(
+                  <button
+                    key={preset.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    className={`sb-cz-preset${
+                      isSelected ? " sb-cz-preset-selected" : ""
+                    }`}
+                    onClick={() =>
+                      customizations.applyPresetToEditingVariant(
                         variant.id,
+                        preset.id
+                      )
+                    }
+                  >
+                    <ThemeThumbnail theme={preset} />
+                    <span className="sb-cz-preset-name">
+                      {localizedThemeName(t, preset)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="sb-cz-hint">
+              {t("base-theme-description", {
+                defaultValue:
+                  "Anything you haven't changed follows this preset. Your own edits are kept.",
+              })}
+            </p>
+          </div>
+
+          {CUSTOMIZATION_COLOR_GROUPS.map((group) => (
+            <div
+              key={group.id}
+              className="sb-cz-group"
+              data-tutorial={`theme-group-${group.id}`}
+            >
+              <h3 className="sb-settings-subheading">{group.title}</h3>
+              <ul className="sb-cz-tile-grid">
+                {group.fields.map((field) => {
+                  const label = t(`customization-${field.key}`, {
+                    defaultValue: field.label,
+                  });
+                  return (
+                    <ColorTile
+                      key={field.key}
+                      label={label}
+                      isMobile={state.app.isMobile.value}
+                      value={resolvedTheme.variables[field.key] ?? ""}
+                      isOverridden={variant.themes[field.key] !== undefined}
+                      contrastWarning={getContrastWarning(
                         field.key,
-                        color
-                      )
-                    }
-                    onPreview={(color) =>
-                      customizations.previewEditingVariantColor(
-                        variant.id,
-                        field.key,
-                        color
-                      )
-                    }
-                    onCancel={() =>
-                      customizations.clearPreviewEditingVariantColor(
-                        variant.id,
-                        field.key
-                      )
-                    }
-                    onReset={() =>
-                      customizations.resetEditingVariantField(
-                        variant.id,
-                        field.key
-                      )
-                    }
-                  />
+                        resolvedTheme
+                      )}
+                      onChange={(color) =>
+                        customizations.setEditingVariantColor(
+                          variant.id,
+                          field.key,
+                          color
+                        )
+                      }
+                      onPreview={(color) =>
+                        customizations.previewEditingVariantColor(
+                          variant.id,
+                          field.key,
+                          color
+                        )
+                      }
+                      onCancel={() =>
+                        customizations.clearPreviewEditingVariantColor(
+                          variant.id,
+                          field.key
+                        )
+                      }
+                      onReset={() =>
+                        customizations.resetEditingVariantField(
+                          variant.id,
+                          field.key
+                        )
+                      }
+                    />
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+
+          <div className="sb-cz-group" data-tutorial="theme-group-fonts">
+            <h3 className="sb-settings-subheading">
+              {t("customization-fonts", { defaultValue: "Fonts" })}
+            </h3>
+            {CUSTOMIZATION_FONT_FIELDS.map((field) => (
+              <CustomizationFontFieldRow
+                key={field.key}
+                variantId={variant.id}
+                fieldKey={field.key}
+                value={resolvedTheme.variables[field.key] ?? ""}
+                selectedValue={variant.themes[field.key]}
+                isOverridden={variant.themes[field.key] !== undefined}
+                label={t(`customization-${field.key}`, {
+                  defaultValue: field.label,
+                })}
+                customizations={customizations}
+              />
+            ))}
+          </div>
+
+          <div className="sb-cz-group" data-tutorial="theme-group-highlights">
+            <h3 className="sb-settings-subheading">
+              {t("highlight-colors", { defaultValue: "Highlight colors" })}
+            </h3>
+            <ul className="sb-cz-tile-grid">
+              {DEFAULT_HIGHLIGHT_IDS.map((id) => {
+                const effective = resolvedTheme.highlightColors[id];
+                const bg = effective?.color ?? "";
+                const fg = effective?.fontColor ?? "";
+                const isOverridden = variant.highlightColors[id] !== undefined;
+                const label = id.charAt(0).toUpperCase() + id.slice(1);
+                const contrastRatio =
+                  bg && fg ? getContrastRatio(fg, bg) : null;
+                const hasLowContrast =
+                  contrastRatio !== null &&
+                  contrastRatio < MIN_READABLE_CONTRAST_RATIO;
+                return (
+                  <li
+                    key={id}
+                    className={`sb-cz-tile${
+                      hasLowContrast ? " sb-cz-tile-warning" : ""
+                    }`}
+                  >
+                    <span
+                      className="sb-cz-tile-swatch sb-cz-highlight-swatch"
+                      style={{ background: bg, color: fg }}
+                      aria-hidden="true"
+                    >
+                      {label}
+                    </span>
+                    <span className="sb-cz-tile-meta">
+                      <span className="sb-cz-highlight-pickers">
+                        <LazyColorPicker
+                          value={normalizeHex(bg)}
+                          className="sb-cz-highlight-picker"
+                          isMobile={state.app.isMobile.value}
+                          ariaLabel={t("id_highlight-background-color", { id })}
+                          onOpenChange={(open) => {
+                            if (open) previewHighlightId.value = id;
+                          }}
+                          onChange={(color) => {
+                            customizations.setEditingVariantHighlightColor(
+                              variant.id,
+                              id,
+                              { color }
+                            );
+                          }}
+                          onPreview={(color) => {
+                            customizations.previewEditingVariantHighlightColor(
+                              variant.id,
+                              id,
+                              { color }
+                            );
+                          }}
+                          onCancel={() => {
+                            customizations.clearPreviewEditingVariantHighlightField(
+                              variant.id,
+                              id,
+                              "color"
+                            );
+                          }}
+                        />
+                        <LazyColorPicker
+                          value={normalizeHex(fg)}
+                          className="sb-cz-highlight-picker"
+                          isMobile={state.app.isMobile.value}
+                          ariaLabel={t("id_highlight-text-color", { id })}
+                          onOpenChange={(open) => {
+                            if (open) previewHighlightId.value = id;
+                          }}
+                          onChange={(color) => {
+                            customizations.setEditingVariantHighlightColor(
+                              variant.id,
+                              id,
+                              { fontColor: color }
+                            );
+                          }}
+                          onPreview={(color) => {
+                            customizations.previewEditingVariantHighlightColor(
+                              variant.id,
+                              id,
+                              { fontColor: color }
+                            );
+                          }}
+                          onCancel={() => {
+                            customizations.clearPreviewEditingVariantHighlightField(
+                              variant.id,
+                              id,
+                              "fontColor"
+                            );
+                          }}
+                        />
+                      </span>
+                      {hasLowContrast && (
+                        <ContrastBadge
+                          ratio={contrastRatio}
+                          label={t("highlight-text-on-background", {
+                            label,
+                            defaultValue: "{{label}} text on its background",
+                          })}
+                        />
+                      )}
+                      {isOverridden && (
+                        <ResetButton
+                          label={label}
+                          onReset={() => {
+                            previewHighlightId.value = id;
+                            customizations.resetEditingVariantHighlightColor(
+                              variant.id,
+                              id
+                            );
+                          }}
+                        />
+                      )}
+                    </span>
+                  </li>
                 );
               })}
             </ul>
           </div>
-        ))}
+        </section>
+        {/* Beside the controls, it stays in view while they scroll. */}
+        {!isMobile && <div className="sb-cz-variant-preview">{preview}</div>}
+      </div>
 
-        <div className="sb-cz-group" data-tutorial="theme-group-fonts">
-          <h3 className="sb-settings-subheading">
-            {t("customization-fonts", { defaultValue: "Fonts" })}
-          </h3>
-          {CUSTOMIZATION_FONT_FIELDS.map((field) => (
-            <CustomizationFontFieldRow
-              key={field.key}
-              variantId={variant.id}
-              fieldKey={field.key}
-              value={resolvedTheme.variables[field.key] ?? ""}
-              selectedValue={variant.themes[field.key]}
-              isOverridden={variant.themes[field.key] !== undefined}
-              label={t(`customization-${field.key}`, {
-                defaultValue: field.label,
-              })}
-              customizations={customizations}
-            />
-          ))}
-        </div>
-
-        <div className="sb-cz-group" data-tutorial="theme-group-highlights">
-          <h3 className="sb-settings-subheading">
-            {t("highlight-colors", { defaultValue: "Highlight colors" })}
-          </h3>
-          <ul className="sb-cz-tile-grid">
-            {DEFAULT_HIGHLIGHT_IDS.map((id) => {
-              const effective = resolvedTheme.highlightColors[id];
-              const bg = effective?.color ?? "";
-              const fg = effective?.fontColor ?? "";
-              const isOverridden = variant.highlightColors[id] !== undefined;
-              const label = id.charAt(0).toUpperCase() + id.slice(1);
-              const contrastRatio = bg && fg ? getContrastRatio(fg, bg) : null;
-              const hasLowContrast =
-                contrastRatio !== null &&
-                contrastRatio < MIN_READABLE_CONTRAST_RATIO;
-              return (
-                <li
-                  key={id}
-                  className={`sb-cz-tile${
-                    hasLowContrast ? " sb-cz-tile-warning" : ""
-                  }`}
-                >
-                  <span
-                    className="sb-cz-tile-swatch sb-cz-highlight-swatch"
-                    style={{ background: bg, color: fg }}
-                    aria-hidden="true"
-                  >
-                    {label}
-                  </span>
-                  <span className="sb-cz-tile-meta">
-                    <span className="sb-cz-highlight-pickers">
-                      <LazyColorPicker
-                        value={normalizeHex(bg)}
-                        className="sb-cz-highlight-picker"
-                        isMobile={state.app.isMobile.value}
-                        ariaLabel={t("id_highlight-background-color", { id })}
-                        onOpenChange={(open) => {
-                          if (open) previewHighlightId.value = id;
-                        }}
-                        onChange={(color) => {
-                          customizations.setEditingVariantHighlightColor(
-                            variant.id,
-                            id,
-                            { color }
-                          );
-                        }}
-                        onPreview={(color) => {
-                          customizations.previewEditingVariantHighlightColor(
-                            variant.id,
-                            id,
-                            { color }
-                          );
-                        }}
-                        onCancel={() => {
-                          customizations.clearPreviewEditingVariantHighlightField(
-                            variant.id,
-                            id,
-                            "color"
-                          );
-                        }}
-                      />
-                      <LazyColorPicker
-                        value={normalizeHex(fg)}
-                        className="sb-cz-highlight-picker"
-                        isMobile={state.app.isMobile.value}
-                        ariaLabel={t("id_highlight-text-color", { id })}
-                        onOpenChange={(open) => {
-                          if (open) previewHighlightId.value = id;
-                        }}
-                        onChange={(color) => {
-                          customizations.setEditingVariantHighlightColor(
-                            variant.id,
-                            id,
-                            { fontColor: color }
-                          );
-                        }}
-                        onPreview={(color) => {
-                          customizations.previewEditingVariantHighlightColor(
-                            variant.id,
-                            id,
-                            { fontColor: color }
-                          );
-                        }}
-                        onCancel={() => {
-                          customizations.clearPreviewEditingVariantHighlightField(
-                            variant.id,
-                            id,
-                            "fontColor"
-                          );
-                        }}
-                      />
-                    </span>
-                    {hasLowContrast && (
-                      <ContrastBadge
-                        ratio={contrastRatio}
-                        label={t("highlight-text-on-background", {
-                          label,
-                          defaultValue: "{{label}} text on its background",
-                        })}
-                      />
-                    )}
-                    {isOverridden && (
-                      <ResetButton
-                        label={label}
-                        onReset={() => {
-                          previewHighlightId.value = id;
-                          customizations.resetEditingVariantHighlightColor(
-                            variant.id,
-                            id
-                          );
-                        }}
-                      />
-                    )}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      </section>
-
-      <footer className="sb-cz-footer">
-        {canDelete && (
-          <Button
-            variant="ghost"
-            tone="danger"
-            icon="delete"
-            onClick={() =>
-              confirmDeleteVariant(state, variant, () => {
-                customizationEditView.value = "edit";
-              })
-            }
-          >
-            {t("delete-variant", { defaultValue: "Delete" })}
-          </Button>
-        )}
-        <span className="sb-cz-footer-spacer" />
-        {!isDefault && (
-          <Button
-            onClick={() => customizations.setEditingDefaultVariant(variant.id)}
-          >
-            {setAsDefaultVariantLabel(t, defaultRole)}
-          </Button>
-        )}
-        <SaveButton
-          hasUnsavedChanges={customizations.hasUnsavedChanges.value}
-          onSave={() => void handleSave()}
-        />
-      </footer>
+      {(canDelete || !isDefault) && (
+        <footer className="sb-cz-footer">
+          {canDelete && (
+            <Button
+              variant="ghost"
+              tone="danger"
+              icon="delete"
+              onClick={() =>
+                confirmDeleteVariant(state, variant, () => {
+                  state.showCustomizationEditorSection("themes");
+                })
+              }
+            >
+              {t("delete-variant", { defaultValue: "Delete" })}
+            </Button>
+          )}
+          <span className="sb-cz-footer-spacer" />
+          {!isDefault && (
+            <Button
+              onClick={() =>
+                customizations.setEditingDefaultVariant(variant.id)
+              }
+            >
+              {setAsDefaultVariantLabel(t, defaultRole)}
+            </Button>
+          )}
+        </footer>
+      )}
     </div>
   );
 }

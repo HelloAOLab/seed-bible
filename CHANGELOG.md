@@ -13,6 +13,7 @@
   - An auto-installed extension from a link still asks each person to approve its permissions before it runs.
   - Choosing "Not now" stops it asking again until you next visit; installing it from Settings › Extensions asks again.
   - Removing the link removes its extensions from the Custom Branding.
+- See how many people visit your Custom Branding: page views, unique users and average session length over the last 7, 30 or 90 days, with a chart of each day, under Analytics in its editor. Everyone who can edit it can see them.
 
 ### 🔧 Changed
 

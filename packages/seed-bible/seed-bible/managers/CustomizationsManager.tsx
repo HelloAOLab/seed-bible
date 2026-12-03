@@ -362,6 +362,10 @@ const extensionAvailabilitySchema = z.enum(EXTENSION_AVAILABILITY_VALUES);
  * explicit entry for. `auto-installed` is deliberately excluded: it installs
  * with no prompt, so it must only ever follow an author's review of that one
  * extension, never reach one added to the catalog after they last looked.
+ * The one exception is the starting entries in
+ * `NEW_CUSTOMIZATION_EXTENSION_SETTINGS`: those are reviewed by the Seed Bible
+ * team, name specific first-party extensions, and never reach anything added
+ * to the catalog later.
  */
 export const DEFAULT_EXTENSION_AVAILABILITY_VALUES = [
   "available",
@@ -369,6 +373,19 @@ export const DEFAULT_EXTENSION_AVAILABILITY_VALUES = [
 ] as const;
 export type DefaultExtensionAvailability =
   (typeof DEFAULT_EXTENSION_AVAILABILITY_VALUES)[number];
+
+/**
+ * The per-extension availability a newly created customization starts with,
+ * chosen by the Seed Bible team. Only list first-party extensions here, since
+ * an `auto-installed` entry installs for every viewer before the author has
+ * reviewed it. The author can change any of these afterwards.
+ */
+export const NEW_CUSTOMIZATION_EXTENSION_SETTINGS: Readonly<
+  Record<string, ExtensionAvailability>
+> = {
+  "example-extension": "hidden",
+  ext_audioReader: "auto-installed",
+};
 
 function pickSchemeDefault(
   variants: readonly { id: string; baseTheme: string }[],
@@ -828,6 +845,53 @@ function customizationRecordName(
   ownerId: string
 ): string {
   return customization.studioId ?? ownerId;
+}
+
+/** The time ranges, in days, a customization's analytics can cover. */
+export const CUSTOMIZATION_ANALYTICS_RANGES = [7, 30, 90] as const;
+export type CustomizationAnalyticsRange =
+  (typeof CUSTOMIZATION_ANALYTICS_RANGES)[number];
+
+/** One calendar day of a customization's analytics, in the viewer's time zone. */
+export interface CustomizationAnalyticsDay {
+  /** `YYYY-MM-DD`. */
+  date: string;
+  pageViews: number;
+  uniqueUsers: number;
+  sessions: number;
+  /** `null` on a day nobody visited. */
+  averageSessionSeconds: number | null;
+}
+
+/** Visitor numbers for one customization, from people who arrived through its link. */
+export interface CustomizationAnalytics {
+  days: CustomizationAnalyticsRange;
+  pageViews: number;
+  /** Different people across the whole period; not the sum of the daily counts. */
+  uniqueUsers: number;
+  sessions: number;
+  /** Average visit length, first to last event, in whole seconds. */
+  averageSessionSeconds: number;
+  /**
+   * Every day of the period, oldest first. Empty from a server that predates
+   * daily numbers, which then only has the totals to give.
+   */
+  daily: CustomizationAnalyticsDay[];
+}
+
+/** Why a customization's analytics couldn't be loaded, as the server reports it. */
+export type CustomizationAnalyticsErrorCode =
+  | "not_configured"
+  | "invalid_request"
+  | "not_logged_in"
+  | "not_authorized"
+  | "upstream_error"
+  | "network_error";
+
+export class CustomizationAnalyticsError extends Error {
+  constructor(public readonly code: CustomizationAnalyticsErrorCode) {
+    super(`Couldn't load the customization's analytics: ${code}`);
+  }
 }
 
 export interface CustomizationSaveConflict {
@@ -1292,6 +1356,14 @@ export interface CustomizationsManager {
   activeIcons: ReadonlySignal<CustomizationIcons>;
   /** A shareable link that auto-loads this customization via `loadByLocator`. */
   getShareLink: (customization: SeedBibleCustomization) => string;
+  /**
+   * Visitor numbers for one of the signed-in user's customizations, counting
+   * people who opened its share link. Throws a `CustomizationAnalyticsError`.
+   */
+  getAnalytics: (
+    customization: SeedBibleCustomization,
+    days: CustomizationAnalyticsRange
+  ) => Promise<CustomizationAnalytics>;
   // Synchronous, draft-only mutators. Each no-ops if `editingCustomization` is
   // null, and otherwise queues a debounced auto-save of the draft.
   updateEditingName: (name: string) => void;
@@ -2175,7 +2247,7 @@ export function createCustomizationsManager(
       icons: {},
       createdAt: now,
       updatedAt: now,
-      extensionSettings: {},
+      extensionSettings: { ...NEW_CUSTOMIZATION_EXTENSION_SETTINGS },
       extensionSets: [],
       extensionSettingDefaults: {},
       extensionSensitiveProxies: {},
@@ -3365,6 +3437,54 @@ export function createCustomizationsManager(
     ).toString();
   };
 
+  const getAnalytics = async (
+    customization: SeedBibleCustomization,
+    days: CustomizationAnalyticsRange
+  ): Promise<CustomizationAnalytics> => {
+    const userId = login.userId.value;
+    const sessionKey = os.sessionKey.peek();
+    if (!userId || !sessionKey) {
+      throw new CustomizationAnalyticsError("not_logged_in");
+    }
+    // The site's own server holds the analytics key. The native apps have no
+    // server of their own, so they ask the public site's.
+    const url = toShareableUrl(
+      new URL("/api/customization-analytics", window.location.href)
+    );
+    let body: unknown;
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionKey}`,
+        },
+        body: JSON.stringify({
+          recordName: customizationRecordName(customization, userId),
+          id: customization.id,
+          movedFromRecordName: customization.studioId
+            ? customization.movedFromRecordName
+            : undefined,
+          days,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        }),
+      });
+      body = await response.json();
+    } catch {
+      throw new CustomizationAnalyticsError("network_error");
+    }
+    const result = body as
+      | { success: true; analytics: CustomizationAnalytics }
+      | { success: false; errorCode?: CustomizationAnalyticsErrorCode }
+      | null;
+    if (result?.success === true) {
+      return { ...result.analytics, daily: result.analytics.daily ?? [] };
+    }
+    throw new CustomizationAnalyticsError(
+      result?.errorCode ?? "upstream_error"
+    );
+  };
+
   const getStudioRole = (
     customization: SeedBibleCustomization
   ): StudioRole | null =>
@@ -3628,6 +3748,7 @@ export function createCustomizationsManager(
     removeEditingIcon,
     activeIcons,
     getShareLink,
+    getAnalytics,
     updateEditingName,
     updateEditingDefaultTranslationId,
     setEditingContentRecordName,

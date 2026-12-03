@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import {
   createCustomizationsManager,
   buildBibleThemeFromCustomizationTheme,
@@ -8,6 +10,7 @@ import {
   CustomizationSaveConflictError,
   CustomizationSharingError,
   MOVED_CUSTOMIZATION_MARKER,
+  NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
   getContrastRatio,
   getExtensionAvailability,
   getFontPresetsForField,
@@ -49,6 +52,13 @@ function hexToRgbTuple(hex: string): [number, number, number] {
   const num = parseInt(hex.replace("#", ""), 16);
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
+
+// Extensions every new customization auto-installs, which `create()` seeds.
+const SEEDED_AUTO_INSTALLED = Object.entries(
+  NEW_CUSTOMIZATION_EXTENSION_SETTINGS
+)
+  .filter(([, availability]) => availability === "auto-installed")
+  .map(([id]) => id);
 
 describe("CustomizationsManager", () => {
   let recordDataMock: Mock;
@@ -428,12 +438,31 @@ describe("CustomizationsManager", () => {
     expect(resolved.highlightColors).toEqual(
       theme.currentTheme.value.highlightColors
     );
-    expect(created.extensionSettings).toEqual({});
+    expect(created.extensionSettings).toEqual({
+      "example-extension": "hidden",
+      ext_audioReader: "auto-installed",
+    });
     expect(recordDataMock).toHaveBeenCalledWith("user-1", created.id, created, {
       marker: CUSTOMIZATION_MARKER,
     });
     expect(manager.customizations.value).toEqual([created]);
     expect(manager.activeThemeOverrides.value).toEqual({});
+  });
+
+  it("NEW_CUSTOMIZATION_EXTENSION_SETTINGS only names extensions that exist in the catalog", () => {
+    const packagesDir = path.resolve(__dirname, "../../../../packages");
+    const catalogIds = fs
+      .readdirSync(packagesDir)
+      .map((dir) => path.join(packagesDir, dir, "extension.json"))
+      .filter((file) => fs.existsSync(file))
+      .map(
+        (file) =>
+          (JSON.parse(fs.readFileSync(file, "utf8")) as { id: string }).id
+      );
+
+    for (const id of Object.keys(NEW_CUSTOMIZATION_EXTENSION_SETTINGS)) {
+      expect(catalogIds).toContain(id);
+    }
   });
 
   it("lightenColor() moves a color's lightness toward white by the given amount", () => {
@@ -919,6 +948,7 @@ describe("CustomizationsManager", () => {
     expect(savedRecord.variants[0].themes.primaryColor).toBe("#123456");
     expect(savedRecord.variants).toHaveLength(2);
     expect(savedRecord.extensionSettings).toEqual({
+      ...NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
       "ext.example": "auto-installed",
     });
     expect(manager.customizations.value[0]?.name).toBe("Renamed");
@@ -1182,6 +1212,7 @@ describe("CustomizationsManager", () => {
     manager.setEditingExtensionAvailability("ext.example", "auto-installed");
 
     expect(manager.editingCustomization.value?.extensionSettings).toEqual({
+      ...NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
       "ext.example": "auto-installed",
     });
     expect(recordDataMock).not.toHaveBeenCalled();
@@ -1189,6 +1220,7 @@ describe("CustomizationsManager", () => {
     manager.setEditingExtensionAvailability("ext.example", "hidden");
 
     expect(manager.editingCustomization.value?.extensionSettings).toEqual({
+      ...NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
       "ext.example": "hidden",
     });
     expect(recordDataMock).not.toHaveBeenCalled();
@@ -1202,7 +1234,9 @@ describe("CustomizationsManager", () => {
 
     manager.setEditingExtensionAvailability("ext.example", null);
 
-    expect(manager.editingCustomization.value?.extensionSettings).toEqual({});
+    expect(
+      manager.editingCustomization.value?.extensionSettings
+    ).not.toHaveProperty("ext.example");
   });
 
   it('setEditingExtensionAvailability() keeps an explicit "available" so it survives the default changing to hidden', async () => {
@@ -1271,7 +1305,9 @@ describe("CustomizationsManager", () => {
         created.id,
         expect.objectContaining({
           extensionSets: [{ url: SET_URL, extensionIds: ["ext.linked"] }],
-          extensionSettings: { "ext.linked": "available" },
+          extensionSettings: expect.objectContaining({
+            "ext.linked": "available",
+          }),
         }),
         expect.anything()
       );
@@ -1309,7 +1345,7 @@ describe("CustomizationsManager", () => {
       manager.setEditingExtensionAvailability("ext.linked", "auto-installed");
       await manager.saveEditingCustomization();
 
-      expect(manager.activeExtensionIds.value).toEqual(["ext.linked"]);
+      expect(manager.activeExtensionIds.value).toContain("ext.linked");
     });
 
     it("removeEditingExtensionSetUrl() drops the link along with what it set for that link's extensions only", async () => {
@@ -1329,9 +1365,14 @@ describe("CustomizationsManager", () => {
       expect(manager.activeCustomization.value).toMatchObject({
         extensionSets: [],
         extensionSettings: { "ext.built-in": "hidden" },
-        extensionSettingDefaults: {},
       });
-      expect(manager.activeExtensionIds.value).toEqual([]);
+      expect(
+        manager.activeCustomization.value?.extensionSettings
+      ).not.toHaveProperty("ext.linked");
+      expect(
+        manager.activeCustomization.value?.extensionSettingDefaults
+      ).toEqual({});
+      expect(manager.activeExtensionIds.value).not.toContain("ext.linked");
       expect(manager.activeExtensionSetUrls.value).toEqual([]);
     });
 
@@ -2706,17 +2747,23 @@ describe("CustomizationsManager", () => {
     manager.setEditingExtensionAvailability("ext.base", "auto-installed");
     await manager.saveEditingCustomization();
 
-    expect(manager.activeExtensionIds.value).toEqual(["ext.base"]);
+    expect(manager.activeExtensionIds.value).toEqual([
+      ...SEEDED_AUTO_INSTALLED,
+      "ext.base",
+    ]);
 
     await manager.addExtensionToActiveCustomization("ext.extra");
 
     expect(manager.activeExtensionIds.value.sort()).toEqual(
-      ["ext.base", "ext.extra"].sort()
+      [...SEEDED_AUTO_INSTALLED, "ext.base", "ext.extra"].sort()
     );
 
     await manager.removeExtensionFromActiveCustomization("ext.extra");
 
-    expect(manager.activeExtensionIds.value).toEqual(["ext.base"]);
+    expect(manager.activeExtensionIds.value).toEqual([
+      ...SEEDED_AUTO_INSTALLED,
+      "ext.base",
+    ]);
   });
 
   it("activeExtensionIds never includes a hidden extension, even one the viewer previously added as an extra", async () => {
@@ -2726,7 +2773,10 @@ describe("CustomizationsManager", () => {
     await manager.saveEditingCustomization();
     await manager.addExtensionToActiveCustomization("ext.was-available");
 
-    expect(manager.activeExtensionIds.value).toEqual(["ext.was-available"]);
+    expect(manager.activeExtensionIds.value).toEqual([
+      ...SEEDED_AUTO_INSTALLED,
+      "ext.was-available",
+    ]);
 
     // The owner later marks it hidden — a stale extra pick from before that
     // change must not keep forcing it into the active set.
@@ -2734,7 +2784,7 @@ describe("CustomizationsManager", () => {
     manager.setEditingExtensionAvailability("ext.was-available", "hidden");
     await manager.saveEditingCustomization();
 
-    expect(manager.activeExtensionIds.value).toEqual([]);
+    expect(manager.activeExtensionIds.value).toEqual(SEEDED_AUTO_INSTALLED);
   });
 
   it("activeExtensionIds drops an extra the viewer added once the default becomes hidden, unless the owner set that extension to available", async () => {
@@ -2750,7 +2800,10 @@ describe("CustomizationsManager", () => {
     manager.setEditingDefaultExtensionAvailability("hidden");
     await manager.saveEditingCustomization();
 
-    expect(manager.activeExtensionIds.value).toEqual(["ext.kept-available"]);
+    expect(manager.activeExtensionIds.value).toEqual([
+      ...SEEDED_AUTO_INSTALLED,
+      "ext.kept-available",
+    ]);
   });
 
   it("addExtensionToActiveCustomization() no-ops for an extension the active customization's default hides", async () => {
@@ -2762,7 +2815,7 @@ describe("CustomizationsManager", () => {
 
     await manager.addExtensionToActiveCustomization("ext.unreviewed");
 
-    expect(manager.activeExtensionIds.value).toEqual([]);
+    expect(manager.activeExtensionIds.value).toEqual(SEEDED_AUTO_INSTALLED);
   });
 
   it("addExtensionToActiveCustomization() no-ops for an extension the active customization marks hidden", async () => {
@@ -2775,7 +2828,7 @@ describe("CustomizationsManager", () => {
 
     await manager.addExtensionToActiveCustomization("ext.hidden");
 
-    expect(manager.activeExtensionIds.value).toEqual([]);
+    expect(manager.activeExtensionIds.value).toEqual(SEEDED_AUTO_INSTALLED);
     expect(recordDataMock).not.toHaveBeenCalledWith(
       "user-1",
       EXTENSION_PREFERENCES_ADDRESS,

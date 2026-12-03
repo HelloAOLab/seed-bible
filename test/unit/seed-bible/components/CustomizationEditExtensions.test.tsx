@@ -170,6 +170,7 @@ describe("CustomizationEditPane extensions from links", () => {
         closeModal,
       },
       app: { toast: vi.fn(), isMobile: signal(false) },
+      customizationEditorSection: signal("extensions"),
     } as unknown as SeedBibleState;
     return { state, customizations, extensions };
   }
@@ -186,13 +187,6 @@ describe("CustomizationEditPane extensions from links", () => {
     act(() => {
       render(<CustomizationEditPane state={state} />, container);
     });
-    const openButton = Array.from(
-      container.querySelectorAll<HTMLButtonElement>("button.sb-cz-row")
-    ).find((b) => b.textContent?.includes("Extensions"));
-    // The pane remembers its view between renders.
-    if (openButton) {
-      act(() => openButton.click());
-    }
   }
 
   function rowLabels(): string[] {
