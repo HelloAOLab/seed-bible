@@ -722,3 +722,182 @@ describe("registerContentType", () => {
     expect(manager.contentTypes.value).toEqual([replacement]);
   });
 });
+
+describe("inline video", () => {
+  const video = {
+    id: "video-1",
+    title: "Genesis Overview",
+    url: "https://youtu.be/abc123",
+  };
+
+  it("has no video playing until one is played", () => {
+    const manager = createDiscoverManager();
+
+    expect(manager.inlineVideo.value).toBeNull();
+  });
+
+  it("plays a video and closes it again", () => {
+    const manager = createDiscoverManager();
+
+    manager.playInline(video);
+    expect(manager.inlineVideo.value).toEqual(video);
+
+    manager.closeInlineVideo();
+    expect(manager.inlineVideo.value).toBeNull();
+  });
+
+  it("replaces the playing video with a different one", () => {
+    const manager = createDiscoverManager();
+    const other = { ...video, id: "video-2", title: "Exodus Overview" };
+
+    manager.playInline(video);
+    manager.playInline(other);
+
+    expect(manager.inlineVideo.value).toEqual(other);
+  });
+
+  it("remembers which tab was selected when the video started", () => {
+    let selectedTabId = "tab-1";
+    const manager = createDiscoverManager({
+      selectedTabId: () => selectedTabId,
+    });
+
+    manager.playInline(video);
+    selectedTabId = "tab-2";
+
+    expect(manager.inlineVideoTabId.value).toBe("tab-1");
+
+    manager.closeInlineVideo();
+    expect(manager.inlineVideoTabId.value).toBeNull();
+  });
+
+  it("keeps the same video when it's played again, moving it to the tab it was played from", () => {
+    let selectedTabId = "tab-1";
+    const manager = createDiscoverManager({
+      selectedTabId: () => selectedTabId,
+    });
+
+    manager.playInline(video);
+    const playing = manager.inlineVideo.value;
+    manager.pauseInlineVideo();
+    selectedTabId = "tab-2";
+    manager.playInline({ ...video });
+
+    expect(manager.inlineVideo.value).toBe(playing);
+    expect(manager.inlineVideoTabId.value).toBe("tab-2");
+    expect(manager.inlineVideoPaused.value).toBe(false);
+  });
+
+  it("plays a paused video again, as a fresh start, when it's played again from its own tab", () => {
+    const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
+
+    manager.playInline(video);
+    const starts = manager.inlineVideoStarts.value;
+    manager.pauseInlineVideo();
+    manager.playInline({ ...video });
+
+    expect(manager.inlineVideoTabId.value).toBe("tab-1");
+    expect(manager.inlineVideoPaused.value).toBe(false);
+    expect(manager.inlineVideoStarts.value).toBe(starts + 1);
+  });
+
+  it("leaves a playing video be when it's played again from its own tab", () => {
+    const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
+
+    manager.playInline(video);
+    const starts = manager.inlineVideoStarts.value;
+    manager.playInline({ ...video });
+
+    expect(manager.inlineVideoStarts.value).toBe(starts);
+  });
+
+  it("records a pause the player made itself without asking it to pause again", () => {
+    const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
+    manager.markInlineVideoPaused();
+    expect(manager.inlineVideoPaused.value).toBe(false);
+
+    manager.playInline(video);
+    manager.markInlineVideoPaused();
+
+    expect(manager.inlineVideoPaused.value).toBe(true);
+    expect(manager.inlineVideoPauses.value).toBe(0);
+  });
+
+  it("counts every pause, even of a video that's already paused, and none without a video", () => {
+    const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
+    manager.pauseInlineVideo();
+    expect(manager.inlineVideoPauses.value).toBe(0);
+
+    manager.playInline(video);
+    manager.pauseInlineVideo();
+    manager.pauseInlineVideo();
+
+    expect(manager.inlineVideoPauses.value).toBe(2);
+  });
+
+  it("closes the Discover pane on a phone, where it would cover the player", () => {
+    const manager = createDiscoverManager({ isCompactReader: () => true });
+    manager.view.value = "discover";
+
+    manager.playInline(video);
+
+    expect(manager.view.value).toBeNull();
+    expect(manager.inlineVideo.value).toEqual(video);
+  });
+
+  it("leaves the Discover pane open on a wide screen, where the player sits beside it", () => {
+    const manager = createDiscoverManager({ isCompactReader: () => false });
+    manager.view.value = "discover";
+
+    manager.playInline(video);
+
+    expect(manager.view.value).toBe("discover");
+  });
+});
+
+describe("retainSharedContentTypes", () => {
+  const ids = (manager: ReturnType<typeof createDiscoverManager>) =>
+    manager.contentTypes.value.map((type) => type.id);
+
+  it("adds the shared sections, people and the like hidden by default", () => {
+    const manager = createDiscoverManager();
+
+    manager.retainSharedContentTypes();
+
+    expect(manager.contentTypes.value).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "person", hiddenByDefault: true }),
+        expect.objectContaining({ id: "place", hiddenByDefault: true }),
+        expect.objectContaining({ id: "event", hiddenByDefault: true }),
+        expect.objectContaining({ id: "video" }),
+        expect.objectContaining({ id: "website" }),
+      ])
+    );
+    expect(
+      manager.contentTypes.value.find((type) => type.id === "video")
+        ?.hiddenByDefault
+    ).toBeFalsy();
+  });
+
+  it("keeps them until the last holder lets go", () => {
+    const manager = createDiscoverManager();
+    const releaseFirst = manager.retainSharedContentTypes();
+    const releaseSecond = manager.retainSharedContentTypes();
+
+    releaseFirst();
+    releaseFirst();
+    expect(ids(manager)).toContain("person");
+
+    releaseSecond();
+    expect(ids(manager)).toEqual([]);
+  });
+
+  it("registers them again for a new holder after all were released", () => {
+    const manager = createDiscoverManager();
+    manager.retainSharedContentTypes()();
+
+    manager.retainSharedContentTypes();
+
+    expect(ids(manager)).toContain("person");
+  });
+});

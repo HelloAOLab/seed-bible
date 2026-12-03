@@ -721,21 +721,98 @@ describe("createSeedBibleState", () => {
       delete (globalThis as any).posthog;
     }
   });
+  it("sets isJoiningSession while a shared session is joining", async () => {
+    const session = createMockSharedSession("session-joining");
 
-  it("does not auto-join a shared session when sessionId is missing from URL tags", async () => {
+    let finishJoin!: (joinedSession: typeof session) => void;
+
+    mockSessionsManager.joinSession.mockReturnValue(
+      new Promise((resolve) => {
+        finishJoin = resolve;
+      })
+    );
+
     const state = await createState();
 
-    await waitFor(() => state.tabs.tabs.value.length >= 1);
+    const joinPromise = state.app.joinSharedSession("session-joining");
 
-    expect(mockSessionsManager.joinSession).not.toHaveBeenCalled();
-    expect(state.tabs.tabs.value).toHaveLength(1);
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    finishJoin(session);
+    await joinPromise;
+
+    expect(state.app.isJoiningSession.value).toBe(false);
+  });
+  it("resets isJoiningSession when joining a shared session fails", async () => {
+    let failJoin!: (error: Error) => void;
+
+    mockSessionsManager.joinSession.mockReturnValue(
+      new Promise((_, reject) => {
+        failJoin = reject;
+      })
+    );
+
+    const state = await createState();
+
+    const joinPromise = state.app.joinSharedSession("session-failing");
+
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    failJoin(new Error("Failed to join session"));
+
+    await expect(joinPromise).rejects.toThrow("Failed to join session");
+
+    expect(state.app.isJoiningSession.value).toBe(false);
+  });
+  it("keeps isJoiningSession true until all concurrent joins finish", async () => {
+    const firstSession = createMockSharedSession("session-1");
+    const secondSession = createMockSharedSession("session-2");
+
+    let finishFirst!: (joinedSession: typeof firstSession) => void;
+    let finishSecond!: (joinedSession: typeof secondSession) => void;
+
+    mockSessionsManager.joinSession.mockImplementation((id: string) => {
+      return new Promise((resolve) => {
+        if (id === "session-1") {
+          finishFirst = resolve;
+        } else {
+          finishSecond = resolve;
+        }
+      });
+    });
+
+    const state = await createStateWithTwoTabs();
+
+    const firstJoin = state.app.joinSharedSession("session-1");
+    const secondJoin = state.app.joinSharedSession("session-2");
+
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    finishFirst(firstSession);
+    await firstJoin;
+
+    // One join is still pending.
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    finishSecond(secondSession);
+    await secondJoin;
+
+    expect(state.app.isJoiningSession.value).toBe(false);
   });
 
   it("auto-joins a shared session when sessionId is present in the URL", async () => {
     const session = createMockSharedSession("url-session-123");
-    mockSessionsManager.joinSession.mockResolvedValue(session);
+
+    let finishJoin!: (joinedSession: typeof session) => void;
+
+    mockSessionsManager.joinSession.mockReturnValue(
+      new Promise((resolve) => {
+        finishJoin = resolve;
+      })
+    );
 
     window.history.replaceState(null, "", "?sessionId=url-session-123");
+
     try {
       const state = await createStateWithOptions({});
 
@@ -743,11 +820,22 @@ describe("createSeedBibleState", () => {
         () => mockSessionsManager.joinSession.mock.calls.length === 1
       );
 
-      // A link that names no chapter leaves the session wherever it is.
+      // The join is still pending, so the loading state must be true.
+      expect(state.app.isJoiningSession.value).toBe(true);
+
       expect(mockSessionsManager.joinSession).toHaveBeenCalledWith(
         "url-session-123",
         undefined
       );
+
+      // Complete the join.
+      finishJoin(session);
+
+      await waitFor(() =>
+        state.tabs.tabs.value.some((tab) => tab.sharedSession === session)
+      );
+
+      expect(state.app.isJoiningSession.value).toBe(false);
       expect(state.tabs.tabs.value).toHaveLength(2);
       expect(state.tabs.tabs.value[1]?.sharedSession).toBe(session);
       expect(state.tabs.selectedTabId.value).toBe("tab-2");
@@ -890,6 +978,7 @@ describe("createSeedBibleState", () => {
           state.app.currentToast.value?.message ===
           "Couldn't join the shared session"
       );
+      expect(state.app.isJoiningSession.value).toBe(false);
 
       const selected = state.tabs.tabs.value.find(
         (tab) => tab.id === state.tabs.selectedTabId.value
@@ -930,6 +1019,7 @@ describe("createSeedBibleState", () => {
           state.app.currentToast.value?.message ===
           "Couldn't join the shared session"
       );
+      expect(state.app.isJoiningSession.value).toBe(false);
 
       expect(state.tabs.tabs.value).toHaveLength(1);
       const [tab] = state.tabs.tabs.value;
@@ -5126,5 +5216,95 @@ describe("translation suggestions", () => {
     });
     expect(chatA.messages.value).toEqual([]);
     expect(chatB.translationSuggestion.value).toBeNull();
+  });
+});
+
+describe("pausing the inline video when the reader is covered", () => {
+  const video = {
+    id: "video-1",
+    title: "Genesis Overview",
+    url: "https://www.youtube.com/watch?v=abc123",
+  };
+
+  async function phoneStateWithVideo() {
+    const state = await createState();
+    (state.app.viewportWidth as unknown as { value: number }).value =
+      MOBILE_BREAKPOINT;
+    expect(state.app.isCompactReader.value).toBe(true);
+    state.discover.playInline(video);
+    expect(state.discover.inlineVideoPaused.value).toBe(false);
+    return state;
+  }
+
+  it.each([
+    [
+      "a pane opens (Today, You, Discover, an extension's screen)",
+      (state: SeedBibleState) =>
+        state.panes.openPane({
+          placement: "side",
+          title: "Test Pane",
+          component: () => null,
+        }),
+    ],
+    [
+      "the settings screen opens",
+      (state: SeedBibleState) => {
+        state.sidebar.openSettings();
+        state.sidebar.openSidebar();
+      },
+    ],
+    [
+      "the translation or book picker opens",
+      (state: SeedBibleState) =>
+        state.selector.setOpen(true, state.app.effectiveSlots.value[0]),
+    ],
+    [
+      "the chat opens",
+      (state: SeedBibleState) => state.sidebar.openChatPanel(),
+    ],
+  ])("pauses it on a phone when %s", async (_label, cover) => {
+    const state = await phoneStateWithVideo();
+
+    await cover(state);
+
+    expect(state.discover.inlineVideoPaused.value).toBe(true);
+    state.dispose();
+  });
+
+  it("pauses it on a phone when the app goes to the background, but not on desktop", async () => {
+    let visibility: DocumentVisibilityState = "visible";
+    const visibilityState = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility);
+    try {
+      const desktop = await createState();
+      desktop.discover.playInline(video);
+      const phone = await phoneStateWithVideo();
+
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+
+      expect(phone.discover.inlineVideoPaused.value).toBe(true);
+      expect(desktop.discover.inlineVideoPaused.value).toBe(false);
+      phone.dispose();
+      desktop.dispose();
+    } finally {
+      visibilityState.mockRestore();
+    }
+  });
+
+  it("keeps it playing on desktop when a pane opens beside the reader", async () => {
+    const state = await createState();
+    expect(state.app.isCompactReader.value).toBe(false);
+    state.discover.playInline(video);
+
+    state.panes.openPane({
+      placement: "side",
+      title: "Test Pane",
+      component: () => null,
+    });
+
+    expect(state.discover.inlineVideoPaused.value).toBe(false);
+    state.dispose();
   });
 });

@@ -6,6 +6,7 @@ import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import {
   ContentLibraryError,
   type ContentItemInput,
+  type PlaylistPreview,
 } from "../../managers/CustomContentManager";
 import type {
   ContentItem,
@@ -42,6 +43,7 @@ import {
   parseSiteAddress,
   siteFolder,
 } from "../../managers/customContent/siteImport";
+import { parsePlaylistId } from "../../managers/customContent/youtubePlaylist";
 
 type TFunction = ReturnType<typeof useI18n>["t"];
 
@@ -184,6 +186,25 @@ function errorMessage(t: TFunction, error: unknown): string {
       return t("custom-content-error-invalid-site", {
         defaultValue:
           "Enter a website address, like gracecommunity.org/sermons.",
+      });
+    case "invalid_playlist":
+      return t("custom-content-error-invalid-playlist", {
+        defaultValue:
+          "Paste a link to a YouTube playlist, like youtube.com/playlist?list=….",
+      });
+    case "playlist_not_found":
+      return t("custom-content-error-playlist-not-found", {
+        defaultValue:
+          "That playlist couldn't be found. Check the link, and that the playlist is public or unlisted.",
+      });
+    case "playlist_unavailable":
+      return t("custom-content-error-playlist-unavailable", {
+        defaultValue:
+          "Importing YouTube playlists isn't set up on this server.",
+      });
+    case "youtube_unavailable":
+      return t("custom-content-error-youtube", {
+        defaultValue: "YouTube couldn't be reached. Please try again later.",
       });
     case "common_crawl_unavailable":
       return t("custom-content-error-common-crawl", {
@@ -1028,7 +1049,7 @@ function ImportPanel(props: {
   const message = useSignal<string | null>(null);
   const isStarting = useSignal(false);
   const csvInput = useRef<HTMLInputElement>(null);
-  const tab = useSignal<"links" | "site">("links");
+  const tab = useSignal<"links" | "playlist" | "site">("links");
   const progress = customContent.importProgress.value;
   const lookup = customContent.siteImport.value;
   const active = !!progress && ACTIVE_IMPORT_STATUSES.includes(progress.status);
@@ -1105,7 +1126,7 @@ function ImportPanel(props: {
       ) : null}
       {!active && (
         <div className="sb-ccl-filters" role="group">
-          {(["links", "site"] as const).map((option) => (
+          {(["links", "playlist", "site"] as const).map((option) => (
             <button
               key={option}
               type="button"
@@ -1120,15 +1141,29 @@ function ImportPanel(props: {
                 ? t("custom-content-import-tab-links", {
                     defaultValue: "Paste links",
                   })
-                : t("custom-content-import-tab-site", {
-                    defaultValue: "Import a website",
-                  })}
+                : option === "playlist"
+                  ? t("custom-content-import-tab-playlist", {
+                      defaultValue: "YouTube playlist",
+                    })
+                  : t("custom-content-import-tab-site", {
+                      defaultValue: "Import a website",
+                    })}
             </button>
           ))}
         </div>
       )}
       {!active && tab.value === "site" && (
         <SiteImportForm state={state} run={run} />
+      )}
+      {!active && tab.value === "playlist" && (
+        <PlaylistImportForm
+          state={state}
+          books={books}
+          run={run}
+          onImported={(note) => {
+            message.value = note;
+          }}
+        />
       )}
       {!active && tab.value === "links" && (
         <>
@@ -1865,6 +1900,195 @@ function SiteImportForm(props: {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * Importing a YouTube playlist: look it up, show which passage each video
+ * was matched to from its title, then import them all.
+ */
+function PlaylistImportForm(props: {
+  state: SeedBibleState;
+  books: TranslationBook[] | undefined;
+  run: (action: () => Promise<unknown>) => Promise<boolean>;
+  onImported: (message: string) => void;
+}) {
+  const { state, books, run, onImported } = props;
+  const { customContent } = state;
+  const { t } = useI18n();
+  const link = useSignal("");
+  const invalid = useSignal(false);
+  const isBusy = useSignal(false);
+  const preview = useSignal<PlaylistPreview | null>(null);
+
+  const find = async () => {
+    if (!parsePlaylistId(link.value)) {
+      invalid.value = true;
+      return;
+    }
+    invalid.value = false;
+    isBusy.value = true;
+    try {
+      await run(async () => {
+        preview.value = await customContent.findPlaylist(link.value, {
+          books,
+        });
+      });
+    } finally {
+      isBusy.value = false;
+    }
+  };
+
+  const playlist = preview.value;
+  if (!playlist) {
+    return (
+      <>
+        <p className="sb-cz-hint">
+          {t("custom-content-playlist-intro", {
+            defaultValue:
+              'Each video is matched to the passage its title names, like "Gospel of Mark - Chapter 1" or "Romans 8". You\'ll see the matches before anything is imported.',
+          })}
+        </p>
+        <TextField
+          id="sb-ccl-playlist"
+          className="sb-ccl-field"
+          label={t("custom-content-playlist-link", {
+            defaultValue: "Playlist link",
+          })}
+          inputMode="url"
+          placeholder="https://www.youtube.com/playlist?list=…"
+          value={link.value}
+          invalid={invalid.value}
+          aria-describedby={invalid.value ? "sb-ccl-playlist-error" : undefined}
+          onValueInput={(value) => {
+            link.value = value;
+            invalid.value = false;
+          }}
+        />
+        {invalid.value && (
+          <p id="sb-ccl-playlist-error" className="sb-ccl-error" role="alert">
+            {t("custom-content-error-invalid-playlist", {
+              defaultValue:
+                "Paste a link to a YouTube playlist, like youtube.com/playlist?list=….",
+            })}
+          </p>
+        )}
+        <div className="sb-ccl-import-actions">
+          <Button
+            variant="primary"
+            disabled={isBusy.value || !link.value.trim()}
+            onClick={() => void find()}
+          >
+            {t("custom-content-playlist-find", { defaultValue: "Find videos" })}
+          </Button>
+        </div>
+      </>
+    );
+  }
+
+  const fresh = playlist.videos.filter((video) => !video.alreadyInLibrary);
+  const matched = fresh.filter((video) => video.references.length > 0).length;
+  return (
+    <div className="sb-ccl-picker">
+      <h4 className="sb-ccl-sites-title" dir="auto">
+        {playlist.title}
+      </h4>
+      <p className="sb-cz-hint">
+        {[
+          t("custom-content-playlist-matched", {
+            matched,
+            count: fresh.length,
+            defaultValue:
+              "{{matched}} of {{count}} videos were matched to a passage.",
+          }),
+          matched < fresh.length &&
+            t("custom-content-playlist-unmatched", {
+              defaultValue:
+                "The rest are imported for you to add passages to, or to ask the AI about.",
+            }),
+          fresh.length < playlist.videos.length &&
+            t("custom-content-site-already", {
+              count: playlist.videos.length - fresh.length,
+              defaultValue: "{{count}} already in your library aren't listed.",
+            }),
+          playlist.capped &&
+            t("custom-content-playlist-capped", {
+              count: playlist.videos.length,
+              defaultValue:
+                "Only the playlist's first {{count}} videos are listed.",
+            }),
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      </p>
+      <ul className="sb-ccl-pages sb-ccl-videos">
+        {fresh.map((video) => (
+          <li key={video.videoId} className="sb-ccl-video">
+            <span className="sb-ccl-video-title" dir="auto">
+              {video.title}
+            </span>
+            <span className="sb-ccl-item-meta">
+              {video.references.length > 0
+                ? video.references.map((reference, index) => (
+                    <ReferenceChip
+                      key={index}
+                      reference={reference}
+                      books={books}
+                    />
+                  ))
+                : t("custom-content-playlist-no-passage", {
+                    defaultValue: "No passage found",
+                  })}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="sb-ccl-import-actions">
+        <span className="sb-cz-footer-spacer" />
+        <Button
+          disabled={isBusy.value}
+          onClick={() => {
+            preview.value = null;
+          }}
+        >
+          {t("custom-content-site-cancel", { defaultValue: "Cancel" })}
+        </Button>
+        <Button
+          variant="primary"
+          disabled={isBusy.value || fresh.length === 0}
+          onClick={async () => {
+            isBusy.value = true;
+            try {
+              const ok = await run(async () => {
+                const summary = await customContent.importPlaylist(playlist);
+                onImported(
+                  summary.queued === 0
+                    ? t("custom-content-playlist-all-imported", {
+                        defaultValue:
+                          "Every video in this playlist is already in your library.",
+                      })
+                    : t("custom-content-import-queued", {
+                        count: summary.queued,
+                        defaultValue: "{{count}} links are being imported.",
+                      })
+                );
+              });
+              if (ok) {
+                preview.value = null;
+                link.value = "";
+              }
+            } finally {
+              isBusy.value = false;
+            }
+          }}
+        >
+          {t("custom-content-playlist-import", {
+            count: fresh.length,
+            defaultValue: "Import {{count}} videos",
+          })}
+        </Button>
+      </div>
+    </div>
   );
 }
 

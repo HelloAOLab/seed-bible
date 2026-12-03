@@ -1,4 +1,4 @@
-import { signal, type ReadonlySignal } from "@preact/signals";
+import { computed, signal, type ReadonlySignal } from "@preact/signals";
 import type { BibleReadingState } from "./BibleReadingManager";
 
 /**
@@ -30,7 +30,14 @@ export interface AudioPlaybackController {
   /** The total length, in `unit`s, or null until the audio has reported it. */
   duration: ReadonlySignal<number | null>;
 
-  play: () => void;
+  /**
+   * Starts or resumes playback.
+   *
+   * May return the media element's play promise. A rejection named
+   * `NotAllowedError` means the browser blocked autoplay; the caller can
+   * retry after a user gesture.
+   */
+  play: () => void | Promise<void>;
   pause: () => void;
 
   /** Moves playback to `position`, without changing whether it is playing. */
@@ -95,6 +102,12 @@ export interface AudioPlaybackManager {
     readingState: BibleReadingState,
     controller: AudioPlaybackController
   ) => () => void;
+
+  /** Whether any tab's playback is playing right now. */
+  isAnyPlaying: ReadonlySignal<boolean>;
+
+  /** Pauses every tab's playback, keeping each one's place. */
+  pauseAll: () => void;
 }
 
 export function createAudioPlaybackManager(): AudioPlaybackManager {
@@ -121,7 +134,19 @@ export function createAudioPlaybackManager(): AudioPlaybackManager {
     };
   };
 
-  return { controllerFor, show };
+  const isAnyPlaying = computed(() =>
+    [...controllers.value.values()].some(
+      (controller) => controller.isPlaying.value
+    )
+  );
+
+  const pauseAll = () => {
+    for (const controller of controllers.peek().values()) {
+      if (controller.isPlaying.peek()) controller.pause();
+    }
+  };
+
+  return { controllerFor, show, isAnyPlaying, pauseAll };
 }
 
 /**

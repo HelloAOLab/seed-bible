@@ -2,11 +2,14 @@ import { EmptyState } from "../EmptyState/EmptyState";
 import "./DiscoverPane.css";
 import { effect, useSignal } from "@preact/signals";
 import { lazy, Suspense } from "preact/compat";
-import { useEffect, useRef } from "preact/hooks";
-import type { JSX } from "preact";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import type { ComponentChildren, JSX } from "preact";
 import { useI18n } from "../../i18n/I18nManager";
 import type { TabsManager, ReaderTab } from "../../managers/TabsManager";
-import type { DiscoverManager } from "../../managers/DiscoverManager";
+import type {
+  DiscoverManager,
+  DiscoverScrollTarget,
+} from "../../managers/DiscoverManager";
 import type { ModalManager } from "../../managers/ModalManager";
 import type { LoginManager } from "../../managers/LoginManager";
 import type { FriendsManager } from "../../managers/FriendsManager";
@@ -19,6 +22,7 @@ import {
   visibleChapterAnnotations,
   type Annotation,
   type AnnotationGroup,
+  type AnnotationReplyThread,
   type AnnotationsManager,
 } from "../../managers/AnnotationsManager";
 import { setSafeHtml } from "../../managers/Sanitization";
@@ -30,10 +34,15 @@ import {
 } from "../ContextMenu/ContextMenu";
 import { DiscoverSection } from "./DiscoverSection";
 import { noTabHint } from "./DiscoveredResultsSections";
+import { useAnnotationAuthorProfile } from "./useAnnotationAuthorProfile";
 import { Avatar } from "../Avatar/Avatar";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
-import { emphasizeVerses, type PanesManager } from "../../managers";
+import {
+  buildThreads,
+  emphasizeVerses,
+  type PanesManager,
+} from "../../managers";
 import {
   parseVerseReference,
   type BookId,
@@ -136,61 +145,36 @@ export function AnnotationPreview({
   );
 }
 
-// Shared across every `AnnotationAuthor` instance so authors of multiple
-// comments (or comments re-rendered across chapters) resolve their profile
-// once per session instead of once per row. `LoginManager.getUserProfile`
-// has no built-in cache of its own for arbitrary user ids (only for the
-// signed-in account), so this mirrors the per-id cache already used in
-// `SessionsManager.tsx`.
-const annotationAuthorProfileCache = new Map<
-  string,
-  ReturnType<LoginManager["getUserProfile"]>
->();
+function AnnotationAuthorAvatar(props: {
+  userId: string;
+  login: LoginManager;
+  otherPeoplePresent?: boolean;
+}) {
+  const { userId, login, otherPeoplePresent = false } = props;
+  const { name, pictureUrl } = useAnnotationAuthorProfile(userId, login);
+  return (
+    <Avatar
+      imageUrl={pictureUrl.value}
+      visual={getUserAnimalVisual(userId)}
+      title={name.value}
+      genericFallback={userId === login.userId.value && !otherPeoplePresent}
+    />
+  );
+}
 
 /**
  * Shows a comment annotation's author avatar and name, resolved live from
  * their profile by user id.
  */
-function AnnotationAuthor(props: {
+export function AnnotationAuthor(props: {
   userId: string | null | undefined;
   login: LoginManager;
   otherPeoplePresent?: boolean;
 }) {
   const { userId, login, otherPeoplePresent = false } = props;
-  const name = useSignal("");
-  const pictureUrl = useSignal<string | null>(null);
+  const { name, pictureUrl } = useAnnotationAuthorProfile(userId, login);
   const isSelf = userId === login.userId.value;
   const { t } = useI18n();
-
-  useEffect(() => {
-    if (!userId) {
-      return;
-    }
-    let cancelled = false;
-    let promise = annotationAuthorProfileCache.get(userId);
-    if (!promise) {
-      promise = login.getUserProfile(userId);
-      annotationAuthorProfileCache.set(userId, promise);
-    }
-    promise
-      .then((profile) => {
-        if (cancelled) {
-          return;
-        }
-        if (profile.name) {
-          name.value = profile.name;
-        }
-        if (profile.pictureUrl) {
-          pictureUrl.value = profile.pictureUrl;
-        }
-      })
-      .catch(() => {
-        // No profile available; author renders with no name/picture.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
 
   if (!userId) {
     return null;
@@ -267,6 +251,372 @@ export function AnnotationCommentMeta(props: {
   );
 }
 
+function AnnotationItem(props: {
+  annotation: Annotation;
+  /** The verse label of the group this note belongs to, e.g. "Genesis 3:3-5". */
+  label: string;
+  isOwnAnnotation: boolean;
+  annotations: AnnotationsManager;
+  modals: ModalManager;
+  toast: SeedBibleState["app"]["toast"];
+  login: LoginManager;
+  /** Runs when the note itself is clicked. Omitted where a click does nothing. */
+  onSelect?: (annotation: Annotation) => void;
+  onReferenceClick?: (ref: VerseRef) => void;
+  otherPeoplePresent?: boolean;
+  replies?: Annotation[];
+  showReplies: boolean;
+  onToggleReplies?: () => void;
+  /** Shown above the note, e.g. a reply's "Replied to {author}" link. */
+  repliedTo?: ComponentChildren;
+}) {
+  const {
+    annotation,
+    label,
+    isOwnAnnotation,
+    annotations,
+    modals,
+    toast,
+    login,
+    onSelect,
+    onReferenceClick,
+    otherPeoplePresent,
+    replies = [],
+    showReplies,
+    onToggleReplies,
+    repliedTo,
+  } = props;
+  const { t, language } = useI18n();
+
+  const replyAuthorIds = [
+    ...new Set(
+      replies.flatMap((reply) => (reply.data.userId ? [reply.data.userId] : []))
+    ),
+  ].slice(0, 3);
+
+  return (
+    <div
+      className="sb-annotation-item"
+      data-annotation-id={annotation.id}
+      // Focused by a "Replied to" link that jumps here.
+      tabIndex={-1}
+      dir="auto"
+      onClick={onSelect ? () => onSelect(annotation) : undefined}
+    >
+      <div className="sb-annotation-item-main">
+        {repliedTo}
+        <AnnotationPreview
+          html={annotation.data.html}
+          onReferenceClick={onReferenceClick}
+        />
+        <AnnotationCommentMeta
+          annotation={annotation}
+          login={login}
+          t={t}
+          language={language}
+          otherPeoplePresent={otherPeoplePresent}
+        />
+        <div className="sb-annotation-item-footer">
+          <button
+            className="sb-annotation-item-reply"
+            onClick={(e) => {
+              e.stopPropagation();
+              annotations.createReply(annotation);
+            }}
+          >
+            <MaterialIcon className="sb-annotation-item-footer-icon">
+              reply
+            </MaterialIcon>
+            <span className="sb-annotation-item-reply-label">
+              {t("reply", { defaultValue: "Reply" })}
+            </span>
+          </button>
+          {replies.length > 0 && onToggleReplies && (
+            <button
+              aria-expanded={showReplies}
+              className="sb-annotation-item-replies"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleReplies();
+              }}
+            >
+              {!showReplies && (
+                <span className="sb-annotation-item-replies-avatars">
+                  {replyAuthorIds.map((authorId) => (
+                    <AnnotationAuthorAvatar
+                      key={authorId}
+                      userId={authorId}
+                      login={login}
+                      otherPeoplePresent={otherPeoplePresent}
+                    />
+                  ))}
+                </span>
+              )}
+              <span className="sb-annotation-item-replies-count">
+                {t("replies-count", {
+                  count: replies.length,
+                  defaultValue_one: "{{count}} reply",
+                  defaultValue_other: "{{count}} replies",
+                })}
+              </span>
+              <MaterialIcon className="sb-annotation-item-footer-icon">
+                {showReplies ? "keyboard_arrow_up" : "keyboard_arrow_down"}
+              </MaterialIcon>
+            </button>
+          )}
+        </div>
+      </div>
+      {isOwnAnnotation ? (
+        <ContextMenuWithButton
+          buttonClassName="sb-annotation-item-menu"
+          label={t("annotation-options", {
+            defaultValue: "Annotation options",
+          })}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <ContextMenuItem
+            onClick={(e) => {
+              e.stopPropagation();
+              annotations.editAnnotation(annotation);
+            }}
+          >
+            <MaterialIcon className="sb-context-menu-item-icon">
+              edit
+            </MaterialIcon>
+            {t("edit-annotation", { defaultValue: "Edit" })}
+          </ContextMenuItem>
+          <ContextMenuItem
+            className="sb-context-menu-item--danger"
+            onClick={(e) => {
+              e.stopPropagation();
+              openDeleteAnnotationConfirm(
+                modals,
+                annotations,
+                annotation,
+                label,
+                toast,
+                { replyCount: replies.length }
+              );
+            }}
+          >
+            <MaterialIcon className="sb-context-menu-item-icon">
+              delete
+            </MaterialIcon>
+            {t("delete-annotation", { defaultValue: "Delete" })}
+          </ContextMenuItem>
+        </ContextMenuWithButton>
+      ) : null}
+    </div>
+  );
+}
+
+const FLASHED_CLASS = "sb-annotation-item--highlighted";
+const flashTimers = new WeakMap<HTMLElement, number>();
+
+/**
+ * Scrolls to the note with `annotationId` in the list `from` sits in, and
+ * flashes it. Looked up from `from` rather than by a page-wide id, since the
+ * same note can be on screen in more than one panel.
+ */
+function jumpToAnnotation(from: HTMLElement, annotationId: string) {
+  const find = (scope: HTMLElement) =>
+    Array.from(
+      scope.querySelectorAll<HTMLElement>("[data-annotation-id]")
+    ).find((el) => el.dataset.annotationId === annotationId) ?? null;
+  let scope: HTMLElement | null = from.parentElement;
+  let element: HTMLElement | null = null;
+  while (scope && !element) {
+    element = find(scope);
+    scope = scope.parentElement;
+  }
+  if (!element) {
+    return;
+  }
+  element.scrollIntoView({ block: "center", behavior: "smooth" });
+  element.focus({ preventScroll: true });
+  // Removed and re-added with a reflow between, so a second jump to the same
+  // note restarts the flash. Set on the element directly so it doesn't wait
+  // for (or get undone by) a render of the thread the note is in.
+  window.clearTimeout(flashTimers.get(element));
+  element.classList.remove(FLASHED_CLASS);
+  void element.offsetWidth;
+  element.classList.add(FLASHED_CLASS);
+  const flashed = element;
+  flashTimers.set(
+    element,
+    window.setTimeout(
+      () => flashed.classList.remove(FLASHED_CLASS),
+      HIGHLIGHT_DURATION_MS
+    )
+  );
+}
+
+/**
+ * The line at the top of a reply that says what it answered, when that isn't
+ * simply the note it sits under: "Replied to {author}" for a reply to a
+ * reply, linking to that reply while it's shown, or that the note it answered
+ * was removed (deleted, or by someone who isn't the user's friend, which
+ * can't be told apart from here).
+ */
+function RepliedTo(props: {
+  reply: Annotation;
+  /** The reply it answered, when that's in the list. */
+  target: Annotation | undefined;
+  login: LoginManager;
+}) {
+  const { reply, target, login } = props;
+  const { t } = useI18n();
+  const answersReply = !!reply.data.replyToReply;
+  const authorId = answersReply
+    ? (target?.data.userId ?? reply.data.replyToReplyUserId)
+    : null;
+  const { name } = useAnnotationAuthorProfile(authorId, login);
+  const text = !answersReply
+    ? t("replied-to-removed-note", {
+        defaultValue: "Replied to a note that was removed",
+      })
+    : authorId && authorId === login.userId.value
+      ? t("replied-to-you", { defaultValue: "Replied to you" })
+      : name.value
+        ? t("replied-to", {
+            author: name.value,
+            defaultValue: "Replied to {{author}}",
+          })
+        : t("replied-to-a-reply", { defaultValue: "Replied to a reply" });
+
+  return (
+    <span className="sb-annotation-item-replied-to">
+      <MaterialIcon className="sb-annotation-item-replied-to-icon">
+        reply
+      </MaterialIcon>
+      {target ? (
+        <button
+          type="button"
+          className="sb-annotation-item-replied-to-link"
+          onClick={(e) => {
+            e.stopPropagation();
+            jumpToAnnotation(e.currentTarget, target.id);
+          }}
+        >
+          {text}
+        </button>
+      ) : (
+        <span>{text}</span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * One note with its replies, which start folded away until the user unfolds
+ * them or replies to the note (see `AnnotationsManager.openThreadIds`).
+ * Shared by Discover's notes list and the mobile verse sheet.
+ *
+ * A reply whose note is gone heads a thread of its own (see `buildThreads`),
+ * saying so at its top.
+ */
+export function AnnotationThread(props: {
+  thread: AnnotationReplyThread;
+  /** Every note in the thread's verse group, where a reply's "Replied to" link looks for the reply it answered. */
+  groupAnnotations: readonly Annotation[];
+  label: string;
+  annotations: AnnotationsManager;
+  modals: ModalManager;
+  toast: SeedBibleState["app"]["toast"];
+  login: LoginManager;
+  /** Runs when a note in the thread is clicked. Omitted where a click does nothing. */
+  onSelect?: (annotation: Annotation) => void;
+  onReferenceClick?: (ref: VerseRef) => void;
+  otherPeoplePresent?: boolean;
+  ownAnnotations: ReadonlySet<Annotation>;
+}) {
+  const {
+    thread: { annotation, replies },
+    groupAnnotations,
+    label,
+    annotations,
+    modals,
+    toast,
+    login,
+    onSelect,
+    onReferenceClick,
+    otherPeoplePresent,
+    ownAnnotations,
+  } = props;
+  const showReplies = annotations.openThreadIds.value.has(annotation.id);
+  // Every reply gets the line except one sitting under the very note it
+  // answered, where it would say nothing new. A thread's head is only a reply
+  // when its note is gone.
+  const repliedTo = (reply: Annotation) => {
+    const answeredId = reply.data.replyToReply;
+    const underAnsweredNote = reply !== annotation && !answeredId;
+    if (!reply.data.replyTo || underAnsweredNote) {
+      return undefined;
+    }
+    return (
+      <RepliedTo
+        reply={reply}
+        target={
+          answeredId
+            ? groupAnnotations.find((a) => a.id === answeredId)
+            : undefined
+        }
+        login={login}
+      />
+    );
+  };
+  // Friends' annotations can appear in this same list; only
+  // the author may edit or delete their own annotation.
+  const isOwnAnnotation = ownAnnotations.has(annotation);
+  return (
+    <li className="sb-annotation-thread">
+      <AnnotationItem
+        annotation={annotation}
+        repliedTo={repliedTo(annotation)}
+        replies={replies}
+        showReplies={showReplies}
+        onToggleReplies={() =>
+          annotations.setThreadOpen(annotation.id, !showReplies)
+        }
+        label={label}
+        isOwnAnnotation={isOwnAnnotation}
+        annotations={annotations}
+        modals={modals}
+        toast={toast}
+        login={login}
+        onSelect={onSelect}
+        onReferenceClick={onReferenceClick}
+        otherPeoplePresent={otherPeoplePresent}
+      />
+      {showReplies && replies.length > 0 && (
+        <div className="sb-annotation-replies">
+          <div className="sb-annotation-replies-border"></div>
+          <ul className="sb-annotation-replies-list">
+            {replies.map((reply) => (
+              <li key={reply.id}>
+                <AnnotationItem
+                  annotation={reply}
+                  repliedTo={repliedTo(reply)}
+                  label={label}
+                  isOwnAnnotation={ownAnnotations.has(reply)}
+                  annotations={annotations}
+                  modals={modals}
+                  toast={toast}
+                  login={login}
+                  onSelect={onSelect}
+                  onReferenceClick={onReferenceClick}
+                  otherPeoplePresent={otherPeoplePresent}
+                  showReplies={false}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </li>
+  );
+}
+
 /**
  * One verse-range group of annotations: a collapsible header showing the
  * shared verse label, and (while expanded) the annotation rows themselves.
@@ -304,9 +654,49 @@ function AnnotationGroupSection(props: {
     otherPeoplePresent,
     highlighted,
   } = props;
-  const { t, language } = useI18n();
+  const { t } = useI18n();
   const expanded = useSignal(true);
   const label = annotationLocationLabel(group.annotations[0]!, tabs);
+  const threads = buildThreads(group);
+
+  // A layout effect, so the notes are back in place before the scroll to this
+  // group runs on the next frame.
+  useLayoutEffect(() => {
+    if (highlighted) {
+      expanded.value = true;
+    }
+  }, [highlighted]);
+
+  const selectAnnotation = async (annotation: Annotation) => {
+    if (!annotation.verseNumber) {
+      return;
+    }
+    const tab = tabs.tabs.value.find((t) => t.id === tabs.selectedTabId.value);
+    if (!tab) {
+      return;
+    }
+
+    panes.closeFullscreenPanes();
+    // `translationId` is optional on the item; fall back to the tab's current
+    // translation. `.peek()` avoids re-navigating when the tab changes it.
+    await tab.readingState.selectTranslationAndChapter(
+      tab.readingState.translationId.peek(),
+      annotation.bookId,
+      annotation.chapterNumber,
+      { scrollToVerse: annotation.verseNumber }
+    );
+
+    emphasizeVerses(
+      tab.readingState,
+      {
+        book: annotation.bookId as BookId,
+        chapter: annotation.chapterNumber,
+        verse: annotation.verseNumber,
+        endVerse: annotation.endVerseNumber ?? undefined,
+      },
+      annotationVerseNumbers(annotation)
+    );
+  };
 
   return (
     <div
@@ -339,101 +729,22 @@ function AnnotationGroupSection(props: {
       </button>
       {expanded.value ? (
         <ul className="sb-annotation-group-list">
-          {group.annotations.map((annotation) => {
-            // Friends' annotations can appear in this same list; only
-            // the author may edit or delete their own annotation.
-            const isOwnAnnotation = ownAnnotations.has(annotation);
+          {threads.map((thread) => {
             return (
-              <li
-                key={annotation.id}
-                className="sb-annotation-item"
-                dir="auto"
-                onClick={async () => {
-                  if (!annotation.verseNumber) {
-                    return;
-                  }
-                  const tab = tabs.tabs.value.find(
-                    (t) => t.id === tabs.selectedTabId.value
-                  );
-                  if (!tab) {
-                    return;
-                  }
-
-                  panes.closeFullscreenPanes();
-                  // `translationId` is optional on the item; fall back to the tab's current
-                  // translation. `.peek()` avoids re-navigating when the tab changes it.
-                  await tab.readingState.selectTranslationAndChapter(
-                    tab.readingState.translationId.peek(),
-                    annotation.bookId,
-                    annotation.chapterNumber,
-                    { scrollToVerse: annotation.verseNumber }
-                  );
-
-                  emphasizeVerses(
-                    tab.readingState,
-                    {
-                      book: annotation.bookId as BookId,
-                      chapter: annotation.chapterNumber,
-                      verse: annotation.verseNumber,
-                      endVerse: annotation.endVerseNumber ?? undefined,
-                    },
-                    annotationVerseNumbers(annotation)
-                  );
-                }}
-              >
-                <div className="sb-annotation-item-main">
-                  <AnnotationPreview
-                    html={annotation.data.html}
-                    onReferenceClick={onReferenceClick}
-                  />
-                  <AnnotationCommentMeta
-                    annotation={annotation}
-                    login={login}
-                    t={t}
-                    language={language}
-                    otherPeoplePresent={otherPeoplePresent}
-                  />
-                </div>
-                {isOwnAnnotation ? (
-                  <ContextMenuWithButton
-                    buttonClassName="sb-annotation-item-menu"
-                    label={t("annotation-options", {
-                      defaultValue: "Annotation options",
-                    })}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <ContextMenuItem
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        annotations.editAnnotation(annotation);
-                      }}
-                    >
-                      <MaterialIcon className="sb-context-menu-item-icon">
-                        edit
-                      </MaterialIcon>
-                      {t("edit-annotation", { defaultValue: "Edit" })}
-                    </ContextMenuItem>
-                    <ContextMenuItem
-                      className="sb-context-menu-item--danger"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openDeleteAnnotationConfirm(
-                          modals,
-                          annotations,
-                          annotation,
-                          label,
-                          toast
-                        );
-                      }}
-                    >
-                      <MaterialIcon className="sb-context-menu-item-icon">
-                        delete
-                      </MaterialIcon>
-                      {t("delete-annotation", { defaultValue: "Delete" })}
-                    </ContextMenuItem>
-                  </ContextMenuWithButton>
-                ) : null}
-              </li>
+              <AnnotationThread
+                key={thread.annotation.id}
+                thread={thread}
+                groupAnnotations={group.annotations}
+                label={label}
+                annotations={annotations}
+                modals={modals}
+                toast={toast}
+                login={login}
+                onSelect={(annotation) => void selectAnnotation(annotation)}
+                onReferenceClick={onReferenceClick}
+                otherPeoplePresent={otherPeoplePresent}
+                ownAnnotations={ownAnnotations}
+              />
             );
           })}
         </ul>
@@ -486,38 +797,76 @@ export function AnnotationsSection(props: {
   // instead of leaving the highlight permanently on.
   const highlightedGroupKey = useSignal<string | null>(null);
 
-  // Clicking an annotated verse number on desktop (BibleReader.tsx) sets
-  // this once; scroll to and highlight that verse's annotation group if it's
-  // this tab's chapter, then clear it. Mirrors the mobile equivalent in
+  // Clicking an annotated verse number on desktop (BibleReader.tsx), or opening
+  // a note from another screen (`openTodayAnnotationThread`), sets this once;
+  // scroll to and highlight that verse's annotation group if it's this tab's
+  // chapter, then clear it. Mirrors the mobile equivalent in
   // BibleReaderToolbar.tsx.
   useEffect(() => {
     if (!tab) return;
 
     let frame = 0;
     let highlightTimer = 0;
+    let settlingTarget: DiscoverScrollTarget | null = null;
+
+    const findGroup = (target: DiscoverScrollTarget) =>
+      groupAnnotationsByVerseRange(
+        visibleChapterAnnotations(
+          annotations,
+          friends.friendIds.value,
+          target.bookId,
+          target.chapterNumber
+        )
+      ).find((g) =>
+        g.annotations.some((a) =>
+          annotationVerseNumbers(a).includes(target.verseNumber)
+        )
+      );
+
     const dispose = effect(() => {
       const target = discover.scrollToVerse.value;
       if (!target) return;
       if (
+        (target.tabId !== undefined && target.tabId !== tab.id) ||
         target.bookId !== tab.readingState.bookId.value ||
         target.chapterNumber !== tab.readingState.chapterNumber.value
       ) {
         return;
       }
-      discover.scrollToVerse.value = null; // consume once, immediately
 
-      const chapterAnnotations = visibleChapterAnnotations(
-        annotations,
-        friends.friendIds.value,
-        target.bookId,
-        target.chapterNumber
-      );
-      const group = groupAnnotationsByVerseRange(chapterAnnotations).find((g) =>
-        g.annotations.some((a) =>
-          annotationVerseNumbers(a).includes(target.verseNumber)
-        )
-      );
-      if (!group) return;
+      const group = findGroup(target);
+      // Left in place while the chapter's notes are still loading (in a tab
+      // that was just opened on it, say): this effect re-runs when they
+      // arrive, and the group can be found then. Once every list has loaded
+      // without it, the target is dropped, or it would fire whenever a note
+      // later lands on that verse. A friends list still being read counts as
+      // loading, since an empty one would hide the friend's note; one whose
+      // read failed doesn't, or the target would wait until a later refresh.
+      if (!group) {
+        const friendsKnown =
+          friends.hasLoaded.value ||
+          !login.userId.value ||
+          !friends.isLoading.value;
+        if (friendsKnown && settlingTarget !== target) {
+          settlingTarget = target;
+          void annotations
+            .loadVisibleAnnotationsForChapter(
+              target.bookId,
+              target.chapterNumber
+            )
+            .catch(() => null)
+            .then(() => {
+              if (
+                discover.scrollToVerse.peek() === target &&
+                !findGroup(target)
+              ) {
+                discover.scrollToVerse.value = null;
+              }
+            });
+        }
+        return;
+      }
+      discover.scrollToVerse.value = null; // consume once
 
       const groupKey = `${group.startVerseNumber ?? "chapter"}-${
         group.endVerseNumber ?? "chapter"
@@ -540,9 +889,12 @@ export function AnnotationsSection(props: {
     return () => {
       cancelAnimationFrame(frame);
       window.clearTimeout(highlightTimer);
+      // The timer that would have cleared the highlight is gone; clear it now,
+      // or the next highlight of the same group never restarts its animation.
+      highlightedGroupKey.value = null;
       dispose();
     };
-  }, [tab, discover, annotations, friends]);
+  }, [tab, discover, annotations, friends, login]);
 
   if (!tab) {
     return (
@@ -647,8 +999,8 @@ export function AnnotationsSection(props: {
 
 /**
  * Opens the delete-annotation confirmation modal, naming the verses it's on
- * (`reference`, e.g. "Genesis 3:3-5"). `erase` replaces the plain delete, for
- * a caller that keeps its own list of annotations to update.
+ * (`reference`, e.g. "Genesis 3:3-5"). A note with replies says how many it
+ * has, and that they'll still be shown.
  */
 export function openDeleteAnnotationConfirm(
   modals: ModalManager,
@@ -656,9 +1008,20 @@ export function openDeleteAnnotationConfirm(
   annotation: Annotation,
   reference: string,
   toast: SeedBibleState["app"]["toast"],
-  erase: () => Promise<void> = () =>
-    annotations.deleteAnnotationAndRefresh(annotation)
+  options: {
+    /** How many replies the note has, from anyone. */
+    replyCount?: number;
+    /**
+     * Replaces the plain delete, for a caller that keeps its own list of
+     * annotations to update.
+     */
+    erase?: () => Promise<void>;
+  } = {}
 ) {
+  const {
+    replyCount = 0,
+    erase = () => annotations.deleteAnnotationAndRefresh(annotation),
+  } = options;
   openConfirmDeleteModal(modals, {
     id: `delete-annotation-confirm-${annotation.id}`,
     title: {
@@ -666,11 +1029,20 @@ export function openDeleteAnnotationConfirm(
       defaultValue: "Delete annotation?",
     },
     message: (t) =>
-      t("delete-annotation-on-confirm-message", {
-        reference,
-        defaultValue:
-          "Delete the annotation on {{reference}}? This can't be undone.",
-      }),
+      replyCount > 0
+        ? t("delete-annotation-with-replies-confirm-message", {
+            reference,
+            count: replyCount,
+            defaultValue_one:
+              "Delete the annotation on {{reference}}? Its {{count}} reply will still be shown. This can't be undone.",
+            defaultValue_other:
+              "Delete the annotation on {{reference}}? Its {{count}} replies will still be shown. This can't be undone.",
+          })
+        : t("delete-annotation-on-confirm-message", {
+            reference,
+            defaultValue:
+              "Delete the annotation on {{reference}}? This can't be undone.",
+          }),
     onConfirm: erase,
     failedMessage: (t) =>
       t("delete-annotation-failed", {

@@ -143,6 +143,15 @@ function usePanelViewportMeasures() {
       attributes: true,
       attributeFilter: ["style"],
     });
+    // An inline video above the panel publishes its height on their shared
+    // column, which moves the panel's sticky `top` down by that much.
+    const sideColumn = panel.closest(".sb-bible-reader-side-column");
+    if (sideColumn) {
+      insetObserver?.observe(sideColumn, {
+        attributes: true,
+        attributeFilter: ["style"],
+      });
+    }
     window.addEventListener("resize", scheduleMeasure);
     scheduleMeasure();
 
@@ -369,6 +378,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
     if (
       !target ||
       !tab ||
+      (target.tabId !== undefined && target.tabId !== tab.id) ||
       target.bookId !== tab.readingState.bookId.value ||
       target.chapterNumber !== tab.readingState.chapterNumber.value
     ) {
@@ -388,10 +398,24 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
     tab?.readingState.bookId.value ??
     null;
 
+  // Each side of a split view selects its tab when clicked, but only once the
+  // click bubbles up to the side, after an item's own click has already run
+  // against whichever side was selected before. Selecting it on the way down
+  // instead makes every action in the panel (a video playing inline, Create)
+  // land on this panel's side.
+  const selectOwnSide = () => {
+    if (!tab || state.tabs.selectedTabId.peek() === tab.id) return;
+    const slot = state.app.effectiveSlots
+      .peek()
+      .find((candidate) => candidate.tab?.id === tab.id);
+    if (slot) state.app.selectSlot(slot.id);
+  };
+
   const panel = (content: ComponentChildren) => {
     const body = (
       <div
         ref={variant === "compact" ? panelRef : undefined}
+        onClickCapture={variant === "compact" ? selectOwnSide : undefined}
         className={`sb-discover-content-panel${variant === "full" ? " sb-discover-content-panel--full" : ""}`}
         aria-label={t("discover-content-panel", {
           defaultValue: "Discover content",

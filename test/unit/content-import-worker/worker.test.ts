@@ -1,4 +1,8 @@
 // @vitest-environment node
+import {
+  PLAYLIST_CACHE_MS,
+  clearPlaylistCache,
+} from "../../../workers/content-import/src/youtube";
 import { handleRequest } from "../../../workers/content-import/src/api";
 import { runCleanup } from "../../../workers/content-import/src/cleanup";
 import {
@@ -19,7 +23,10 @@ import {
   contentItemAddress,
   type ContentItem,
 } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
-import type { ImportProgress } from "@packages/seed-bible/seed-bible/managers/customContent/importApi";
+import type {
+  ImportProgress,
+  PlaylistLookup,
+} from "@packages/seed-bible/seed-bible/managers/customContent/importApi";
 import {
   APP_ORIGIN,
   createFakeCasualOS,
@@ -108,6 +115,7 @@ function storedKey(worker: TestWorker, id: string) {
 }
 
 beforeEach(() => {
+  clearPlaylistCache();
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -452,6 +460,217 @@ describe("content import worker", () => {
         status: "done",
         done: 1,
       });
+    });
+  });
+
+  describe("YouTube playlists", () => {
+    const PLAYLIST = "PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp";
+
+    function withPlaylist(worker: TestWorker) {
+      worker.youtube.playlists.set(PLAYLIST, {
+        title: "LUMO - Gospel of Mark",
+        channel: "LUMO",
+        items: [
+          ...Array.from({ length: 16 }, (_, i) => ({
+            videoId: `mark${i + 1}`,
+            title: `Gospel of Mark - Chapter ${i + 1} | LUMO Gospel Films`,
+            channel: "LUMO",
+          })),
+          { videoId: "gone", title: "Deleted video" },
+          {
+            videoId: "hidden",
+            title: "Private video",
+            channel: "LUMO",
+            privacy: "private",
+          },
+        ],
+      });
+    }
+
+    it("lists a playlist's public videos in order, page after page", async () => {
+      const { worker, key } = setup();
+      withPlaylist(worker);
+      worker.youtube.pageSize.value = 5;
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
+      expect(response.status).toBe(200);
+      const playlist = (await response.json()) as PlaylistLookup;
+      expect(playlist).toMatchObject({
+        id: PLAYLIST,
+        title: "LUMO - Gospel of Mark",
+        channelTitle: "LUMO",
+        capped: false,
+      });
+      expect(playlist.videos.map((v) => v.videoId)).toEqual(
+        Array.from({ length: 16 }, (_, i) => `mark${i + 1}`)
+      );
+      expect(playlist.videos[0]).toMatchObject({
+        url: "https://www.youtube.com/watch?v=mark1",
+        title: "Gospel of Mark - Chapter 1 | LUMO Gospel Films",
+        thumbnail: "https://i.ytimg.com/vi/mark1/hq.jpg",
+        channelTitle: "LUMO",
+      });
+    });
+
+    it("says when a playlist doesn't exist, isn't a playlist, or isn't set up", async () => {
+      const { worker, key } = setup();
+      const missing = await call(worker, "GET", "/playlists/PLnothingHere123", {
+        key,
+      });
+      expect(missing.status).toBe(404);
+      expect(await missing.json()).toMatchObject({
+        error: "playlist_not_found",
+      });
+
+      const junk = await call(worker, "GET", "/playlists/nope", { key });
+      expect(junk.status).toBe(400);
+      expect(await junk.json()).toMatchObject({ error: "invalid_playlist" });
+
+      withPlaylist(worker);
+      delete worker.env.YOUTUBE_API_KEY;
+      const off = await call(worker, "GET", `/playlists/${PLAYLIST}`, { key });
+      expect(off.status).toBe(503);
+      expect(await off.json()).toMatchObject({ error: "playlist_unavailable" });
+    });
+
+    it("lists a video the playlist holds twice only once", async () => {
+      const { worker, key } = setup();
+      worker.youtube.playlists.set(PLAYLIST, {
+        title: "Gospel of Mark",
+        channel: "LUMO",
+        items: ["mark1", "mark2", "mark1"].map((videoId) => ({
+          videoId,
+          title: videoId,
+          channel: "LUMO",
+        })),
+      });
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
+      const playlist = (await response.json()) as PlaylistLookup;
+      expect(playlist.videos.map((v) => [v.videoId, v.position])).toEqual([
+        ["mark1", 0],
+        ["mark2", 1],
+      ]);
+    });
+
+    it("asks YouTube about any id shaped like a playlist's, whatever its prefix", async () => {
+      const { worker, key } = setup();
+      // An auto-generated playlist the API can't list.
+      const id = "RDCLAK5uy_kmPRjHDECIcuVwnKsx2Ng7fyNgFKWNJFs";
+      const response = await call(worker, "GET", `/playlists/${id}`, { key });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({
+        error: "playlist_not_found",
+      });
+      expect(worker.requests.some((r) => r.url.includes(`id=${id}`))).toBe(
+        true
+      );
+    });
+
+    it("answers a repeated lookup from what it found before, for a while", async () => {
+      const { worker, key } = setup();
+      withPlaylist(worker);
+      const lookUp = () =>
+        call(worker, "GET", `/playlists/${PLAYLIST}`, { key });
+      const youtubeCalls = () =>
+        worker.requests.filter((r) => r.host === "www.googleapis.com").length;
+
+      await lookUp();
+      const first = youtubeCalls();
+      expect(first).toBeGreaterThan(0);
+      const again = await lookUp();
+      expect(again.status).toBe(200);
+      expect(((await again.json()) as PlaylistLookup).videos).toHaveLength(16);
+      expect(youtubeCalls()).toBe(first);
+
+      worker.clock.now += PLAYLIST_CACHE_MS + 1;
+      await lookUp();
+      expect(youtubeCalls()).toBe(first * 2);
+    });
+
+    it("fails the whole lookup when YouTube stops answering partway, rather than listing half the playlist", async () => {
+      const { worker, key } = setup();
+      withPlaylist(worker);
+      worker.youtube.pageSize.value = 5;
+      worker.youtube.failure.reason = "quotaExceeded";
+      worker.youtube.failure.fromItem = 5;
+
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
+      // The first page did come back; it's the second that failed.
+      expect(worker.youtube.pagesServed).toEqual([0]);
+      expect(response.status).toBe(502);
+      expect(await response.json()).toMatchObject({
+        error: "youtube_unavailable",
+      });
+    });
+
+    it("says YouTube couldn't be reached when it can't connect at all", async () => {
+      const { worker, key } = setup();
+      withPlaylist(worker);
+      worker.youtube.failure.offline = true;
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
+      expect(response.status).toBe(502);
+      expect(await response.json()).toMatchObject({
+        error: "youtube_unavailable",
+      });
+    });
+
+    it("only answers someone signed in", async () => {
+      const { worker } = setup();
+      withPlaylist(worker);
+      expect((await call(worker, "GET", `/playlists/${PLAYLIST}`)).status).toBe(
+        401
+      );
+    });
+
+    it("saves playlist videos with the details and passages it was given, without previewing them", async () => {
+      const { worker, key, casualos } = setup();
+      await startImport(worker, key, [
+        {
+          url: "https://www.youtube.com/watch?v=mark1",
+          title: "Gospel of Mark - Chapter 1",
+          description: "The beginning of the gospel.",
+          image: "https://i.ytimg.com/vi/mark1/hq.jpg",
+          author: "LUMO",
+          playlist: { playlistId: PLAYLIST },
+          references: [
+            { book: "MRK", chapter: 1, source: "explicit", confidence: 1 },
+          ],
+        },
+        {
+          url: "https://www.youtube.com/watch?v=extra",
+          title: "Behind the scenes",
+          playlist: { playlistId: PLAYLIST },
+        },
+      ]);
+      await worker.drain();
+
+      const items = libraryItems(casualos);
+      const mark = items.find((i) => i.url.endsWith("mark1"));
+      expect(mark).toMatchObject({
+        status: "needs_review",
+        title: "Gospel of Mark - Chapter 1",
+        description: "The beginning of the gospel.",
+        image: "https://i.ytimg.com/vi/mark1/hq.jpg",
+        author: "LUMO",
+        references: [{ book: "MRK", chapter: 1 }],
+        origin: { kind: "playlist", playlistId: PLAYLIST },
+        // Already matched: the editor doesn't redo it without the playlist.
+        classification: { status: "done" },
+      });
+      // A video with no passage yet is left for the editor's usual pass.
+      expect(
+        items.find((i) => i.url.endsWith("extra"))?.classification
+      ).toBeUndefined();
+      expect(casualos.calls.some((c) => c.procedure === "getLinkPreview")).toBe(
+        false
+      );
     });
   });
 

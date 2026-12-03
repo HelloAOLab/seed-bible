@@ -4,13 +4,73 @@
 
 ### ✨ Added
 
-### 🔧 Changed
+- Reply to your own and your friends' notes; replies appear under the note in Discover and in Your content. ([#2169](https://github.com/HelloAOLab/seed-bible/pull/2169))
+  - Replying to a reply quotes that reply, and in the thread it says "Replied to {name}" with a link back to it.
+  - Deleting a note keeps its replies, each saying the note it answered was removed.
+- Import a YouTube playlist into a Custom Branding's content library, with each video matched to the passage its title names. A chapter-by-chapter series like "Gospel of Mark - Chapter 1", "… Chapter 2" lands one video on each chapter.
+  - You see every video's match before importing; videos with no match are imported for you to add a passage or ask the AI.
 
-- Start new shared sessions with "Only host can navigate" turned on, so participants follow the host until the host turns it off in session settings.
+### 🔧 Changed
 
 ### 🐛 Fixed
 
 ### 🗑️ Removed
+
+## v1.21.0 — 2026-11-30
+
+### ✨ Added
+
+- Play the Audio Reader for everyone in a shared session, in step on every device. ([#2114](https://github.com/HelloAOLab/seed-bible/pull/2114))
+  - The first time a host presses Listen, they choose whether to play for everyone or only on their own device.
+  - Others get a "Listen along" banner, and the host sees who has joined.
+  - Pausing or scrubbing your own player takes you off on your own until you press Rejoin.
+- Create, move, rename and delete bookmarks while offline; changes are saved to your account when you reconnect. ([#2262](https://github.com/HelloAOLab/seed-bible/pull/2262))
+  - Bookmarks changed on another device in the meantime are combined with yours, not overwritten.
+- Let third-party extensions suggest people, places, events and other details, videos and websites for a chapter in the Discover panel, shown in their own sections. ([#2128](https://github.com/HelloAOLab/seed-bible/pull/2128))
+  - Theographic's people, places and events share these sections, so each appears once even with several providers installed.
+- Share a Custom Branding so other people can edit it with you. Open its People screen and choose "Share with others", then add people by the email they sign in with. ([#2205](https://github.com/HelloAOLab/seed-bible/pull/2205))
+  - A shared Custom Branding belongs to the group, not to one person's account, so it keeps working if its creator steps away.
+  - Editors can change everything about it; Managers can also add and remove people.
+  - If someone else saves while you're editing, Seed Bible asks whether to keep their version or replace it with yours.
+
+### 🔧 Changed
+
+- Group saves by folder on the Your content screen, instead of listing them all together. ([#2270](https://github.com/HelloAOLab/seed-bible/pull/2270))
+  - A save in several folders shows under each one, and its menu offers "Remove from folder" instead of Delete, as in the sidebar.
+  - Save cards no longer show how many folders a save is in.
+- Show a "Joining session…" screen while a session link loads, instead of showing your own tabs first and then jumping to the session. ([#2121](https://github.com/HelloAOLab/seed-bible/pull/2121))
+- Hide the compact Discover panel on playlist note, question, video and link steps, where it listed content for a chapter that wasn't on screen. ([#2228](https://github.com/HelloAOLab/seed-bible/pull/2228))
+  - On compare steps it stays, always below the two passages.
+- Start the cursor at the beginning of a note when you edit it, instead of the end, so you see it from the top. ([#2275](https://github.com/HelloAOLab/seed-bible/pull/2275))
+- Slide bottom sheets down off the screen when they close, instead of having them vanish at once. ([#2237](https://github.com/HelloAOLab/seed-bible/pull/2237))
+
+### 🐛 Fixed
+
+- Fix long notes spilling out past the note editor's border; the editor now grows up to half the screen, then scrolls. ([#2275](https://github.com/HelloAOLab/seed-bible/pull/2275))
+- Fix the verse actions sheet on phones dipping down before rising when you expand or tap it. ([#2236](https://github.com/HelloAOLab/seed-bible/pull/2236))
+- Fix someone who read a different chapter in a session where only hosts can navigate being pulled back each time the host moved, instead of staying put until they press Rejoin. ([#2256](https://github.com/HelloAOLab/seed-bible/pull/2256))
+
+### 🗑️ Removed
+
+- Remove "Add extensions from a link" from the iPhone and Android apps, which also ignore install links and extensions installed from a link on the website, since app store rules don't allow running code that wasn't reviewed with the app. ([#2271](https://github.com/HelloAOLab/seed-bible/pull/2271))
+  - Built-in extensions work as before, and the website is unchanged.
+
+## v1.20.0 — 2026-11-25
+
+### ✨ Added
+
+- Add a hidden Developer page in Settings, unlocked by tapping the version number seven times, with a "Show shared components" tool that outlines Seed Bible's shared controls on screen. ([#2258](https://github.com/HelloAOLab/seed-bible/pull/2258))
+  - Not available in the iPhone and Android apps.
+
+### 🔧 Changed
+
+- Show Today bookmarks in two columns on phones instead of one sideways-scrolling row; a phone turned sideways wraps them onto rows like desktop. ([#2246](https://github.com/HelloAOLab/seed-bible/pull/2246))
+- Start new shared sessions with "Only host can navigate" turned on, so participants follow the host until the host turns it off in session settings. ([#2250](https://github.com/HelloAOLab/seed-bible/pull/2250))
+
+### 🐛 Fixed
+
+- Fix playlist video steps shrinking to a narrow player, or sitting off to the left, in the desktop reader. ([#2251](https://github.com/HelloAOLab/seed-bible/pull/2251))
+- Fix the top of an untitled playlist video step hiding under the header on phones. ([#2251](https://github.com/HelloAOLab/seed-bible/pull/2251))
 
 ## v1.19.0 — 2026-11-23
 
