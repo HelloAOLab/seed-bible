@@ -680,6 +680,20 @@ export function CasualOSManager(
       ),
 
     /**
+     * Adds someone to a studio by their user ID. Only a studio admin may.
+     * Fails with `user_not_found` when no account has that ID.
+     */
+    addStudioMemberById: async (
+      studioId: string,
+      userId: string,
+      role: StudioRole
+    ): Promise<StudioResult<object>> =>
+      toStudioResult(
+        await client.addStudioMember({ studioId, addedUserId: userId, role }),
+        () => ({})
+      ),
+
+    /**
      * Removes someone from a studio. Only a studio admin may, and not
      * themselves: CasualOS refuses that, so a studio can't lose its last admin.
      */

@@ -5218,3 +5218,93 @@ describe("translation suggestions", () => {
     expect(chatB.translationSuggestion.value).toBeNull();
   });
 });
+
+describe("pausing the inline video when the reader is covered", () => {
+  const video = {
+    id: "video-1",
+    title: "Genesis Overview",
+    url: "https://www.youtube.com/watch?v=abc123",
+  };
+
+  async function phoneStateWithVideo() {
+    const state = await createState();
+    (state.app.viewportWidth as unknown as { value: number }).value =
+      MOBILE_BREAKPOINT;
+    expect(state.app.isCompactReader.value).toBe(true);
+    state.discover.playInline(video);
+    expect(state.discover.inlineVideoPaused.value).toBe(false);
+    return state;
+  }
+
+  it.each([
+    [
+      "a pane opens (Today, You, Discover, an extension's screen)",
+      (state: SeedBibleState) =>
+        state.panes.openPane({
+          placement: "side",
+          title: "Test Pane",
+          component: () => null,
+        }),
+    ],
+    [
+      "the settings screen opens",
+      (state: SeedBibleState) => {
+        state.sidebar.openSettings();
+        state.sidebar.openSidebar();
+      },
+    ],
+    [
+      "the translation or book picker opens",
+      (state: SeedBibleState) =>
+        state.selector.setOpen(true, state.app.effectiveSlots.value[0]),
+    ],
+    [
+      "the chat opens",
+      (state: SeedBibleState) => state.sidebar.openChatPanel(),
+    ],
+  ])("pauses it on a phone when %s", async (_label, cover) => {
+    const state = await phoneStateWithVideo();
+
+    await cover(state);
+
+    expect(state.discover.inlineVideoPaused.value).toBe(true);
+    state.dispose();
+  });
+
+  it("pauses it on a phone when the app goes to the background, but not on desktop", async () => {
+    let visibility: DocumentVisibilityState = "visible";
+    const visibilityState = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility);
+    try {
+      const desktop = await createState();
+      desktop.discover.playInline(video);
+      const phone = await phoneStateWithVideo();
+
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+
+      expect(phone.discover.inlineVideoPaused.value).toBe(true);
+      expect(desktop.discover.inlineVideoPaused.value).toBe(false);
+      phone.dispose();
+      desktop.dispose();
+    } finally {
+      visibilityState.mockRestore();
+    }
+  });
+
+  it("keeps it playing on desktop when a pane opens beside the reader", async () => {
+    const state = await createState();
+    expect(state.app.isCompactReader.value).toBe(false);
+    state.discover.playInline(video);
+
+    state.panes.openPane({
+      placement: "side",
+      title: "Test Pane",
+      component: () => null,
+    });
+
+    expect(state.discover.inlineVideoPaused.value).toBe(false);
+    state.dispose();
+  });
+});

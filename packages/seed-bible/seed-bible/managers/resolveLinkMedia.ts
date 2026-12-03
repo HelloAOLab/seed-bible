@@ -130,3 +130,11 @@ function parseTimeParam(value: string | null): string | null {
   const seconds = Number(h ?? 0) * 3600 + Number(m ?? 0) * 60 + Number(s ?? 0);
   return seconds > 0 ? String(seconds) : null;
 }
+
+/**
+ * Whether a link plays as a video (a video file or a known video site) rather
+ * than opening a page.
+ */
+export function isPlayableVideo(rawUrl: string): boolean {
+  return resolveLinkMedia(rawUrl).kind !== "link";
+}

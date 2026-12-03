@@ -18,6 +18,17 @@ import {
   type DiscoverContentTypeDefinition,
 } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
 import { createRealFriendContent } from "../testUtils/realFriendContent";
+import {
+  createTestSeedBibleState,
+  waitForInitialLoad,
+} from "../testUtils/createTestSeedBibleState";
+import {
+  aabBooks,
+  createResponse,
+  makeChapter,
+  makeUrl,
+  translations,
+} from "../managers/testUtils/mockBibleApiData";
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../testUtils/mockI18n");
   return mockI18nManager();
@@ -193,6 +204,8 @@ function createMockState(
       openVerseReference:
         overrides.openVerseReference ?? vi.fn().mockResolvedValue(undefined),
       openDiscover: vi.fn(),
+      effectiveSlots: signal([]),
+      selectSlot: vi.fn(),
     },
     login: {
       userId: signal(overrides.userId ?? null),
@@ -3645,5 +3658,108 @@ describe("DiscoverContentPanel", () => {
         );
       });
     });
+  });
+});
+
+describe("DiscoverContentPanel in a split view", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+  });
+
+  // The app reads the private API endpoint, not the shared map's default one.
+  const PRIVATE_API_ENDPOINT = "https://vmfnri.helloao.org";
+
+  it("plays a video from the side that isn't selected on that side", async () => {
+    const state = await createTestSeedBibleState({
+      responses: {
+        [makeUrl("/api/available_translations.json", PRIVATE_API_ENDPOINT)]:
+          createResponse(translations),
+        [makeUrl("/api/AAB/books.json", PRIVATE_API_ENDPOINT)]:
+          createResponse(aabBooks),
+        [makeUrl("/api/AAB/GEN/1.json", PRIVATE_API_ENDPOINT)]: createResponse(
+          makeChapter(aabBooks, "GEN", 1)
+        ),
+      },
+    });
+    const leftTabId = state.tabs.selectedTabId.value!;
+    const rightTab = state.tabs.addTab();
+    await waitForInitialLoad(rightTab.readingState, 1000);
+    state.tabsLayout.setLayout("split-2v");
+    const [leftSlot, rightSlot] = state.tabsLayout.slots.value;
+    state.tabsLayout.openTabInSlot(rightSlot!.id, rightTab.id);
+    state.app.selectSlot(leftSlot!.id);
+    expect(state.tabs.selectedTabId.value).toBe(leftTabId);
+
+    // Like the default content extension: a Discover item whose click plays
+    // the video inline.
+    state.discover.registerDiscoverProvider({
+      id: "test-videos",
+      title: "Videos",
+      description: "",
+      discover: ({ book, chapter }) => [
+        {
+          type: "content",
+          title: "A video",
+          description: "",
+          reference: { book, chapter },
+          onClick: () =>
+            state.discover.playInline({
+              id: "video-1",
+              title: "A video",
+              url: "https://www.youtube.com/watch?v=abc123",
+            }),
+        },
+      ],
+    });
+
+    // Each side selects its tab when clicked, as TabsLayout's slots do.
+    await act(async () => {
+      render(
+        <>
+          {state.app.effectiveSlots.value.map((slot) => (
+            <div
+              key={slot.id}
+              data-slot={slot.id}
+              onClick={() => state.app.selectSlot(slot.id)}
+            >
+              <DiscoverContentPanel
+                variant="compact"
+                tab={slot.tab}
+                state={state}
+              />
+            </div>
+          ))}
+        </>,
+        container
+      );
+    });
+
+    const rightItem = () =>
+      container.querySelector<HTMLElement>(
+        `[data-slot="${rightSlot!.id}"] .sb-discover-item--clickable`
+      );
+    const deadline = Date.now() + 2000;
+    while (!rightItem() && Date.now() < deadline) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    }
+    expect(rightItem()).not.toBeNull();
+
+    await act(async () => {
+      rightItem()!.click();
+    });
+
+    expect(state.discover.inlineVideoTabId.value).toBe(rightTab.id);
+    expect(state.tabs.selectedTabId.value).toBe(rightTab.id);
+    state.dispose();
   });
 });
