@@ -36,6 +36,7 @@ describe("Welcome", () => {
   let getVerseText: Mock;
   let getDefaultTranslation: Mock;
   let lastTranslationId: Signal<string | undefined>;
+  let customizationLogoUrl: Signal<string | null>;
 
   beforeEach(() => {
     container = document.createElement("div");
@@ -46,6 +47,7 @@ describe("Welcome", () => {
     getVerseText = vi.fn(async () => "raw verse");
     getDefaultTranslation = vi.fn(() => "DEF");
     lastTranslationId = signal<string | undefined>("KJV");
+    customizationLogoUrl = signal<string | null>(null);
   });
 
   afterEach(() => {
@@ -81,6 +83,7 @@ describe("Welcome", () => {
           <Welcome
             today={today}
             login={loginWithName(options.username)}
+            customizationLogoUrl={customizationLogoUrl}
             onOpenBookSelector={onOpenBookSelector}
             onOpenPassage={onOpenPassage}
             onTakeTour={onTakeTour}
@@ -134,6 +137,7 @@ describe("Welcome", () => {
                   profile: signal({ name: blankName }) as never,
                   cachedProfile: signal({ name: "John" }) as never,
                 })}
+                customizationLogoUrl={customizationLogoUrl}
                 onOpenBookSelector={onOpenBookSelector}
                 onOpenPassage={onOpenPassage}
                 onTakeTour={onTakeTour}
@@ -171,6 +175,7 @@ describe("Welcome", () => {
                 profile: profile as never,
                 cachedProfile: cachedProfile as never,
               })}
+              customizationLogoUrl={customizationLogoUrl}
               onOpenBookSelector={onOpenBookSelector}
               onOpenPassage={onOpenPassage}
               onTakeTour={onTakeTour}
@@ -388,6 +393,105 @@ describe("Welcome", () => {
       expect(q(".sb-today-welcome-screen-verse")!.textContent).toBe(
         '"fresh text"'
       );
+    });
+  });
+
+  describe("Seed Bible logo", () => {
+    const logo = () => q(".sb-today-welcome-screen-logo");
+    const logoIcon = () => q(".sb-today-welcome-screen-logo svg");
+    const finishVerseReveal = () =>
+      act(() => {
+        q(".sb-today-welcome-screen-verse")!.dispatchEvent(
+          new Event("transitionend", { bubbles: true })
+        );
+      });
+
+    it("holds the logo's place for a guest, but waits for the verse before showing it", async () => {
+      lastTranslationId.value = "AAB";
+      setup({ username: undefined });
+      await act(async () => {});
+
+      expect(logo()).not.toBeNull();
+      expect(logoIcon()).toBeNull();
+    });
+
+    it("plays the logo's intro for a guest once the verse has finished revealing", async () => {
+      lastTranslationId.value = "AAB";
+      setup({ username: undefined });
+      await act(async () => {});
+
+      finishVerseReveal();
+
+      expect(logoIcon()).not.toBeNull();
+      expect(
+        q(".sb-today-welcome-screen-logo .sb-seed-icon-seed")
+      ).not.toBeNull();
+    });
+
+    it("ignores a reveal that finishes inside the verse rather than on it", async () => {
+      lastTranslationId.value = "AAB";
+      setup({ username: undefined });
+      await act(async () => {});
+
+      act(() => {
+        q(".sb-today-welcome-screen-verse-highlight")!.dispatchEvent(
+          new Event("transitionend", { bubbles: true })
+        );
+      });
+
+      expect(logoIcon()).toBeNull();
+    });
+
+    it("doesn't show the logo before the verse has loaded", async () => {
+      const verse = deferred<string>();
+      lastTranslationId.value = "not-a-translation";
+      getVerseText.mockReturnValue(verse.promise);
+      setup({ username: undefined });
+      await act(async () => {});
+
+      finishVerseReveal();
+
+      expect(logoIcon()).toBeNull();
+    });
+
+    it("shows the logo anyway if the verse's reveal never reports finishing", async () => {
+      vi.useFakeTimers();
+      lastTranslationId.value = "AAB";
+      setup({ username: undefined });
+      await act(async () => {});
+      expect(logoIcon()).toBeNull();
+
+      act(() => {
+        vi.advanceTimersByTime(1500);
+      });
+
+      expect(logoIcon()).not.toBeNull();
+    });
+
+    it("fades in the active customization's logo instead of the Seed Bible animation", async () => {
+      customizationLogoUrl.value = "https://example.com/church-logo.png";
+      lastTranslationId.value = "AAB";
+      setup({ username: undefined });
+      await act(async () => {});
+      expect(q(".sb-today-welcome-screen-logo img")).toBeNull();
+
+      finishVerseReveal();
+
+      const image = q<HTMLImageElement>(".sb-today-welcome-screen-logo img")!;
+      expect(image.getAttribute("src")).toBe(
+        "https://example.com/church-logo.png"
+      );
+      expect(q(".sb-today-welcome-screen-logo .sb-seed-icon-seed")).toBeNull();
+    });
+
+    it("never shows the logo to a signed-in reader", async () => {
+      lastTranslationId.value = "AAB";
+      setup({ username: "Gabriel" });
+      await act(async () => {});
+
+      finishVerseReveal();
+
+      expect(logo()).toBeNull();
     });
   });
 

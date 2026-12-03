@@ -34,6 +34,8 @@ export interface TodayScreenProps {
   isMobile: ReadonlySignal<boolean>;
   /** The user's bookmarks, most recently moved first. */
   bookmarks: ReadonlySignal<BookmarkStripItem[]>;
+  /** The active customization's uploaded logo, or null when it has none. */
+  customizationLogoUrl: ReadonlySignal<string | null>;
   /** Opens a passage in the reader and leaves Today. */
   onOpenPassage: (target: TodayPassageTarget) => void;
   /** Opens the book selector over the reader. */
@@ -90,6 +92,7 @@ function TodayContainer(props: TodayScreenProps) {
           <Welcome
             today={props.today}
             login={props.login}
+            customizationLogoUrl={props.customizationLogoUrl}
             onOpenBookSelector={props.onOpenBookSelector}
             onOpenPassage={props.onOpenPassage}
             onTakeTour={props.onTakeTour}
