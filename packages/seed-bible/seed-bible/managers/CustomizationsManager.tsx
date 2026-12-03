@@ -384,8 +384,6 @@ export const NEW_CUSTOMIZATION_EXTENSION_SETTINGS: Readonly<
   Record<string, ExtensionAvailability>
 > = {
   "example-extension": "hidden",
-  ext_twitchSub: "hidden",
-  ext_twitchPub: "hidden",
   ext_audioReader: "auto-installed",
 };
 

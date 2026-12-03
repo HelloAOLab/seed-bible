@@ -440,8 +440,6 @@ describe("CustomizationsManager", () => {
     );
     expect(created.extensionSettings).toEqual({
       "example-extension": "hidden",
-      ext_twitchSub: "hidden",
-      ext_twitchPub: "hidden",
       ext_audioReader: "auto-installed",
     });
     expect(recordDataMock).toHaveBeenCalledWith("user-1", created.id, created, {
