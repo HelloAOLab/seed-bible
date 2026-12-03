@@ -362,6 +362,10 @@ const extensionAvailabilitySchema = z.enum(EXTENSION_AVAILABILITY_VALUES);
  * explicit entry for. `auto-installed` is deliberately excluded: it installs
  * with no prompt, so it must only ever follow an author's review of that one
  * extension, never reach one added to the catalog after they last looked.
+ * The one exception is the starting entries in
+ * `NEW_CUSTOMIZATION_EXTENSION_SETTINGS`: those are reviewed by the Seed Bible
+ * team, name specific first-party extensions, and never reach anything added
+ * to the catalog later.
  */
 export const DEFAULT_EXTENSION_AVAILABILITY_VALUES = [
   "available",
@@ -371,9 +375,10 @@ export type DefaultExtensionAvailability =
   (typeof DEFAULT_EXTENSION_AVAILABILITY_VALUES)[number];
 
 /**
- * The per-extension availability a newly created customization starts with.
- * Developer and streaming extensions start hidden since most customizations
- * don't want them offered; the author can change any of these afterwards.
+ * The per-extension availability a newly created customization starts with,
+ * chosen by the Seed Bible team. Only list first-party extensions here, since
+ * an `auto-installed` entry installs for every viewer before the author has
+ * reviewed it. The author can change any of these afterwards.
  */
 export const NEW_CUSTOMIZATION_EXTENSION_SETTINGS: Readonly<
   Record<string, ExtensionAvailability>
