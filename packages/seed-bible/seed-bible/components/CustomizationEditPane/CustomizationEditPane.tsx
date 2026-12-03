@@ -6,14 +6,18 @@ import "./CustomizationEditPane.css";
 // already be in the bundle.
 import "../BibleSelector/BibleSelector.css";
 import { useSignal } from "@preact/signals";
-import { lazy, Suspense } from "preact/compat";
-import { useMemo, useRef } from "preact/hooks";
+import { createPortal, lazy, Suspense } from "preact/compat";
+import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { ModalManager } from "../../managers/ModalManager";
 import type { PaneOpenOptions } from "../../managers/PanesManager";
 import type { CustomizationEditorSection } from "./customizationEditorSections";
-import { SectionNavItem, SectionPage } from "../SectionPage/SectionPage";
+import {
+  SectionNavDivider,
+  SectionNavItem,
+  SectionPage,
+} from "../SectionPage/SectionPage";
 import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import {
   CUSTOMIZATION_COLOR_GROUPS,
@@ -82,6 +86,7 @@ import {
 import { Skeleton, SkeletonContainer } from "../Skeleton/Skeleton";
 import { ContentViewLoading } from "./ContentViewLoading";
 import { LazyColorPicker } from "../ColorPicker/LazyColorPicker";
+import { isColorPickerOpen } from "../ColorPicker/colorPickerLayer";
 import { normalizeHex } from "../ColorPicker/color";
 import {
   closeContextMenus,
@@ -748,10 +753,21 @@ function ShareButton(props: {
   return (
     <Button
       icon="share"
-      onClick={() => {
-        void navigator.clipboard.writeText(
-          state.customizations.getShareLink(customization)
-        );
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(
+            state.customizations.getShareLink(customization)
+          );
+        } catch (error) {
+          // Also covers no clipboard at all (an insecure origin, some webviews).
+          console.error("Failed to copy the Custom Branding link.", error);
+          state.app.toast(
+            t("customization-link-copy-failed", {
+              defaultValue: "Couldn't copy the Custom Branding link",
+            })
+          );
+          return;
+        }
         state.app.toast(
           t("customization-link-copied", {
             defaultValue: "Custom Branding link copied to clipboard",
@@ -825,7 +841,7 @@ export function CustomizationEditPane(props: { state: SeedBibleState }) {
               onClick={() => state.showCustomizationEditorSection(item.section)}
             />
           ))}
-          <hr className="sb-section-nav-divider" />
+          <SectionNavDivider />
           <DeleteCustomizationButton state={state} customization={record} />
         </>
       }
@@ -2012,6 +2028,62 @@ function DefaultTranslationPickerMenuContent(props: { state: SeedBibleState }) {
   );
 }
 
+/**
+ * While a color picker is open, the page is dimmed, but the theme's preview
+ * should stay bright so the color being picked can be judged against it. The
+ * editor's pane is its own layer, so nothing inside it can rise above the
+ * picker's backdrop; instead a copy is laid over the preview, at the page
+ * level, between the backdrop and the picker. Clicks pass through it to the
+ * backdrop, so clicking the preview still cancels the picker like anywhere
+ * else.
+ */
+function PreviewAbovePicker(props: { children: ComponentChildren }) {
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const rect = useSignal<DOMRect | null>(null);
+  const pickerOpen = isColorPickerOpen.value;
+
+  useLayoutEffect(() => {
+    if (!pickerOpen) {
+      rect.value = null;
+      return;
+    }
+    const measure = () => {
+      rect.value = anchorRef.current?.getBoundingClientRect() ?? null;
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [pickerOpen]);
+
+  const raised = pickerOpen ? rect.value : null;
+  return (
+    <>
+      <div ref={anchorRef} className="sb-cz-live-preview-dock">
+        {props.children}
+      </div>
+      {raised &&
+        createPortal(
+          <div
+            className="sb-cz-live-preview-dock sb-cz-live-preview-raised"
+            aria-hidden="true"
+            style={{
+              top: `${raised.top}px`,
+              left: `${raised.left}px`,
+              width: `${raised.width}px`,
+            }}
+          >
+            {props.children}
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
+
 function CustomizationEditVariantView(props: { state: SeedBibleState }) {
   const { state } = props;
   const { customizations, theme } = state;
@@ -2039,12 +2111,12 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
   const resolvedTheme = customizations.resolveEditingVariantTheme(variant);
   const isMobile = state.app.isMobile.value;
   const preview = (
-    <div className="sb-cz-live-preview-dock">
+    <PreviewAbovePicker>
       <ThemeLivePreview
         theme={resolvedTheme}
         highlightId={previewHighlightId.value}
       />
-    </div>
+    </PreviewAbovePicker>
   );
 
   return (

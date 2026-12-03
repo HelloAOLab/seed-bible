@@ -1,6 +1,9 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { CustomizationEditPane } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationEditPane";
+import {
+  CustomizationEditPane,
+  CustomizationEditPaneActions,
+} from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationEditPane";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createCustomizationEditorState } from "../testUtils/customizationEditorState";
@@ -71,6 +74,16 @@ describe("CustomizationEditPane layout", () => {
     });
   }
 
+  async function waitFor(condition: () => boolean) {
+    const deadline = Date.now() + 10000;
+    while (!condition()) {
+      if (Date.now() > deadline) throw new Error("Timed out waiting");
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+  }
+
   const sectionList = () =>
     container.querySelector('nav[aria-label="Custom Branding sections"]');
   const heading = () =>
@@ -121,6 +134,67 @@ describe("CustomizationEditPane layout", () => {
       expect(
         container.querySelector(".sb-cz-variant-preview .sb-cz-live-preview")
       ).not.toBeNull();
+    });
+
+    it("keeps the theme's preview above the dimmed page while a color is picked", async () => {
+      renderEditor({ isMobile: false });
+      act(() => {
+        state.customizations.editingVariantId.value = "light-theme";
+        state.showCustomizationEditorSection("theme");
+      });
+      const raised = () =>
+        document.body.querySelector(
+          ".sb-cz-live-preview-raised .sb-cz-live-preview"
+        );
+      expect(raised()).toBeNull();
+
+      click(container.querySelector(".sb-cz-tile-swatch"));
+      await waitFor(
+        () => document.querySelector(".sb-color-picker-backdrop") !== null
+      );
+
+      expect(raised()).not.toBeNull();
+      expect(container.contains(raised())).toBe(false);
+
+      act(() => {
+        (
+          document.querySelector(".sb-color-picker-backdrop") as HTMLElement
+        ).dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      });
+      await waitFor(
+        () => document.querySelector(".sb-color-picker-backdrop") === null
+      );
+      expect(raised()).toBeNull();
+    });
+
+    it("says so when the Custom Branding link can't be copied", async () => {
+      renderEditor({ isMobile: false });
+      const toast = vi.spyOn(state.app, "toast");
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: () => Promise.reject(new Error("Denied")) },
+      });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const actions = document.createElement("div");
+      document.body.appendChild(actions);
+      try {
+        act(() => {
+          render(<CustomizationEditPaneActions state={state} />, actions);
+        });
+        click(
+          Array.from(actions.querySelectorAll("button")).find((button) =>
+            button.textContent?.includes("Share")
+          )
+        );
+        await waitFor(() => toast.mock.calls.length > 0);
+      } finally {
+        render(null, actions);
+        actions.remove();
+      }
+
+      expect(toast).toHaveBeenCalledWith(
+        "Couldn't copy the Custom Branding link"
+      );
     });
   });
 

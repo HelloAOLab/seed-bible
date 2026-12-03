@@ -1458,11 +1458,23 @@ export function createSeedBibleState(
   const customizationEditorId = computed(
     () => customizationEditorIdSignal.value
   );
-  const customizationEditorSection = computed(() =>
-    customizationEditorIdSignal.value
-      ? customizationEditorSectionSignal.value
-      : null
-  );
+  const customizationEditorSection = computed(() => {
+    const id = customizationEditorIdSignal.value;
+    const section = customizationEditorSectionSignal.value;
+    if (!id || section !== "theme") {
+      return id ? section : null;
+    }
+    // A link to a theme that isn't named, or no longer exists (an old link
+    // after the theme was deleted), shows the theme list rather than an empty
+    // theme editor. Until the draft loads there's no telling, so it waits.
+    const variantId = customizations.editingVariantId.value;
+    const editing = customizations.editingCustomization.value;
+    const missing =
+      !variantId ||
+      (editing?.id === id &&
+        !editing.variants.some((variant) => variant.id === variantId));
+    return missing ? "themes" : section;
+  });
   const customizationEditorBack = computed(
     () => customizationEditorBackSignal.value
   );

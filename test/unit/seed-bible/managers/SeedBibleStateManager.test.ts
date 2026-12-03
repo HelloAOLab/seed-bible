@@ -5005,6 +5005,33 @@ describe("the full-screen Custom Branding editor", () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the theme list for a link to a theme that doesn't exist", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/?edit-branding=${BRANDING.id}&branding-section=theme&branding-theme=deleted-theme`
+    );
+    const state = await createState();
+    state.customizations.customizations.value = [BRANDING];
+    await waitFor(
+      () => state.customizations.editingCustomization.value?.id === BRANDING.id
+    );
+
+    expect(state.customizationEditorSection.value).toBe("themes");
+    await waitFor(() => query().get("branding-section") === "themes");
+  });
+
+  it("shows the theme list for a link to the theme editor that names no theme", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/?edit-branding=${BRANDING.id}&branding-section=theme`
+    );
+    const state = await createState();
+
+    expect(state.customizationEditorSection.value).toBe("themes");
+  });
+
   it("has no back button when there's nowhere to go back to", async () => {
     const state = await createEditingState();
 
