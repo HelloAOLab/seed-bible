@@ -88,7 +88,7 @@ The builds are attached to the workflow run as artifacts. The iOS build is also 
 
 Without them the run still passes, with a warning that nothing was uploaded. Uploading the Android release build to Google Play is still manual.
 
-**Version numbers:** the version people see is `packages/seed-bible/package.json`'s version. The build number is the workflow's run number. Both stores refuse an upload whose build number isn't higher than the last one. If the run number ever starts over (for example, the workflow file is renamed), set the `NATIVE_BUILD_NUMBER_OFFSET` repository variable to push the numbers back up.
+**Version numbers:** the version people see is `packages/seed-bible/package.json`'s version. The build number is the workflow's run number. Both stores refuse an upload whose build number isn't higher than the last one. If the run number ever starts over (for example, the workflow file is renamed), set the `NATIVE_BUILD_NUMBER_OFFSET` repository variable to push the numbers back up. Renaming the workflow file also stops the Google Play upload until Google's sign-in rule is updated; see [Publishing develop to Internal testing](#publishing-develop-to-internal-testing).
 
 **iOS signing detail:** a release run doesn't pass the signing settings to `xcodebuild` directly. Settings given that way reach Capacitor's Swift packages too, and those fail the build when handed a provisioning profile. Instead, `scripts/configureIosRelease.mjs` switches only the App target's Release settings to manual signing, inside the CI checkout.
 
@@ -97,14 +97,23 @@ Without them the run still passes, with a warning that nothing was uploaded. Upl
 After each push to `develop`, the workflow uploads the App Bundle to the Internal testing track, with the commit's first line as the release notes. One-time setup:
 
 1. **Create the app in the Play Console** (package `org.seedbible.app`), and **upload the first App Bundle by hand**: Google's API can't upload to an app that has never had a build. Take the `.aab` from any signed run's artifacts. This is also when you accept Play App Signing.
-2. **Make a service account for CI:** in the Google Cloud project **Seed Bible App Publishing** (`seed-bible-app-publishing`), under IAM & Admin → Service Accounts, the account is `github-actions-play-publisher`. It has no roles in Google Cloud; everything it can do comes from the Play Console invite in the next step.
-3. **Let it publish:** in the Play Console, go to Users and permissions → Invite new users, and enter the service account's email address. Give it the Seed Bible app with the **Release apps to testing tracks** permission.
-4. **Let the workflow sign in as it.** There is no key file: the organization blocks service account keys, and the workflow doesn't need one. Instead, Google trusts the GitHub repo directly (Workload Identity Federation). Each run shows Google a token from GitHub saying which repo and branch it is, and gets an hour-long credential for the service account in return. Only `develop` and `main` runs of `HelloAOLab/seed-bible` are accepted, so pull requests can't publish. Set it up once in Cloud Shell:
+2. **Make a service account for CI.** It lives in the Google Cloud project **Seed Bible App Publishing** (`seed-bible-app-publishing`) and is named `github-actions-play-publisher`. It has no roles in Google Cloud; everything it can do comes from the Play Console invite in the next step. To make it again, in Cloud Shell:
+
+   ```sh
+   gcloud iam service-accounts create github-actions-play-publisher \
+     --project seed-bible-app-publishing \
+     --display-name "GitHub Actions Play Publisher" \
+     --description "Uploads Android builds from the seed-bible repo's Native Apps workflow to Google Play Internal testing."
+   ```
+
+3. **Let it publish:** in the Play Console, go to Users and permissions → Invite new users, and enter the service account's email address. Under App permissions, give it the Seed Bible app with the **Release apps to testing tracks** permission. Leave that permission off Account permissions, where it would cover every app in the developer account.
+4. **Let the workflow sign in as it.** There is no key file: the organization blocks service account keys, and the workflow doesn't need one. Instead, Google trusts the GitHub repo directly (Workload Identity Federation). The workflow's **Publish to Google Play** job shows Google a token from GitHub saying which repo, workflow file and branch it is. In return it gets a short-lived credential for the service account, which only works while that job runs. Google only accepts `native.yml` running on `develop` in this repo, so pull requests and the repo's other workflows can't publish. The repo is checked by its permanent ID (`gh api repos/HelloAOLab/seed-bible --jq .id`), so another repo that later takes the same name wouldn't pass. Set it up once in Cloud Shell:
 
    ```sh
    PROJECT_ID=seed-bible-app-publishing
    PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
    SERVICE_ACCOUNT="github-actions-play-publisher@$PROJECT_ID.iam.gserviceaccount.com"
+   REPO_ID=1024336678
 
    gcloud services enable androidpublisher.googleapis.com iamcredentials.googleapis.com sts.googleapis.com --project "$PROJECT_ID"
 
@@ -115,15 +124,17 @@ After each push to `develop`, the workflow uploads the App Bundle to the Interna
      --project "$PROJECT_ID" --location global --workload-identity-pool github \
      --display-name "seed-bible repo" \
      --issuer-uri "https://token.actions.githubusercontent.com" \
-     --attribute-mapping "google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
-     --attribute-condition "assertion.repository == 'HelloAOLab/seed-bible' && assertion.ref in ['refs/heads/develop', 'refs/heads/main']"
+     --attribute-mapping "google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.workflow_ref=assertion.workflow_ref" \
+     --attribute-condition "assertion.repository_id == '$REPO_ID' && assertion.workflow_ref == 'HelloAOLab/seed-bible/.github/workflows/native.yml@refs/heads/develop'"
 
    gcloud iam service-accounts add-iam-policy-binding "$SERVICE_ACCOUNT" \
      --project "$PROJECT_ID" --role roles/iam.workloadIdentityUser \
-     --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/HelloAOLab/seed-bible"
+     --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository_id/$REPO_ID"
 
    echo "projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/seed-bible"
    ```
+
+   The rule names the workflow file and the repo, so **renaming `native.yml` or the repo stops the upload** until it's updated with `gcloud iam workload-identity-pools providers update-oidc seed-bible` and the same `--attribute-condition`. To publish from `main` later, change its `workflow_ref` check the same way to `assertion.workflow_ref in ['…native.yml@refs/heads/develop', '…native.yml@refs/heads/main']`, with the full names.
 
    Then add two GitHub **repository variables** (Settings → Secrets and variables → Actions → Variables; they aren't secret): `GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER`, set to the line the last command prints, and `GOOGLE_PLAY_SERVICE_ACCOUNT`, set to the service account's email.
 
