@@ -4958,6 +4958,12 @@ describe("the full-screen Custom Branding editor", () => {
       success: true,
       items: [],
     } as never);
+    // Signing in loads saved settings; this account has none.
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: false,
+      errorCode: "data_not_found",
+      errorMessage: "Data not found",
+    } as never);
     vi.spyOn(state.os, "eraseData").mockResolvedValue({
       success: true,
     } as never);
