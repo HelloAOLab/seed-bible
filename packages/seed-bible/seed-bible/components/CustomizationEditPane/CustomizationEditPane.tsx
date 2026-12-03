@@ -1545,7 +1545,9 @@ function CustomizationEditExtensionsView(props: { state: SeedBibleState }) {
     );
 
   const openAddLink = () => {
+    const modalId = "customization-extension-add-link";
     state.modals.openModal({
+      id: modalId,
       title: {
         key: "extension-add-link-label",
         defaultValue: "Add extensions from a link",
@@ -1561,6 +1563,7 @@ function CustomizationEditExtensionsView(props: { state: SeedBibleState }) {
               url,
               set.extensions.map((extension) => extension.meta.id)
             );
+            state.modals.closeModal(modalId);
             return set.extensions.length;
           }}
         />

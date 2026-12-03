@@ -140,8 +140,12 @@ function createState() {
     extensionList.value = [...extensionList.value, linked];
     return published;
   });
-  const modals: { content: (() => ComponentChildren) | null } = {
+  const modals: {
+    content: (() => ComponentChildren) | null;
+    closeModal: ReturnType<typeof vi.fn>;
+  } = {
     content: null,
+    closeModal: vi.fn(),
   };
 
   const state = {
@@ -157,7 +161,7 @@ function createState() {
       openModal: (options: { content: () => ComponentChildren }) => {
         modals.content = options.content;
       },
-      closeModal: vi.fn(),
+      closeModal: modals.closeModal,
     },
     app: { toast: vi.fn(), isMobile: signal(false) },
   } as unknown as SeedBibleState;
@@ -250,6 +254,9 @@ describe("CustomizationEditPane extensions from links", () => {
     await addLink(modals, SET_URL);
 
     expect(discoverExtensionSet).toHaveBeenCalledWith(SET_URL);
+    expect(modals.closeModal).toHaveBeenCalledWith(
+      "customization-extension-add-link"
+    );
     expect(customizations.editingCustomization.value).toMatchObject({
       extensionSetUrls: [SET_URL],
       extensionSettings: { [LINKED_ID]: "available" },
@@ -270,6 +277,7 @@ describe("CustomizationEditPane extensions from links", () => {
       customizations.editingCustomization.value?.extensionSetUrls ?? []
     ).toEqual([]);
     expect(modalContainer.textContent).toContain("extension-add-link-failed");
+    expect(modals.closeModal).not.toHaveBeenCalled();
   });
 
   it("removing a link removes it and its extensions' settings", async () => {
