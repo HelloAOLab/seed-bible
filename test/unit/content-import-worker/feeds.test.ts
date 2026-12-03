@@ -288,7 +288,7 @@ describe("followed feeds", () => {
     ]);
   });
 
-  it("checks again every hour, importing only entries it hasn't seen", async () => {
+  it("checks again every day, importing only entries it hasn't seen", async () => {
     const { worker, key, casualos, feed } = setup();
     await addFeed(worker, key);
     await worker.drain();
@@ -305,7 +305,7 @@ describe("followed feeds", () => {
       ...feed.episodes,
     ];
     feed.etag = '"v2"';
-    // Not due yet: a run before the hour is up leaves the feed alone.
+    // Not due yet: a run before the day is up leaves the feed alone.
     const hits = feed.hits;
     await runCleanup(worker.env, worker.deps);
     await worker.drain();

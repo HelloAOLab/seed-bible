@@ -399,7 +399,7 @@ function AddFeedForm(props: {
       <p className="sb-cz-hint">
         {t("custom-content-feed-signin-note", {
           defaultValue:
-            "The feed is checked about every hour using your sign-in. If you don't open Seed Bible for about two weeks, your sign-in ends and the feed pauses until you're back.",
+            "The feed is checked about once a day using your sign-in. If you don't open Seed Bible for about two weeks, your sign-in ends and the feed pauses until you're back.",
         })}
       </p>
       <div className="sb-ccl-import-actions">

@@ -65,7 +65,7 @@ import type { FeedEntry } from "./parse";
 
 /**
  * Feeds a library follows (design doc §5.7.2). A feed is checked about
- * hourly by the scheduled job; entries it hasn't handed over before go
+ * daily by the scheduled job; entries it hasn't handed over before go
  * through the usual link import as a "feed import", which runs beside the
  * owner's own imports. Entries come with their details, so nothing is
  * previewed; the passages their text names are found here, which is what
