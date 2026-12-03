@@ -36,6 +36,14 @@ import "../visuallyHidden.inline.css";
 import { translateTitle } from "../../app/utils";
 import { CONFIDENT_PASSAGE } from "../../managers/customContent/classify";
 import { contentFeatures } from "./contentFeatures";
+import { ContentItemFilters } from "./ContentItemFilters";
+import {
+  hasFilters,
+  matchesItemFilters,
+  NO_FILTERS,
+  parsePassageQuery,
+  type ItemFilters,
+} from "./itemFilterRules";
 import {
   ACTIVE_IMPORT_STATUSES,
   type SiteCandidate,
@@ -379,6 +387,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
   const filter = useSignal<ItemFilter>("all");
   const visibleCount = useSignal(PAGE_SIZE);
   const selected = useSignal<ReadonlySet<string>>(new Set());
+  const filters = useSignal<ItemFilters>(NO_FILTERS);
 
   const manifest = customContent.manifest.value;
   const items = customContent.items.value;
@@ -400,6 +409,23 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
       return false;
     }
   };
+
+  // A new view of the list starts from its top, with nothing ticked.
+  const showFirstPage = () => {
+    visibleCount.value = PAGE_SIZE;
+    selected.value = new Set();
+  };
+  const passageQuery = parsePassageQuery(filters.value.passage, books);
+  const knownCategories = new Set(manifest.categories.map((c) => c.id));
+  const matching = items.filter((item) =>
+    matchesItemFilters(item, filters.value, {
+      passage: passageQuery,
+      categories: knownCategories,
+    })
+  );
+  const tableItems = matching.filter((item) =>
+    matchesFilter(item, filter.value)
+  );
 
   const chapterCount = Object.keys(
     customContent.chapterIndex.value?.chapters ?? {}
@@ -575,35 +601,60 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
               })}
             </p>
           ) : (
-            <div
-              className="sb-ccl-filters"
-              role="group"
-              aria-label={t("custom-content-filter", {
-                defaultValue: "Show",
-              })}
-            >
-              {ITEM_FILTERS.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  className="sb-ccl-filter"
-                  aria-pressed={filter.value === option}
-                  onClick={() => {
-                    filter.value = option;
-                    visibleCount.value = PAGE_SIZE;
-                    selected.value = new Set();
-                  }}
-                >
-                  {filterLabel(t, option)} ·{" "}
-                  {items.filter((item) => matchesFilter(item, option)).length}
-                </button>
-              ))}
-            </div>
+            <>
+              <div
+                className="sb-ccl-filters"
+                role="group"
+                aria-label={t("custom-content-filter", {
+                  defaultValue: "Show",
+                })}
+              >
+                {ITEM_FILTERS.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    className="sb-ccl-filter"
+                    aria-pressed={filter.value === option}
+                    onClick={() => {
+                      filter.value = option;
+                      showFirstPage();
+                    }}
+                  >
+                    {filterLabel(t, option)} ·{" "}
+                    {
+                      matching.filter((item) => matchesFilter(item, option))
+                        .length
+                    }
+                  </button>
+                ))}
+              </div>
+              <ContentItemFilters
+                filters={filters.value}
+                onChange={(next) => {
+                  filters.value = next;
+                  showFirstPage();
+                }}
+                categories={manifest.categories}
+                items={items}
+                passage={passageQuery}
+              />
+            </>
           )}
-          {items.length > 0 && (
+          {items.length > 0 && tableItems.length === 0 && (
+            <p className="sb-cz-hint" role="status">
+              {hasFilters(filters.value)
+                ? t("custom-content-no-matches", {
+                    defaultValue: "No items match these filters.",
+                  })
+                : t("custom-content-none-with-status", {
+                    defaultValue: "No items with this status.",
+                  })}
+            </p>
+          )}
+          {tableItems.length > 0 && (
             <ItemsTable
               state={state}
-              items={items.filter((item) => matchesFilter(item, filter.value))}
+              items={tableItems}
               visibleCount={visibleCount.value}
               selected={selected}
               categories={manifest.categories}
@@ -615,8 +666,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
               }}
             />
           )}
-          {items.filter((item) => matchesFilter(item, filter.value)).length >
-            visibleCount.value && (
+          {tableItems.length > visibleCount.value && (
             <Button
               onClick={() => {
                 visibleCount.value += PAGE_SIZE;

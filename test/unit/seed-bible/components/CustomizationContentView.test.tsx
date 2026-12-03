@@ -649,6 +649,211 @@ describe("CustomizationContentView", () => {
     });
   });
 
+  describe("filters", () => {
+    type Manager = Awaited<ReturnType<typeof renderEditor>>["customContent"];
+
+    async function add(
+      customContent: Manager,
+      title: string,
+      options: {
+        categoryIds?: string[];
+        passages?: { book: string; chapter: number }[];
+      } = {}
+    ) {
+      await act(async () => {
+        await customContent.saveItem({
+          url: `https://example.org/${encodeURIComponent(title)}`,
+          title,
+          description: "",
+          categoryIds: options.categoryIds ?? [],
+          references: (options.passages ?? []).map((p) => ({
+            ...p,
+            source: "owner" as const,
+            confidence: 1,
+          })),
+        });
+      });
+    }
+
+    const titles = () =>
+      [...container.querySelectorAll(".sb-ccl-item .sb-ccl-item-title")].map(
+        (cell) => cell.textContent
+      );
+
+    function chip(name: string): HTMLButtonElement {
+      const match = [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          ".sb-ccl-filter-trigger"
+        ),
+      ].find((b) => label(b).startsWith(name));
+      if (!match) {
+        throw new Error(`No "${name}" filter`);
+      }
+      return match;
+    }
+
+    /** Opens a filter's panel and ticks the choice whose label starts with `choice`. */
+    async function choose(filter: string, choice: string) {
+      if (chip(filter).getAttribute("aria-expanded") !== "true") {
+        await click(chip(filter));
+      }
+      const panel = document.body.querySelector(
+        `[role="dialog"][aria-label="${filter}"]`
+      )!;
+      const box = [...panel.querySelectorAll("label")]
+        .find((l) => l.textContent!.startsWith(choice))!
+        .querySelector("input")!;
+      await click(box);
+    }
+
+    /** Types into a box in an open filter panel, which sits outside the page. */
+    async function typeInPanel(name: string, value: string) {
+      const labelElement = [...document.body.querySelectorAll("label")].find(
+        (l) => l.textContent?.trim() === name
+      )!;
+      const input = document.getElementById(
+        labelElement.htmlFor
+      ) as HTMLInputElement | null;
+      if (!input) {
+        throw new Error(`No field labelled "${name}"`);
+      }
+      await act(() => {
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+
+    async function search(text: string) {
+      const input = container.querySelector<HTMLInputElement>(
+        'input[type="search"]'
+      )!;
+      await act(() => {
+        input.value = text;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+
+    it("narrows the table by search, and counts each status within it", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await add(customContent, "The Good Shepherd");
+      await add(customContent, "Shepherd Psalm");
+      await add(customContent, "Reading Romans");
+
+      await search("shepherd");
+
+      expect(titles()).toEqual(["Shepherd Psalm", "The Good Shepherd"]);
+      expect(
+        [...container.querySelectorAll(".sb-ccl-filter")].map(
+          (b) => b.textContent
+        )
+      ).toContain("Drafts · 2");
+    });
+
+    it("filters by category, with Other for items that have none", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      let sermons!: { id: string };
+      await act(async () => {
+        sermons = await customContent.addCategory("Sermons");
+      });
+      await add(customContent, "Filed", { categoryIds: [sermons.id] });
+      await add(customContent, "Loose");
+
+      await choose("Category", "Sermons");
+      expect(titles()).toEqual(["Filed"]);
+      expect(label(chip("Category"))).toContain("Category: Sermons");
+
+      await choose("Category", "Other");
+      expect(titles()).toEqual(["Loose", "Filed"]);
+      await choose("Category", "Sermons");
+      expect(titles()).toEqual(["Loose"]);
+    });
+
+    it("filters by a typed passage, and the × turns it off", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await add(customContent, "Shepherd", {
+        passages: [{ book: "JHN", chapter: 10 }],
+      });
+      await add(customContent, "Romans", {
+        passages: [{ book: "ROM", chapter: 6 }],
+      });
+      await add(customContent, "Bare");
+
+      await click(chip("Passage"));
+      await typeInPanel("Shows on", "John");
+      expect(titles()).toEqual(["Shepherd"]);
+      expect(label(chip("Passage"))).toContain("Passage: John");
+
+      await typeInPanel("Shows on", "Romans 5-8; Hezekiah");
+      expect(titles()).toEqual(["Romans"]);
+      expect(document.body.textContent).toContain(
+        "Not a passage we recognize: Hezekiah"
+      );
+
+      await click(
+        container.querySelector<HTMLButtonElement>(
+          'button[aria-label="Remove the Passage filter"]'
+        )!
+      );
+      expect(titles()).toEqual(["Bare", "Romans", "Shepherd"]);
+    });
+
+    it("finds items without passages", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await add(customContent, "Shepherd", {
+        passages: [{ book: "JHN", chapter: 10 }],
+      });
+      await add(customContent, "Bare");
+
+      await choose("Passage", "Only items with no passages yet");
+      expect(titles()).toEqual(["Bare"]);
+    });
+
+    it("says when nothing matches, and clears every filter at once", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await add(customContent, "Shepherd");
+      await add(customContent, "Romans");
+
+      await choose("Source", "Website");
+      await search("shepherd");
+      expect(titles()).toEqual([]);
+      expect(container.textContent).toContain("No items match these filters.");
+
+      await click(button("Clear filters"));
+      expect(titles()).toEqual(["Romans", "Shepherd"]);
+      expect(
+        container.querySelector<HTMLInputElement>('input[type="search"]')!.value
+      ).toBe("");
+      expect(label(chip("Source"))).toBe("Source");
+    });
+
+    it("clears the ticks when a filter changes", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await add(customContent, "Shepherd");
+      await add(customContent, "Romans");
+
+      await click(
+        container.querySelector<HTMLInputElement>(
+          'input[aria-label="Select Shepherd"]'
+        )!
+      );
+      expect(container.querySelector(".sb-ccl-bulk")).not.toBeNull();
+      await search("o");
+      expect(container.querySelector(".sb-ccl-bulk")).toBeNull();
+    });
+  });
+
   it("closes the library when the owner leaves it, and opens it again on return", async () => {
     const server = fakeRecordsServer();
     const { customContent, customizations } = await renderEditor(server);
