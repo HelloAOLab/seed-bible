@@ -16,6 +16,7 @@ import { batch, effect } from "@preact/signals";
 import { useI18n } from "../i18n/I18nManager";
 import { translateTitle } from "../app/utils";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { hasOpenModalLayer } from "./useModalFocus";
 import { revealReadAlongVerse } from "./BibleReader/readerViewport";
 import {
   isPlaylistEditorTab,
@@ -118,6 +119,9 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   const [nextChapterPreview, setNextChapterPreview] =
     useState<TranslationBookChapter | null>(null);
   const [showMobileSettings, setShowMobileSettings] = useState(false);
+  // Read by the keyboard shortcuts below, whose listener outlives a render.
+  const showMobileSettingsRef = useRef(showMobileSettings);
+  showMobileSettingsRef.current = showMobileSettings;
   const [isScrolled, setIsScrolled] = useState(false);
 
   // Mirror scroll-direction state to a body class so chrome rendered outside
@@ -736,6 +740,17 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   // the defaultPrevented guard below catches them) or carry an ARIA role that
   // the explicit closest() guard catches.
   useEffect(() => {
+    const isOverlayOpen = () =>
+      hasOpenModalLayer() ||
+      state.modals.modals.value.length > 0 ||
+      state.selector.isOpen.value ||
+      state.sidebar.isSettingsOpen.value ||
+      showMobileSettingsRef.current ||
+      state.app.effectivePanes.value.some(
+        (pane) => pane.placement === "fullscreen"
+      ) ||
+      !!document.querySelector('[role="menu"], [aria-modal="true"]');
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -769,6 +784,23 @@ export function TabSlotReader(props: TabSlotReaderProps) {
           '[role="dialog"], [role="menu"], [role="toolbar"], [role="slider"]'
         )
       ) {
+        return;
+      }
+
+      // Focus isn't always inside what's open: a menu, the Bible selector or
+      // Settings opened with the mouse leaves focus on the page or on the
+      // button that opened it. Whatever is open then owns the arrow keys, so
+      // they neither change the chapter nor open search behind it.
+      const isArrow =
+        event.key === "ArrowUp" ||
+        event.key === "ArrowDown" ||
+        event.key === "ArrowLeft" ||
+        event.key === "ArrowRight";
+      if (isArrow && isOverlayOpen()) {
+        // With nothing focused, the browser would scroll the page behind.
+        if (!target || target === document.body) {
+          event.preventDefault();
+        }
         return;
       }
 
