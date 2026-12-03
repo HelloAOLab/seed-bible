@@ -3,7 +3,7 @@
 // Runs a real HTTP server, so it needs Node's environment rather than jsdom.
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatV1SessionKey } from "@casual-simulation/aux-common/records/AuthUtils";
 import {
   createCustomizationAnalyticsService,
@@ -18,6 +18,7 @@ const CONFIG: CustomizationAnalyticsConfig = {
   posthogProjectId: "123",
   posthogApiKey: "phx_secret",
   recordsEndpoint: "https://records.test",
+  recordsOrigin: "https://seedbible.test",
 };
 
 const OWNER = "user-1";
@@ -75,6 +76,10 @@ function fakeFetch(world: FakeWorld): typeof fetch {
 
     if (url === `${CONFIG.recordsEndpoint}/api/v3/callProcedure`) {
       if (body.procedure === "listStudios") {
+        // Like the real records server, signed-in calls must name a site it trusts.
+        if (headers.Origin !== CONFIG.recordsOrigin) {
+          return json(403, { success: false, errorCode: "invalid_origin" });
+        }
         const key = headers.Authorization?.replace("Bearer ", "") ?? "";
         const keyUser = world.validKeys.get(key);
         if (!keyUser) {
@@ -148,6 +153,7 @@ describe("customizationAnalyticsConfigFromEnv", () => {
       posthogProjectId: "1",
       posthogHost: "https://us.posthog.com",
       recordsEndpoint: "https://auth.seedbible.org",
+      recordsOrigin: "https://seedbible.org",
     });
   });
 });
@@ -244,6 +250,29 @@ describe("customization analytics service", () => {
       await ask(formatV1SessionKey(OWNER, "forged", "guess", Date.now()))
     ).toEqual({ success: false, errorCode: "not_logged_in" });
     expect(world.posthogRequests).toEqual([]);
+  });
+
+  it("doesn't blame the caller's sign-in when CasualOS refuses the server", async () => {
+    const world = fakeWorld();
+    const service = createCustomizationAnalyticsService(
+      { ...CONFIG, recordsOrigin: "https://untrusted.test" },
+      { fetch: fakeFetch(world) }
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    expect(
+      await service.get({
+        sessionKey: sessionKeyFor(OWNER),
+        recordName: OWNER,
+        id: ID,
+        days: 30,
+      })
+    ).toEqual({ success: false, errorCode: "upstream_error" });
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("invalid_origin")
+    );
+    expect(world.posthogRequests).toEqual([]);
+    warn.mockRestore();
   });
 
   it("counts visits from before a move into a studio, when the old address really points here", async () => {

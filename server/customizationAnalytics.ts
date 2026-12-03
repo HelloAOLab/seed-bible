@@ -38,6 +38,12 @@ export interface CustomizationAnalyticsConfig {
   posthogApiKey: string;
   /** The CasualOS records server that issued the caller's session key. */
   recordsEndpoint: string;
+  /**
+   * The site the server says its CasualOS requests come from. CasualOS turns
+   * away signed-in requests that name no site it trusts, and a server, unlike
+   * a browser, names none unless told to.
+   */
+  recordsOrigin: string;
 }
 
 /** `null` until both PostHog settings are given; the endpoint then answers 503. */
@@ -57,6 +63,9 @@ export function customizationAnalyticsConfigFromEnv(
     ),
     recordsEndpoint: trimSlash(
       env.RECORDS_ENDPOINT?.trim() || "https://auth.seedbible.org"
+    ),
+    recordsOrigin: trimSlash(
+      env.RECORDS_ORIGIN?.trim() || "https://seedbible.org"
     ),
   };
 }
@@ -142,21 +151,25 @@ export function parseCustomizationAnalyticsBody(
 
 async function callProcedure(
   fetchImpl: Fetch,
-  endpoint: string,
+  config: CustomizationAnalyticsConfig,
   procedure: string,
   input: unknown,
   sessionKey?: string
 ): Promise<Record<string, unknown> | null> {
   try {
-    const response = await fetchImpl(`${endpoint}/api/v3/callProcedure`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json;charset=UTF-8",
-        Accept: "application/json",
-        ...(sessionKey ? { Authorization: `Bearer ${sessionKey}` } : {}),
-      },
-      body: JSON.stringify({ procedure, input }),
-    });
+    const response = await fetchImpl(
+      `${config.recordsEndpoint}/api/v3/callProcedure`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json;charset=UTF-8",
+          Accept: "application/json",
+          Origin: config.recordsOrigin,
+          ...(sessionKey ? { Authorization: `Bearer ${sessionKey}` } : {}),
+        },
+        body: JSON.stringify({ procedure, input }),
+      }
+    );
     const json = (await response.json()) as unknown;
     return json && typeof json === "object"
       ? (json as Record<string, unknown>)
@@ -165,6 +178,21 @@ async function callProcedure(
     return null;
   }
 }
+
+/**
+ * CasualOS's answers that mean the key itself is no good. Any other refusal
+ * (`invalid_origin`, `server_error`, …) is this server's problem or CasualOS's,
+ * not the caller's, so it isn't reported as "sign in again".
+ */
+const SESSION_ERROR_CODES = new Set([
+  "not_logged_in",
+  "unacceptable_session_key",
+  "invalid_key",
+  "session_expired",
+  "user_is_banned",
+  // The key's real owner isn't the user it names.
+  "not_authorized",
+]);
 
 /**
  * Whether the session key's user can edit the customization stored under
@@ -184,7 +212,7 @@ async function authorize(
   const userId = parsed[0];
   const result = await callProcedure(
     fetchImpl,
-    config.recordsEndpoint,
+    config,
     "listStudios",
     { userId },
     sessionKey
@@ -193,9 +221,13 @@ async function authorize(
     return "upstream_error";
   }
   if (result.success !== true) {
-    return result.errorCode === "server_error"
-      ? "upstream_error"
-      : "not_logged_in";
+    if (SESSION_ERROR_CODES.has(String(result.errorCode))) {
+      return "not_logged_in";
+    }
+    console.warn(
+      `[customization-analytics] CasualOS refused listStudios: ${String(result.errorCode)}`
+    );
+    return "upstream_error";
   }
   if (recordName === userId) {
     return "ok";
@@ -220,12 +252,10 @@ async function movedFromIsGenuine(
   recordName: string,
   id: string
 ): Promise<boolean> {
-  const result = await callProcedure(
-    fetchImpl,
-    config.recordsEndpoint,
-    "getData",
-    { recordName: movedFromRecordName, address: id }
-  );
+  const result = await callProcedure(fetchImpl, config, "getData", {
+    recordName: movedFromRecordName,
+    address: id,
+  });
   const movedTo = (result?.data as { movedTo?: unknown } | undefined)
     ?.movedTo as { recordName?: unknown; id?: unknown } | undefined;
   return (

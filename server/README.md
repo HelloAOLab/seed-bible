@@ -87,12 +87,13 @@ server reads its `page_views`, `unique_users`, `sessions` and
 `average_session_seconds` columns. PostHog caches each result for 15 minutes,
 and the server keeps it for another 5.
 
-| Variable                   | Default                      | Description                                                                                                                 |
-| -------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `POSTHOG_PERSONAL_API_KEY` | `""`                         | PostHog personal API key with the `endpoint:read` scope. **Until it and the project ID are set, the endpoint answers 503.** |
-| `POSTHOG_PROJECT_ID`       | `""`                         | The PostHog project the app sends events to.                                                                                |
-| `POSTHOG_API_HOST`         | `https://us.posthog.com`     | PostHog's API host (not the `i.seedbible.org` ingestion proxy).                                                             |
-| `RECORDS_ENDPOINT`         | `https://auth.seedbible.org` | The CasualOS records server that checks the caller's session key.                                                           |
+| Variable                   | Default                      | Description                                                                                                                                               |
+| -------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POSTHOG_PERSONAL_API_KEY` | `""`                         | PostHog personal API key with the `endpoint:read` scope. **Until it and the project ID are set, the endpoint answers 503.**                               |
+| `POSTHOG_PROJECT_ID`       | `""`                         | The PostHog project the app sends events to.                                                                                                              |
+| `POSTHOG_API_HOST`         | `https://us.posthog.com`     | PostHog's API host (not the `i.seedbible.org` ingestion proxy).                                                                                           |
+| `RECORDS_ENDPOINT`         | `https://auth.seedbible.org` | The CasualOS records server that checks the caller's session key.                                                                                         |
+| `RECORDS_ORIGIN`           | `https://seedbible.org`      | The site the server says its CasualOS requests come from. CasualOS refuses signed-in requests that name no site it trusts, so this must be one it allows. |
 
 ### SSR workers
 
