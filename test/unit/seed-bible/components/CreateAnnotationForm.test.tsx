@@ -8,8 +8,12 @@ import type {
   AnnotationsManager,
 } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { TabsManager } from "@packages/seed-bible/seed-bible/managers/TabsManager";
+import type { BibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
-import type { TranslationBookChapter } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
+import type {
+  TranslationBookChapter,
+  TranslationBooks,
+} from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const actual = await vi.importActual<
@@ -179,6 +183,15 @@ function createMockTabsManager(
   } as unknown as TabsManager;
 }
 
+function createMockBibleData(
+  translationBooks = new Map<string, TranslationBooks>()
+): BibleDataManager {
+  return {
+    translationBooks: signal(translationBooks),
+    getTranslationBooks: vi.fn(() => new Promise<TranslationBooks>(() => {})),
+  } as unknown as BibleDataManager;
+}
+
 function createMockLoginManager(): LoginManager {
   return {
     userId: signal<string | null>(null),
@@ -215,6 +228,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -260,6 +274,7 @@ describe("CreateAnnotationForm", () => {
             toast={vi.fn()}
             onClose={vi.fn()}
             login={login}
+            bibleData={createMockBibleData()}
           />,
           container
         );
@@ -286,6 +301,15 @@ describe("CreateAnnotationForm", () => {
       expect(
         container.querySelector(".sb-settings-save-button")?.textContent
       ).toBe("Reply");
+    });
+
+    it("names the thread's translation beside the author", async () => {
+      await renderReply([parentBy("friend-user")], {
+        ...reply,
+        translationId: "BSB",
+      });
+
+      expect(headerTitle()).toBe("Reply to Ana • BSB");
     });
 
     it("is just 'Reply' when answering your own note", async () => {
@@ -347,7 +371,8 @@ describe("CreateAnnotationForm", () => {
       tabs = createMockTabsManager(
         createChapterData({ chapterNumber: editing.chapterNumber })
       ),
-      onClose: () => void = vi.fn()
+      onClose: () => void = vi.fn(),
+      bibleData = createMockBibleData()
     ) {
       const mock = createMockAnnotationsManager(editing);
       await act(async () => {
@@ -356,6 +381,7 @@ describe("CreateAnnotationForm", () => {
             annotations={mock.annotations}
             tabs={tabs}
             login={createMockLoginManager()}
+            bibleData={bibleData}
             toast={vi.fn()}
             onClose={onClose}
           />,
@@ -422,6 +448,39 @@ describe("CreateAnnotationForm", () => {
       expect(headerTitle()).toBe("Annotate John 5");
     });
 
+    it("names the note's translation for a note on the whole chapter", async () => {
+      await renderForm(
+        createAnnotation({ chapterNumber: 3, translationId: "eng_kjv" }),
+        undefined,
+        undefined,
+        createMockBibleData(
+          new Map([
+            [
+              "eng_kjv",
+              {
+                translation: { id: "eng_kjv", shortName: "KJV" },
+                books: [],
+              } as unknown as TranslationBooks,
+            ],
+          ])
+        )
+      );
+
+      expect(headerTitle()).toBe("Annotate Genesis 3 • KJV");
+    });
+
+    it("names the note's translation for a note on verses", async () => {
+      await renderForm(
+        createAnnotation({
+          chapterNumber: 3,
+          verseNumber: 5,
+          translationId: "BSB",
+        })
+      );
+
+      expect(headerTitle()).toBe("Annotate Genesis 3:5 • BSB");
+    });
+
     it("goes back from the back button", async () => {
       const { cancelEditingAnnotation } = await renderForm(createAnnotation());
 
@@ -463,6 +522,7 @@ describe("CreateAnnotationForm", () => {
           tabs={tabs}
           toast={vi.fn()}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
         />,
         container
       );
@@ -505,6 +565,7 @@ describe("CreateAnnotationForm", () => {
           tabs={tabs}
           toast={vi.fn()}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
         />,
         container
       );
@@ -544,6 +605,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -575,6 +637,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={toast}
         />,
         container
@@ -613,6 +676,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -643,6 +707,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -671,6 +736,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -697,6 +763,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -720,6 +787,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={toast}
         />,
         container
@@ -757,6 +825,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={toast}
         />,
         container
@@ -786,6 +855,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={toast}
         />,
         container
@@ -824,6 +894,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={toast}
         />,
         container
@@ -862,6 +933,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -892,6 +964,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container
@@ -917,6 +990,7 @@ describe("CreateAnnotationForm", () => {
           annotations={annotations}
           tabs={tabs}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container

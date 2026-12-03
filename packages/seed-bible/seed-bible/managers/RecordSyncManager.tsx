@@ -460,7 +460,7 @@ export function createRecordSyncManager<T>(
     merged = false
   ): Promise<PushOutcome<T>> => {
     const result = await os.recordData(owner, row.address, payload, {
-      marker: domain.marker(row.address, payload),
+      markers: domain.markers(row.address, payload),
     });
 
     if (!result.success) {

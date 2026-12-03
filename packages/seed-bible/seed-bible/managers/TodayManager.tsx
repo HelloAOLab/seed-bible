@@ -217,6 +217,8 @@ export interface TodayManager {
     endTime: number
   ) => Promise<Iterable<ReadingEvent>>;
   getTranslationBooks: (translation: string) => Promise<TranslationBooks>;
+  /** Every translation's book list loaded so far, by translation id. */
+  translationBooks: ReadonlySignal<Map<string, TranslationBooks>>;
   /** Navigates to the Today page, as a new history entry. */
   open: () => void;
   /**
@@ -561,6 +563,7 @@ export function createTodayManager(options: {
     getReadingHistoryEvents: fetchReadingHistoryEvents,
     getTranslationBooks: (translation: string) =>
       bibleData.getTranslationBooks(translation),
+    translationBooks: bibleData.translationBooks,
     open,
     close,
     dispose: () => {
@@ -623,21 +626,23 @@ export function openTodayPassage(
 }
 
 /**
- * Opens the passage a note is on, like `openTodayPassage`, and shows the note
- * in Discover: its thread unfolded, and its verse group scrolled to and
- * flashed the way clicking an annotated verse number does in the reader.
+ * Opens the passage a note is on, like `openTodayPassage`, in the note's
+ * translation when it has one, and shows the note in Discover: its thread
+ * unfolded, and its verse group scrolled to and flashed the way clicking an
+ * annotated verse number does in the reader.
  */
 export function openTodayAnnotationThread(
   state: SeedBibleState,
   today: TodayManager,
   annotation: Annotation
 ): void {
-  const { bookId, chapterNumber } = annotation;
+  const { bookId, chapterNumber, translationId } = annotation;
   const verseNumber = annotationVerseNumbers(annotation)[0];
   const tab = openTodayPassage(state, today, {
     bookId,
     chapter: chapterNumber,
     verse: verseNumber,
+    ...(translationId ? { translationId } : {}),
   });
 
   state.annotations.setThreadOpen(

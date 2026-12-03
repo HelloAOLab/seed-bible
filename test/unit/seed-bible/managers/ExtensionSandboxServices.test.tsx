@@ -273,6 +273,45 @@ describe("sandboxed extension services", () => {
       ]);
     });
 
+    it("records the translation a note is about only when the extension names one", async () => {
+      const extension = await install({
+        id: "ext.notes-translation",
+        optionalPermissions: ["notes:read", "notes:write"],
+      });
+      await allowInSettings(
+        extension,
+        sourced("ext.notes-translation"),
+        "notes:read"
+      );
+      const sb = await allowInSettings(
+        extension,
+        sourced("ext.notes-translation"),
+        "notes:write"
+      );
+
+      const named = await sb.notes.create({
+        translationId: "KJV",
+        bookId: "JHN",
+        chapter: 3,
+        text: "On the KJV wording",
+      });
+      const unnamed = await sb.notes.create({
+        bookId: "JHN",
+        chapter: 3,
+        text: "On no translation in particular",
+      });
+
+      const stored = h.host.notes.get("JHN/3")!;
+      expect(stored.find((n) => n.id === named.id)?.translationId).toBe("KJV");
+      expect(stored.find((n) => n.id === unnamed.id)?.translationId).toBeNull();
+      expect(await sb.notes.list({ bookId: "JHN", chapter: 3 })).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: named.id, translationId: "KJV" }),
+          expect.objectContaining({ id: unnamed.id, translationId: null }),
+        ])
+      );
+    });
+
     it("needs the user to be signed in to write", async () => {
       h.host.userId.value = null;
       const extension = await install({

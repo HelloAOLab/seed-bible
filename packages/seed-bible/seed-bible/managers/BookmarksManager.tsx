@@ -730,6 +730,6 @@ export const bookmarksSyncDomain: SyncDomain<BookmarksPayload> = {
     return canonicalize(sorted(a)) === canonicalize(sorted(b));
   },
   collection: () => STORAGE_ADDRESS,
-  marker: () => "publicRead",
+  markers: () => ["publicRead"],
   merge: mergeBookmarks,
 };

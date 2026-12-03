@@ -596,9 +596,11 @@ export interface SandboxContext {
     /**
      * Adds a note (1–10,000 characters) on `verses`, or the whole chapter
      * without them, marked as this extension's. Blank lines become
-     * paragraphs. Needs `notes:write`.
+     * paragraphs. `translationId` says which translation's wording it is
+     * about; without it the note names none. Needs `notes:write`.
      */
     create: (note: {
+      translationId?: string;
       bookId: string;
       chapter: number;
       verses?: number[];

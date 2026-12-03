@@ -289,6 +289,11 @@ export const annotationSchema = z.object({
   id: z.string().min(1),
   bookId: z.string().min(1),
   chapterNumber: z.number().int().positive(),
+  /**
+   * The translation the note was written in, and a reply's is its thread's.
+   * Absent on notes written before it was recorded.
+   */
+  translationId: z.string().min(1).nullable().optional(),
   verseNumber: z.number().int().positive().nullable().optional(),
   endVerseNumber: z.number().int().positive().nullable().optional(),
   verseNumbers: z.array(z.number().int().positive()).nullable().optional(),
@@ -336,7 +341,7 @@ export const annotationSyncDomain: SyncDomain<Annotation> = {
       : annotationFingerprint(a) === annotationFingerprint(b);
   },
   collection: (_address, a) => annotationCollection(a.bookId, a.chapterNumber),
-  marker: (_address, a) => getAnnotationMarker(a.bookId, a.chapterNumber),
+  markers: (_address, a) => getAnnotationMarkers(a),
   duplicate: (a) => {
     const copy: Annotation = { ...a, id: `annotation_${uuid()}` };
     return { address: copy.id, payload: copy };
@@ -380,18 +385,24 @@ export function annotationVerseNumbers(
  * has since navigated away from).
  */
 export function findAnnotationChapterData(
-  annotation: Pick<Annotation, "bookId" | "chapterNumber">,
+  annotation: Pick<Annotation, "bookId" | "chapterNumber"> &
+    Partial<Pick<Annotation, "translationId">>,
   tabs: TabsManager
 ): TranslationBookChapter | null {
-  return (
-    tabs.tabs.value
-      .map((tab) => tab.readingState.chapterData.value)
-      .find(
-        (c) =>
-          c?.book.id === annotation.bookId &&
-          c?.chapter.number === annotation.chapterNumber
-      ) ?? null
-  );
+  const chapters = tabs.tabs.value
+    .map((tab) => tab.readingState.chapterData.value)
+    .filter(
+      (c): c is TranslationBookChapter =>
+        c?.book.id === annotation.bookId &&
+        c?.chapter.number === annotation.chapterNumber
+    );
+  // The note's own translation when a tab has it open, so the quoted wording
+  // is the one the note was written about.
+  const { translationId } = annotation;
+  const own = translationId
+    ? chapters.find((c) => c.translation.id === translationId)
+    : undefined;
+  return own ?? chapters[0] ?? null;
 }
 
 /**
@@ -560,6 +571,39 @@ export function getAnnotationMarker(
   group: string = "annotations"
 ): string {
   return `publicRead:${group}/${bookId}/${chapterNumber}`;
+}
+
+export function getAnnotationTranslationMarker(
+  translationId: string,
+  bookId: string,
+  chapterNumber: number,
+  group: string = "annotations"
+): string {
+  return `publicRead:${group}/${translationId}/${bookId}/${chapterNumber}`;
+}
+
+/**
+ * Every marker a note is filed under: its chapter's, which the reader lists
+ * so notes show in every translation, plus its translation's when it has one,
+ * so the notes written in one translation can be listed on their own.
+ */
+export function getAnnotationMarkers(
+  annotation: Pick<Annotation, "bookId" | "chapterNumber" | "translationId">,
+  group: string = "annotations"
+): string[] {
+  const { bookId, chapterNumber, translationId } = annotation;
+  const markers = [getAnnotationMarker(bookId, chapterNumber, group)];
+  if (translationId) {
+    markers.push(
+      getAnnotationTranslationMarker(
+        translationId,
+        bookId,
+        chapterNumber,
+        group
+      )
+    );
+  }
+  return markers;
 }
 
 export function sortAnnotations(annotations: Annotation[]): Annotation[] {
@@ -806,11 +850,7 @@ export function createAnnotationsManager(
     query?: AnnotationQuery
   ): Promise<void> => {
     const result = await os.recordData(recordName, parsed.id, parsed, {
-      marker: getAnnotationMarker(
-        parsed.bookId,
-        parsed.chapterNumber,
-        query?.group
-      ),
+      markers: getAnnotationMarkers(parsed, query?.group),
     });
 
     if (!result.success) {
@@ -1681,10 +1721,13 @@ export function createAnnotationsManager(
     const bookId = readingState.bookId.value ?? current.bookId;
     const chapterNumber =
       readingState.chapterNumber.value || current.chapterNumber;
+    const translationId =
+      readingState.translationId.value || current.translationId;
     const targeting = deriveVerseTargeting(readingState, bookId, chapterNumber);
     if (
       current.bookId === bookId &&
       current.chapterNumber === chapterNumber &&
+      current.translationId === translationId &&
       current.verseNumber === targeting.verseNumber &&
       current.endVerseNumber === targeting.endVerseNumber &&
       verseNumbersEqual(current.verseNumbers ?? null, targeting.verseNumbers)
@@ -1695,6 +1738,7 @@ export function createAnnotationsManager(
       ...current,
       bookId,
       chapterNumber,
+      translationId,
       ...targeting,
     };
   });
@@ -1713,6 +1757,7 @@ export function createAnnotationsManager(
     tab: ReaderTab,
     bookId: string,
     chapterNumber: number,
+    translationId: string | null,
     userId: string | null
   ): void => {
     const now = Date.now();
@@ -1724,6 +1769,7 @@ export function createAnnotationsManager(
       id: `annotation_${uuid()}`,
       bookId,
       chapterNumber,
+      translationId,
       verseNumber: null,
       endVerseNumber: null,
       verseNumbers: null,
@@ -1774,6 +1820,7 @@ export function createAnnotationsManager(
     const readingState = tab ? tabs.activeReadingState(tab) : null;
     const bookId = readingState?.bookId.value ?? null;
     const chapterNumber = readingState?.chapterNumber.value ?? null;
+    const translationId = readingState?.translationId.value || null;
     if (!tab || !bookId || !chapterNumber) {
       console.warn("Cannot create an annotation: no active chapter.");
       return;
@@ -1782,7 +1829,13 @@ export function createAnnotationsManager(
     // Opening a new draft while another note is mid-edit would otherwise
     // replace it (and drop typed text) without asking.
     runAfterLeavingAnnotationEditor(() => {
-      beginNewAnnotationDraft(tab, bookId, chapterNumber, author.userId);
+      beginNewAnnotationDraft(
+        tab,
+        bookId,
+        chapterNumber,
+        translationId,
+        author.userId
+      );
     });
   };
 
@@ -1791,6 +1844,7 @@ export function createAnnotationsManager(
       id,
       bookId,
       chapterNumber,
+      translationId,
       verseNumber,
       endVerseNumber,
       verseNumbers,
@@ -1813,10 +1867,13 @@ export function createAnnotationsManager(
       draftTabId.value = null;
       setThreadOpen(threadId, true);
 
+      // The thread's translation, not the replier's: a reply answers the
+      // wording the thread started from.
       editingAnnotation.value = annotationSchema.parse({
         id: `annotation_${uuid()}`,
         bookId,
         chapterNumber,
+        translationId,
         verseNumber,
         endVerseNumber,
         verseNumbers,

@@ -193,7 +193,10 @@
 }
 
 .sb-content-quote-ref {
-  display: block;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
   margin-top: 2px;
   color: var(--sb-content-muted);
   font-size: var(--sb-font-size-13);
@@ -433,7 +436,8 @@
 /* Matches the translation on the sidebar's save and tab rows. */
 .sb-content-save-translation,
 .sb-content-bookmark-translation,
-.sb-content-highlight-translation {
+.sb-content-highlight-translation,
+.sb-content-quote-translation {
   color: var(--sb-content-muted);
   font-size: var(--sb-font-size-12);
   font-weight: 500;

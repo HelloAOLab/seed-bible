@@ -543,15 +543,15 @@ The user's notes on a chapter. Reading needs **`notes:read`**; writing needs **`
 ```ts
 notes: {
   list(ref: { bookId: string; chapter: number }): Promise<SandboxNote[]>;
-  create(note: { bookId: string; chapter: number; verses?: number[]; text: string }): Promise<{ id: string }>;
+  create(note: { translationId?: string; bookId: string; chapter: number; verses?: number[]; text: string }): Promise<{ id: string }>;
   update(note: { id: string; bookId: string; chapter: number; text: string }): Promise<void>;
   delete(note: { id: string; bookId: string; chapter: number }): Promise<void>;
 };
 ```
 
 - Notes are **plain text** here. Formatting in notes the user wrote is dropped when you read them; blank lines in text you write become paragraphs.
-- **`list`** resolves `[]` when the user is signed out. Each `SandboxNote` is `{ id, verses, text, createdAt, updatedAt, addedByThisExtension }`. `verses` is `null` for a note on the whole chapter.
-- **`create`** attaches the note to `verses`, or to the whole chapter if omitted. Text is 1–10,000 characters. The note is marked as your extension's, so the user can tell where it came from.
+- **`list`** resolves `[]` when the user is signed out. Each `SandboxNote` is `{ id, translationId, verses, text, createdAt, updatedAt, addedByThisExtension }`. `verses` is `null` for a note on the whole chapter. `translationId` is the translation the note was written in, and `null` for notes that don't say (ones written before notes recorded it, or created without one). Every note on the chapter is listed, whatever its translation.
+- **`create`** attaches the note to `verses`, or to the whole chapter if omitted. Text is 1–10,000 characters. The note is marked as your extension's, so the user can tell where it came from. Pass `translationId` when the note is about one translation's wording: Seed Bible shows it beside the note. Without it the note names no translation.
 - **`update` / `delete`** only work on notes your extension created (`addedByThisExtension: true`). Others reject with `permission_denied`; an id that isn't in that chapter rejects with `not_found`.
 - **Writing needs the user to be signed in.** `create`, `update` and `delete` reject with `unavailable` when they aren't, rather than prompting them to sign in.
 
@@ -841,6 +841,7 @@ interface SandboxHighlight {
 
 interface SandboxNote {
   id: string;
+  translationId: string | null; // null: the note doesn't say
   verses: number[] | null; // null: the whole chapter
   text: string;
   createdAt: number | null; // ms since 1970

@@ -20,6 +20,8 @@ import {
 import { DiscoverPanelLayout } from "../Discover/DiscoverPanelHeader";
 import type { ChapterVerse } from "../../managers/FreeUseBibleAPI";
 import type { TabsManager } from "../../managers/TabsManager";
+import type { BibleDataManager } from "../../managers/BibleDataManager";
+import { useTranslationShortName } from "../useTranslationShortName";
 import { sanitize } from "../../managers/Sanitization";
 import { captureEvent, isApplePlatform } from "../../managers/Utils";
 import {
@@ -92,17 +94,22 @@ interface CreateAnnotationFormProps {
   toast: (message: string) => void;
   onClose: () => void;
   login: LoginManager;
+  bibleData: BibleDataManager;
 }
 
-/** Back button plus "Annotate {location}", for the form's header. */
+/**
+ * Back button plus "Annotate {location} • {translation}", for the form's
+ * header.
+ */
 function CreateAnnotationTitle(props: {
   annotations: AnnotationsManager;
   editing: Annotation;
   tabs: TabsManager;
   login: LoginManager;
+  translation: string | null;
   parent?: Annotation | undefined;
 }) {
-  const { annotations, editing, tabs, login, parent } = props;
+  const { annotations, editing, tabs, login, translation, parent } = props;
   const { t } = useI18n();
   const replyLabel = useReplyToLabel(
     answeredNote(editing.data)?.userId ?? parent?.data.userId,
@@ -125,6 +132,7 @@ function CreateAnnotationTitle(props: {
               location: annotationLocationLabel(editing, tabs),
               defaultValue: "Annotate {{location}}",
             })}
+        {translation ? ` • ${translation}` : null}
       </span>
     </div>
   );
@@ -154,7 +162,7 @@ function ParentPreview(props: {
 
 /** Create/edit-annotation screen shown inside the discover pane. */
 export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
-  const { annotations, tabs, toast, onClose, login } = props;
+  const { annotations, tabs, toast, onClose, login, bibleData } = props;
   const { t } = useI18n();
   const EditorComponent = useAnnotationEditor();
   const editorRef = useRef<AnnotationEditorHandle | null>(null);
@@ -166,6 +174,10 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
   // setSaving re-renders). Flip this before the first await.
   const savingRef = useRef(false);
   const editing = annotations.editingAnnotation.value;
+  const translation = useTranslationShortName(
+    bibleData,
+    editing?.translationId
+  );
   // Seeded content counts as non-empty so the submit button starts enabled.
   const [editorEmpty, setEditorEmpty] = useState(!editing?.data.html);
   const [saving, setSaving] = useState(false);
@@ -272,6 +284,7 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
           tabs={tabs}
           parent={parent}
           login={login}
+          translation={translation}
         />
       }
       onClose={onClose}

@@ -16,7 +16,7 @@ import {
   type PlaylistSave,
   type Save,
 } from "../../managers/SavesManager";
-import { translationShortName } from "../../managers/BibleDataManager";
+import { useTranslationShortName } from "../useTranslationShortName";
 import type { Playlist } from "../../managers/PlaylistManager";
 import type { TodayPassageTarget } from "../../managers/TodayManager";
 import {
@@ -174,28 +174,6 @@ function formatDate(
 }
 
 /**
- * A translation's short name ("VDV" for "arb_vdv"), the way the reader's
- * header gets it: from the translation's book list, which this loads if no
- * tab has (a save made in another translation, say). The id stands in until
- * then, or if it won't load.
- */
-function useTranslationShortName(
-  state: SeedBibleState,
-  translationId: string
-): string {
-  const { bibleData } = state;
-  const books = bibleData.translationBooks.value.get(translationId);
-
-  useEffect(() => {
-    if (!books) {
-      void bibleData.getTranslationBooks(translationId).catch(() => {});
-    }
-  }, [bibleData, translationId, books]);
-
-  return translationShortName(bibleData.translationBooks.value, translationId);
-}
-
-/**
  * The text of a verse, fetched on demand.
  *
  * Nothing stores the wording of a highlighted or annotated verse, only its
@@ -292,9 +270,13 @@ function AnnotationCard(props: {
   const { t, language } = useI18n();
   const bookNames = state.today.bookNames.value;
   const verses = annotationVerseNumbers(annotation);
+  // Quoted in the translation the note was written in; a note from before
+  // notes recorded one is quoted in the default translation.
+  const translationId = annotation.translationId ?? undefined;
+  const translation = useTranslationShortName(state.bibleData, translationId);
   const verseText = useVerseText(
     state,
-    undefined,
+    translationId,
     annotation.bookId,
     annotation.chapterNumber,
     verses[0]
@@ -312,6 +294,7 @@ function AnnotationCard(props: {
       bookId: annotation.bookId,
       chapter: annotation.chapterNumber,
       verse: verses[0],
+      ...(translationId ? { translationId } : {}),
     });
 
   // Counts friends' replies as well as the user's own, which only the
@@ -410,7 +393,17 @@ function AnnotationCard(props: {
         {verseText ? (
           <span className="sb-content-quote-text">{verseText}</span>
         ) : null}
-        <span className="sb-content-quote-ref">{reference}</span>
+        <span className="sb-content-quote-ref">
+          <span>{reference}</span>
+          {translation ? (
+            <>
+              <MetaSeparator />
+              <span className="sb-content-quote-translation">
+                {translation}
+              </span>
+            </>
+          ) : null}
+        </span>
       </button>
 
       <div className="sb-content-annotation-body">
@@ -440,7 +433,10 @@ function HighlightRow(props: {
   const { t } = useI18n();
   const bookNames = state.today.bookNames.value;
   const verses = verseNumbersOf(stored.highlight.verse);
-  const translation = useTranslationShortName(state, stored.translationId);
+  const translation = useTranslationShortName(
+    state.bibleData,
+    stored.translationId
+  );
   const verseText = useVerseText(
     state,
     stored.translationId,
@@ -648,7 +644,10 @@ function SavePill(props: {
   const bookNames = state.today.bookNames.value;
   const verse = verseNumbersOf(save.verse)[0];
   const book = bookNames.get(save.bookId) ?? save.bookId;
-  const translation = useTranslationShortName(state, save.translationId);
+  const translation = useTranslationShortName(
+    state.bibleData,
+    save.translationId
+  );
   // The whole range, so two saves that start on the same verse don't look
   // like duplicates.
   const name = `${book} ${save.chapterNumber}${formatSaveVerse(save.verse)}`;
@@ -765,7 +764,10 @@ function BookmarkRow(props: {
 }) {
   const { state, bookmark } = props;
   const { t } = useI18n();
-  const translation = useTranslationShortName(state, bookmark.translationId);
+  const translation = useTranslationShortName(
+    state.bibleData,
+    bookmark.translationId
+  );
 
   return (
     <div className="sb-content-bookmark-row">
