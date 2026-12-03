@@ -56,10 +56,15 @@ describe("PlaylistPagePane", () => {
   function renderPane(
     playlist: Playlist,
     authorName: string | null = null,
-    owner?: { onEdit: () => void; onDelete: () => void }
+    owner?: { onEdit: () => void; onDelete: () => void },
+    isSaved = false,
+    /** Given when the user is partway through the playlist. */
+    onContinue?: () => void,
+    progress: { resumeItemIndex?: number; progressLoading?: boolean } = {}
   ) {
     const onStart = vi.fn();
     const onBack = vi.fn();
+    const onSave = vi.fn();
     const onShare = vi.fn();
     act(() => {
       render(
@@ -69,8 +74,12 @@ describe("PlaylistPagePane", () => {
           resolveBookName={(bookId) => (bookId === "EXO" ? "Exodus" : bookId)}
           onStart={onStart}
           onBack={onBack}
+          isSaved={isSaved}
+          onSave={onSave}
           onShare={onShare}
           {...owner}
+          {...(onContinue ? { onContinue } : {})}
+          {...progress}
         />,
         container
       );
@@ -81,7 +90,7 @@ describe("PlaylistPagePane", () => {
           .querySelector(selector)!
           .dispatchEvent(new MouseEvent("click", { bubbles: true }));
       });
-    return { onStart, onBack, onShare, click };
+    return { onStart, onBack, onSave, onShare, click };
   }
 
   describe("its header's actions", () => {
@@ -93,6 +102,42 @@ describe("PlaylistPagePane", () => {
       Array.from(
         document.querySelectorAll<HTMLElement>(".sb-context-menu-item")
       ).find((item) => item.textContent?.includes(label));
+
+    it("offers Save playlist with an empty star when it isn't saved", () => {
+      const { onSave, click } = renderPane(makePlaylist());
+
+      const star = container.querySelector(
+        '.sb-playlist-page-header [aria-label="Save playlist"]'
+      );
+      expect(star?.querySelector("svg")?.getAttribute("fill")).toBe("none");
+
+      click('.sb-playlist-page-header [aria-label="Save playlist"]');
+
+      expect(onSave).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers Edit save with a filled star once it's saved", () => {
+      const { onSave, click } = renderPane(
+        makePlaylist(),
+        null,
+        undefined,
+        true
+      );
+
+      const star = container.querySelector(
+        '.sb-playlist-page-header [aria-label="Edit save"]'
+      );
+      expect(star?.querySelector("svg")?.getAttribute("fill")).toBe(
+        "currentColor"
+      );
+      expect(
+        container.querySelector('[aria-label="Save playlist"]')
+      ).toBeNull();
+
+      click('.sb-playlist-page-header [aria-label="Edit save"]');
+
+      expect(onSave).toHaveBeenCalledTimes(1);
+    });
 
     it("offers Share, which opens the playlist's share sheet", () => {
       const { onShare, click } = renderPane(makePlaylist());
@@ -121,6 +166,19 @@ describe("PlaylistPagePane", () => {
       act(() => menuItem("Delete")!.click());
       expect(onDelete).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("puts the title under the cover, out of the header's way", () => {
+    renderPane(makePlaylist());
+
+    const title = container.querySelector(".sb-playlist-page-title")!;
+    expect(
+      container.querySelector(".sb-playlist-page-header")?.textContent
+    ).not.toContain("Exodus Stories");
+    const cover = container.querySelector(".sb-playlist-page-body img")!;
+    expect(
+      cover.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
   });
 
   it("shows the playlist's title, cover, author, description and items", () => {
@@ -191,6 +249,78 @@ describe("PlaylistPagePane", () => {
 
     click(".sb-playlist-page-back");
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers to continue, or start over, when the user is partway through", () => {
+    const onContinue = vi.fn();
+    const { onStart, click } = renderPane(
+      makePlaylist(),
+      null,
+      undefined,
+      false,
+      onContinue
+    );
+
+    expect(
+      Array.from(
+        container.querySelectorAll(".sb-playlist-page-footer button")
+      ).map((button) => button.textContent)
+    ).toEqual(["Start over", "Continue Reading"]);
+
+    click(".sb-playlist-page-start");
+    expect(onContinue).toHaveBeenCalledTimes(1);
+    expect(onStart).not.toHaveBeenCalled();
+
+    click(".sb-playlist-page-start-secondary");
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("highlights the item the user is partway through", () => {
+    renderPane(makePlaylist(), null, undefined, false, vi.fn(), {
+      resumeItemIndex: 1,
+    });
+
+    const rows = Array.from(
+      container.querySelectorAll(".sb-playlist-page-item")
+    );
+    expect(rows.map((row) => row.getAttribute("aria-current"))).toEqual([
+      null,
+      "step",
+      null,
+    ]);
+    expect(
+      rows.map((row) => row.classList.contains("sb-playlist-step-row--current"))
+    ).toEqual([false, true, false]);
+  });
+
+  it("waits to say Start Reading until it knows whether the user is partway through", () => {
+    const { onStart } = renderPane(
+      makePlaylist(),
+      null,
+      undefined,
+      false,
+      undefined,
+      { progressLoading: true }
+    );
+
+    const start = container.querySelector<HTMLButtonElement>(
+      ".sb-playlist-page-start"
+    )!;
+    expect(start.getAttribute("aria-busy")).toBe("true");
+    expect(start.querySelector(".sb-spinner")).not.toBeNull();
+    expect(start.disabled).toBe(true);
+    act(() => start.click());
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("only offers Start Reading when the user isn't partway through", () => {
+    renderPane(makePlaylist());
+
+    expect(
+      Array.from(
+        container.querySelectorAll(".sb-playlist-page-footer button")
+      ).map((button) => button.textContent)
+    ).toEqual(["Start Reading"]);
   });
 
   it("can't be started when it has no items", () => {

@@ -44,6 +44,8 @@ export interface ShareModalProps {
    * session-only sheet, which has nothing to embed.
    */
   shareUrl?: URL;
+  /** Leaves out Embed though there's a link, for one that isn't a passage. */
+  hideEmbed?: boolean;
   /** Theme presets offered besides System. */
   themes?: { readonly value: readonly EmbedThemeChoice[] };
   /** Active customization locator (`recordName.id`), if the viewer is in one. */
@@ -148,7 +150,7 @@ export const ShareModal = (props: ShareModalProps) => {
       subtitle: t("share-link-subtitle", { defaultValue: "Copy to clipboard" }),
       onClick: () => props.onShareLink?.(),
     },
-    props.shareUrl
+    props.shareUrl && !props.hideEmbed
       ? {
           key: "embed",
           icon: "code",

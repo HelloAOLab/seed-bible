@@ -6,6 +6,7 @@ import {
   normalizeSaveCategories,
   saveBelongsToCategory,
   type Save,
+  type SaveCategory,
   type SavesManager,
   type SavesPayload,
 } from "@packages/seed-bible/seed-bible/managers/SavesManager";
@@ -96,8 +97,17 @@ describe("SavesManager", () => {
     serveRecords();
   };
 
-  /** What the server holds for the saves record. */
-  const savesOnServer = () => records.saves as SavesPayload | undefined;
+  /**
+   * What the server holds for the saves record. Every save these tests write
+   * is a passage save, so the stored list is read as one.
+   */
+  const savesOnServer = () =>
+    records.saves as
+      | (Omit<SavesPayload, "saves" | "categories"> & {
+          saves: Save[];
+          categories: SaveCategory[];
+        })
+      | undefined;
 
   beforeEach(() => {
     records = {};
@@ -1354,6 +1364,665 @@ describe("SavesManager", () => {
     expect(manager.saves.value).toEqual([]);
   });
 
+  describe("saved playlists", () => {
+    const advent = {
+      recordName: "someone-else",
+      id: "pl-1",
+      title: "Advent week 1",
+      heroImageUrl: "https://example.com/advent.jpg",
+    };
+
+    const storedAdvent = {
+      id: "playlist-save-1",
+      type: "playlist",
+      playlistRecordName: "someone-else",
+      playlistId: "pl-1",
+      title: "Advent week 1",
+      heroImageUrl: null,
+      createdAt: 2000,
+      categories: ["Sermon prep"],
+    };
+
+    /** What reached the server, once the change has synced. */
+    const lastWrite = () => records.saves as { saves: unknown[] };
+
+    it("saves a link to a playlist with its title and cover", async () => {
+      const manager = createManager();
+      await flushPromises();
+
+      const saved = await manager.addPlaylistSave(advent, {
+        categories: ["Sermon prep", "Favorites"],
+      });
+
+      expect(saved).toBe(true);
+      expect(manager.isPlaylistSaved("someone-else", "pl-1")).toBe(true);
+      expect(manager.saves.value).toEqual([]);
+      expect(manager.categories.value.map((c) => c.name)).toEqual([
+        DEFAULT_SAVE_CATEGORY,
+        "Sermon prep",
+        "Favorites",
+      ]);
+      await settle(manager);
+      expect(lastWrite().saves).toEqual([
+        {
+          id: expect.any(String),
+          type: "playlist",
+          playlistRecordName: "someone-else",
+          playlistId: "pl-1",
+          title: "Advent week 1",
+          heroImageUrl: "https://example.com/advent.jpg",
+          createdAt: expect.any(Number),
+          categories: ["Sermon prep", "Favorites"],
+        },
+      ]);
+    });
+
+    it("files a playlist in the default folder when none is picked", async () => {
+      const manager = createManager();
+      await flushPromises();
+
+      await manager.addPlaylistSave({ ...advent, heroImageUrl: undefined });
+
+      expect(manager.playlistSaves.value).toEqual([
+        expect.objectContaining({
+          heroImageUrl: null,
+          categories: [DEFAULT_SAVE_CATEGORY],
+        }),
+      ]);
+    });
+
+    it("doesn't save the same playlist twice", async () => {
+      const manager = createManager();
+      await flushPromises();
+
+      await manager.addPlaylistSave(advent);
+      const again = await manager.addPlaylistSave(advent);
+      // Same id in someone else's record is a different playlist.
+      await manager.addPlaylistSave({ ...advent, recordName: "another-user" });
+
+      expect(again).toBe(true);
+      await settle(manager);
+      expect(lastWrite().saves).toHaveLength(2);
+      expect(
+        manager.playlistSaves.value.map((save) => save.playlistRecordName)
+      ).toEqual(["someone-else", "another-user"]);
+    });
+
+    it("loads saved playlists beside passages, keeping the passage list to passages", async () => {
+      setRecords({
+        saves: {
+          saves: [createSave({ id: "gen-1" }), storedAdvent],
+          categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+        },
+      });
+
+      const manager = createManager();
+      await flushPromises();
+
+      expect(manager.saves.value.map((s) => s.id)).toEqual(["gen-1"]);
+      expect(manager.playlistSaves.value).toEqual([storedAdvent]);
+      expect(manager.getPlaylistSave("someone-else", "pl-1")?.id).toBe(
+        "playlist-save-1"
+      );
+      expect(manager.categories.value.map((c) => c.name)).toEqual([
+        DEFAULT_SAVE_CATEGORY,
+        "Sermon prep",
+      ]);
+    });
+
+    it("refiles, renames folders on, and removes a saved playlist", async () => {
+      setRecords({
+        saves: {
+          saves: [storedAdvent],
+          categories: [
+            { name: DEFAULT_SAVE_CATEGORY },
+            { name: "Sermon prep" },
+          ],
+        },
+      });
+      const manager = createManager();
+      await flushPromises();
+
+      await manager.setSaveCategories("playlist-save-1", [
+        "Sermon prep",
+        "Favorites",
+      ]);
+      await manager.renameCategory("Sermon prep", "Advent");
+      expect(manager.playlistSaves.value[0]?.categories).toEqual([
+        "Advent",
+        "Favorites",
+      ]);
+
+      await manager.removeSaveFromCategory("playlist-save-1", "Advent");
+      expect(manager.playlistSaves.value[0]?.categories).toEqual(["Favorites"]);
+
+      await manager.deleteCategory("Favorites");
+      expect(manager.isPlaylistSaved("someone-else", "pl-1")).toBe(false);
+      await settle(manager);
+      expect(lastWrite().saves).toEqual([]);
+    });
+
+    it("removes a saved playlist by id", async () => {
+      setRecords({
+        saves: {
+          saves: [createSave({ id: "gen-1" }), storedAdvent],
+          categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+        },
+      });
+      const manager = createManager();
+      await flushPromises();
+
+      await manager.removeSave("playlist-save-1");
+
+      expect(manager.playlistSaves.value).toEqual([]);
+      expect(manager.saves.value.map((s) => s.id)).toEqual(["gen-1"]);
+    });
+
+    it("saves nothing when the user doesn't sign in", async () => {
+      login.userId.value = null;
+      const manager = createManager();
+
+      const saved = await manager.addPlaylistSave(advent);
+
+      expect(login.login).toHaveBeenCalled();
+      expect(saved).toBe(false);
+      expect(recordDataMock).not.toHaveBeenCalled();
+    });
+
+    it("drops a saved playlist that couldn't be kept", async () => {
+      // jsdom has no IndexedDB, so with no store passed in, saves live in
+      // memory, which can't hold a change made offline.
+      const manager = createSavesManager(os, login);
+      managers.push(manager);
+      await flushPromises();
+
+      window.dispatchEvent(new Event("offline"));
+      try {
+        await expect(manager.addPlaylistSave(advent)).rejects.toThrow();
+        expect(manager.isPlaylistSaved("someone-else", "pl-1")).toBe(false);
+      } finally {
+        window.dispatchEvent(new Event("online"));
+      }
+    });
+  });
+
+  describe("checking saved playlists", () => {
+    const storedPlaylist = (id: string, title: string | null) => ({
+      id: `save-${id}`,
+      type: "playlist",
+      playlistRecordName: "someone-else",
+      playlistId: id,
+      title,
+      heroImageUrl: null,
+      createdAt: 2000,
+      categories: [DEFAULT_SAVE_CATEGORY],
+    });
+
+    /**
+     * The saves record, plus the playlists in "someone-else"'s record. A
+     * playlist set to an Error fails to load; one left out isn't there.
+     */
+    const setPlaylists = (
+      saves: unknown[],
+      playlists: Record<string, object | Error>
+    ) => {
+      setRecords({
+        saves: { saves, categories: [{ name: DEFAULT_SAVE_CATEGORY }] },
+      });
+      getDataMock.mockImplementation(
+        async (recordName: string, address: string) => {
+          if (recordName === "user-1" && address === "saves") {
+            return { success: true, data: records.saves };
+          }
+          const playlist =
+            recordName === "someone-else" ? playlists[address] : undefined;
+          if (playlist instanceof Error) throw playlist;
+          if (!playlist) {
+            return {
+              success: false,
+              errorCode: "data_not_found",
+              errorMessage: "Data not found",
+            };
+          }
+          return { success: true, data: playlist };
+        }
+      );
+    };
+
+    const livePlaylist = (title: string | null, heroImageUrl?: string) => ({
+      id: "ignored",
+      recordName: "someone-else",
+      authorUserId: "someone-else",
+      title,
+      description: null,
+      heroImageUrl,
+      items: [],
+      createdAtMs: 1,
+      updatedAtMs: 2,
+    });
+
+    const playlistReads = () =>
+      getDataMock.mock.calls.filter(([recordName]) => recordName !== "user-1");
+
+    const loadManager = async () => {
+      const manager = createManager();
+      await flushPromises();
+      return manager;
+    };
+
+    /** Same, with saves kept in memory only (jsdom has no IndexedDB). */
+    const loadMemoryOnlyManager = async () => {
+      const manager = createSavesManager(os, login);
+      managers.push(manager);
+      await flushPromises();
+      return manager;
+    };
+
+    const checkAll = async (manager: ReturnType<typeof createSavesManager>) => {
+      for (const save of manager.playlistSaves.value) {
+        manager.checkPlaylistSave(save);
+      }
+      await flushPromises();
+    };
+
+    it("stores a playlist's new title and cover, in one write for the whole folder", async () => {
+      setPlaylists(
+        [storedPlaylist("a", "Advent"), storedPlaylist("b", "Psalms")],
+        {
+          a: livePlaylist("Advent week 1", "https://example.com/advent.jpg"),
+          b: livePlaylist("Psalms for hard days"),
+        }
+      );
+      const manager = await loadManager();
+
+      await checkAll(manager);
+
+      expect(
+        manager.playlistSaves.value.map(({ title, heroImageUrl }) => ({
+          title,
+          heroImageUrl,
+        }))
+      ).toEqual([
+        {
+          title: "Advent week 1",
+          heroImageUrl: "https://example.com/advent.jpg",
+        },
+        { title: "Psalms for hard days", heroImageUrl: null },
+      ]);
+      await settle(manager);
+      expect(recordDataMock).toHaveBeenCalledTimes(1);
+      const written = recordDataMock.mock.calls[0]![2] as {
+        saves: { title: string }[];
+      };
+      expect(written.saves.map((save) => save.title)).toEqual([
+        "Advent week 1",
+        "Psalms for hard days",
+      ]);
+    });
+
+    it("writes nothing when no playlist changed", async () => {
+      setPlaylists([storedPlaylist("a", "Advent")], {
+        a: livePlaylist("Advent"),
+      });
+      const manager = await loadManager();
+
+      await checkAll(manager);
+
+      expect(playlistReads()).toHaveLength(1);
+      await settle(manager);
+      expect(recordDataMock).not.toHaveBeenCalled();
+    });
+
+    it("checks each saved playlist once a session", async () => {
+      setPlaylists([storedPlaylist("a", "Advent")], {
+        a: livePlaylist("Advent"),
+      });
+      const manager = await loadManager();
+
+      await checkAll(manager);
+      await checkAll(manager);
+
+      expect(playlistReads()).toHaveLength(1);
+    });
+
+    it("marks a deleted playlist unavailable and keeps its save", async () => {
+      setPlaylists(
+        [storedPlaylist("a", "Advent"), storedPlaylist("gone", "Lent")],
+        { a: livePlaylist("Advent") }
+      );
+      const manager = await loadManager();
+
+      await checkAll(manager);
+
+      expect(manager.isPlaylistSaveUnavailable("save-gone")).toBe(true);
+      expect(manager.isPlaylistSaveUnavailable("save-a")).toBe(false);
+      expect(manager.playlistSaves.value.map((save) => save.title)).toEqual([
+        "Advent",
+        "Lent",
+      ]);
+      await settle(manager);
+      expect(recordDataMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps the stored title when a playlist can't be loaded, and tries again next time", async () => {
+      setPlaylists([storedPlaylist("a", "Advent")], {
+        a: new Error("offline"),
+      });
+      const manager = await loadManager();
+
+      await checkAll(manager);
+
+      expect(manager.playlistSaves.value[0]?.title).toBe("Advent");
+      expect(manager.isPlaylistSaveUnavailable("save-a")).toBe(false);
+
+      setPlaylists([storedPlaylist("a", "Advent")], {
+        a: livePlaylist("Advent week 1"),
+      });
+      await checkAll(manager);
+
+      expect(manager.playlistSaves.value[0]?.title).toBe("Advent week 1");
+    });
+
+    it("keeps a change the user made while the playlists were loading", async () => {
+      setPlaylists(
+        [storedPlaylist("a", "Advent"), storedPlaylist("b", "Psalms")],
+        { a: livePlaylist("Advent week 1"), b: livePlaylist("Psalms") }
+      );
+      const manager = await loadManager();
+      for (const save of manager.playlistSaves.value) {
+        manager.checkPlaylistSave(save);
+      }
+
+      await manager.removeSave("save-b");
+      await flushPromises();
+
+      expect(manager.playlistSaves.value.map((save) => save.title)).toEqual([
+        "Advent week 1",
+      ]);
+      await settle(manager);
+      const written = recordDataMock.mock.calls.at(-1)![2] as {
+        saves: { id: string }[];
+      };
+      expect(written.saves.map((save) => save.id)).toEqual(["save-a"]);
+    });
+
+    it("keeps the old title when the new one can't be kept, and tries again next time", async () => {
+      setPlaylists([storedPlaylist("a", "Advent")], {
+        a: livePlaylist("Advent week 1"),
+      });
+      const manager = await loadMemoryOnlyManager();
+
+      // Offline with no device storage, so the new title can't be kept.
+      window.dispatchEvent(new Event("offline"));
+      try {
+        await checkAll(manager);
+        expect(manager.playlistSaves.value[0]?.title).toBe("Advent");
+      } finally {
+        window.dispatchEvent(new Event("online"));
+      }
+
+      await checkAll(manager);
+
+      expect(manager.playlistSaves.value[0]?.title).toBe("Advent week 1");
+      await settle(manager);
+      const written = recordDataMock.mock.calls.at(-1)![2] as {
+        saves: { title: string }[];
+      };
+      expect(written.saves.map((save) => save.title)).toEqual([
+        "Advent week 1",
+      ]);
+    });
+
+    it("checks a deleted playlist again each time, and opens it once it's back", async () => {
+      setPlaylists([storedPlaylist("a", "Advent")], {});
+      const manager = await loadManager();
+      await checkAll(manager);
+      expect(manager.isPlaylistSaveUnavailable("save-a")).toBe(true);
+
+      setPlaylists([storedPlaylist("a", "Advent")], {
+        a: livePlaylist("Advent"),
+      });
+      await checkAll(manager);
+
+      expect(playlistReads()).toHaveLength(2);
+      expect(manager.isPlaylistSaveUnavailable("save-a")).toBe(false);
+    });
+
+    it("forgets what it found when the user signs out", async () => {
+      setPlaylists([storedPlaylist("gone", "Lent")], {});
+      const manager = await loadManager();
+      await checkAll(manager);
+      expect(manager.isPlaylistSaveUnavailable("save-gone")).toBe(true);
+
+      login.userId.value = null;
+      login.userId.value = "user-1";
+      await flushPromises();
+
+      expect(manager.isPlaylistSaveUnavailable("save-gone")).toBe(false);
+      await checkAll(manager);
+      expect(playlistReads()).toHaveLength(2);
+    });
+  });
+
+  describe("a record written by a newer version", () => {
+    /** A kind of save this version doesn't know how to show. */
+    const futureSave = {
+      id: "future-1",
+      type: "not-yet-invented",
+      target: "somewhere-new",
+      createdAt: 2000,
+      categories: ["Sermon prep"],
+    };
+
+    /** What reached the server, once the change has synced. */
+    const lastWrite = () =>
+      records.saves as {
+        saves: unknown[];
+        categories: unknown[];
+        [field: string]: unknown;
+      };
+
+    it("still shows the saves it recognizes", async () => {
+      setRecords({
+        saves: {
+          saves: [createSave({ id: "gen-1" }), futureSave],
+          categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+        },
+      });
+
+      const manager = createManager();
+      await flushPromises();
+
+      expect(manager.saves.value.map((s) => s.id)).toEqual(["gen-1"]);
+      // A folder only that save is in still shows, so it can be managed.
+      expect(manager.categories.value.map((c) => c.name)).toEqual([
+        DEFAULT_SAVE_CATEGORY,
+        "Sermon prep",
+      ]);
+    });
+
+    it("writes back a save it doesn't recognize with every change", async () => {
+      setRecords({
+        saves: {
+          saves: [createSave({ id: "gen-1" }), futureSave],
+          categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+        },
+      });
+      const manager = createManager();
+      await flushPromises();
+
+      await manager.addSave("BSB", "JHN", 3);
+      await manager.removeSave("gen-1");
+
+      await settle(manager);
+
+      expect(lastWrite().saves).toEqual([
+        expect.objectContaining({ bookId: "JHN", chapterNumber: 3 }),
+        futureSave,
+      ]);
+    });
+
+    it("leaves a save with a newer type alone even when it names a passage", async () => {
+      const passageNote = {
+        ...createSave({ id: "note-1" }),
+        type: "passage-note",
+        note: "Read this one aloud",
+      };
+      setRecords({
+        saves: {
+          saves: [passageNote],
+          categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+        },
+      });
+      const manager = createManager();
+      await flushPromises();
+
+      expect(manager.saves.value).toEqual([]);
+      expect(manager.isLocationSaved("BSB", "GEN", 1)).toBe(false);
+
+      await manager.addSave("BSB", "EXO", 1);
+
+      await settle(manager);
+
+      expect(lastWrite().saves).toContainEqual(passageNote);
+    });
+
+    it("keeps fields it doesn't recognize on saves, folders and the record", async () => {
+      setRecords({
+        saves: {
+          saves: [
+            { ...createSave({ id: "gen-1" }), type: "passage", note: "Hi" },
+          ],
+          categories: [
+            { name: DEFAULT_SAVE_CATEGORY },
+            { name: "Favorites", color: "blue" },
+          ],
+          version: 2,
+        },
+      });
+      const manager = createManager();
+      await flushPromises();
+
+      await manager.renameCategory("Favorites", "Loved");
+
+      await settle(manager);
+
+      expect(lastWrite()).toEqual({
+        saves: [
+          { ...createSave({ id: "gen-1" }), type: "passage", note: "Hi" },
+        ],
+        categories: [
+          { name: DEFAULT_SAVE_CATEGORY },
+          { name: "Loved", color: "blue" },
+        ],
+        version: 2,
+      });
+    });
+
+    it("renames a folder on the saves it doesn't recognize too", async () => {
+      setRecords({
+        saves: {
+          saves: [futureSave],
+          categories: [
+            { name: DEFAULT_SAVE_CATEGORY },
+            { name: "Sermon prep" },
+          ],
+        },
+      });
+      const manager = createManager();
+      await flushPromises();
+
+      await manager.renameCategory("Sermon prep", "Advent");
+
+      await settle(manager);
+
+      expect(lastWrite().saves).toEqual([
+        { ...futureSave, categories: ["Advent"] },
+      ]);
+    });
+
+    it("moves a save it can't show to the default folder when its folder is deleted", async () => {
+      const alsoElsewhere = {
+        ...futureSave,
+        id: "future-2",
+        categories: ["Sermon prep", "Favorites"],
+      };
+      setRecords({
+        saves: {
+          saves: [futureSave, alsoElsewhere],
+          categories: [
+            { name: DEFAULT_SAVE_CATEGORY },
+            { name: "Sermon prep" },
+            { name: "Favorites" },
+          ],
+        },
+      });
+      const manager = createManager();
+      await flushPromises();
+
+      await manager.deleteCategory("Sermon prep");
+
+      // The delete confirmation never counted it, so it isn't deleted unseen.
+      await settle(manager);
+      expect(lastWrite().saves).toEqual([
+        { ...futureSave, categories: [DEFAULT_SAVE_CATEGORY] },
+        { ...alsoElsewhere, categories: ["Favorites"] },
+      ]);
+    });
+
+    it("writes back an entry with no folder list exactly as stored", async () => {
+      const malformed = [{ id: "odd-1", categories: "Sermon prep" }, "odd-2"];
+      setRecords({
+        saves: {
+          saves: [...malformed, futureSave],
+          categories: [
+            { name: DEFAULT_SAVE_CATEGORY },
+            { name: "Sermon prep" },
+          ],
+        },
+      });
+      const manager = createManager();
+      await flushPromises();
+
+      await manager.renameCategory("Sermon prep", "Advent");
+
+      await settle(manager);
+
+      expect(lastWrite().saves).toEqual([
+        ...malformed,
+        { ...futureSave, categories: ["Advent"] },
+      ]);
+    });
+
+    it("keeps an unrecognized save in its folder when the delete can't be kept", async () => {
+      setRecords({
+        saves: {
+          saves: [futureSave],
+          categories: [
+            { name: DEFAULT_SAVE_CATEGORY },
+            { name: "Sermon prep" },
+          ],
+        },
+      });
+      const manager = createSavesManager(os, login);
+      managers.push(manager);
+      await flushPromises();
+
+      // Offline with no device storage, so the delete can't be kept.
+      window.dispatchEvent(new Event("offline"));
+      try {
+        await expect(manager.deleteCategory("Sermon prep")).rejects.toThrow();
+      } finally {
+        window.dispatchEvent(new Event("online"));
+      }
+      await manager.addSave("BSB", "GEN", 1);
+
+      await settle(manager);
+
+      expect(lastWrite().saves).toContainEqual(futureSave);
+    });
+  });
+
   describe("when the records server refuses a change", () => {
     const twoSaves = {
       saves: [createSave({ id: "a" }), createSave({ id: "b", bookId: "EXO" })],
@@ -1435,9 +2104,11 @@ describe("SavesManager", () => {
     });
     const manager = createManager();
     await flushPromises();
-    // Another client wrote a save in a form this one doesn't accept.
+    // Another client wrote a record in a form this one doesn't accept. (A
+    // single save it doesn't recognize is kept and written back, so it's
+    // the record itself that has to be unreadable.)
     const unreadable = {
-      saves: [createSave(), { id: "broken" }],
+      saves: "not a list",
       categories: [{ name: DEFAULT_SAVE_CATEGORY }],
     };
     records.saves = unreadable;
@@ -1686,6 +2357,143 @@ describe("SavesManager", () => {
     });
   });
 
+  describe("syncing saved playlists and saves this version doesn't recognize", () => {
+    const passage = createSave({ id: "gen-1" });
+    const savedPlaylist = (
+      id: string,
+      categories: string[] = [DEFAULT_SAVE_CATEGORY]
+    ) => ({
+      id,
+      type: "playlist",
+      playlistRecordName: "someone-else",
+      playlistId: "pl-1",
+      title: "Advent",
+      heroImageUrl: null,
+      createdAt: 2000,
+      categories,
+    });
+    /** A kind of save this version doesn't know how to show. */
+    const futureSave = {
+      id: "future-1",
+      type: "not-yet-invented",
+      target: "somewhere-new",
+      createdAt: 2000,
+      categories: [DEFAULT_SAVE_CATEGORY],
+    };
+    const folders = [{ name: DEFAULT_SAVE_CATEGORY }];
+    const storedSaves = () => (records.saves as { saves: unknown[] }).saves;
+
+    afterEach(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+
+    it("keeps a playlist's new title when another device changed the list meanwhile", async () => {
+      setRecords({
+        saves: { saves: [savedPlaylist("save-1")], categories: folders },
+      });
+      // The playlist itself, which the check reads for its current title.
+      records["pl-1"] = { title: "Advent week 1", heroImageUrl: null };
+      const manager = createManager();
+      await flushPromises();
+      // Another device adds a save after this one loaded the list.
+      records.saves = {
+        saves: [savedPlaylist("save-1"), passage],
+        categories: folders,
+      };
+
+      manager.checkPlaylistSave(manager.playlistSaves.value[0]!);
+      await settle(manager);
+
+      expect(storedSaves()).toEqual([
+        expect.objectContaining({ id: "save-1", title: "Advent week 1" }),
+        passage,
+      ]);
+      expect(manager.playlistSaves.value[0]?.title).toBe("Advent week 1");
+      expect(manager.saves.value.map((s) => s.id)).toEqual(["gen-1"]);
+    });
+
+    it("takes another device's newer title for a playlist this one only refiled", async () => {
+      setRecords({
+        saves: {
+          saves: [savedPlaylist("save-1")],
+          categories: [...folders, { name: "Favorites" }],
+        },
+      });
+      const manager = createManager();
+      await flushPromises();
+      goOffline();
+      await manager.setSaveCategories("save-1", ["Favorites"]);
+      records.saves = {
+        saves: [{ ...savedPlaylist("save-1"), title: "Advent week 1" }],
+        categories: [...folders, { name: "Favorites" }],
+      };
+
+      goOnline();
+      await settle(manager);
+
+      expect(storedSaves()).toEqual([
+        expect.objectContaining({
+          title: "Advent week 1",
+          categories: ["Favorites"],
+        }),
+      ]);
+    });
+
+    it("keeps a save it doesn't recognize that another device added while this one was offline", async () => {
+      setRecords({ saves: { saves: [passage], categories: folders } });
+      const manager = createManager();
+      await flushPromises();
+      goOffline();
+      await manager.addPlaylistSave({
+        recordName: "someone-else",
+        id: "pl-1",
+        title: "Advent",
+      });
+      records.saves = { saves: [passage, futureSave], categories: folders };
+
+      goOnline();
+      await settle(manager);
+
+      expect(storedSaves()).toEqual([
+        passage,
+        expect.objectContaining({ type: "playlist", playlistId: "pl-1" }),
+        futureSave,
+      ]);
+      expect(manager.playlistSaves.value).toHaveLength(1);
+    });
+
+    it("keeps one save for a playlist saved on both devices, in both sets of folders", async () => {
+      setRecords({
+        saves: {
+          saves: [],
+          categories: [...folders, { name: "Favorites" }],
+        },
+      });
+      const manager = createManager();
+      await flushPromises();
+      goOffline();
+      await manager.addPlaylistSave(
+        { recordName: "someone-else", id: "pl-1", title: "Advent" },
+        { categories: ["Favorites"] }
+      );
+      records.saves = {
+        saves: [savedPlaylist("there")],
+        categories: [...folders, { name: "Favorites" }],
+      };
+
+      goOnline();
+      await settle(manager);
+
+      expect(storedSaves()).toEqual([
+        expect.objectContaining({
+          id: "there",
+          categories: [DEFAULT_SAVE_CATEGORY, "Favorites"],
+        }),
+      ]);
+      expect(manager.playlistSaves.value).toHaveLength(1);
+    });
+  });
+
   describe("opening the app offline", () => {
     afterEach(() => {
       window.dispatchEvent(new Event("online"));
@@ -1785,6 +2593,54 @@ describe("SavesManager", () => {
     }
   });
 
+  it("still says an already-saved passage is saved offline where the browser has no device storage", async () => {
+    // jsdom has no IndexedDB, so with no store passed in, saves live in memory.
+    const manager = createSavesManager(os, login);
+    managers.push(manager);
+    await flushPromises();
+    await manager.addSave("BSB", "PSA", 23);
+
+    window.dispatchEvent(new Event("offline"));
+    try {
+      // Nothing would change, so there is nothing that couldn't be kept.
+      expect(await manager.addSave("BSB", "PSA", 23)).toBe(true);
+      await expect(manager.removeSave("no-such-save")).resolves.toBeUndefined();
+      expect(manager.isLocationSaved("BSB", "PSA", 23)).toBe(true);
+    } finally {
+      window.dispatchEvent(new Event("online"));
+    }
+  });
+
+  it("waits for a running load instead of reading the server alongside it on reconnect", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    getDataMock.mockImplementation(async () => {
+      await held;
+      return NOT_FOUND;
+    });
+    const savesReads = () =>
+      getDataMock.mock.calls.filter(([, address]) => address === "saves");
+
+    const manager = createManager();
+    await flushPromises();
+    expect(savesReads()).toHaveLength(1);
+
+    // The connection drops and comes back while the sign-in load still waits.
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+    await flushPromises();
+    expect(savesReads()).toHaveLength(1);
+
+    release();
+    await settle(manager);
+
+    // The reload still runs once the first is done, so the server is read.
+    expect(savesReads()).toHaveLength(2);
+    expect(manager.categories.value).toEqual([{ name: DEFAULT_SAVE_CATEGORY }]);
+  });
+
   it("refuses offline changes where the browser has no device storage", async () => {
     // jsdom has no IndexedDB, so with no store passed in, saves live in memory.
     const manager = createSavesManager(os, login);
@@ -1829,8 +2685,8 @@ describe("SavesManager", () => {
     const reopened = createManager();
     await settle(reopened);
 
-    // Retried quietly by the load's own write, not queued for the sync
-    // engine, whose refusal would show the failure toast every time.
+    // Left on the device and not queued again, so the refusal isn't shown
+    // on every load. It goes up with the user's next change.
     expect(reopened.sync.syncErrors.value.size).toBe(0);
     expect(reopened.sync.pendingCount.value).toBe(0);
     expect(reopened.saves.value.map((s) => s.id)).toEqual(["legacy-1"]);

@@ -56,10 +56,29 @@ export const saveVerseSchema = z.union([
  */
 export const saveSchema = z.object({
   id: z.string().min(1),
+  /** Absent on every passage save written before other kinds existed. */
+  type: z.literal("passage").optional(),
   translationId: z.string().min(1),
   bookId: z.string().min(1),
   chapterNumber: z.number().int().positive(),
   verse: saveVerseSchema.optional(),
+  createdAt: z.number().int().nonnegative(),
+  categories: z.array(z.string().min(1)).min(1),
+});
+
+/**
+ * A saved playlist: the user's own or anyone else's, filed in folders like a
+ * passage. It is a link to the playlist plus the title and cover it had when
+ * last seen, so the list can draw it without loading the playlist; the
+ * playlist's steps are never copied.
+ */
+export const playlistSaveSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal("playlist"),
+  playlistRecordName: z.string().min(1),
+  playlistId: z.string().min(1),
+  title: z.string().nullable(),
+  heroImageUrl: z.url().max(2048).nullable().optional(),
   createdAt: z.number().int().nonnegative(),
   categories: z.array(z.string().min(1)).min(1),
 });
@@ -80,16 +99,41 @@ const legacyCategoryFieldSchema = z.union([
 // Persisted shape accepts payloads that predate the `categories` array, the
 // `verse` field, and the `categories` list. We normalize them on load before
 // they ever surface to the rest of the app.
-const persistedSaveSchema = saveSchema.extend({
-  categories: z.array(z.string().min(1)).optional(),
-  category: legacyCategoryFieldSchema.optional(),
-  verse: saveVerseSchema.optional(),
+//
+// Loose, so fields a newer version added to a passage save ride along and are
+// written back. A `type` other than "passage" marks another kind of save, which
+// never reads as a passage even when it happens to carry passage fields.
+const persistedSaveSchema = saveSchema
+  .extend({
+    categories: z.array(z.string().min(1)).optional(),
+    category: legacyCategoryFieldSchema.optional(),
+    verse: saveVerseSchema.optional(),
+  })
+  .loose();
+
+/**
+ * The part of a save every version relies on, whether or not it recognizes
+ * the rest: the folders it is filed in, so renaming or deleting a folder still
+ * reaches it.
+ */
+const filedSaveSchema = z.looseObject({
+  categories: z.array(z.string().min(1)),
 });
 
-/** Canonical payload, used when writing. */
-export const savesPayloadSchema = z.object({
-  saves: z.array(saveSchema),
-  categories: z.array(saveCategorySchema),
+/**
+ * The stored `saves` record, read and written by every version of the app,
+ * both on the device and on the server.
+ *
+ * Newer versions may add kinds of save, fields on a save or a folder, and
+ * fields on the record itself. An older version keeps whatever it doesn't
+ * recognize exactly as stored and writes it back with its own changes, so
+ * editing saves on an out-of-date app never deletes what a newer one added.
+ * What every version can count on: each save has an `id` and a `categories`
+ * list, and each folder has a `name`.
+ */
+export const savesPayloadSchema = z.looseObject({
+  saves: z.array(z.unknown()),
+  categories: z.array(saveCategorySchema.loose()).optional(),
   /**
    * The newest `createdAt` the legacy record held when it was copied forward —
    * everything at or below it came across in the migration. Present only for a
@@ -99,26 +143,70 @@ export const savesPayloadSchema = z.object({
   legacyMigratedThrough: z.number().int().nonnegative().optional(),
 });
 
-/** Tolerant read-side view of the same record. */
-const persistedSavesPayloadSchema = z.object({
-  saves: z.array(persistedSaveSchema),
-  categories: z.array(saveCategorySchema).optional(),
-  legacyMigratedThrough: z.number().int().nonnegative().optional(),
-});
-
 /** Payload shape at {@link LEGACY_SAVES_ADDRESS}, before the rename. */
 const legacySavesPayloadSchema = z.object({
   bookmarks: z.array(persistedSaveSchema),
   categories: z.array(saveCategorySchema).optional(),
 });
 
+/** A passage save. */
 export type Save = z.infer<typeof saveSchema>;
+export type PlaylistSave = z.infer<typeof playlistSaveSchema>;
 export type SaveVerse = z.infer<typeof saveVerseSchema>;
 export type SaveCategory = z.infer<typeof saveCategorySchema>;
 export type SavesPayload = z.infer<typeof savesPayloadSchema>;
 
+/** Any save this version recognizes. */
+type SaveEntry = Save | PlaylistSave;
+
+/** What {@link SavesManager.addPlaylistSave} needs from a playlist. */
+export interface PlaylistSaveTarget {
+  recordName: string;
+  id: string;
+  title: string | null;
+  heroImageUrl?: string | null;
+}
+
+/**
+ * The part of a playlist's own record that a save keeps a copy of. Read from
+ * the record directly, since playlists are public.
+ */
+const playlistLabelSchema = playlistSaveSchema.pick({
+  title: true,
+  heroImageUrl: true,
+});
+type PlaylistLabel = z.infer<typeof playlistLabelSchema>;
+
+/** How many saved playlists are read at once when checking them. */
+const PLAYLIST_CHECK_CONCURRENCY = 4;
+
+/** Validates what gets written, keeping fields a newer version added. */
+const writtenSaveSchema = z.union([
+  saveSchema.loose(),
+  playlistSaveSchema.loose(),
+]);
+
 type PersistedSave = z.infer<typeof persistedSaveSchema>;
 type LegacySavesPayload = z.infer<typeof legacySavesPayloadSchema>;
+
+/**
+ * A stored record split into what this version shows and what it only keeps
+ * (see {@link savesPayloadSchema}). Changes are made on this, then turned back
+ * into a record with {@link toRecord}.
+ */
+interface SavesList {
+  saves: SaveEntry[];
+  categories: SaveCategory[];
+  /** Stored saves this version doesn't recognize, exactly as stored. */
+  unrecognized: unknown[];
+  /** Fields on the record this version doesn't recognize. */
+  extras: Record<string, unknown>;
+  legacyMigratedThrough?: number;
+}
+
+function isPlaylistSave(entry: SaveEntry): entry is PlaylistSave {
+  return entry.type === "playlist";
+}
 
 const STORAGE_ADDRESS = "saves";
 
@@ -182,6 +270,24 @@ export function compareSaves(a: Save, b: Save): number {
   return aStart - bStart || aEnd - bEnd;
 }
 
+/**
+ * Saved playlists in a folder: newest saved first, which is usually the one
+ * being looked for. Not by title, which the playlist's owner can change.
+ */
+export function comparePlaylistSaves(a: PlaylistSave, b: PlaylistSave): number {
+  return b.createdAt - a.createdAt;
+}
+
+/** The playlist a save points at, as the picker and the playlist page take it. */
+export function playlistOfSave(save: PlaylistSave): PlaylistSaveTarget {
+  return {
+    recordName: save.playlistRecordName,
+    id: save.playlistId,
+    title: save.title,
+    heroImageUrl: save.heroImageUrl ?? null,
+  };
+}
+
 /** A save's verses as `[start, end]`; a whole chapter is `[0, 0]`. */
 function verseBounds(verse: SaveVerse | undefined): [number, number] {
   if (verse === undefined) return [0, 0];
@@ -193,7 +299,7 @@ function verseBounds(verse: SaveVerse | undefined): [number, number] {
  * True when `save` is a member of the given category name.
  */
 export function saveBelongsToCategory(
-  save: Save,
+  save: Pick<Save | PlaylistSave, "categories">,
   categoryName: string
 ): boolean {
   return save.categories.includes(categoryName);
@@ -257,7 +363,10 @@ function versesEqual(
 }
 
 /** The category names a persisted item carries, in either storage form. */
-function persistedCategoryNames(item: PersistedSave): string[] {
+function persistedCategoryNames(item: {
+  categories?: string[];
+  category?: string | string[];
+}): string[] {
   if (item.categories !== undefined) {
     return item.categories;
   }
@@ -278,20 +387,26 @@ function persistedCategoryNames(item: PersistedSave): string[] {
  *
  * `renameCategory` lets the legacy copy-forward map the old default folder name
  * onto the new one; it is identity for records already at `saves`.
+ *
+ * Folders only unrecognized saves are filed in are listed too, so they still
+ * show up (and can be renamed or deleted) on a version that can't show what's
+ * in them.
  */
 function normalizeSaves(
-  items: readonly PersistedSave[],
+  items: readonly (PersistedSave | PlaylistSave)[],
   persistedCategories: readonly SaveCategory[] | undefined,
-  renameCategory: (name: string) => string = (name) => name
-): { saves: Save[]; categories: SaveCategory[] } {
-  const saves: Save[] = items.map((item) => {
+  renameCategory: (name: string) => string = (name) => name,
+  unrecognized: readonly unknown[] = []
+): { saves: SaveEntry[]; categories: SaveCategory[] } {
+  const saves: SaveEntry[] = items.map((item) => {
+    const categories = normalizeSaveCategories(
+      persistedCategoryNames(item).map(renameCategory)
+    );
+    if (item.type === "playlist") {
+      return { ...item, categories };
+    }
     const { category: _legacyCategory, ...rest } = item;
-    return {
-      ...rest,
-      categories: normalizeSaveCategories(
-        persistedCategoryNames(item).map(renameCategory)
-      ),
-    };
+    return { ...rest, categories };
   });
 
   const categories: SaveCategory[] = [];
@@ -300,7 +415,7 @@ function normalizeSaves(
     const name = renameCategory(category.name);
     if (seen.has(name)) continue;
     seen.add(name);
-    categories.push({ name });
+    categories.push({ ...category, name });
   }
 
   if (!seen.has(DEFAULT_SAVE_CATEGORY)) {
@@ -308,8 +423,12 @@ function normalizeSaves(
     seen.add(DEFAULT_SAVE_CATEGORY);
   }
 
-  for (const save of saves) {
-    for (const name of save.categories) {
+  const filedIn = [
+    ...saves.map((save) => save.categories),
+    ...unrecognized.map((entry) => filedCategories(entry) ?? []),
+  ];
+  for (const names of filedIn) {
+    for (const name of names) {
       if (!seen.has(name)) {
         categories.push({ name });
         seen.add(name);
@@ -318,6 +437,91 @@ function normalizeSaves(
   }
 
   return { saves, categories };
+}
+
+/** The folders a stored save is filed in, of any kind; undefined if none. */
+function filedCategories(entry: unknown): string[] | undefined {
+  return filedSaveSchema.safeParse(entry).data?.categories;
+}
+
+/** A stored save's id, when it has one. */
+function storedSaveId(entry: unknown): string | undefined {
+  if (typeof entry !== "object" || entry === null) return undefined;
+  const id = (entry as { id?: unknown }).id;
+  return typeof id === "string" && id.length > 0 ? id : undefined;
+}
+
+/** Splits a stored record into what this version shows and what it only keeps. */
+function toSavesList(record: SavesPayload): SavesList {
+  const {
+    saves: stored,
+    categories,
+    legacyMigratedThrough,
+    ...extras
+  } = record;
+  const recognized: (PersistedSave | PlaylistSave)[] = [];
+  const unrecognized: unknown[] = [];
+  for (const entry of stored) {
+    const passage = persistedSaveSchema.safeParse(entry);
+    const parsed = passage.success
+      ? passage
+      : playlistSaveSchema.loose().safeParse(entry);
+    if (parsed.success) {
+      recognized.push(parsed.data);
+    } else {
+      unrecognized.push(entry);
+    }
+  }
+  return {
+    ...normalizeSaves(recognized, categories, undefined, unrecognized),
+    unrecognized,
+    extras,
+    ...(legacyMigratedThrough !== undefined ? { legacyMigratedThrough } : {}),
+  };
+}
+
+/**
+ * The record to store for a list. Throws when a save the list holds isn't a
+ * valid save, so bad input never reaches storage.
+ */
+function toRecord(list: SavesList): SavesPayload {
+  return savesPayloadSchema.parse({
+    ...list.extras,
+    saves: [
+      ...z.array(writtenSaveSchema).parse(list.saves),
+      ...list.unrecognized,
+    ],
+    categories: list.categories,
+    ...(list.legacyMigratedThrough !== undefined
+      ? { legacyMigratedThrough: list.legacyMigratedThrough }
+      : {}),
+  });
+}
+
+/** A stored record in its current shape, older item shapes folded in. */
+function normalizeRecord(record: SavesPayload): SavesPayload {
+  return toRecord(toSavesList(record));
+}
+
+/**
+ * Applies a folder change to the saves this version doesn't recognize. Only
+ * their folder list changes; an entry without one is left exactly as it is.
+ * `refile` returns the new folder list, which callers keep non-empty.
+ */
+function refileUnrecognized(
+  entries: readonly unknown[],
+  refile: (categories: string[]) => string[]
+): unknown[] {
+  return entries.map((entry) => {
+    const parsed = filedSaveSchema.safeParse(entry);
+    if (!parsed.success) return entry;
+    const current = parsed.data.categories;
+    const next = refile(current);
+    const unchanged =
+      next.length === current.length &&
+      next.every((name, i) => name === current[i]);
+    return unchanged ? entry : { ...parsed.data, categories: next };
+  });
 }
 
 /** Maps the pre-rename default folder name onto the current one. */
@@ -340,8 +544,11 @@ function legacyHighWaterMark(legacy: LegacySavesPayload): number {
 }
 
 export interface SavesManager {
-  /** All saves for the current user. Empty array when logged out. */
+  /** The current user's passage saves. Empty array when logged out. */
   saves: ReadonlySignal<Save[]>;
+
+  /** The current user's saved playlists. Empty array when logged out. */
+  playlistSaves: ReadonlySignal<PlaylistSave[]>;
 
   /** Ordered list of save categories (folders). */
   categories: ReadonlySignal<SaveCategory[]>;
@@ -420,20 +627,59 @@ export interface SavesManager {
     options?: { verse?: SaveVerse; categories?: readonly string[] }
   ) => Promise<boolean>;
 
-  /** Removes a specific save by id, from every category it belongs to. */
+  /** True when the given playlist is saved. Reactive, like `isLocationSaved`. */
+  isPlaylistSaved: (recordName: string, playlistId: string) => boolean;
+
+  /** The save for the given playlist, or undefined when it isn't saved. */
+  getPlaylistSave: (
+    recordName: string,
+    playlistId: string
+  ) => PlaylistSave | undefined;
+
+  /**
+   * Saves a playlist if it isn't saved already, storing its current title and
+   * cover beside the link. Signs in, defaults the folder, and resolves or
+   * rejects on the same terms as `addSave`.
+   */
+  addPlaylistSave: (
+    playlist: PlaylistSaveTarget,
+    options?: { categories?: readonly string[] }
+  ) => Promise<boolean>;
+
+  /**
+   * Checks a saved playlist against the playlist itself, at most once a
+   * session, for a saved playlist that is about to be shown. A new title or
+   * cover replaces the stored one, and checks asked for together are stored
+   * in one change. A deleted playlist is marked unavailable (see
+   * `isPlaylistSaveUnavailable`), and is checked again each time it's shown,
+   * in case it was only missing for a moment. A read or write that fails
+   * changes nothing, and the check runs again the next time it's asked for.
+   */
+  checkPlaylistSave: (save: PlaylistSave) => void;
+
+  /**
+   * True when a saved playlist's playlist was found deleted the last time it
+   * was checked this session. Reactive.
+   */
+  isPlaylistSaveUnavailable: (id: string) => boolean;
+
+  /**
+   * Removes a specific save of any kind by id, from every category it belongs
+   * to.
+   */
   removeSave: (id: string) => Promise<void>;
 
   /**
-   * Drops a save's membership in a single category. The save itself is only
-   * deleted when that category was its last one. No-op when the save id is
-   * unknown or it does not belong to the category.
+   * Drops a save's (of any kind) membership in a single category. The save
+   * itself is only deleted when that category was its last one. No-op when the
+   * save id is unknown or it does not belong to the category.
    */
   removeSaveFromCategory: (id: string, categoryName: string) => Promise<void>;
 
   /**
-   * Sets the categories an existing save belongs to (creating any missing
-   * categories). No-op when the save id is unknown, the list is empty, or the
-   * membership list is unchanged.
+   * Sets the categories an existing save of any kind belongs to (creating any
+   * missing categories). No-op when the save id is unknown, the list is empty,
+   * or the membership list is unchanged.
    */
   setSaveCategories: (
     id: string,
@@ -481,41 +727,35 @@ function emptySavesPayload(): SavesPayload {
   return { saves: [], categories: [{ name: DEFAULT_SAVE_CATEGORY }] };
 }
 
-/** A stored record in its current shape, older item shapes folded in. */
-function toSavesPayload(
-  persisted: z.infer<typeof persistedSavesPayloadSchema>
-): SavesPayload {
-  return {
-    ...normalizeSaves(persisted.saves, persisted.categories),
-    ...(persisted.legacyMigratedThrough !== undefined
-      ? { legacyMigratedThrough: persisted.legacyMigratedThrough }
-      : {}),
-  };
-}
-
 /**
  * The copy-forward of a legacy record. A pure function of the payload — no
  * clock, no ids — which is what lets two tabs race it safely: identical input,
  * identical output, so whichever write lands last is the same as the other.
  */
 function copyLegacyForward(legacy: LegacySavesPayload): SavesPayload {
-  return {
+  return toRecord({
     ...normalizeSaves(
       legacy.bookmarks,
       legacy.categories,
       renameLegacyDefaultCategory
     ),
+    unrecognized: [],
+    extras: {},
     legacyMigratedThrough: legacyHighWaterMark(legacy),
-  };
+  });
 }
 
-/** `current` with its lists replaced, everything else (the marker) kept. */
+/**
+ * `current` with its lists replaced, everything else (the marker, what this
+ * version doesn't recognize) kept.
+ */
 function withLists(
-  current: SavesPayload,
-  saves: Save[],
-  categories: SaveCategory[]
-): SavesPayload {
-  return savesPayloadSchema.parse({ ...current, saves, categories });
+  current: SavesList,
+  saves: SaveEntry[],
+  categories: SaveCategory[],
+  unrecognized: unknown[] = current.unrecognized
+): SavesList {
+  return { ...current, saves, categories, unrecognized };
 }
 
 /** `categories` with any of `names` it lacks appended. */
@@ -572,7 +812,8 @@ export function createSavesManager(
       deviceStore.clearSynced(owner, holdsUnacceptedChange),
   };
 
-  const saves = signal<Save[]>([]);
+  /** Every save this version recognizes, of any kind. */
+  const entries = signal<SaveEntry[]>([]);
   const categories = signal<SaveCategory[]>([{ name: DEFAULT_SAVE_CATEGORY }]);
   const expandedCategories = signal<ReadonlySet<string>>(
     new Set([DEFAULT_SAVE_CATEGORY])
@@ -612,7 +853,19 @@ export function createSavesManager(
     return run;
   };
 
-  const readSaves: ReadonlySignal<Save[]> = computed(() => saves.value);
+  /** Ids of saved playlists whose playlist was found deleted. */
+  const unavailablePlaylistSaves = signal<ReadonlySet<string>>(new Set());
+  /** Saved playlists checked this session, or being checked now. */
+  const checkedPlaylistSaves = new Set<string>();
+  /** Checks asked for since the last batch started. */
+  let pendingPlaylistChecks: PlaylistSave[] = [];
+
+  const passageSaves: ReadonlySignal<Save[]> = computed(() =>
+    entries.value.filter((entry): entry is Save => !isPlaylistSave(entry))
+  );
+  const playlistSaves: ReadonlySignal<PlaylistSave[]> = computed(() =>
+    entries.value.filter(isPlaylistSave)
+  );
   const readCategories: ReadonlySignal<SaveCategory[]> = computed(
     () => categories.value
   );
@@ -621,9 +874,10 @@ export function createSavesManager(
   );
 
   const show = (payload: SavesPayload): void => {
+    const list = toSavesList(payload);
     batch(() => {
-      saves.value = payload.saves;
-      categories.value = payload.categories;
+      entries.value = list.saves;
+      categories.value = list.categories;
     });
   };
 
@@ -712,7 +966,7 @@ export function createSavesManager(
   ): void => {
     if (!legacy || divergenceCheckedFor.has(userId)) return;
     divergenceCheckedFor.add(userId);
-    const known = new Set(current.saves.map((save) => save.id));
+    const known = new Set(current.saves.map(storedSaveId));
     const migratedThrough = current.legacyMigratedThrough;
     const orphanCount = legacy.bookmarks.filter(
       (item) =>
@@ -765,11 +1019,7 @@ export function createSavesManager(
       read(LEGACY_SAVES_ADDRESS),
     ]);
     if (login.userId.peek() !== userId) return;
-    const current = readRecord(
-      currentData,
-      persistedSavesPayloadSchema,
-      "saves"
-    );
+    const current = readRecord(currentData, savesPayloadSchema, "saves");
     const legacy = readRecord(
       legacyData,
       legacySavesPayloadSchema,
@@ -782,7 +1032,7 @@ export function createSavesManager(
      */
     let found: { list: SavesPayload; isLegacyCopy: boolean };
     if (current.status === "found") {
-      found = { list: toSavesPayload(current.value), isLegacyCopy: false };
+      found = { list: normalizeRecord(current.value), isLegacyCopy: false };
       reportLegacyDivergence(
         userId,
         found.list,
@@ -864,7 +1114,7 @@ export function createSavesManager(
     if (queued) {
       migrationsInFlight.set(userId, {
         saveCount: queued.saves.length,
-        categoryCount: queued.categories.length,
+        categoryCount: queued.categories?.length ?? 0,
       });
     }
     await refreshFromStore(userId);
@@ -881,10 +1131,26 @@ export function createSavesManager(
    * callers either don't wait (the effects below) or go by whether the user
    * ended up loaded (`ensureLoaded`).
    */
+  /** The load running right now, if any; cleared as soon as it ends. */
+  let loadInFlight: Promise<void> | null = null;
+
   const startLoad = (userId: string): Promise<void> => {
-    const load = loadSaves(userId).catch((error: unknown) => {
-      console.warn("Could not load saves.", error);
-    });
+    // One started while another is still running (coming back online during
+    // the sign-in load, say) waits for it rather than reading the server a
+    // second time alongside it. It still runs: the running one may have
+    // started offline and never reached the server. With nothing running it
+    // starts straight away.
+    const running = loadInFlight;
+    const load = (
+      running ? running.then(() => loadSaves(userId)) : loadSaves(userId)
+    )
+      .catch((error: unknown) => {
+        console.warn("Could not load saves.", error);
+      })
+      .finally(() => {
+        if (loadInFlight === load) loadInFlight = null;
+      });
+    loadInFlight = load;
     loadPromise = load;
     return load;
   };
@@ -934,12 +1200,15 @@ export function createSavesManager(
   effect(() => {
     const userId = login.userId.value;
     if (!userId) {
-      saves.value = [];
+      entries.value = [];
       categories.value = [{ name: DEFAULT_SAVE_CATEGORY }];
       expandedCategories.value = new Set([DEFAULT_SAVE_CATEGORY]);
       loadedUserId.value = null;
       loadPromise = null;
       isFilterActive.value = false;
+      checkedPlaylistSaves.clear();
+      pendingPlaylistChecks = [];
+      unavailablePlaylistSaves.value = new Set();
       return;
     }
     if (loadedUserId.value === userId) {
@@ -967,27 +1236,21 @@ export function createSavesManager(
    * whether anything changed; rejects when the change couldn't be kept.
    */
   const mutate = (
-    change: (current: SavesPayload) => SavesPayload | null
+    change: (current: SavesList) => SavesList | null
   ): Promise<boolean> =>
     enqueue(async () => {
       const userId = login.userId.peek();
       if (!userId) return false;
-      if (inMemoryOnly && !sync.isOnline.peek()) {
-        // Memory is gone when the app closes, and offline the change can't
-        // reach the server first, so it would look saved and then vanish.
-        // Failing tells the user it didn't stick.
-        throw new Error(
-          "Saves can't be kept on this device; offline changes can't be saved."
-        );
-      }
       let next: SavesPayload | null = null;
       let unchanged: SavesPayload | null = null;
       let invalid: { error: unknown } | null = null;
+      let unkept = false;
       await store.update(userId, STORAGE_ADDRESS, (row) => {
         if (login.userId.peek() !== userId) return undefined;
         const current = row?.payload ?? emptySavesPayload();
         try {
-          next = change(current);
+          const changed = change(toSavesList(current));
+          next = changed && toRecord(changed);
         } catch (error) {
           // Bad input (a save the schema rejects), not a storage failure.
           // Thrown out of here it would reject the store write, and the
@@ -998,6 +1261,15 @@ export function createSavesManager(
         }
         if (!next) {
           unchanged = current;
+          return undefined;
+        }
+        if (inMemoryOnly && !sync.isOnline.peek()) {
+          // Memory is gone when the app closes, and offline the change can't
+          // reach the server first, so it would look saved and then vanish.
+          // Refused here, once there is a change to refuse, so a request that
+          // changes nothing (saving a passage already saved) still succeeds.
+          // Not thrown from here, for the same reason as bad input above.
+          unkept = true;
           return undefined;
         }
         return pendingRow({
@@ -1014,6 +1286,11 @@ export function createSavesManager(
       });
       const failed = invalid as { error: unknown } | null;
       if (failed) throw failed.error;
+      if (unkept) {
+        throw new Error(
+          "Saves can't be kept on this device; offline changes can't be saved."
+        );
+      }
       const applied = next as SavesPayload | null;
       const seen = unchanged as SavesPayload | null;
       if (!applied) {
@@ -1046,10 +1323,24 @@ export function createSavesManager(
     chapterNumber,
     verse
   ) => {
-    return saves.value.find((save) =>
+    return passageSaves.value.find((save) =>
       saveMatchesLocation(save, translationId, bookId, chapterNumber, verse)
     );
   };
+
+  const getPlaylistSave: SavesManager["getPlaylistSave"] = (
+    recordName,
+    playlistId
+  ) =>
+    playlistSaves.value.find(
+      (save) =>
+        save.playlistRecordName === recordName && save.playlistId === playlistId
+    );
+
+  const isPlaylistSaved: SavesManager["isPlaylistSaved"] = (
+    recordName,
+    playlistId
+  ) => getPlaylistSave(recordName, playlistId) !== undefined;
 
   const isLocationSaved: SavesManager["isLocationSaved"] = (
     translationId,
@@ -1063,12 +1354,22 @@ export function createSavesManager(
     );
   };
 
-  const addSave: SavesManager["addSave"] = async (
-    translationId,
-    bookId,
-    chapterNumber,
-    options
-  ) => {
+  /**
+   * What adding any kind of save shares: sign in, wait for the stored list,
+   * then file the entry `make` builds, unless `matches` finds it already saved
+   * in the stored list. `isSaved` answers from the screen afterwards, which
+   * `mutate` leaves showing what the decision was made from.
+   */
+  const addEntry = async (
+    matches: (entry: SaveEntry) => boolean,
+    isSaved: () => boolean,
+    make: (fields: {
+      id: string;
+      createdAt: number;
+      categories: string[];
+    }) => SaveEntry,
+    requestedCategories: readonly string[] | undefined
+  ): Promise<boolean> => {
     if (!login.userId.value) {
       await login.login();
     }
@@ -1076,22 +1377,14 @@ export function createSavesManager(
       return false;
     }
     if (!(await ensureLoaded())) return false;
-    const verse = options?.verse;
-    const categoryNames = normalizeSaveCategories(options?.categories ?? []);
+    const categoryNames = normalizeSaveCategories(requestedCategories ?? []);
     const added = await mutate((current) => {
-      const alreadySaved = current.saves.some((save) =>
-        saveMatchesLocation(save, translationId, bookId, chapterNumber, verse)
-      );
-      if (alreadySaved) return null;
-      const newSave: Save = {
+      if (current.saves.some(matches)) return null;
+      const newSave = make({
         id: makeSaveId(),
-        translationId,
-        bookId,
-        chapterNumber,
         createdAt: Date.now(),
         categories: categoryNames,
-        ...(verse !== undefined ? { verse } : {}),
-      };
+      });
       return withLists(
         current,
         [...current.saves, newSave],
@@ -1104,8 +1397,139 @@ export function createSavesManager(
       expand(categoryNames);
       return true;
     }
-    return isLocationSaved(translationId, bookId, chapterNumber, verse);
+    return isSaved();
   };
+
+  const addSave: SavesManager["addSave"] = (
+    translationId,
+    bookId,
+    chapterNumber,
+    options
+  ) => {
+    const verse = options?.verse;
+    return addEntry(
+      (entry) =>
+        !isPlaylistSave(entry) &&
+        saveMatchesLocation(entry, translationId, bookId, chapterNumber, verse),
+      () => isLocationSaved(translationId, bookId, chapterNumber, verse),
+      (fields) => ({
+        ...fields,
+        translationId,
+        bookId,
+        chapterNumber,
+        ...(verse !== undefined ? { verse } : {}),
+      }),
+      options?.categories
+    );
+  };
+
+  const addPlaylistSave: SavesManager["addPlaylistSave"] = (
+    playlist,
+    options
+  ) =>
+    addEntry(
+      (entry) =>
+        isPlaylistSave(entry) &&
+        entry.playlistRecordName === playlist.recordName &&
+        entry.playlistId === playlist.id,
+      () => isPlaylistSaved(playlist.recordName, playlist.id),
+      (fields) => ({
+        ...fields,
+        type: "playlist",
+        playlistRecordName: playlist.recordName,
+        playlistId: playlist.id,
+        title: playlist.title,
+        heroImageUrl: playlist.heroImageUrl ?? null,
+      }),
+      options?.categories
+    );
+
+  const runPlaylistChecks = async (): Promise<void> => {
+    const toCheck = pendingPlaylistChecks;
+    pendingPlaylistChecks = [];
+    const userId = login.userId.peek();
+    const labels = new Map<string, PlaylistLabel>();
+    const deleted: string[] = [];
+    let nextIndex = 0;
+    const worker = async () => {
+      while (nextIndex < toCheck.length) {
+        const save = toCheck[nextIndex++]!;
+        const result = await os
+          .getData(save.playlistRecordName, save.playlistId)
+          .catch(() => undefined);
+        const read = readRecord(result, playlistLabelSchema, "playlist");
+        if (read.status === "found") {
+          labels.set(save.id, read.value);
+        } else if (read.status === "absent") {
+          deleted.push(save.id);
+          checkedPlaylistSaves.delete(save.id);
+        } else {
+          checkedPlaylistSaves.delete(save.id);
+        }
+      }
+    };
+    await Promise.all(
+      Array.from(
+        { length: Math.min(PLAYLIST_CHECK_CONCURRENCY, toCheck.length) },
+        worker
+      )
+    );
+    if (login.userId.peek() !== userId) return;
+
+    // A playlist found again (it was only missing for a moment) is available.
+    const wasUnavailable = unavailablePlaylistSaves.peek();
+    const unavailable = new Set(wasUnavailable);
+    for (const id of labels.keys()) unavailable.delete(id);
+    for (const id of deleted) unavailable.add(id);
+    if (
+      unavailable.size !== wasUnavailable.size ||
+      [...unavailable].some((id) => !wasUnavailable.has(id))
+    ) {
+      unavailablePlaylistSaves.value = unavailable;
+    }
+    if (labels.size === 0) return;
+    try {
+      // Against the stored list as it is now, since the user may have changed
+      // it while the playlists were loading.
+      await mutate((current) => {
+        let changed = false;
+        const next = current.saves.map((entry) => {
+          const label = labels.get(entry.id);
+          if (!label || !isPlaylistSave(entry)) return entry;
+          const heroImageUrl = label.heroImageUrl ?? null;
+          if (
+            entry.title === label.title &&
+            (entry.heroImageUrl ?? null) === heroImageUrl
+          ) {
+            return entry;
+          }
+          changed = true;
+          return { ...entry, title: label.title, heroImageUrl };
+        });
+        return changed ? withLists(current, next, current.categories) : null;
+      });
+    } catch (error) {
+      console.warn("Could not store saved playlists' new titles.", error);
+      // The list still has the old titles, so look again next time.
+      for (const id of labels.keys()) checkedPlaylistSaves.delete(id);
+    }
+  };
+
+  const checkPlaylistSave: SavesManager["checkPlaylistSave"] = (save) => {
+    if (checkedPlaylistSaves.has(save.id)) return;
+    checkedPlaylistSaves.add(save.id);
+    pendingPlaylistChecks.push(save);
+    if (pendingPlaylistChecks.length === 1) {
+      // The rows of an opened folder each ask as they appear, all in the same
+      // render. Starting the batch a tick later gathers them into one, so
+      // their changes are stored in one change.
+      void Promise.resolve().then(runPlaylistChecks);
+    }
+  };
+
+  const isPlaylistSaveUnavailable: SavesManager["isPlaylistSaveUnavailable"] = (
+    id
+  ) => unavailablePlaylistSaves.value.has(id);
 
   const removeSave: SavesManager["removeSave"] = async (id) => {
     if (!(await ensureLoaded())) return;
@@ -1218,17 +1642,22 @@ export function createSavesManager(
       const nextCategories = current.categories.map((c) =>
         c.name === oldName ? { ...c, name: trimmed } : c
       );
-      const nextSaves = current.saves.map((save) =>
-        save.categories.includes(oldName)
-          ? {
-              ...save,
-              categories: normalizeSaveCategories(
-                save.categories.map((n) => (n === oldName ? trimmed : n))
-              ),
-            }
-          : save
+      const renamedIn = (names: string[]) =>
+        names.includes(oldName)
+          ? normalizeSaveCategories(
+              names.map((n) => (n === oldName ? trimmed : n))
+            )
+          : names;
+      const nextSaves = current.saves.map((save) => {
+        const next = renamedIn(save.categories);
+        return next === save.categories ? save : { ...save, categories: next };
+      });
+      return withLists(
+        current,
+        nextSaves,
+        nextCategories,
+        refileUnrecognized(current.unrecognized, renamedIn)
       );
-      return withLists(current, nextSaves, nextCategories);
     });
     if (renamed) {
       const nextExpanded = new Set(expandedCategories.value);
@@ -1249,7 +1678,7 @@ export function createSavesManager(
     if (!(await ensureLoaded())) return;
     const deleted = await mutate((current) => {
       if (!current.categories.some((c) => c.name === name)) return null;
-      const nextSaves: Save[] = [];
+      const nextSaves: SaveEntry[] = [];
       for (const save of current.saves) {
         if (!save.categories.includes(name)) {
           nextSaves.push(save);
@@ -1261,10 +1690,21 @@ export function createSavesManager(
           nextSaves.push({ ...save, categories: remaining });
         }
       }
+      // The delete confirmation only counts saves this version can show, so an
+      // unrecognized one the user was never told about moves to the default
+      // folder instead of going with this one.
+      const nextUnrecognized = refileUnrecognized(
+        current.unrecognized,
+        (names) =>
+          names.includes(name)
+            ? normalizeSaveCategories(names.filter((n) => n !== name))
+            : names
+      );
       return withLists(
         current,
         nextSaves,
-        current.categories.filter((c) => c.name !== name)
+        current.categories.filter((c) => c.name !== name),
+        nextUnrecognized
       );
     });
     if (deleted) {
@@ -1286,12 +1726,13 @@ export function createSavesManager(
     typeof window !== "undefined"
   ) {
     effect(() => {
-      console.log("[saves]", saves.value);
+      console.log("[saves]", entries.value);
     });
   }
 
   return {
-    saves: readSaves,
+    saves: passageSaves,
+    playlistSaves,
     categories: readCategories,
     expandedCategories: readExpanded,
     isFilterActive,
@@ -1302,6 +1743,11 @@ export function createSavesManager(
     isLocationSaved,
     getSaveForLocation,
     addSave,
+    isPlaylistSaved,
+    getPlaylistSave,
+    addPlaylistSave,
+    checkPlaylistSave,
+    isPlaylistSaveUnavailable,
     removeSave,
     removeSaveFromCategory,
     setSaveCategories,
@@ -1325,14 +1771,69 @@ function sameNames(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((name) => b.includes(name));
 }
 
-/** The passage a save points at; two saves with the same key are duplicates. */
-function saveLocationKey(save: Save): string {
-  return JSON.stringify([
-    save.translationId,
-    save.bookId,
-    save.chapterNumber,
-    save.verse ?? null,
-  ]);
+/**
+ * What makes two stored saves duplicates: the passage a passage save points
+ * at, the playlist a playlist save points at, or, for a save this version
+ * doesn't recognize, its id.
+ */
+function duplicateKey(entry: unknown): string {
+  const passage = persistedSaveSchema.safeParse(entry);
+  if (passage.success) {
+    const save = passage.data;
+    return JSON.stringify([
+      "passage",
+      save.translationId,
+      save.bookId,
+      save.chapterNumber,
+      save.verse ?? null,
+    ]);
+  }
+  const playlist = playlistSaveSchema.loose().safeParse(entry);
+  if (playlist.success) {
+    return JSON.stringify([
+      "playlist",
+      playlist.data.playlistRecordName,
+      playlist.data.playlistId,
+    ]);
+  }
+  return JSON.stringify(["other", mergeKey(entry)]);
+}
+
+/** Matches a stored save across versions of the list: its id, or its contents. */
+function mergeKey(entry: unknown): string {
+  return storedSaveId(entry) ?? canonicalize(entry);
+}
+
+/** A stored save's contents apart from its folders, for comparing versions. */
+function contentsApartFromFolders(entry: unknown): string {
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+    return canonicalize(entry);
+  }
+  const { categories: _categories, ...rest } = entry as Record<string, unknown>;
+  return canonicalize(rest);
+}
+
+/**
+ * Which copy of a save on both sides to build the merged one from, before its
+ * folders are merged. A saved playlist's title and cover change when the
+ * playlist is checked, so whichever side changed them is kept: this device's
+ * copy when the server's still matches the base, else the server's.
+ */
+function mergedSaveContents(
+  before: unknown,
+  here: unknown,
+  there: unknown
+): unknown {
+  const serverUnchanged =
+    before !== undefined &&
+    contentsApartFromFolders(there) === contentsApartFromFolders(before);
+  return serverUnchanged ? here : there;
+}
+
+/** `entry` filed in `categories`; an entry without a folder list is kept as is. */
+function withFiledCategories(entry: unknown, categories: string[]): unknown {
+  if (filedCategories(entry) === undefined) return entry;
+  return { ...(entry as Record<string, unknown>), categories };
 }
 
 /**
@@ -1342,16 +1843,26 @@ function saveLocationKey(save: Save): string {
  * server when the change was made) neither side's folders are dropped.
  */
 function mergeSaveCategories(
-  before: Save | undefined,
-  here: Save,
-  there: Save
+  before: string[] | undefined,
+  here: string[],
+  there: string[]
 ): string[] {
   if (!before) {
-    return normalizeSaveCategories([...there.categories, ...here.categories]);
+    return normalizeSaveCategories([...there, ...here]);
   }
-  return sameNames(here.categories, before.categories)
-    ? there.categories
-    : here.categories;
+  return sameNames(here, before) ? there : here;
+}
+
+/** The fields on a record other than its lists and migration marker. */
+function recordExtras(payload: SavesPayload | null): Record<string, unknown> {
+  if (!payload) return {};
+  const {
+    saves: _saves,
+    categories: _categories,
+    legacyMigratedThrough: _legacyMigratedThrough,
+    ...extras
+  } = payload;
+  return extras;
 }
 
 /**
@@ -1365,57 +1876,76 @@ function mergeSaveCategories(
  * A removal on either side wins over a refile on the other. A null base keeps
  * everything from both sides.
  *
+ * Saves of every kind are merged, including ones this version doesn't
+ * recognize, so a merge on an older app never drops what a newer one added.
+ *
  * Folders are matched by name, so a rename reads as the old name removed and
  * the new one added. A save another device filed into a folder removed or
  * renamed here keeps that folder rather than being dropped with it: the folder
  * comes back (see `normalizeSaves`) so nothing the user saved is lost.
  *
- * The same passage saved on both devices becomes one save in both sets of
- * folders, rather than two saves that would leave the star filled after one
- * is removed.
+ * The same passage (or playlist) saved on both devices becomes one save in
+ * both sets of folders, rather than two saves that would leave the star
+ * filled after one is removed.
  */
 export function mergeSaves(
   base: SavesPayload | null,
   local: SavesPayload | null,
   server: SavesPayload | null
 ): SavesPayload {
-  const byId = (payload: SavesPayload | null) =>
-    new Map((payload?.saves ?? []).map((save) => [save.id, save]));
-  const baseById = byId(base);
-  const localById = byId(local);
-  const serverById = byId(server);
+  const byKey = (payload: SavesPayload | null) =>
+    new Map((payload?.saves ?? []).map((entry) => [mergeKey(entry), entry]));
+  const baseByKey = byKey(base);
+  const localByKey = byKey(local);
+  const serverByKey = byKey(server);
 
-  const merged: Save[] = [];
-  const indexByLocation = new Map<string, number>();
-  const keep = (save: Save) => {
-    const key = saveLocationKey(save);
-    const index = indexByLocation.get(key);
+  const merged: unknown[] = [];
+  const indexByDuplicateKey = new Map<string, number>();
+  const keep = (entry: unknown) => {
+    const key = duplicateKey(entry);
+    const index = indexByDuplicateKey.get(key);
     if (index === undefined) {
-      indexByLocation.set(key, merged.length);
-      merged.push(save);
+      indexByDuplicateKey.set(key, merged.length);
+      merged.push(entry);
       return;
     }
-    const first = merged[index]!;
-    merged[index] = {
-      ...first,
-      categories: normalizeSaveCategories([
-        ...first.categories,
-        ...save.categories,
-      ]),
-    };
+    const first = merged[index];
+    const firstCategories = filedCategories(first);
+    const entryCategories = filedCategories(entry);
+    if (firstCategories && entryCategories) {
+      merged[index] = withFiledCategories(
+        first,
+        normalizeSaveCategories([...firstCategories, ...entryCategories])
+      );
+    }
   };
 
   // Server order first, then what was added here, as a new save lands last.
-  for (const id of new Set([...serverById.keys(), ...localById.keys()])) {
-    const before = baseById.get(id);
-    const here = localById.get(id);
-    const there = serverById.get(id);
-    if (before && (!here || !there)) continue;
-    if (here && there) {
-      keep({ ...there, categories: mergeSaveCategories(before, here, there) });
+  for (const key of new Set([...serverByKey.keys(), ...localByKey.keys()])) {
+    const before = baseByKey.get(key);
+    const here = localByKey.get(key);
+    const there = serverByKey.get(key);
+    if (before !== undefined && (here === undefined || there === undefined)) {
+      continue;
+    }
+    if (here !== undefined && there !== undefined) {
+      const contents = mergedSaveContents(before, here, there);
+      const hereCategories = filedCategories(here);
+      const thereCategories = filedCategories(there);
+      keep(
+        hereCategories && thereCategories
+          ? withFiledCategories(
+              contents,
+              mergeSaveCategories(
+                filedCategories(before),
+                hereCategories,
+                thereCategories
+              )
+            )
+          : contents
+      );
     } else {
-      const only = here ?? there;
-      if (only) keep(only);
+      keep(here ?? there);
     }
   }
 
@@ -1424,24 +1954,35 @@ export function mergeSaves(
   const baseNames = new Set(names(base));
   const localNames = new Set(names(local));
   const serverNames = new Set(names(server));
+  // A folder's own fields: this device's copy, else the server's.
+  const folderByName = new Map<string, SaveCategory>();
+  for (const category of [
+    ...(server?.categories ?? []),
+    ...(local?.categories ?? []),
+  ]) {
+    folderByName.set(category.name, category);
+  }
   const folders: SaveCategory[] = [];
   // This device's folder order, then folders only the server has.
   for (const name of new Set([...names(local), ...names(server)])) {
     const removed =
       baseNames.has(name) && (!localNames.has(name) || !serverNames.has(name));
-    if (!removed) folders.push({ name });
+    if (!removed) folders.push(folderByName.get(name) ?? { name });
   }
 
   const migratedThrough =
     server?.legacyMigratedThrough ??
     local?.legacyMigratedThrough ??
     base?.legacyMigratedThrough;
-  return {
-    ...normalizeSaves(merged, folders),
+  return normalizeRecord({
+    ...recordExtras(local),
+    ...recordExtras(server),
+    saves: merged,
+    categories: folders,
     ...(migratedThrough !== undefined
       ? { legacyMigratedThrough: migratedThrough }
       : {}),
-  };
+  });
 }
 
 export const savesSyncDomain: SyncDomain<SavesPayload> = {
@@ -1450,13 +1991,15 @@ export const savesSyncDomain: SyncDomain<SavesPayload> = {
   // parse (even one bad entry) is never written over.
   keepUnreadable: true,
   parse: (value) => {
-    const parsed = persistedSavesPayloadSchema.safeParse(value);
-    return parsed.success ? toSavesPayload(parsed.data) : null;
+    const parsed = savesPayloadSchema.safeParse(value);
+    return parsed.success ? normalizeRecord(parsed.data) : null;
   },
   sameVersion: (a, b) => {
     const sorted = (payload: SavesPayload) => ({
       ...payload,
-      saves: [...payload.saves].sort((x, y) => x.id.localeCompare(y.id)),
+      saves: [...payload.saves].sort((x, y) =>
+        mergeKey(x).localeCompare(mergeKey(y))
+      ),
     });
     return canonicalize(sorted(a)) === canonicalize(sorted(b));
   },
