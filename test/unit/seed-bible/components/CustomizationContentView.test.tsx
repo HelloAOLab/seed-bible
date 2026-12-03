@@ -304,6 +304,158 @@ describe("CustomizationContentView", () => {
     ).toHaveLength(2);
   });
 
+  describe("items table", () => {
+    async function saveItem(
+      customContent: Awaited<ReturnType<typeof renderEditor>>["customContent"],
+      title: string,
+      categoryIds: string[] = []
+    ) {
+      let saved: ContentItem | undefined;
+      await act(async () => {
+        saved = await customContent.saveItem(
+          {
+            url: `https://example.org/${title}`,
+            title,
+            description: "",
+            categoryIds,
+            references: [
+              { book: "JHN", chapter: 10, source: "owner", confidence: 1 },
+            ],
+          },
+          { publish: true }
+        );
+      });
+      return saved!;
+    }
+
+    const titles = () =>
+      [...container.querySelectorAll(".sb-ccl-item .sb-ccl-item-title")].map(
+        (cell) => cell.textContent
+      );
+
+    it("lists the newest first, and sorts by title when asked, either way", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      for (const title of ["banana", "Apple", "cherry"]) {
+        await saveItem(customContent, title);
+      }
+      expect(titles()).toEqual(["cherry", "Apple", "banana"]);
+
+      await click(button("Title"));
+      expect(titles()).toEqual(["Apple", "banana", "cherry"]);
+      expect(button("Title").closest("th")!.getAttribute("aria-sort")).toBe(
+        "ascending"
+      );
+
+      await click(button("Title"));
+      expect(titles()).toEqual(["cherry", "banana", "Apple"]);
+      expect(button("Title").closest("th")!.getAttribute("aria-sort")).toBe(
+        "descending"
+      );
+    });
+
+    it("puts items that need the owner first when sorted by status", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await saveItem(customContent, "Published one");
+      await act(async () => {
+        await customContent.saveItem({
+          url: "https://example.org/draft",
+          title: "Draft one",
+          description: "",
+          categoryIds: [],
+          references: [],
+        });
+      });
+      expect(titles()).toEqual(["Draft one", "Published one"]);
+
+      await click(button("Status"));
+      expect(titles()).toEqual(["Draft one", "Published one"]);
+      await click(button("Status"));
+      expect(titles()).toEqual(["Published one", "Draft one"]);
+    });
+
+    it("files an item under a category from its row, and keeps it published", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      let sermons!: { id: string };
+      let videos!: { id: string };
+      await act(async () => {
+        sermons = await customContent.addCategory("Sermons");
+        videos = await customContent.addCategory("Videos");
+      });
+      const item = await saveItem(customContent, "Good Shepherd", [
+        sermons.id,
+        videos.id,
+      ]);
+      const picker = () =>
+        container.querySelector<HTMLSelectElement>(
+          'select[aria-label="Category for Good Shepherd"]'
+        )!;
+      const choose = async (value: string) => {
+        await act(() => {
+          picker().value = value;
+          picker().dispatchEvent(new Event("change", { bubbles: true }));
+        });
+      };
+      const stored = () =>
+        server.records
+          .get(customContent.recordName.value!)!
+          .get(contentItemAddress(item.id))!.data as ContentItem;
+
+      expect(picker().value).toBe(sermons.id);
+
+      // The chosen one becomes the main category; the other stays on.
+      await choose(videos.id);
+      await waitForCondition(() => stored().categoryIds[0] === videos.id);
+      expect(stored().categoryIds).toEqual([videos.id, sermons.id]);
+      expect(stored().status).toBe("published");
+      expect(picker().value).toBe(videos.id);
+
+      await choose("");
+      await waitForCondition(() => stored().categoryIds.length === 0);
+      expect(stored().status).toBe("published");
+      expect(picker().value).toBe("");
+    });
+
+    it("says so when a category change can't be saved, and leaves the item as it was", async () => {
+      const server = fakeRecordsServer();
+      const { customContent, toast } = await renderEditor(server);
+      await createLibrary();
+      let sermons!: { id: string };
+      await act(async () => {
+        sermons = await customContent.addCategory("Sermons");
+      });
+      const item = await saveItem(customContent, "Good Shepherd");
+      server.hooks.beforeWrite = async (address) => {
+        if (address === contentItemAddress(item.id)) {
+          throw new Error("offline");
+        }
+      };
+
+      const picker = container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Category for Good Shepherd"]'
+      )!;
+      await act(() => {
+        picker.value = sermons.id;
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await waitForCondition(() => toast.mock.calls.length > 0);
+
+      expect(
+        customContent.items.value.find((i) => i.id === item.id)!.categoryIds
+      ).toEqual([]);
+      expect(
+        container.querySelector<HTMLSelectElement>(
+          'select[aria-label="Category for Good Shepherd"]'
+        )!.value
+      ).toBe("");
+    });
+  });
+
   it("closes the library when the owner leaves it, and opens it again on return", async () => {
     const server = fakeRecordsServer();
     const { customContent, customizations } = await renderEditor(server);
