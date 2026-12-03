@@ -36,6 +36,7 @@ describe("Welcome", () => {
   let getVerseText: Mock;
   let getDefaultTranslation: Mock;
   let lastTranslationId: Signal<string | undefined>;
+  let customizationLogoUrl: Signal<string | null>;
 
   beforeEach(() => {
     container = document.createElement("div");
@@ -46,6 +47,7 @@ describe("Welcome", () => {
     getVerseText = vi.fn(async () => "raw verse");
     getDefaultTranslation = vi.fn(() => "DEF");
     lastTranslationId = signal<string | undefined>("KJV");
+    customizationLogoUrl = signal<string | null>(null);
   });
 
   afterEach(() => {
@@ -81,6 +83,7 @@ describe("Welcome", () => {
           <Welcome
             today={today}
             login={loginWithName(options.username)}
+            customizationLogoUrl={customizationLogoUrl}
             onOpenBookSelector={onOpenBookSelector}
             onOpenPassage={onOpenPassage}
             onTakeTour={onTakeTour}
@@ -134,6 +137,7 @@ describe("Welcome", () => {
                   profile: signal({ name: blankName }) as never,
                   cachedProfile: signal({ name: "John" }) as never,
                 })}
+                customizationLogoUrl={customizationLogoUrl}
                 onOpenBookSelector={onOpenBookSelector}
                 onOpenPassage={onOpenPassage}
                 onTakeTour={onTakeTour}
@@ -171,6 +175,7 @@ describe("Welcome", () => {
                 profile: profile as never,
                 cachedProfile: cachedProfile as never,
               })}
+              customizationLogoUrl={customizationLogoUrl}
               onOpenBookSelector={onOpenBookSelector}
               onOpenPassage={onOpenPassage}
               onTakeTour={onTakeTour}
@@ -461,6 +466,22 @@ describe("Welcome", () => {
       });
 
       expect(logoIcon()).not.toBeNull();
+    });
+
+    it("fades in the active customization's logo instead of the Seed Bible animation", async () => {
+      customizationLogoUrl.value = "https://example.com/church-logo.png";
+      lastTranslationId.value = "AAB";
+      setup({ username: undefined });
+      await act(async () => {});
+      expect(q(".sb-today-welcome-screen-logo img")).toBeNull();
+
+      finishVerseReveal();
+
+      const image = q<HTMLImageElement>(".sb-today-welcome-screen-logo img")!;
+      expect(image.getAttribute("src")).toBe(
+        "https://example.com/church-logo.png"
+      );
+      expect(q(".sb-today-welcome-screen-logo .sb-seed-icon-seed")).toBeNull();
     });
 
     it("never shows the logo to a signed-in reader", async () => {

@@ -94,6 +94,43 @@
   color: var(--sb-primary-color);
 }
 
+/* Height-led so every logo keeps its own proportions: the wide Seed Bible
+   shape, a square customization logo, or a white-label brand icon. This
+   overrides the width/height attributes SeedBibleIcon puts on both its SVG
+   and a brand icon's <img>. */
+.sb-today-welcome-screen .sb-today-welcome-screen-logo > * {
+  height: 100%;
+  width: auto;
+  max-width: 12rem;
+  object-fit: contain;
+}
+
+/* An <svg> takes its proportions from its width/height attributes, which
+   SeedBibleIcon sets square, rather than from its drawing. */
+.sb-today-welcome-screen .sb-today-welcome-screen-logo > svg {
+  aspect-ratio: 555 / 298;
+}
+
+.sb-today-welcome-screen .sb-today-welcome-screen-logo-image {
+  border-radius: var(--sb-radius-md);
+  animation: sb-today-welcome-logo-fade-in 0.6s ease both;
+}
+
+@keyframes sb-today-welcome-logo-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-today-welcome-screen .sb-today-welcome-screen-logo-image {
+    animation: none;
+  }
+}
+
 .sb-today-welcome-screen .sb-today-welcome-screen-heading {
   display: flex;
   flex-direction: column;

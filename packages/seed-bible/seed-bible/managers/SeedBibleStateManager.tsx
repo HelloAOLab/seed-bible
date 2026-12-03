@@ -4360,6 +4360,7 @@ export function createSeedBibleState(
       theme={themeManager.currentTheme}
       isMobile={isMobile}
       bookmarks={bookmarks.bookmarks}
+      customizationLogoUrl={customizationLogoUrl}
       onOpenPassage={(target) => openTodayPassage(state, today, target)}
       onOpenBookSelector={openTodayBookSelector}
       onTakeTour={() => tutorial.acceptPrompt()}

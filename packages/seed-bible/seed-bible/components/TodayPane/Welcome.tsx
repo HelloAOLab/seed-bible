@@ -1,4 +1,4 @@
-import { useSignal } from "@preact/signals";
+import { useSignal, type ReadonlySignal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { MaterialIcon, SeedBibleIcon } from "../icons";
 import { useI18n } from "../../i18n";
@@ -33,6 +33,7 @@ const HIGHLIGHT_MARKERS = /<hl>|<\/hl>/;
 export const Welcome = (props: {
   today: TodayManager;
   login: LoginManager;
+  customizationLogoUrl: ReadonlySignal<string | null>;
   onOpenBookSelector: () => void;
   onOpenPassage: (target: TodayPassageTarget) => void;
   onTakeTour: () => void;
@@ -99,6 +100,7 @@ export const Welcome = (props: {
     mounted.value = true;
   }, []);
   const showLogo = mounted.value && !props.login.userId.value;
+  const customizationLogoUrl = props.customizationLogoUrl.value;
 
   // Set once the verse has finished growing in; only then does the logo
   // start its intro, so it plays after the verse rather than alongside it.
@@ -164,14 +166,18 @@ export const Welcome = (props: {
         // Holds the logo's space from the first paint, so the text doesn't
         // shift down when the logo appears.
         <div className="sb-today-welcome-screen-logo">
-          {verseRevealed.value && (
-            <SeedBibleIcon
-              animated="always"
-              width={96}
-              height={52}
-              aria-hidden="true"
-            />
-          )}
+          {verseRevealed.value &&
+            (customizationLogoUrl ? (
+              // An uploaded image can't play the seed animation, so it fades
+              // in at the moment the animation would have started.
+              <img
+                className="sb-today-welcome-screen-logo-image"
+                src={customizationLogoUrl}
+                alt=""
+              />
+            ) : (
+              <SeedBibleIcon animated="always" aria-hidden="true" />
+            ))}
         </div>
       )}
       <div className="sb-today-welcome-screen-heading">
