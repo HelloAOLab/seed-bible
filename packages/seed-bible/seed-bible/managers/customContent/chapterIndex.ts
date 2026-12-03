@@ -199,6 +199,10 @@ export function buildChapterRecord(
       ...(item.image ? { image: item.image } : {}),
       ...(author ? { author } : {}),
       categoryIds: item.categoryIds,
+      ...(item.metadata?.language ? { language: item.metadata.language } : {}),
+      ...(item.filter && item.filter !== "default"
+        ? { filter: item.filter }
+        : {}),
       verses,
       reference:
         verses.length === 0

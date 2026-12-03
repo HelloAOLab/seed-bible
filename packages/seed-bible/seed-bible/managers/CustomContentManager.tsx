@@ -27,6 +27,7 @@ import {
 } from "./customContent/importApi";
 import type { ContentImportService } from "./customContent/importClient";
 import type { ImportEntry } from "./customContent/importEntries";
+import { isShownToReader } from "./customContent/language";
 import type { MappedPlaylistVideo } from "./customContent/youtubePlaylist";
 import { normalizeContentUrl } from "./customContent/normalizeUrl";
 import { trimSiteName } from "./customContent/titles";
@@ -58,6 +59,8 @@ import {
   type ContentChapterEntry,
   type ContentChapterIndex,
   type ContentItem,
+  type ContentItemFilter,
+  type ContentItemMetadata,
   type ContentLibraryManifest,
   type ContentSiteSource,
   type ContentReference,
@@ -76,6 +79,10 @@ export interface ContentItemInput {
   author?: string;
   categoryIds: string[];
   references: ContentReference[];
+  /** The language the content is in. Empty clears it; absent keeps the item's. */
+  language?: string;
+  /** Who sees it (see {@link ContentItemFilter}). Absent keeps the item's. */
+  filter?: ContentItemFilter;
   /**
    * `false` opens a video in a pop-up instead of playing it in the reader.
    * Absent keeps what the item had.
@@ -328,6 +335,11 @@ export function createCustomContentManager(deps: {
   chats: Pick<ChatsManager, "providers">;
   /** The import worker. Without one, bulk import is off and publishing happens in the browser. */
   importService?: ContentImportService | null;
+  /**
+   * The reader's app language. Discover leaves out items in a language that
+   * matches neither this nor the Bible translation being read.
+   */
+  uiLanguage?: ReadonlySignal<string>;
   importPollMs?: number;
 }): CustomContentManager {
   const { os, login, customizations, discover, chats } = deps;
@@ -915,6 +927,16 @@ export function createCustomContentManager(deps: {
       const now = Date.now();
       const knownCategories = new Set(current.categories.map((c) => c.id));
       const wasPublished = before?.status === "published";
+      const metadata: ContentItemMetadata = { ...before?.metadata };
+      if (input.language !== undefined) {
+        const language = input.language.trim();
+        if (language) {
+          metadata.language = language;
+        } else {
+          delete metadata.language;
+        }
+      }
+      const filter = input.filter ?? before?.filter;
       const shouldPublish = options.publish ?? wasPublished;
       const parsed = contentItemSchema.safeParse({
         id: before?.id ?? `item_${uuid()}`,
@@ -937,6 +959,8 @@ export function createCustomContentManager(deps: {
         ...(before?.mediaUrl && before.url === url
           ? { mediaUrl: before.mediaUrl }
           : {}),
+        ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+        ...(filter && filter !== "default" ? { filter } : {}),
         // Only the opt-out is stored; playing inline is the default. Like the
         // embedded video, it was chosen for the old link, so a new one drops it.
         ...((input.playInline ??
@@ -1747,7 +1771,7 @@ export function createCustomContentManager(deps: {
       id: `custom-content:${record}`,
       title: library.name,
       description: "Content from this Custom Branding's library.",
-      discover: async ({ book, chapter }) => {
+      discover: async ({ book, chapter, language }) => {
         const key = contentChapterKey(book, chapter);
         if (!index.chapters[key]) {
           return [];
@@ -1760,9 +1784,13 @@ export function createCustomContentManager(deps: {
         // A publish running while this reads can move an entry to another
         // page, so the same item may turn up twice.
         const seen = new Set<string>();
+        // Discover keeps answers per UI language as well as per translation,
+        // so reading the UI language here can't serve a stale answer.
+        const readerLanguages = [language, deps.uiLanguage?.peek() ?? ""];
         const entries = pages
           .flat()
-          .filter((entry) => !seen.has(entry.itemId) && seen.add(entry.itemId));
+          .filter((entry) => !seen.has(entry.itemId) && seen.add(entry.itemId))
+          .filter((entry) => isShownToReader(entry, readerLanguages));
         return entries.map((entry): DiscoverContentResult => {
           const primary = entry.categoryIds.find((id) => known.has(id));
           return {
