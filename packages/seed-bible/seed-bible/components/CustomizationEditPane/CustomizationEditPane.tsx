@@ -113,6 +113,7 @@ import {
   studioRoleLabel,
 } from "./CustomizationPeopleView";
 import { CustomizationAnalyticsView } from "./CustomizationAnalyticsView";
+import { CustomizationAboutFields } from "./CustomizationAboutFields";
 import { TextField, TextInput } from "../TextField/TextField";
 import "../Field/Field.css";
 
@@ -1231,6 +1232,8 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
         >
           <DefaultTranslationPickerMenuContent state={state} />
         </ContextMenuWithButton>
+
+        <CustomizationAboutFields key={record.id} state={state} />
       </section>
     </div>
   );

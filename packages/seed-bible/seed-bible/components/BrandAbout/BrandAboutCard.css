@@ -1,0 +1,136 @@
+.sb-brand-about {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  color: var(--sb-font-color);
+  font-family: var(--sb-font-family);
+}
+
+.sb-brand-about-main,
+.sb-brand-about-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.sb-brand-about-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.sb-brand-about-logo {
+  width: 3rem;
+  height: 3rem;
+  flex: none;
+  border-radius: var(--sb-radius-full);
+  border: 1px solid var(--sb-divider-color);
+  object-fit: cover;
+}
+
+.sb-brand-about-name {
+  margin: 0;
+  font-size: var(--sb-font-size-16);
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+h2.sb-brand-about-name {
+  font-size: var(--sb-font-size-22);
+}
+
+.sb-brand-about-description {
+  margin: 0;
+  font-size: var(--sb-font-size-14);
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.sb-brand-about-website {
+  width: 100%;
+}
+
+.sb-brand-about-links,
+.sb-brand-about-contact {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sb-brand-about-links {
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-md);
+  overflow: hidden;
+}
+
+.sb-brand-about-links li + li {
+  border-top: 1px solid var(--sb-divider-color);
+}
+
+.sb-brand-about-link {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.625rem 0.75rem;
+  color: var(--sb-font-color);
+  text-decoration: none;
+  font-size: var(--sb-font-size-14);
+}
+
+.sb-brand-about-link:hover {
+  background: color-mix(in srgb, var(--sb-font-color), transparent 94%);
+}
+
+.sb-brand-about-link:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: -2px;
+}
+
+.sb-brand-about-link-icon {
+  color: var(--sb-primary-color);
+}
+
+.sb-brand-about-link-label {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.sb-brand-about-link-external {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 1rem;
+  opacity: 0.55;
+}
+
+.sb-brand-about-contact {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  font-size: var(--sb-font-size-13);
+}
+
+.sb-brand-about-contact li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.sb-brand-about-contact .material-symbols-outlined {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 1.125rem;
+  opacity: 0.7;
+}
+
+.sb-brand-about-contact a {
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+.sb-brand-about-address {
+  white-space: pre-line;
+}

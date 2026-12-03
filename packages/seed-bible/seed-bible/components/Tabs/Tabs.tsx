@@ -1,4 +1,5 @@
 import { Popover } from "../Popover/Popover";
+import { SidebarBrandLogo } from "../BrandAbout/SidebarBrandLogo";
 import { EmptyState } from "../EmptyState/EmptyState";
 import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./Tabs.inline.css";
@@ -954,7 +955,6 @@ export function TabsHeader(props: TabsHeaderProps) {
   const isAwake = settings.settings.value.keepScreenAwake;
   const activeCustomization = customizations.activeCustomization.value;
   const activeLogoUrl = activeCustomization?.logoUrl;
-  const activeWebsiteUrl = activeCustomization?.websiteUrl;
   const { t } = useI18n();
   const layoutAnchorRef = useRef<HTMLDivElement | null>(null);
   const layoutTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -975,34 +975,12 @@ export function TabsHeader(props: TabsHeaderProps) {
           }
         />
 
-        {activeLogoUrl && activeWebsiteUrl ? (
-          <a
-            className="sb-sidebar-logo sb-tab-user-icon sb-tab-user-icon-has-image"
-            href={activeWebsiteUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={t("customization-website-link", {
-              defaultValue: "{{name}} website",
-              name: activeCustomization?.name,
-            })}
-          >
-            <img
-              className="sb-tab-user-icon-image"
-              src={activeLogoUrl}
-              alt=""
-            />
-          </a>
-        ) : activeLogoUrl ? (
-          <span
-            className="sb-sidebar-logo sb-tab-user-icon sb-tab-user-icon-has-image"
-            aria-hidden="true"
-          >
-            <img
-              className="sb-tab-user-icon-image"
-              src={activeLogoUrl}
-              alt=""
-            />
-          </span>
+        {activeCustomization && activeLogoUrl ? (
+          <SidebarBrandLogo
+            customization={activeCustomization}
+            logoUrl={activeLogoUrl}
+            isMobile={state.app.isMobile.value}
+          />
         ) : (
           branding?.logo &&
           branding?.websiteUrl && (

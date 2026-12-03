@@ -1,0 +1,26 @@
+.sb-sidebar-logo-button {
+  padding: 0;
+  cursor: pointer;
+}
+
+.sb-sidebar-logo-button[aria-expanded="true"],
+.sb-sidebar-logo-button:focus-visible {
+  outline: 3px solid
+    color-mix(in srgb, var(--sb-primary-color), transparent 60%);
+  outline-offset: 2px;
+}
+
+.sb-brand-about-popover {
+  width: min(21rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 6rem);
+  overflow-y: auto;
+  padding: 1rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-reader-background);
+  box-shadow: var(--sb-shadow-popover);
+}
+
+.sb-brand-about-sheet .sb-brand-about {
+  padding: 0.25rem 1rem 1.25rem;
+}
