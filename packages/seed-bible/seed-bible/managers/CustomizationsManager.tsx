@@ -36,6 +36,7 @@ import {
   type ThemeOverrides,
 } from "./ThemeManager";
 import { toShareableUrl } from "../app/publicLinks";
+import { parseTypedUrl } from "./typedUrl";
 
 export const CUSTOMIZATION_MARKER = "publicRead:seedBibleCustomization";
 
@@ -490,6 +491,8 @@ function isCustomizationIconId(id: string): id is CustomizationIconId {
   return (CUSTOMIZATION_ICON_IDS as readonly string[]).includes(id);
 }
 
+const MAX_WEBSITE_URL_LENGTH = 1024;
+
 const customizationSchema = z
   .object({
     id: z.string().min(1),
@@ -499,6 +502,12 @@ const customizationSchema = z
     defaultDarkVariantId: z.string().min(1).optional(),
     defaultVariantId: z.string().min(1),
     logoUrl: z.url().max(1024).optional().nullable(),
+    // A bad saved address drops just the link, not the whole customization.
+    websiteUrl: z
+      .url({ protocol: /^https?$/ })
+      .max(MAX_WEBSITE_URL_LENGTH)
+      .optional()
+      .catch(undefined),
     /**
      * Uploaded SVG URLs replacing app icons, keyed by `CustomizationIconId`.
      * Keys are left as plain strings so a record carrying an icon id this
@@ -659,6 +668,8 @@ export interface SeedBibleCustomization {
   defaultVariantId: string;
 
   logoUrl?: string | null;
+  /** The organization's own website, which the sidebar logo links to. Absent means the logo isn't a link. */
+  websiteUrl?: string;
   /** Uploaded SVG URLs replacing app icons. An id with no entry keeps the app's own icon. */
   icons?: CustomizationIcons;
   /**
@@ -963,6 +974,26 @@ function withFileUrls(
         }
       : {}),
   };
+}
+
+/**
+ * A website address as the customization's owner typed it, as the URL to
+ * save, or null when it isn't a public http(s) site. A bare word like
+ * "church" is rejected rather than read as `https://church/`.
+ */
+export function parseWebsiteUrl(input: string): string | null {
+  const url = parseTypedUrl(input);
+  if (
+    !url ||
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.username ||
+    url.password ||
+    !url.hostname.includes(".") ||
+    url.href.length > MAX_WEBSITE_URL_LENGTH
+  ) {
+    return null;
+  }
+  return url.href;
 }
 
 /** Data read from a record or a page, as a customization, or null when it isn't one. */
@@ -1369,6 +1400,8 @@ export interface CustomizationsManager {
   updateEditingName: (name: string) => void;
   /** Sets (or clears, given `null`) the draft's default translation. No-op with no open draft. */
   updateEditingDefaultTranslationId: (translationId: string | null) => void;
+  /** Sets the draft's website link; null removes it. Takes a URL from `parseWebsiteUrl`. */
+  updateEditingWebsiteUrl: (url: string | null) => void;
   /**
    * Points the open draft at a content library record (or at none), and
    * saves it right away: the library already exists by then, so the pointer
@@ -2500,6 +2533,19 @@ export function createCustomizationsManager(
     editingCustomization.value = {
       ...current,
       defaultTranslationId: translationId ?? undefined,
+      updatedAt: Date.now(),
+    };
+    scheduleAutoSave();
+  };
+
+  const updateEditingWebsiteUrl = (url: string | null): void => {
+    const current = editingCustomization.value;
+    if (!current) {
+      return;
+    }
+    editingCustomization.value = {
+      ...current,
+      websiteUrl: url ?? undefined,
       updatedAt: Date.now(),
     };
     scheduleAutoSave();
@@ -3751,6 +3797,7 @@ export function createCustomizationsManager(
     getAnalytics,
     updateEditingName,
     updateEditingDefaultTranslationId,
+    updateEditingWebsiteUrl,
     setEditingContentRecordName,
     removeEditingLogo,
     addEditingVariant,

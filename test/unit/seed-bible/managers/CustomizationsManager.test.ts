@@ -18,6 +18,7 @@ import {
   lightenColor,
   MAX_CUSTOM_ICON_BYTES,
   MIN_READABLE_CONTRAST_RATIO,
+  parseWebsiteUrl,
   SECONDARY_LIGHTEN_AMOUNT,
   TERTIARY_LIGHTEN_AMOUNT,
   type InitialCustomizationSeed,
@@ -285,6 +286,57 @@ describe("CustomizationsManager", () => {
     expect(warnSpy).not.toHaveBeenCalled();
     expect(manager.customizations.value).toHaveLength(1);
     expect(manager.customizations.value[0]).not.toHaveProperty("active");
+  });
+
+  it("load() keeps a customization whose saved website isn't a web link, without the link", async () => {
+    listAllDataByMarkerMock.mockResolvedValue({
+      success: true,
+      items: [
+        {
+          address: "customization_bad-website",
+          data: {
+            id: "customization_bad-website",
+            name: "Bad website",
+            variants: [
+              {
+                id: "variant_a",
+                name: "Default",
+                themes: {},
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            ],
+            defaultVariantId: "variant_a",
+            logoUrl: null,
+            websiteUrl: "javascript:alert(1)",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      ],
+    });
+    const { manager } = createManager();
+
+    await manager.load();
+
+    expect(manager.customizations.value).toHaveLength(1);
+    expect(manager.customizations.value[0]?.websiteUrl).toBeUndefined();
+  });
+
+  it("saves the website link set on the draft, and removes it when cleared", async () => {
+    const { manager } = createManager();
+    const created = await manager.create();
+    manager.startEditing(created.id);
+
+    manager.updateEditingWebsiteUrl("https://example.org/");
+    await manager.saveEditingCustomization();
+    expect(recordDataMock.mock.calls.at(-1)?.[2].websiteUrl).toBe(
+      "https://example.org/"
+    );
+
+    manager.updateEditingWebsiteUrl(null);
+    await manager.saveEditingCustomization();
+    expect(recordDataMock.mock.calls.at(-1)?.[2].websiteUrl).toBeUndefined();
   });
 
   it("load() defaults extensionSettings to {} for a record persisted before the field existed", async () => {
@@ -5224,5 +5276,30 @@ describe("CustomizationsManager", () => {
         ).rejects.toMatchObject({ code: "not_authorized" });
       });
     });
+  });
+});
+
+describe("parseWebsiteUrl", () => {
+  it.each([
+    ["example.org", "https://example.org/"],
+    ["  https://example.org/about  ", "https://example.org/about"],
+    [
+      "http://church.example.com/visit?x=1",
+      "http://church.example.com/visit?x=1",
+    ],
+  ])("reads %j as %j", (input, expected) => {
+    expect(parseWebsiteUrl(input)).toBe(expected);
+  });
+
+  it.each([
+    "",
+    "church",
+    "our church",
+    "javascript:alert(1)",
+    "ftp://example.org",
+    "https://user:pass@example.org",
+    `https://example.org/${"a".repeat(1100)}`,
+  ])("rejects %j", (input) => {
+    expect(parseWebsiteUrl(input)).toBeNull();
   });
 });

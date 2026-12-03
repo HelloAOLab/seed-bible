@@ -952,7 +952,9 @@ export function TabsHeader(props: TabsHeaderProps) {
   const { branding } = useAppConfig();
   const { sidebar, settings, customizations } = state;
   const isAwake = settings.settings.value.keepScreenAwake;
-  const activeLogoUrl = customizations.activeCustomization.value?.logoUrl;
+  const activeCustomization = customizations.activeCustomization.value;
+  const activeLogoUrl = activeCustomization?.logoUrl;
+  const activeWebsiteUrl = activeCustomization?.websiteUrl;
   const { t } = useI18n();
   const layoutAnchorRef = useRef<HTMLDivElement | null>(null);
   const layoutTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -973,7 +975,24 @@ export function TabsHeader(props: TabsHeaderProps) {
           }
         />
 
-        {activeLogoUrl ? (
+        {activeLogoUrl && activeWebsiteUrl ? (
+          <a
+            className="sb-sidebar-logo sb-tab-user-icon sb-tab-user-icon-has-image"
+            href={activeWebsiteUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t("customization-website-link", {
+              defaultValue: "{{name}} website",
+              name: activeCustomization?.name,
+            })}
+          >
+            <img
+              className="sb-tab-user-icon-image"
+              src={activeLogoUrl}
+              alt=""
+            />
+          </a>
+        ) : activeLogoUrl ? (
           <span
             className="sb-sidebar-logo sb-tab-user-icon sb-tab-user-icon-has-image"
             aria-hidden="true"
