@@ -540,11 +540,10 @@ const customizationSchema = z
     updatedAt: z.number(),
     /**
      * Per-extension availability while this customization is active,
-     * keyed by extension id. Every id must reference the app's own known
-     * extension catalog — never a URL or other free-form identity, since
-     * `auto-installed` installs with no confirmation step. An id with no
-     * entry here follows `defaultExtensionAvailability`. Only ever written
-     * from the select in CustomizationEditExtensionsView.
+     * keyed by extension id: one built into the app, or one from a set in
+     * `extensionSets`. An id with no entry here follows
+     * `defaultExtensionAvailability`. Only ever written from the select in
+     * CustomizationEditExtensionsView.
      */
     extensionSettings: z
       .record(z.string(), extensionAvailabilitySchema)
@@ -557,6 +556,23 @@ const customizationSchema = z
     defaultExtensionAvailability: z
       .enum(DEFAULT_EXTENSION_AVAILABILITY_VALUES)
       .optional(),
+    /**
+     * Links to hosted extension sets (see `ExtensionManager`'s
+     * `discoverExtensionSet`) whose extensions this customization offers
+     * alongside the built-in ones. Their extensions always run sandboxed, so
+     * even an `auto-installed` one asks each viewer to approve its
+     * permissions before it runs. Each link keeps the ids of the extensions
+     * the author was offered from it, so removing the link can clear what
+     * was set for them even when the link no longer loads.
+     */
+    extensionSets: z
+      .array(
+        z.object({
+          url: z.string(),
+          extensionIds: z.array(z.string()).default([]),
+        })
+      )
+      .default([]),
     /**
      * Default values this customization sets for extension settings
      * (`ExtensionMeta.settings`), keyed by extension id then setting name.
@@ -610,6 +626,13 @@ export interface CustomizationThemeVariant {
   updatedAt: number;
 }
 
+/** A hosted extension set a customization links to. */
+export interface CustomizationExtensionSet {
+  url: string;
+  /** The extensions found at `url` that the author has been offered or has set something for. */
+  extensionIds: string[];
+}
+
 export interface SeedBibleCustomization {
   id: string;
   name: string;
@@ -656,6 +679,8 @@ export interface SeedBibleCustomization {
   extensionSettings: Record<string, ExtensionAvailability>;
   /** Availability of every extension with no entry in `extensionSettings`. Absent means "available". */
   defaultExtensionAvailability?: DefaultExtensionAvailability;
+  /** Links to hosted extension sets whose extensions this customization offers, each with the ids it supplied. Absent means none. */
+  extensionSets?: CustomizationExtensionSet[];
   /** Per-extension setting defaults while this customization is active. An extension/key with no entry has no default here. */
   extensionSettingDefaults: Record<
     string,
@@ -1250,6 +1275,8 @@ export interface CustomizationsManager {
    * nothing is active.
    */
   activeExtensionIds: ReadonlySignal<string[]>;
+  /** The extension set links the active customization offers extensions from. Empty when nothing is active. */
+  activeExtensionSetUrls: ReadonlySignal<string[]>;
   /**
    * A customization loaded via the `?customization={recordName}.{id}` share
    * link, if any. Used by `activeCustomization` whenever there's no
@@ -1434,6 +1461,19 @@ export interface CustomizationsManager {
   setEditingDefaultExtensionAvailability: (
     availability: DefaultExtensionAvailability
   ) => void;
+  /**
+   * Adds an extension set link to the draft, or adds more of its
+   * extensions to one it has, recording `extensionIds` (extensions found
+   * there) under it and making each available unless the draft already sets
+   * it. No-op with no open draft.
+   */
+  addEditingExtensionSetUrl: (url: string, extensionIds: string[]) => void;
+  /**
+   * Removes an extension set link from the draft, along with the
+   * availability and setting defaults of the extensions recorded under it,
+   * except any another of its links also supplies. No-op with no open draft.
+   */
+  removeEditingExtensionSetUrl: (url: string) => void;
   /** The active customization's effective availability for an extension id. "available" when nothing is active; its default when the id has no explicit entry. */
   getActiveExtensionAvailability: (
     extensionId: string
@@ -1893,6 +1933,10 @@ export function createCustomizationsManager(
     return Array.from(new Set([...autoInstalled, ...validExtra]));
   });
 
+  const activeExtensionSetUrls = computed<string[]>(
+    () => activeCustomization.value?.extensionSets?.map((set) => set.url) ?? []
+  );
+
   const selectedVariantId = computed<string | null>(() => {
     const locator = activeCustomizationLocator.value;
     const previous = previousActiveLocator.value;
@@ -2204,6 +2248,7 @@ export function createCustomizationsManager(
       createdAt: now,
       updatedAt: now,
       extensionSettings: { ...NEW_CUSTOMIZATION_EXTENSION_SETTINGS },
+      extensionSets: [],
       extensionSettingDefaults: {},
       extensionSensitiveProxies: {},
     });
@@ -3093,6 +3138,70 @@ export function createCustomizationsManager(
     scheduleAutoSave();
   };
 
+  const addEditingExtensionSetUrl = (
+    url: string,
+    extensionIds: string[]
+  ): void => {
+    const current = editingCustomization.value;
+    if (!current) {
+      return;
+    }
+    // Explicit, so a draft whose default is "hidden" still offers what the
+    // author just went to the trouble of linking.
+    const nextSettings = { ...current.extensionSettings };
+    for (const id of extensionIds) {
+      nextSettings[id] ??= "available";
+    }
+    const sets = current.extensionSets ?? [];
+    const existing = sets.find((set) => set.url === url);
+    const nextSet: CustomizationExtensionSet = {
+      url,
+      extensionIds: Array.from(
+        new Set([...(existing?.extensionIds ?? []), ...extensionIds])
+      ),
+    };
+    editingCustomization.value = {
+      ...current,
+      extensionSets: existing
+        ? sets.map((set) => (set === existing ? nextSet : set))
+        : [...sets, nextSet],
+      extensionSettings: nextSettings,
+      updatedAt: Date.now(),
+    };
+    scheduleAutoSave();
+  };
+
+  const removeEditingExtensionSetUrl = (url: string): void => {
+    const current = editingCustomization.value;
+    if (!current) {
+      return;
+    }
+    const sets = current.extensionSets ?? [];
+    const remaining = sets.filter((set) => set.url !== url);
+    const stillLinked = new Set(remaining.flatMap((set) => set.extensionIds));
+    const nextSettings = { ...current.extensionSettings };
+    const nextDefaults = { ...current.extensionSettingDefaults };
+    for (const set of sets) {
+      if (set.url !== url) {
+        continue;
+      }
+      for (const id of set.extensionIds) {
+        if (!stillLinked.has(id)) {
+          delete nextSettings[id];
+          delete nextDefaults[id];
+        }
+      }
+    }
+    editingCustomization.value = {
+      ...current,
+      extensionSets: remaining,
+      extensionSettings: nextSettings,
+      extensionSettingDefaults: nextDefaults,
+      updatedAt: Date.now(),
+    };
+    scheduleAutoSave();
+  };
+
   const getActiveExtensionAvailability = (
     extensionId: string
   ): ExtensionAvailability =>
@@ -3618,6 +3727,7 @@ export function createCustomizationsManager(
     getPreviewVariant,
     resolveEditingVariantTheme,
     activeExtensionIds,
+    activeExtensionSetUrls,
     linkedCustomization,
     initialCustomizationLoadPromise,
     initialCustomizationLoadSettled,
@@ -3660,6 +3770,8 @@ export function createCustomizationsManager(
     selectActiveVariant,
     setEditingExtensionAvailability,
     setEditingDefaultExtensionAvailability,
+    addEditingExtensionSetUrl,
+    removeEditingExtensionSetUrl,
     getActiveExtensionAvailability,
     setEditingExtensionSettingDefault,
     clearEditingExtensionSettingDefault,

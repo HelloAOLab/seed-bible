@@ -1834,5 +1834,9 @@
   "published-extension-version": "Version {{version}}",
   "published-extension-options": "Options for {{title}}",
   "your-content-empty-extensions": "Extensions you publish to your account will show up here.",
-  "published-extensions-load-failed": "Couldn't load your published extensions. Please try again."
+  "published-extensions-load-failed": "Couldn't load your published extensions. Please try again.",
+  "extension-availability-auto-installed-linked-hint": "Offered to everyone automatically; each person approves its permissions",
+  "customization-extension-links": "Extensions from links",
+  "customization-extension-link-empty": "No extensions found at this link right now",
+  "customization-extension-link-remove": "Remove link"
 }

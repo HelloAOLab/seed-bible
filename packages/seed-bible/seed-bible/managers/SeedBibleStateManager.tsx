@@ -1265,10 +1265,18 @@ export function createSeedBibleState(
   effect(() => {
     const active = customizations.activeCustomization.value;
     const targetIds = active ? customizations.activeExtensionIds.value : null;
+    const setUrls = customizations.activeExtensionSetUrls.value;
     if (targetIds === null && !hasEnteredCustomizationExtensionMode) {
       return;
     }
-    const key = targetIds === null ? "default" : [...targetIds].sort().join("");
+    const key =
+      targetIds === null
+        ? "default"
+        : JSON.stringify([
+            active?.id,
+            [...targetIds].sort(),
+            [...setUrls].sort(),
+          ]);
     if (key === previousExtensionTargetKey) {
       return;
     }
@@ -1276,7 +1284,10 @@ export function createSeedBibleState(
     if (targetIds !== null) {
       hasEnteredCustomizationExtensionMode = true;
     }
-    void extensions.reconcileInstalledExtensions(targetIds);
+    void extensions.reconcileInstalledExtensions(targetIds, {
+      extensionSetUrls: setUrls,
+      scope: active?.id,
+    });
   });
   const search = createSearchManager();
 

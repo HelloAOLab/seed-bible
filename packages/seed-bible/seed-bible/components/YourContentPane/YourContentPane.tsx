@@ -62,7 +62,7 @@ import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal
 import { Spinner } from "../Spinner/Spinner";
 import { ReadingPlanOptionsMenu } from "../ReadingPlansPane/ReadingPlanOptionsMenu";
 import { useI18n, type I18nHook } from "../../i18n";
-import { FilterPills } from "../FilterPills/FilterPills";
+import { Select } from "../Select/Select";
 import { UserImagesGrid } from "./UserImages";
 import {
   PublishedExtensionsList,
@@ -936,10 +936,10 @@ function readingPlanStatusLabel(
  * The "Your content" screen (issue #1553): everything the reader has made —
  * annotations, highlights, saves, bookmarks, playlists, reading plans, branding
  * customizations, uploaded images and published extensions — in one place,
- * filtered by a search box and a row of chips.
+ * filtered by a search box and a dropdown.
  *
  * "All" shows the first few of each section with a "See all" that switches
- * the chips to that one section in full.
+ * the filter dropdown to that one section in full.
  */
 export function YourContentPane(props: YourContentScreenProps) {
   const { state, onOpenPassage } = props;
@@ -965,7 +965,7 @@ export function YourContentPane(props: YourContentScreenProps) {
   }, []);
 
   // Bookmarks load on sign-in by themselves; asking again here retries one
-  // that failed then. Tracked so the Bookmarks chip can tell "none yet" from
+  // that failed then. Tracked so the Bookmarks filter can tell "none yet" from
   // "still loading" and "couldn't load" — the list is empty in all three.
   const bookmarksLoad = useSignal<"loading" | "loaded" | "failed">("loading");
   const loadBookmarks = () => {
@@ -1150,7 +1150,7 @@ export function YourContentPane(props: YourContentScreenProps) {
         }
       : undefined;
 
-  const chipLabel = (value: ContentFilter): string => {
+  const filterLabel = (value: ContentFilter): string => {
     switch (value) {
       case "all":
         return t("all", { defaultValue: "All" });
@@ -1188,14 +1188,14 @@ export function YourContentPane(props: YourContentScreenProps) {
   };
 
   /**
-   * Nothing to show *for the chip that's selected*. Counting every section
+   * Nothing to show *for the filter that's selected*. Counting every section
    * instead would leave a chosen-but-empty section as a blank screen, because
    * the sections it isn't showing still had content.
    */
   const stillSearching =
     needle.length > 0 && yourContent.isReadingHighlightVerseText.value;
 
-  // Only the Bookmarks chip waits on bookmarks: under "all" they are one
+  // Only the Bookmarks filter waits on bookmarks: under "all" they are one
   // section among many, and simply appear when they arrive.
   const onBookmarksChip = filter === "bookmarks" && !!userId;
   const bookmarksPending = onBookmarksChip && bookmarksLoad.value === "loading";
@@ -1204,7 +1204,7 @@ export function YourContentPane(props: YourContentScreenProps) {
     bookmarksLoad.value === "failed" &&
     sectionCounts.bookmarks === 0;
 
-  // Likewise only the Extensions chip waits on, or reports, its own list.
+  // Likewise only the Extensions filter waits on, or reports, its own list.
   const onExtensionsChip = filter === "extensions" && !!userId;
   const extensionsStatus = publishedExtensions.status.value;
   const extensionsPending =
@@ -1293,7 +1293,6 @@ export function YourContentPane(props: YourContentScreenProps) {
         />
 
         <div className="sb-content-toolbar">
-          {/* Outside the chip strip so it stays put while the chips scroll. */}
           <ContextMenuWithButton
             buttonClassName="sb-content-create"
             trigger={(menu) => (
@@ -1340,20 +1339,23 @@ export function YourContentPane(props: YourContentScreenProps) {
 
           <span className="sb-content-toolbar-divider" aria-hidden="true" />
 
-          <FilterPills
+          <Select
+            size="sm"
             className="sb-content-filters"
             aria-label={t("your-content-filters", {
               defaultValue: "Filter your content",
             })}
-            options={CONTENT_FILTERS.map((value) => ({
-              value,
-              label: chipLabel(value),
-            }))}
             value={filter}
-            onChange={(value) => {
-              yourContent.filter.value = value;
+            onValueChange={(value) => {
+              yourContent.filter.value = value as ContentFilter;
             }}
-          />
+          >
+            {CONTENT_FILTERS.map((value) => (
+              <option key={value} value={value}>
+                {filterLabel(value)}
+              </option>
+            ))}
+          </Select>
         </div>
 
         {status === "loading" ||
