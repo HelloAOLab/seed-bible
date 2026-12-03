@@ -13,7 +13,6 @@ import type {
   DiscoverContentResult,
   DiscoverProvider,
 } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
-import { PlaylistLinkContent } from "seed-bible/components";
 import { parseContentClassification } from "@packages/seed-bible/seed-bible/managers/customContent/classify";
 import { rankResultsForChapter, searchApologistContent } from "./search";
 import {
@@ -623,15 +622,7 @@ export default function initApologistExtension() {
                 // Results are grouped by author in the Discover pane.
                 author: author ?? item.source ?? item.author ?? providerName,
                 image: item.image,
-                onClick: () => {
-                  context.modals.openModal({
-                    id: `apologist-content-${item.id}`,
-                    title: item.title,
-                    content: () => (
-                      <PlaylistLinkContent url={item.url} title={item.title} />
-                    ),
-                  });
-                },
+                media: { url: item.url },
               })
             );
           },

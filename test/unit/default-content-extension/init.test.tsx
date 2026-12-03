@@ -5,6 +5,7 @@ import {
   createDiscoverManager,
   type DiscoverResult,
 } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import {
   setupExtensionContext,
@@ -58,7 +59,7 @@ const { findDiscoveredContentForChapter } =
   await import("@packages/default-content-extension/ext_DefaultContent/discoveredContent");
 
 function createFakeContext(): SeedBibleState {
-  const modals = { openModal: vi.fn() };
+  const modals = createModalManager();
   return {
     discover: createDiscoverManager({ modals }),
     modals,
@@ -131,7 +132,7 @@ describe("initDefaultContentExtension", () => {
       author: "Curated Author",
       url: "https://youtu.be/abc123",
     });
-    expect(context.modals.openModal).not.toHaveBeenCalled();
+    expect(context.modals.modals.value).toEqual([]);
   });
 
   it("opens a curated video in a pop-up when it's set not to play inline", async () => {
@@ -141,13 +142,12 @@ describe("initDefaultContentExtension", () => {
     await clickFirstCard(context, "default-content-extension");
 
     expect(context.discover.inlineVideo.value).toBeNull();
-    const openModal = context.modals.openModal as Mock;
-    expect(openModal).toHaveBeenCalledTimes(1);
-    const modal = openModal.mock.calls[0]![0];
+    expect(context.modals.modals.value).toHaveLength(1);
+    const modal = context.modals.modals.value[0]!;
 
     expect(modal.title).toBe("Curated Title");
     act(() => {
-      render(modal.content(), container);
+      render(<>{modal.content({ t: (key) => key })}</>, container);
     });
     expect(container.querySelector("iframe")?.getAttribute("src")).toBe(
       "https://www.youtube.com/embed/abc123"
@@ -161,7 +161,7 @@ describe("initDefaultContentExtension", () => {
     await clickFirstCard(context, "default-content-extension");
 
     expect(context.discover.inlineVideo.value).toBeNull();
-    expect(context.modals.openModal).toHaveBeenCalledTimes(1);
+    expect(context.modals.modals.value).toHaveLength(1);
   });
 
   it("plays a Bible Project video's mp4 in the reader", async () => {
@@ -175,6 +175,6 @@ describe("initDefaultContentExtension", () => {
       author: "Bible Project",
       url: "https://example.com/bp-video.mp4",
     });
-    expect(context.modals.openModal).not.toHaveBeenCalled();
+    expect(context.modals.modals.value).toEqual([]);
   });
 });

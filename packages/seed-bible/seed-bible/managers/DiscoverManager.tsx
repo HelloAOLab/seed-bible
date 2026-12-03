@@ -367,19 +367,19 @@ function registerById<T extends { id: string }>(
 }
 
 /**
- * App state the manager reads when a video starts playing inline. Functions
- * rather than signals because the tabs and the layout are set up after this
+ * What the manager uses when a discovered item is opened. The tab and layout
+ * are functions rather than signals because they are set up after this
  * manager, which the tabs manager needs.
  */
 export interface DiscoverManagerOptions {
   selectedTabId?: () => string | null;
   isCompactReader?: () => boolean;
   /** Where media that doesn't play inline opens. */
-  modals?: Pick<ModalManager, "openModal">;
+  modals: Pick<ModalManager, "openModal">;
 }
 
 export function createDiscoverManager(
-  options: DiscoverManagerOptions = {}
+  options: DiscoverManagerOptions
 ): DiscoverManager {
   const providers = signal<readonly DiscoverProvider[]>([]);
   const registeredContentTypes = signal<
@@ -487,7 +487,14 @@ export function createDiscoverManager(
         view.value = null;
       }
       const tabId = options.selectedTabId?.() ?? null;
-      if (inlineVideo.peek()?.id === video.id) {
+      const current = inlineVideo.peek();
+      if (current?.id === video.id) {
+        // The same video can be listed by two sources under different titles:
+        // show the one just clicked. The player is keyed on the id and the
+        // start count, so this doesn't reload it.
+        if (current.title !== video.title || current.author !== video.author) {
+          inlineVideo.value = video;
+        }
         // Played again from another tab's Discover panel it moves there, and
         // tapped again while paused it plays; playing already, it's left be.
         const moved = tabId !== inlineVideoTabId.peek();
@@ -516,7 +523,7 @@ export function createDiscoverManager(
       playInline({ id, title, url: media.url, author });
       return;
     }
-    options.modals?.openModal({
+    options.modals.openModal({
       id,
       title,
       content: () => <PlaylistLinkContent url={media.url} title={title} />,

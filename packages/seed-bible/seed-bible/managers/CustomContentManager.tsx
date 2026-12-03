@@ -937,8 +937,10 @@ export function createCustomContentManager(deps: {
         ...(before?.mediaUrl && before.url === url
           ? { mediaUrl: before.mediaUrl }
           : {}),
-        // Only the opt-out is stored; playing inline is the default.
-        ...((input.playInline ?? before?.playInline) === false
+        // Only the opt-out is stored; playing inline is the default. Like the
+        // embedded video, it was chosen for the old link, so a new one drops it.
+        ...((input.playInline ??
+          (before?.url === url ? before.playInline : undefined)) === false
           ? { playInline: false }
           : {}),
         ...(before?.origin ? { origin: before.origin } : {}),
@@ -1779,7 +1781,7 @@ export function createCustomContentManager(deps: {
             image: entry.image,
             media: {
               url: entry.mediaUrl ?? entry.url,
-              playInline: entry.mediaKind === "link" ? false : entry.playInline,
+              playInline: entry.playInline,
             },
           };
         });

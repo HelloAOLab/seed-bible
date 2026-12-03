@@ -255,6 +255,52 @@ describe("CustomContentManager", () => {
       ]);
     });
 
+    it("plays a video item again once its link changes, dropping the old link's pop-up choice", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const saved = await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=abc123",
+        playInline: false,
+      });
+      await owner.customContent.saveItem({
+        ...saved,
+        url: "https://www.youtube.com/watch?v=xyz789",
+        playInline: undefined,
+      });
+
+      const reader = await readerOf(server, owner.customizationId);
+      const [result] = await discoverContent(reader.discover, "JHN", 10);
+      result!.onClick!();
+      expect(reader.discover.inlineVideo.value?.url).toBe(
+        "https://www.youtube.com/watch?v=xyz789"
+      );
+      expect(reader.modals.modals.value).toEqual([]);
+    });
+
+    it("decides from the link whether an item is a video, not from the type saved when it was published", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=abc123",
+      });
+      // A chapter published before the app learned this link plays as video.
+      const chapter = server.records
+        .get(owner.customContent.recordName.value!)!
+        .get(contentChapterAddress("JHN", 10))!;
+      const data = chapter.data as { entries: { mediaKind: string }[] };
+      chapter.data = {
+        ...data,
+        entries: data.entries.map((entry) => ({ ...entry, mediaKind: "link" })),
+      };
+
+      const reader = await readerOf(server, owner.customizationId);
+      const [result] = await discoverContent(reader.discover, "JHN", 10);
+      result!.onClick!();
+      expect(reader.discover.inlineVideo.value?.url).toBe(
+        "https://www.youtube.com/watch?v=abc123"
+      );
+    });
+
     it("never shows drafts", async () => {
       const server = fakeRecordsServer();
       const owner = await ownerWithLibrary(server);

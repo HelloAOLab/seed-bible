@@ -428,7 +428,7 @@ Full page text is used during classification and then **discarded**. Only the us
 ```ts
 // ContentItem (§4.4) gains:
 mediaUrl?: string; // video embedded in the page, opened instead of the page itself
-playInline?: boolean; // false opens a video in a pop-up instead of the reader (no editor control yet)
+playInline?: boolean; // false opens a video in a pop-up instead of the reader (no editor control yet); dropped when the link changes
 // Set by website imports; pasted links leave it out.
 origin?: { kind: "site"; sourceId: string; crawlId: string; capturedAt: string };
 
@@ -653,7 +653,7 @@ discover: async ({ book, chapter }) => {
     // Core opens it: a video plays in the reader, anything else in a pop-up.
     media: {
       url: entry.mediaUrl ?? entry.url,
-      playInline: entry.mediaKind === "link" ? false : entry.playInline,
+      playInline: entry.playInline, // whether it's a video is read from the URL
     },
   }));
 };
