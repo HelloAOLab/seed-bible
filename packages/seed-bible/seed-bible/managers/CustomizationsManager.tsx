@@ -524,7 +524,7 @@ const customizationSchema = z
     /**
      * Per-extension availability while this customization is active,
      * keyed by extension id: one built into the app, or one from a set in
-     * `extensionSetUrls`. An id with no entry here follows
+     * `extensionSets`. An id with no entry here follows
      * `defaultExtensionAvailability`. Only ever written from the select in
      * CustomizationEditExtensionsView.
      */
@@ -544,9 +544,18 @@ const customizationSchema = z
      * `discoverExtensionSet`) whose extensions this customization offers
      * alongside the built-in ones. Their extensions always run sandboxed, so
      * even an `auto-installed` one asks each viewer to approve its
-     * permissions before it runs.
+     * permissions before it runs. Each link keeps the ids of the extensions
+     * the author was offered from it, so removing the link can clear what
+     * was set for them even when the link no longer loads.
      */
-    extensionSetUrls: z.array(z.string()).default([]),
+    extensionSets: z
+      .array(
+        z.object({
+          url: z.string(),
+          extensionIds: z.array(z.string()).default([]),
+        })
+      )
+      .default([]),
     /**
      * Default values this customization sets for extension settings
      * (`ExtensionMeta.settings`), keyed by extension id then setting name.
@@ -600,6 +609,13 @@ export interface CustomizationThemeVariant {
   updatedAt: number;
 }
 
+/** A hosted extension set a customization links to. */
+export interface CustomizationExtensionSet {
+  url: string;
+  /** The extensions found at `url` that the author has been offered or has set something for. */
+  extensionIds: string[];
+}
+
 export interface SeedBibleCustomization {
   id: string;
   name: string;
@@ -646,8 +662,8 @@ export interface SeedBibleCustomization {
   extensionSettings: Record<string, ExtensionAvailability>;
   /** Availability of every extension with no entry in `extensionSettings`. Absent means "available". */
   defaultExtensionAvailability?: DefaultExtensionAvailability;
-  /** Links to hosted extension sets whose extensions this customization offers. Absent means none. */
-  extensionSetUrls?: string[];
+  /** Links to hosted extension sets whose extensions this customization offers, each with the ids it supplied. Absent means none. */
+  extensionSets?: CustomizationExtensionSet[];
   /** Per-extension setting defaults while this customization is active. An extension/key with no entry has no default here. */
   extensionSettingDefaults: Record<
     string,
@@ -1374,17 +1390,18 @@ export interface CustomizationsManager {
     availability: DefaultExtensionAvailability
   ) => void;
   /**
-   * Adds an extension set link to the draft, and makes each of `extensionIds`
-   * (the extensions found there) available unless the draft already sets it.
-   * No-op with no open draft.
+   * Adds an extension set link to the draft, or adds more of its
+   * extensions to one it has, recording `extensionIds` (extensions found
+   * there) under it and making each available unless the draft already sets
+   * it. No-op with no open draft.
    */
   addEditingExtensionSetUrl: (url: string, extensionIds: string[]) => void;
   /**
    * Removes an extension set link from the draft, along with the
-   * availability and setting defaults it gives `extensionIds` (the
-   * extensions that came from it). No-op with no open draft.
+   * availability and setting defaults of the extensions recorded under it,
+   * except any another of its links also supplies. No-op with no open draft.
    */
-  removeEditingExtensionSetUrl: (url: string, extensionIds: string[]) => void;
+  removeEditingExtensionSetUrl: (url: string) => void;
   /** The active customization's effective availability for an extension id. "available" when nothing is active; its default when the id has no explicit entry. */
   getActiveExtensionAvailability: (
     extensionId: string
@@ -1845,7 +1862,7 @@ export function createCustomizationsManager(
   });
 
   const activeExtensionSetUrls = computed<string[]>(
-    () => activeCustomization.value?.extensionSetUrls ?? []
+    () => activeCustomization.value?.extensionSets?.map((set) => set.url) ?? []
   );
 
   const selectedVariantId = computed<string | null>(() => {
@@ -2159,7 +2176,7 @@ export function createCustomizationsManager(
       createdAt: now,
       updatedAt: now,
       extensionSettings: {},
-      extensionSetUrls: [],
+      extensionSets: [],
       extensionSettingDefaults: {},
       extensionSensitiveProxies: {},
     });
@@ -3063,36 +3080,49 @@ export function createCustomizationsManager(
     for (const id of extensionIds) {
       nextSettings[id] ??= "available";
     }
+    const sets = current.extensionSets ?? [];
+    const existing = sets.find((set) => set.url === url);
+    const nextSet: CustomizationExtensionSet = {
+      url,
+      extensionIds: Array.from(
+        new Set([...(existing?.extensionIds ?? []), ...extensionIds])
+      ),
+    };
     editingCustomization.value = {
       ...current,
-      extensionSetUrls: current.extensionSetUrls?.includes(url)
-        ? current.extensionSetUrls
-        : [...(current.extensionSetUrls ?? []), url],
+      extensionSets: existing
+        ? sets.map((set) => (set === existing ? nextSet : set))
+        : [...sets, nextSet],
       extensionSettings: nextSettings,
       updatedAt: Date.now(),
     };
     scheduleAutoSave();
   };
 
-  const removeEditingExtensionSetUrl = (
-    url: string,
-    extensionIds: string[]
-  ): void => {
+  const removeEditingExtensionSetUrl = (url: string): void => {
     const current = editingCustomization.value;
     if (!current) {
       return;
     }
+    const sets = current.extensionSets ?? [];
+    const remaining = sets.filter((set) => set.url !== url);
+    const stillLinked = new Set(remaining.flatMap((set) => set.extensionIds));
     const nextSettings = { ...current.extensionSettings };
     const nextDefaults = { ...current.extensionSettingDefaults };
-    for (const id of extensionIds) {
-      delete nextSettings[id];
-      delete nextDefaults[id];
+    for (const set of sets) {
+      if (set.url !== url) {
+        continue;
+      }
+      for (const id of set.extensionIds) {
+        if (!stillLinked.has(id)) {
+          delete nextSettings[id];
+          delete nextDefaults[id];
+        }
+      }
     }
     editingCustomization.value = {
       ...current,
-      extensionSetUrls: (current.extensionSetUrls ?? []).filter(
-        (u) => u !== url
-      ),
+      extensionSets: remaining,
       extensionSettings: nextSettings,
       extensionSettingDefaults: nextDefaults,
       updatedAt: Date.now(),

@@ -11,6 +11,7 @@
   - You see every video's match before importing; videos with no match are imported for you to add a passage or ask the AI.
 - Add extensions to a Custom Branding from a link, then make each one Available or Auto-installed for everyone using it.
   - An auto-installed extension from a link still asks each person to approve its permissions before it runs.
+  - Choosing "Not now" stops it asking again until you next visit; installing it from Settings › Extensions asks again.
   - Removing the link removes its extensions from the Custom Branding.
 
 ### 🔧 Changed

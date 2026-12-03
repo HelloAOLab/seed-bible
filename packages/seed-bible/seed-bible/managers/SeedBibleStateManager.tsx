@@ -1232,7 +1232,11 @@ export function createSeedBibleState(
     const key =
       targetIds === null
         ? "default"
-        : JSON.stringify([[...targetIds].sort(), [...setUrls].sort()]);
+        : JSON.stringify([
+            active?.id,
+            [...targetIds].sort(),
+            [...setUrls].sort(),
+          ]);
     if (key === previousExtensionTargetKey) {
       return;
     }
@@ -1240,7 +1244,10 @@ export function createSeedBibleState(
     if (targetIds !== null) {
       hasEnteredCustomizationExtensionMode = true;
     }
-    void extensions.reconcileInstalledExtensions(targetIds, setUrls);
+    void extensions.reconcileInstalledExtensions(targetIds, {
+      extensionSetUrls: setUrls,
+      scope: active?.id,
+    });
   });
   const search = createSearchManager();
 

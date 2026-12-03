@@ -28,6 +28,7 @@ import {
   CustomizationSaveConflictError,
   getVariantDefaultRole,
   isDefaultVariant,
+  type CustomizationExtensionSet,
   type CustomizationIconId,
   type CustomizationThemeVariant,
   type CustomizationsManager,
@@ -1473,7 +1474,17 @@ function CustomizationEditExtensionsView(props: { state: SeedBibleState }) {
   const isLinked = (entry: ExtensionListEntry) =>
     entry.extension !== null && isSandboxedExtension(entry.extension);
 
-  const renderExtensionRow = (entry: ExtensionListEntry) => {
+  /**
+   * `linkUrl` is the link a linked extension is listed under. Anything the
+   * author sets for it is recorded under that link, so removing the link
+   * clears it even if the link no longer loads by then.
+   */
+  const renderExtensionRow = (entry: ExtensionListEntry, linkUrl?: string) => {
+    const recordUnderLink = () => {
+      if (linkUrl) {
+        customizations.addEditingExtensionSetUrl(linkUrl, [entry.id]);
+      }
+    };
     const availability = getExtensionAvailability(record, entry.id);
     const isOverridden = entry.id in record.extensionSettings;
     const selectId = `sb-customization-extension-${entry.id}`;
@@ -1499,7 +1510,10 @@ function CustomizationEditExtensionsView(props: { state: SeedBibleState }) {
             label={t("configure-extension-defaults", {
               defaultValue: "Configure defaults",
             })}
-            onClick={() => handleConfigureDefaults(entry)}
+            onClick={() => {
+              recordUnderLink();
+              handleConfigureDefaults(entry);
+            }}
           />
         )}
         <ExtensionAvailabilitySelect
@@ -1519,14 +1533,15 @@ function CustomizationEditExtensionsView(props: { state: SeedBibleState }) {
               label: availabilityLabels[value],
             })),
           ]}
-          onChange={(value) =>
+          onChange={(value) => {
+            recordUnderLink();
             customizations.setEditingExtensionAvailability(
               entry.id,
               value === USE_DEFAULT_VALUE
                 ? null
                 : (value as ExtensionAvailability)
-            )
-          }
+            );
+          }}
         />
       </li>
     );
@@ -1538,11 +1553,18 @@ function CustomizationEditExtensionsView(props: { state: SeedBibleState }) {
   const builtInExtensions = installableExtensions.filter(
     (entry) => !isLinked(entry)
   );
-  const linkedExtensionsFrom = (url: string) =>
-    installableExtensions.filter(
-      (entry) =>
-        isLinked(entry) && extensions.getExtensionSetUrl(entry.id) === url
+  // What the link supplied when the author added it, plus anything new
+  // found there this visit.
+  const linkedExtensionsFrom = (set: CustomizationExtensionSet) => {
+    const ids = new Set([
+      ...set.extensionIds,
+      ...extensions.getExtensionIdsFromSet(set.url),
+    ]);
+    return installableExtensions.filter(
+      (entry) => isLinked(entry) && ids.has(entry.id)
     );
+  };
+  const linkedSets = record.extensionSets ?? [];
 
   const openAddLink = () => {
     const modalId = "customization-extension-add-link";
@@ -1625,19 +1647,19 @@ function CustomizationEditExtensionsView(props: { state: SeedBibleState }) {
           </EmptyState>
         ) : (
           <ul className="sb-cz-list">
-            {builtInExtensions.map(renderExtensionRow)}
+            {builtInExtensions.map((entry) => renderExtensionRow(entry))}
           </ul>
         )}
-        {((record.extensionSetUrls ?? []).length > 0 ||
-          linkedExtensionsSupported()) && (
+        {(linkedSets.length > 0 || linkedExtensionsSupported()) && (
           <div className="sb-cz-group">
             <h3 className="sb-settings-subheading">
               {t("customization-extension-links", {
                 defaultValue: "Extensions from links",
               })}
             </h3>
-            {(record.extensionSetUrls ?? []).map((url) => {
-              const fromLink = linkedExtensionsFrom(url);
+            {linkedSets.map((set) => {
+              const { url } = set;
+              const fromLink = linkedExtensionsFrom(set);
               return (
                 <ul className="sb-cz-list" key={url}>
                   <li className="sb-cz-list-row">
@@ -1666,14 +1688,11 @@ function CustomizationEditExtensionsView(props: { state: SeedBibleState }) {
                         defaultValue: "Remove link",
                       })}
                       onClick={() =>
-                        customizations.removeEditingExtensionSetUrl(
-                          url,
-                          fromLink.map((entry) => entry.id)
-                        )
+                        customizations.removeEditingExtensionSetUrl(url)
                       }
                     />
                   </li>
-                  {fromLink.map(renderExtensionRow)}
+                  {fromLink.map((entry) => renderExtensionRow(entry, url))}
                 </ul>
               );
             })}

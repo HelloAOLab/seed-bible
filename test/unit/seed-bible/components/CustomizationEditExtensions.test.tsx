@@ -11,14 +11,19 @@ import { createCustomizationVariantSelectionsManager } from "@packages/seed-bibl
 import { createCustomizationExtensionPreferencesManager } from "@packages/seed-bible/seed-bible/managers/CustomizationExtensionPreferencesManager";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import { createNavigationManager } from "@packages/seed-bible/seed-bible/managers/NavigationManager";
-import type {
-  ExtensionListEntry,
-  ExtensionSet,
+import {
+  createExtensionManager,
+  type ExtensionManager,
 } from "@packages/seed-bible/seed-bible/managers/ExtensionManager";
-import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
+import {
+  createLoginManager,
+  type LoginManager,
+} from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import type { SettingsManager } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
+import { defineExtension } from "@packages/seed-bible/seed-bible/extensions";
+import { sourced, useSandboxHarness } from "../managers/sandboxHarness";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const actual = await vi.importActual<
@@ -26,8 +31,10 @@ vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   >("@packages/seed-bible/seed-bible/i18n/I18nManager");
   return {
     ...actual,
+    addTranslations: vi.fn(),
+    i18n: { language: "en", on: () => {} },
     useI18n: () => ({
-      t: (key: string, options?: { defaultValue?: string; ns?: string }) =>
+      t: (key: string, options?: { defaultValue?: string }) =>
         options?.defaultValue ?? key,
       language: "en",
     }),
@@ -35,10 +42,11 @@ vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
 });
 
 const SET_URL = "https://files.example.com/set.json";
-const LINKED_ID = "https://files.example.com/#ext.linked";
-const OTHER_LINKED_ID = "https://elsewhere.example.org/#ext.other";
+const OTHER_SET_URL = "https://files.example.com/other-set.json";
+const LINKED_ID = sourced("ext.linked");
+const OTHER_LINKED_ID = sourced("ext.other");
 
-const customization: SeedBibleCustomization = {
+const baseCustomization: SeedBibleCustomization = {
   id: "customization_1",
   name: "Branded",
   variants: [
@@ -61,124 +69,14 @@ const customization: SeedBibleCustomization = {
   extensionSensitiveProxies: {},
 };
 
-const meta = (id: string) => ({
-  id,
-  translations: { en: { title: id, description: "" } },
-});
-
-function entry(
-  id: string,
-  extension: ExtensionListEntry["extension"]
-): ExtensionListEntry {
-  return {
-    id,
-    extension,
-    extensionSet: null,
-    registration: null,
-    installed: false,
-    pendingInstallation: false,
-  };
-}
-
-const builtIn = entry("ext.built-in", {
-  import: async () => ({}),
-  meta: meta("ext.built-in"),
-});
-const linked = entry(LINKED_ID, {
-  url: "https://files.example.com/linked.js",
-  meta: meta(LINKED_ID),
-});
-// Found through the viewer's own Settings, not through this customization.
-const otherLinked = entry(OTHER_LINKED_ID, {
-  url: "https://elsewhere.example.org/other.js",
-  meta: meta(OTHER_LINKED_ID),
-});
-
-function createState() {
-  const os = CasualOSManager();
-  vi.spyOn(os, "getData").mockResolvedValue({
-    success: false,
-    errorCode: "data_not_found",
-    errorMessage: "Data not found",
-  });
-  vi.spyOn(os, "recordData").mockResolvedValue(undefined as never);
-  const login = {
-    userId: signal("user-1"),
-    authBot: signal(null),
-    profile: signal(null),
-    cachedProfile: signal(null),
-    localConfig: signal({}),
-  } as unknown as LoginManager;
-  const settings = {
-    settings: signal({ themeId: "light" }),
-  } as unknown as SettingsManager;
-
-  const customizations: CustomizationsManager = createCustomizationsManager(
-    os,
-    login,
-    createTheme(settings),
-    createNavigationManager({ initialHref: "http://localhost/" }),
-    createCustomizationVariantSelectionsManager(os, login),
-    createCustomizationExtensionPreferencesManager(os, login)
-  );
-  customizations.customizations.value = [customization];
-  customizations.startEditing(customization.id);
-
-  const extensionList = signal<ExtensionListEntry[]>([builtIn, otherLinked]);
-  const setUrls: Record<string, string> = {
-    [OTHER_LINKED_ID]: "https://elsewhere.example.org/set.json",
-  };
-  const published: ExtensionSet = {
-    id: "published",
-    extensions: [linked.extension!],
-  };
-  const discoverExtensionSet = vi.fn(async (url: string) => {
-    if (url !== SET_URL) {
-      return null;
-    }
-    setUrls[LINKED_ID] = SET_URL;
-    extensionList.value = [...extensionList.value, linked];
-    return published;
-  });
-  const modals: {
-    content: (() => ComponentChildren) | null;
-    closeModal: ReturnType<typeof vi.fn>;
-  } = {
-    content: null,
-    closeModal: vi.fn(),
-  };
-
-  const state = {
-    customizations,
-    bibleData: { availableTranslations: signal([]) },
-    extensions: {
-      extensions: extensionList,
-      discoverExtensionSet,
-      getExtensionSetUrl: (id: string) => setUrls[id] ?? null,
-    },
-    extensionSettings: {},
-    modals: {
-      openModal: (options: { content: () => ComponentChildren }) => {
-        modals.content = options.content;
-      },
-      closeModal: modals.closeModal,
-    },
-    app: { toast: vi.fn(), isMobile: signal(false) },
-  } as unknown as SeedBibleState;
-  return { state, customizations, discoverExtensionSet, modals };
-}
-
-async function flush() {
-  await act(async () => {
-    await Promise.resolve();
-  });
-}
-
 describe("CustomizationEditPane extensions from links", () => {
+  const h = useSandboxHarness();
   let container: HTMLDivElement;
   let modalContainer: HTMLDivElement;
+  let modalContent: (() => ComponentChildren) | null;
+  let closeModal: ReturnType<typeof vi.fn>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.spyOn(window, "requestAnimationFrame").mockImplementation(
       (callback: FrameRequestCallback) => {
         callback(0);
@@ -188,6 +86,14 @@ describe("CustomizationEditPane extensions from links", () => {
     container = document.createElement("div");
     modalContainer = document.createElement("div");
     document.body.append(container, modalContainer);
+    modalContent = null;
+    closeModal = vi.fn();
+    h.hostSet(SET_URL, [
+      await h.publish(defineExtension({}), { id: "ext.linked" }),
+    ]);
+    h.hostSet(OTHER_SET_URL, [
+      await h.publish(defineExtension({}), { id: "ext.other" }),
+    ]);
   });
 
   afterEach(() => {
@@ -195,8 +101,86 @@ describe("CustomizationEditPane extensions from links", () => {
     render(null, modalContainer);
     container.remove();
     modalContainer.remove();
-    vi.restoreAllMocks();
   });
+
+  /** The real managers, with only CasualOS and the network mocked. */
+  async function createState(customization = baseCustomization) {
+    const os = CasualOSManager();
+    vi.spyOn(os, "getData").mockResolvedValue({
+      success: false,
+      errorCode: "data_not_found",
+      errorMessage: "Data not found",
+    });
+    vi.spyOn(os, "recordData").mockResolvedValue(undefined as never);
+    const login = {
+      userId: signal("user-1"),
+      authBot: signal(null),
+      profile: signal(null),
+      cachedProfile: signal(null),
+      localConfig: signal({}),
+    } as unknown as LoginManager;
+    const settings = {
+      settings: signal({ themeId: "light" }),
+    } as unknown as SettingsManager;
+
+    const customizations: CustomizationsManager = createCustomizationsManager(
+      os,
+      login,
+      createTheme(settings),
+      createNavigationManager({ initialHref: "http://localhost/" }),
+      createCustomizationVariantSelectionsManager(os, login),
+      createCustomizationExtensionPreferencesManager(os, login)
+    );
+    customizations.customizations.value = [customization];
+    customizations.startEditing(customization.id);
+
+    const extensions: ExtensionManager = createExtensionManager(
+      createLoginManager({ os: CasualOSManager() }),
+      {
+        records: h.records.records,
+        requestSandboxConsent: h.consent,
+        sandboxFrameConnector: h.connector,
+      }
+    );
+    await extensions.loadExtensionSet(
+      {
+        id: "built-in",
+        extensions: [
+          {
+            import: async () => ({ default: () => {} }),
+            meta: {
+              id: "ext.built-in",
+              translations: { en: { title: "Built-in", description: "" } },
+            },
+          },
+        ],
+      },
+      () => false
+    );
+
+    const state = {
+      customizations,
+      extensions,
+      bibleData: { availableTranslations: signal([]) },
+      extensionSettings: {},
+      modals: {
+        openModal: (options: { content: () => ComponentChildren }) => {
+          modalContent = options.content;
+        },
+        closeModal,
+      },
+      app: { toast: vi.fn(), isMobile: signal(false) },
+    } as unknown as SeedBibleState;
+    return { state, customizations, extensions };
+  }
+
+  async function flush() {
+    for (let i = 0; i < 5; i++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+  }
 
   function renderExtensionsView(state: SeedBibleState) {
     act(() => {
@@ -217,16 +201,13 @@ describe("CustomizationEditPane extensions from links", () => {
     ).map((label) => label.textContent ?? "");
   }
 
-  async function addLink(
-    modals: { content: (() => ComponentChildren) | null },
-    url: string
-  ) {
+  async function addLink(url: string) {
     const addButton = Array.from(
       container.querySelectorAll<HTMLButtonElement>("button")
     ).find((b) => b.textContent?.includes("extension-add-link-label"));
     act(() => addButton!.click());
     act(() => {
-      render(<>{modals.content!()}</>, modalContainer);
+      render(<>{modalContent!()}</>, modalContainer);
     });
     const input = modalContainer.querySelector("input")!;
     act(() => {
@@ -241,61 +222,102 @@ describe("CustomizationEditPane extensions from links", () => {
         );
     });
     await flush();
-    await flush();
   }
 
-  it("lists a link's extensions under it once added, set to Available, and leaves out ones found elsewhere", async () => {
-    const { state, customizations, discoverExtensionSet, modals } =
-      createState();
+  it("lists a link's extensions under it once added, set to Available, and closes the dialog", async () => {
+    const { state, customizations, extensions } = await createState();
+    // Found through the viewer's own Settings, not through this customization.
+    await extensions.discoverExtensionSet(OTHER_SET_URL);
     renderExtensionsView(state);
 
-    expect(rowLabels()).not.toContain(OTHER_LINKED_ID);
+    await addLink(SET_URL);
 
-    await addLink(modals, SET_URL);
-
-    expect(discoverExtensionSet).toHaveBeenCalledWith(SET_URL);
-    expect(modals.closeModal).toHaveBeenCalledWith(
-      "customization-extension-add-link"
-    );
     expect(customizations.editingCustomization.value).toMatchObject({
-      extensionSetUrls: [SET_URL],
+      extensionSets: [{ url: SET_URL, extensionIds: [LINKED_ID] }],
       extensionSettings: { [LINKED_ID]: "available" },
     });
+    expect(closeModal).toHaveBeenCalledWith("customization-extension-add-link");
     expect(rowLabels()).toEqual(
       expect.arrayContaining([SET_URL, LINKED_ID, "ext.built-in"])
     );
     expect(rowLabels()).not.toContain(OTHER_LINKED_ID);
+    // Only the sandbox's own consent ever installs it, never adding the link.
+    expect(h.consent).not.toHaveBeenCalled();
   });
 
-  it("doesn't add a link where no extensions could be found", async () => {
-    const { state, customizations, modals } = createState();
+  it("keeps the dialog open and adds nothing when no extensions are found at the link", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { state, customizations } = await createState();
     renderExtensionsView(state);
 
-    await addLink(modals, "https://files.example.com/missing.json");
+    await addLink("https://files.example.com/missing.json");
 
     expect(
-      customizations.editingCustomization.value?.extensionSetUrls ?? []
+      customizations.editingCustomization.value?.extensionSets ?? []
     ).toEqual([]);
     expect(modalContainer.textContent).toContain("extension-add-link-failed");
-    expect(modals.closeModal).not.toHaveBeenCalled();
+    expect(closeModal).not.toHaveBeenCalled();
   });
 
-  it("removing a link removes it and its extensions' settings", async () => {
-    const { state, customizations, modals } = createState();
+  it("removing a link clears what was set for its extensions", async () => {
+    const { state, customizations } = await createState();
     renderExtensionsView(state);
-    await addLink(modals, SET_URL);
-    customizations.setEditingExtensionAvailability(LINKED_ID, "auto-installed");
-    await flush();
+    await addLink(SET_URL);
+    act(() => {
+      const select = container.querySelector<HTMLSelectElement>(
+        `select[id="sb-customization-extension-${LINKED_ID}"]`
+      )!;
+      select.value = "auto-installed";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(
+      customizations.editingCustomization.value?.extensionSettings
+    ).toEqual({ [LINKED_ID]: "auto-installed" });
 
-    const removeButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Remove link"]'
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Remove link"]')!
+        .click()
     );
-    act(() => removeButton!.click());
 
     expect(customizations.editingCustomization.value).toMatchObject({
-      extensionSetUrls: [],
+      extensionSets: [],
       extensionSettings: {},
     });
     expect(rowLabels()).not.toContain(SET_URL);
+  });
+
+  it("removing a link that no longer loads still clears what was set for its extensions", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const GONE_URL = "https://files.example.com/gone.json";
+    const goneId = sourced("ext.gone");
+    const { state, customizations, extensions } = await createState({
+      ...baseCustomization,
+      extensionSets: [{ url: GONE_URL, extensionIds: [goneId] }],
+      extensionSettings: {
+        [goneId]: "auto-installed",
+        "ext.built-in": "hidden",
+      },
+    });
+    // What the app does when the customization goes active; the link 404s.
+    await extensions.reconcileInstalledExtensions([goneId], {
+      extensionSetUrls: [GONE_URL],
+    });
+    renderExtensionsView(state);
+    expect(container.textContent).toContain(
+      "No extensions found at this link right now"
+    );
+
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Remove link"]')!
+        .click()
+    );
+
+    expect(customizations.editingCustomization.value).toMatchObject({
+      extensionSets: [],
+      extensionSettings: { "ext.built-in": "hidden" },
+    });
+    expect(customizations.activeExtensionIds.value).toEqual([]);
   });
 });

@@ -939,7 +939,9 @@ describe("sandboxed extensions", () => {
       const manager = createManager();
       const id = sourced("ext.customized");
 
-      await manager.reconcileInstalledExtensions([id], [SET_URL]);
+      await manager.reconcileInstalledExtensions([id], {
+        extensionSetUrls: [SET_URL],
+      });
 
       expect(h.consent).toHaveBeenCalledWith(
         expect.objectContaining({ extensionId: id, reason: "install" })
@@ -947,7 +949,7 @@ describe("sandboxed extensions", () => {
       expect(
         manager.getExtensions().find((entry) => entry.id === id)?.installed
       ).toBe(true);
-      expect(manager.getExtensionSetUrl(id)).toBe(SET_URL);
+      expect(manager.getExtensionIdsFromSet(SET_URL)).toEqual([id]);
       expect(localStorage.getItem("sb-installed-extensions")).toBeNull();
     });
 
@@ -961,7 +963,9 @@ describe("sandboxed extensions", () => {
       const manager = createManager();
       const id = sourced("ext.customized-declined");
 
-      await manager.reconcileInstalledExtensions([id], [SET_URL]);
+      await manager.reconcileInstalledExtensions([id], {
+        extensionSetUrls: [SET_URL],
+      });
 
       expect(h.consent).toHaveBeenCalledTimes(1);
       expect(h.frames).toEqual([]);
@@ -979,8 +983,12 @@ describe("sandboxed extensions", () => {
       const manager = createManager();
       const id = sourced("ext.customized-available");
 
-      await manager.reconcileInstalledExtensions([], [SET_URL]);
-      await manager.reconcileInstalledExtensions([], [SET_URL]);
+      await manager.reconcileInstalledExtensions([], {
+        extensionSetUrls: [SET_URL],
+      });
+      await manager.reconcileInstalledExtensions([], {
+        extensionSetUrls: [SET_URL],
+      });
 
       expect(
         manager.getExtensions().find((entry) => entry.id === id)
@@ -989,16 +997,98 @@ describe("sandboxed extensions", () => {
       expect(setFetches()).toBe(1);
     });
 
+    it("doesn't ask again about an extension the viewer declined while the same customization stays active", async () => {
+      h.consent.mockResolvedValue(false);
+      const declined = await publish(defineExtension({}), {
+        id: "ext.customized-not-now",
+      });
+      const other = await publish(defineExtension({}), {
+        id: "ext.customized-other",
+      });
+      h.hostSet(SET_URL, [declined, other]);
+      const manager = createManager();
+      const declinedId = sourced("ext.customized-not-now");
+      const otherId = sourced("ext.customized-other");
+      const options = { extensionSetUrls: [SET_URL], scope: "branding-a" };
+
+      await manager.reconcileInstalledExtensions([declinedId], options);
+      h.consent.mockResolvedValue(true);
+      // The viewer installs something else, which changes what's wanted.
+      await manager.reconcileInstalledExtensions(
+        [declinedId, otherId],
+        options
+      );
+
+      expect(
+        h.consent.mock.calls.map(([request]) => request.extensionId)
+      ).toEqual([declinedId, otherId]);
+      expect(
+        manager.getExtensions().find((entry) => entry.id === declinedId)
+          ?.installed
+      ).toBe(false);
+    });
+
+    it("asks again about a declined extension under another customization, or when the viewer chooses to install it", async () => {
+      h.consent.mockResolvedValue(false);
+      const extension = await publish(defineExtension({}), {
+        id: "ext.customized-later",
+      });
+      h.hostSet(SET_URL, [extension]);
+      const manager = createManager();
+      const id = sourced("ext.customized-later");
+
+      await manager.reconcileInstalledExtensions([id], {
+        extensionSetUrls: [SET_URL],
+        scope: "branding-a",
+      });
+      await manager.reconcileInstalledExtensions([id], {
+        extensionSetUrls: [SET_URL],
+        scope: "branding-b",
+      });
+      expect(h.consent).toHaveBeenCalledTimes(2);
+
+      h.consent.mockResolvedValue(true);
+      await manager.retryDeclinedExtension(id);
+
+      expect(h.consent).toHaveBeenCalledTimes(3);
+      expect(
+        manager.getExtensions().find((entry) => entry.id === id)?.installed
+      ).toBe(true);
+      expect(localStorage.getItem("sb-installed-extensions")).toBeNull();
+    });
+
+    it("lists an extension under every link that has it, not just the last one fetched", async () => {
+      const OTHER_URL = "https://files.example.com/other-set.json";
+      const extension = await publish(defineExtension({}), {
+        id: "ext.customized-shared",
+      });
+      h.hostSet(SET_URL, [extension]);
+      h.hostSet(OTHER_URL, [extension]);
+      const manager = createManager();
+      const id = sourced("ext.customized-shared");
+
+      await manager.reconcileInstalledExtensions([], {
+        extensionSetUrls: [SET_URL, OTHER_URL],
+      });
+
+      expect(manager.getExtensionIdsFromSet(SET_URL)).toEqual([id]);
+      expect(manager.getExtensionIdsFromSet(OTHER_URL)).toEqual([id]);
+    });
+
     it("tries a link that failed to load again on the next change", async () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
       const manager = createManager();
-      await manager.reconcileInstalledExtensions([], [SET_URL]);
+      await manager.reconcileInstalledExtensions([], {
+        extensionSetUrls: [SET_URL],
+      });
 
       const extension = await publish(defineExtension({}), {
         id: "ext.customized-late",
       });
       h.hostSet(SET_URL, [extension]);
-      await manager.reconcileInstalledExtensions([], [SET_URL]);
+      await manager.reconcileInstalledExtensions([], {
+        extensionSetUrls: [SET_URL],
+      });
 
       expect(setFetches()).toBe(2);
       expect(

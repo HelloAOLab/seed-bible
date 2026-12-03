@@ -1034,6 +1034,12 @@ export function createExtensionManager(
   let scopedTargetIds: string[] | null = null;
   // The extension set links that customization offers extensions from.
   let scopedExtensionSetUrls: string[] = [];
+  // Linked extensions the viewer said "Not now" to while the current
+  // customization has been active. Reconciling skips them, or every change to
+  // what the customization installs would ask again. Per visit, so they're
+  // offered again next time; cleared when another customization goes active.
+  const declinedIds = new Set<string>();
+  let declineScope: string | null = null;
   // False until some extension set has been loaded. A customization can be
   // active from the very first render (the server resolved it), before the
   // app has loaded the catalog its ids refer to.
@@ -1290,6 +1296,12 @@ export function createExtensionManager(
 
   /** The set each discovered extension was found in, this visit. */
   const discoveredSetUrlById = new Map<string, string>();
+  /**
+   * Every extension each set was found to contain, this visit. Kept apart
+   * from `discoveredSetUrlById`, which only remembers the last set an id was
+   * seen in, so two sets that share an extension both still list it.
+   */
+  const discoveredIdsBySetUrl = new Map<string, Set<string>>();
 
   const parseExtensionSources = (value: unknown): Record<string, string> => {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -1855,6 +1867,9 @@ export function createExtensionManager(
         ),
       });
       if (!agreed) {
+        if (scopedTargetIds !== null) {
+          declinedIds.add(extensionId);
+        }
         console.info(`Installing extension '${extensionId}' was declined.`);
         refreshExtensionsSignal();
         return false;
@@ -2208,6 +2223,10 @@ export function createExtensionManager(
       for (const extension of set.extensions) {
         discoveredSetUrlById.set(extension.meta.id, url);
       }
+      discoveredIdsBySetUrl.set(
+        url,
+        new Set(set.extensions.map((extension) => extension.meta.id))
+      );
       await loadExtensionSet(set, () => false);
       return set;
     } catch (err) {
@@ -2245,9 +2264,10 @@ export function createExtensionManager(
     );
   };
 
-  /** The link of the set an extension was found in this visit, if it came from one. */
-  const getExtensionSetUrl = (id: string): string | null =>
-    discoveredSetUrlById.get(id) ?? null;
+  /** The extensions found at a set's link this visit. Empty if it hasn't loaded. */
+  const getExtensionIdsFromSet = (url: string): string[] => [
+    ...(discoveredIdsBySetUrl.get(url) ?? []),
+  ];
 
   /**
    * Computes the viewer's true default installed-extension set: the merge
@@ -2349,10 +2369,10 @@ export function createExtensionManager(
 
   const loadSavedExtensions = async () => {
     if (scopedTargetIds !== null) {
-      await reconcileInstalledExtensions(
-        scopedTargetIds,
-        scopedExtensionSetUrls
-      );
+      await reconcileInstalledExtensions(scopedTargetIds, {
+        extensionSetUrls: scopedExtensionSetUrls,
+        scope: declineScope ?? undefined,
+      });
       return;
     }
     const savedIds = await computeSavedExtensionIds();
@@ -2379,10 +2399,10 @@ export function createExtensionManager(
     // A customization that went active while these were installing gets the
     // final say over what stays installed.
     if (scopedTargetIds !== null) {
-      await reconcileInstalledExtensions(
-        scopedTargetIds,
-        scopedExtensionSetUrls
-      );
+      await reconcileInstalledExtensions(scopedTargetIds, {
+        extensionSetUrls: scopedExtensionSetUrls,
+        scope: declineScope ?? undefined,
+      });
     }
   };
 
@@ -2413,10 +2433,10 @@ export function createExtensionManager(
       // Only make the catalog known; the customization decides what installs.
       await loadExtensionSet(defaultExtensions, () => false);
       skippedDefaultLoad = true;
-      await reconcileInstalledExtensions(
-        scopedTargetIds,
-        scopedExtensionSetUrls
-      );
+      await reconcileInstalledExtensions(scopedTargetIds, {
+        extensionSetUrls: scopedExtensionSetUrls,
+        scope: declineScope ?? undefined,
+      });
       return;
     }
 
@@ -2515,14 +2535,21 @@ export function createExtensionManager(
    * active," which reconciles back to the viewer's true default set
    * (`computeSavedExtensionIds()`) rather than an explicit list.
    * `extensionSetUrls` are the customization's links to hosted sets, fetched
-   * first so the ids of the extensions in them are known.
+   * first so the ids of the extensions in them are known. `scope` names the
+   * customization, so declines are only remembered while it stays active.
    */
   const reconcileInstalledExtensions = async (
     targetIds: string[] | null,
-    extensionSetUrls: string[] = []
+    options: { extensionSetUrls?: string[]; scope?: string } = {}
   ): Promise<void> => {
     scopedTargetIds = targetIds;
-    scopedExtensionSetUrls = targetIds === null ? [] : extensionSetUrls;
+    scopedExtensionSetUrls =
+      targetIds === null ? [] : (options.extensionSetUrls ?? []);
+    const scope = targetIds === null ? null : (options.scope ?? null);
+    if (scope !== declineScope) {
+      declineScope = scope;
+      declinedIds.clear();
+    }
     if (targetIds !== null && !hasLoadedExtensionSet && defaultExtensions) {
       // Applied by `loadDefaultExtensions` once the catalog is known.
       return;
@@ -2558,7 +2585,7 @@ export function createExtensionManager(
       }
     }
     for (const id of target) {
-      if (isSatisfiedDependency(id)) {
+      if (isSatisfiedDependency(id) || declinedIds.has(id)) {
         continue;
       }
       const extension = knownExtensionsById.get(id);
@@ -2574,6 +2601,19 @@ export function createExtensionManager(
       skippedDefaultLoad = false;
       await loadDefaultExtensions();
     }
+  };
+
+  /**
+   * Asks again about an extension the viewer declined while a customization
+   * is active, now that they've chosen to install it. No-op for one they
+   * haven't declined.
+   */
+  const retryDeclinedExtension = async (id: string): Promise<void> => {
+    const extension = knownExtensionsById.get(id);
+    if (!declinedIds.delete(id) || !extension) {
+      return;
+    }
+    await loadExtension(extension, undefined, { persist: false });
   };
 
   /**
@@ -2642,7 +2682,8 @@ export function createExtensionManager(
     loadExtensionTranslations,
     unloadExtension,
     discoverExtensionSet,
-    getExtensionSetUrl,
+    getExtensionIdsFromSet,
+    retryDeclinedExtension,
     reconcileInstalledExtensions,
 
     extensions: extensionsSignal,
