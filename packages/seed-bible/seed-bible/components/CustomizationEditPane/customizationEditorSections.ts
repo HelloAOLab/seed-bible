@@ -11,6 +11,7 @@ export const CUSTOMIZATION_EDITOR_SECTIONS = [
   "extensions",
   "content",
   "people",
+  "analytics",
 ] as const;
 
 export type CustomizationEditorSection =

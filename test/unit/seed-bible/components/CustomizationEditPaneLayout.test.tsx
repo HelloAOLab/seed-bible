@@ -214,6 +214,7 @@ describe("CustomizationEditPane layout", () => {
         "Extensions",
         "Content library",
         "People",
+        "Analytics",
       ]);
       expect(rows[1]!.querySelector(".sb-cz-row-hint")?.textContent).toBe(
         "Daylight"

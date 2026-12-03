@@ -107,6 +107,7 @@ import {
   CustomizationPeopleView,
   studioRoleLabel,
 } from "./CustomizationPeopleView";
+import { CustomizationAnalyticsView } from "./CustomizationAnalyticsView";
 import { TextInput } from "../TextField/TextField";
 import "../Field/Field.css";
 
@@ -384,6 +385,7 @@ const SECTION_LIST: {
   { section: "extensions", icon: "extension" },
   { section: "content", icon: "video_library" },
   { section: "people", icon: "group" },
+  { section: "analytics", icon: "bar_chart" },
 ];
 
 function sectionLabel(
@@ -403,6 +405,8 @@ function sectionLabel(
       return t("custom-content-library", { defaultValue: "Content library" });
     case "people":
       return t("customization-people", { defaultValue: "People" });
+    case "analytics":
+      return t("customization-analytics", { defaultValue: "Analytics" });
   }
 }
 
@@ -909,6 +913,8 @@ function CustomizationSectionView(props: {
       );
     case "people":
       return <CustomizationPeopleView state={state} />;
+    case "analytics":
+      return <CustomizationAnalyticsView state={state} />;
   }
 }
 
@@ -966,6 +972,9 @@ function CustomizationSectionList(props: {
       : t("customization-people-row-hint-private", {
           defaultValue: "Only you can edit this",
         }),
+    analytics: t("customization-analytics-row-hint", {
+      defaultValue: "Page views, visitors and time spent",
+    }),
   };
 
   return (

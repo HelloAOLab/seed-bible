@@ -25,7 +25,8 @@
 # workflow's run number plus the optional `NATIVE_BUILD_NUMBER_OFFSET`
 # repository variable. Both stores reject an upload whose build number isn't
 # higher than the last one, so raise the offset if the run number is ever
-# reset (e.g. this file is renamed).
+# reset (e.g. this file is renamed). Renaming it also stops the Google Play
+# upload until Google's sign-in rule names the new file (see mobile/README.md).
 #
 # Secrets (Settings → Secrets and variables → Actions):
 #
@@ -35,13 +36,18 @@
 #     ANDROID_KEY_ALIAS           key alias inside the keystore
 #     ANDROID_KEY_PASSWORD        key password
 #
-#   Google Play publishing (develop → Internal testing):
-#     GOOGLE_PLAY_SERVICE_ACCOUNT_JSON   the JSON key of a Google Cloud service
-#                                        account invited to the Play Console
-#                                        with "Release to testing tracks"
-#   Optional repository variable:
-#     PLAY_INTERNAL_STATUS        "draft" until the app's first Play release,
-#                                 then unset (defaults to "completed")
+#   Google Play publishing (develop → Internal testing), repository variables,
+#   not secrets: the run signs in through Workload Identity Federation, so
+#   there's no key (see mobile/README.md):
+#     GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER  projects/<number>/locations/global/
+#                                             workloadIdentityPools/<pool>/
+#                                             providers/<provider>
+#     GOOGLE_PLAY_SERVICE_ACCOUNT             email of the service account invited
+#                                             to the Play Console with "Release
+#                                             apps to testing tracks"
+#     PLAY_INTERNAL_STATUS                    optional: "draft" until the app's
+#                                             first Play release, then unset
+#                                             (defaults to "completed")
 #
 #   iOS release signing:
 #     IOS_DISTRIBUTION_CERTIFICATE_BASE64   base64 of the "Apple Distribution"
@@ -132,6 +138,9 @@ jobs:
     name: Android
     needs: web
     runs-on: ubuntu-latest
+    outputs:
+      upload: ${{ steps.mode.outputs.upload }}
+      artifact: ${{ steps.artifact.outputs.name }}
     env:
       VERSION: ${{ needs.web.outputs.version }}
       BUILD_NUMBER: ${{ needs.web.outputs.build-number }}
@@ -169,7 +178,7 @@ jobs:
           RELEASE: ${{ needs.web.outputs.release }}
           SIGNED_BRANCH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/develop' }}
           HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-          HAS_PLAY_ACCOUNT: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != '' }}
+          HAS_PLAY_ACCOUNT: ${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GOOGLE_PLAY_SERVICE_ACCOUNT != '' }}
         run: |
           if [ "$RELEASE" = "true" ]; then
             WANTED=release
@@ -187,7 +196,7 @@ jobs:
             if [ "$HAS_PLAY_ACCOUNT" = "true" ]; then
               echo "upload=true" >> "$GITHUB_OUTPUT"
             else
-              echo "::warning title=Google Play upload skipped::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON isn't set, so this build wasn't sent to Internal testing. See mobile/README.md."
+              echo "::warning title=Google Play upload skipped::The GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER and GOOGLE_PLAY_SERVICE_ACCOUNT variables aren't set, so this build wasn't sent to Internal testing. See mobile/README.md."
             fi
           fi
 
@@ -210,18 +219,47 @@ jobs:
           ./gradlew bundleRelease assembleRelease -PversionCode="$BUILD_NUMBER" -PversionName="$VERSION"
           rm -f "$ANDROID_KEYSTORE_PATH"
 
+      - name: Name the artifact
+        id: artifact
+        run: echo "name=seed-bible-android-${{ steps.mode.outputs.mode }}-$VERSION-$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@v7
         with:
-          name: seed-bible-android-${{ steps.mode.outputs.mode }}-${{ env.VERSION }}-${{ env.BUILD_NUMBER }}
+          name: ${{ steps.artifact.outputs.name }}
           path: |
             mobile/android/app/build/outputs/apk/**/*.apk
             mobile/android/app/build/outputs/bundle/**/*.aab
           if-no-files-found: error
 
-      # After the artifact upload, so a failed Play upload still leaves the
-      # build downloadable from the run.
+  # A job of its own so that only these few steps can get Play publishing
+  # access. The Android job runs code from many third-party packages (npm,
+  # Gradle) and holds the upload keystore; none of it sees this credential.
+  google-play:
+    name: Publish to Google Play
+    needs: [web, android]
+    if: needs.android.outputs.upload == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lets the run prove to Google which repo, workflow and branch it is, in
+      # place of a stored key. Google only accepts this file on develop.
+      id-token: write
+    env:
+      VERSION: ${{ needs.web.outputs.version }}
+      BUILD_NUMBER: ${{ needs.web.outputs.build-number }}
+    steps:
+      # For the release notes on manual runs, and the sign-in step, which
+      # writes its credential file into the workspace.
+      - uses: actions/checkout@v4
+
+      # Holds apk/… and bundle/…: the artifact drops the folders the two
+      # paths share.
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.android.outputs.artifact }}
+          path: ${{ runner.temp }}/android
+
       - name: Write release notes for testers
-        if: steps.mode.outputs.upload == 'true'
         env:
           COMMIT_SUBJECT: ${{ github.event.head_commit.message }}
         run: |
@@ -232,15 +270,25 @@ jobs:
           NOTES="develop ${GITHUB_SHA::7}: ${MESSAGE%%$'\n'*}"
           printf '%s' "${NOTES:0:500}" > "$RUNNER_TEMP/whatsnew/whatsnew-en-US"
 
+      # Trades the run's GitHub identity for a short-lived Google credential
+      # that acts as the publishing service account, valid only while this
+      # job runs.
+      # Pinned to commits, not tags, like the upload below: these steps hold
+      # the Play publishing credential, so a retagged release mustn't be able
+      # to change them.
+      - name: Sign in to Google Play
+        id: google-auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GOOGLE_PLAY_SERVICE_ACCOUNT }}
+
       - name: Publish to Google Play Internal testing
-        if: steps.mode.outputs.upload == 'true'
-        # Pinned to a commit, not a tag: this step holds the Play publishing
-        # credential, so a retagged release mustn't be able to change it.
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
-          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          serviceAccountJson: ${{ steps.google-auth.outputs.credentials_file_path }}
           packageName: org.seedbible.app
-          releaseFiles: mobile/android/app/build/outputs/bundle/release/app-release.aab
+          releaseFiles: ${{ runner.temp }}/android/bundle/release/app-release.aab
           track: internal
           # Google only accepts "draft" until the app has been published once
           # (on any track); set the PLAY_INTERNAL_STATUS variable to "draft"
