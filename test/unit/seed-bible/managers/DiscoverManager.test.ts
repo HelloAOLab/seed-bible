@@ -6,6 +6,7 @@ import {
   type DiscoverProviderResults,
   type DiscoverResult,
 } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 
 const context: DiscoverContext = {
   translationId: "AAB",
@@ -43,13 +44,13 @@ async function collectAll(
 describe("createDiscoverManager", () => {
   describe("registerDiscoverProvider", () => {
     it("returns no results when no providers are registered", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       const results = await collectAll(manager.discover(context));
       expect(results).toEqual([]);
     });
 
     it("returns results from a single registered provider", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       const result: DiscoverResult = {
         type: "study-note",
         reference: { book: "GEN", chapter: 1, verse: 1 },
@@ -63,7 +64,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("returns results from multiple registered providers", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       const r1: DiscoverResult = {
         type: "content",
         title: "T1",
@@ -87,7 +88,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("publishes each registration on the providers signal, including a replacement", () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       expect(manager.providers.value).toEqual([]);
 
       const first = makeProvider("p1", []);
@@ -104,7 +105,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("replaces an existing provider when re-registered with the same id", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       const original: DiscoverResult = {
         type: "study-note",
         reference: { book: "GEN", chapter: 1 },
@@ -128,7 +129,7 @@ describe("createDiscoverManager", () => {
 
   describe("discover", () => {
     it("passes the context to each provider", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       const receivedContexts: DiscoverContext[] = [];
       const provider: DiscoverProvider = {
         id: "p1",
@@ -148,7 +149,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("yields each provider's results as a separate item", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       const r1: DiscoverResult = {
         type: "study-note",
         reference: { book: "GEN", chapter: 1 },
@@ -171,7 +172,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("yields a provider with an empty results array when it returns nothing", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       manager.registerDiscoverProvider(makeProvider("p1", []));
 
       const results = await collectAll(manager.discover(context));
@@ -180,7 +181,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("supports providers that return a Promise", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       const result: DiscoverResult = {
         type: "cross-reference",
         reference: { book: "GEN", chapter: 1, verse: 1 },
@@ -200,7 +201,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("yields faster providers before slower ones", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       const fast: DiscoverResult = {
         type: "study-note",
         reference: { book: "GEN", chapter: 1 },
@@ -224,7 +225,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("can be called multiple times independently", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       const result: DiscoverResult = {
         type: "study-note",
         reference: { book: "GEN", chapter: 1 },
@@ -239,7 +240,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("calls each provider once per chapter, including after another provider registers and after returning to that chapter", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       const calls: string[] = [];
       const provider = (id: string): DiscoverProvider => ({
         id,
@@ -267,7 +268,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("reuses an in-flight lookup instead of calling the provider twice", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       const result: DiscoverResult = {
         type: "study-note",
         reference: { book: "GEN", chapter: 1 },
@@ -306,7 +307,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("calls a replaced provider again and forgets the previous answer", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       const original: DiscoverResult = {
         type: "study-note",
         reference: { book: "GEN", chapter: 1 },
@@ -348,7 +349,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("retries a failed provider and still returns the others", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       const result: DiscoverResult = {
         type: "study-note",
         reference: { book: "GEN", chapter: 1 },
@@ -395,7 +396,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("calls providers again after the UI language changes", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       let calls = 0;
       const result: DiscoverResult = {
         type: "study-note",
@@ -428,7 +429,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("forgets the least recently visited chapters once 50 are cached", async () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       const calls: number[] = [];
       manager.registerDiscoverProvider({
         id: "p1",
@@ -459,12 +460,12 @@ describe("createDiscoverManager", () => {
 
   describe("view", () => {
     it("defaults to null", () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       expect(manager.view.value).toBeNull();
     });
 
     it("can be set to each sub-view", () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       manager.view.value = "discover";
       expect(manager.view.value).toBe("discover");
       manager.view.value = "create_playlist";
@@ -480,12 +481,12 @@ describe("createDiscoverManager", () => {
 
   describe("isDiscoverOpen", () => {
     it("is false when view is null", () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       expect(manager.isDiscoverOpen.value).toBe(false);
     });
 
     it("is true whenever view is non-null", () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       manager.view.value = "discover";
       expect(manager.isDiscoverOpen.value).toBe(true);
       manager.view.value = "create_playlist";
@@ -497,7 +498,7 @@ describe("createDiscoverManager", () => {
     });
 
     it("goes back to false once view is cleared", () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       manager.view.value = "discover";
       manager.view.value = null;
       expect(manager.isDiscoverOpen.value).toBe(false);
@@ -506,19 +507,19 @@ describe("createDiscoverManager", () => {
 
   describe("resolveActualView", () => {
     it("collapses play_playlist to discover when nothing is playing", () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       manager.view.value = "play_playlist";
       expect(manager.resolveActualView(false)).toBe("discover");
     });
 
     it("keeps play_playlist when something is playing", () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       manager.view.value = "play_playlist";
       expect(manager.resolveActualView(true)).toBe("play_playlist");
     });
 
     it("returns view unchanged for every other value regardless of isPlaying", () => {
-      const manager = createDiscoverManager();
+      const manager = createDiscoverManager({ modals: createModalManager() });
       for (const value of [
         null,
         "discover",
@@ -535,7 +536,7 @@ describe("createDiscoverManager", () => {
 
 describe("unregistering providers", () => {
   it("returns a function that removes the provider again", async () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
     const unregister = manager.registerDiscoverProvider(makeProvider("p1", []));
 
     unregister();
@@ -547,7 +548,7 @@ describe("unregistering providers", () => {
   it("does not remove a newer provider that replaced it", () => {
     // A reinstalled extension replaces its provider; the old install's cleanup
     // running afterwards must not take the new one down with it.
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
     const unregisterOld = manager.registerDiscoverProvider(
       makeProvider("p1", [])
     );
@@ -560,7 +561,7 @@ describe("unregistering providers", () => {
   });
 
   it("asks a reinstalled provider again instead of replaying the old install's cards", async () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
     const oldCard: DiscoverResult = {
       type: "study-note",
       reference: { book: "GEN", chapter: 1 },
@@ -603,7 +604,7 @@ describe("unregistering providers", () => {
   });
 
   it("keeps the replacement's cached answer when the old install unregisters late", async () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
     const card: DiscoverResult = {
       type: "study-note",
       reference: { book: "GEN", chapter: 1 },
@@ -637,7 +638,7 @@ describe("unregistering providers", () => {
   });
 
   it("publishes the provider list as it changes", () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
     const seen: number[] = [];
     const stop = effect(() => {
       seen.push(manager.providers.value.length);
@@ -655,11 +656,13 @@ describe("unregistering providers", () => {
 
 describe("registerContentType", () => {
   it("starts with no types", () => {
-    expect(createDiscoverManager().contentTypes.value).toEqual([]);
+    expect(
+      createDiscoverManager({ modals: createModalManager() }).contentTypes.value
+    ).toEqual([]);
   });
 
   it("lists a registered type", () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
     manager.registerContentType({ id: "sermon", title: "Sermons" });
 
     expect(manager.contentTypes.value.map((type) => type.id)).toEqual([
@@ -668,7 +671,7 @@ describe("registerContentType", () => {
   });
 
   it("sorts by priority, keeping registration order for ties", () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
     manager.registerContentType({ id: "late", title: "Late", priority: 900 });
     manager.registerContentType({ id: "tie-a", title: "Tie A" });
     manager.registerContentType({ id: "early", title: "Early", priority: 10 });
@@ -683,7 +686,7 @@ describe("registerContentType", () => {
   });
 
   it("replaces an earlier definition with the same id", () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
     manager.registerContentType({ id: "sermon", title: "Sermons" });
     manager.registerContentType({
       id: "sermon",
@@ -697,7 +700,7 @@ describe("registerContentType", () => {
   });
 
   it("returns a function that removes the type again", () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
     const unregister = manager.registerContentType({
       id: "sermon",
       title: "Sermons",
@@ -709,7 +712,7 @@ describe("registerContentType", () => {
   });
 
   it("does not remove a newer definition that replaced it", () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
     const unregisterOld = manager.registerContentType({
       id: "sermon",
       title: "Sermons",
@@ -731,13 +734,13 @@ describe("inline video", () => {
   };
 
   it("has no video playing until one is played", () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
 
     expect(manager.inlineVideo.value).toBeNull();
   });
 
   it("plays a video and closes it again", () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
 
     manager.playInline(video);
     expect(manager.inlineVideo.value).toEqual(video);
@@ -747,7 +750,7 @@ describe("inline video", () => {
   });
 
   it("replaces the playing video with a different one", () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
     const other = { ...video, id: "video-2", title: "Exodus Overview" };
 
     manager.playInline(video);
@@ -759,6 +762,7 @@ describe("inline video", () => {
   it("remembers which tab was selected when the video started", () => {
     let selectedTabId = "tab-1";
     const manager = createDiscoverManager({
+      modals: createModalManager(),
       selectedTabId: () => selectedTabId,
     });
 
@@ -774,6 +778,7 @@ describe("inline video", () => {
   it("keeps the same video when it's played again, moving it to the tab it was played from", () => {
     let selectedTabId = "tab-1";
     const manager = createDiscoverManager({
+      modals: createModalManager(),
       selectedTabId: () => selectedTabId,
     });
 
@@ -789,7 +794,10 @@ describe("inline video", () => {
   });
 
   it("plays a paused video again, as a fresh start, when it's played again from its own tab", () => {
-    const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
+    const manager = createDiscoverManager({
+      modals: createModalManager(),
+      selectedTabId: () => "tab-1",
+    });
 
     manager.playInline(video);
     const starts = manager.inlineVideoStarts.value;
@@ -802,7 +810,10 @@ describe("inline video", () => {
   });
 
   it("leaves a playing video be when it's played again from its own tab", () => {
-    const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
+    const manager = createDiscoverManager({
+      modals: createModalManager(),
+      selectedTabId: () => "tab-1",
+    });
 
     manager.playInline(video);
     const starts = manager.inlineVideoStarts.value;
@@ -812,7 +823,10 @@ describe("inline video", () => {
   });
 
   it("records a pause the player made itself without asking it to pause again", () => {
-    const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
+    const manager = createDiscoverManager({
+      modals: createModalManager(),
+      selectedTabId: () => "tab-1",
+    });
     manager.markInlineVideoPaused();
     expect(manager.inlineVideoPaused.value).toBe(false);
 
@@ -824,7 +838,10 @@ describe("inline video", () => {
   });
 
   it("counts every pause, even of a video that's already paused, and none without a video", () => {
-    const manager = createDiscoverManager({ selectedTabId: () => "tab-1" });
+    const manager = createDiscoverManager({
+      modals: createModalManager(),
+      selectedTabId: () => "tab-1",
+    });
     manager.pauseInlineVideo();
     expect(manager.inlineVideoPauses.value).toBe(0);
 
@@ -836,7 +853,10 @@ describe("inline video", () => {
   });
 
   it("closes the Discover pane on a phone, where it would cover the player", () => {
-    const manager = createDiscoverManager({ isCompactReader: () => true });
+    const manager = createDiscoverManager({
+      modals: createModalManager(),
+      isCompactReader: () => true,
+    });
     manager.view.value = "discover";
 
     manager.playInline(video);
@@ -846,7 +866,10 @@ describe("inline video", () => {
   });
 
   it("leaves the Discover pane open on a wide screen, where the player sits beside it", () => {
-    const manager = createDiscoverManager({ isCompactReader: () => false });
+    const manager = createDiscoverManager({
+      modals: createModalManager(),
+      isCompactReader: () => false,
+    });
     manager.view.value = "discover";
 
     manager.playInline(video);
@@ -855,12 +878,189 @@ describe("inline video", () => {
   });
 });
 
+describe("discovered media", () => {
+  async function clickOnlyResult(
+    manager: ReturnType<typeof createDiscoverManager>,
+    result: DiscoverResult
+  ) {
+    manager.registerDiscoverProvider(makeProvider("p", [result]));
+    const [answer] = await collectAll(manager.discover(context));
+    (answer!.results[0] as { onClick: () => void }).onClick();
+  }
+
+  function mediaResult(
+    media: { url: string; playInline?: boolean },
+    onClick?: () => void
+  ): DiscoverResult {
+    return {
+      type: "content",
+      title: "Genesis Overview",
+      description: "",
+      reference: { book: "GEN", chapter: 1 },
+      author: "Bible Project",
+      media,
+      onClick,
+    };
+  }
+
+  it.each([
+    ["a YouTube link", "https://youtu.be/abc123"],
+    ["a Vimeo link", "https://vimeo.com/123456"],
+    ["a video file", "https://example.com/genesis.mp4"],
+  ])("plays %s in the reader", async (_, url) => {
+    const modals = createModalManager();
+    const manager = createDiscoverManager({ modals });
+
+    await clickOnlyResult(manager, mediaResult({ url }));
+
+    expect(manager.inlineVideo.value).toEqual({
+      id: `discover-media:${url}`,
+      title: "Genesis Overview",
+      author: "Bible Project",
+      url,
+    });
+    expect(modals.modals.value).toEqual([]);
+  });
+
+  it("opens a video in a pop-up when it's set not to play inline", async () => {
+    const modals = createModalManager();
+    const manager = createDiscoverManager({ modals });
+
+    await clickOnlyResult(
+      manager,
+      mediaResult({ url: "https://youtu.be/abc123", playInline: false })
+    );
+
+    expect(manager.inlineVideo.value).toBeNull();
+    expect(modals.modals.value.map((modal) => modal.title)).toEqual([
+      "Genesis Overview",
+    ]);
+  });
+
+  it("opens a link that isn't a video in a pop-up, even when it's marked to play inline", async () => {
+    const modals = createModalManager();
+    const manager = createDiscoverManager({ modals });
+
+    await clickOnlyResult(
+      manager,
+      mediaResult({ url: "https://example.com/article", playInline: true })
+    );
+
+    expect(manager.inlineVideo.value).toBeNull();
+    expect(modals.modals.value).toHaveLength(1);
+  });
+
+  it("opens the media rather than calling the provider's own click handler", async () => {
+    const onClick = vi.fn();
+    const manager = createDiscoverManager({ modals: createModalManager() });
+
+    await clickOnlyResult(
+      manager,
+      mediaResult({ url: "https://youtu.be/abc123" }, onClick)
+    );
+
+    expect(manager.inlineVideo.value?.url).toBe("https://youtu.be/abc123");
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("keeps the click of a result without media", async () => {
+    const onClick = vi.fn();
+    const manager = createDiscoverManager({ modals: createModalManager() });
+
+    await clickOnlyResult(manager, {
+      type: "content",
+      title: "A note",
+      description: "",
+      reference: { book: "GEN", chapter: 1 },
+      onClick,
+    });
+
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(manager.inlineVideo.value).toBeNull();
+  });
+
+  it("plays a paused video again when its card is clicked again", async () => {
+    const manager = createDiscoverManager({
+      modals: createModalManager(),
+      selectedTabId: () => "tab-1",
+    });
+    manager.registerDiscoverProvider(
+      makeProvider("p", [mediaResult({ url: "https://youtu.be/abc123" })])
+    );
+    const [answer] = await collectAll(manager.discover(context));
+    const click = () =>
+      (answer!.results[0] as { onClick: () => void }).onClick();
+
+    click();
+    manager.pauseInlineVideo();
+    const starts = manager.inlineVideoStarts.value;
+    click();
+
+    expect(manager.inlineVideoPaused.value).toBe(false);
+    expect(manager.inlineVideoStarts.value).toBe(starts + 1);
+  });
+
+  it("shows the clicked card's title when another source lists the same video", async () => {
+    const manager = createDiscoverManager({
+      modals: createModalManager(),
+      selectedTabId: () => "tab-1",
+    });
+    const url = "https://youtu.be/abc123";
+    manager.registerDiscoverProvider(
+      makeProvider("picks", [mediaResult({ url })])
+    );
+    manager.registerDiscoverProvider(
+      makeProvider("library", [
+        {
+          type: "content",
+          title: "Sunday sermon: John 3",
+          description: "",
+          reference: { book: "GEN", chapter: 1 },
+          author: "Grace Church",
+          media: { url },
+        },
+      ])
+    );
+    const answers = await collectAll(manager.discover(context));
+    const click = (providerId: string) =>
+      (
+        answers.find((answer) => answer.providerId === providerId)!
+          .results[0] as { onClick: () => void }
+      ).onClick();
+
+    click("picks");
+    const starts = manager.inlineVideoStarts.value;
+    click("library");
+
+    expect(manager.inlineVideo.value).toMatchObject({
+      title: "Sunday sermon: John 3",
+      author: "Grace Church",
+      url,
+    });
+    // Still the same playing video: the player isn't rebuilt.
+    expect(manager.inlineVideoStarts.value).toBe(starts);
+  });
+
+  it("gives cached results the same click", async () => {
+    const manager = createDiscoverManager({ modals: createModalManager() });
+    manager.registerDiscoverProvider(
+      makeProvider("p", [mediaResult({ url: "https://youtu.be/abc123" })])
+    );
+    await collectAll(manager.discover(context));
+
+    const [cached] = manager.cachedResults(context);
+    (cached!.results[0] as { onClick: () => void }).onClick();
+
+    expect(manager.inlineVideo.value?.url).toBe("https://youtu.be/abc123");
+  });
+});
+
 describe("retainSharedContentTypes", () => {
   const ids = (manager: ReturnType<typeof createDiscoverManager>) =>
     manager.contentTypes.value.map((type) => type.id);
 
   it("adds the shared sections, people and the like hidden by default", () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
 
     manager.retainSharedContentTypes();
 
@@ -880,7 +1080,7 @@ describe("retainSharedContentTypes", () => {
   });
 
   it("keeps them until the last holder lets go", () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
     const releaseFirst = manager.retainSharedContentTypes();
     const releaseSecond = manager.retainSharedContentTypes();
 
@@ -893,7 +1093,7 @@ describe("retainSharedContentTypes", () => {
   });
 
   it("registers them again for a new holder after all were released", () => {
-    const manager = createDiscoverManager();
+    const manager = createDiscoverManager({ modals: createModalManager() });
     manager.retainSharedContentTypes()();
 
     manager.retainSharedContentTypes();

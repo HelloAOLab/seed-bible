@@ -200,6 +200,8 @@ export const contentItemSchema = z.object({
   references: z.array(contentReferenceSchema),
   /** A video embedded in the page, opened instead of the page itself. */
   mediaUrl: z.string().max(MAX_CONTENT_URL_LENGTH).optional(),
+  /** `false` opens a video in a pop-up instead of playing it in the reader. */
+  playInline: z.boolean().optional(),
   /** Where an imported item came from. Absent for items added by hand. */
   origin: contentItemOriginSchema.optional(),
   error: z.string().optional(),
@@ -232,6 +234,8 @@ export const contentChapterEntrySchema = z.object({
   /** What Discover opens, when it isn't `url` (a video embedded in the page). */
   mediaUrl: z.string().optional(),
   mediaKind: z.enum(CONTENT_MEDIA_KINDS),
+  /** `false` opens a video in a pop-up instead of playing it in the reader. */
+  playInline: z.boolean().optional(),
   title: z.string(),
   description: z.string(),
   image: z.string().optional(),
