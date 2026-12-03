@@ -9,7 +9,22 @@ import {
 import * as z from "zod/v4";
 import type { LoginManager } from "../managers/LoginManager";
 import type { CasualOSManager } from "./OsManager";
+import {
+  canonicalize,
+  createInMemoryRecordStore,
+  createIndexedDbRecordStore,
+  pendingRow,
+  syncedRow,
+  withMemoryFallback,
+  type OfflineRecordStore,
+  type StoredRecord,
+  type SyncDomain,
+} from "./OfflineRecordStore";
 import { readRecord } from "./RecordRead";
+import {
+  createRecordSyncManager,
+  type RecordSyncManager,
+} from "./RecordSyncManager";
 import { captureEvent } from "./Utils";
 import { canonicalBookIndex } from "./BibleDataManager";
 
@@ -97,16 +112,17 @@ const persistedSaveSchema = saveSchema
   .loose();
 
 /**
- * The part of a save this version relies on when it doesn't recognize the
- * rest: the folders it is filed in, so renaming or deleting a folder still
+ * The part of a save every version relies on, whether or not it recognizes
+ * the rest: the folders it is filed in, so renaming or deleting a folder still
  * reaches it.
  */
-const unrecognizedSaveSchema = z.looseObject({
+const filedSaveSchema = z.looseObject({
   categories: z.array(z.string().min(1)),
 });
 
 /**
- * The stored `saves` record, read and written by every version of the app.
+ * The stored `saves` record, read and written by every version of the app,
+ * both on the device and on the server.
  *
  * Newer versions may add kinds of save, fields on a save or a folder, and
  * fields on the record itself. An older version keeps whatever it doesn't
@@ -174,17 +190,22 @@ type PersistedSave = z.infer<typeof persistedSaveSchema>;
 type LegacySavesPayload = z.infer<typeof legacySavesPayloadSchema>;
 
 /**
- * Everything a load produces: the saves and folders the app shows, plus what
- * it keeps without showing (see {@link savesPayloadSchema}).
+ * A stored record split into what this version shows and what it only keeps
+ * (see {@link savesPayloadSchema}). Changes are made on this, then turned back
+ * into a record with {@link toRecord}.
  */
-interface LoadedSaves {
+interface SavesList {
   saves: SaveEntry[];
   categories: SaveCategory[];
   /** Stored saves this version doesn't recognize, exactly as stored. */
   unrecognized: unknown[];
   /** Fields on the record this version doesn't recognize. */
   extras: Record<string, unknown>;
+  legacyMigratedThrough?: number;
 }
+
+/** What a queued change reports when it finds the list no longer loaded. */
+const NOT_LOADED = Symbol("not loaded");
 
 function isPlaylistSave(entry: SaveEntry): entry is PlaylistSave {
   return entry.type === "playlist";
@@ -407,9 +428,7 @@ function normalizeSaves(
 
   const filedIn = [
     ...saves.map((save) => save.categories),
-    ...unrecognized.map(
-      (entry) => unrecognizedSaveSchema.safeParse(entry).data?.categories ?? []
-    ),
+    ...unrecognized.map((entry) => filedCategories(entry) ?? []),
   ];
   for (const names of filedIn) {
     for (const name of names) {
@@ -423,19 +442,29 @@ function normalizeSaves(
   return { saves, categories };
 }
 
-/**
- * Splits a stored record into what this version shows and what it only keeps.
- */
-function loadedFromRecord(record: SavesPayload): LoadedSaves {
+/** The folders a stored save is filed in, of any kind; undefined if none. */
+function filedCategories(entry: unknown): string[] | undefined {
+  return filedSaveSchema.safeParse(entry).data?.categories;
+}
+
+/** A stored save's id, when it has one. */
+function storedSaveId(entry: unknown): string | undefined {
+  if (typeof entry !== "object" || entry === null) return undefined;
+  const id = (entry as { id?: unknown }).id;
+  return typeof id === "string" && id.length > 0 ? id : undefined;
+}
+
+/** Splits a stored record into what this version shows and what it only keeps. */
+function toSavesList(record: SavesPayload): SavesList {
   const {
-    saves: entries,
+    saves: stored,
     categories,
-    legacyMigratedThrough: _legacyMigratedThrough,
+    legacyMigratedThrough,
     ...extras
   } = record;
   const recognized: (PersistedSave | PlaylistSave)[] = [];
   const unrecognized: unknown[] = [];
-  for (const entry of entries) {
+  for (const entry of stored) {
     const passage = persistedSaveSchema.safeParse(entry);
     const parsed = passage.success
       ? passage
@@ -450,7 +479,31 @@ function loadedFromRecord(record: SavesPayload): LoadedSaves {
     ...normalizeSaves(recognized, categories, undefined, unrecognized),
     unrecognized,
     extras,
+    ...(legacyMigratedThrough !== undefined ? { legacyMigratedThrough } : {}),
   };
+}
+
+/**
+ * The record to store for a list. Throws when a save the list holds isn't a
+ * valid save, so bad input never reaches storage.
+ */
+function toRecord(list: SavesList): SavesPayload {
+  return savesPayloadSchema.parse({
+    ...list.extras,
+    saves: [
+      ...z.array(writtenSaveSchema).parse(list.saves),
+      ...list.unrecognized,
+    ],
+    categories: list.categories,
+    ...(list.legacyMigratedThrough !== undefined
+      ? { legacyMigratedThrough: list.legacyMigratedThrough }
+      : {}),
+  });
+}
+
+/** A stored record in its current shape, older item shapes folded in. */
+function normalizeRecord(record: SavesPayload): SavesPayload {
+  return toRecord(toSavesList(record));
 }
 
 /**
@@ -463,7 +516,7 @@ function refileUnrecognized(
   refile: (categories: string[]) => string[]
 ): unknown[] {
   return entries.map((entry) => {
-    const parsed = unrecognizedSaveSchema.safeParse(entry);
+    const parsed = filedSaveSchema.safeParse(entry);
     if (!parsed.success) return entry;
     const current = parsed.data.categories;
     const next = refile(current);
@@ -566,8 +619,9 @@ export interface SavesManager {
    *
    * Resolves `true` when the location is saved afterwards (including when it
    * already was), and `false` when nothing could be saved: the user didn't
-   * sign in, or their stored saves couldn't be loaded (offline, say). Rejects
-   * when the write itself fails.
+   * sign in, or their saves couldn't be read from this device or the server
+   * (offline on a device that has never loaded them, say). Rejects when the
+   * change can't be kept on the device. Reaching the server happens later.
    */
   addSave: (
     translationId: string,
@@ -599,7 +653,7 @@ export interface SavesManager {
    * Checks a saved playlist against the playlist itself, at most once a
    * session, for a saved playlist that is about to be shown. A new title or
    * cover replaces the stored one, and checks asked for together are stored
-   * in one write. A deleted playlist is marked unavailable (see
+   * in one change. A deleted playlist is marked unavailable (see
    * `isPlaylistSaveUnavailable`), and is checked again each time it's shown,
    * in case it was only missing for a moment. A read or write that fails
    * changes nothing, and the check runs again the next time it's asked for.
@@ -651,12 +705,116 @@ export interface SavesManager {
    * folder.
    */
   deleteCategory: (name: string) => Promise<void>;
+
+  /**
+   * Sends changes made on this device to the server. Every change is kept on
+   * the device first, so saves and folders can be added, refiled, renamed and
+   * deleted offline; the queued list is merged with the server's, save by
+   * save, on reconnect.
+   */
+  sync: RecordSyncManager<SavesPayload>;
+}
+
+export interface CreateSavesManagerOptions {
+  /**
+   * Where saves are kept on the device before they reach the server. Defaults
+   * to IndexedDB, or to memory where the browser has none (SSR, some private
+   * windows) — there changes still queue and sync while the page is open,
+   * they just don't survive a reload. Tests pass their own.
+   */
+  store?: OfflineRecordStore<SavesPayload>;
+}
+
+/** What a user with no saves record has: no saves, and the default folder. */
+function emptySavesPayload(): SavesPayload {
+  return { saves: [], categories: [{ name: DEFAULT_SAVE_CATEGORY }] };
+}
+
+/**
+ * The copy-forward of a legacy record. A pure function of the payload — no
+ * clock, no ids — which is what lets two tabs race it safely: identical input,
+ * identical output, so whichever write lands last is the same as the other.
+ */
+function copyLegacyForward(legacy: LegacySavesPayload): SavesPayload {
+  return toRecord({
+    ...normalizeSaves(
+      legacy.bookmarks,
+      legacy.categories,
+      renameLegacyDefaultCategory
+    ),
+    unrecognized: [],
+    extras: {},
+    legacyMigratedThrough: legacyHighWaterMark(legacy),
+  });
+}
+
+/**
+ * `current` with its lists replaced, everything else (the marker, what this
+ * version doesn't recognize) kept.
+ */
+function withLists(
+  current: SavesList,
+  saves: SaveEntry[],
+  categories: SaveCategory[],
+  unrecognized: unknown[] = current.unrecognized
+): SavesList {
+  return { ...current, saves, categories, unrecognized };
+}
+
+/** `categories` with any of `names` it lacks appended. */
+function withCategories(
+  categories: SaveCategory[],
+  names: readonly string[]
+): SaveCategory[] {
+  let next = categories;
+  for (const name of names) {
+    if (!next.some((c) => c.name === name)) {
+      next = [...next, { name }];
+    }
+  }
+  return next;
 }
 
 export function createSavesManager(
   os: CasualOSManager,
-  login: LoginManager
+  login: LoginManager,
+  options: CreateSavesManagerOptions = {}
 ): SavesManager {
+  const indexedDbStore =
+    options.store ??
+    createIndexedDbRecordStore<SavesPayload>(savesSyncDomain.dbName);
+  /**
+   * Set when saves are kept in memory: the browser has no IndexedDB (some
+   * private windows), or it failed mid-session.
+   */
+  let inMemoryOnly = indexedDbStore === null;
+  const deviceStore = withMemoryFallback(
+    indexedDbStore ?? createInMemoryRecordStore<SavesPayload>(),
+    // The new store starts empty: reload into it before any change is built
+    // on it (mutations wait for the load through `ensureLoaded`).
+    () => {
+      inMemoryOnly = true;
+      const userId = login.userId.peek();
+      if (!userId) return;
+      if (loadedUserId.peek() === null) {
+        startLoad(userId);
+      } else {
+        // The sign-in effect watches this and starts the reload itself;
+        // starting one here as well would run two loads side by side.
+        loadedUserId.value = null;
+      }
+    }
+  );
+  // Sign-out clears synced rows through this, from the sync engine. A change
+  // the server refused is no longer queued, so it would go too, but the user
+  // was told it's still on this device and `loadSaves` combines it back in
+  // when they return — the same rule bookmarks follow.
+  const store: OfflineRecordStore<SavesPayload> = {
+    ...deviceStore,
+    clearSynced: (owner) =>
+      deviceStore.clearSynced(owner, holdsUnacceptedChange),
+  };
+
   /** Every save this version recognizes, of any kind. */
   const entries = signal<SaveEntry[]>([]);
   const categories = signal<SaveCategory[]>([{ name: DEFAULT_SAVE_CATEGORY }]);
@@ -665,30 +823,38 @@ export function createSavesManager(
   );
   const isFilterActive = signal(false);
   const openedFromToolbar = signal(false);
+
+  /**
+   * The user whose list is on screen, read from the device or the server.
+   * Mutators refuse to run until it matches the signed-in user (see
+   * {@link ensureLoaded}): with neither copy readable, what's in memory is
+   * not this user's list, and a change built on it would replace theirs.
+   */
   const loadedUserId = signal<string | null>(null);
 
   /**
-   * This user's {@link legacyHighWaterMark}, once they have migrated. Held here
-   * so every later write carries it forward — it is what tells a legacy entry
-   * the migration left behind from one a pre-rename tab wrote afterwards.
-   */
-  const legacyMigratedThrough = signal<number | null>(null);
-
-  /**
-   * What the stored record holds that this version doesn't recognize, kept so
-   * every write puts it back (see {@link savesPayloadSchema}). Folder changes
-   * update the unrecognized saves' folder lists; nothing else touches them.
-   */
-  let unrecognizedSaves: unknown[] = [];
-  let storedExtras: Record<string, unknown> = {};
-
-  /**
-   * The load for the current user, while it is still in flight. Mutators wait
-   * on it through {@link ensureLoaded} before touching state: a save added
-   * during the round trip would otherwise be overwritten when the load
-   * applies, and on a migrating user that also costs the copy-forward.
+   * The load for the current user while it is in flight. Mutators wait on it
+   * (see {@link ensureLoaded}) so a change made during the round trip isn't
+   * overwritten when the load lands.
    */
   let loadPromise: Promise<void> | null = null;
+
+  /**
+   * Runs store read-modify-writes and screen refreshes one at a time.
+   *
+   * A change is built from the stored row's payload and saved with that same
+   * row's base, so the sync merge can tell what this device changed. Building
+   * it from what's on screen instead could pair an older list with a newer
+   * base, and the merge would read the other device's additions as deletions
+   * made here. Refreshes go through the same queue so one can't show a row
+   * from before a change that was already applied.
+   */
+  let queue: Promise<unknown> = Promise.resolve();
+  const enqueue = <R,>(task: () => Promise<R>): Promise<R> => {
+    const run = queue.then(task, task);
+    queue = run.catch(() => undefined);
+    return run;
+  };
 
   /** Ids of saved playlists whose playlist was found deleted. */
   const unavailablePlaylistSaves = signal<ReadonlySet<string>>(new Set());
@@ -710,37 +876,65 @@ export function createSavesManager(
     () => expandedCategories.value
   );
 
-  const writeSaves = async (
-    userId: string,
-    nextSaves: SaveEntry[],
-    nextCategories: SaveCategory[],
-    nextUnrecognized: unknown[]
-  ): Promise<void> => {
-    const migratedThrough = legacyMigratedThrough.value;
-    const payload = savesPayloadSchema.parse({
-      ...storedExtras,
-      saves: [
-        ...z.array(writtenSaveSchema).parse(nextSaves),
-        ...nextUnrecognized,
-      ],
-      categories: nextCategories,
-      ...(migratedThrough !== null
-        ? { legacyMigratedThrough: migratedThrough }
-        : {}),
+  const show = (payload: SavesPayload): void => {
+    const list = toSavesList(payload);
+    batch(() => {
+      entries.value = list.saves;
+      categories.value = list.categories;
     });
-    const result = await os.recordData(userId, STORAGE_ADDRESS, payload, {
-      marker: "publicRead",
-    });
-    // The records client reports a rejected write by *resolving* with
-    // `success: false` (`data_too_large`, `not_authorized`, an expired token,
-    // a server error), so a write that never landed looks exactly like one
-    // that did unless the result is checked. Throwing turns it back into the
-    // failure it is, which is what stops the migration reporting success on a
-    // copy-forward that was refused.
-    if (result && result.success === false) {
-      throw new Error(`Failed to write saves: ${result.errorCode}`);
-    }
   };
+
+  /** Shows what the device holds for this user, if they're still signed in. */
+  const showRow = (
+    userId: string,
+    row: StoredRecord<SavesPayload> | null
+  ): void => {
+    if (login.userId.peek() !== userId) return;
+    show(row?.payload ?? emptySavesPayload());
+  };
+
+  const refreshFromStore = (userId: string): Promise<void> =>
+    enqueue(async () => {
+      showRow(userId, await store.get(userId, STORAGE_ADDRESS));
+    });
+
+  /** Started by the sync engine, which doesn't wait on it. */
+  const refreshAfterSync = (userId: string): void => {
+    refreshFromStore(userId).catch((error: unknown) => {
+      console.warn("Could not show the synced saves.", error);
+    });
+  };
+
+  /**
+   * Copy-forwards queued for the sync engine, by user, with what each carried.
+   * The migration is reported once the engine lands it, never before: #1659
+   * reads this event to decide when the legacy record is safe to drop, so
+   * counting a copy the server refused errs toward deleting data that never
+   * made it across. Held for the session only, so a copy sent after a reload
+   * goes unreported, which errs the safe way.
+   */
+  const migrationsInFlight = new Map<
+    string,
+    { saveCount: number; categoryCount: number }
+  >();
+  const reportMigrationLanded = (owner: string): void => {
+    const counts = migrationsInFlight.get(owner);
+    if (!counts) return;
+    migrationsInFlight.delete(owner);
+    captureEvent("saves_migrated_from_legacy_bookmarks", counts);
+  };
+
+  const sync = createRecordSyncManager<SavesPayload>({
+    os,
+    login,
+    store,
+    domain: savesSyncDomain,
+    onSynced: (_address, _payload, owner) => {
+      reportMigrationLanded(owner);
+      refreshAfterSync(owner);
+    },
+    onRemoved: (_address, owner) => refreshAfterSync(owner),
+  });
 
   /**
    * Flags the one case the migration deliberately does not handle: a tab still
@@ -762,28 +956,54 @@ export function createSavesManager(
    * after it. Still an upper bound, since a stale tab that edits an entry
    * already there keeps its original `createdAt` and goes unnoticed. Users who
    * never migrated have no marker, and fall back to counting every orphan.
+   *
+   * Checked once per user per session: loads also run on every reconnect, and
+   * counting each one would inflate the metric for anyone on a flaky
+   * connection.
    */
+  const divergenceCheckedFor = new Set<string>();
   const reportLegacyDivergence = (
-    currentSaves: readonly SaveEntry[],
+    userId: string,
+    current: SavesPayload,
     legacy: LegacySavesPayload | null
   ): void => {
-    if (!legacy) return;
-    const known = new Set(currentSaves.map((save) => save.id));
-    const migratedThrough = legacyMigratedThrough.value;
+    if (!legacy || divergenceCheckedFor.has(userId)) return;
+    divergenceCheckedFor.add(userId);
+    const known = new Set(current.saves.map(storedSaveId));
+    const migratedThrough = current.legacyMigratedThrough;
     const orphanCount = legacy.bookmarks.filter(
       (item) =>
         !known.has(item.id) &&
-        (migratedThrough === null || item.createdAt > migratedThrough)
+        (migratedThrough === undefined || item.createdAt > migratedThrough)
     ).length;
     if (orphanCount === 0) return;
     captureEvent("saves_legacy_record_diverged", {
       orphanCount,
       legacyCount: legacy.bookmarks.length,
-      saveCount: currentSaves.length,
+      saveCount: current.saves.length,
     });
   };
 
   const loadSaves = async (userId: string): Promise<void> => {
+    const local = await store.get(userId, STORAGE_ADDRESS);
+    if (login.userId.peek() !== userId) return;
+    if (local) {
+      // Through the queue, so a change saved since the read above isn't
+      // hidden behind the older list.
+      await refreshFromStore(userId);
+      if (login.userId.peek() !== userId) return;
+      loadedUserId.value = userId;
+    }
+
+    if (!sync.isOnline.peek()) {
+      if (!local) {
+        console.warn(
+          "Offline with no copy of the saves on this device; leaving saves untouched until the next load."
+        );
+      }
+      return;
+    }
+
     // The legacy record is fetched even when `saves` exists, purely so
     // `reportLegacyDivergence` can run. Both reads go out together, so the
     // extra address costs a request but no added latency.
@@ -801,129 +1021,147 @@ export function createSavesManager(
       read(STORAGE_ADDRESS),
       read(LEGACY_SAVES_ADDRESS),
     ]);
-    if (loadedUserId.value !== userId && login.userId.value !== userId) {
-      return;
-    }
-
-    const apply = (loaded: LoadedSaves) => {
-      unrecognizedSaves = loaded.unrecognized;
-      storedExtras = loaded.extras;
-      entries.value = loaded.saves;
-      categories.value = loaded.categories;
-      loadedUserId.value = userId;
-    };
-
+    if (login.userId.peek() !== userId) return;
+    const current = readRecord(currentData, savesPayloadSchema, "saves");
     const legacy = readRecord(
       legacyData,
       legacySavesPayloadSchema,
       "legacy saves"
     );
-    const current = readRecord(currentData, savesPayloadSchema, "saves");
 
+    /**
+     * What to fold into the device's copy: the server's list, or a copy of
+     * the legacy record still to be sent there.
+     */
+    let found: { list: SavesPayload; isLegacyCopy: boolean };
     if (current.status === "found") {
-      const loaded = loadedFromRecord(current.value);
-      legacyMigratedThrough.value = current.value.legacyMigratedThrough ?? null;
-      apply(loaded);
+      found = { list: normalizeRecord(current.value), isLegacyCopy: false };
       reportLegacyDivergence(
-        loaded.saves,
+        userId,
+        found.list,
         legacy.status === "found" ? legacy.value : null
       );
-      return;
-    }
-
-    if (current.status === "error" || legacy.status === "error") {
+    } else if (current.status === "error" || legacy.status === "error") {
       // A read that failed is not a record that is absent, and the difference
       // is the whole migration. Copying the legacy record forward here would
       // write a pre-migration snapshot over a `saves` record that is very
       // likely still there — every migrated user keeps a readable legacy
       // record until #1659, so one hiccup on the `saves` read would cost them
-      // every save made since they migrated. Applying an empty list is no
-      // better: it shows the user nothing and lets the next save overwrite a
-      // record we never managed to read.
+      // every save made since they migrated. Storing an empty list is no
+      // better: it would be sent over a record we never managed to read.
       //
-      // So: change nothing, leave the user unloaded, and let the next load
-      // (a refresh, or signing back in) try again.
-      console.warn(
-        "Could not read the saves records; leaving saves untouched until the next load."
-      );
-      return;
-    }
-
-    if (legacy.status === "found") {
-      // A pure copy-forward of the legacy payload — nothing from memory folds
-      // in. That is what makes it safe for two tabs to migrate the same user at
-      // once: identical input, identical output, so whichever write lands last
-      // is the same bytes as the other.
-      const normalized = normalizeSaves(
-        legacy.value.bookmarks,
-        legacy.value.categories,
-        renameLegacyDefaultCategory
-      );
-      legacyMigratedThrough.value = legacyHighWaterMark(legacy.value);
-      apply({ ...normalized, unrecognized: [], extras: {} });
-      try {
-        await writeSaves(userId, normalized.saves, normalized.categories, []);
-        captureEvent("saves_migrated_from_legacy_bookmarks", {
-          saveCount: normalized.saves.length,
-          categoryCount: normalized.categories.length,
-        });
-      } catch (err) {
-        // Leave the legacy record alone and retry on the next load rather than
-        // surfacing an error — the user still has their saves in memory.
-        console.warn("Failed to migrate saves forward:", err);
+      // So: keep whatever the device holds, and let the next load (coming
+      // back online, the next change, a refresh) try again. With no copy on
+      // the device either, the user stays unloaded and changes are refused.
+      if (!local) {
+        console.warn(
+          "Could not read the saves records; leaving saves untouched until the next load."
+        );
       }
       return;
+    } else if (legacy.status === "found") {
+      // Only ever from a real server read that found no `saves` record — never
+      // from what the device holds.
+      found = { list: copyLegacyForward(legacy.value), isLegacyCopy: true };
+    } else {
+      found = { list: emptySavesPayload(), isLegacyCopy: false };
     }
+    const { list: onServer, isLegacyCopy } = found;
 
-    apply({
-      saves: [],
-      categories: [{ name: DEFAULT_SAVE_CATEGORY }],
-      unrecognized: [],
-      extras: {},
+    let queuedCopy: SavesPayload | null = null;
+    await store.update(userId, STORAGE_ADDRESS, (row) => {
+      // Changed since the read above, so newer than the server's answer: a
+      // sync pass (started by the same reconnect or sign-in) may have uploaded
+      // it and marked it synced. Checked in the same step as the write, so
+      // nothing can land in between.
+      if (canonicalize(row) !== canonicalize(local)) return undefined;
+      // Unsent changes are left for the sync pass to merge.
+      if (row?.pendingOp) return undefined;
+      if (isLegacyCopy) {
+        // A copy the server already refused is left as it is: queueing it
+        // again would raise the sync-failure toast on every load. It goes up
+        // with the user's next change, like any refused change.
+        if (row && holdsUnacceptedChange(row)) return undefined;
+        // Sent by the sync engine rather than written straight to the server.
+        // With no base, the engine reads the server first and merges with
+        // whatever is there, so a copy that lands after another tab's (and
+        // after a save made in that tab) can't wipe that save out.
+        const payload = row?.payload
+          ? mergeSaves(null, row.payload, onServer)
+          : onServer;
+        queuedCopy = payload;
+        return pendingRow({
+          owner: userId,
+          address: STORAGE_ADDRESS,
+          collection: STORAGE_ADDRESS,
+          payload,
+          base: null,
+        });
+      }
+      if (row && holdsUnacceptedChange(row)) {
+        // A change the server refused: no longer queued, and the user was told
+        // it's still on this device. Combined with the server's list so other
+        // devices' changes show too, and based on that list so the user's next
+        // change sends it as an ordinary edit. Not queued: the server refused
+        // it, so it isn't sent again on its own.
+        return {
+          ...row,
+          payload: mergeSaves(row.base, row.payload, onServer),
+          base: onServer,
+        };
+      }
+      return syncedRow(userId, STORAGE_ADDRESS, STORAGE_ADDRESS, onServer);
     });
+    // What was actually queued, which can hold more than the legacy copy.
+    const queued = queuedCopy as SavesPayload | null;
+    if (queued) {
+      migrationsInFlight.set(userId, {
+        saveCount: queued.saves.length,
+        categoryCount: queued.categories?.length ?? 0,
+      });
+    }
+    await refreshFromStore(userId);
+    if (login.userId.peek() === userId) {
+      loadedUserId.value = userId;
+      if (queued) {
+        sync.notifyLocalChange();
+      }
+    }
   };
 
-  const persist = async (
-    nextSaves: SaveEntry[],
-    nextCategories: SaveCategory[],
-    nextUnrecognized: unknown[]
-  ): Promise<void> => {
-    const userId = login.userId.value;
-    if (!userId) {
-      console.warn("Cannot persist saves: user is not authenticated.");
-      return;
-    }
-    if (loadedUserId.value !== userId) {
-      // The stored record never loaded (see the error branch in `loadSaves`),
-      // so what is in memory is not this user's list. Writing it would replace
-      // a record we could not read with a nearly empty one. Dropping the
-      // change is the recoverable failure; the write is not.
-      console.warn(
-        "Cannot persist saves: the stored record has not loaded for this user."
-      );
-      return;
-    }
-    await writeSaves(userId, nextSaves, nextCategories, nextUnrecognized);
+  /**
+   * Starts a load as the current one. A failure is logged rather than thrown:
+   * callers either don't wait (the effects below) or go by whether the user
+   * ended up loaded (`ensureLoaded`).
+   */
+  const startLoad = (userId: string): Promise<void> => {
+    const load = loadSaves(userId).catch((error: unknown) => {
+      console.warn("Could not load saves.", error);
+    });
+    loadPromise = load;
+    return load;
   };
 
   /**
    * What every mutator waits on before it touches state: the in-flight load,
-   * and then a straight answer about whether this user's record is actually
-   * loaded.
+   * and then a straight answer about whether this user's list is actually
+   * loaded, from the device or the server.
    *
-   * Both halves matter. Waiting alone is what keeps a save made during the
-   * initial round trip from being overwritten when the load applies. But a
-   * load that *failed* leaves the user unloaded on purpose (see the error
-   * branch in `loadSaves`), and in that state `persist` refuses to write —
-   * so mutating anyway would fill the star and show a row in the saves panel
-   * for something that was never stored, and is gone on the next reload.
-   *
-   * A failed read is usually transient, and the user's next action is the
-   * natural moment to recover from one, so retry the load here rather than
-   * making them refresh. Only when that retry still hasn't loaded the record
-   * does the caller stand down and leave state untouched.
+   * A failed load with no copy on the device leaves the user unloaded on
+   * purpose (see `loadSaves`). That is usually transient, and the user's next
+   * action is the natural moment to recover from it, so retry the load here
+   * rather than making them refresh. Only when that retry still hasn't loaded
+   * anything does the caller stand down and leave state untouched.
    */
   const ensureLoaded = async (): Promise<boolean> => {
+    // Already showing this user's list (from the device or the server): a
+    // change can go straight on top of it. Waiting for a reload here would
+    // hold every change on the network after each reconnect, and the reload
+    // already leaves a row changed since it started alone.
+    const signedIn = login.userId.value;
+    if (signedIn && loadedUserId.value === signedIn) {
+      return true;
+    }
     const pending = loadPromise;
     if (pending) {
       await pending;
@@ -935,126 +1173,15 @@ export function createSavesManager(
     if (loadedUserId.value === userId) {
       return true;
     }
-    // Reuse a retry another caller already started rather than firing a third
-    // read; the copy-forward is idempotent either way, this just avoids the
-    // duplicate request.
+    // Share a retry another caller already started rather than firing another.
     if (loadPromise === pending) {
-      loadPromise = loadSaves(userId);
+      startLoad(userId);
     }
     const retry = loadPromise;
     if (retry) {
       await retry;
     }
     return loadedUserId.value === userId;
-  };
-
-  /**
-   * Writes run one after another. Each carries the whole list, so if two ran
-   * at once an older list could land last and bring back a save the newer
-   * one removed.
-   */
-  let writeQueue: Promise<void> = Promise.resolve();
-  let pendingWrites = 0;
-
-  const queueWrite = (
-    nextSaves: SaveEntry[],
-    nextCategories: SaveCategory[],
-    nextUnrecognized: unknown[]
-  ): Promise<void> => {
-    pendingWrites++;
-    const write = writeQueue.then(() =>
-      persist(nextSaves, nextCategories, nextUnrecognized)
-    );
-    writeQueue = write
-      .catch(() => {})
-      .finally(() => {
-        pendingWrites--;
-      });
-    return write;
-  };
-
-  /**
-   * After a failed write, waits for the queued writes to finish and then shows
-   * what is actually stored. A change made while the stored list is being read
-   * wins instead: it writes the whole list it shows, which brings the two back
-   * in step.
-   */
-  const resyncFromStorage = async (): Promise<void> => {
-    while (pendingWrites > 0) {
-      await writeQueue;
-    }
-    const userId = login.userId.value;
-    if (!userId || loadedUserId.value !== userId) {
-      return;
-    }
-    const shownSaves = entries.value;
-    const shownCategories = categories.value;
-    let data: Awaited<ReturnType<typeof os.getData>>;
-    try {
-      data = await os.getData(userId, STORAGE_ADDRESS);
-    } catch (error) {
-      console.warn("Could not re-read the saves after a failed write.", error);
-      return;
-    }
-    if (
-      pendingWrites > 0 ||
-      login.userId.value !== userId ||
-      entries.value !== shownSaves ||
-      categories.value !== shownCategories
-    ) {
-      return;
-    }
-    const stored = readRecord(data, savesPayloadSchema, "saves");
-    if (stored.status !== "found") {
-      return;
-    }
-    const loaded = loadedFromRecord(stored.value);
-    unrecognizedSaves = loaded.unrecognized;
-    storedExtras = loaded.extras;
-    batch(() => {
-      entries.value = loaded.saves;
-      categories.value = loaded.categories;
-    });
-  };
-
-  /**
-   * Shows a change straight away, then stores it. If storing fails the list
-   * goes back to how it was and the error is passed on, so a caller that
-   * reports the failure isn't contradicted by a list that still shows the
-   * change. When another change has replaced the list since, going back isn't
-   * possible, so the list is re-read from storage once the writes settle.
-   */
-  const commit = async (
-    nextSaves: SaveEntry[],
-    nextCategories: SaveCategory[],
-    nextUnrecognized: unknown[] = unrecognizedSaves
-  ): Promise<void> => {
-    const prevSaves = entries.value;
-    const prevCategories = categories.value;
-    const prevUnrecognized = unrecognizedSaves;
-    unrecognizedSaves = nextUnrecognized;
-    batch(() => {
-      entries.value = nextSaves;
-      categories.value = nextCategories;
-    });
-    try {
-      await queueWrite(nextSaves, nextCategories, nextUnrecognized);
-    } catch (error) {
-      if (
-        entries.value === nextSaves &&
-        categories.value === nextCategories &&
-        unrecognizedSaves === nextUnrecognized
-      ) {
-        unrecognizedSaves = prevUnrecognized;
-        batch(() => {
-          entries.value = prevSaves;
-          categories.value = prevCategories;
-        });
-      } else {
-        void resyncFromStorage();
-      }
-      throw error;
-    }
   };
 
   effect(() => {
@@ -1064,9 +1191,6 @@ export function createSavesManager(
       categories.value = [{ name: DEFAULT_SAVE_CATEGORY }];
       expandedCategories.value = new Set([DEFAULT_SAVE_CATEGORY]);
       loadedUserId.value = null;
-      legacyMigratedThrough.value = null;
-      unrecognizedSaves = [];
-      storedExtras = {};
       loadPromise = null;
       isFilterActive.value = false;
       checkedPlaylistSaves.clear();
@@ -1077,9 +1201,129 @@ export function createSavesManager(
     if (loadedUserId.value === userId) {
       return;
     }
-    loadPromise = loadSaves(userId);
-    void loadPromise;
+    startLoad(userId);
   });
+
+  // Coming back online reads the server again, so saves changed on another
+  // device show up even when this one has nothing queued for the sync to merge.
+  let wasOnline = sync.isOnline.peek();
+  effect(() => {
+    const online = sync.isOnline.value;
+    const cameOnline = online && !wasOnline;
+    wasOnline = online;
+    const userId = login.userId.peek();
+    if (cameOnline && userId) {
+      startLoad(userId);
+    }
+  });
+
+  /**
+   * Applies `change` to the device's copy of the list, shows it, and queues it
+   * for the server. `change` returns null to leave the list as it is. Resolves
+   * whether anything changed; rejects when the change couldn't be kept.
+   */
+  const mutate = async (
+    change: (current: SavesList) => SavesList | null
+  ): Promise<boolean> => {
+    const userId = login.userId.peek();
+    if (!userId) return false;
+    const result = await enqueue(() => applyChange(userId, change));
+    if (result !== NOT_LOADED) return result;
+    // Device storage failed while this change waited its turn, and the list
+    // is reloading into memory. Waits for that outside the queue (the reload
+    // goes through it too), then tries once more on the reloaded list.
+    if (!(await ensureLoaded()) || login.userId.peek() !== userId) {
+      return false;
+    }
+    const retried = await enqueue(() => applyChange(userId, change));
+    return retried === NOT_LOADED ? false : retried;
+  };
+
+  /** One run of {@link mutate}'s change, in the queue. */
+  const applyChange = async (
+    userId: string,
+    change: (current: SavesList) => SavesList | null
+  ): Promise<boolean | typeof NOT_LOADED> => {
+    if (login.userId.peek() !== userId) return false;
+    // Unloaded since the change was asked for: device storage failed and the
+    // store is now an empty one in memory. Building on it would show this
+    // one change as the whole list until the reload lands.
+    if (loadedUserId.peek() !== userId) return NOT_LOADED;
+    let next: SavesPayload | null = null;
+    let unchanged: SavesPayload | null = null;
+    let invalid: { error: unknown } | null = null;
+    let unkept = false;
+    await store.update(userId, STORAGE_ADDRESS, (row) => {
+      if (login.userId.peek() !== userId) return undefined;
+      const current = row?.payload ?? emptySavesPayload();
+      try {
+        const changed = change(toSavesList(current));
+        next = changed && toRecord(changed);
+      } catch (error) {
+        // Bad input (a save the schema rejects), not a storage failure.
+        // Thrown out of here it would reject the store write, and the
+        // fallback would read that as broken storage and move saves to
+        // memory for the rest of the session.
+        invalid = { error };
+        return undefined;
+      }
+      if (!next) {
+        unchanged = current;
+        return undefined;
+      }
+      if (inMemoryOnly && !sync.isOnline.peek()) {
+        // Memory is gone when the app closes, and offline the change can't
+        // reach the server first, so it would look saved and then vanish.
+        // Refused here, once there is a change to refuse, so a request that
+        // changes nothing (saving a passage already saved) still succeeds.
+        // Not thrown from here, for the same reason as bad input above.
+        unkept = true;
+        return undefined;
+      }
+      return pendingRow({
+        owner: userId,
+        address: STORAGE_ADDRESS,
+        collection: STORAGE_ADDRESS,
+        payload: next,
+        base: row?.base ?? null,
+        // Strictly later than the row it replaces: the sync engine spots a
+        // change made during a push by this stamp, and two changes inside
+        // one millisecond would otherwise look like the same one.
+        updatedAtMs: Math.max(Date.now(), (row?.updatedAtMs ?? 0) + 1),
+      });
+    });
+    const failed = invalid as { error: unknown } | null;
+    if (failed) throw failed.error;
+    if (unkept) {
+      throw new Error(
+        "Saves can't be kept on this device; offline changes can't be saved."
+      );
+    }
+    const applied = next as SavesPayload | null;
+    const seen = unchanged as SavesPayload | null;
+    if (!applied) {
+      // Nothing to change, judged from the stored list. The screen can lag
+      // it (a sync's refresh may still be queued behind this), so show what
+      // the decision was made from: callers like `addSave` read the screen
+      // to say whether the passage is saved.
+      if (seen && login.userId.peek() === userId) show(seen);
+      return false;
+    }
+    // A sign-out while the save finished has already emptied the screen; the
+    // saved row stays on the device for that account, as unsent changes do.
+    if (login.userId.peek() !== userId) return true;
+    show(applied);
+    sync.notifyLocalChange();
+    return true;
+  };
+
+  const expand = (names: readonly string[]): void => {
+    const next = new Set(expandedCategories.value);
+    for (const name of names) {
+      next.add(name);
+    }
+    expandedCategories.value = next;
+  };
 
   const getSaveForLocation: SavesManager["getSaveForLocation"] = (
     translationId,
@@ -1118,21 +1362,14 @@ export function createSavesManager(
     );
   };
 
-  const ensureCategory = (
-    nextCategories: SaveCategory[],
-    name: string
-  ): SaveCategory[] => {
-    if (nextCategories.some((c) => c.name === name)) {
-      return nextCategories;
-    }
-    return [...nextCategories, { name }];
-  };
-
   /**
    * What adding any kind of save shares: sign in, wait for the stored list,
-   * then file the entry `make` builds, unless `isSaved` says it already is.
+   * then file the entry `make` builds, unless `matches` finds it already saved
+   * in the stored list. `isSaved` answers from the screen afterwards, which
+   * `mutate` leaves showing what the decision was made from.
    */
   const addEntry = async (
+    matches: (entry: SaveEntry) => boolean,
     isSaved: () => boolean,
     make: (fields: {
       id: string;
@@ -1148,29 +1385,27 @@ export function createSavesManager(
       return false;
     }
     if (!(await ensureLoaded())) return false;
-    if (isSaved()) {
+    const categoryNames = normalizeSaveCategories(requestedCategories ?? []);
+    const added = await mutate((current) => {
+      if (current.saves.some(matches)) return null;
+      const newSave = make({
+        id: makeSaveId(),
+        createdAt: Date.now(),
+        categories: categoryNames,
+      });
+      return withLists(
+        current,
+        [...current.saves, newSave],
+        withCategories(current.categories, categoryNames)
+      );
+    });
+    if (added) {
+      // Every category that just received a save opens, so the user sees the
+      // new entry without having to click open the folder.
+      expand(categoryNames);
       return true;
     }
-    const categoryNames = normalizeSaveCategories(requestedCategories ?? []);
-    const newSave = make({
-      id: makeSaveId(),
-      createdAt: Date.now(),
-      categories: categoryNames,
-    });
-    const nextSaves: SaveEntry[] = [...entries.value, newSave];
-    let nextCategories = categories.value;
-    for (const name of categoryNames) {
-      nextCategories = ensureCategory(nextCategories, name);
-    }
-    // Auto-expand every category that just received a save so the user sees the
-    // new entry without having to click open the folder.
-    const nextExpanded = new Set(expandedCategories.value);
-    for (const name of categoryNames) {
-      nextExpanded.add(name);
-    }
-    expandedCategories.value = nextExpanded;
-    await commit(nextSaves, nextCategories);
-    return true;
+    return isSaved();
   };
 
   const addSave: SavesManager["addSave"] = (
@@ -1181,6 +1416,9 @@ export function createSavesManager(
   ) => {
     const verse = options?.verse;
     return addEntry(
+      (entry) =>
+        !isPlaylistSave(entry) &&
+        saveMatchesLocation(entry, translationId, bookId, chapterNumber, verse),
       () => isLocationSaved(translationId, bookId, chapterNumber, verse),
       (fields) => ({
         ...fields,
@@ -1198,6 +1436,10 @@ export function createSavesManager(
     options
   ) =>
     addEntry(
+      (entry) =>
+        isPlaylistSave(entry) &&
+        entry.playlistRecordName === playlist.recordName &&
+        entry.playlistId === playlist.id,
       () => isPlaylistSaved(playlist.recordName, playlist.id),
       (fields) => ({
         ...fields,
@@ -1253,29 +1495,30 @@ export function createSavesManager(
     ) {
       unavailablePlaylistSaves.value = unavailable;
     }
-    // Against the list as it is now, since the user may have changed it while
-    // the playlists were loading.
-    const current = entries.peek();
-    let changed = false;
-    const next = current.map((entry) => {
-      const label = labels.get(entry.id);
-      if (!label || !isPlaylistSave(entry)) return entry;
-      const heroImageUrl = label.heroImageUrl ?? null;
-      if (
-        entry.title === label.title &&
-        (entry.heroImageUrl ?? null) === heroImageUrl
-      ) {
-        return entry;
-      }
-      changed = true;
-      return { ...entry, title: label.title, heroImageUrl };
-    });
-    if (!changed) return;
+    if (labels.size === 0) return;
     try {
-      await commit(next, categories.peek());
+      // Against the stored list as it is now, since the user may have changed
+      // it while the playlists were loading.
+      await mutate((current) => {
+        let changed = false;
+        const next = current.saves.map((entry) => {
+          const label = labels.get(entry.id);
+          if (!label || !isPlaylistSave(entry)) return entry;
+          const heroImageUrl = label.heroImageUrl ?? null;
+          if (
+            entry.title === label.title &&
+            (entry.heroImageUrl ?? null) === heroImageUrl
+          ) {
+            return entry;
+          }
+          changed = true;
+          return { ...entry, title: label.title, heroImageUrl };
+        });
+        return changed ? withLists(current, next, current.categories) : null;
+      });
     } catch (error) {
       console.warn("Could not store saved playlists' new titles.", error);
-      // The list is back to the old titles, so look again next time.
+      // The list still has the old titles, so look again next time.
       for (const id of labels.keys()) checkedPlaylistSaves.delete(id);
     }
   };
@@ -1287,7 +1530,7 @@ export function createSavesManager(
     if (pendingPlaylistChecks.length === 1) {
       // The rows of an opened folder each ask as they appear, all in the same
       // render. Starting the batch a tick later gathers them into one, so
-      // their changes are stored in one write.
+      // their changes are stored in one change.
       void Promise.resolve().then(runPlaylistChecks);
     }
   };
@@ -1298,11 +1541,12 @@ export function createSavesManager(
 
   const removeSave: SavesManager["removeSave"] = async (id) => {
     if (!(await ensureLoaded())) return;
-    const next = entries.value.filter((save) => save.id !== id);
-    if (next.length === entries.value.length) {
-      return;
-    }
-    await commit(next, categories.value);
+    await mutate((current) => {
+      const next = current.saves.filter((save) => save.id !== id);
+      return next.length === current.saves.length
+        ? null
+        : withLists(current, next, current.categories);
+    });
   };
 
   const removeSaveFromCategory: SavesManager["removeSaveFromCategory"] = async (
@@ -1310,20 +1554,22 @@ export function createSavesManager(
     categoryName
   ) => {
     if (!(await ensureLoaded())) return;
-    const existing = entries.value.find((save) => save.id === id);
-    if (!existing) return;
-    if (!existing.categories.includes(categoryName)) return;
-
-    const remaining = existing.categories.filter(
-      (name) => name !== categoryName
-    );
-    const next =
-      remaining.length === 0
-        ? entries.value.filter((save) => save.id !== id)
-        : entries.value.map((save) =>
-            save.id === id ? { ...save, categories: remaining } : save
-          );
-    await commit(next, categories.value);
+    await mutate((current) => {
+      const existing = current.saves.find((save) => save.id === id);
+      if (!existing || !existing.categories.includes(categoryName)) {
+        return null;
+      }
+      const remaining = existing.categories.filter(
+        (name) => name !== categoryName
+      );
+      const next =
+        remaining.length === 0
+          ? current.saves.filter((save) => save.id !== id)
+          : current.saves.map((save) =>
+              save.id === id ? { ...save, categories: remaining } : save
+            );
+      return withLists(current, next, current.categories);
+    });
   };
 
   const setSaveCategories: SavesManager["setSaveCategories"] = async (
@@ -1335,30 +1581,20 @@ export function createSavesManager(
     if (nextCategoryNames.length === 0) return;
     if (!(await ensureLoaded())) return;
     const nextNames = normalizeSaveCategories(nextCategoryNames);
-
-    const existing = entries.value.find((save) => save.id === id);
-    if (!existing) return;
-
-    const sameMembership =
-      existing.categories.length === nextNames.length &&
-      nextNames.every((name) => existing.categories.includes(name));
-    if (sameMembership) {
-      return;
+    const changed = await mutate((current) => {
+      const existing = current.saves.find((save) => save.id === id);
+      if (!existing || sameNames(existing.categories, nextNames)) return null;
+      return withLists(
+        current,
+        current.saves.map((save) =>
+          save.id === id ? { ...save, categories: nextNames } : save
+        ),
+        withCategories(current.categories, nextNames)
+      );
+    });
+    if (changed) {
+      expand(nextNames);
     }
-
-    let nextCategories = categories.value;
-    for (const name of nextNames) {
-      nextCategories = ensureCategory(nextCategories, name);
-    }
-    const nextSaves = entries.value.map((save) =>
-      save.id === id ? { ...save, categories: nextNames } : save
-    );
-    const nextExpanded = new Set(expandedCategories.value);
-    for (const name of nextNames) {
-      nextExpanded.add(name);
-    }
-    expandedCategories.value = nextExpanded;
-    await commit(nextSaves, nextCategories);
   };
 
   const toggleFilter = () => {
@@ -1386,14 +1622,17 @@ export function createSavesManager(
     const trimmed = name.trim();
     if (!trimmed) return;
     if (!(await ensureLoaded())) return;
-    if (categories.value.some((c) => c.name === trimmed)) {
-      return;
+    const created = await mutate((current) =>
+      current.categories.some((c) => c.name === trimmed)
+        ? null
+        : withLists(current, current.saves, [
+            ...current.categories,
+            { name: trimmed },
+          ])
+    );
+    if (created) {
+      expand([trimmed]);
     }
-    const nextCategories = [...categories.value, { name: trimmed }];
-    const nextExpanded = new Set(expandedCategories.value);
-    nextExpanded.add(trimmed);
-    expandedCategories.value = nextExpanded;
-    await commit(entries.value, nextCategories);
   };
 
   const renameCategory: SavesManager["renameCategory"] = async (
@@ -1403,35 +1642,38 @@ export function createSavesManager(
     const trimmed = newName.trim();
     if (!trimmed || trimmed === oldName) return;
     if (!(await ensureLoaded())) return;
-    if (!categories.value.some((c) => c.name === oldName)) return;
-    if (categories.value.some((c) => c.name === trimmed)) {
+    const renamed = await mutate((current) => {
+      if (!current.categories.some((c) => c.name === oldName)) return null;
       // Target name collides with an existing category — skip to keep names
       // unique (which the rest of the manager relies on for lookup).
-      return;
-    }
-    const nextCategories = categories.value.map((c) =>
-      c.name === oldName ? { ...c, name: trimmed } : c
-    );
-    const renamed = (names: string[]) =>
-      names.includes(oldName)
-        ? normalizeSaveCategories(
-            names.map((n) => (n === oldName ? trimmed : n))
-          )
-        : names;
-    const nextSaves = entries.value.map((save) => {
-      const next = renamed(save.categories);
-      return next === save.categories ? save : { ...save, categories: next };
+      if (current.categories.some((c) => c.name === trimmed)) return null;
+      const nextCategories = current.categories.map((c) =>
+        c.name === oldName ? { ...c, name: trimmed } : c
+      );
+      const renamedIn = (names: string[]) =>
+        names.includes(oldName)
+          ? normalizeSaveCategories(
+              names.map((n) => (n === oldName ? trimmed : n))
+            )
+          : names;
+      const nextSaves = current.saves.map((save) => {
+        const next = renamedIn(save.categories);
+        return next === save.categories ? save : { ...save, categories: next };
+      });
+      return withLists(
+        current,
+        nextSaves,
+        nextCategories,
+        refileUnrecognized(current.unrecognized, renamedIn)
+      );
     });
-    const nextExpanded = new Set(expandedCategories.value);
-    if (nextExpanded.delete(oldName)) {
-      nextExpanded.add(trimmed);
+    if (renamed) {
+      const nextExpanded = new Set(expandedCategories.value);
+      if (nextExpanded.delete(oldName)) {
+        nextExpanded.add(trimmed);
+      }
+      expandedCategories.value = nextExpanded;
     }
-    expandedCategories.value = nextExpanded;
-    await commit(
-      nextSaves,
-      nextCategories,
-      refileUnrecognized(unrecognizedSaves, renamed)
-    );
   };
 
   const deleteCategory: SavesManager["deleteCategory"] = async (name) => {
@@ -1442,33 +1684,42 @@ export function createSavesManager(
       return;
     }
     if (!(await ensureLoaded())) return;
-    if (!categories.value.some((c) => c.name === name)) return;
-    const nextCategories = categories.value.filter((c) => c.name !== name);
-    const nextSaves: SaveEntry[] = [];
-    for (const save of entries.value) {
-      if (!save.categories.includes(name)) {
-        nextSaves.push(save);
-        continue;
-      }
-      const remaining = save.categories.filter((n) => n !== name);
-      if (remaining.length === 0) {
+    const deleted = await mutate((current) => {
+      if (!current.categories.some((c) => c.name === name)) return null;
+      const nextSaves: SaveEntry[] = [];
+      for (const save of current.saves) {
+        if (!save.categories.includes(name)) {
+          nextSaves.push(save);
+          continue;
+        }
+        const remaining = save.categories.filter((n) => n !== name);
         // Sole membership was the deleted folder — drop the save.
-        continue;
+        if (remaining.length > 0) {
+          nextSaves.push({ ...save, categories: remaining });
+        }
       }
-      nextSaves.push({ ...save, categories: remaining });
+      // The delete confirmation only counts saves this version can show, so an
+      // unrecognized one the user was never told about moves to the default
+      // folder instead of going with this one.
+      const nextUnrecognized = refileUnrecognized(
+        current.unrecognized,
+        (names) =>
+          names.includes(name)
+            ? normalizeSaveCategories(names.filter((n) => n !== name))
+            : names
+      );
+      return withLists(
+        current,
+        nextSaves,
+        current.categories.filter((c) => c.name !== name),
+        nextUnrecognized
+      );
+    });
+    if (deleted) {
+      const nextExpanded = new Set(expandedCategories.value);
+      nextExpanded.delete(name);
+      expandedCategories.value = nextExpanded;
     }
-    // The delete confirmation only counts saves this version can show, so an
-    // unrecognized one the user was never told about moves to the default
-    // folder instead of going with this one.
-    const nextUnrecognized = refileUnrecognized(unrecognizedSaves, (names) =>
-      names.includes(name)
-        ? normalizeSaveCategories(names.filter((n) => n !== name))
-        : names
-    );
-    const nextExpanded = new Set(expandedCategories.value);
-    nextExpanded.delete(name);
-    expandedCategories.value = nextExpanded;
-    await commit(nextSaves, nextCategories, nextUnrecognized);
   };
 
   // Dev-only: mirrors the list to the console whenever it changes, so folder
@@ -1511,5 +1762,256 @@ export function createSavesManager(
     createCategory,
     renameCategory,
     deleteCategory,
+    sync,
   };
 }
+
+/** Whether a row's list differs from the server version it was based on. */
+function holdsUnacceptedChange(
+  row: StoredRecord<SavesPayload> | null
+): boolean {
+  if (!row?.payload) return false;
+  return !row.base || !savesSyncDomain.sameVersion(row.payload, row.base);
+}
+
+/** Same folder names, in any order. */
+function sameNames(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((name) => b.includes(name));
+}
+
+/**
+ * What makes two stored saves duplicates: the passage a passage save points
+ * at, the playlist a playlist save points at, or, for a save this version
+ * doesn't recognize, its id.
+ */
+function duplicateKey(entry: unknown): string {
+  const passage = persistedSaveSchema.safeParse(entry);
+  if (passage.success) {
+    const save = passage.data;
+    return JSON.stringify([
+      "passage",
+      save.translationId,
+      save.bookId,
+      save.chapterNumber,
+      save.verse ?? null,
+    ]);
+  }
+  const playlist = playlistSaveSchema.loose().safeParse(entry);
+  if (playlist.success) {
+    return JSON.stringify([
+      "playlist",
+      playlist.data.playlistRecordName,
+      playlist.data.playlistId,
+    ]);
+  }
+  return JSON.stringify(["other", mergeKey(entry)]);
+}
+
+/** Matches a stored save across versions of the list: its id, or its contents. */
+function mergeKey(entry: unknown): string {
+  return storedSaveId(entry) ?? canonicalize(entry);
+}
+
+/** A stored save's contents apart from its folders, for comparing versions. */
+function contentsApartFromFolders(entry: unknown): string {
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+    return canonicalize(entry);
+  }
+  const { categories: _categories, ...rest } = entry as Record<string, unknown>;
+  return canonicalize(rest);
+}
+
+/**
+ * Which copy of a save on both sides to build the merged one from, before its
+ * folders are merged. A saved playlist's title and cover change when the
+ * playlist is checked, so whichever side changed them is kept: this device's
+ * copy when the server's still matches the base, else the server's.
+ */
+function mergedSaveContents(
+  before: unknown,
+  here: unknown,
+  there: unknown
+): unknown {
+  const serverUnchanged =
+    before !== undefined &&
+    contentsApartFromFolders(there) === contentsApartFromFolders(before);
+  return serverUnchanged ? here : there;
+}
+
+/** `entry` filed in `categories`; an entry without a folder list is kept as is. */
+function withFiledCategories(entry: unknown, categories: string[]): unknown {
+  if (filedCategories(entry) === undefined) return entry;
+  return { ...(entry as Record<string, unknown>), categories };
+}
+
+/**
+ * Which folders a save that exists both here and on the server ends up in.
+ * Whichever side refiled it wins; when both did, this device's choice wins,
+ * being the one reaching the server last. With no base (nothing was on the
+ * server when the change was made) neither side's folders are dropped.
+ */
+function mergeSaveCategories(
+  before: string[] | undefined,
+  here: string[],
+  there: string[]
+): string[] {
+  if (!before) {
+    return normalizeSaveCategories([...there, ...here]);
+  }
+  return sameNames(here, before) ? there : here;
+}
+
+/** The fields on a record other than its lists and migration marker. */
+function recordExtras(payload: SavesPayload | null): Record<string, unknown> {
+  if (!payload) return {};
+  const {
+    saves: _saves,
+    categories: _categories,
+    legacyMigratedThrough: _legacyMigratedThrough,
+    ...extras
+  } = payload;
+  return extras;
+}
+
+/**
+ * Three-way merge of a user's saves and folders, item by item.
+ *
+ * Every save and folder lives in one record, so without this any change made
+ * on two devices while one was offline would collide over the whole list.
+ * `base` is the server list this device's changes were made on top of, so
+ * comparing `local` against it says what changed here: a save or folder
+ * missing from base was added here, one missing from local was removed here.
+ * A removal on either side wins over a refile on the other. A null base keeps
+ * everything from both sides.
+ *
+ * Saves of every kind are merged, including ones this version doesn't
+ * recognize, so a merge on an older app never drops what a newer one added.
+ *
+ * Folders are matched by name, so a rename reads as the old name removed and
+ * the new one added. A save another device filed into a folder removed or
+ * renamed here keeps that folder rather than being dropped with it: the folder
+ * comes back (see `normalizeSaves`) so nothing the user saved is lost.
+ *
+ * The same passage (or playlist) saved on both devices becomes one save in
+ * both sets of folders, rather than two saves that would leave the star
+ * filled after one is removed.
+ */
+export function mergeSaves(
+  base: SavesPayload | null,
+  local: SavesPayload | null,
+  server: SavesPayload | null
+): SavesPayload {
+  const byKey = (payload: SavesPayload | null) =>
+    new Map((payload?.saves ?? []).map((entry) => [mergeKey(entry), entry]));
+  const baseByKey = byKey(base);
+  const localByKey = byKey(local);
+  const serverByKey = byKey(server);
+
+  const merged: unknown[] = [];
+  const indexByDuplicateKey = new Map<string, number>();
+  const keep = (entry: unknown) => {
+    const key = duplicateKey(entry);
+    const index = indexByDuplicateKey.get(key);
+    if (index === undefined) {
+      indexByDuplicateKey.set(key, merged.length);
+      merged.push(entry);
+      return;
+    }
+    const first = merged[index];
+    const firstCategories = filedCategories(first);
+    const entryCategories = filedCategories(entry);
+    if (firstCategories && entryCategories) {
+      merged[index] = withFiledCategories(
+        first,
+        normalizeSaveCategories([...firstCategories, ...entryCategories])
+      );
+    }
+  };
+
+  // Server order first, then what was added here, as a new save lands last.
+  for (const key of new Set([...serverByKey.keys(), ...localByKey.keys()])) {
+    const before = baseByKey.get(key);
+    const here = localByKey.get(key);
+    const there = serverByKey.get(key);
+    if (before !== undefined && (here === undefined || there === undefined)) {
+      continue;
+    }
+    if (here !== undefined && there !== undefined) {
+      const contents = mergedSaveContents(before, here, there);
+      const hereCategories = filedCategories(here);
+      const thereCategories = filedCategories(there);
+      keep(
+        hereCategories && thereCategories
+          ? withFiledCategories(
+              contents,
+              mergeSaveCategories(
+                filedCategories(before),
+                hereCategories,
+                thereCategories
+              )
+            )
+          : contents
+      );
+    } else {
+      keep(here ?? there);
+    }
+  }
+
+  const names = (payload: SavesPayload | null) =>
+    (payload?.categories ?? []).map((category) => category.name);
+  const baseNames = new Set(names(base));
+  const localNames = new Set(names(local));
+  const serverNames = new Set(names(server));
+  // A folder's own fields: this device's copy, else the server's.
+  const folderByName = new Map<string, SaveCategory>();
+  for (const category of [
+    ...(server?.categories ?? []),
+    ...(local?.categories ?? []),
+  ]) {
+    folderByName.set(category.name, category);
+  }
+  const folders: SaveCategory[] = [];
+  // This device's folder order, then folders only the server has.
+  for (const name of new Set([...names(local), ...names(server)])) {
+    const removed =
+      baseNames.has(name) && (!localNames.has(name) || !serverNames.has(name));
+    if (!removed) folders.push(folderByName.get(name) ?? { name });
+  }
+
+  const migratedThrough =
+    server?.legacyMigratedThrough ??
+    local?.legacyMigratedThrough ??
+    base?.legacyMigratedThrough;
+  return normalizeRecord({
+    ...recordExtras(local),
+    ...recordExtras(server),
+    saves: merged,
+    categories: folders,
+    ...(migratedThrough !== undefined
+      ? { legacyMigratedThrough: migratedThrough }
+      : {}),
+  });
+}
+
+export const savesSyncDomain: SyncDomain<SavesPayload> = {
+  dbName: "seed-bible-saves",
+  // All of a user's saves are in this one record, so a list that doesn't
+  // parse (even one bad entry) is never written over.
+  keepUnreadable: true,
+  parse: (value) => {
+    const parsed = savesPayloadSchema.safeParse(value);
+    return parsed.success ? normalizeRecord(parsed.data) : null;
+  },
+  sameVersion: (a, b) => {
+    const sorted = (payload: SavesPayload) => ({
+      ...payload,
+      saves: [...payload.saves].sort((x, y) =>
+        mergeKey(x).localeCompare(mergeKey(y))
+      ),
+    });
+    return canonicalize(sorted(a)) === canonicalize(sorted(b));
+  },
+  collection: () => STORAGE_ADDRESS,
+  marker: () => "publicRead",
+  merge: mergeSaves,
+};

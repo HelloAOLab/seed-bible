@@ -6,10 +6,17 @@ import {
   normalizeSaveCategories,
   saveBelongsToCategory,
   type Save,
+  type SaveCategory,
+  type SavesManager,
+  type SavesPayload,
 } from "@packages/seed-bible/seed-bible/managers/SavesManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
+import {
+  createInMemoryRecordStore,
+  type OfflineRecordStore,
+} from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
-import { signal } from "@preact/signals";
+import { effect, signal } from "@preact/signals";
 import type { Mock, Mocked } from "vitest";
 
 function createSave(overrides: Partial<Save> = {}): Save {
@@ -35,47 +42,87 @@ describe("SavesManager", () => {
   let warnSpy: Mock;
   let login: Mocked<LoginManager>;
   let os: CasualOSManager;
+  /** The saves kept on the device, shared by every manager in a test. */
+  let store: OfflineRecordStore<SavesPayload>;
+  /** What the records server holds, by address. */
+  let records: Record<string, unknown>;
+  let managers: SavesManager[];
 
-  const flushPromises = async () => {
-    for (let i = 0; i < 10; i++) {
-      await Promise.resolve();
-    }
+  const createManager = () => {
+    const manager = createSavesManager(os, login, { store });
+    managers.push(manager);
+    return manager;
+  };
+
+  // A zero-delay timer runs only once the whole microtask queue has drained,
+  // however many awaits deep the device-then-server chain is.
+  const flushPromises = () =>
+    new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  /** Lets every queued change reach the server. */
+  const settle = async (manager: SavesManager) => {
+    await flushPromises();
+    await manager.sync.sync();
+    await flushPromises();
+  };
+
+  const NOT_FOUND = {
+    success: false,
+    errorCode: "data_not_found",
+    errorMessage: "Data not found",
   };
 
   /**
-   * Points `getData` at a fixture per storage address. Anything not listed
-   * answers the way the records server does for a record that isn't there.
+   * Answers reads from {@link records} and keeps every write there, as the
+   * records server does. Anything not listed answers the way the server does
+   * for a record that isn't there.
    */
-  const setRecords = (records: {
-    saves?: unknown;
-    bookmarks?: unknown;
-  }): void => {
-    getDataMock.mockImplementation(async (_userId: string, address: string) => {
-      const data = records[address as keyof typeof records];
-      if (data === undefined) {
-        return {
-          success: false,
-          errorCode: "data_not_found",
-          errorMessage: "Data not found",
-        };
+  const serveRecords = () => {
+    getDataMock.mockImplementation(async (_userId: string, address: string) =>
+      records[address] === undefined
+        ? NOT_FOUND
+        : { success: true, data: records[address] }
+    );
+    recordDataMock.mockImplementation(
+      async (_userId: string, address: string, data: unknown) => {
+        records[address] = data;
+        return { success: true };
       }
-      return { success: true, data };
-    });
+    );
   };
 
+  /** Replaces what the server holds. */
+  const setRecords = (next: { saves?: unknown; bookmarks?: unknown }): void => {
+    records = { ...next };
+    serveRecords();
+  };
+
+  /**
+   * What the server holds for the saves record. Every save these tests write
+   * is a passage save, so the stored list is read as one.
+   */
+  const savesOnServer = () =>
+    records.saves as
+      | (Omit<SavesPayload, "saves" | "categories"> & {
+          saves: Save[];
+          categories: SaveCategory[];
+        })
+      | undefined;
+
   beforeEach(() => {
+    records = {};
+    managers = [];
+    store = createInMemoryRecordStore<SavesPayload>();
     os = CasualOSManager();
     getDataMock = vi.spyOn(os, "getData") as unknown as Mock;
-    recordDataMock = vi
-      .spyOn(os, "recordData")
-      .mockResolvedValue(undefined as never);
+    recordDataMock = vi.spyOn(os, "recordData") as unknown as Mock;
     eraseDataMock = vi
       .spyOn(os, "eraseData")
       .mockResolvedValue(undefined as never);
     warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     captureMock = vi.fn();
     (globalThis as any).posthog = { capture: captureMock };
-    setRecords({});
+    serveRecords();
 
     login = {
       authBot: signal(null),
@@ -112,6 +159,9 @@ describe("SavesManager", () => {
   });
 
   afterEach(() => {
+    for (const manager of managers) {
+      manager.sync.dispose();
+    }
     warnSpy.mockRestore();
     delete (globalThis as any).authBot;
     delete (globalThis as any).posthog;
@@ -120,7 +170,7 @@ describe("SavesManager", () => {
   it("starts empty when logged out", () => {
     login.userId.value = null;
 
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
 
     expect(manager.saves.value).toEqual([]);
     expect(manager.categories.value).toEqual([{ name: DEFAULT_SAVE_CATEGORY }]);
@@ -162,7 +212,7 @@ describe("SavesManager", () => {
       },
     });
 
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     expect(getDataMock).toHaveBeenCalledWith("user-1", "saves");
@@ -262,7 +312,7 @@ describe("SavesManager", () => {
     it("copies a legacy-only record forward to the saves address", async () => {
       setRecords({ bookmarks: legacyRecord });
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       expect(manager.saves.value).toEqual(migratedSaves);
@@ -314,7 +364,7 @@ describe("SavesManager", () => {
         },
       });
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       expect(manager.categories.value).toEqual([
@@ -332,7 +382,7 @@ describe("SavesManager", () => {
     it("never erases the legacy record", async () => {
       setRecords({ bookmarks: legacyRecord });
 
-      createSavesManager(os, login);
+      createManager();
       await flushPromises();
 
       expect(eraseDataMock).not.toHaveBeenCalled();
@@ -353,7 +403,7 @@ describe("SavesManager", () => {
         bookmarks: legacyRecord,
       });
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       expect(manager.saves.value).toEqual([
@@ -409,7 +459,7 @@ describe("SavesManager", () => {
       // one, losing every save made since they migrated.
       setReadResults({ saves: readFailure, bookmarks: legacyRecord });
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       expect(recordDataMock).not.toHaveBeenCalled();
@@ -426,7 +476,7 @@ describe("SavesManager", () => {
       // record the read never reached.
       setReadResults({ saves: readFailure, bookmarks: legacyRecord });
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       await manager.addSave("BSB", "JHN", 3);
@@ -467,13 +517,14 @@ describe("SavesManager", () => {
         }
       );
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       // Nothing loaded on the first attempt.
       expect(manager.saves.value).toEqual([]);
 
       await manager.addSave("BSB", "JHN", 3);
+      await settle(manager);
 
       // The retry brought the real record in, so the new save lands on top of
       // it rather than replacing it.
@@ -517,7 +568,7 @@ describe("SavesManager", () => {
       process.on("unhandledRejection", onUnhandled);
 
       try {
-        const manager = createSavesManager(os, login);
+        const manager = createManager();
         await flushPromises();
         await new Promise((resolve) => setImmediate(resolve));
 
@@ -525,6 +576,7 @@ describe("SavesManager", () => {
         expect(manager.saves.value).toEqual([]);
 
         await manager.addSave("BSB", "JHN", 3);
+        await settle(manager);
 
         expect(manager.saves.value.map((save) => save.id)).toContain(
           "already-filed"
@@ -553,7 +605,7 @@ describe("SavesManager", () => {
         }
       );
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       expect(manager.saves.value.map((save) => save.id)).toEqual([
@@ -567,7 +619,7 @@ describe("SavesManager", () => {
       // has to be told, or it closes the save window as if it worked.
       getDataMock.mockRejectedValue(new TypeError("Failed to fetch"));
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       await expect(manager.addSave("BSB", "JHN", 3)).resolves.toBe(false);
@@ -581,7 +633,7 @@ describe("SavesManager", () => {
       // let the next save write a `saves` record and strand the migration.
       setReadResults({ bookmarks: readFailure });
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       await manager.addSave("BSB", "JHN", 3);
@@ -594,7 +646,7 @@ describe("SavesManager", () => {
       // not a failure, so the copy-forward runs exactly as before.
       setReadResults({ bookmarks: legacyRecord });
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       expect(manager.saves.value).toEqual(migratedSaves);
@@ -604,7 +656,7 @@ describe("SavesManager", () => {
     it("neither rewrites nor duplicates on the load after a migration", async () => {
       setRecords({ bookmarks: legacyRecord });
 
-      const first = createSavesManager(os, login);
+      const first = createManager();
       await flushPromises();
 
       const written = recordDataMock.mock.calls[0]![2];
@@ -613,7 +665,7 @@ describe("SavesManager", () => {
 
       // Second visit: the record the migration just wrote is now there.
       setRecords({ saves: written, bookmarks: legacyRecord });
-      const second = createSavesManager(os, login);
+      const second = createManager();
       await flushPromises();
 
       expect(second.saves.value).toEqual(first.saves.value);
@@ -634,7 +686,7 @@ describe("SavesManager", () => {
         bookmarks: legacyRecord,
       });
 
-      createSavesManager(os, login);
+      createManager();
       await flushPromises();
 
       expect(captureMock).toHaveBeenCalledWith("saves_legacy_record_diverged", {
@@ -657,7 +709,7 @@ describe("SavesManager", () => {
         bookmarks: legacyRecord,
       });
 
-      createSavesManager(os, login);
+      createManager();
       await flushPromises();
 
       expect(captureMock).not.toHaveBeenCalledWith(
@@ -687,7 +739,7 @@ describe("SavesManager", () => {
         },
       });
 
-      createSavesManager(os, login);
+      createManager();
       await flushPromises();
 
       expect(captureMock).toHaveBeenCalledWith("saves_legacy_record_diverged", {
@@ -703,11 +755,12 @@ describe("SavesManager", () => {
       // deletion and a stale write.
       setRecords({ bookmarks: legacyRecord });
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
       recordDataMock.mockClear();
 
       await manager.addSave("BSB", "JHN", 3);
+      await settle(manager);
 
       expect(recordDataMock).toHaveBeenCalledTimes(1);
       expect(recordDataMock.mock.calls[0]![2]).toMatchObject({
@@ -724,7 +777,7 @@ describe("SavesManager", () => {
         bookmarks: legacyRecord,
       });
 
-      createSavesManager(os, login);
+      createManager();
       await flushPromises();
 
       expect(captureMock).not.toHaveBeenCalledWith(
@@ -741,6 +794,9 @@ describe("SavesManager", () => {
       getDataMock.mockImplementation(
         async (_userId: string, address: string) => {
           await reads;
+          if (records[address] !== undefined) {
+            return { success: true, data: records[address] };
+          }
           if (address === "bookmarks") {
             return { success: true, data: legacyRecord };
           }
@@ -752,7 +808,7 @@ describe("SavesManager", () => {
         }
       );
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       const adding = manager.addSave("BSB", "JHN", 3);
       await flushPromises();
 
@@ -761,7 +817,7 @@ describe("SavesManager", () => {
 
       releaseReads();
       await adding;
-      await flushPromises();
+      await settle(manager);
 
       // The migrated saves and the new one both survive, and the copy-forward
       // still happened rather than being skipped.
@@ -786,7 +842,7 @@ describe("SavesManager", () => {
       setRecords({ bookmarks: legacyRecord });
       recordDataMock.mockRejectedValue(new Error("offline"));
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       expect(manager.saves.value).toEqual(migratedSaves);
@@ -810,7 +866,7 @@ describe("SavesManager", () => {
         errorMessage: "Data too large.",
       } as never);
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       expect(manager.saves.value).toEqual(migratedSaves);
@@ -822,10 +878,11 @@ describe("SavesManager", () => {
   });
 
   it("adds a save and avoids duplicates", async () => {
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     await manager.addSave("BSB", "GEN", 1);
+    await settle(manager);
 
     expect(manager.isLocationSaved("BSB", "GEN", 1)).toBe(true);
     expect(manager.saves.value).toHaveLength(1);
@@ -848,13 +905,14 @@ describe("SavesManager", () => {
     );
 
     await manager.addSave("BSB", "GEN", 1);
+    await settle(manager);
 
     expect(manager.saves.value).toHaveLength(1);
     expect(recordDataMock).toHaveBeenCalledTimes(1);
   });
 
   it("saves a whole chapter alongside a verse range in the same chapter", async () => {
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     await manager.addSave("BSB", "ROM", 8, { verse: [28, 30] });
@@ -870,7 +928,7 @@ describe("SavesManager", () => {
   });
 
   it("adds a save to multiple categories", async () => {
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     await manager.addSave("BSB", "GEN", 1, {
@@ -888,7 +946,7 @@ describe("SavesManager", () => {
   });
 
   it("looks up the save filed at a location", async () => {
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     await manager.addSave("BSB", "GEN", 1);
@@ -913,7 +971,7 @@ describe("SavesManager", () => {
   });
 
   it("removes a save from every folder it belongs to", async () => {
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     await manager.addSave("BSB", "GEN", 1, {
@@ -942,9 +1000,10 @@ describe("SavesManager", () => {
       return { id: "user-2", email: "test@example.com" };
     });
 
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
 
     await manager.addSave("BSB", "GEN", 1);
+    await settle(manager);
 
     expect(login.login).toHaveBeenCalledTimes(1);
     expect(manager.saves.value).toHaveLength(1);
@@ -959,7 +1018,7 @@ describe("SavesManager", () => {
   it("does not persist if login fails to authenticate", async () => {
     login.userId.value = null;
 
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
 
     await manager.addSave("BSB", "GEN", 1);
 
@@ -984,10 +1043,11 @@ describe("SavesManager", () => {
       },
     });
 
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     await manager.removeSaveFromCategory("save-1", "Favorites");
+    await settle(manager);
 
     expect(manager.saves.value).toEqual([
       createSave({ categories: [DEFAULT_SAVE_CATEGORY, "To Study"] }),
@@ -1022,7 +1082,7 @@ describe("SavesManager", () => {
       },
     });
 
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     await manager.removeSaveFromCategory("save-1", "Favorites");
@@ -1042,11 +1102,12 @@ describe("SavesManager", () => {
       },
     });
 
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     await manager.removeSaveFromCategory("missing", "Favorites");
     await manager.removeSaveFromCategory("save-1", "To Study");
+    await settle(manager);
 
     expect(manager.saves.value).toEqual([
       createSave({ categories: ["Favorites"] }),
@@ -1078,7 +1139,7 @@ describe("SavesManager", () => {
       },
     });
 
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     await manager.createCategory("  Later  ");
@@ -1138,7 +1199,7 @@ describe("SavesManager", () => {
       },
     });
 
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     await manager.setSaveCategories("move-1", ["Favorites"]);
@@ -1146,9 +1207,11 @@ describe("SavesManager", () => {
     expect(manager.expandedCategories.value.has("Favorites")).toBe(true);
 
     await manager.setSaveCategories("move-1", ["Favorites"]);
+    await settle(manager);
     expect(recordDataMock).toHaveBeenCalledTimes(1);
 
     await manager.setSaveCategories("missing", ["Favorites"]);
+    await settle(manager);
     expect(recordDataMock).toHaveBeenCalledTimes(1);
 
     await manager.setSaveCategories("move-1", ["Favorites", "  Later  "]);
@@ -1158,7 +1221,7 @@ describe("SavesManager", () => {
   });
 
   it("toggles filter and category expansion", () => {
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
 
     expect(manager.isFilterActive.value).toBe(false);
     manager.toggleFilter();
@@ -1185,7 +1248,7 @@ describe("SavesManager", () => {
       },
     });
 
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     const beforeSaves = manager.saves.value;
@@ -1204,7 +1267,7 @@ describe("SavesManager", () => {
   });
 
   it("persists new categories only when the save is written", async () => {
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     // The modal stages new folder names in local state; nothing is written
@@ -1224,6 +1287,7 @@ describe("SavesManager", () => {
       { name: "Study Later" },
     ]);
     // Single persist — no orphan empty folder written first.
+    await settle(manager);
     expect(recordDataMock).toHaveBeenCalledTimes(1);
   });
 
@@ -1237,7 +1301,7 @@ describe("SavesManager", () => {
       },
     });
 
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     await manager.setSaveCategories("edit-1", [
@@ -1251,6 +1315,7 @@ describe("SavesManager", () => {
     expect(manager.categories.value.some((c) => c.name === "Favorites")).toBe(
       true
     );
+    await settle(manager);
     expect(recordDataMock).toHaveBeenCalledTimes(1);
 
     // No-op when the same set is reapplied (order-insensitive).
@@ -1258,6 +1323,7 @@ describe("SavesManager", () => {
       "Favorites",
       DEFAULT_SAVE_CATEGORY,
     ]);
+    await settle(manager);
     expect(recordDataMock).toHaveBeenCalledTimes(1);
   });
 
@@ -1288,7 +1354,7 @@ describe("SavesManager", () => {
       },
     });
 
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
 
     await manager.setSaveCategories("collapse-1", ["Favorites"]);
@@ -1317,11 +1383,11 @@ describe("SavesManager", () => {
       categories: ["Sermon prep"],
     };
 
-    const lastWrite = () =>
-      recordDataMock.mock.calls.at(-1)![2] as { saves: unknown[] };
+    /** What reached the server, once the change has synced. */
+    const lastWrite = () => records.saves as { saves: unknown[] };
 
     it("saves a link to a playlist with its title and cover", async () => {
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       const saved = await manager.addPlaylistSave(advent, {
@@ -1336,6 +1402,7 @@ describe("SavesManager", () => {
         "Sermon prep",
         "Favorites",
       ]);
+      await settle(manager);
       expect(lastWrite().saves).toEqual([
         {
           id: expect.any(String),
@@ -1351,7 +1418,7 @@ describe("SavesManager", () => {
     });
 
     it("files a playlist in the default folder when none is picked", async () => {
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       await manager.addPlaylistSave({ ...advent, heroImageUrl: undefined });
@@ -1365,7 +1432,7 @@ describe("SavesManager", () => {
     });
 
     it("doesn't save the same playlist twice", async () => {
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       await manager.addPlaylistSave(advent);
@@ -1374,7 +1441,8 @@ describe("SavesManager", () => {
       await manager.addPlaylistSave({ ...advent, recordName: "another-user" });
 
       expect(again).toBe(true);
-      expect(recordDataMock).toHaveBeenCalledTimes(2);
+      await settle(manager);
+      expect(lastWrite().saves).toHaveLength(2);
       expect(
         manager.playlistSaves.value.map((save) => save.playlistRecordName)
       ).toEqual(["someone-else", "another-user"]);
@@ -1388,7 +1456,7 @@ describe("SavesManager", () => {
         },
       });
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       expect(manager.saves.value.map((s) => s.id)).toEqual(["gen-1"]);
@@ -1412,7 +1480,7 @@ describe("SavesManager", () => {
           ],
         },
       });
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       await manager.setSaveCategories("playlist-save-1", [
@@ -1430,6 +1498,7 @@ describe("SavesManager", () => {
 
       await manager.deleteCategory("Favorites");
       expect(manager.isPlaylistSaved("someone-else", "pl-1")).toBe(false);
+      await settle(manager);
       expect(lastWrite().saves).toEqual([]);
     });
 
@@ -1440,7 +1509,7 @@ describe("SavesManager", () => {
           categories: [{ name: DEFAULT_SAVE_CATEGORY }],
         },
       });
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       await manager.removeSave("playlist-save-1");
@@ -1451,7 +1520,7 @@ describe("SavesManager", () => {
 
     it("saves nothing when the user doesn't sign in", async () => {
       login.userId.value = null;
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
 
       const saved = await manager.addPlaylistSave(advent);
 
@@ -1460,18 +1529,20 @@ describe("SavesManager", () => {
       expect(recordDataMock).not.toHaveBeenCalled();
     });
 
-    it("drops a saved playlist that couldn't be stored", async () => {
+    it("drops a saved playlist that couldn't be kept", async () => {
+      // jsdom has no IndexedDB, so with no store passed in, saves live in
+      // memory, which can't hold a change made offline.
       const manager = createSavesManager(os, login);
+      managers.push(manager);
       await flushPromises();
-      recordDataMock.mockResolvedValue({
-        success: false,
-        errorCode: "server_error",
-        errorMessage: "Server error.",
-      } as never);
 
-      await expect(manager.addPlaylistSave(advent)).rejects.toThrow();
-
-      expect(manager.isPlaylistSaved("someone-else", "pl-1")).toBe(false);
+      window.dispatchEvent(new Event("offline"));
+      try {
+        await expect(manager.addPlaylistSave(advent)).rejects.toThrow();
+        expect(manager.isPlaylistSaved("someone-else", "pl-1")).toBe(false);
+      } finally {
+        window.dispatchEvent(new Event("online"));
+      }
     });
   });
 
@@ -1495,13 +1566,13 @@ describe("SavesManager", () => {
       saves: unknown[],
       playlists: Record<string, object | Error>
     ) => {
+      setRecords({
+        saves: { saves, categories: [{ name: DEFAULT_SAVE_CATEGORY }] },
+      });
       getDataMock.mockImplementation(
         async (recordName: string, address: string) => {
           if (recordName === "user-1" && address === "saves") {
-            return {
-              success: true,
-              data: { saves, categories: [{ name: DEFAULT_SAVE_CATEGORY }] },
-            };
+            return { success: true, data: records.saves };
           }
           const playlist =
             recordName === "someone-else" ? playlists[address] : undefined;
@@ -1534,7 +1605,15 @@ describe("SavesManager", () => {
       getDataMock.mock.calls.filter(([recordName]) => recordName !== "user-1");
 
     const loadManager = async () => {
+      const manager = createManager();
+      await flushPromises();
+      return manager;
+    };
+
+    /** Same, with saves kept in memory only (jsdom has no IndexedDB). */
+    const loadMemoryOnlyManager = async () => {
       const manager = createSavesManager(os, login);
+      managers.push(manager);
       await flushPromises();
       return manager;
     };
@@ -1570,6 +1649,7 @@ describe("SavesManager", () => {
         },
         { title: "Psalms for hard days", heroImageUrl: null },
       ]);
+      await settle(manager);
       expect(recordDataMock).toHaveBeenCalledTimes(1);
       const written = recordDataMock.mock.calls[0]![2] as {
         saves: { title: string }[];
@@ -1589,6 +1669,7 @@ describe("SavesManager", () => {
       await checkAll(manager);
 
       expect(playlistReads()).toHaveLength(1);
+      await settle(manager);
       expect(recordDataMock).not.toHaveBeenCalled();
     });
 
@@ -1619,6 +1700,7 @@ describe("SavesManager", () => {
         "Advent",
         "Lent",
       ]);
+      await settle(manager);
       expect(recordDataMock).not.toHaveBeenCalled();
     });
 
@@ -1657,30 +1739,32 @@ describe("SavesManager", () => {
       expect(manager.playlistSaves.value.map((save) => save.title)).toEqual([
         "Advent week 1",
       ]);
+      await settle(manager);
       const written = recordDataMock.mock.calls.at(-1)![2] as {
         saves: { id: string }[];
       };
       expect(written.saves.map((save) => save.id)).toEqual(["save-a"]);
     });
 
-    it("puts the old title back when the new one can't be stored, and tries again next time", async () => {
+    it("keeps the old title when the new one can't be kept, and tries again next time", async () => {
       setPlaylists([storedPlaylist("a", "Advent")], {
         a: livePlaylist("Advent week 1"),
       });
-      const manager = await loadManager();
-      recordDataMock.mockResolvedValueOnce({
-        success: false,
-        errorCode: "server_error",
-        errorMessage: "Server error.",
-      } as never);
+      const manager = await loadMemoryOnlyManager();
 
-      await checkAll(manager);
-
-      expect(manager.playlistSaves.value[0]?.title).toBe("Advent");
+      // Offline with no device storage, so the new title can't be kept.
+      window.dispatchEvent(new Event("offline"));
+      try {
+        await checkAll(manager);
+        expect(manager.playlistSaves.value[0]?.title).toBe("Advent");
+      } finally {
+        window.dispatchEvent(new Event("online"));
+      }
 
       await checkAll(manager);
 
       expect(manager.playlistSaves.value[0]?.title).toBe("Advent week 1");
+      await settle(manager);
       const written = recordDataMock.mock.calls.at(-1)![2] as {
         saves: { title: string }[];
       };
@@ -1730,8 +1814,9 @@ describe("SavesManager", () => {
       categories: ["Sermon prep"],
     };
 
+    /** What reached the server, once the change has synced. */
     const lastWrite = () =>
-      recordDataMock.mock.calls.at(-1)![2] as {
+      records.saves as {
         saves: unknown[];
         categories: unknown[];
         [field: string]: unknown;
@@ -1745,7 +1830,7 @@ describe("SavesManager", () => {
         },
       });
 
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       expect(manager.saves.value.map((s) => s.id)).toEqual(["gen-1"]);
@@ -1763,11 +1848,13 @@ describe("SavesManager", () => {
           categories: [{ name: DEFAULT_SAVE_CATEGORY }],
         },
       });
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       await manager.addSave("BSB", "JHN", 3);
       await manager.removeSave("gen-1");
+
+      await settle(manager);
 
       expect(lastWrite().saves).toEqual([
         expect.objectContaining({ bookId: "JHN", chapterNumber: 3 }),
@@ -1787,13 +1874,15 @@ describe("SavesManager", () => {
           categories: [{ name: DEFAULT_SAVE_CATEGORY }],
         },
       });
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       expect(manager.saves.value).toEqual([]);
       expect(manager.isLocationSaved("BSB", "GEN", 1)).toBe(false);
 
       await manager.addSave("BSB", "EXO", 1);
+
+      await settle(manager);
 
       expect(lastWrite().saves).toContainEqual(passageNote);
     });
@@ -1811,10 +1900,12 @@ describe("SavesManager", () => {
           version: 2,
         },
       });
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       await manager.renameCategory("Favorites", "Loved");
+
+      await settle(manager);
 
       expect(lastWrite()).toEqual({
         saves: [
@@ -1838,10 +1929,12 @@ describe("SavesManager", () => {
           ],
         },
       });
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       await manager.renameCategory("Sermon prep", "Advent");
+
+      await settle(manager);
 
       expect(lastWrite().saves).toEqual([
         { ...futureSave, categories: ["Advent"] },
@@ -1864,12 +1957,13 @@ describe("SavesManager", () => {
           ],
         },
       });
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       await manager.deleteCategory("Sermon prep");
 
       // The delete confirmation never counted it, so it isn't deleted unseen.
+      await settle(manager);
       expect(lastWrite().saves).toEqual([
         { ...futureSave, categories: [DEFAULT_SAVE_CATEGORY] },
         { ...alsoElsewhere, categories: ["Favorites"] },
@@ -1887,10 +1981,12 @@ describe("SavesManager", () => {
           ],
         },
       });
-      const manager = createSavesManager(os, login);
+      const manager = createManager();
       await flushPromises();
 
       await manager.renameCategory("Sermon prep", "Advent");
+
+      await settle(manager);
 
       expect(lastWrite().saves).toEqual([
         ...malformed,
@@ -1898,7 +1994,7 @@ describe("SavesManager", () => {
       ]);
     });
 
-    it("puts an unrecognized save back in its folder when the delete is refused", async () => {
+    it("keeps an unrecognized save in its folder when the delete can't be kept", async () => {
       setRecords({
         saves: {
           saves: [futureSave],
@@ -1909,128 +2005,893 @@ describe("SavesManager", () => {
         },
       });
       const manager = createSavesManager(os, login);
+      managers.push(manager);
       await flushPromises();
-      recordDataMock.mockResolvedValueOnce({
-        success: false,
-        errorCode: "server_error",
-        errorMessage: "Server error.",
-      } as never);
 
-      await expect(manager.deleteCategory("Sermon prep")).rejects.toThrow();
+      // Offline with no device storage, so the delete can't be kept.
+      window.dispatchEvent(new Event("offline"));
+      try {
+        await expect(manager.deleteCategory("Sermon prep")).rejects.toThrow();
+      } finally {
+        window.dispatchEvent(new Event("online"));
+      }
       await manager.addSave("BSB", "GEN", 1);
+
+      await settle(manager);
 
       expect(lastWrite().saves).toContainEqual(futureSave);
     });
   });
 
   describe("when the records server refuses a change", () => {
+    const twoSaves = {
+      saves: [createSave({ id: "a" }), createSave({ id: "b", bookId: "EXO" })],
+      categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+    };
     const refuse = () =>
       recordDataMock.mockResolvedValue({
         success: false,
-        errorCode: "server_error",
-        errorMessage: "Server error.",
-      } as never);
-
-    it("puts a deleted save back and reports the failure", async () => {
-      const save = createSave({ id: "keep-1", categories: ["Favorites"] });
-      setRecords({
-        saves: {
-          saves: [save],
-          categories: [{ name: DEFAULT_SAVE_CATEGORY }, { name: "Favorites" }],
-        },
+        errorCode: "not_authorized",
+        errorMessage: "Not authorized.",
       });
-      const manager = createSavesManager(os, login);
+
+    it("keeps the change on the device and reports it", async () => {
+      setRecords({ saves: twoSaves });
+      const manager = createManager();
       await flushPromises();
       refuse();
 
-      await expect(manager.removeSave("keep-1")).rejects.toThrow();
+      await manager.removeSave("a");
+      await settle(manager);
 
-      expect(manager.saves.value.map((s) => s.id)).toEqual(["keep-1"]);
+      expect(manager.saves.value.map((s) => s.id)).toEqual(["b"]);
+      expect(manager.sync.syncErrors.value.size).toBe(1);
+      expect(savesOnServer()?.saves.map((s) => s.id)).toEqual(["a", "b"]);
     });
 
-    it("puts a deleted folder and its saves back", async () => {
-      setRecords({
-        saves: {
-          saves: [createSave({ id: "only-1", categories: ["Favorites"] })],
-          categories: [{ name: DEFAULT_SAVE_CATEGORY }, { name: "Favorites" }],
-        },
-      });
-      const manager = createSavesManager(os, login);
+    it("keeps a refused change after reopening, and sends it with the next change", async () => {
+      setRecords({ saves: twoSaves });
+      const manager = createManager();
       await flushPromises();
       refuse();
+      await manager.removeSave("a");
+      await settle(manager);
+      manager.sync.dispose();
 
-      await expect(manager.deleteCategory("Favorites")).rejects.toThrow();
-
-      expect(manager.categories.value.map((c) => c.name)).toEqual([
-        DEFAULT_SAVE_CATEGORY,
-        "Favorites",
-      ]);
-      expect(manager.saves.value.map((s) => s.id)).toEqual(["only-1"]);
-    });
-
-    it("drops a new save that couldn't be stored", async () => {
-      const manager = createSavesManager(os, login);
+      serveRecords();
+      const reopened = createManager();
       await flushPromises();
-      refuse();
+      expect(reopened.saves.value.map((s) => s.id)).toEqual(["b"]);
 
-      await expect(manager.addSave("BSB", "GEN", 1)).rejects.toThrow();
+      await reopened.addSave("BSB", "PSA", 23);
+      await settle(reopened);
 
-      expect(manager.isLocationSaved("BSB", "GEN", 1)).toBe(false);
-    });
-
-    it("shows what's stored when two quick deletes are both refused", async () => {
-      setRecords({
-        saves: {
-          saves: [createSave({ id: "a" }), createSave({ id: "b" })],
-          categories: [{ name: DEFAULT_SAVE_CATEGORY }],
-        },
-      });
-      const manager = createSavesManager(os, login);
-      await flushPromises();
-      refuse();
-
-      const results = await Promise.allSettled([
-        manager.removeSave("a"),
-        manager.removeSave("b"),
+      const stored = savesOnServer()!.saves;
+      expect(stored.map((s) => s.id)).not.toContain("a");
+      expect(stored.map((s) => [s.bookId, s.chapterNumber])).toEqual([
+        ["EXO", 1],
+        ["PSA", 23],
       ]);
-      await flushPromises();
-
-      expect(results.map((result) => result.status)).toEqual([
-        "rejected",
-        "rejected",
-      ]);
-      expect(manager.saves.value.map((s) => s.id)).toEqual(["a", "b"]);
     });
   });
 
-  it("stores one change at a time, so an older list can't land last", async () => {
+  it("keeps every change made in quick succession", async () => {
     setRecords({
       saves: {
-        saves: [createSave({ id: "a" }), createSave({ id: "b" })],
+        saves: [
+          createSave({ id: "a" }),
+          createSave({ id: "b", bookId: "EXO" }),
+        ],
         categories: [{ name: DEFAULT_SAVE_CATEGORY }],
       },
     });
-    const manager = createSavesManager(os, login);
+    const manager = createManager();
     await flushPromises();
-    let finishFirst!: () => void;
-    recordDataMock.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishFirst = () => resolve({ success: true });
-        })
+
+    await Promise.all([manager.removeSave("a"), manager.removeSave("b")]);
+    await settle(manager);
+
+    expect(manager.saves.value).toEqual([]);
+    expect(savesOnServer()?.saves).toEqual([]);
+  });
+
+  it("never writes over a saves record holding a save it can't read", async () => {
+    setRecords({
+      saves: {
+        saves: [createSave()],
+        categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+      },
+    });
+    const manager = createManager();
+    await flushPromises();
+    // Another client wrote a record in a form this one doesn't accept. (A
+    // single save it doesn't recognize is kept and written back, so it's
+    // the record itself that has to be unreadable.)
+    const unreadable = {
+      saves: "not a list",
+      categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+    };
+    records.saves = unreadable;
+
+    await manager.addSave("BSB", "PSA", 23);
+    await settle(manager);
+
+    expect(recordDataMock).not.toHaveBeenCalled();
+    expect(records.saves).toEqual(unreadable);
+    // The new save is kept on the device.
+    expect(manager.isLocationSaved("BSB", "PSA", 23)).toBe(true);
+  });
+
+  const goOffline = () => {
+    getDataMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    recordDataMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    window.dispatchEvent(new Event("offline"));
+  };
+
+  const goOnline = () => {
+    serveRecords();
+    window.dispatchEvent(new Event("online"));
+  };
+
+  describe("offline", () => {
+    let manager: SavesManager;
+    const a = createSave({ id: "a", categories: ["Favorites"] });
+    const b = createSave({ id: "b", bookId: "EXO" });
+    const folders = [{ name: DEFAULT_SAVE_CATEGORY }, { name: "Favorites" }];
+    const ids = (saves: readonly Save[] | undefined) =>
+      (saves ?? []).map((save) => save.id).sort();
+
+    /** Writes to the server as another device would. */
+    const otherDeviceWrites = (payload: SavesPayload) => {
+      records.saves = payload;
+    };
+
+    beforeEach(async () => {
+      setRecords({ saves: { saves: [a, b], categories: folders } });
+      manager = createManager();
+      await flushPromises();
+      goOffline();
+    });
+
+    afterEach(() => {
+      // Each manager reads `navigator.onLine` at creation, which jsdom never
+      // changes, but the event resets any still listening.
+      window.dispatchEvent(new Event("online"));
+    });
+
+    it("adds, refiles and removes saves, and manages folders, keeping each on screen", async () => {
+      expect(await manager.addSave("BSB", "PSA", 23)).toBe(true);
+      await manager.setSaveCategories("b", [
+        DEFAULT_SAVE_CATEGORY,
+        "Favorites",
+      ]);
+      await manager.removeSaveFromCategory("b", DEFAULT_SAVE_CATEGORY);
+      await manager.removeSave("a");
+      await manager.createCategory("Later");
+      await manager.renameCategory("Favorites", "Loved");
+      await manager.deleteCategory("Later");
+      await settle(manager);
+
+      expect(manager.isLocationSaved("BSB", "PSA", 23)).toBe(true);
+      expect(manager.saves.value.find((s) => s.id === "b")?.categories).toEqual(
+        ["Loved"]
+      );
+      expect(manager.saves.value.some((s) => s.id === "a")).toBe(false);
+      expect(manager.categories.value.map((c) => c.name)).toEqual([
+        DEFAULT_SAVE_CATEGORY,
+        "Loved",
+      ]);
+      expect(recordDataMock).not.toHaveBeenCalled();
+      expect(manager.sync.pendingCount.value).toBe(1);
+    });
+
+    it("shows the device's copy, with unsent changes, when reopened offline", async () => {
+      await manager.addSave("BSB", "PSA", 23);
+      manager.sync.dispose();
+      getDataMock.mockClear();
+
+      const reopened = createManager();
+      await flushPromises();
+
+      expect(reopened.isLocationSaved("BSB", "PSA", 23)).toBe(true);
+      expect(reopened.saves.value).toHaveLength(3);
+      expect(reopened.categories.value).toEqual(folders);
+
+      await reopened.removeSave("b");
+      expect(ids(reopened.saves.value)).not.toContain("b");
+      expect(recordDataMock).not.toHaveBeenCalled();
+    });
+
+    it("sends the queued changes on reconnect when nothing changed elsewhere", async () => {
+      await manager.addSave("BSB", "PSA", 23);
+      await manager.removeSave("a");
+
+      goOnline();
+      await settle(manager);
+
+      expect(savesOnServer()?.saves).toEqual(manager.saves.value);
+      expect(ids(savesOnServer()?.saves)).toHaveLength(2);
+      expect(ids(savesOnServer()?.saves)).toContain("b");
+      expect(manager.sync.pendingCount.value).toBe(0);
+    });
+
+    it("combines changes made here with ones made on another device", async () => {
+      await manager.addSave("BSB", "PSA", 23);
+      await manager.removeSave("a");
+      await manager.setSaveCategories("b", [
+        DEFAULT_SAVE_CATEGORY,
+        "Favorites",
+      ]);
+      const added = manager.getSaveForLocation("BSB", "PSA", 23)!;
+      const elsewhere = createSave({
+        id: "c",
+        bookId: "LEV",
+        categories: ["Elsewhere"],
+      });
+      otherDeviceWrites({
+        saves: [a, b, elsewhere],
+        categories: [...folders, { name: "Elsewhere" }],
+      });
+
+      goOnline();
+      await settle(manager);
+
+      const stored = savesOnServer()!;
+      expect(ids(stored.saves)).toEqual(["b", "c", added.id].sort());
+      expect(stored.saves.find((s) => s.id === "b")?.categories).toEqual([
+        DEFAULT_SAVE_CATEGORY,
+        "Favorites",
+      ]);
+      expect(stored.categories.map((c) => c.name)).toEqual([
+        DEFAULT_SAVE_CATEGORY,
+        "Favorites",
+        "Elsewhere",
+      ]);
+      expect(manager.saves.value).toEqual(stored.saves);
+      expect(manager.categories.value).toEqual(stored.categories);
+    });
+
+    it("takes another device's refile of a save this one didn't touch", async () => {
+      await manager.addSave("BSB", "PSA", 23);
+      otherDeviceWrites({
+        saves: [a, { ...b, categories: ["Favorites"] }],
+        categories: folders,
+      });
+
+      goOnline();
+      await settle(manager);
+
+      expect(
+        savesOnServer()!.saves.find((s) => s.id === "b")?.categories
+      ).toEqual(["Favorites"]);
+    });
+
+    it("keeps one save for a passage saved on both devices, in both sets of folders", async () => {
+      await manager.addSave("BSB", "PSA", 23, { categories: ["Favorites"] });
+      otherDeviceWrites({
+        saves: [
+          a,
+          b,
+          createSave({ id: "there", bookId: "PSA", chapterNumber: 23 }),
+        ],
+        categories: folders,
+      });
+
+      goOnline();
+      await settle(manager);
+
+      const atPsalm = savesOnServer()!.saves.filter((s) => s.bookId === "PSA");
+      expect(atPsalm).toHaveLength(1);
+      expect([...atPsalm[0]!.categories].sort()).toEqual(
+        [DEFAULT_SAVE_CATEGORY, "Favorites"].sort()
+      );
+
+      // So removing it really unsaves the passage.
+      await manager.removeSave(
+        manager.getSaveForLocation("BSB", "PSA", 23)!.id
+      );
+      expect(manager.isLocationSaved("BSB", "PSA", 23)).toBe(false);
+    });
+
+    it("keeps a save another device filed into a folder deleted here", async () => {
+      await manager.deleteCategory("Favorites");
+      const filedElsewhere = createSave({
+        id: "c",
+        bookId: "LEV",
+        categories: ["Favorites"],
+      });
+      otherDeviceWrites({ saves: [a, b, filedElsewhere], categories: folders });
+
+      goOnline();
+      await settle(manager);
+
+      const stored = savesOnServer()!;
+      // `a` was only in the deleted folder, so it went with it.
+      expect(ids(stored.saves)).toEqual(["b", "c"]);
+      expect(stored.categories.map((c) => c.name)).toContain("Favorites");
+    });
+
+    it("shows changes from another device on reconnect with nothing queued", async () => {
+      otherDeviceWrites({
+        saves: [a, b, createSave({ id: "c", bookId: "LEV" })],
+        categories: folders,
+      });
+
+      goOnline();
+      await settle(manager);
+
+      expect(ids(manager.saves.value)).toEqual(["a", "b", "c"]);
+      expect(recordDataMock).not.toHaveBeenCalled();
+    });
+
+    it("never writes over the record while the server can't be read", async () => {
+      await manager.removeSave("a");
+      await manager.removeSave("b");
+
+      // Back online, but every read of the record fails.
+      getDataMock.mockResolvedValue({
+        success: false,
+        errorCode: "server_error",
+        errorMessage: "A server error occurred.",
+      });
+      recordDataMock.mockResolvedValue({ success: true });
+      window.dispatchEvent(new Event("online"));
+      await settle(manager);
+
+      expect(recordDataMock).not.toHaveBeenCalled();
+      expect(ids(savesOnServer()?.saves)).toEqual(["a", "b"]);
+      expect(manager.saves.value).toEqual([]);
+      expect(manager.sync.pendingCount.value).toBe(1);
+    });
+
+    it("never writes over a server record that isn't a saves list", async () => {
+      await manager.removeSave("a");
+      records.saves = { saves: "not a list" };
+
+      goOnline();
+      await settle(manager);
+
+      expect(recordDataMock).not.toHaveBeenCalled();
+      expect(records.saves).toEqual({ saves: "not a list" });
+      expect(ids(manager.saves.value)).toEqual(["b"]);
+    });
+  });
+
+  describe("syncing saved playlists and saves this version doesn't recognize", () => {
+    const passage = createSave({ id: "gen-1" });
+    const savedPlaylist = (
+      id: string,
+      categories: string[] = [DEFAULT_SAVE_CATEGORY]
+    ) => ({
+      id,
+      type: "playlist",
+      playlistRecordName: "someone-else",
+      playlistId: "pl-1",
+      title: "Advent",
+      heroImageUrl: null,
+      createdAt: 2000,
+      categories,
+    });
+    /** A kind of save this version doesn't know how to show. */
+    const futureSave = {
+      id: "future-1",
+      type: "not-yet-invented",
+      target: "somewhere-new",
+      createdAt: 2000,
+      categories: [DEFAULT_SAVE_CATEGORY],
+    };
+    const folders = [{ name: DEFAULT_SAVE_CATEGORY }];
+    const storedSaves = () => (records.saves as { saves: unknown[] }).saves;
+
+    afterEach(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+
+    it("keeps a playlist's new title when another device changed the list meanwhile", async () => {
+      setRecords({
+        saves: { saves: [savedPlaylist("save-1")], categories: folders },
+      });
+      // The playlist itself, which the check reads for its current title.
+      records["pl-1"] = { title: "Advent week 1", heroImageUrl: null };
+      const manager = createManager();
+      await flushPromises();
+      // Another device adds a save after this one loaded the list.
+      records.saves = {
+        saves: [savedPlaylist("save-1"), passage],
+        categories: folders,
+      };
+
+      manager.checkPlaylistSave(manager.playlistSaves.value[0]!);
+      await settle(manager);
+
+      expect(storedSaves()).toEqual([
+        expect.objectContaining({ id: "save-1", title: "Advent week 1" }),
+        passage,
+      ]);
+      expect(manager.playlistSaves.value[0]?.title).toBe("Advent week 1");
+      expect(manager.saves.value.map((s) => s.id)).toEqual(["gen-1"]);
+    });
+
+    it("takes another device's newer title for a playlist this one only refiled", async () => {
+      setRecords({
+        saves: {
+          saves: [savedPlaylist("save-1")],
+          categories: [...folders, { name: "Favorites" }],
+        },
+      });
+      const manager = createManager();
+      await flushPromises();
+      goOffline();
+      await manager.setSaveCategories("save-1", ["Favorites"]);
+      records.saves = {
+        saves: [{ ...savedPlaylist("save-1"), title: "Advent week 1" }],
+        categories: [...folders, { name: "Favorites" }],
+      };
+
+      goOnline();
+      await settle(manager);
+
+      expect(storedSaves()).toEqual([
+        expect.objectContaining({
+          title: "Advent week 1",
+          categories: ["Favorites"],
+        }),
+      ]);
+    });
+
+    it("keeps a save it doesn't recognize that another device added while this one was offline", async () => {
+      setRecords({ saves: { saves: [passage], categories: folders } });
+      const manager = createManager();
+      await flushPromises();
+      goOffline();
+      await manager.addPlaylistSave({
+        recordName: "someone-else",
+        id: "pl-1",
+        title: "Advent",
+      });
+      records.saves = { saves: [passage, futureSave], categories: folders };
+
+      goOnline();
+      await settle(manager);
+
+      expect(storedSaves()).toEqual([
+        passage,
+        expect.objectContaining({ type: "playlist", playlistId: "pl-1" }),
+        futureSave,
+      ]);
+      expect(manager.playlistSaves.value).toHaveLength(1);
+    });
+
+    it("keeps one save for a playlist saved on both devices, in both sets of folders", async () => {
+      setRecords({
+        saves: {
+          saves: [],
+          categories: [...folders, { name: "Favorites" }],
+        },
+      });
+      const manager = createManager();
+      await flushPromises();
+      goOffline();
+      await manager.addPlaylistSave(
+        { recordName: "someone-else", id: "pl-1", title: "Advent" },
+        { categories: ["Favorites"] }
+      );
+      records.saves = {
+        saves: [savedPlaylist("there")],
+        categories: [...folders, { name: "Favorites" }],
+      };
+
+      goOnline();
+      await settle(manager);
+
+      expect(storedSaves()).toEqual([
+        expect.objectContaining({
+          id: "there",
+          categories: [DEFAULT_SAVE_CATEGORY, "Favorites"],
+        }),
+      ]);
+      expect(manager.playlistSaves.value).toHaveLength(1);
+    });
+  });
+
+  describe("opening the app offline", () => {
+    afterEach(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+
+    it("refuses changes on a device that has never loaded the saves", async () => {
+      setRecords({
+        saves: {
+          saves: [createSave()],
+          categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+        },
+      });
+      // Created first so it sees the connection drop, as an app opened
+      // offline does (jsdom's `navigator.onLine` is always true).
+      const manager = createManager();
+      goOffline();
+      await flushPromises();
+
+      // With nothing on the device, an empty list would be a guess, and a
+      // change built on it would replace the real record on reconnect.
+      expect(await manager.addSave("BSB", "PSA", 23)).toBe(false);
+      expect(manager.saves.value).toEqual([]);
+
+      goOnline();
+      await settle(manager);
+      expect(recordDataMock).not.toHaveBeenCalled();
+      expect(manager.saves.value.map((s) => s.id)).toEqual(["save-1"]);
+    });
+
+    it("doesn't copy the legacy record forward from what the device holds", async () => {
+      setRecords({
+        bookmarks: {
+          bookmarks: [
+            {
+              id: "legacy-1",
+              translationId: "BSB",
+              bookId: "GEN",
+              chapterNumber: 1,
+              createdAt: 1,
+            },
+          ],
+        },
+      });
+      const online = createManager();
+      await settle(online);
+      online.sync.dispose();
+      recordDataMock.mockClear();
+      captureMock.mockClear();
+      goOffline();
+
+      const reopened = createManager();
+      await settle(reopened);
+
+      expect(reopened.saves.value.map((s) => s.id)).toEqual(["legacy-1"]);
+      expect(recordDataMock).not.toHaveBeenCalled();
+      expect(captureMock).not.toHaveBeenCalledWith(
+        "saves_migrated_from_legacy_bookmarks",
+        expect.anything()
+      );
+    });
+
+    it("doesn't pass an empty list off as theirs to someone signing back in offline", async () => {
+      setRecords({
+        saves: {
+          saves: [createSave()],
+          categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+        },
+      });
+      const manager = createManager();
+      await flushPromises();
+
+      // Signing out drops the synced copy from the device.
+      login.userId.value = null;
+      await flushPromises();
+      goOffline();
+      login.userId.value = "user-1";
+      await flushPromises();
+
+      expect(await manager.addSave("BSB", "PSA", 23)).toBe(false);
+      expect(recordDataMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it("rejects an invalid save without giving up on the device's storage", async () => {
+    const manager = createManager();
+    await flushPromises();
+
+    await expect(manager.addSave("BSB", "GEN", 0)).rejects.toThrow();
+
+    // Device storage still works, so a change made offline is kept.
+    window.dispatchEvent(new Event("offline"));
+    try {
+      expect(await manager.addSave("BSB", "PSA", 23)).toBe(true);
+      expect(manager.isLocationSaved("BSB", "PSA", 23)).toBe(true);
+    } finally {
+      window.dispatchEvent(new Event("online"));
+    }
+  });
+
+  it("still says an already-saved passage is saved offline where the browser has no device storage", async () => {
+    // jsdom has no IndexedDB, so with no store passed in, saves live in memory.
+    const manager = createSavesManager(os, login);
+    managers.push(manager);
+    await flushPromises();
+    await manager.addSave("BSB", "PSA", 23);
+
+    window.dispatchEvent(new Event("offline"));
+    try {
+      // Nothing would change, so there is nothing that couldn't be kept.
+      expect(await manager.addSave("BSB", "PSA", 23)).toBe(true);
+      await expect(manager.removeSave("no-such-save")).resolves.toBeUndefined();
+      expect(manager.isLocationSaved("BSB", "PSA", 23)).toBe(true);
+    } finally {
+      window.dispatchEvent(new Event("online"));
+    }
+  });
+
+  it("builds a change waiting when device storage fails on the reloaded list, not an empty one", async () => {
+    setRecords({
+      saves: {
+        saves: [
+          createSave({ id: "a" }),
+          createSave({ id: "b", bookId: "EXO" }),
+        ],
+        categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+      },
+    });
+    // Device storage that works until it doesn't, as IndexedDB can mid-session.
+    const device = createInMemoryRecordStore<SavesPayload>();
+    let broken = false;
+    store = {
+      ...device,
+      update: (owner, address, change) =>
+        broken
+          ? Promise.reject(new Error("IndexedDB failed"))
+          : device.update(owner, address, change),
+    };
+    const manager = createManager();
+    await flushPromises();
+    const shown: string[][] = [];
+    const stop = effect(() => {
+      shown.push(manager.saves.value.map((save) => save.bookId));
+    });
+
+    broken = true;
+    const first = manager.addSave("BSB", "PSA", 23);
+    const second = manager.addSave("BSB", "JHN", 3);
+    await expect(first).rejects.toThrow();
+    expect(await second).toBe(true);
+    await settle(manager);
+    stop();
+
+    // The screen never showed the waiting save on its own.
+    expect(shown.filter((books) => !books.includes("GEN"))).toEqual([]);
+    expect(manager.saves.value.map((save) => save.bookId).sort()).toEqual(
+      ["EXO", "GEN", "JHN"].sort()
+    );
+  });
+
+  describe("a load that never finishes", () => {
+    const folders = [{ name: DEFAULT_SAVE_CATEGORY }];
+
+    it("doesn't hold up the reload when the connection comes back for real", async () => {
+      setRecords({
+        saves: { saves: [createSave({ id: "a" })], categories: folders },
+      });
+      const manager = createManager();
+      await flushPromises();
+      // Back online through a sign-in page that never answers.
+      getDataMock.mockImplementation(() => new Promise(() => {}));
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+      await flushPromises();
+
+      // The real connection returns, and another device saved meanwhile.
+      setRecords({
+        saves: {
+          saves: [
+            createSave({ id: "a" }),
+            createSave({ id: "b", bookId: "EXO" }),
+          ],
+          categories: folders,
+        },
+      });
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+      await settle(manager);
+
+      expect(manager.saves.value.map((s) => s.id)).toEqual(["a", "b"]);
+    });
+
+    it("doesn't hold up the next account's load", async () => {
+      getDataMock.mockImplementation(() => new Promise(() => {}));
+      const manager = createManager();
+      await flushPromises();
+
+      login.userId.value = null;
+      setRecords({
+        saves: { saves: [createSave({ id: "theirs" })], categories: folders },
+      });
+      login.userId.value = "user-2";
+      await settle(manager);
+
+      expect(manager.saves.value.map((s) => s.id)).toEqual(["theirs"]);
+      expect(await manager.addSave("BSB", "PSA", 23)).toBe(true);
+    });
+  });
+
+  it("refuses offline changes where the browser has no device storage", async () => {
+    // jsdom has no IndexedDB, so with no store passed in, saves live in memory.
+    const manager = createSavesManager(os, login);
+    managers.push(manager);
+    await flushPromises();
+
+    window.dispatchEvent(new Event("offline"));
+    try {
+      // Memory is gone when the tab closes, so the save would look kept and
+      // then vanish before it could reach the server.
+      await expect(manager.addSave("BSB", "PSA", 23)).rejects.toThrow();
+      expect(manager.isLocationSaved("BSB", "PSA", 23)).toBe(false);
+    } finally {
+      window.dispatchEvent(new Event("online"));
+    }
+  });
+
+  it("doesn't re-queue a refused copy-forward on every load", async () => {
+    setRecords({
+      bookmarks: {
+        bookmarks: [
+          {
+            id: "legacy-1",
+            translationId: "BSB",
+            bookId: "GEN",
+            chapterNumber: 1,
+            createdAt: 1,
+          },
+        ],
+      },
+    });
+    recordDataMock.mockResolvedValue({
+      success: false,
+      errorCode: "data_too_large",
+      errorMessage: "Data too large.",
+    });
+    const first = createManager();
+    await settle(first);
+    expect(first.sync.syncErrors.value.size).toBe(1);
+    first.sync.dispose();
+
+    const reopened = createManager();
+    await settle(reopened);
+
+    // Left on the device and not queued again, so the refusal isn't shown
+    // on every load. It goes up with the user's next change.
+    expect(reopened.sync.syncErrors.value.size).toBe(0);
+    expect(reopened.sync.pendingCount.value).toBe(0);
+    expect(reopened.saves.value.map((s) => s.id)).toEqual(["legacy-1"]);
+  });
+
+  it("reports legacy divergence once, not on every reconnect", async () => {
+    setRecords({
+      saves: {
+        saves: [createSave({ id: "kept" })],
+        categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+      },
+      bookmarks: {
+        bookmarks: [
+          {
+            id: "orphan",
+            translationId: "BSB",
+            bookId: "GEN",
+            chapterNumber: 1,
+            createdAt: 1,
+          },
+        ],
+      },
+    });
+    const manager = createManager();
+    await settle(manager);
+
+    for (let i = 0; i < 2; i++) {
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+      await settle(manager);
+    }
+
+    const divergenceEvents = captureMock.mock.calls.filter(
+      ([name]) => name === "saves_legacy_record_diverged"
+    );
+    expect(divergenceEvents).toHaveLength(1);
+  });
+
+  it("doesn't let a late copy-forward wipe out a save another tab made", async () => {
+    setRecords({
+      bookmarks: {
+        bookmarks: [
+          {
+            id: "legacy-1",
+            translationId: "BSB",
+            bookId: "GEN",
+            chapterNumber: 1,
+            createdAt: 1,
+          },
+        ],
+      },
+    });
+    // This tab's first reads answer with what the server held when asked, and
+    // are held while another tab migrates and adds a save.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const answerThenHold = async (_userId: string, address: string) => {
+      const answer =
+        records[address] === undefined
+          ? NOT_FOUND
+          : { success: true, data: records[address] };
+      await held;
+      return answer;
+    };
+    getDataMock
+      .mockImplementationOnce(answerThenHold)
+      .mockImplementationOnce(answerThenHold);
+
+    const manager = createManager();
+    await flushPromises();
+    records.saves = {
+      saves: [
+        createSave({ id: "legacy-1", createdAt: 1 }),
+        createSave({ id: "other-tab", bookId: "PSA", chapterNumber: 23 }),
+      ],
+      categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+      legacyMigratedThrough: 1,
+    };
+
+    release();
+    await settle(manager);
+
+    expect(
+      savesOnServer()!
+        .saves.map((s) => s.id)
+        .sort()
+    ).toEqual(["legacy-1", "other-tab"]);
+    expect(manager.isLocationSaved("BSB", "PSA", 23)).toBe(true);
+  });
+
+  it("keeps a change on the device without waiting for a stalled reconnect", async () => {
+    setRecords({
+      saves: {
+        saves: [createSave()],
+        categories: [{ name: DEFAULT_SAVE_CATEGORY }],
+      },
+    });
+    const manager = createManager();
+    await flushPromises();
+
+    // Back online on a connection that never answers (a captive portal).
+    getDataMock.mockImplementation(() => new Promise(() => {}));
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+
+    let added: boolean | undefined;
+    void manager.addSave("BSB", "PSA", 23).then((result) => {
+      added = result;
+    });
+    await flushPromises();
+
+    expect(added).toBe(true);
+    expect(manager.isLocationSaved("BSB", "PSA", 23)).toBe(true);
+  });
+
+  it("reports the migration once the copy-forward reaches the server", async () => {
+    setRecords({
+      bookmarks: {
+        bookmarks: [
+          {
+            id: "legacy-1",
+            translationId: "BSB",
+            bookId: "GEN",
+            chapterNumber: 1,
+            createdAt: 1,
+          },
+        ],
+      },
+    });
+    const manager = createManager();
+    await settle(manager);
+
+    expect(captureMock).toHaveBeenCalledTimes(1);
+    expect(captureMock).toHaveBeenCalledWith(
+      "saves_migrated_from_legacy_bookmarks",
+      { saveCount: 1, categoryCount: 1 }
     );
 
-    const first = manager.removeSave("a");
-    const second = manager.removeSave("b");
-    await flushPromises();
-
-    expect(recordDataMock).toHaveBeenCalledTimes(1);
-    finishFirst();
-    await Promise.all([first, second]);
-
-    expect(recordDataMock).toHaveBeenCalledTimes(2);
-    const lastWrite = recordDataMock.mock.calls[1]![2] as { saves: Save[] };
-    expect(lastWrite.saves).toEqual([]);
+    // Later syncs don't report it again.
+    await manager.addSave("BSB", "PSA", 23);
+    await settle(manager);
+    expect(captureMock).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -3906,28 +3906,39 @@ export function createSeedBibleState(
     );
   });
 
-  // The same for bookmarks, which also close their editor once saved on the
-  // device. All of them are one record, so the error list never grows past
-  // one entry and a count can't tell a second refusal from the first. A
-  // refusal always swaps in a new list, even for a record already failing,
-  // and the list only shrinks when an error clears.
-  let reportedBookmarkSyncErrors = bookmarks.sync.syncErrors.peek();
-  effect(() => {
-    const errors = bookmarks.sync.syncErrors.value;
-    const isNew =
-      errors !== reportedBookmarkSyncErrors &&
-      errors.size >= reportedBookmarkSyncErrors.size;
-    reportedBookmarkSyncErrors = errors;
-    if (!isNew || typeof window === "undefined") {
-      return;
-    }
+  // The same for bookmarks and saves, which also show a change as soon as it
+  // is on the device. Each keeps all of a user's items in one record, so the
+  // error list never grows past one entry and a count can't tell a second
+  // refusal from the first. A refusal always swaps in a new list, even for a
+  // record already failing, and the list only shrinks when an error clears.
+  const toastOnOneRecordSyncError = (
+    syncErrors: ReadonlySignal<Map<string, string>>,
+    message: () => string
+  ) => {
+    let reported = syncErrors.peek();
+    effect(() => {
+      const errors = syncErrors.value;
+      const isNew = errors !== reported && errors.size >= reported.size;
+      reported = errors;
+      if (!isNew || typeof window === "undefined") {
+        return;
+      }
+      toast(message());
+    });
+  };
+  toastOnOneRecordSyncError(bookmarks.sync.syncErrors, () => {
     const { t } = i18n;
-    toast(
-      t("bookmark-sync-failed", {
-        defaultValue:
-          "Couldn't save a bookmark to your account. It's still on this device.",
-      })
-    );
+    return t("bookmark-sync-failed", {
+      defaultValue:
+        "Couldn't save a bookmark to your account. It's still on this device.",
+    });
+  });
+  toastOnOneRecordSyncError(saves.sync.syncErrors, () => {
+    const { t } = i18n;
+    return t("save-sync-failed", {
+      defaultValue:
+        "Couldn't save to your account. Your saves are still on this device.",
+    });
   });
 
   const handleOpenDiscover = () => {
