@@ -1629,9 +1629,15 @@ export function createSeedBibleState(
       },
       set value(newValue) {
         // Leaving a theme is the section changing; the theme being edited is
-        // still worth keeping until another is chosen.
-        if (newValue !== null) {
+        // still worth keeping until another is chosen. Arriving at another one
+        // (Back or Forward between two themes) previews it in the app, as
+        // opening it from the theme list does.
+        if (
+          newValue !== null &&
+          newValue !== customizations.editingVariantId.peek()
+        ) {
           customizations.editingVariantId.value = newValue;
+          void customizations.selectActiveVariant(newValue);
         }
       },
     },

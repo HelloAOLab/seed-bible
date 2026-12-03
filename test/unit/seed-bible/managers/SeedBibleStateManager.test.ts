@@ -9,6 +9,7 @@ import { PLAYLIST_HISTORY_PANE_ID } from "@packages/seed-bible/seed-bible/compon
 import { EXTENSIONS_PANE_ID } from "@packages/seed-bible/seed-bible/components/ExtensionsPage/ExtensionsPage";
 import { CUSTOMIZATION_EDIT_PANE_ID } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationCard";
 import { CustomizationEditPaneLeading } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationEditPane";
+import { confirmDeleteCustomization } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationCard";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { READING_PLANS_PANE_ID } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
@@ -4907,6 +4908,101 @@ describe("the full-screen Custom Branding editor", () => {
     expect(editorPane(state)).toBeDefined();
     expect(onBack).not.toHaveBeenCalled();
     state.customizations.discardEditingCustomization();
+  });
+
+  it("previews each theme in the app when Back and Forward move between them", async () => {
+    const state = await createEditingState();
+    const selectActiveVariant = vi.spyOn(
+      state.customizations,
+      "selectActiveVariant"
+    );
+    const openTheme = async (variantId: string) => {
+      batch(() => {
+        state.customizations.editingVariantId.value = variantId;
+        state.showCustomizationEditorSection("theme");
+      });
+      await Promise.resolve();
+    };
+    await openTheme("light-theme");
+    state.showCustomizationEditorSection("themes");
+    await Promise.resolve();
+    await openTheme("dark-theme");
+    selectActiveVariant.mockClear();
+
+    // Back to the theme list, then back again to the first theme.
+    window.history.back();
+    await waitFor(() => query().get("branding-section") === "themes");
+    window.history.back();
+    await waitFor(() => query().get("branding-theme") === "light-theme");
+
+    expect(state.customizationEditorSection.value).toBe("theme");
+    expect(state.customizations.editingVariantId.value).toBe("light-theme");
+    expect(selectActiveVariant).toHaveBeenCalledWith("light-theme");
+
+    window.history.forward();
+    await waitFor(() => query().get("branding-section") === "themes");
+    window.history.forward();
+    await waitFor(() => query().get("branding-theme") === "dark-theme");
+
+    expect(state.customizations.editingVariantId.value).toBe("dark-theme");
+    expect(selectActiveVariant).toHaveBeenLastCalledWith("dark-theme");
+  });
+
+  it("goes back to the screen it was opened from after deleting the Custom Branding", async () => {
+    const state = await createState();
+    vi.spyOn(state.os, "listAllDataByMarker").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    vi.spyOn(state.os, "listDataByMarker").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    vi.spyOn(state.os, "eraseData").mockResolvedValue({
+      success: true,
+    } as never);
+    state.os.sessionKey.value = formatV1SessionKey(
+      "user-1",
+      "session-1",
+      "secret-1",
+      Date.now() + 60 * 60 * 1000
+    );
+    await waitFor(() => state.login.userId.value === "user-1");
+    state.customizations.customizations.value = [BRANDING];
+    const onBack = vi.fn();
+    state.openCustomizationEditor(BRANDING.id, { onBack });
+    await Promise.resolve();
+
+    confirmDeleteCustomization(state, BRANDING);
+    const modal = state.modals.modals.value.find(
+      (item) => item.id === `delete-customization-confirm-${BRANDING.id}`
+    );
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const Provider = await realI18nProvider();
+    try {
+      act(() => {
+        render(
+          h(Provider, {
+            i18n: state.i18n,
+            children: modal!.content({ t: state.i18n.t }),
+          }),
+          container
+        );
+      });
+      const deleteButton = container.querySelector(".sb-delete-button");
+      act(() => {
+        deleteButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await waitFor(() => onBack.mock.calls.length > 0);
+    } finally {
+      render(null, container);
+      container.remove();
+    }
+
+    expect(state.customizations.customizations.value).toEqual([]);
+    expect(editorPane(state)).toBeUndefined();
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 
   it("has no back button when there's nowhere to go back to", async () => {

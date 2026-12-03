@@ -502,6 +502,7 @@ function createState(options: StateOptions = {}) {
       getDefaultTranslation: () => "BSB",
     },
     panes: { closePane },
+    customizationEditorBack: signal(null),
   } as unknown as SeedBibleState;
 
   return {
