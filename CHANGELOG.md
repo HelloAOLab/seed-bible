@@ -9,6 +9,10 @@
   - Deleting a note keeps its replies, each saying the note it answered was removed.
 - Import a YouTube playlist into a Custom Branding's content library, with each video matched to the passage its title names. A chapter-by-chapter series like "Gospel of Mark - Chapter 1", "… Chapter 2" lands one video on each chapter.
   - You see every video's match before importing; videos with no match are imported for you to add a passage or ask the AI.
+- Add extensions to a Custom Branding from a link, then make each one Available or Auto-installed for everyone using it.
+  - An auto-installed extension from a link still asks each person to approve its permissions before it runs.
+  - Choosing "Not now" stops it asking again until you next visit; installing it from Settings › Extensions asks again.
+  - Removing the link removes its extensions from the Custom Branding.
 - See how many people visit your Custom Branding: page views, unique users and average session length over the last 7, 30 or 90 days, with a chart of each day, under Analytics in its editor. Everyone who can edit it can see them.
 
 ### 🔧 Changed
