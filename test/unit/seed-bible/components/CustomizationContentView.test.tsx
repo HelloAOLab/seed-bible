@@ -421,6 +421,199 @@ describe("CustomizationContentView", () => {
       expect(picker().value).toBe("");
     });
 
+    function box(name: string): HTMLInputElement {
+      const match = container.querySelector<HTMLInputElement>(
+        `input[type="checkbox"][aria-label="${name}"]`
+      );
+      if (!match) {
+        throw new Error(`No "${name}" checkbox`);
+      }
+      return match;
+    }
+
+    async function tick(name: string, options: { shift?: boolean } = {}) {
+      await act(() => {
+        box(name).dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            shiftKey: options.shift ?? false,
+          })
+        );
+      });
+    }
+
+    const bar = () => container.querySelector(".sb-ccl-bulk");
+
+    it("publishes the ticked items together, and says which it had to leave", async () => {
+      const server = fakeRecordsServer();
+      const { customContent, toast } = await renderEditor(server);
+      await createLibrary();
+      for (const title of ["One", "Two"]) {
+        await act(async () => {
+          await customContent.saveItem({
+            url: `https://example.org/${title}`,
+            title,
+            description: "",
+            categoryIds: [],
+            references: [
+              { book: "JHN", chapter: 10, source: "owner", confidence: 1 },
+            ],
+          });
+        });
+      }
+      await act(async () => {
+        await customContent.saveItem({
+          url: "https://example.org/bare",
+          title: "Bare",
+          description: "",
+          categoryIds: [],
+          references: [],
+        });
+      });
+      expect(bar()).toBeNull();
+
+      await tick("Select One");
+      await tick("Select Bare");
+      expect(bar()!.textContent).toContain("2 selected");
+      await click(
+        [...bar()!.querySelectorAll("button")].find(
+          (b) => label(b) === "Publish"
+        )!
+      );
+      await waitForCondition(() => toast.mock.calls.length > 0);
+
+      expect(toast).toHaveBeenCalledWith(
+        "Published 1 item. 1 has no passages yet, so it was left as it is."
+      );
+      const status = (title: string) =>
+        customContent.items.value.find((item) => item.title === title)?.status;
+      expect(status("One")).toBe("published");
+      expect(status("Two")).toBe("draft");
+      expect(status("Bare")).toBe("draft");
+      // Still ticked, for another action.
+      expect(bar()!.textContent).toContain("2 selected");
+    });
+
+    it("ticks every row between two boxes on a shift-click", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      for (const title of ["A", "B", "C", "D"]) {
+        await saveItem(customContent, title);
+      }
+      expect(titles()).toEqual(["D", "C", "B", "A"]);
+
+      await tick("Select D");
+      await tick("Select B", { shift: true });
+
+      expect(box("Select D").checked).toBe(true);
+      expect(box("Select C").checked).toBe(true);
+      expect(box("Select B").checked).toBe(true);
+      expect(box("Select A").checked).toBe(false);
+      expect(bar()!.textContent).toContain("3 selected");
+    });
+
+    it("files the ticked items under a category", async () => {
+      const server = fakeRecordsServer();
+      const { customContent, toast } = await renderEditor(server);
+      await createLibrary();
+      let videos!: { id: string };
+      await act(async () => {
+        videos = await customContent.addCategory("Videos");
+      });
+      const one = await saveItem(customContent, "One");
+      const two = await saveItem(customContent, "Two");
+
+      await tick("Select all items shown");
+      const picker = bar()!.querySelector<HTMLSelectElement>(
+        'select[aria-label="Set the category of the selected items"]'
+      )!;
+      await act(() => {
+        picker.value = videos.id;
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await waitForCondition(() => toast.mock.calls.length > 0);
+
+      expect(toast).toHaveBeenCalledWith("Filed 2 items under Videos.");
+      const stored = (id: string) =>
+        (
+          server.records
+            .get(customContent.recordName.value!)!
+            .get(contentItemAddress(id))!.data as ContentItem
+        ).categoryIds;
+      expect(stored(one.id)).toEqual([videos.id]);
+      expect(stored(two.id)).toEqual([videos.id]);
+    });
+
+    it("asks before deleting the ticked items, then deletes them", async () => {
+      const server = fakeRecordsServer();
+      const { customContent, toast } = await renderEditor(server);
+      await createLibrary();
+      await saveItem(customContent, "One");
+      await saveItem(customContent, "Two");
+      await saveItem(customContent, "Kept");
+
+      await tick("Select One");
+      await tick("Select Two");
+      await click(
+        [...bar()!.querySelectorAll("button")].find(
+          (b) => label(b) === "Delete"
+        )!
+      );
+      expect(customContent.items.value).toHaveLength(3);
+      await click(button("Delete 2 items"));
+      await waitForCondition(() => toast.mock.calls.length > 0);
+
+      expect(toast).toHaveBeenCalledWith("Deleted 2 items.");
+      expect(titles()).toEqual(["Kept"]);
+      expect(bar()).toBeNull();
+    });
+
+    it("offers every matching item once the whole page is ticked", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      // One more than a page holds.
+      await act(async () => {
+        for (let i = 0; i < 101; i++) {
+          await customContent.saveItem({
+            url: `https://example.org/${i}`,
+            title: `Item ${i}`,
+            description: "",
+            categoryIds: [],
+            references: [],
+          });
+        }
+      });
+
+      await tick("Select all items shown");
+      expect(bar()!.textContent).toContain("100 selected");
+      await click(button("Select all 101"));
+      expect(bar()!.textContent).toContain("101 selected");
+      expect(container.textContent).toContain("All 101 items are selected.");
+
+      await tick("Select all items shown");
+      expect(bar()).toBeNull();
+    });
+
+    it("clears the ticks when the owner switches to another status", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await saveItem(customContent, "One");
+
+      await tick("Select One");
+      expect(bar()).not.toBeNull();
+      await click(
+        [
+          ...container.querySelectorAll<HTMLButtonElement>(".sb-ccl-filter"),
+        ].find((b) => b.textContent!.startsWith("Published"))!
+      );
+      expect(bar()).toBeNull();
+      expect(box("Select One").checked).toBe(false);
+    });
+
     it("says so when a category change can't be saved, and leaves the item as it was", async () => {
       const server = fakeRecordsServer();
       const { customContent, toast } = await renderEditor(server);

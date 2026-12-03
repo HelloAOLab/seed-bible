@@ -119,6 +119,53 @@
   font-size: 1rem;
 }
 
+.sb-ccl-table .sb-ccl-select {
+  width: 1.25rem;
+  padding-inline-end: 0;
+}
+
+.sb-ccl-item-chosen {
+  background: color-mix(in srgb, var(--sb-primary-color), transparent 90%);
+}
+
+/* Stays in view while the owner scrolls a long list to tick more. */
+.sb-ccl-bulk {
+  position: sticky;
+  top: 0;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- only lifts it over the table rows */
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-secondary-color);
+  color: var(--sb-secondary-font-color);
+}
+
+.sb-ccl-bulk-count {
+  margin-inline-end: 0.5rem;
+  font-weight: 600;
+}
+
+.sb-ccl-bulk-spacer {
+  flex: 1;
+}
+
+.sb-ccl-bulk-category {
+  min-width: 9rem;
+}
+
+.sb-ccl-select-all {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0;
+  font-size: var(--sb-font-size-14);
+}
+
 .sb-ccl-item-text {
   min-width: 12rem;
   font-weight: normal;
@@ -197,8 +244,9 @@
     border: 0;
   }
 
+  /* The box and the title share the first line; the rest wraps below. */
   .sb-ccl-table .sb-ccl-item-text {
-    flex-basis: 100%;
+    flex: 1 1 calc(100% - 2.5rem);
     min-width: 0;
   }
 

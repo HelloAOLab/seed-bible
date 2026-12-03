@@ -1,6 +1,6 @@
 import { ContentViewLoading } from "./ContentViewLoading";
 import "./CustomizationContentView.css";
-import { useSignal } from "@preact/signals";
+import { useSignal, type Signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import {
@@ -378,6 +378,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
   const confirmingDeleteLibrary = useSignal(false);
   const filter = useSignal<ItemFilter>("all");
   const visibleCount = useSignal(PAGE_SIZE);
+  const selected = useSignal<ReadonlySet<string>>(new Set());
 
   const manifest = customContent.manifest.value;
   const items = customContent.items.value;
@@ -590,6 +591,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
                   onClick={() => {
                     filter.value = option;
                     visibleCount.value = PAGE_SIZE;
+                    selected.value = new Set();
                   }}
                 >
                   {filterLabel(t, option)} ·{" "}
@@ -603,6 +605,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
               state={state}
               items={items.filter((item) => matchesFilter(item, filter.value))}
               visibleCount={visibleCount.value}
+              selected={selected}
               categories={manifest.categories}
               books={books}
               busy={busy}
@@ -1294,6 +1297,8 @@ function ItemsTable(props: {
   /** The items the status filter lets through. */
   items: ContentItem[];
   visibleCount: number;
+  /** Ids of the ticked items, for the group actions. */
+  selected: Signal<ReadonlySet<string>>;
   categories: ContentCategory[];
   books: TranslationBook[] | undefined;
   busy: boolean;
@@ -1307,6 +1312,9 @@ function ItemsTable(props: {
     null
   );
   const confirmingDelete = useSignal<string | null>(null);
+  // Shift-clicking a box ticks or unticks everything from the last one.
+  const lastToggled = useRef<string | null>(null);
+  const shiftHeld = useRef(false);
 
   const current = sort.value;
   const rows = current
@@ -1316,6 +1324,32 @@ function ItemsTable(props: {
       )
     : props.items;
   const now = Date.now();
+  const shown = rows.slice(0, props.visibleCount);
+  const selected = props.selected.value;
+  const chosen = props.items.filter((item) => selected.has(item.id));
+  const allShownChosen =
+    shown.length > 0 && shown.every((item) => selected.has(item.id));
+
+  const toggle = (item: ContentItem, checked: boolean) => {
+    const next = new Set(selected);
+    const from = shiftHeld.current
+      ? shown.findIndex((row) => row.id === lastToggled.current)
+      : -1;
+    const to = shown.findIndex((row) => row.id === item.id);
+    const range =
+      from >= 0 && to >= 0
+        ? shown.slice(Math.min(from, to), Math.max(from, to) + 1)
+        : [item];
+    for (const row of range) {
+      if (checked) {
+        next.add(row.id);
+      } else {
+        next.delete(row.id);
+      }
+    }
+    lastToggled.current = item.id;
+    props.selected.value = next;
+  };
 
   const sortHeader = (key: ItemSortKey, label: string) => {
     const active = current?.key === key;
@@ -1371,213 +1405,515 @@ function ItemsTable(props: {
     );
 
   return (
-    <div className="sb-ccl-table-wrap">
-      <table className="sb-ccl-table">
-        <caption className="sb-visually-hidden">
-          {t("custom-content-items-caption", {
-            defaultValue: "Content items",
-          })}
-        </caption>
-        <thead>
-          <tr>
-            {sortHeader(
-              "title",
-              t("custom-content-column-title", { defaultValue: "Title" })
-            )}
-            {sortHeader(
-              "status",
-              t("custom-content-column-status", { defaultValue: "Status" })
-            )}
-            <th scope="col">
-              {t("custom-content-category", { defaultValue: "Category" })}
-            </th>
-            <th scope="col">
-              {t("custom-content-column-passages", {
-                defaultValue: "Passages",
-              })}
-            </th>
-            {sortHeader(
-              "updated",
-              t("custom-content-column-updated", { defaultValue: "Updated" })
-            )}
-            <th scope="col">
-              <span className="sb-visually-hidden">
-                {t("custom-content-column-actions", {
-                  defaultValue: "Actions",
+    <>
+      {chosen.length > 0 && (
+        <BulkActions
+          state={props.state}
+          chosen={chosen}
+          categories={props.categories}
+          busy={busy}
+          run={run}
+          onClear={() => {
+            props.selected.value = new Set();
+          }}
+        />
+      )}
+      {allShownChosen && props.items.length > shown.length && (
+        <p className="sb-ccl-select-all">
+          {chosen.length < props.items.length ? (
+            <>
+              {t("custom-content-shown-selected", {
+                count: shown.length,
+                defaultValue_one: "All {{count}} item shown is selected.",
+                defaultValue: "All {{count}} items shown are selected.",
+              })}{" "}
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  props.selected.value = new Set(
+                    props.items.map((item) => item.id)
+                  );
+                }}
+              >
+                {t("custom-content-select-all-matching", {
+                  count: props.items.length,
+                  defaultValue: "Select all {{count}}",
                 })}
-              </span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.slice(0, props.visibleCount).map((item) => {
-            const title = item.title || displayUrl(item.url);
-            return (
-              <tr key={item.id} className="sb-ccl-item">
-                <th scope="row" className="sb-ccl-item-text">
-                  <span className="sb-ccl-item-title" dir="auto">
-                    {title}
-                  </span>
-                  <span className="sb-ccl-item-meta" dir="auto">
-                    {displayUrl(item.url)}
-                  </span>
-                  {contentFeatures.aiSuggestions &&
-                    item.classification?.status === "failed" && (
-                      <span className="sb-ccl-item-meta sb-ccl-error">
-                        {t("custom-content-ai-failed", {
-                          defaultValue:
-                            "The AI couldn't suggest anything for this item. Try again, or add passages yourself.",
-                        })}
-                      </span>
-                    )}
-                </th>
-                <td>
-                  <span
-                    className={`sb-ccl-status sb-ccl-status-${item.status}`}
-                  >
-                    {statusLabel(t, item.status)}
-                  </span>
-                </td>
-                <td>
-                  <Select
-                    size="sm"
-                    className="sb-ccl-item-category"
-                    aria-label={t("custom-content-item-category", {
-                      title,
-                      defaultValue: "Category for {{title}}",
-                    })}
-                    value={item.categoryIds[0] ?? ""}
-                    // An import is still filling the item in.
-                    disabled={busy || item.status === "pending"}
-                    onValueChange={(value) => void setCategory(item, value)}
-                  >
-                    <option value="">
-                      {t("custom-content-other", { defaultValue: "Other" })}
-                    </option>
-                    {props.categories.map((category) => (
-                      <option key={category.id} value={category.id}>
-                        {category.name}
+              </Button>
+            </>
+          ) : (
+            <>
+              {t("custom-content-all-selected", {
+                count: props.items.length,
+                defaultValue_one: "All {{count}} item is selected.",
+                defaultValue: "All {{count}} items are selected.",
+              })}{" "}
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  props.selected.value = new Set();
+                }}
+              >
+                {t("custom-content-clear-selection", {
+                  defaultValue: "Clear selection",
+                })}
+              </Button>
+            </>
+          )}
+        </p>
+      )}
+      <div className="sb-ccl-table-wrap">
+        <table className="sb-ccl-table">
+          <caption className="sb-visually-hidden">
+            {t("custom-content-items-caption", {
+              defaultValue: "Content items",
+            })}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col" className="sb-ccl-select">
+                <Checkbox
+                  aria-label={t("custom-content-select-shown", {
+                    defaultValue: "Select all items shown",
+                  })}
+                  checked={allShownChosen}
+                  indeterminate={chosen.length > 0 && !allShownChosen}
+                  onToggled={(checked) => {
+                    props.selected.value = checked
+                      ? new Set([...selected, ...shown.map((item) => item.id)])
+                      : new Set();
+                  }}
+                />
+              </th>
+              {sortHeader(
+                "title",
+                t("custom-content-column-title", { defaultValue: "Title" })
+              )}
+              {sortHeader(
+                "status",
+                t("custom-content-column-status", { defaultValue: "Status" })
+              )}
+              <th scope="col">
+                {t("custom-content-category", { defaultValue: "Category" })}
+              </th>
+              <th scope="col">
+                {t("custom-content-column-passages", {
+                  defaultValue: "Passages",
+                })}
+              </th>
+              {sortHeader(
+                "updated",
+                t("custom-content-column-updated", { defaultValue: "Updated" })
+              )}
+              <th scope="col">
+                <span className="sb-visually-hidden">
+                  {t("custom-content-column-actions", {
+                    defaultValue: "Actions",
+                  })}
+                </span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((item) => {
+              const title = item.title || displayUrl(item.url);
+              const isChosen = selected.has(item.id);
+              return (
+                <tr
+                  key={item.id}
+                  className={`sb-ccl-item${isChosen ? " sb-ccl-item-chosen" : ""}`}
+                >
+                  <td className="sb-ccl-select">
+                    <Checkbox
+                      aria-label={t("custom-content-select-item", {
+                        title,
+                        defaultValue: "Select {{title}}",
+                      })}
+                      checked={isChosen}
+                      onClick={(event: MouseEvent) => {
+                        shiftHeld.current = event.shiftKey;
+                      }}
+                      onToggled={(checked) => {
+                        toggle(item, checked);
+                        shiftHeld.current = false;
+                      }}
+                    />
+                  </td>
+                  <th scope="row" className="sb-ccl-item-text">
+                    <span className="sb-ccl-item-title" dir="auto">
+                      {title}
+                    </span>
+                    <span className="sb-ccl-item-meta" dir="auto">
+                      {displayUrl(item.url)}
+                    </span>
+                    {contentFeatures.aiSuggestions &&
+                      item.classification?.status === "failed" && (
+                        <span className="sb-ccl-item-meta sb-ccl-error">
+                          {t("custom-content-ai-failed", {
+                            defaultValue:
+                              "The AI couldn't suggest anything for this item. Try again, or add passages yourself.",
+                          })}
+                        </span>
+                      )}
+                  </th>
+                  <td>
+                    <span
+                      className={`sb-ccl-status sb-ccl-status-${item.status}`}
+                    >
+                      {statusLabel(t, item.status)}
+                    </span>
+                  </td>
+                  <td>
+                    <Select
+                      size="sm"
+                      className="sb-ccl-item-category"
+                      aria-label={t("custom-content-item-category", {
+                        title,
+                        defaultValue: "Category for {{title}}",
+                      })}
+                      value={item.categoryIds[0] ?? ""}
+                      // An import is still filling the item in.
+                      disabled={busy || item.status === "pending"}
+                      onValueChange={(value) => void setCategory(item, value)}
+                    >
+                      <option value="">
+                        {t("custom-content-other", { defaultValue: "Other" })}
                       </option>
-                    ))}
-                  </Select>
-                </td>
-                <td>
-                  <span className="sb-ccl-item-refs">
-                    {item.references.length === 0 ? (
-                      <span className="sb-ccl-item-meta">
-                        {t("custom-content-no-verses", {
-                          defaultValue: "No passages yet",
-                        })}
-                      </span>
-                    ) : (
-                      item.references.map((reference) => (
-                        <ReferenceChip
-                          key={formatReference(reference, books)}
-                          reference={reference}
-                          books={books}
-                        />
-                      ))
-                    )}
-                  </span>
-                </td>
-                <td className="sb-ccl-item-updated">
-                  <time
-                    dateTime={new Date(item.updatedAt).toISOString()}
-                    title={new Date(item.updatedAt).toLocaleString(language)}
-                  >
-                    {formatUpdated(item.updatedAt, language, now)}
-                  </time>
-                </td>
-                <td>
-                  <div className="sb-ccl-item-actions">
-                    {confirmingDelete.value === item.id ? (
-                      <Button
-                        variant="primary"
-                        tone="danger"
-                        disabled={busy}
-                        onClick={() => {
-                          confirmingDelete.value = null;
-                          void run(() => customContent.deleteItem(item.id));
-                        }}
-                      >
-                        {t("custom-content-confirm-delete-item", {
-                          defaultValue: "Confirm delete",
-                        })}
-                      </Button>
-                    ) : (
-                      <>
-                        {contentFeatures.aiSuggestions &&
-                          item.status !== "published" &&
-                          customContent.classifier.value && (
-                            <Button
-                              variant="ghost"
-                              disabled={
-                                busy ||
-                                customContent.aiRun.value?.running === true
-                              }
-                              onClick={() =>
-                                void run(() =>
-                                  customContent.classifyItem(item.id)
-                                )
-                              }
-                            >
-                              {t("custom-content-suggest-with-ai", {
-                                defaultValue: "Suggest with AI",
-                              })}
-                            </Button>
-                          )}
-                        <Button
-                          disabled={busy}
-                          onClick={() => props.onEdit(item)}
-                        >
-                          {t("custom-content-edit-item", {
-                            defaultValue: "Edit",
+                      {props.categories.map((category) => (
+                        <option key={category.id} value={category.id}>
+                          {category.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </td>
+                  <td>
+                    <span className="sb-ccl-item-refs">
+                      {item.references.length === 0 ? (
+                        <span className="sb-ccl-item-meta">
+                          {t("custom-content-no-verses", {
+                            defaultValue: "No passages yet",
                           })}
-                        </Button>
+                        </span>
+                      ) : (
+                        item.references.map((reference) => (
+                          <ReferenceChip
+                            key={formatReference(reference, books)}
+                            reference={reference}
+                            books={books}
+                          />
+                        ))
+                      )}
+                    </span>
+                  </td>
+                  <td className="sb-ccl-item-updated">
+                    <time
+                      dateTime={new Date(item.updatedAt).toISOString()}
+                      title={new Date(item.updatedAt).toLocaleString(language)}
+                    >
+                      {formatUpdated(item.updatedAt, language, now)}
+                    </time>
+                  </td>
+                  <td>
+                    <div className="sb-ccl-item-actions">
+                      {confirmingDelete.value === item.id ? (
                         <Button
-                          // Not held up by other saves: publishing applies
-                          // at once, so items can be published in a row.
-                          disabled={
-                            item.status !== "published" &&
-                            item.references.length === 0
-                          }
-                          onClick={() =>
-                            void run(() =>
-                              customContent.setItemPublished(
-                                item.id,
-                                item.status !== "published"
-                              )
-                            )
-                          }
-                        >
-                          {item.status === "published"
-                            ? t("custom-content-unpublish", {
-                                defaultValue: "Unpublish",
-                              })
-                            : t("custom-content-publish", {
-                                defaultValue: "Publish",
-                              })}
-                        </Button>
-                        <IconButton
-                          icon="delete"
-                          size="sm"
+                          variant="primary"
+                          tone="danger"
                           disabled={busy}
-                          label={t("custom-content-delete-item", {
-                            defaultValue: "Delete",
-                          })}
                           onClick={() => {
-                            confirmingDelete.value = item.id;
+                            confirmingDelete.value = null;
+                            void run(() => customContent.deleteItem(item.id));
                           }}
-                        />
-                      </>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                        >
+                          {t("custom-content-confirm-delete-item", {
+                            defaultValue: "Confirm delete",
+                          })}
+                        </Button>
+                      ) : (
+                        <>
+                          {contentFeatures.aiSuggestions &&
+                            item.status !== "published" &&
+                            customContent.classifier.value && (
+                              <Button
+                                variant="ghost"
+                                disabled={
+                                  busy ||
+                                  customContent.aiRun.value?.running === true
+                                }
+                                onClick={() =>
+                                  void run(() =>
+                                    customContent.classifyItem(item.id)
+                                  )
+                                }
+                              >
+                                {t("custom-content-suggest-with-ai", {
+                                  defaultValue: "Suggest with AI",
+                                })}
+                              </Button>
+                            )}
+                          <Button
+                            disabled={busy}
+                            onClick={() => props.onEdit(item)}
+                          >
+                            {t("custom-content-edit-item", {
+                              defaultValue: "Edit",
+                            })}
+                          </Button>
+                          <Button
+                            // Not held up by other saves: publishing applies
+                            // at once, so items can be published in a row.
+                            disabled={
+                              item.status !== "published" &&
+                              item.references.length === 0
+                            }
+                            onClick={() =>
+                              void run(() =>
+                                customContent.setItemPublished(
+                                  item.id,
+                                  item.status !== "published"
+                                )
+                              )
+                            }
+                          >
+                            {item.status === "published"
+                              ? t("custom-content-unpublish", {
+                                  defaultValue: "Unpublish",
+                                })
+                              : t("custom-content-publish", {
+                                  defaultValue: "Publish",
+                                })}
+                          </Button>
+                          <IconButton
+                            icon="delete"
+                            size="sm"
+                            disabled={busy}
+                            label={t("custom-content-delete-item", {
+                              defaultValue: "Delete",
+                            })}
+                            onClick={() => {
+                              confirmingDelete.value = item.id;
+                            }}
+                          />
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/** Value of the group category menu's "No category" choice; category ids start with `cat_`. */
+const NO_CATEGORY = "-";
+
+/**
+ * What can be done to every ticked item at once, shown above the table
+ * while any are ticked. Each action says afterwards how many items it
+ * changed, and why any were left as they were.
+ */
+function BulkActions(props: {
+  state: SeedBibleState;
+  chosen: ContentItem[];
+  categories: ContentCategory[];
+  busy: boolean;
+  run: (action: () => Promise<unknown>) => Promise<boolean>;
+  onClear: () => void;
+}) {
+  const { customContent, app } = props.state;
+  const { chosen, busy, run } = props;
+  const { t } = useI18n();
+  const confirmingDelete = useSignal(false);
+  const ids = chosen.map((item) => item.id);
+  const unpublished = chosen.filter((item) => item.status !== "published");
+  const withoutPassages = unpublished.filter(
+    (item) => item.references.length === 0
+  ).length;
+  const canPublish = unpublished.length > withoutPassages;
+  const canUnpublish = unpublished.length < chosen.length;
+  const canSuggest =
+    contentFeatures.aiSuggestions &&
+    customContent.classifier.value !== null &&
+    unpublished.length > 0;
+
+  const publish = (published: boolean) =>
+    void run(async () => {
+      const count = await customContent.setItemsPublished(ids, published);
+      const done = published
+        ? t("custom-content-bulk-published", {
+            count,
+            defaultValue_one: "Published {{count}} item.",
+            defaultValue: "Published {{count}} items.",
+          })
+        : t("custom-content-bulk-unpublished", {
+            count,
+            defaultValue_one: "Unpublished {{count}} item.",
+            defaultValue: "Unpublished {{count}} items.",
+          });
+      app.toast(
+        published && withoutPassages > 0
+          ? `${done} ${t("custom-content-bulk-no-passages", {
+              count: withoutPassages,
+              defaultValue_one:
+                "{{count}} has no passages yet, so it was left as it is.",
+              defaultValue:
+                "{{count}} have no passages yet, so they were left as they are.",
+            })}`
+          : done
+      );
+    });
+
+  const setCategory = (value: string) => {
+    const category = props.categories.find((c) => c.id === value);
+    if (!category && value !== NO_CATEGORY) {
+      return;
+    }
+    void run(async () => {
+      const count = await customContent.setItemsCategory(
+        ids,
+        category?.id ?? null
+      );
+      app.toast(
+        category
+          ? t("custom-content-bulk-category", {
+              count,
+              category: category.name,
+              defaultValue_one: "Filed {{count}} item under {{category}}.",
+              defaultValue: "Filed {{count}} items under {{category}}.",
+            })
+          : t("custom-content-bulk-no-category", {
+              count,
+              defaultValue_one: "Took the categories off {{count}} item.",
+              defaultValue: "Took the categories off {{count}} items.",
+            })
+      );
+    });
+  };
+
+  return (
+    <div
+      className="sb-ccl-bulk"
+      role="group"
+      aria-label={t("custom-content-bulk-actions", {
+        defaultValue: "Change the selected items",
+      })}
+    >
+      <span className="sb-ccl-bulk-count" aria-live="polite">
+        {t("custom-content-selected-count", {
+          count: chosen.length,
+          defaultValue: "{{count}} selected",
+        })}
+      </span>
+      {confirmingDelete.value ? (
+        <>
+          <Button
+            variant="primary"
+            tone="danger"
+            disabled={busy}
+            onClick={() => {
+              confirmingDelete.value = false;
+              void run(async () => {
+                const count = await customContent.deleteItems(ids);
+                props.onClear();
+                app.toast(
+                  t("custom-content-bulk-deleted", {
+                    count,
+                    defaultValue_one: "Deleted {{count}} item.",
+                    defaultValue: "Deleted {{count}} items.",
+                  })
+                );
+              });
+            }}
+          >
+            {t("custom-content-bulk-confirm-delete", {
+              count: chosen.length,
+              defaultValue_one: "Delete {{count}} item",
+              defaultValue: "Delete {{count}} items",
+            })}
+          </Button>
+          <Button
+            onClick={() => {
+              confirmingDelete.value = false;
+            }}
+          >
+            {t("cancel", { defaultValue: "Cancel" })}
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button disabled={busy || !canPublish} onClick={() => publish(true)}>
+            {t("custom-content-publish", { defaultValue: "Publish" })}
+          </Button>
+          <Button
+            disabled={busy || !canUnpublish}
+            onClick={() => publish(false)}
+          >
+            {t("custom-content-unpublish", { defaultValue: "Unpublish" })}
+          </Button>
+          <Select
+            size="sm"
+            className="sb-ccl-bulk-category"
+            aria-label={t("custom-content-bulk-category-label", {
+              defaultValue: "Set the category of the selected items",
+            })}
+            value=""
+            disabled={busy}
+            onValueChange={setCategory}
+          >
+            <option value="">
+              {t("custom-content-bulk-category-prompt", {
+                defaultValue: "Set category…",
+              })}
+            </option>
+            {props.categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+            <option value={NO_CATEGORY}>
+              {t("custom-content-other", { defaultValue: "Other" })}
+            </option>
+          </Select>
+          {canSuggest && (
+            <Button
+              variant="ghost"
+              disabled={busy || customContent.aiRun.value?.running === true}
+              onClick={() =>
+                void run(() =>
+                  customContent.suggestWithAi(
+                    unpublished.map((item) => item.id)
+                  )
+                )
+              }
+            >
+              {t("custom-content-suggest-with-ai", {
+                defaultValue: "Suggest with AI",
+              })}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            tone="danger"
+            icon="delete"
+            disabled={busy}
+            onClick={() => {
+              confirmingDelete.value = true;
+            }}
+          >
+            {t("custom-content-delete-item", { defaultValue: "Delete" })}
+          </Button>
+        </>
+      )}
+      <span className="sb-ccl-bulk-spacer" />
+      <Button variant="ghost" onClick={props.onClear}>
+        {t("custom-content-clear-selection", {
+          defaultValue: "Clear selection",
+        })}
+      </Button>
     </div>
   );
 }
