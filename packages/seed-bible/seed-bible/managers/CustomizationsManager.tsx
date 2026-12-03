@@ -362,6 +362,10 @@ const extensionAvailabilitySchema = z.enum(EXTENSION_AVAILABILITY_VALUES);
  * explicit entry for. `auto-installed` is deliberately excluded: it installs
  * with no prompt, so it must only ever follow an author's review of that one
  * extension, never reach one added to the catalog after they last looked.
+ * The one exception is the starting entries in
+ * `NEW_CUSTOMIZATION_EXTENSION_SETTINGS`: those are reviewed by the Seed Bible
+ * team, name specific first-party extensions, and never reach anything added
+ * to the catalog later.
  */
 export const DEFAULT_EXTENSION_AVAILABILITY_VALUES = [
   "available",
@@ -369,6 +373,19 @@ export const DEFAULT_EXTENSION_AVAILABILITY_VALUES = [
 ] as const;
 export type DefaultExtensionAvailability =
   (typeof DEFAULT_EXTENSION_AVAILABILITY_VALUES)[number];
+
+/**
+ * The per-extension availability a newly created customization starts with,
+ * chosen by the Seed Bible team. Only list first-party extensions here, since
+ * an `auto-installed` entry installs for every viewer before the author has
+ * reviewed it. The author can change any of these afterwards.
+ */
+export const NEW_CUSTOMIZATION_EXTENSION_SETTINGS: Readonly<
+  Record<string, ExtensionAvailability>
+> = {
+  "example-extension": "hidden",
+  ext_audioReader: "auto-installed",
+};
 
 function pickSchemeDefault(
   variants: readonly { id: string; baseTheme: string }[],
@@ -523,11 +540,10 @@ const customizationSchema = z
     updatedAt: z.number(),
     /**
      * Per-extension availability while this customization is active,
-     * keyed by extension id. Every id must reference the app's own known
-     * extension catalog — never a URL or other free-form identity, since
-     * `auto-installed` installs with no confirmation step. An id with no
-     * entry here follows `defaultExtensionAvailability`. Only ever written
-     * from the select in CustomizationEditExtensionsView.
+     * keyed by extension id: one built into the app, or one from a set in
+     * `extensionSets`. An id with no entry here follows
+     * `defaultExtensionAvailability`. Only ever written from the select in
+     * CustomizationEditExtensionsView.
      */
     extensionSettings: z
       .record(z.string(), extensionAvailabilitySchema)
@@ -540,6 +556,23 @@ const customizationSchema = z
     defaultExtensionAvailability: z
       .enum(DEFAULT_EXTENSION_AVAILABILITY_VALUES)
       .optional(),
+    /**
+     * Links to hosted extension sets (see `ExtensionManager`'s
+     * `discoverExtensionSet`) whose extensions this customization offers
+     * alongside the built-in ones. Their extensions always run sandboxed, so
+     * even an `auto-installed` one asks each viewer to approve its
+     * permissions before it runs. Each link keeps the ids of the extensions
+     * the author was offered from it, so removing the link can clear what
+     * was set for them even when the link no longer loads.
+     */
+    extensionSets: z
+      .array(
+        z.object({
+          url: z.string(),
+          extensionIds: z.array(z.string()).default([]),
+        })
+      )
+      .default([]),
     /**
      * Default values this customization sets for extension settings
      * (`ExtensionMeta.settings`), keyed by extension id then setting name.
@@ -593,6 +626,13 @@ export interface CustomizationThemeVariant {
   updatedAt: number;
 }
 
+/** A hosted extension set a customization links to. */
+export interface CustomizationExtensionSet {
+  url: string;
+  /** The extensions found at `url` that the author has been offered or has set something for. */
+  extensionIds: string[];
+}
+
 export interface SeedBibleCustomization {
   id: string;
   name: string;
@@ -639,6 +679,8 @@ export interface SeedBibleCustomization {
   extensionSettings: Record<string, ExtensionAvailability>;
   /** Availability of every extension with no entry in `extensionSettings`. Absent means "available". */
   defaultExtensionAvailability?: DefaultExtensionAvailability;
+  /** Links to hosted extension sets whose extensions this customization offers, each with the ids it supplied. Absent means none. */
+  extensionSets?: CustomizationExtensionSet[];
   /** Per-extension setting defaults while this customization is active. An extension/key with no entry has no default here. */
   extensionSettingDefaults: Record<
     string,
@@ -803,6 +845,53 @@ function customizationRecordName(
   ownerId: string
 ): string {
   return customization.studioId ?? ownerId;
+}
+
+/** The time ranges, in days, a customization's analytics can cover. */
+export const CUSTOMIZATION_ANALYTICS_RANGES = [7, 30, 90] as const;
+export type CustomizationAnalyticsRange =
+  (typeof CUSTOMIZATION_ANALYTICS_RANGES)[number];
+
+/** One calendar day of a customization's analytics, in the viewer's time zone. */
+export interface CustomizationAnalyticsDay {
+  /** `YYYY-MM-DD`. */
+  date: string;
+  pageViews: number;
+  uniqueUsers: number;
+  sessions: number;
+  /** `null` on a day nobody visited. */
+  averageSessionSeconds: number | null;
+}
+
+/** Visitor numbers for one customization, from people who arrived through its link. */
+export interface CustomizationAnalytics {
+  days: CustomizationAnalyticsRange;
+  pageViews: number;
+  /** Different people across the whole period; not the sum of the daily counts. */
+  uniqueUsers: number;
+  sessions: number;
+  /** Average visit length, first to last event, in whole seconds. */
+  averageSessionSeconds: number;
+  /**
+   * Every day of the period, oldest first. Empty from a server that predates
+   * daily numbers, which then only has the totals to give.
+   */
+  daily: CustomizationAnalyticsDay[];
+}
+
+/** Why a customization's analytics couldn't be loaded, as the server reports it. */
+export type CustomizationAnalyticsErrorCode =
+  | "not_configured"
+  | "invalid_request"
+  | "not_logged_in"
+  | "not_authorized"
+  | "upstream_error"
+  | "network_error";
+
+export class CustomizationAnalyticsError extends Error {
+  constructor(public readonly code: CustomizationAnalyticsErrorCode) {
+    super(`Couldn't load the customization's analytics: ${code}`);
+  }
 }
 
 export interface CustomizationSaveConflict {
@@ -1186,6 +1275,8 @@ export interface CustomizationsManager {
    * nothing is active.
    */
   activeExtensionIds: ReadonlySignal<string[]>;
+  /** The extension set links the active customization offers extensions from. Empty when nothing is active. */
+  activeExtensionSetUrls: ReadonlySignal<string[]>;
   /**
    * A customization loaded via the `?customization={recordName}.{id}` share
    * link, if any. Used by `activeCustomization` whenever there's no
@@ -1265,6 +1356,14 @@ export interface CustomizationsManager {
   activeIcons: ReadonlySignal<CustomizationIcons>;
   /** A shareable link that auto-loads this customization via `loadByLocator`. */
   getShareLink: (customization: SeedBibleCustomization) => string;
+  /**
+   * Visitor numbers for one of the signed-in user's customizations, counting
+   * people who opened its share link. Throws a `CustomizationAnalyticsError`.
+   */
+  getAnalytics: (
+    customization: SeedBibleCustomization,
+    days: CustomizationAnalyticsRange
+  ) => Promise<CustomizationAnalytics>;
   // Synchronous, draft-only mutators. Each no-ops if `editingCustomization` is
   // null, and otherwise queues a debounced auto-save of the draft.
   updateEditingName: (name: string) => void;
@@ -1362,6 +1461,19 @@ export interface CustomizationsManager {
   setEditingDefaultExtensionAvailability: (
     availability: DefaultExtensionAvailability
   ) => void;
+  /**
+   * Adds an extension set link to the draft, or adds more of its
+   * extensions to one it has, recording `extensionIds` (extensions found
+   * there) under it and making each available unless the draft already sets
+   * it. No-op with no open draft.
+   */
+  addEditingExtensionSetUrl: (url: string, extensionIds: string[]) => void;
+  /**
+   * Removes an extension set link from the draft, along with the
+   * availability and setting defaults of the extensions recorded under it,
+   * except any another of its links also supplies. No-op with no open draft.
+   */
+  removeEditingExtensionSetUrl: (url: string) => void;
   /** The active customization's effective availability for an extension id. "available" when nothing is active; its default when the id has no explicit entry. */
   getActiveExtensionAvailability: (
     extensionId: string
@@ -1821,6 +1933,10 @@ export function createCustomizationsManager(
     return Array.from(new Set([...autoInstalled, ...validExtra]));
   });
 
+  const activeExtensionSetUrls = computed<string[]>(
+    () => activeCustomization.value?.extensionSets?.map((set) => set.url) ?? []
+  );
+
   const selectedVariantId = computed<string | null>(() => {
     const locator = activeCustomizationLocator.value;
     const previous = previousActiveLocator.value;
@@ -2131,7 +2247,8 @@ export function createCustomizationsManager(
       icons: {},
       createdAt: now,
       updatedAt: now,
-      extensionSettings: {},
+      extensionSettings: { ...NEW_CUSTOMIZATION_EXTENSION_SETTINGS },
+      extensionSets: [],
       extensionSettingDefaults: {},
       extensionSensitiveProxies: {},
     });
@@ -3021,6 +3138,70 @@ export function createCustomizationsManager(
     scheduleAutoSave();
   };
 
+  const addEditingExtensionSetUrl = (
+    url: string,
+    extensionIds: string[]
+  ): void => {
+    const current = editingCustomization.value;
+    if (!current) {
+      return;
+    }
+    // Explicit, so a draft whose default is "hidden" still offers what the
+    // author just went to the trouble of linking.
+    const nextSettings = { ...current.extensionSettings };
+    for (const id of extensionIds) {
+      nextSettings[id] ??= "available";
+    }
+    const sets = current.extensionSets ?? [];
+    const existing = sets.find((set) => set.url === url);
+    const nextSet: CustomizationExtensionSet = {
+      url,
+      extensionIds: Array.from(
+        new Set([...(existing?.extensionIds ?? []), ...extensionIds])
+      ),
+    };
+    editingCustomization.value = {
+      ...current,
+      extensionSets: existing
+        ? sets.map((set) => (set === existing ? nextSet : set))
+        : [...sets, nextSet],
+      extensionSettings: nextSettings,
+      updatedAt: Date.now(),
+    };
+    scheduleAutoSave();
+  };
+
+  const removeEditingExtensionSetUrl = (url: string): void => {
+    const current = editingCustomization.value;
+    if (!current) {
+      return;
+    }
+    const sets = current.extensionSets ?? [];
+    const remaining = sets.filter((set) => set.url !== url);
+    const stillLinked = new Set(remaining.flatMap((set) => set.extensionIds));
+    const nextSettings = { ...current.extensionSettings };
+    const nextDefaults = { ...current.extensionSettingDefaults };
+    for (const set of sets) {
+      if (set.url !== url) {
+        continue;
+      }
+      for (const id of set.extensionIds) {
+        if (!stillLinked.has(id)) {
+          delete nextSettings[id];
+          delete nextDefaults[id];
+        }
+      }
+    }
+    editingCustomization.value = {
+      ...current,
+      extensionSets: remaining,
+      extensionSettings: nextSettings,
+      extensionSettingDefaults: nextDefaults,
+      updatedAt: Date.now(),
+    };
+    scheduleAutoSave();
+  };
+
   const getActiveExtensionAvailability = (
     extensionId: string
   ): ExtensionAvailability =>
@@ -3254,6 +3435,54 @@ export function createCustomizationsManager(
         customization: buildCustomizationLocator(recordName, customization.id),
       })
     ).toString();
+  };
+
+  const getAnalytics = async (
+    customization: SeedBibleCustomization,
+    days: CustomizationAnalyticsRange
+  ): Promise<CustomizationAnalytics> => {
+    const userId = login.userId.value;
+    const sessionKey = os.sessionKey.peek();
+    if (!userId || !sessionKey) {
+      throw new CustomizationAnalyticsError("not_logged_in");
+    }
+    // The site's own server holds the analytics key. The native apps have no
+    // server of their own, so they ask the public site's.
+    const url = toShareableUrl(
+      new URL("/api/customization-analytics", window.location.href)
+    );
+    let body: unknown;
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionKey}`,
+        },
+        body: JSON.stringify({
+          recordName: customizationRecordName(customization, userId),
+          id: customization.id,
+          movedFromRecordName: customization.studioId
+            ? customization.movedFromRecordName
+            : undefined,
+          days,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        }),
+      });
+      body = await response.json();
+    } catch {
+      throw new CustomizationAnalyticsError("network_error");
+    }
+    const result = body as
+      | { success: true; analytics: CustomizationAnalytics }
+      | { success: false; errorCode?: CustomizationAnalyticsErrorCode }
+      | null;
+    if (result?.success === true) {
+      return { ...result.analytics, daily: result.analytics.daily ?? [] };
+    }
+    throw new CustomizationAnalyticsError(
+      result?.errorCode ?? "upstream_error"
+    );
   };
 
   const getStudioRole = (
@@ -3498,6 +3727,7 @@ export function createCustomizationsManager(
     getPreviewVariant,
     resolveEditingVariantTheme,
     activeExtensionIds,
+    activeExtensionSetUrls,
     linkedCustomization,
     initialCustomizationLoadPromise,
     initialCustomizationLoadSettled,
@@ -3518,6 +3748,7 @@ export function createCustomizationsManager(
     removeEditingIcon,
     activeIcons,
     getShareLink,
+    getAnalytics,
     updateEditingName,
     updateEditingDefaultTranslationId,
     setEditingContentRecordName,
@@ -3539,6 +3770,8 @@ export function createCustomizationsManager(
     selectActiveVariant,
     setEditingExtensionAvailability,
     setEditingDefaultExtensionAvailability,
+    addEditingExtensionSetUrl,
+    removeEditingExtensionSetUrl,
     getActiveExtensionAvailability,
     setEditingExtensionSettingDefault,
     clearEditingExtensionSettingDefault,

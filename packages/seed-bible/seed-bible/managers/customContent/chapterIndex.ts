@@ -193,6 +193,7 @@ export function buildChapterRecord(
       url: item.url,
       ...(item.mediaUrl ? { mediaUrl: item.mediaUrl } : {}),
       mediaKind: resolveLinkMedia(item.mediaUrl ?? item.url).kind,
+      ...(item.playInline === false ? { playInline: false } : {}),
       title: item.title,
       description: trimDescription(item.description),
       ...(item.image ? { image: item.image } : {}),

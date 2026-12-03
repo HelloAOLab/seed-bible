@@ -12,6 +12,7 @@
  *      - GET /?pattern=<name>...          → 302 to ao.bot (legacy deep links)
  *      - GET /healthz                     → liveness probe
  *      - POST /__invalidate?branch=       → drop the cached pointer for a branch
+ *      - POST /api/customization-analytics → a Custom Branding's visitor numbers
  *    Per request it resolves the branch's live build. Only branches in the
  *    `ALLOWED_SSR_BRANCHES` whitelist are server-side rendered by their own
  *    bundle: for those, the branch's latest SSR bundle is lazily loaded into
@@ -50,6 +51,12 @@ import { startBuildWorker, type RenderFn } from "./buildWorker";
 import Bowser from "bowser";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
+import {
+  CUSTOMIZATION_ANALYTICS_PATH,
+  createCustomizationAnalyticsService,
+  customizationAnalyticsConfigFromEnv,
+  handleCustomizationAnalytics,
+} from "./customizationAnalytics";
 import { SpanKind, type Span } from "@opentelemetry/api";
 import {
   expressSpanMiddleware,
@@ -102,6 +109,9 @@ const SSR_LOAD_FAILURE_TTL_MS = Number(
 
 const INVALIDATION_SECRET = process.env.INVALIDATION_SECRET ?? "";
 const APP_LINKS = appLinksConfigFromEnv(process.env);
+const customizationAnalytics = createCustomizationAnalyticsService(
+  customizationAnalyticsConfigFromEnv(process.env)
+);
 
 /**
  * Comma-separated whitelist of branches that are server-side rendered by their
@@ -780,6 +790,11 @@ async function dispatch(
   isAssetRequest: boolean,
   span: Span
 ): Promise<void> {
+  if (parsedUrl.pathname === CUSTOMIZATION_ANALYTICS_PATH) {
+    await handleCustomizationAnalytics(req, res, customizationAnalytics);
+    return;
+  }
+
   // Legacy CasualOS deep links used a `?pattern=` query param. Redirect those
   // to the ao.bot host, preserving the full query string.
   if (parsedUrl.searchParams.has("pattern")) {
@@ -1034,6 +1049,10 @@ async function startDevServer(): Promise<void> {
   // Registered ahead of Vite's middleware so it wraps the whole chain. No-op
   // unless an OTLP endpoint is configured.
   app.use(expressSpanMiddleware(ROOT_BRANCH));
+
+  app.use(CUSTOMIZATION_ANALYTICS_PATH, (req, res) => {
+    void handleCustomizationAnalytics(req, res, customizationAnalytics);
+  });
 
   // Create Vite server in middleware mode and configure the app type as
   // 'custom', disabling Vite's own HTML serving logic so the parent server

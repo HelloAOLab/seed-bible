@@ -173,6 +173,11 @@ export type ContentItemStatus = (typeof CONTENT_ITEM_STATUSES)[number];
 export const contentItemOriginSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("links") }),
   z.object({
+    kind: z.literal("playlist"),
+    /** The YouTube playlist it was imported from. */
+    playlistId: z.string(),
+  }),
+  z.object({
     kind: z.literal("site"),
     /** The `siteSources` entry it was imported through. */
     sourceId: z.string(),
@@ -215,6 +220,8 @@ export const contentItemSchema = z.object({
   metadata: contentItemMetadataSchema.optional(),
   /** Absent means `default`. */
   filter: z.enum(CONTENT_ITEM_FILTERS).optional(),
+  /** `false` opens a video in a pop-up instead of playing it in the reader. */
+  playInline: z.boolean().optional(),
   /** Where an imported item came from. Absent for items added by hand. */
   origin: contentItemOriginSchema.optional(),
   error: z.string().optional(),
@@ -247,6 +254,8 @@ export const contentChapterEntrySchema = z.object({
   /** What Discover opens, when it isn't `url` (a video embedded in the page). */
   mediaUrl: z.string().optional(),
   mediaKind: z.enum(CONTENT_MEDIA_KINDS),
+  /** `false` opens a video in a pop-up instead of playing it in the reader. */
+  playInline: z.boolean().optional(),
   title: z.string(),
   description: z.string(),
   image: z.string().optional(),

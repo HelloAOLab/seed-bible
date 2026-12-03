@@ -100,6 +100,8 @@ Either way, you get a link. People paste it into Seed Bible under **Settings →
 
 Seed Bible is a free, open-source Bible. Because faith is lived together, it's also collaborative and extensible, and it's built especially for small communities: the groups of 3, 4 or 12 where people do life together, such as house churches and small groups. It's a website that can also be installed like an app on a phone or desktop. People read several translations side by side, highlight verses, take notes, save passages, build playlists that mix Scripture with other media, chat, and read together in live shared sessions where everyone sees the same passage. Their data is stored in their account, so it follows them to their other devices.
 
+![The Seed Bible reader in dark mode, showing John 1 with section headings and verse numbers. Open chapters are listed as tabs down the left edge, and a toolbar at the bottom has buttons for Today, Books, Search and Discover.](images/reader-dark.png)
+
 Seed Bible is built for three groups:
 
 - **Developers,** who build together on one open platform instead of each building a separate Bible app.
