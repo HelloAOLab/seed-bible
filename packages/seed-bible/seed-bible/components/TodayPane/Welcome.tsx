@@ -9,6 +9,8 @@ import type {
   TodayPassageTarget,
 } from "../../managers/TodayManager";
 import { useTimeContext } from "./TimeContext";
+import { BrandLogo } from "../BrandAbout/BrandLogo";
+import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
 
 /**
  * Stands in for the name while the greeting is translated, so the finished
@@ -33,7 +35,9 @@ const HIGHLIGHT_MARKERS = /<hl>|<\/hl>/;
 export const Welcome = (props: {
   today: TodayManager;
   login: LoginManager;
-  customizationLogoUrl: ReadonlySignal<string | null>;
+  /** The active Custom Branding, whose logo stands in for Seed Bible's. */
+  customization: ReadonlySignal<SeedBibleCustomization | null>;
+  isMobile: ReadonlySignal<boolean>;
   onOpenBookSelector: () => void;
   onOpenPassage: (target: TodayPassageTarget) => void;
   onTakeTour: () => void;
@@ -100,7 +104,8 @@ export const Welcome = (props: {
     mounted.value = true;
   }, []);
   const showLogo = mounted.value && !props.login.userId.value;
-  const customizationLogoUrl = props.customizationLogoUrl.value;
+  const customization = props.customization.value;
+  const customizationLogoUrl = customization?.logoUrl;
 
   // Set once the verse has finished growing in; only then does the logo
   // start its intro, so it plays after the verse rather than alongside it.
@@ -167,14 +172,20 @@ export const Welcome = (props: {
         // shift down when the logo appears.
         <div className="sb-today-welcome-screen-logo">
           {verseRevealed.value &&
-            (customizationLogoUrl ? (
-              // An uploaded image can't play the seed animation, so it fades
-              // in at the moment the animation would have started.
-              <img
-                className="sb-today-welcome-screen-logo-image"
-                src={customizationLogoUrl}
-                alt=""
-              />
+            (customization && customizationLogoUrl ? (
+              <BrandLogo
+                customization={customization}
+                isMobile={props.isMobile.value}
+                className="sb-today-welcome-screen-logo-link"
+              >
+                {/* An uploaded image can't play the seed animation, so it
+                    fades in at the moment the animation would have started. */}
+                <img
+                  className="sb-today-welcome-screen-logo-image"
+                  src={customizationLogoUrl}
+                  alt=""
+                />
+              </BrandLogo>
             ) : (
               <SeedBibleIcon animated="always" aria-hidden="true" />
             ))}

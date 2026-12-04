@@ -920,5 +920,39 @@ describe("Sidebar customization logo", () => {
 
     const logo = container.querySelector(".sb-sidebar-logo img");
     expect(logo?.getAttribute("src")).toBe(logoUrl);
+    expect(container.querySelector("a.sb-sidebar-logo")).toBeNull();
+  });
+
+  it("links the active customization's logo to its website in a new tab", async () => {
+    const state = await createTestSeedBibleState();
+    state.sidebar.isSidebarCollapsed.value = false;
+    const customizations = {
+      ...state.customizations,
+      activeCustomization: signal({
+        id: "custom-1",
+        name: "Lion church",
+        logoUrl: "https://example.com/lion.png",
+        websiteUrl: "https://lion.example.org/",
+      }),
+    } as unknown as typeof state.customizations;
+    const stateWithLogo = { ...state, customizations };
+
+    act(() => {
+      render(
+        <TestHost state={stateWithLogo}>
+          <Sidebar state={stateWithLogo} />
+        </TestHost>,
+        container
+      );
+    });
+
+    const link =
+      container.querySelector<HTMLAnchorElement>("a.sb-sidebar-logo");
+    expect(link?.getAttribute("href")).toBe("https://lion.example.org/");
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("aria-label")).toContain("Lion church");
+    expect(link?.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.com/lion.png"
+    );
   });
 });

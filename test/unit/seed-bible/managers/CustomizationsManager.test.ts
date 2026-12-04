@@ -18,6 +18,9 @@ import {
   lightenColor,
   MAX_CUSTOM_ICON_BYTES,
   MIN_READABLE_CONTRAST_RATIO,
+  parseWebsiteUrl,
+  parseEmailAddress,
+  hasBrandAbout,
   SECONDARY_LIGHTEN_AMOUNT,
   TERTIARY_LIGHTEN_AMOUNT,
   type InitialCustomizationSeed,
@@ -290,6 +293,129 @@ describe("CustomizationsManager", () => {
     expect(warnSpy).not.toHaveBeenCalled();
     expect(manager.customizations.value).toHaveLength(1);
     expect(manager.customizations.value[0]).not.toHaveProperty("active");
+  });
+
+  it("load() keeps a customization whose saved website isn't a web link, without the link", async () => {
+    listAllDataByMarkerMock.mockResolvedValue({
+      success: true,
+      items: [
+        {
+          address: "customization_bad-website",
+          data: {
+            id: "customization_bad-website",
+            name: "Bad website",
+            variants: [
+              {
+                id: "variant_a",
+                name: "Default",
+                themes: {},
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            ],
+            defaultVariantId: "variant_a",
+            logoUrl: null,
+            websiteUrl: "javascript:alert(1)",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      ],
+    });
+    const { manager } = createManager();
+
+    await manager.load();
+
+    expect(manager.customizations.value).toHaveLength(1);
+    expect(manager.customizations.value[0]?.websiteUrl).toBeUndefined();
+  });
+
+  it("saves the website link set on the draft, and removes it when cleared", async () => {
+    const { manager } = createManager();
+    const created = await manager.create();
+    manager.startEditing(created.id);
+
+    manager.updateEditingWebsiteUrl("https://example.org/");
+    await manager.saveEditingCustomization();
+    expect(recordDataMock.mock.calls.at(-1)?.[2].websiteUrl).toBe(
+      "https://example.org/"
+    );
+
+    manager.updateEditingWebsiteUrl(null);
+    await manager.saveEditingCustomization();
+    expect(recordDataMock.mock.calls.at(-1)?.[2].websiteUrl).toBeUndefined();
+  });
+
+  it("load() keeps the good parts of a saved About card and drops the bad ones", async () => {
+    listAllDataByMarkerMock.mockResolvedValue({
+      success: true,
+      items: [
+        {
+          address: "customization_about",
+          data: {
+            id: "customization_about",
+            name: "About",
+            variants: [
+              {
+                id: "variant_a",
+                name: "Default",
+                themes: {},
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            ],
+            defaultVariantId: "variant_a",
+            logoUrl: null,
+            about: {
+              description: "x".repeat(281),
+              links: [
+                { label: "Good", url: "https://example.org/" },
+                { label: "Script", url: "javascript:alert(1)" },
+                "not a link",
+              ],
+              email: "not an email",
+              phone: "(555) 014-2290",
+              address: "412 River Road",
+            },
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      ],
+    });
+    const { manager } = createManager();
+
+    await manager.load();
+
+    expect(manager.customizations.value[0]?.about).toEqual({
+      links: [{ label: "Good", url: "https://example.org/" }],
+      phone: "(555) 014-2290",
+      address: "412 River Road",
+    });
+  });
+
+  it("saves About card changes on the draft, and drops the card once every part is cleared", async () => {
+    const { manager } = createManager();
+    const created = await manager.create();
+    manager.startEditing(created.id);
+
+    manager.updateEditingAbout({
+      description: "A church on the river.",
+      links: [{ label: "Live", url: "https://youtube.com/@r" }],
+    });
+    manager.updateEditingAbout({ phone: "(555) 014-2290" });
+    await manager.saveEditingCustomization();
+    expect(recordDataMock.mock.calls.at(-1)?.[2].about).toEqual({
+      description: "A church on the river.",
+      links: [{ label: "Live", url: "https://youtube.com/@r" }],
+      phone: "(555) 014-2290",
+    });
+    expect(hasBrandAbout(manager.editingCustomization.value!)).toBe(true);
+
+    manager.updateEditingAbout({ description: "  ", links: [], phone: "" });
+    await manager.saveEditingCustomization();
+    expect(recordDataMock.mock.calls.at(-1)?.[2]).not.toHaveProperty("about");
+    expect(hasBrandAbout(manager.editingCustomization.value!)).toBe(false);
   });
 
   it("load() defaults extensionSettings to {} for a record persisted before the field existed", async () => {
@@ -4691,12 +4817,16 @@ describe("CustomizationsManager", () => {
       manager.updateEditingName("Mine");
       await manager.saveEditingCustomization().catch(() => undefined);
 
+      const replacedBefore = manager.draftReplacedCount.value;
+
       await manager.resolveSaveConflict("use-theirs");
 
       expect(manager.saveConflict.value).toBeNull();
       expect(manager.editingCustomization.value?.name).toBe(
         "Renamed by someone else"
       );
+      // So the editor's fields that hold typed text show their copy.
+      expect(manager.draftReplacedCount.value).toBe(replacedBefore + 1);
       expect(manager.hasUnsavedChanges.value).toBe(false);
       // Later edits build on their copy, so they save without a conflict.
       manager.updateEditingName("After");
@@ -5298,4 +5428,42 @@ describe("CustomizationsManager", () => {
       });
     });
   });
+});
+
+describe("parseWebsiteUrl", () => {
+  it.each([
+    ["example.org", "https://example.org/"],
+    ["  https://example.org/about  ", "https://example.org/about"],
+    [
+      "http://church.example.com/visit?x=1",
+      "http://church.example.com/visit?x=1",
+    ],
+  ])("reads %j as %j", (input, expected) => {
+    expect(parseWebsiteUrl(input)).toBe(expected);
+  });
+
+  it.each([
+    "",
+    "church",
+    "our church",
+    "javascript:alert(1)",
+    "ftp://example.org",
+    "https://user:pass@example.org",
+    `https://example.org/${"a".repeat(1100)}`,
+  ])("rejects %j", (input) => {
+    expect(parseWebsiteUrl(input)).toBeNull();
+  });
+});
+
+describe("parseEmailAddress", () => {
+  it("reads a typed address, trimmed", () => {
+    expect(parseEmailAddress("  hello@example.org ")).toBe("hello@example.org");
+  });
+
+  it.each(["", "hello", "hello@", "hello@example", "a b@example.org"])(
+    "rejects %j",
+    (input) => {
+      expect(parseEmailAddress(input)).toBeNull();
+    }
+  );
 });
