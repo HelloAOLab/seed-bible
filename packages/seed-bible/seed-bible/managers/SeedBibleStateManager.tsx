@@ -4985,6 +4985,23 @@ export function createSeedBibleState(
     }
   });
 
+  // The full-screen editor covers the screen that normally loads the list,
+  // so a link or reload straight to the editor loads it here instead.
+  effect(() => {
+    const id = customizationEditorIdSignal.value;
+    if (!id || !login.userId.value) {
+      return;
+    }
+    untracked(() => {
+      const known = customizations.customizations
+        .peek()
+        .some((customization) => customization.id === id);
+      if (!known && !customizations.isLoading.peek()) {
+        void customizations.load();
+      }
+    });
+  });
+
   // Seeds the draft once the Custom Branding is known, which on a link
   // straight to the editor is only after the list has loaded.
   effect(() => {
