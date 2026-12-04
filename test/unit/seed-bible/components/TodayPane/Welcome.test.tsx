@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { signal, type Signal } from "@preact/signals";
 import { Welcome } from "@packages/seed-bible/seed-bible/components/TodayPane/Welcome";
 import { TimeProvider } from "@packages/seed-bible/seed-bible/components/TodayPane/TimeContext";
+import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import {
   todayStub,
   loginStub,
@@ -19,6 +20,24 @@ vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../../testUtils/mockI18n");
   return mockI18nManager();
 });
+
+function brand(
+  overrides: Partial<SeedBibleCustomization> = {}
+): SeedBibleCustomization {
+  return {
+    id: "branding-1",
+    name: "Riverside Church",
+    variants: [],
+    defaultVariantId: "light",
+    logoUrl: "https://example.com/church-logo.png",
+    createdAt: 1,
+    updatedAt: 1,
+    extensionSettings: {},
+    extensionSettingDefaults: {},
+    extensionSensitiveProxies: {},
+    ...overrides,
+  };
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -36,7 +55,8 @@ describe("Welcome", () => {
   let getVerseText: Mock;
   let getDefaultTranslation: Mock;
   let lastTranslationId: Signal<string | undefined>;
-  let customizationLogoUrl: Signal<string | null>;
+  let customization: Signal<SeedBibleCustomization | null>;
+  let isMobile: Signal<boolean>;
 
   beforeEach(() => {
     container = document.createElement("div");
@@ -47,7 +67,8 @@ describe("Welcome", () => {
     getVerseText = vi.fn(async () => "raw verse");
     getDefaultTranslation = vi.fn(() => "DEF");
     lastTranslationId = signal<string | undefined>("KJV");
-    customizationLogoUrl = signal<string | null>(null);
+    customization = signal<SeedBibleCustomization | null>(null);
+    isMobile = signal(false);
   });
 
   afterEach(() => {
@@ -83,7 +104,8 @@ describe("Welcome", () => {
           <Welcome
             today={today}
             login={loginWithName(options.username)}
-            customizationLogoUrl={customizationLogoUrl}
+            customization={customization}
+            isMobile={isMobile}
             onOpenBookSelector={onOpenBookSelector}
             onOpenPassage={onOpenPassage}
             onTakeTour={onTakeTour}
@@ -137,7 +159,8 @@ describe("Welcome", () => {
                   profile: signal({ name: blankName }) as never,
                   cachedProfile: signal({ name: "John" }) as never,
                 })}
-                customizationLogoUrl={customizationLogoUrl}
+                customization={customization}
+                isMobile={isMobile}
                 onOpenBookSelector={onOpenBookSelector}
                 onOpenPassage={onOpenPassage}
                 onTakeTour={onTakeTour}
@@ -175,7 +198,8 @@ describe("Welcome", () => {
                 profile: profile as never,
                 cachedProfile: cachedProfile as never,
               })}
-              customizationLogoUrl={customizationLogoUrl}
+              customization={customization}
+              isMobile={isMobile}
               onOpenBookSelector={onOpenBookSelector}
               onOpenPassage={onOpenPassage}
               onTakeTour={onTakeTour}
@@ -469,7 +493,7 @@ describe("Welcome", () => {
     });
 
     it("fades in the active customization's logo instead of the Seed Bible animation", async () => {
-      customizationLogoUrl.value = "https://example.com/church-logo.png";
+      customization.value = brand();
       lastTranslationId.value = "AAB";
       setup({ username: undefined });
       await act(async () => {});
@@ -482,6 +506,43 @@ describe("Welcome", () => {
         "https://example.com/church-logo.png"
       );
       expect(q(".sb-today-welcome-screen-logo .sb-seed-icon-seed")).toBeNull();
+    });
+
+    it("opens the Custom Branding's About card from its logo, as a sheet on a phone", async () => {
+      customization.value = brand({
+        about: { description: "A church on the river." },
+      });
+      isMobile.value = true;
+      lastTranslationId.value = "AAB";
+      setup({ username: undefined });
+      await act(async () => {});
+      finishVerseReveal();
+
+      const button = q<HTMLButtonElement>(
+        "button.sb-today-welcome-screen-logo-link"
+      )!;
+      expect(button.querySelector("img")?.getAttribute("src")).toBe(
+        "https://example.com/church-logo.png"
+      );
+      act(() => button.click());
+
+      expect(
+        document.body.querySelector(".sb-brand-about-sheet")?.textContent
+      ).toContain("A church on the river.");
+    });
+
+    it("links the Custom Branding's logo to its website when it has no About card", async () => {
+      customization.value = brand({
+        websiteUrl: "https://church.example.org/",
+      });
+      lastTranslationId.value = "AAB";
+      setup({ username: undefined });
+      await act(async () => {});
+      finishVerseReveal();
+
+      expect(
+        q("a.sb-today-welcome-screen-logo-link")?.getAttribute("href")
+      ).toBe("https://church.example.org/");
     });
 
     it("never shows the logo to a signed-in reader", async () => {

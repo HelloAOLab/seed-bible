@@ -10,7 +10,10 @@ import { EXTENSIONS_PANE_ID } from "@packages/seed-bible/seed-bible/components/E
 import { CUSTOMIZATION_EDIT_PANE_ID } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationCard";
 import { CustomizationEditPaneLeading } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationEditPane";
 import { confirmDeleteCustomization } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationCard";
-import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
+import {
+  CUSTOMIZATION_MARKER,
+  type SeedBibleCustomization,
+} from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { READING_PLANS_PANE_ID } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import { YOUR_CONTENT_PANE_ID } from "@packages/seed-bible/seed-bible/components/YourContentPane/YourContentPane";
@@ -4842,6 +4845,49 @@ describe("the full-screen Custom Branding editor", () => {
       BRANDING.id
     );
     expect(state.customizations.editingVariantId.value).toBe("dark-theme");
+  });
+
+  it("loads the signed-in person's Custom Brandings when a reload lands on the editor", async () => {
+    jsdom.reconfigure({
+      url: `https://example.com/?edit-branding=${BRANDING.id}`,
+    });
+    const state = await createState();
+    vi.spyOn(state.os, "listAllDataByMarker").mockImplementation((async (
+      recordName: string,
+      marker: string
+    ) => ({
+      success: true,
+      items:
+        recordName === "user-1" && marker === CUSTOMIZATION_MARKER
+          ? [{ address: BRANDING.id, data: BRANDING }]
+          : [],
+    })) as never);
+    vi.spyOn(state.os, "listDataByMarker").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    vi.spyOn(state.os, "listStudios").mockResolvedValue({
+      success: true,
+      studios: [],
+    } as never);
+    // Signing in loads saved settings; this account has none.
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: false,
+      errorCode: "data_not_found",
+      errorMessage: "Data not found",
+    } as never);
+
+    state.os.sessionKey.value = formatV1SessionKey(
+      "user-1",
+      "session-1",
+      "secret-1",
+      Date.now() + 60 * 60 * 1000
+    );
+
+    await waitFor(
+      () => state.customizations.editingCustomization.value?.id === BRANDING.id
+    );
+    expect(editorPane(state)).toBeDefined();
   });
 
   it("ignores a section in a link that isn't one", async () => {

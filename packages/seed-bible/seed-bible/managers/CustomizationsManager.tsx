@@ -52,6 +52,8 @@ import {
   getThemeDefaultRole,
   getVariantDefaultRole,
   parseCustomization,
+  withoutEmptyAboutParts,
+  type BrandAbout,
 } from "./customizationModel";
 
 export * from "./customizationModel";
@@ -333,6 +335,12 @@ export interface CustomizationsManager {
   /** Saves the draft over the other copy, or drops the draft's changes for it. */
   resolveSaveConflict: (choice: "keep-mine" | "use-theirs") => Promise<void>;
   /**
+   * Goes up each time the open draft is swapped for someone else's copy of
+   * the same customization ("use theirs"). Fields that keep what's typed
+   * locally key on it, so they show the new copy instead of the old text.
+   */
+  draftReplacedCount: ReadonlySignal<number>;
+  /**
    * Moves one of the user's own customizations into a new studio, with them
    * as its admin, so other people can be added to edit it. Its logo and
    * icons are copied over; sensitive settings and the content library stay
@@ -344,10 +352,10 @@ export interface CustomizationsManager {
   listMembers: (
     customization: SeedBibleCustomization
   ) => Promise<StudioMember[]>;
-  /** Adds someone to a shared customization by their sign-in email. Admins only. */
+  /** Adds someone to a shared customization by their user ID. Admins only. */
   addMember: (
     customization: SeedBibleCustomization,
-    email: string,
+    userId: string,
     role: StudioRole
   ) => Promise<void>;
   /** Removes someone from a shared customization. Admins only, and not themselves. */
@@ -533,6 +541,14 @@ export interface CustomizationsManager {
   updateEditingName: (name: string) => void;
   /** Sets (or clears, given `null`) the draft's default translation. No-op with no open draft. */
   updateEditingDefaultTranslationId: (translationId: string | null) => void;
+  /** Sets the draft's website link; null removes it. Takes a URL from `parseWebsiteUrl`. */
+  updateEditingWebsiteUrl: (url: string | null) => void;
+  /**
+   * Changes parts of the draft's About card. A part set to an empty string,
+   * an empty list or undefined is removed. Links' URLs must come from
+   * `parseWebsiteUrl` and an email from `parseEmailAddress`.
+   */
+  updateEditingAbout: (changes: Partial<BrandAbout>) => void;
   /**
    * Points the open draft at a content library record (or at none), and
    * saves it right away: the library already exists by then, so the pointer
@@ -726,6 +742,7 @@ export function createCustomizationsManager(
   const isLoading = signal(false);
   const studioRoles = signal<Record<string, StudioRole>>({});
   const saveConflict = signal<CustomizationSaveConflict | null>(null);
+  const draftReplacedCount = signal(0);
   const editsDroppedAfterClose = signal<{ id: number; name: string } | null>(
     null
   );
@@ -1657,6 +1674,7 @@ export function createCustomizationsManager(
       c.id === conflict.theirs.id ? conflict.theirs : c
     );
     editingCustomization.value = conflict.theirs;
+    draftReplacedCount.value++;
     draftBaseUpdatedAt = conflict.theirs.updatedAt;
     const userId = login.userId.value;
     if (userId) {
@@ -1683,6 +1701,34 @@ export function createCustomizationsManager(
     editingCustomization.value = {
       ...current,
       defaultTranslationId: translationId ?? undefined,
+      updatedAt: Date.now(),
+    };
+    scheduleAutoSave();
+  };
+
+  const updateEditingWebsiteUrl = (url: string | null): void => {
+    const current = editingCustomization.value;
+    if (!current) {
+      return;
+    }
+    editingCustomization.value = {
+      ...current,
+      websiteUrl: url ?? undefined,
+      updatedAt: Date.now(),
+    };
+    scheduleAutoSave();
+  };
+
+  const updateEditingAbout = (changes: Partial<BrandAbout>): void => {
+    const current = editingCustomization.value;
+    if (!current) {
+      return;
+    }
+    const about = withoutEmptyAboutParts({ ...current.about, ...changes });
+    const { about: _previous, ...rest } = current;
+    editingCustomization.value = {
+      ...rest,
+      ...(about ? { about } : {}),
       updatedAt: Date.now(),
     };
     scheduleAutoSave();
@@ -2846,12 +2892,12 @@ export function createCustomizationsManager(
 
   const addMember = async (
     customization: SeedBibleCustomization,
-    email: string,
+    userId: string,
     role: StudioRole
   ): Promise<void> => {
-    const result = await os.addStudioMember(
+    const result = await os.addStudioMemberById(
       requireStudioId(customization),
-      email.trim(),
+      userId,
       role
     );
     if (!result.success) {
@@ -2894,6 +2940,7 @@ export function createCustomizationsManager(
     saveConflict,
     editsDroppedAfterClose,
     resolveSaveConflict,
+    draftReplacedCount,
     shareWithOthers,
     listMembers,
     addMember,
@@ -2934,6 +2981,8 @@ export function createCustomizationsManager(
     getAnalytics,
     updateEditingName,
     updateEditingDefaultTranslationId,
+    updateEditingWebsiteUrl,
+    updateEditingAbout,
     setEditingContentRecordName,
     removeEditingLogo,
     addEditingVariant,

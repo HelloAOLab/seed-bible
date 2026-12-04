@@ -3,6 +3,7 @@ import { findChapterPhraseReferences, singleBookNamed } from "./chapterPhrases";
 import { findReferencesInText, referenceKey } from "./explicitReferences";
 import type { PlaylistLookup, PlaylistVideo } from "./importApi";
 import type { ContentReference } from "./schema";
+import { parseTypedUrl } from "../typedUrl";
 
 /**
  * Importing a YouTube playlist: reading the playlist link the owner pasted,
@@ -34,12 +35,8 @@ export function parsePlaylistId(input: string): string | null {
   if (BARE_PLAYLIST_ID.test(trimmed)) {
     return trimmed;
   }
-  let url: URL;
-  try {
-    url = new URL(
-      /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
-    );
-  } catch {
+  const url = parseTypedUrl(trimmed);
+  if (!url) {
     return null;
   }
   const host = url.hostname.toLowerCase().replace(/^www\./, "");

@@ -14,6 +14,9 @@
   - An auto-installed extension from a link still asks each person to approve its permissions before it runs.
   - Choosing "Not now" stops it asking again until you next visit; installing it from Settings › Extensions asks again.
   - Removing the link removes its extensions from the Custom Branding.
+- Add your website to a Custom Branding under General, and its logo in the sidebar links there.
+- Give a Custom Branding an About card under General: a short description, up to six links, and an email, phone number and address. Tapping its logo, in the sidebar, above the welcome message, or at the top of the Today screen on a phone, opens the card (a sheet from the bottom on a phone), and it also appears at the top of the About page, which Settings then lists as just "About".
+  - Each link gets an icon from its address: the site's own logo for social media, video and podcast sites (Facebook, Instagram, X, YouTube, Spotify and others, from [Simple Icons](https://simpleicons.org)), and otherwise a giving, calendar, map or podcast icon when the address shows what the link is for, or a plain link icon.
 - See how many people visit your Custom Branding: page views, unique users and average session length over the last 7, 30 or 90 days, with a chart of each day, under Analytics in its editor. Everyone who can edit it can see them.
 
 ### 🔧 Changed
@@ -21,6 +24,8 @@
 - A new Custom Branding is ready to share from the start: add people from its People screen without choosing "Share with others" first. Its content library belongs to the group too, so every Manager and Editor can change it.
 
 ### 🐛 Fixed
+
+- Adding someone to a Custom Branding now takes their user ID (they can copy it from their Friends screen) instead of their email. Adding by email could give access to a different account with the same email address, so the person you meant to add never saw the Custom Branding.
 
 ### 🗑️ Removed
 

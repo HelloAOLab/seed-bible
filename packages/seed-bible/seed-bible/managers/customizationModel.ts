@@ -1,4 +1,5 @@
 import * as z from "zod/v4";
+import { parseTypedUrl } from "./typedUrl";
 import type { ExtensionSettingValue } from "./ExtensionManager";
 import {
   sensitiveProxyPointerSchema,
@@ -476,6 +477,56 @@ export function isCustomizationIconId(id: string): id is CustomizationIconId {
   return (CUSTOMIZATION_ICON_IDS as readonly string[]).includes(id);
 }
 
+const MAX_WEBSITE_URL_LENGTH = 1024;
+
+/** Limits on a customization's About card, shared by the editor and the schema. */
+export const BRAND_ABOUT_LIMITS = {
+  description: 280,
+  links: 6,
+  linkLabel: 40,
+  phone: 40,
+  address: 200,
+} as const;
+
+const webUrlSchema = z
+  .url({ protocol: /^https?$/ })
+  .max(MAX_WEBSITE_URL_LENGTH);
+
+const brandAboutLinkSchema = z.object({
+  label: z.string().max(BRAND_ABOUT_LIMITS.linkLabel),
+  url: webUrlSchema,
+});
+
+// Each part falls back on its own, so one bad value (an old or hand-edited
+// record) loses only that part of the card.
+const brandAboutSchema = z.object({
+  description: z
+    .string()
+    .max(BRAND_ABOUT_LIMITS.description)
+    .optional()
+    .catch(undefined),
+  links: z
+    .array(z.unknown())
+    .optional()
+    .catch(undefined)
+    .transform((links) => {
+      const valid = (links ?? []).flatMap((link) => {
+        const parsed = brandAboutLinkSchema.safeParse(link);
+        return parsed.success ? [parsed.data] : [];
+      });
+      return valid.length
+        ? valid.slice(0, BRAND_ABOUT_LIMITS.links)
+        : undefined;
+    }),
+  email: z.email().optional().catch(undefined),
+  phone: z.string().max(BRAND_ABOUT_LIMITS.phone).optional().catch(undefined),
+  address: z
+    .string()
+    .max(BRAND_ABOUT_LIMITS.address)
+    .optional()
+    .catch(undefined),
+});
+
 export const customizationSchema = z
   .object({
     id: z.string().min(1),
@@ -485,6 +536,9 @@ export const customizationSchema = z
     defaultDarkVariantId: z.string().min(1).optional(),
     defaultVariantId: z.string().min(1),
     logoUrl: z.url().max(1024).optional().nullable(),
+    // A bad saved address drops just the link, not the whole customization.
+    websiteUrl: webUrlSchema.optional().catch(undefined),
+    about: brandAboutSchema.optional().catch(undefined),
     /**
      * Uploaded SVG URLs replacing app icons, keyed by `CustomizationIconId`.
      * Keys are left as plain strings so a record carrying an icon id this
@@ -619,6 +673,23 @@ export interface CustomizationExtensionSet {
   extensionIds: string[];
 }
 
+/** A link on a customization's About card. */
+export interface BrandAboutLink {
+  /** Empty means the card shows the link's site name instead. */
+  label: string;
+  url: string;
+}
+
+/** A customization's About card. Every part is optional; absent parts aren't shown. */
+export interface BrandAbout {
+  description?: string;
+  links?: BrandAboutLink[];
+  email?: string;
+  /** As the brand typed it. */
+  phone?: string;
+  address?: string;
+}
+
 export interface SeedBibleCustomization {
   id: string;
   name: string;
@@ -645,6 +716,10 @@ export interface SeedBibleCustomization {
   defaultVariantId: string;
 
   logoUrl?: string | null;
+  /** The organization's own website, which the sidebar logo links to. Absent means the logo isn't a link. */
+  websiteUrl?: string;
+  /** What the brand says about itself, shown when someone taps its logo and on the About page. Absent means nothing to show. */
+  about?: BrandAbout;
   /** Uploaded SVG URLs replacing app icons. An id with no entry keeps the app's own icon. */
   icons?: CustomizationIcons;
   /**
@@ -739,6 +814,54 @@ function narrowVariants(
       ...filterValidFontFamilyOverrides(variant.themes),
     },
   }));
+}
+
+/**
+ * A website address as the customization's owner typed it, as the URL to
+ * save, or null when it isn't a public http(s) site. A bare word like
+ * "church" is rejected rather than read as `https://church/`.
+ */
+export function parseWebsiteUrl(input: string): string | null {
+  const url = parseTypedUrl(input);
+  if (
+    !url ||
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.username ||
+    url.password ||
+    !url.hostname.includes(".") ||
+    url.href.length > MAX_WEBSITE_URL_LENGTH
+  ) {
+    return null;
+  }
+  return url.href;
+}
+
+/**
+ * An email address as the customization's owner typed it, trimmed, or null
+ * when it isn't one.
+ */
+export function parseEmailAddress(input: string): string | null {
+  const trimmed = input.trim();
+  return z.email().safeParse(trimmed).success ? trimmed : null;
+}
+
+/** The About card with its empty parts removed, or undefined when nothing is left. */
+export function withoutEmptyAboutParts(
+  about: BrandAbout
+): BrandAbout | undefined {
+  const kept = Object.fromEntries(
+    Object.entries(about).filter(([, value]) =>
+      Array.isArray(value)
+        ? value.length > 0
+        : typeof value === "string" && value.trim() !== ""
+    )
+  ) as BrandAbout;
+  return Object.keys(kept).length ? kept : undefined;
+}
+
+/** Whether the customization has anything to show on its About card besides the website. */
+export function hasBrandAbout(customization: { about?: BrandAbout }): boolean {
+  return withoutEmptyAboutParts(customization.about ?? {}) !== undefined;
 }
 
 /** Data read from a record or a page, as a customization, or null when it isn't one. */

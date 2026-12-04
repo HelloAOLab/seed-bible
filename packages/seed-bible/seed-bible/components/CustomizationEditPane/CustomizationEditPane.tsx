@@ -40,6 +40,7 @@ import {
   type CustomizationIconId,
   type CustomizationThemeVariant,
   type CustomizationsManager,
+  parseWebsiteUrl,
   type DefaultExtensionAvailability,
   type SeedBibleCustomization,
   type ExtensionAvailability,
@@ -112,7 +113,8 @@ import {
   studioRoleLabel,
 } from "./CustomizationPeopleView";
 import { CustomizationAnalyticsView } from "./CustomizationAnalyticsView";
-import { TextInput } from "../TextField/TextField";
+import { CustomizationAboutFields } from "./CustomizationAboutFields";
+import { TextField, TextInput } from "../TextField/TextField";
 import "../Field/Field.css";
 
 // The picture editor pulls in `react-avatar-editor`, so it's only fetched on
@@ -1209,6 +1211,11 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
           )}
         </div>
 
+        <CustomizationWebsiteField
+          key={`${record.id}:${customizations.draftReplacedCount.value}`}
+          state={state}
+        />
+
         <ContextMenuWithButton
           buttonClassName="sb-cz-row"
           menuClassName="sb-customization-translation-picker-menu"
@@ -1228,8 +1235,72 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
         >
           <DefaultTranslationPickerMenuContent state={state} />
         </ContextMenuWithButton>
+
+        <CustomizationAboutFields
+          key={`${record.id}:${customizations.draftReplacedCount.value}`}
+          state={state}
+        />
       </section>
     </div>
+  );
+}
+
+/**
+ * The customization's website. Only an address that reads as a website is
+ * saved, so what's typed is kept here while it's still being written.
+ */
+function CustomizationWebsiteField(props: { state: SeedBibleState }) {
+  const { customizations } = props.state;
+  const { t } = useI18n();
+  const savedUrl = customizations.editingCustomization.value?.websiteUrl ?? "";
+  const text = useSignal(savedUrl);
+  const showError = useSignal(false);
+
+  const isValid = (value: string) =>
+    !value.trim() || parseWebsiteUrl(value) !== null;
+
+  return (
+    <TextField
+      className="sb-settings-field-row"
+      id="sb-customization-website"
+      label={t("customization-website", { defaultValue: "Website" })}
+      optional
+      type="url"
+      inputMode="url"
+      autoComplete="url"
+      value={text.value}
+      hint={t("customization-website-hint", {
+        defaultValue:
+          "Shown on your About card. With nothing else on the card, your logo links straight here.",
+      })}
+      error={
+        showError.value && !isValid(text.value)
+          ? t("customization-website-invalid", {
+              defaultValue:
+                "Enter a web address like example.org. Until then, the last valid address stays.",
+            })
+          : undefined
+      }
+      onInput={(event: Event) => {
+        const value = (event.currentTarget as HTMLInputElement).value;
+        text.value = value;
+        if (!value.trim()) {
+          customizations.updateEditingWebsiteUrl(null);
+          return;
+        }
+        const url = parseWebsiteUrl(value);
+        if (url) {
+          customizations.updateEditingWebsiteUrl(url);
+        }
+      }}
+      onBlur={() => {
+        const url = parseWebsiteUrl(text.value);
+        if (url) {
+          text.value = url;
+        }
+        showError.value = true;
+      }}
+    />
   );
 }
 
