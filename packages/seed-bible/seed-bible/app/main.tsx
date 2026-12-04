@@ -46,6 +46,7 @@ import { DisplayNamePrompt } from "../components/DisplayNamePrompt/DisplayNamePr
 import { OfflineDownloadPrompt } from "../components/OfflineDownloadPrompt/OfflineDownloadPrompt";
 import { OfflineUpdatePrompt } from "../components/OfflineDownloadPrompt/OfflineUpdatePrompt";
 import { OfflineRecoveryToast } from "../components/OfflineDownloadPrompt/OfflineRecoveryToast";
+import { TestBuildUpdatePrompt } from "../components/TestBuildUpdatePrompt/TestBuildUpdatePrompt";
 import { customFontStylesheet } from "./fontStylesheets";
 import { JoiningSessionModal } from "../components/JoinSessionModal/JoinSessionModal";
 
@@ -403,6 +404,12 @@ function MainContent(props: {
         <OfflineRecoveryToast
           offline={state.bibleData.offline}
           toast={state.app.toast}
+          className={`${webkitClass}`}
+        />
+
+        <TestBuildUpdatePrompt
+          updates={state.testBuildUpdates}
+          isMobile={state.app.isMobile.value}
           className={`${webkitClass}`}
         />
 

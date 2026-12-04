@@ -286,6 +286,10 @@ import {
   type OnboardingManager,
 } from "../managers/OnboardingManager";
 import {
+  createTestBuildUpdateManager,
+  type TestBuildUpdateManager,
+} from "../managers/TestBuildUpdateManager";
+import {
   createTutorialManager,
   parseTutorialLink,
   mirrorTutorialToUrl,
@@ -655,6 +659,8 @@ export interface SeedBibleState {
   onboarding: OnboardingManager;
   /** Guided coachmark tour of the main UI. */
   tutorial: TutorialManager;
+  /** Offers newer test builds in the native apps' test builds. */
+  testBuildUpdates: TestBuildUpdateManager;
   /** In-app URL/state navigation manager for same-document routing. */
   navigation: NavigationManager;
   /**
@@ -1310,6 +1316,7 @@ export function createSeedBibleState(
   );
 
   const onboarding = createOnboardingManager(login);
+  const testBuildUpdates = createTestBuildUpdateManager();
 
   // Terms of Service modal. Two-way bound to the `?terms=open` query param so
   // it can be deep-linked: setting the param opens the modal, and closing the
@@ -4287,6 +4294,7 @@ export function createSeedBibleState(
     audioPlayback,
     tutorial,
     onboarding,
+    testBuildUpdates,
     yourContent,
     isYourContentOpen,
     openYourContent,
@@ -4334,6 +4342,7 @@ export function createSeedBibleState(
         tab.readingState.dispose();
       }
       i18n.dispose();
+      testBuildUpdates.dispose();
       disposeReadingTicker();
       disposeLayoutAttribute();
       disposeInlineVideoAutoPause();

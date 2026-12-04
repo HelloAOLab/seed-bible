@@ -243,6 +243,9 @@ importers:
       '@capacitor/core':
         specifier: 8.5.3
         version: 8.5.3
+      '@capawesome/capacitor-app-update':
+        specifier: 8.1.1
+        version: 8.1.1(@capacitor/core@8.5.3)
       '@casual-simulation/aux-common':
         specifier: 4.2.8-alpha.38630400059
         version: 4.2.8-alpha.38630400059
@@ -477,6 +480,9 @@ importers:
       '@capacitor/ios':
         specifier: 8.6.3
         version: 8.6.3(@capacitor/core@8.6.3)
+      '@capawesome/capacitor-app-update':
+        specifier: 8.1.1
+        version: 8.1.1(@capacitor/core@8.6.3)
     devDependencies:
       '@capacitor/cli':
         specifier: 8.6.3
@@ -1765,6 +1771,11 @@ packages:
     resolution: {integrity: sha512-6J51zrE2pjH5SuQJ7n8WfffDGKeK1N504cydhxiuY5R0gfndyIajnhmhPlyA6BYKXObVC3ylwXPBdwFiInGvTA==}
     peerDependencies:
       '@capacitor/core': ^8.6.0
+
+  '@capawesome/capacitor-app-update@8.1.1':
+    resolution: {integrity: sha512-1TzM4hMN4wgCDu3O0UhaIIoVspUFNfNJ+q+K/EKSQRKkfCbG79S1Fn/sXwMdtMO1Me55LQxdjw1I9rctFtKBOQ==}
+    peerDependencies:
+      '@capacitor/core': '>=8.0.0'
 
   '@casual-simulation/aux-common@4.2.7':
     resolution: {integrity: sha512-HMlBf07aB0PskBwi84tPBIN6UgsCH+/0zYshJspuwokwJlO9j02MeCKvCwaWSYKoVa7rML1lhPLjd7D/6I4bvA==}
@@ -9336,6 +9347,14 @@ snapshots:
       tslib: 2.8.1
 
   '@capacitor/ios@8.6.3(@capacitor/core@8.6.3)':
+    dependencies:
+      '@capacitor/core': 8.6.3
+
+  '@capawesome/capacitor-app-update@8.1.1(@capacitor/core@8.5.3)':
+    dependencies:
+      '@capacitor/core': 8.5.3
+
+  '@capawesome/capacitor-app-update@8.1.1(@capacitor/core@8.6.3)':
     dependencies:
       '@capacitor/core': 8.6.3
 

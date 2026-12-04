@@ -9,7 +9,9 @@
 #   secrets, so they also run on forks. They catch native project breakage.
 # - Test releases (every push to `develop`): a signed Android App Bundle and
 #   APK, with the bundle published to Google Play's Internal testing track,
-#   and a signed iOS .ipa, uploaded to App Store Connect for TestFlight.
+#   and a signed iOS .ipa, uploaded to App Store Connect for TestFlight. These
+#   builds offer testers newer test builds; once TestFlight can install the
+#   iOS one, it's announced in native/testflight.json for the iOS app to find.
 # - Release builds (every push to `main`, or a manual run with "release"
 #   ticked): the same signed Android App Bundle (.aab), APK and iOS .ipa,
 #   kept only as artifacts of the run. Nothing is sent to either store, so a
@@ -63,6 +65,12 @@
 #     APP_STORE_CONNECT_API_ISSUER_ID       the Issuer ID shown above the keys
 #     APP_STORE_CONNECT_API_KEY             the downloaded .p8 file's contents,
 #                                           pasted as they are
+#
+#   Telling iOS test builds about newer ones (develop; see mobile/README.md):
+#     AWS_NATIVE_FEED_ROLE_ARN              AWS role this workflow assumes to
+#                                           write native/testflight.json to the
+#                                           website's bucket (DEPLOY_BUCKET,
+#                                           AWS_REGION, as cd.yml uses)
 name: Native Apps
 
 on:
@@ -73,6 +81,7 @@ on:
       - "mobile/**"
       - "standalone/native.ts"
       - "standalone/nativeLinks.ts"
+      - "standalone/nativeTestBuildUpdates.ts"
       - "script/lib/nativeShell.ts"
       - "script/lib/vite-plugin-native-shell.ts"
       - "packages/seed-bible/seed-bible/app/publicLinks.ts"
@@ -105,6 +114,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       build-number: ${{ steps.version.outputs.build-number }}
       release: ${{ steps.version.outputs.release }}
+      test-build: ${{ steps.version.outputs.test-build }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -124,8 +134,16 @@ jobs:
           echo "version=$(node -p "require('./packages/seed-bible/package.json').version")" >> "$GITHUB_OUTPUT"
           echo "build-number=$(( ${{ github.run_number }} + OFFSET ))" >> "$GITHUB_OUTPUT"
           echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+          # develop builds go to testers, so they offer newer test builds.
+          if [ "$RELEASE" != "true" ] && [ "$GITHUB_REF" = "refs/heads/develop" ]; then
+            echo "test-build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "test-build=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build web bundle
+        env:
+          VITE_NATIVE_TEST_BUILD: ${{ steps.version.outputs.test-build }}
         run: pnpm build:native
 
       - uses: actions/upload-artifact@v7
@@ -305,6 +323,8 @@ jobs:
     # expects builds made with the newest SDK, which is on GitHub's separate
     # Xcode image until macos-latest catches up.
     runs-on: xcode-27
+    outputs:
+      upload: ${{ steps.mode.outputs.upload }}
     env:
       VERSION: ${{ needs.web.outputs.version }}
       BUILD_NUMBER: ${{ needs.web.outputs.build-number }}
@@ -496,3 +516,80 @@ jobs:
       - name: Remove the signing keychain
         if: always() && steps.mode.outputs.mode != 'simulator'
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+
+  # Tells iOS test builds about this one, once testers can install it. Apple
+  # processes an upload for 5–30 minutes first; this waits on a cheap Linux
+  # runner rather than the macOS one. Android needs nothing like it: the app
+  # asks Google Play directly.
+  testflight-feed:
+    name: Announce TestFlight build
+    needs: [web, ios]
+    if: needs.ios.outputs.upload == 'true' && needs.web.outputs.test-build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Lets the run sign in to AWS without a stored key, as cd.yml does.
+      id-token: write
+    env:
+      VERSION: ${{ needs.web.outputs.version }}
+      BUILD_NUMBER: ${{ needs.web.outputs.build-number }}
+      FEED_KEY: native/testflight.json
+    steps:
+      - name: Check the AWS role is set
+        id: aws
+        env:
+          HAS_ROLE: ${{ secrets.AWS_NATIVE_FEED_ROLE_ARN != '' }}
+        run: |
+          if [ "$HAS_ROLE" = "true" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=TestFlight build not announced::AWS_NATIVE_FEED_ROLE_ARN isn't set, so iOS test builds won't hear about this one. See mobile/README.md."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.aws.outputs.configured == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.aws.outputs.configured == 'true'
+        with:
+          node-version: 24.x
+
+      - name: Wait for TestFlight to finish processing
+        id: wait
+        if: steps.aws.outputs.configured == 'true'
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          node mobile/scripts/waitForTestFlightBuild.mjs \
+            --bundle-id org.seedbible.app \
+            --build "$BUILD_NUMBER" --version "$VERSION" \
+            --out "$RUNNER_TEMP/testflight.json" --timeout-minutes 45
+          # The file is only written once the build is installable.
+          if [ -f "$RUNNER_TEMP/testflight.json" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sign in to AWS
+        if: steps.wait.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_NATIVE_FEED_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Publish the newest TestFlight build
+        if: steps.wait.outputs.ready == 'true'
+        env:
+          S3_BUCKET: ${{ secrets.DEPLOY_BUCKET }}
+        run: |
+          # Runs can finish out of order; never replace a newer build's entry.
+          PUBLISHED=$(aws s3 cp "s3://$S3_BUCKET/$FEED_KEY" - 2>/dev/null | jq -r '.build // 0' 2>/dev/null || true)
+          PUBLISHED=${PUBLISHED:-0}
+          if [ "$BUILD_NUMBER" -le "$PUBLISHED" ]; then
+            echo "Build $PUBLISHED is already announced; leaving it."
+            exit 0
+          fi
+          aws s3 cp "$RUNNER_TEMP/testflight.json" "s3://$S3_BUCKET/$FEED_KEY" \
+            --content-type application/json \
+            --cache-control "no-cache"

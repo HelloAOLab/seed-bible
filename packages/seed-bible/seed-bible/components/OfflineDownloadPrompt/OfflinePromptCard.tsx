@@ -5,8 +5,8 @@ import { Dialog } from "../Dialog/Dialog";
 
 /**
  * The offer to save a translation for offline reading, or to update a saved
- * one: a dialog, or a bottom sheet on a phone. Declining, the backdrop and
- * Escape all call `onDismiss`.
+ * one (also used to offer a newer native test build): a dialog, or a bottom
+ * sheet on a phone. Declining, the backdrop and Escape all call `onDismiss`.
  */
 export function OfflinePromptCard(props: {
   isMobile: boolean;

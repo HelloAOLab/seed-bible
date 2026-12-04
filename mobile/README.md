@@ -163,6 +163,59 @@ Without the key, `develop` runs still build and sign the `.ipa`, and show a warn
 
 **Re-running** the iOS job rebuilds and uploads with the same build number. That works if the earlier upload never reached Apple, but if Apple already accepted that build number, the upload is refused as a duplicate. Push a new commit or start a fresh run instead.
 
+### Telling testers about newer builds
+
+The `develop` builds check for a newer test build each time the app opens or comes back to the front. When there is one, they show a card with **Open Google Play** or **Open TestFlight**, and **Not now**. "Not now" hides it until an even newer build comes out. Store releases (`main`) never check: the web bundle's `VITE_NATIVE_TEST_BUILD` is only set for `develop` builds, and without it the code isn't in the app at all.
+
+The two platforms find out differently, because only Google offers a way to ask:
+
+- **Android** asks Google Play directly (Google's in-app updates API, through `@capawesome/capacitor-app-update`), so it only offers builds Play really has for that tester. It needs no setup. It only works in the app installed from Play: a sideloaded APK from the run's artifacts never offers anything. Play's own answer can lag a little behind a rollout; opening the Play Store app refreshes it.
+- **iOS** can't ask TestFlight, so CI tells it. After the upload, the **Announce TestFlight build** job (on a Linux runner) polls App Store Connect until testers can actually install the build, usually 5–30 minutes. It then writes the build number to `native/testflight.json` in the website's S3 bucket, which the website serves at `https://seedbible.org/native/testflight.json`. The app compares that with its own build number. The script is `scripts/waitForTestFlightBuild.mjs`; it waits for the build to be **In Testing** for internal or external testers, so the internal group needs automatic distribution turned on (see "Who gets the builds" above). If a newer push cancels a run while it waits, that run's build isn't announced, but the newer one is once it's ready.
+
+The iOS job needs an AWS role it can sign in as, the same way `cd.yml` signs in (GitHub's OIDC login, already set up in the AWS account). Give it its own role that can only read and write that one file. With `<ACCOUNT_ID>` and `<BUCKET>` (the `DEPLOY_BUCKET` secret) filled in:
+
+1. Create the role `seed-bible-native-feed` with this trust policy, which only lets this repo's `develop` branch use it:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Principal": {
+           "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com"
+         },
+         "Action": "sts:AssumeRoleWithWebIdentity",
+         "Condition": {
+           "StringEquals": {
+             "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+             "token.actions.githubusercontent.com:sub": "repo:HelloAOLab/seed-bible:ref:refs/heads/develop"
+           }
+         }
+       }
+     ]
+   }
+   ```
+
+2. Give it this permissions policy. It reads the file first so that a slower, older run never replaces a newer build's entry. If the bucket encrypts with a customer-managed KMS key, the role also needs `kms:Decrypt` and `kms:GenerateDataKey` on that key.
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": ["s3:GetObject", "s3:PutObject"],
+         "Resource": "arn:aws:s3:::<BUCKET>/native/testflight.json"
+       }
+     ]
+   }
+   ```
+
+3. Add the role's ARN as the GitHub secret `AWS_NATIVE_FEED_ROLE_ARN`. The job also uses the `DEPLOY_BUCKET` secret and `AWS_REGION` variable that `cd.yml` already has.
+
+Until the secret is set, `develop` runs show a warning that the build wasn't announced, and iOS test builds never offer an update. After the first announced build, `https://seedbible.org/native/testflight.json` should show its build number.
+
 ## Links
 
 ### Links shared from the app
