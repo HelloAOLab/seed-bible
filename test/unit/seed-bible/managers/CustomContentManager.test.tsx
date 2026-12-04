@@ -739,6 +739,216 @@ describe("CustomContentManager", () => {
     });
   });
 
+  describe("changing many items at once", () => {
+    function stored(
+      server: FakeRecordsServer,
+      customContent: CustomContentManager,
+      id: string
+    ) {
+      return server.records
+        .get(customContent.recordName.value!)!
+        .get(contentItemAddress(id))?.data as ContentItem | undefined;
+    }
+
+    /** Drafts on John 10, plus one with no passages. */
+    async function drafts(customContent: CustomContentManager) {
+      const first = await addSermon(
+        customContent,
+        { url: "https://example.org/1", title: "First" },
+        false
+      );
+      const second = await addSermon(
+        customContent,
+        { url: "https://example.org/2", title: "Second" },
+        false
+      );
+      const bare = await addSermon(
+        customContent,
+        { url: "https://example.org/3", title: "No passages", references: [] },
+        false
+      );
+      return { first, second, bare };
+    }
+
+    it("publishes the chosen items to Discover, leaving out one without passages", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const { first, second, bare } = await drafts(owner.customContent);
+      const other = await addSermon(
+        owner.customContent,
+        { url: "https://example.org/4", title: "Not chosen" },
+        false
+      );
+
+      expect(
+        await owner.customContent.setItemsPublished(
+          [first.id, second.id, bare.id],
+          true
+        )
+      ).toBe(2);
+
+      expect(stored(server, owner.customContent, first.id)?.status).toBe(
+        "published"
+      );
+      expect(stored(server, owner.customContent, bare.id)?.status).toBe(
+        "draft"
+      );
+      expect(stored(server, owner.customContent, other.id)?.status).toBe(
+        "draft"
+      );
+      const reader = await readerOf(server, owner);
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      expect(results.map((r) => r.title).sort()).toEqual(["First", "Second"]);
+    });
+
+    it("takes unpublished items out of Discover", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const first = await addSermon(owner.customContent, {
+        url: "https://example.org/1",
+        title: "First",
+      });
+      const second = await addSermon(owner.customContent, {
+        url: "https://example.org/2",
+        title: "Second",
+      });
+
+      expect(
+        await owner.customContent.setItemsPublished([first.id], false)
+      ).toBe(1);
+
+      expect(stored(server, owner.customContent, first.id)?.status).toBe(
+        "draft"
+      );
+      const reader = await readerOf(server, owner);
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      expect(results.map((r) => r.title)).toEqual(["Second"]);
+      expect(second.status).toBe("published");
+    });
+
+    it("makes a category the main one, keeping the others, and can take them all off", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const sermons = await owner.customContent.addCategory("Sermons");
+      const videos = await owner.customContent.addCategory("Videos");
+      const both = await addSermon(owner.customContent, {
+        url: "https://example.org/1",
+        categoryIds: [sermons.id, videos.id],
+      });
+      const none = await addSermon(owner.customContent, {
+        url: "https://example.org/2",
+      });
+
+      expect(
+        await owner.customContent.setItemsCategory(
+          [both.id, none.id],
+          videos.id
+        )
+      ).toBe(2);
+      expect(stored(server, owner.customContent, both.id)?.categoryIds).toEqual(
+        [videos.id, sermons.id]
+      );
+      expect(stored(server, owner.customContent, none.id)?.categoryIds).toEqual(
+        [videos.id]
+      );
+      // Already there: nothing to save.
+      expect(
+        await owner.customContent.setItemsCategory([none.id], videos.id)
+      ).toBe(0);
+
+      expect(await owner.customContent.setItemsCategory([both.id], null)).toBe(
+        1
+      );
+      expect(stored(server, owner.customContent, both.id)?.categoryIds).toEqual(
+        []
+      );
+      expect(stored(server, owner.customContent, both.id)?.status).toBe(
+        "published"
+      );
+    });
+
+    it("refuses a category the library doesn't have, and changes nothing", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const item = await addSermon(owner.customContent);
+
+      await expect(
+        owner.customContent.setItemsCategory([item.id], "cat_gone")
+      ).rejects.toMatchObject({ code: "unknown_category" });
+      expect(stored(server, owner.customContent, item.id)?.categoryIds).toEqual(
+        []
+      );
+    });
+
+    it("deletes the chosen items and takes them out of Discover", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const first = await addSermon(owner.customContent, {
+        url: "https://example.org/1",
+        title: "First",
+      });
+      const second = await addSermon(owner.customContent, {
+        url: "https://example.org/2",
+        title: "Second",
+      });
+      const kept = await addSermon(owner.customContent, {
+        url: "https://example.org/3",
+        title: "Kept",
+      });
+
+      expect(await owner.customContent.deleteItems([first.id, second.id])).toBe(
+        2
+      );
+
+      expect(stored(server, owner.customContent, first.id)).toBeUndefined();
+      expect(stored(server, owner.customContent, second.id)).toBeUndefined();
+      expect(owner.customContent.items.value.map((i) => i.id)).toEqual([
+        kept.id,
+      ]);
+      const reader = await readerOf(server, owner);
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      expect(results.map((r) => r.title)).toEqual(["Kept"]);
+    });
+
+    it("puts back an item it couldn't save, and says so, but saves the rest", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const { first, second } = await drafts(owner.customContent);
+      server.failWritesTo.add(contentItemAddress(first.id));
+
+      await expect(
+        owner.customContent.setItemsPublished([first.id, second.id], true)
+      ).rejects.toMatchObject({ code: "server_error" });
+
+      expect(
+        owner.customContent.items.value.find((i) => i.id === first.id)?.status
+      ).toBe("draft");
+      expect(stored(server, owner.customContent, second.id)?.status).toBe(
+        "published"
+      );
+      const reader = await readerOf(server, owner);
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      expect(results.map((r) => r.title)).toEqual(["Second"]);
+    });
+
+    it("keeps an item it couldn't delete, and says so, but deletes the rest", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const { first, second } = await drafts(owner.customContent);
+      server.failErasesTo.add(contentItemAddress(first.id));
+
+      await expect(
+        owner.customContent.deleteItems([first.id, second.id])
+      ).rejects.toMatchObject({ code: "server_error" });
+
+      expect(stored(server, owner.customContent, first.id)).toBeDefined();
+      expect(
+        owner.customContent.items.value.some((i) => i.id === first.id)
+      ).toBe(true);
+      expect(stored(server, owner.customContent, second.id)).toBeUndefined();
+    });
+  });
+
   describe("chapters too big for one record entry", () => {
     /**
      * Published items on John 3, stored as an import would leave them, then
