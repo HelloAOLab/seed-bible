@@ -783,6 +783,11 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
 
   if (!isOpen) return null;
 
+  // The mobile layout already fills the screen, so a saved desktop preference
+  // is ignored there rather than applied.
+  const canExpand = !state.app.isMobile.value;
+  const isExpanded = canExpand && sidebar.isChatPanelExpanded.value;
+
   // Only display non-anonymous inactive participants
   const inactiveParticipants =
     selectedChat?.inactiveParticipants.value.filter((p) => p.name) ?? [];
@@ -792,7 +797,9 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
 
   return (
     <div
-      className="sb-floating-chat-panel"
+      className={`sb-floating-chat-panel${
+        isExpanded ? " sb-floating-chat-panel-expanded" : ""
+      }`}
       role="dialog"
       aria-label={t("chat", { defaultValue: "Chat" })}
     >
@@ -986,6 +993,23 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
               </ContextMenuItem>
             ))}
           </ContextMenuWithButton>
+        ) : null}
+
+        {canExpand ? (
+          <IconButton
+            size="sm"
+            look="tinted"
+            className="sb-floating-chat-header-size"
+            icon={isExpanded ? "close_fullscreen" : "open_in_full"}
+            label={
+              isExpanded
+                ? t("collapse-chat", { defaultValue: "Collapse chat" })
+                : t("expand-chat", { defaultValue: "Expand chat" })
+            }
+            onClick={() => {
+              sidebar.toggleChatPanelExpanded();
+            }}
+          />
         ) : null}
 
         <CloseButton
