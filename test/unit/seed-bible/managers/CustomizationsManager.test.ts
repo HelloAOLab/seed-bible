@@ -24,6 +24,7 @@ import {
   SECONDARY_LIGHTEN_AMOUNT,
   TERTIARY_LIGHTEN_AMOUNT,
   type InitialCustomizationSeed,
+  type SeedBibleCustomization,
 } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import {
   createCustomizationVariantSelectionsManager,
@@ -81,6 +82,10 @@ describe("CustomizationsManager", () => {
     listStudiosMock = vi
       .spyOn(os, "listStudios")
       .mockResolvedValue({ success: true, studios: [] });
+    vi.spyOn(os, "createStudio").mockResolvedValue({
+      success: true,
+      studioId: "studio-1",
+    });
     getDataMock = vi.spyOn(os, "getData").mockResolvedValue({
       success: false,
       errorCode: "data_not_found",
@@ -568,11 +573,60 @@ describe("CustomizationsManager", () => {
       "example-extension": "hidden",
       ext_audioReader: "auto-installed",
     });
-    expect(recordDataMock).toHaveBeenCalledWith("user-1", created.id, created, {
-      marker: CUSTOMIZATION_MARKER,
-    });
+    expect(recordDataMock).toHaveBeenCalledWith(
+      "studio-1",
+      created.id,
+      created,
+      {
+        marker: CUSTOMIZATION_MARKER,
+      }
+    );
     expect(manager.customizations.value).toEqual([created]);
     expect(manager.activeThemeOverrides.value).toEqual({});
+  });
+
+  it("create() starts each new customization in its own studio, with the creator as its admin", async () => {
+    const { manager } = createManager();
+
+    const created = await manager.create();
+
+    expect(os.createStudio).toHaveBeenCalledWith(created.name);
+    expect(created.studioId).toBe("studio-1");
+    expect(created.movedFromRecordName).toBeUndefined();
+    expect(manager.getStudioRole(created)).toBe("admin");
+    expect(recordDataMock).not.toHaveBeenCalledWith(
+      "user-1",
+      created.id,
+      expect.anything(),
+      expect.anything()
+    );
+  });
+
+  it("create() saves nothing when its studio can't be created", async () => {
+    vi.mocked(os.createStudio).mockResolvedValue({
+      success: false,
+      errorCode: "not_authorized",
+      errorMessage: "",
+    });
+    const { manager } = createManager();
+
+    await expect(manager.create()).rejects.toMatchObject({
+      code: "not_authorized",
+    });
+    expect(recordDataMock).not.toHaveBeenCalled();
+    expect(manager.customizations.value).toEqual([]);
+  });
+
+  it("create() doesn't list a customization the server didn't save", async () => {
+    recordDataMock.mockResolvedValue({
+      success: false,
+      errorCode: "server_error",
+      errorMessage: "",
+    });
+    const { manager } = createManager();
+
+    await expect(manager.create()).rejects.toThrow();
+    expect(manager.customizations.value).toEqual([]);
   });
 
   it("NEW_CUSTOMIZATION_EXTENSION_SETTINGS only names extensions that exist in the catalog", () => {
@@ -1320,6 +1374,10 @@ describe("CustomizationsManager", () => {
     await manager.saveEditingCustomization();
     const persisted = manager.customizations.value[0]!;
 
+    listStudiosMock.mockResolvedValue({
+      success: true,
+      studios: [{ studioId: "studio-1", displayName: "Studio", role: "admin" }],
+    });
     listAllDataByMarkerMock.mockResolvedValue({
       success: true,
       items: [{ address: persisted.id, data: persisted }],
@@ -1406,7 +1464,7 @@ describe("CustomizationsManager", () => {
     await manager.saveEditingCustomization();
 
     expect(recordDataMock).toHaveBeenCalledWith(
-      "user-1",
+      "studio-1",
       created.id,
       expect.objectContaining({ defaultExtensionAvailability: "hidden" }),
       expect.anything()
@@ -1427,7 +1485,7 @@ describe("CustomizationsManager", () => {
       await manager.saveEditingCustomization();
 
       expect(recordDataMock).toHaveBeenCalledWith(
-        "user-1",
+        "studio-1",
         created.id,
         expect.objectContaining({
           extensionSets: [{ url: SET_URL, extensionIds: ["ext.linked"] }],
@@ -1958,7 +2016,7 @@ describe("CustomizationsManager", () => {
 
     await manager.remove(created.id);
 
-    expect(eraseDataMock).toHaveBeenCalledWith("user-1", created.id);
+    expect(eraseDataMock).toHaveBeenCalledWith("studio-1", created.id);
     expect(manager.customizations.value).toEqual([]);
     expect(manager.activeThemeOverrides.value).toEqual({});
   });
@@ -2030,7 +2088,7 @@ describe("CustomizationsManager", () => {
 
       expect(saved).toBe(true);
       expect(recordDataMock).toHaveBeenLastCalledWith(
-        "user-1",
+        "studio-1",
         created.id,
         expect.objectContaining({
           extensionSensitiveProxies: { "ext-1": { exampleApi: pointer } },
@@ -2246,7 +2304,7 @@ describe("CustomizationsManager", () => {
 
     await manager.uploadLogo(file);
 
-    expect(recordFileMock).toHaveBeenCalledWith("user-1", file, {
+    expect(recordFileMock).toHaveBeenCalledWith("studio-1", file, {
       mimeType: "image/png",
       marker: CUSTOMIZATION_MARKER,
     });
@@ -2312,7 +2370,7 @@ describe("CustomizationsManager", () => {
 
     await manager.uploadIcon("search", file);
 
-    expect(recordFileMock).toHaveBeenCalledWith("user-1", file, {
+    expect(recordFileMock).toHaveBeenCalledWith("studio-1", file, {
       mimeType: "image/svg+xml",
       marker: CUSTOMIZATION_MARKER,
     });
@@ -2456,7 +2514,7 @@ describe("CustomizationsManager", () => {
 
     await manager.uploadIcon("chat", untyped);
 
-    expect(recordFileMock).toHaveBeenCalledWith("user-1", untyped, {
+    expect(recordFileMock).toHaveBeenCalledWith("studio-1", untyped, {
       mimeType: "image/svg+xml",
       marker: CUSTOMIZATION_MARKER,
     });
@@ -2566,13 +2624,13 @@ describe("CustomizationsManager", () => {
     expect(manager.activeCustomization.value).toBeNull();
   });
 
-  it("getShareLink() builds a link with the owner's recordName and the customization's id", async () => {
+  it("getShareLink() builds a link with the customization's record name and id", async () => {
     const { manager } = createManager();
     const created = await manager.create();
 
     const link = manager.getShareLink(created);
 
-    expect(link).toBe(`http://localhost/?customization=user-1.${created.id}`);
+    expect(link).toBe(`http://localhost/?customization=studio-1.${created.id}`);
   });
 
   it("getShareLink() points at the public website when shared from the native apps", async () => {
@@ -2584,7 +2642,7 @@ describe("CustomizationsManager", () => {
     const remove = injectNativeAppConfig();
     try {
       expect(manager.getShareLink(created)).toBe(
-        `https://seedbible.org/?customization=user-1.${created.id}`
+        `https://seedbible.org/?customization=studio-1.${created.id}`
       );
     } finally {
       remove();
@@ -2601,7 +2659,7 @@ describe("CustomizationsManager", () => {
 
     const link = manager.getShareLink(created);
 
-    expect(link).toBe(`http://localhost/?customization=user-1.${created.id}`);
+    expect(link).toBe(`http://localhost/?customization=studio-1.${created.id}`);
   });
 
   it("getShareLink() drops the sharer's reading position from the URL path too, keeping only customization", async () => {
@@ -2615,7 +2673,7 @@ describe("CustomizationsManager", () => {
 
     const link = manager.getShareLink(created);
 
-    expect(link).toBe(`http://localhost/?customization=user-1.${created.id}`);
+    expect(link).toBe(`http://localhost/?customization=studio-1.${created.id}`);
   });
 
   it("getShareLink() keeps the deployment's basePath prefix while dropping the reading position", async () => {
@@ -2629,7 +2687,7 @@ describe("CustomizationsManager", () => {
     const link = manager.getShareLink(created);
 
     expect(link).toBe(
-      `http://localhost/b/some-branch?customization=user-1.${created.id}`
+      `http://localhost/b/some-branch?customization=studio-1.${created.id}`
     );
   });
 
@@ -2846,7 +2904,7 @@ describe("CustomizationsManager", () => {
     expect(recordDataMock).toHaveBeenCalledWith(
       "user-1",
       VARIANT_SELECTIONS_ADDRESS,
-      { selections: { [`user-1.${created.id}`]: second!.id } },
+      { selections: { [`studio-1.${created.id}`]: second!.id } },
       { marker: "publicRead" }
     );
     // ...never to the customization's own record...
@@ -2975,7 +3033,7 @@ describe("CustomizationsManager", () => {
       "user-1",
       EXTENSION_PREFERENCES_ADDRESS,
       {
-        extraExtensionIds: { [`user-1.${created.id}`]: ["ext.extra"] },
+        extraExtensionIds: { [`studio-1.${created.id}`]: ["ext.extra"] },
         removedExtensionIds: {},
       },
       { marker: "publicRead" }
@@ -2993,7 +3051,7 @@ describe("CustomizationsManager", () => {
       "user-1",
       EXTENSION_PREFERENCES_ADDRESS,
       {
-        extraExtensionIds: { [`user-1.${created.id}`]: [] },
+        extraExtensionIds: { [`studio-1.${created.id}`]: [] },
         removedExtensionIds: {},
       },
       { marker: "publicRead" }
@@ -3359,7 +3417,7 @@ describe("CustomizationsManager", () => {
       manager.startEditing(created.id);
 
       expect(manager.activeCustomizationLocator.value).toBe(
-        `user-1.${created.id}`
+        `studio-1.${created.id}`
       );
     });
   });
@@ -3821,7 +3879,7 @@ describe("CustomizationsManager", () => {
     const { manager } = createManager();
     const created = await manager.create();
     getDataMock.mockResolvedValue({ success: true, data: created });
-    await manager.loadByLocator(`user-1.${created.id}`);
+    await manager.loadByLocator(`studio-1.${created.id}`);
     expect(manager.getActiveExtensionAvailability("ext.unreviewed")).toBe(
       "available"
     );
@@ -4499,12 +4557,8 @@ describe("CustomizationsManager", () => {
       return record;
     };
 
-    /** A customization saved in a studio, as another member's save would leave it. */
-    const sharedCustomization = (
-      studioId: string,
-      id: string,
-      updatedAt = 1000
-    ) => {
+    /** One of the user's own customizations, from before new ones started in a studio. */
+    const personalCustomization = (id: string, updatedAt = 1000) => {
       const variant = {
         id: "variant-1",
         name: "Light",
@@ -4517,7 +4571,6 @@ describe("CustomizationsManager", () => {
       return {
         id,
         name: "Grace Church",
-        studioId,
         variants: [variant],
         defaultVariantId: variant.id,
         logoUrl: null,
@@ -4528,6 +4581,26 @@ describe("CustomizationsManager", () => {
         extensionSettingDefaults: {},
         extensionSensitiveProxies: {},
       };
+    };
+
+    /** A customization saved in a studio, as another member's save would leave it. */
+    const sharedCustomization = (
+      studioId: string,
+      id: string,
+      updatedAt = 1000
+    ) => ({ ...personalCustomization(id, updatedAt), studioId });
+
+    /** Loads one of the user's own customizations kept in their own record. */
+    const createOwn = async (
+      manager: ReturnType<typeof createManager>["manager"]
+    ): Promise<SeedBibleCustomization> => {
+      const id = "customization_own";
+      store("user-1").set(id, {
+        data: personalCustomization(id),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      await manager.load();
+      return manager.customizations.value.find((c) => c.id === id)!;
     };
 
     beforeEach(() => {
@@ -4603,7 +4676,7 @@ describe("CustomizationsManager", () => {
 
     it("load() lists the customizations of every studio the user is in, alongside their own", async () => {
       const { manager } = createManager();
-      const own = await manager.create();
+      const own = await createOwn(manager);
       joinStudio("studio-1");
       store("studio-1").set("customization_shared", {
         data: sharedCustomization("studio-1", "customization_shared"),
@@ -4636,7 +4709,7 @@ describe("CustomizationsManager", () => {
 
     it("load() still shows the user's own customizations when their studios can't be listed", async () => {
       const { manager } = createManager();
-      const own = await manager.create();
+      const own = await createOwn(manager);
       listStudiosMock.mockResolvedValue({
         success: false,
         errorCode: "server_error",
@@ -4817,7 +4890,7 @@ describe("CustomizationsManager", () => {
 
     it("doesn't check personal customizations for conflicts", async () => {
       const { manager } = createManager();
-      const own = await manager.create();
+      const own = await createOwn(manager);
       manager.startEditing(own.id);
       getDataMock.mockClear();
 
@@ -5045,7 +5118,7 @@ describe("CustomizationsManager", () => {
 
       it("moves the customization into a new studio, with its own files, and leaves a note at the old address", async () => {
         const { manager } = createManager();
-        const own = await manager.create();
+        const own = await createOwn(manager);
         manager.startEditing(own.id);
         recordFileMock.mockResolvedValueOnce({
           success: true,
@@ -5080,7 +5153,7 @@ describe("CustomizationsManager", () => {
 
       it("lists the moved customization once after a reload", async () => {
         const { manager } = createManager();
-        const own = await manager.create();
+        const own = await createOwn(manager);
         await manager.shareWithOthers(own.id);
         joinStudio("studio-new", "admin");
 
@@ -5093,7 +5166,7 @@ describe("CustomizationsManager", () => {
       it("keeps a file it can't copy at its old address rather than failing", async () => {
         vi.mocked(os.readFile).mockRejectedValue(new Error("offline"));
         const { manager } = createManager();
-        const own = await manager.create();
+        const own = await createOwn(manager);
         manager.startEditing(own.id);
         recordFileMock.mockResolvedValueOnce({
           success: true,
@@ -5110,7 +5183,7 @@ describe("CustomizationsManager", () => {
 
       it("keeps only the original when the note can't be left at the old address", async () => {
         const { manager } = createManager();
-        const own = await manager.create();
+        const own = await createOwn(manager);
         recordDataMock.mockImplementation(
           async (
             recordName: string,
@@ -5151,7 +5224,7 @@ describe("CustomizationsManager", () => {
           errorMessage: "",
         });
         const { manager } = createManager();
-        const own = await manager.create();
+        const own = await createOwn(manager);
 
         await expect(manager.shareWithOthers(own.id)).rejects.toMatchObject({
           code: "not_authorized",
@@ -5161,7 +5234,7 @@ describe("CustomizationsManager", () => {
 
       it("a link made before the move opens the studio's copy", async () => {
         const { manager: owner } = createManager();
-        const own = await owner.create();
+        const own = await createOwn(owner);
         await owner.shareWithOthers(own.id);
 
         const viewerNav = createNavigationManager({
@@ -5178,7 +5251,7 @@ describe("CustomizationsManager", () => {
 
       it("a page rendered on the server for a link from before the move keeps the studio's copy once it loads", async () => {
         const { manager: owner } = createManager();
-        const own = await owner.create();
+        const own = await createOwn(owner);
         await owner.shareWithOthers(own.id);
         const linkedNav = createNavigationManager({
           initialHref: `http://localhost/?customization=user-1.${own.id}`,
@@ -5214,7 +5287,7 @@ describe("CustomizationsManager", () => {
             })
         );
         const { manager } = createManager();
-        const own = await manager.create();
+        const own = await createOwn(manager);
         manager.startEditing(own.id);
         recordFileMock.mockResolvedValueOnce({
           success: true,
@@ -5249,7 +5322,7 @@ describe("CustomizationsManager", () => {
 
       it("uses the studio from a failed attempt again when trying once more", async () => {
         const { manager } = createManager();
-        const own = await manager.create();
+        const own = await createOwn(manager);
         const storeData = recordDataMock.getMockImplementation()!;
         recordDataMock.mockImplementation(
           async (
@@ -5326,7 +5399,7 @@ describe("CustomizationsManager", () => {
       it("refuses member changes on a customization that isn't shared", async () => {
         const addMock = vi.spyOn(os, "addStudioMember");
         const { manager } = createManager();
-        const own = await manager.create();
+        const own = await createOwn(manager);
 
         await expect(
           manager.addMember(own, "friend@example.com", "member")
