@@ -4,6 +4,7 @@ import {
   clearPlaylistCache,
 } from "../../../workers/content-import/src/youtube";
 import { handleRequest } from "../../../workers/content-import/src/api";
+import { LibraryWriter } from "../../../workers/content-import/src/libraryWriter";
 import { runCleanup } from "../../../workers/content-import/src/cleanup";
 import {
   LEASE_MS,
@@ -1094,6 +1095,107 @@ describe("content import worker", () => {
       expect(record.get(CONTENT_CHAPTER_INDEX_ADDRESS)?.data).toMatchObject({
         chapters: { "JHN.10": 1 },
       });
+    });
+
+    /** A published item on `chapter` of John, saved straight into the library. */
+    const putItem = (
+      record: Map<string, { data: unknown; markers: string[] }>,
+      chapter: number
+    ) =>
+      record.set(contentItemAddress(`item-${chapter}`), {
+        data: {
+          id: `item-${chapter}`,
+          url: `https://example.org/${chapter}`,
+          status: "published",
+          title: `John ${chapter}`,
+          description: "",
+          categoryIds: [],
+          references: [
+            { book: "JHN", chapter, source: "owner", confidence: 1 },
+          ],
+          createdAt: 1,
+          updatedAt: 1,
+        } satisfies ContentItem,
+        markers: [CONTENT_ITEM_MARKER],
+      });
+
+    const indexWrites = (casualos: ReturnType<typeof setup>["casualos"]) =>
+      casualos.calls.filter(
+        (c) =>
+          c.procedure === "recordData" &&
+          c.input.address === CONTENT_CHAPTER_INDEX_ADDRESS
+      ).length;
+
+    /**
+     * A library writer whose CasualOS calls wait until `release` is called,
+     * so publishes sent meanwhile arrive while the first one is running.
+     */
+    const heldWriter = (worker: TestWorker) => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const writer = new LibraryWriter(null, worker.env, {
+        ...worker.deps,
+        fetch: async (input, init) => {
+          await held;
+          return worker.deps.fetch(input, init);
+        },
+      });
+      const publish = (sessionKey: string, keys: string[]) =>
+        writer.fetch(
+          new Request("https://library-writer/publish", {
+            method: "POST",
+            body: JSON.stringify({
+              contentRecordName: LIBRARY,
+              keys,
+              sessionKey,
+            }),
+          })
+        );
+      return { publish, release };
+    };
+
+    it("rebuilds publishes that arrive while one runs together, in one run", async () => {
+      const { worker, key, casualos } = setup();
+      const record = casualos.records.get(LIBRARY)!;
+      [1, 2, 3].forEach((chapter) => putItem(record, chapter));
+      const { publish, release } = heldWriter(worker);
+
+      const running = publish(key, ["JHN.1"]);
+      const waiting = [publish(key, ["JHN.2"]), publish(key, ["JHN.3"])];
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      release();
+
+      const responses = await Promise.all([running, ...waiting]);
+      expect(responses.map((r) => r.status)).toEqual([200, 200, 200]);
+      const [, second, third] = await Promise.all(
+        responses.map((r) => r.json())
+      );
+      expect(second).toEqual(third);
+      for (const chapter of [1, 2, 3]) {
+        expect(record.has(contentChapterAddress("JHN", chapter))).toBe(true);
+      }
+      expect(indexWrites(casualos)).toBe(2);
+    });
+
+    it("doesn't combine one caller's publish with another's", async () => {
+      const { worker, key, casualos } = setup();
+      putItem(casualos.records.get(LIBRARY)!, 1);
+      const stranger = casualos.signIn("someone-else");
+      const { publish, release } = heldWriter(worker);
+
+      const responses = [
+        publish(key, ["JHN.1"]),
+        publish(key, ["JHN.1"]),
+        publish(stranger, ["JHN.1"]),
+      ];
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      release();
+
+      expect((await Promise.all(responses)).map((r) => r.status)).toEqual([
+        200, 200, 403,
+      ]);
     });
 
     it("won't publish into someone else's library", async () => {

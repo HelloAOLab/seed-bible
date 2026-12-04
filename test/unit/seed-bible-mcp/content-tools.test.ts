@@ -293,6 +293,68 @@ describe("adding and publishing content", () => {
     ).toContain("needs at least one passage");
   });
 
+  it("changes many items in one call, saving the ones it can", async () => {
+    const { items } = await callTool("addContentFromLinks", {
+      branding: "c_lib",
+      links: ["a", "b", "c"].map((name) => ({
+        url: `https://example.org/${name}`,
+        title: name.toUpperCase(),
+        description: "",
+        passages: ["John 3"],
+      })),
+      publish: true,
+    });
+    const [a, b, c] = items.map((item: any) => item.id);
+
+    const result = await callTool("updateContent", {
+      branding: "c_lib",
+      items: [
+        { itemId: a, passages: ["John 5"], categories: ["Sermons", "Poetry"] },
+        { itemId: b, title: "Bee" },
+        { itemId: c, passages: ["Hezekiah 3"] },
+        { itemId: "nope", title: "?" },
+        { itemId: a, title: "Again" },
+      ],
+    });
+    expect(result.updated).toMatchObject([
+      { id: a, passages: ["John 5"], categories: ["Sermons"] },
+      { id: b, title: "Bee", passages: ["John 3"] },
+    ]);
+    expect(result.unknownCategories).toEqual(["Poetry"]);
+    expect(result.failed).toEqual([
+      { itemId: c, error: expect.stringContaining("Hezekiah 3") },
+      {
+        itemId: "nope",
+        error: expect.stringContaining('no item with id "nope"'),
+      },
+      { itemId: a, error: expect.stringContaining("more than once") },
+    ]);
+    expect(
+      chapter("JHN.3")
+        .entries.map((entry: any) => entry.title)
+        .sort()
+    ).toEqual(["Bee", "C"]);
+    expect(chapter("JHN.5").entries).toMatchObject([{ title: "A" }]);
+    expect(records.get(LIBRARY, `item.${c}`)).toMatchObject({
+      references: [{ book: "JHN", chapter: 3 }],
+    });
+  });
+
+  it("takes one item’s changes or many, not both", async () => {
+    expect(
+      (
+        await callTool("updateContent", {
+          branding: "c_lib",
+          itemId: "x",
+          items: [{ itemId: "y", title: "Y" }],
+        })
+      ).error
+    ).toContain("not both");
+    expect(
+      (await callTool("updateContent", { branding: "c_lib", title: "Y" })).error
+    ).toContain("Say which item");
+  });
+
   it("adds and removes passages, and publishes what’s waiting for review", async () => {
     const { added } = await callTool("addContent", {
       branding: "c_lib",
@@ -599,6 +661,59 @@ describe("with the import service", () => {
       { contentRecordName: LIBRARY, keys: ["MRK.1"] },
     ]);
     expect(chapter("MRK.1").entries).toHaveLength(1);
+  });
+
+  it("rebuilds once for many changed items, reading only those items", async () => {
+    const { items } = await callTool("addContentFromLinks", {
+      branding: "c_lib",
+      links: ["a", "b", "c"].map((name, i) => ({
+        url: `https://example.org/${name}`,
+        title: name.toUpperCase(),
+        description: "",
+        passages: [`Mark ${i + 1}`],
+      })),
+      publish: true,
+    });
+    const [a, b] = items.map((item: any) => item.id);
+    importer.publishCalls.length = 0;
+    const callsBefore = records.calls.length;
+
+    const result = await callTool("updateContent", {
+      branding: "c_lib",
+      items: [
+        { itemId: a, passages: ["Mark 4"] },
+        { itemId: b, status: "draft" },
+      ],
+    });
+    expect(result.updated.map((item: any) => item.id)).toEqual([a, b]);
+    expect(importer.publishCalls).toHaveLength(1);
+    expect(importer.publishCalls[0]!.keys!.sort()).toEqual([
+      "MRK.1",
+      "MRK.2",
+      "MRK.4",
+    ]);
+    expect(chapter("MRK.1")).toBeUndefined();
+    expect(chapter("MRK.2")).toBeUndefined();
+    expect(chapter("MRK.4").entries).toMatchObject([{ title: "A" }]);
+
+    // The import service lists the library to rebuild it; this server
+    // shouldn't have before saving the two items.
+    const calls = records.calls.slice(callsBefore);
+    const firstSave = calls.findIndex((c) => c.procedure === "recordData");
+    expect(
+      calls
+        .slice(0, firstSave)
+        .filter(
+          (c) =>
+            c.procedure === "listData" && c.input.marker === CONTENT_ITEM_MARKER
+        )
+    ).toEqual([]);
+    expect(
+      calls
+        .slice(0, firstSave)
+        .filter((c) => c.procedure === "getData")
+        .map((c) => c.input.address)
+    ).toEqual(expect.arrayContaining([`item.${a}`, `item.${b}`]));
   });
 
   it("previews and imports a playlist, reading passages from titles", async () => {

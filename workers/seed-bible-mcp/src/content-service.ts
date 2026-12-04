@@ -59,8 +59,15 @@ export interface ContentServiceOptions {
   importService?: { client: ContentImportService; sessionKey: string };
 }
 
-/** Items saved at once by a change to many of them. */
-const PARALLEL_ITEM_WRITES = 6;
+/** Items read or saved at once by a change to many of them. */
+const PARALLEL_ITEM_REQUESTS = 6;
+
+/**
+ * Most items read one by one. The records server lists a library a short
+ * page at a time, one page after another, so for a few items asking for
+ * each (several at once) is much quicker; past this, listing wins.
+ */
+const MAX_ITEMS_READ_BY_ID = 50;
 
 async function inParallel<T, R>(
   values: readonly T[],
@@ -267,6 +274,39 @@ export class ContentService {
     return items.sort((a, b) => b.createdAt - a.createdAt);
   }
 
+  /**
+   * The items a change to `ids` needs. With the import service, publishing
+   * reads the library itself, so only those items are read; without it,
+   * publishing here needs every item, so the whole library is. Ids that
+   * aren't in the library are left out.
+   */
+  async loadItemsFor(
+    recordName: string,
+    ids: readonly string[]
+  ): Promise<ContentItem[]> {
+    const unique = [...new Set(ids)];
+    if (!this.importService || unique.length > MAX_ITEMS_READ_BY_ID) {
+      return this.loadItems(recordName);
+    }
+    const read = await inParallel(
+      unique,
+      PARALLEL_ITEM_REQUESTS,
+      async (id) => {
+        const result = await this.client.getData(
+          recordName,
+          contentItemAddress(id)
+        );
+        if (!result.success) {
+          if (result.errorCode === "data_not_found") return null;
+          fail(result, "read the content library");
+        }
+        const parsed = storedContentItemSchema.safeParse(result.data);
+        return parsed.success ? parsed.data : null;
+      }
+    );
+    return read.filter((item): item is ContentItem => item !== null);
+  }
+
   async chapterIndex(recordName: string): Promise<ContentChapterIndex> {
     try {
       return await readChapterIndex(this.store, recordName);
@@ -279,7 +319,7 @@ export class ContentService {
     recordName: string,
     items: readonly ContentItem[]
   ): Promise<void> {
-    await inParallel(items, PARALLEL_ITEM_WRITES, async (item) => {
+    await inParallel(items, PARALLEL_ITEM_REQUESTS, async (item) => {
       const parsed = storedContentItemSchema.safeParse(item);
       if (!parsed.success) {
         throw new SeedBibleError(
@@ -312,8 +352,10 @@ export class ContentService {
   }
 
   /**
-   * Rebuilds the chapters readers see. `items` is every item in the
-   * library as it is now; `changes` the items before and after this edit.
+   * Rebuilds the chapters readers see. `changes` are the items before and
+   * after this edit. `items` is every item in the library as it is now; it's
+   * only read when publishing here, without the import service, so with the
+   * service it may hold just the changed ones (see {@link loadItemsFor}).
    */
   async publish(
     library: OpenLibrary,
