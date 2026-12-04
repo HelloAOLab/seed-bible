@@ -18,6 +18,8 @@
 
 ### 🔧 Changed
 
+- A new Custom Branding is ready to share from the start: add people from its People screen without choosing "Share with others" first. Its content library belongs to the group too, so every Manager and Editor can change it.
+
 ### 🐛 Fixed
 
 ### 🗑️ Removed

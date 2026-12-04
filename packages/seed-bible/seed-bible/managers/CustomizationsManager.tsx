@@ -2235,12 +2235,25 @@ export function createCustomizationsManager(
       throw new Error("Cannot create a customization while signed out.");
     }
 
+    const name = `Custom Branding ${customizations.value.length + 1}`;
+    // Each one starts in its own studio, so people can be added to it (and
+    // its content library is the studio's) without moving it later.
+    const studio = await os.createStudio(name);
+    if (!studio.success) {
+      throw new CustomizationSharingError(
+        studio.errorCode,
+        `Couldn't create a studio: ${studio.errorMessage}`
+      );
+    }
+    const { studioId } = studio;
+
     const now = Date.now();
     const preset = theme.basePresetTheme.value;
     const variant = buildVariant(preset.name, preset.id);
     const record: SeedBibleCustomization = fillSchemeDefaults({
       id: `customization_${uuid()}`,
-      name: `Custom Branding ${customizations.value.length + 1}`,
+      name,
+      studioId,
       variants: [variant],
       defaultVariantId: variant.id,
       logoUrl: null,
@@ -2253,7 +2266,13 @@ export function createCustomizationsManager(
       extensionSensitiveProxies: {},
     });
 
-    await persist(userId, record);
+    const written = await persist(userId, record);
+    if (!written.success) {
+      throw new Error(
+        `Couldn't save the new customization: ${String(written.errorCode)}`
+      );
+    }
+    studioRoles.value = { ...studioRoles.value, [studioId]: "admin" };
     customizations.value = [...customizations.value, record];
     return record;
   };

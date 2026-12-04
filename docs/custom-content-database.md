@@ -51,7 +51,7 @@ Owners with a website full of content don't even need the links: they enter the 
 
 Each Customization's content gets **its own CasualOS record**, created when the owner presses "Create content library" and owned by them. Its name is generated, e.g. `seedbible-content-{uuid}`. The Customization record itself stays where it is today, in the owner's personal record (`recordName` = their user id).
 
-**Shared Customizations.** A Customization shared from the editor's People screen moves into a CasualOS studio: the Customization record, its files and its proxies live in the record named after the studio, and every studio member can edit them. A library created after that is created in the studio too (`createStudioRecord`), which only studio admins ("Managers") may do; studio members ("Editors") can then edit it. A library created before the share stays owned by the person who created it, since CasualOS can't hand a record over to a studio, so only they can change it.
+**Studio-owned Customizations.** A new Customization starts in a CasualOS studio of its own, with its creator as the studio's admin: the Customization record, its files and its proxies live in the record named after the studio, and every studio member can edit them. Its library is created in the studio too (`createStudioRecord`), which only studio admins ("Managers") may do; studio members ("Editors") can then edit it. Customizations made before this were kept in their creator's own record, and move into a studio when shared from the editor's People screen. A library such an older Customization already had stays owned by the person who created it, since CasualOS can't hand a record over to a studio, so only they can change it.
 
 Why a separate record rather than the owner's personal one:
 
