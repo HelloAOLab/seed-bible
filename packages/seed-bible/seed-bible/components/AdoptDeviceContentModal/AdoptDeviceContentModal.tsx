@@ -17,7 +17,7 @@ const KIND_ORDER: readonly DeviceContentKind[] = [
   "bookmarks",
 ];
 
-/** "highlights", "highlights and notes", "highlights, notes and bookmarks". */
+/** "highlights", "highlights and notes", "highlights, notes, and bookmarks" in English. */
 function contentLabel(
   kinds: ReadonlySet<DeviceContentKind>,
   t: ReturnType<typeof useI18n>["t"],

@@ -154,6 +154,14 @@ export interface BookmarksManager {
   ensureLoaded: () => Promise<boolean>;
 
   /**
+   * Whether bookmarks made while signed out can be kept on this device. False
+   * when the browser has no device storage or it has failed: then a signed-out
+   * change would be lost on reload, so it is refused and the user should sign
+   * in instead.
+   */
+  canKeepSignedOut: () => boolean;
+
+  /**
    * Creates a bookmark at the given chapter. Returns the new bookmark, or null
    * when nothing was written: the record never loaded, the name is blank, or
    * the user is already at {@link MAX_BOOKMARKS}.
@@ -617,6 +625,7 @@ export function createBookmarksManager(
     },
     getBookmarksForLocation,
     ensureLoaded,
+    canKeepSignedOut: () => !inMemoryOnly,
     createBookmark,
     moveBookmark,
     updateBookmark,

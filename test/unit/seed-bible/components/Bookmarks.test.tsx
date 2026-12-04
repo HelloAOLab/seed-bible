@@ -448,17 +448,41 @@ describe("bookmarks", () => {
     });
 
     it("lets a signed-out visitor place a bookmark without signing in", async () => {
-      const loginSpy = vi.spyOn(state.login, "login");
-
       const modal = await openModal();
       await click(button(modal, ".sb-bookmark-picker-save"));
 
-      expect(loginSpy).not.toHaveBeenCalled();
+      expect(state.login.isLoginOpen.value).toBe(false);
       expect(state.bookmarks.bookmarks.value).toEqual([
         expect.objectContaining({ name: "My bookmark", ...AAB_GEN_1 }),
       ]);
       // Kept on the device; there is no account to send it to.
       expect(recordData).not.toHaveBeenCalled();
+    });
+
+    it("asks a signed-out visitor to sign in where the browser can't keep bookmarks", async () => {
+      // No device store, and the test environment has no IndexedDB, so
+      // bookmarks could only be held in memory and would be lost on reload.
+      expect(typeof indexedDB).toBe("undefined");
+      const noStorage = await createTestSeedBibleState();
+      try {
+        const opening = openBookmarkModal(noStorage, AAB_GEN_1);
+        await vi.waitFor(() =>
+          expect(noStorage.login.isLoginOpen.value).toBe(true)
+        );
+        expect(noStorage.modals.modals.value).toEqual([]);
+
+        await act(async () => {
+          await noStorage.login.cancelLogin();
+          await opening;
+        });
+
+        // Declining sign-in opens nothing that could only fail to save.
+        expect(noStorage.modals.modals.value).toEqual([]);
+      } finally {
+        noStorage.bookmarks.sync.dispose();
+        noStorage.highlights.sync.dispose();
+        noStorage.annotations.sync.dispose();
+      }
     });
 
     it("does not open over a record it could not read", async () => {
