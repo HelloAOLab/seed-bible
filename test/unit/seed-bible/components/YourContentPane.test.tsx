@@ -1171,6 +1171,19 @@ describe("YourContentPane", () => {
       expect(rows()).toHaveLength(0);
     });
 
+    it("shows the bookmarks a signed-out visitor made on this device", async () => {
+      const { state } = createState({ userId: null });
+      await act(async () => {
+        await state.bookmarks.createBookmark(
+          { name: "Sermon prep", colorId: "orange" },
+          { translationId: "BSB", bookId: "JHN", chapterNumber: 3 }
+        );
+      });
+      await renderWithBookmarks(state);
+
+      expect(names()).toEqual(["Sermon prep"]);
+    });
+
     it("asks before deleting a bookmark, then deletes it", async () => {
       const { state, openModal, savedBookmarks } = createState({
         bookmarks: [

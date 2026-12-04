@@ -8,21 +8,43 @@ import { Button } from "../Button/Button";
 /** The id every sign-in shares, so only one prompt is ever open. */
 const MODAL_ID = "adopt-device-content";
 
-export type DeviceContentKind = "highlights" | "notes";
+export type DeviceContentKind = "highlights" | "notes" | "bookmarks";
 
-/** Wording for what the device is holding, per combination of kinds. */
+/** The order kinds are named in, whichever sync manager asked first. */
+const KIND_ORDER: readonly DeviceContentKind[] = [
+  "highlights",
+  "notes",
+  "bookmarks",
+];
+
+/** "highlights", "highlights and notes", "highlights, notes and bookmarks". */
 function contentLabel(
   kinds: ReadonlySet<DeviceContentKind>,
-  t: ReturnType<typeof useI18n>["t"]
+  t: ReturnType<typeof useI18n>["t"],
+  language: string
 ): string {
-  if (kinds.size === 2) {
-    return t("adopt-device-content-kind-both", {
-      defaultValue: "highlights and notes",
-    });
+  const labels = KIND_ORDER.filter((kind) => kinds.has(kind)).map((kind) => {
+    switch (kind) {
+      case "highlights":
+        return t("adopt-device-content-kind-highlights", {
+          defaultValue: "highlights",
+        });
+      case "notes":
+        return t("adopt-device-content-kind-notes", { defaultValue: "notes" });
+      case "bookmarks":
+        return t("adopt-device-content-kind-bookmarks", {
+          defaultValue: "bookmarks",
+        });
+    }
+  });
+  try {
+    return new Intl.ListFormat(language, {
+      style: "long",
+      type: "conjunction",
+    }).format(labels);
+  } catch {
+    return labels.join(", ");
   }
-  return kinds.has("notes")
-    ? t("adopt-device-content-kind-notes", { defaultValue: "notes" })
-    : t("adopt-device-content-kind-highlights", { defaultValue: "highlights" });
 }
 
 export function AdoptDeviceContentModalContent(props: {
@@ -30,14 +52,14 @@ export function AdoptDeviceContentModalContent(props: {
   onChoose: (choice: AdoptionChoice) => void;
 }) {
   const { kinds, onChoose } = props;
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   return (
     <div className="sb-adopt-device-content">
       <p>
         {t("adopt-device-content-message", {
           defaultValue:
             "This device is storing {{content}} that are not associated with any account. Do you want to add them to your account?",
-          content: contentLabel(kinds, t),
+          content: contentLabel(kinds, t, language),
         })}
       </p>
       <div className="sb-adopt-device-content-actions">
@@ -55,8 +77,8 @@ export function AdoptDeviceContentModalContent(props: {
 /**
  * One prompt per sign-in, shared by every sync manager that asks.
  *
- * Callers arrive independently (highlights and notes each run their own
- * adoption effect), so the first opens the dialog and later ones join it:
+ * Callers arrive independently (highlights, notes and bookmarks each run
+ * their own adoption effect), so the first opens the dialog and later ones join it:
  * `openModal` upserts by id, which re-renders the body with every kind named.
  * All callers get the same answer. Closing the dialog any other way resolves
  * `keep`, so a dismissed prompt never blocks the sign-in sync pass.

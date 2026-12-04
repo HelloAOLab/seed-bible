@@ -172,6 +172,10 @@ export default defineConfig([
             "3-psalms",
             "4-psalms",
             "5-psalms",
+            // No longer used: the sign-in prompt now lists kinds with
+            // Intl.ListFormat. Kept until translators drop it from every
+            // locale, since only en.json is edited here.
+            "adopt-device-content-kind-both",
 
             // Colors
             "color-emerald",

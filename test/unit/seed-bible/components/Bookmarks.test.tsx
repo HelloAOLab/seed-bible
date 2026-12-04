@@ -447,16 +447,18 @@ describe("bookmarks", () => {
       }
     });
 
-    it("asks a signed-out visitor to sign in first", async () => {
-      const loginSpy = vi.spyOn(state.login, "login").mockResolvedValue(null);
-      const openModalSpy = vi.spyOn(state.modals, "openModal");
+    it("lets a signed-out visitor place a bookmark without signing in", async () => {
+      const loginSpy = vi.spyOn(state.login, "login");
 
-      await act(async () => {
-        await openBookmarkModal(state, AAB_GEN_1);
-      });
+      const modal = await openModal();
+      await click(button(modal, ".sb-bookmark-picker-save"));
 
-      expect(loginSpy).toHaveBeenCalledTimes(1);
-      expect(openModalSpy).not.toHaveBeenCalled();
+      expect(loginSpy).not.toHaveBeenCalled();
+      expect(state.bookmarks.bookmarks.value).toEqual([
+        expect.objectContaining({ name: "My bookmark", ...AAB_GEN_1 }),
+      ]);
+      // Kept on the device; there is no account to send it to.
+      expect(recordData).not.toHaveBeenCalled();
     });
 
     it("does not open over a record it could not read", async () => {
