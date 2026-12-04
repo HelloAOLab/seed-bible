@@ -3,7 +3,11 @@ import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
 import { Button } from "../Button/Button";
 import { MaterialIcon } from "../icons";
-import { brandLinkFallbackLabel, brandLinkIcon } from "./brandLinkIcon";
+import {
+  brandLinkFallbackLabel,
+  brandLinkIcon,
+  type BrandLinkIcon,
+} from "./brandLinkIcon";
 
 export type BrandAboutCardProps = {
   customization: Pick<
@@ -26,6 +30,29 @@ export function brandAddressMapUrl(address: string): string {
 export function brandPhoneHref(phone: string): string | null {
   const dialable = phone.replace(/[^\d+]/g, "");
   return dialable.replace(/\D/g, "").length >= 3 ? `tel:${dialable}` : null;
+}
+
+function LinkIcon(props: { icon: BrandLinkIcon }) {
+  const { icon } = props;
+  if (icon.kind === "symbol") {
+    return (
+      <MaterialIcon className="sb-brand-about-link-icon" aria-hidden="true">
+        {icon.name}
+      </MaterialIcon>
+    );
+  }
+  return (
+    <span className="sb-brand-about-link-icon" aria-hidden="true">
+      <svg
+        className="sb-brand-about-link-logo"
+        viewBox="0 0 24 24"
+        focusable="false"
+        data-logo={icon.logo.slug}
+      >
+        <path d={icon.logo.path} />
+      </svg>
+    </span>
+  );
 }
 
 /**
@@ -96,12 +123,7 @@ export function BrandAboutCard(props: BrandAboutCardProps) {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    <MaterialIcon
-                      className="sb-brand-about-link-icon"
-                      aria-hidden="true"
-                    >
-                      {brandLinkIcon(link.url)}
-                    </MaterialIcon>
+                    <LinkIcon icon={brandLinkIcon(link.url)} />
                     <span className="sb-brand-about-link-label" dir="auto">
                       {link.label.trim() || brandLinkFallbackLabel(link.url)}
                     </span>

@@ -55,25 +55,47 @@ function brand(
 }
 
 describe("brandLinkIcon", () => {
+  const logoOf = (url: string) => {
+    const icon = brandLinkIcon(url);
+    return icon.kind === "logo" ? icon.logo.slug : null;
+  };
+  const symbolOf = (url: string) => {
+    const icon = brandLinkIcon(url);
+    return icon.kind === "symbol" ? icon.name : null;
+  };
+
   it.each([
-    ["https://www.youtube.com/@riverside", "smart_display"],
-    ["https://youtu.be/abc", "smart_display"],
-    ["https://podcasts.apple.com/us/podcast/x/id1", "podcasts"],
-    ["https://open.spotify.com/show/abc", "podcasts"],
+    ["https://m.facebook.com/riverside", "facebook"],
+    ["https://www.instagram.com/riverside", "instagram"],
+    ["https://x.com/riverside", "x"],
+    // Twitter's old address gets its new logo.
+    ["https://twitter.com/riverside", "x"],
+    ["https://www.youtube.com/@riverside", "youtube"],
+    ["https://youtu.be/abc", "youtube"],
+    ["https://podcasts.apple.com/us/podcast/x/id1", "applepodcasts"],
+    ["https://open.spotify.com/show/abc", "spotify"],
+  ])("gives %s the %s logo", (url, slug) => {
+    expect(logoOf(url)).toBe(slug);
+  });
+
+  it.each([
+    ["https://www.buzzsprout.com/123", "podcasts"],
+    // A giving site gets the giving icon, not its company's logo.
     ["https://tithe.ly/give?c=1", "volunteer_activism"],
-    ["https://www.instagram.com/riverside", "groups"],
-    ["https://m.facebook.com/riverside", "groups"],
+    ["https://www.paypal.com/donate/?id=1", "volunteer_activism"],
     ["https://www.eventbrite.com/e/123", "event"],
     ["https://maps.apple.com/?q=church", "location_on"],
+    ["https://www.linkedin.com/company/riverside", "groups"],
     ["https://riverside.example.org/give", "volunteer_activism"],
     ["https://riverside.example.org/events/easter", "event"],
     ["https://riverside.example.org/about", "link"],
+    ["not a web address", "link"],
   ])("gives %s the %s icon", (url, icon) => {
-    expect(brandLinkIcon(url)).toBe(icon);
+    expect(symbolOf(url)).toBe(icon);
   });
 
   it("doesn't match a site whose name only ends like a known one", () => {
-    expect(brandLinkIcon("https://notyoutube.com/watch")).toBe("link");
+    expect(symbolOf("https://notyoutube.com/watch")).toBe("link");
   });
 });
 
@@ -120,11 +142,21 @@ describe("BrandAboutCard", () => {
     ).toBe("https://riverside.example.org/");
     const links = Array.from(
       container.querySelectorAll<HTMLAnchorElement>(".sb-brand-about-link")
-    ).map((link) => [link.textContent, link.getAttribute("href")]);
+    ).map((link) => [
+      link
+        .querySelector(".sb-brand-about-link-logo")
+        ?.getAttribute("data-logo"),
+      link.textContent,
+      link.getAttribute("href"),
+    ]);
     expect(links).toEqual([
-      ["smart_displaySunday livestreamopen_in_new", "https://youtube.com/@r"],
+      ["youtube", "Sunday livestreamopen_in_new", "https://youtube.com/@r"],
       // No label: named after its site.
-      ["groupsinstagram.comopen_in_new", "https://www.instagram.com/riverside"],
+      [
+        "instagram",
+        "instagram.comopen_in_new",
+        "https://www.instagram.com/riverside",
+      ],
     ]);
     const contact = container.querySelector(".sb-brand-about-contact")!;
     expect(
@@ -147,6 +179,20 @@ describe("BrandAboutCard", () => {
     expect(container.querySelector(".sb-brand-about-website")).toBeNull();
     expect(container.querySelector(".sb-brand-about-links")).toBeNull();
     expect(container.querySelector(".sb-brand-about-contact")).toBeNull();
+  });
+
+  it("shows a generic icon for a link to a site with no logo", () => {
+    renderCard(
+      brand({
+        about: {
+          links: [{ label: "Give", url: "https://riverside.example.org/give" }],
+        },
+      })
+    );
+
+    const link = container.querySelector(".sb-brand-about-link")!;
+    expect(link.querySelector(".sb-brand-about-link-logo")).toBeNull();
+    expect(link.textContent).toBe("volunteer_activismGiveopen_in_new");
   });
 
   it("shows a phone number too short to dial as plain text", () => {

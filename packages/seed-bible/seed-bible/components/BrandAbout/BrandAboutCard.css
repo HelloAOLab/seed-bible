@@ -93,6 +93,27 @@ h2.sb-brand-about-name {
   color: var(--sb-primary-color);
 }
 
+/* The same box as a Material Symbols icon, so logos and symbols line up. */
+span.sb-brand-about-link-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  width: 1.5rem;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  height: 1.5rem;
+}
+
+/* Smaller than the box: solid logos look heavier than outlined symbols. */
+.sb-brand-about-link-logo {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  width: 1.125rem;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  height: 1.125rem;
+  fill: currentColor;
+}
+
 .sb-brand-about-link-label {
   flex: 1;
   min-width: 0;
