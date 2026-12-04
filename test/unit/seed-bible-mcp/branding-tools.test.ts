@@ -1,10 +1,9 @@
 // @vitest-environment node
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import {
-  CUSTOMIZATION_MARKER,
-  lightenColor,
-} from "../../../workers/seed-bible-mcp/src/branding";
+import {} from "../../../workers/seed-bible-mcp/src/branding";
+import { CUSTOMIZATION_MARKER } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
+import { lightenColor } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import { createBibleMcpServer } from "../../../workers/seed-bible-mcp/src/mcp";
 import { FakeRecordsServer } from "./harness";
 

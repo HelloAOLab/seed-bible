@@ -469,7 +469,7 @@ ${accountEndpointUrl ? accountSection(accountEndpointUrl) : ""}
   <p>References can name four translations directly: the <strong>Berean Standard Bible</strong> (BSB, the default), the <strong>World English Bible</strong> (WEB), the <strong>Westminster Leningrad Codex</strong> (Hebrew Old Testament), and the <strong>SBL Greek New Testament</strong>. Your assistant can also search more than 1,000 other translations in hundreds of languages and read from any of them.</p>
 
   <footer>
-    <p>The Seed Bible MCP is made by <a href="https://helloao.org">HelloAO</a> and uses the <a href="https://bible.helloao.org">Free Use Bible API</a>. Read the Bible on <a href="https://seedbible.org">seedbible.org</a>. Source code on <a href="https://github.com/HelloAOLab/bible-api/tree/main/packages/seed-bible-mcp">GitHub</a>.</p>
+    <p>The Seed Bible MCP is made by <a href="https://helloao.org">HelloAO</a> and uses the <a href="https://bible.helloao.org">Free Use Bible API</a>. Read the Bible on <a href="https://seedbible.org">seedbible.org</a>. Source code on <a href="https://github.com/HelloAOLab/seed-bible/tree/develop/workers/seed-bible-mcp">GitHub</a>.</p>
   </footer>
 </main>
 <script>

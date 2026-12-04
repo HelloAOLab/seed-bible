@@ -22,11 +22,6 @@ export interface Env {
    * and publishing goes through its single writer.
    */
   CONTENT_IMPORT_URL?: string;
-  /**
-   * A YouTube Data API key, for reading playlists when there's no
-   * content import service (set with `wrangler secret put YOUTUBE_API_KEY`).
-   */
-  YOUTUBE_API_KEY?: string;
 }
 
 export default {
@@ -37,7 +32,6 @@ export default {
       recordsEndpoint: env.SEED_BIBLE_RECORDS_ENDPOINT,
       seedBibleOrigin: env.SEED_BIBLE_ORIGIN,
       contentImportUrl: env.CONTENT_IMPORT_URL,
-      youtubeApiKey: env.YOUTUBE_API_KEY,
     });
   },
 };

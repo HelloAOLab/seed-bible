@@ -1,12 +1,13 @@
 // @vitest-environment node
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { CUSTOMIZATION_MARKER } from "../../../workers/seed-bible-mcp/src/branding";
+import {} from "../../../workers/seed-bible-mcp/src/branding";
+import { CUSTOMIZATION_MARKER } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import {
   CONTENT_CHAPTER_MARKER,
   CONTENT_ITEM_MARKER,
   CONTENT_LIBRARY_MARKER,
-} from "../../../workers/seed-bible-mcp/src/content-library";
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/schema";
 import {
   createBibleMcpServer,
   type BibleMcpOptions,
@@ -221,7 +222,7 @@ describe("adding and publishing content", () => {
     });
     expect(first.added).toMatchObject({
       status: "draft",
-      passages: ["Psalm 23"],
+      passages: ["Psalms 23"],
     });
     expect(chapter("PSA.23")).toBeUndefined();
     expect(
@@ -508,7 +509,7 @@ describe("adding links", () => {
     });
     expect(byTitle["The Shepherd"]).toMatchObject({
       categories: ["Worship"],
-      passages: ["Psalm 23"],
+      passages: ["Psalms 23"],
     });
     expect(byTitle.Untitled.status).toBe("needs_review");
     expect(result.needPassages).toEqual([byTitle.Untitled.id]);
@@ -711,77 +712,7 @@ describe("with the import service", () => {
   });
 });
 
-describe("reading playlists with a YouTube key", () => {
-  it("reads the playlist from the YouTube Data API", async () => {
-    const requested: string[] = [];
-    const youtube: typeof fetch = async (input, init) => {
-      const url = new URL(String(input));
-      if (url.hostname !== "www.googleapis.com") {
-        return records.fetch(input, init);
-      }
-      requested.push(url.pathname + url.search);
-      expect(url.searchParams.get("key")).toBe("yt-key");
-      if (url.pathname.endsWith("/playlists")) {
-        return Response.json({
-          items: [{ snippet: { title: "Romans", channelTitle: "Grace" } }],
-        });
-      }
-      const page = url.searchParams.get("pageToken");
-      return Response.json(
-        page
-          ? {
-              items: [
-                {
-                  snippet: {
-                    title: "Chapter 2",
-                    position: 1,
-                    videoOwnerChannelTitle: "Grace",
-                    resourceId: { videoId: "r2" },
-                  },
-                  status: { privacyStatus: "public" },
-                },
-              ],
-            }
-          : {
-              nextPageToken: "next",
-              items: [
-                {
-                  snippet: {
-                    title: "Chapter 1",
-                    position: 0,
-                    videoOwnerChannelTitle: "Grace",
-                    resourceId: { videoId: "r1" },
-                    thumbnails: {
-                      high: {
-                        url: "https://i.ytimg.com/r1.jpg",
-                      },
-                    },
-                  },
-                },
-                {
-                  snippet: {
-                    title: "Private video",
-                    resourceId: { videoId: "gone" },
-                  },
-                  status: { privacyStatus: "private" },
-                },
-              ],
-            }
-      );
-    };
-    await connect({ fetch: youtube, youtubeApiKey: "yt-key" });
-    const preview = await callTool("importYouTubePlaylist", {
-      branding: "c_lib",
-      playlist: "PLromans00001",
-      preview: true,
-    });
-    expect(preview.videos).toEqual([
-      { videoId: "r1", title: "Chapter 1", passages: ["Romans 1"] },
-      { videoId: "r2", title: "Chapter 2", passages: ["Romans 2"] },
-    ]);
-    expect(requested).toHaveLength(3);
-  });
-
+describe("without the import service", () => {
   it("says when playlists can’t be read", async () => {
     expect(
       (

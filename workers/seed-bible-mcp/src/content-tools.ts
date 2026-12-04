@@ -7,38 +7,37 @@ import { SeedBibleError } from "./branding-service";
 import {
   ACTIVE_IMPORT_STATUSES,
   MAX_IMPORT_ITEMS,
-  parsePlaylistId,
   type ImportItemInput,
   type ImportProgress,
-} from "./content-import";
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import {
   CONTENT_ITEM_STATUSES,
-  MAX_AUTHOR_LENGTH,
-  MAX_CATEGORY_NAME_LENGTH,
   MAX_CONTENT_DESCRIPTION_LENGTH,
   MAX_CONTENT_TITLE_LENGTH,
   MAX_CONTENT_URL_LENGTH,
-  chapterCoverage,
-  countPublishedChapters,
-  normalizeContentUrl,
-  sliceReferenceByChapter,
-  toReference,
   type ContentCategory,
   type ContentItem,
   type ContentItemStatus,
   type ContentLibraryManifest,
   type ContentReference,
-} from "./content-library";
-import type { ContentService, OpenLibrary } from "./content-service";
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/schema";
+import { MAX_AUTHOR_LENGTH, MAX_CATEGORY_NAME_LENGTH } from "./content-library";
 import {
-  findPassagesInText,
-  findTitlePassages,
-  formatPassage,
-  parsePassage,
+  chapterCoverage,
+  countPublishedChapters,
+  sliceReferenceByChapter,
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/chapterIndex";
+import { normalizeContentUrl } from "../../../packages/seed-bible/seed-bible/managers/customContent/normalizeUrl";
+import type { ContentService, OpenLibrary } from "./content-service";
+import { findReferencesInText } from "../../../packages/seed-bible/seed-bible/managers/customContent/explicitReferences";
+import {
+  formatContentReference,
   parsePassages,
-  singleBookNamed,
-  type Passage,
-} from "./scripture";
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/passages";
+import {
+  mapPlaylistVideos,
+  parsePlaylistId,
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/youtubePlaylist";
 
 function json(value: unknown) {
   return {
@@ -104,8 +103,13 @@ const itemIdsParam = z
 
 // --- Describing things ---
 
-function formatReference(reference: ContentReference): string {
-  return formatPassage(reference);
+function formatReference(
+  reference: Pick<
+    ContentReference,
+    "book" | "chapter" | "endChapter" | "verse" | "endVerse"
+  >
+): string {
+  return formatContentReference(reference);
 }
 
 function categoryNames(
@@ -171,7 +175,7 @@ function describeImport(progress: ImportProgress | null) {
   return {
     id: progress.id,
     status: progress.status,
-    active: ACTIVE_IMPORT_STATUSES.has(progress.status),
+    active: ACTIVE_IMPORT_STATUSES.includes(progress.status),
     total: progress.total,
     waiting: progress.queued,
     working: progress.running,
@@ -224,15 +228,20 @@ function resolveCategories(
   return { ids, unknown };
 }
 
+/** Typed passages, as the app's content editor reads them. */
 function readPassages(texts: readonly string[]): {
   references: ContentReference[];
   unrecognized: string[];
 } {
-  const { passages, unrecognized } = parsePassages(texts);
-  return {
-    references: passages.map((p) => toReference(p, "owner")),
-    unrecognized,
-  };
+  return parsePassages(texts.join("\n"));
+}
+
+/** One typed passage, or null when it isn't exactly one. */
+function readPassage(text: string): ContentReference | null {
+  const { references, unrecognized } = parsePassages(text);
+  return references.length === 1 && unrecognized.length === 0
+    ? references[0]!
+    : null;
 }
 
 function checkUrl(raw: string): string {
@@ -283,7 +292,7 @@ function findItem(items: readonly ContentItem[], id: string): ContentItem {
 }
 
 /** Whether an item covers any part of `passage`. */
-function coversPassage(item: ContentItem, passage: Passage): boolean {
+function coversPassage(item: ContentItem, passage: ContentReference): boolean {
   const wanted = sliceReferenceByChapter(passage);
   return item.references.some((reference) =>
     sliceReferenceByChapter(reference).some((slice) =>
@@ -335,7 +344,7 @@ export function registerContentTools(
   options: ContentToolsOptions
 ): void {
   const { service } = options;
-  const hasImportService = !!service.importClient;
+  const hasImportService = service.hasImportService;
 
   /** Saves changed items, then rebuilds the chapters they're on. */
   const saveAndPublish = async (
@@ -403,7 +412,7 @@ export function registerContentTools(
               .sort((a, b) => b[1] - a[1])
               .slice(0, 10)
               .map(([key, count]) => ({
-                chapter: formatPassage({
+                chapter: formatReference({
                   book: key.slice(0, key.lastIndexOf(".")),
                   chapter: Number(key.slice(key.lastIndexOf(".") + 1)),
                 }),
@@ -413,7 +422,7 @@ export function registerContentTools(
           ...(hasImportService
             ? { currentImport: describeImport(active) }
             : {}),
-          canImportPlaylists: service.canReadPlaylists,
+          canImportPlaylists: service.hasImportService,
         };
       })
   );
@@ -697,7 +706,7 @@ export function registerContentTools(
           matches = matches.filter((i) => i.categoryIds.includes(ids[0]!));
         }
         if (passage) {
-          const wanted = parsePassage(passage);
+          const wanted = readPassage(passage);
           if (!wanted) {
             throw new ContentInputError(
               `"${passage}" isn't a Bible passage this server recognizes. Try a form like "John 3" or "Romans 8:28".`
@@ -827,9 +836,7 @@ export function registerContentTools(
         const references =
           passages.references.length > 0
             ? passages.references
-            : findPassagesInText(`${title}\n${description}`).map((p) =>
-                toReference(p, "explicit")
-              );
+            : findReferencesInText(`${title}\n${description}`);
         const publish = !!input.publish && references.length > 0;
         const now = service.now();
         const item: ContentItem = {
@@ -962,9 +969,9 @@ export function registerContentTools(
         if (input.removePassages?.length) {
           const remove = new Set(
             input.removePassages.map((text) => {
-              const passage = parsePassage(text);
+              const passage = readPassage(text);
               if (!passage) unrecognized.push(text);
-              return passage ? formatPassage(passage) : text;
+              return passage ? formatReference(passage) : text;
             })
           );
           after.references = after.references.filter(
@@ -1326,9 +1333,7 @@ export function registerContentTools(
           const references =
             e.references.length > 0
               ? e.references
-              : findPassagesInText(`${title}\n${description}`).map((p) =>
-                  toReference(p, "explicit")
-                );
+              : findReferencesInText(`${title}\n${description}`);
           const author =
             e.link.author?.trim() || preview?.author || input.author?.trim();
           return {
@@ -1432,9 +1437,10 @@ export function registerContentTools(
         const inLibrary = new Set(
           items.map((i) => normalizeContentUrl(i.url)).filter(Boolean)
         );
-        const playlistBook = singleBookNamed(playlist.title);
+        // Passages read from each video's title, as the app's playlist import reads them.
+        const fromTitles = mapPlaylistVideos(playlist);
         const unrecognizedPassages: string[] = [];
-        const videos = playlist.videos.map((video) => {
+        const videos = playlist.videos.map((video, i) => {
           const given =
             input.passages?.[video.videoId] ?? input.passages?.[video.url];
           let references: ContentReference[];
@@ -1445,9 +1451,7 @@ export function registerContentTools(
             references = read.references;
             source = "given";
           } else {
-            references = findTitlePassages(video.title, playlistBook).map((p) =>
-              toReference(p, "explicit")
-            );
+            references = fromTitles[i]!.references;
             source = references.length > 0 ? "title" : "none";
           }
           return {

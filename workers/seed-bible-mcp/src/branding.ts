@@ -1,279 +1,64 @@
-// Seed Bible Custom Brandings ("customizations" in Seed Bible's code): how
-// they're stored, and the edits the MCP tools make to them. This mirrors
-// `CustomizationsManager` and `ThemeManager` in the Seed Bible app
-// (https://github.com/HelloAOLab/seed-bible), so a branding edited here looks
-// and behaves the same as one edited in the app.
+// Seed Bible Custom Brandings ("customizations" in the app's code): reading
+// them by the app's own rules (`customizationModel`, `ThemeManager`), and the
+// edits the MCP tools make to them.
 //
 // Edits always start from the record as stored and only change the fields
-// they're about, so fields this file doesn't know about (written by a newer
-// version of the app) are kept.
+// they're about, so fields a newer app writes are kept when this worker saves.
 
-/** The marker every Custom Branding record carries. */
-export const CUSTOMIZATION_MARKER = "publicRead:seedBibleCustomization";
+import {
+  buildCustomFontValue,
+  CUSTOMIZATION_COLOR_FIELDS,
+  CUSTOMIZATION_COLOR_GROUPS,
+  CUSTOMIZATION_FONT_FIELDS,
+  CUSTOMIZATION_FONT_PRESETS,
+  CUSTOMIZATION_ICON_IDS,
+  DEFAULT_ROLE_FIELD_MAP,
+  fillSchemeDefaults,
+  getThemeDefaultRole,
+  lightenColor,
+  NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
+  parseCustomization as parseAppCustomization,
+  SECONDARY_LIGHTEN_AMOUNT,
+  TERTIARY_LIGHTEN_AMOUNT,
+  type VariantDefaultRole,
+} from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
+import {
+  DARK_THEME,
+  DEFAULT_HIGHLIGHT_IDS,
+  LIGHT_THEME,
+  type BibleTheme,
+  type ThemeColorKey,
+  type ThemeFontFamilyKey,
+  type ThemeHighlightColor,
+} from "../../../packages/seed-bible/seed-bible/managers/ThemeManager";
 
 export const SEED_BIBLE_ORIGIN = "https://seedbible.org";
 
-/** Theme colors a Custom Branding can set, grouped as in the app's editor. */
-export const COLOR_GROUPS = [
-  {
-    id: "brand",
-    title: "Brand",
-    fields: [
-      { key: "primaryColor", label: "Primary" },
-      { key: "primaryFontColor", label: "Primary text" },
-      { key: "secondaryColor", label: "Secondary" },
-      { key: "secondaryFontColor", label: "Secondary text" },
-      { key: "tertiaryColor", label: "Tertiary" },
-      { key: "linkColor", label: "Link" },
-      { key: "linkVisitedColor", label: "Visited link" },
-      { key: "dangerColor", label: "Danger" },
-      { key: "dangerFontColor", label: "Danger text" },
-    ],
-  },
-  {
-    id: "surfaces",
-    title: "Surfaces",
-    fields: [
-      { key: "background", label: "App background" },
-      { key: "readerBackground", label: "Reader background" },
-      { key: "sidebarBackground", label: "Sidebar background" },
-      {
-        key: "readerToolbarBackground",
-        label: "Reader toolbar background",
-      },
-      {
-        key: "readerToolbarFloatingButtonBackground",
-        label: "Floating button background",
-      },
-      { key: "dividerColor", label: "Divider" },
-    ],
-  },
-  {
-    id: "text",
-    title: "Text",
-    fields: [
-      { key: "fontColor", label: "Text" },
-      { key: "readerFontColor", label: "Reader text" },
-      { key: "sidebarFontColor", label: "Sidebar text" },
-      { key: "bookTitleFontColor", label: "Book title" },
-      { key: "chapterHeadingFontColor", label: "Chapter heading" },
-      { key: "verseFontColor", label: "Verse" },
-      { key: "hebrewSubtitleFontColor", label: "Hebrew subtitle" },
-      { key: "readerToolbarFontColor", label: "Reader toolbar text" },
-      {
-        key: "readerToolbarFloatingButtonFontColor",
-        label: "Floating button text",
-      },
-    ],
-  },
-  {
-    id: "selection",
-    title: "Verse selection",
-    fields: [
-      {
-        key: "selectedVerseTextDecorationColor",
-        label: "Selected verse decoration",
-      },
-    ],
-  },
-] as const;
-
-export type ColorKey = (typeof COLOR_GROUPS)[number]["fields"][number]["key"];
-export const COLOR_KEYS: readonly ColorKey[] = COLOR_GROUPS.flatMap((g) =>
-  g.fields.map((f) => f.key)
-);
-
-export const FONT_FIELDS = [
-  { key: "fontFamily", label: "Default" },
-  { key: "bookTitleFontFamily", label: "Book title" },
-  { key: "chapterHeadingFontFamily", label: "Chapter heading" },
-  { key: "verseFontFamily", label: "Verse" },
-  { key: "hebrewSubtitleFontFamily", label: "Hebrew subtitle" },
-] as const;
-export type FontKey = (typeof FONT_FIELDS)[number]["key"];
-export const FONT_KEYS: readonly FontKey[] = FONT_FIELDS.map((f) => f.key);
-
-export const FONT_PRESETS = [
-  { name: "Newsreader", value: "Newsreader, serif" },
-  { name: "System UI", value: "system-ui, sans-serif" },
-  { name: "Roboto", value: "Roboto, sans-serif" },
-  { name: "Open Sans", value: "Open Sans, sans-serif" },
-  { name: "Playfair Display", value: "Playfair Display, serif" },
-  { name: "Cormorant Garamond", value: "Cormorant Garamond, serif" },
-  { name: "Plus Jakarta Sans", value: "Plus Jakarta Sans, sans-serif" },
-] as const;
-
-export const HIGHLIGHT_IDS = [
-  "yellow",
-  "green",
-  "cyan",
-  "blue",
-  "red",
-  "magenta",
-  "pink",
-  "purple",
-  "orange",
-  "cream",
-  "gray",
-  "tan",
-] as const;
-export type HighlightId = (typeof HIGHLIGHT_IDS)[number];
+export const COLOR_KEYS: readonly ThemeColorKey[] =
+  CUSTOMIZATION_COLOR_FIELDS.map((f) => f.key);
+export const FONT_KEYS: readonly ThemeFontFamilyKey[] =
+  CUSTOMIZATION_FONT_FIELDS.map((f) => f.key);
 
 export const HIGHLIGHT_FIELDS = [
   "color",
   "fontColor",
   "wordsOfJesusFontColor",
-] as const;
+] as const satisfies readonly (keyof ThemeHighlightColor)[];
 export type HighlightField = (typeof HIGHLIGHT_FIELDS)[number];
 export type HighlightColors = Partial<Record<HighlightField, string>>;
 
-/** App icons a Custom Branding can replace with its own SVG. */
-export const ICON_IDS = [
-  "books",
-  "search",
-  "today",
-  "share",
-  "chat",
-  "discover",
-] as const;
-export type IconId = (typeof ICON_IDS)[number];
-
-export const MAX_ICON_BYTES = 256 * 1024;
 export const MAX_LOGO_BYTES = 5 * 1024 * 1024;
 
-export interface BaseTheme {
-  id: "light" | "dark";
-  name: string;
-  colors: Record<ColorKey, string>;
-  fonts: Record<FontKey, string>;
-  highlightColors: Record<HighlightId, Required<HighlightColors>>;
-}
-
-function highlights(
-  entries: [HighlightId, string, string, string][]
-): Record<HighlightId, Required<HighlightColors>> {
-  return Object.fromEntries(
-    entries.map(([id, color, fontColor, wordsOfJesusFontColor]) => [
-      id,
-      { color, fontColor, wordsOfJesusFontColor },
-    ])
-  ) as Record<HighlightId, Required<HighlightColors>>;
-}
-
-const DEFAULT_FONTS: Record<FontKey, string> = {
-  fontFamily: "system-ui, sans-serif",
-  bookTitleFontFamily: "Newsreader, serif",
-  chapterHeadingFontFamily: "Plus Jakarta Sans, sans-serif",
-  verseFontFamily: "Plus Jakarta Sans, sans-serif",
-  hebrewSubtitleFontFamily: "Newsreader, serif",
-};
-
 /** The built-in themes a Custom Branding theme is based on. */
-export const BASE_THEMES: Record<"light" | "dark", BaseTheme> = {
-  light: {
-    id: "light",
-    name: "Light",
-    colors: {
-      primaryColor: "#e07b4c",
-      primaryFontColor: "#fff",
-      secondaryColor: "#faddd1",
-      secondaryFontColor: "#333",
-      tertiaryColor: "#f0f0f0",
-      linkColor: "#e07b4c",
-      linkVisitedColor: "#8d5a6b",
-      dangerColor: "#dc2626",
-      dangerFontColor: "#fff",
-      background: "#f8fafc",
-      readerBackground: "#ffffff",
-      sidebarBackground: "transparent",
-      readerToolbarBackground: "#ffffff",
-      readerToolbarFloatingButtonBackground: "#ffffff",
-      dividerColor: "rgba(0, 0, 0, 0.12)",
-      fontColor: "#333",
-      readerFontColor: "#333",
-      sidebarFontColor: "inherit",
-      bookTitleFontColor: "#333",
-      chapterHeadingFontColor: "#333",
-      verseFontColor: "#333",
-      hebrewSubtitleFontColor: "#333",
-      readerToolbarFontColor: "#333",
-      readerToolbarFloatingButtonFontColor: "#333",
-      selectedVerseTextDecorationColor: "currentColor",
-    },
-    fonts: DEFAULT_FONTS,
-    highlightColors: highlights([
-      ["yellow", "#fff59d", "#333", "#c00"],
-      ["green", "#a5d6a7", "#333", "#a00"],
-      ["cyan", "#80deea", "#333", "#a00"],
-      ["blue", "#90caf9", "#333", "#900"],
-      ["red", "#ef9a9a", "#333", "#800"],
-      ["magenta", "#ea80fc", "#333", "#700"],
-      ["pink", "#f48fb1", "#333", "#800"],
-      ["purple", "#ce93d8", "#333", "#700"],
-      ["orange", "#ffcc80", "#333", "#b00"],
-      ["cream", "#fff8e1", "#333", "#c00"],
-      ["gray", "#cfd8dc", "#333", "#b00"],
-      ["tan", "#e0c9a6", "#333", "#a00"],
-    ]),
-  },
-  dark: {
-    id: "dark",
-    name: "Dark",
-    colors: {
-      primaryColor: "#f5f5f5",
-      primaryFontColor: "#111111",
-      secondaryColor: "#2a2a2a",
-      secondaryFontColor: "#f5f5f5",
-      tertiaryColor: "#1c1c1c",
-      linkColor: "#f5f5f5",
-      linkVisitedColor: "#a3a3a3",
-      dangerColor: "#f87171",
-      dangerFontColor: "#111111",
-      background: "#0a0a0a",
-      readerBackground: "#121212",
-      sidebarBackground: "#0f0f0f",
-      readerToolbarBackground: "#181818",
-      readerToolbarFloatingButtonBackground: "#181818",
-      dividerColor: "rgba(255, 255, 255, 0.1)",
-      fontColor: "#e6e6e6",
-      readerFontColor: "#e6e6e6",
-      sidebarFontColor: "#e6e6e6",
-      bookTitleFontColor: "#fafafa",
-      chapterHeadingFontColor: "#e6e6e6",
-      verseFontColor: "#e6e6e6",
-      hebrewSubtitleFontColor: "#e6e6e6",
-      readerToolbarFontColor: "#e6e6e6",
-      readerToolbarFloatingButtonFontColor: "#e6e6e6",
-      selectedVerseTextDecorationColor: "currentColor",
-    },
-    fonts: DEFAULT_FONTS,
-    highlightColors: highlights(
-      (
-        [
-          ["yellow", "#756a0a"],
-          ["green", "#2f6d3a"],
-          ["cyan", "#1a6b73"],
-          ["blue", "#2f5f9e"],
-          ["red", "#8e3a3a"],
-          ["magenta", "#7a2f6e"],
-          ["pink", "#93395c"],
-          ["purple", "#5b4489"],
-          ["orange", "#98551c"],
-          ["cream", "#6b6040"],
-          ["gray", "#4a4a4a"],
-          ["tan", "#6d4c33"],
-        ] as [HighlightId, string][]
-      ).map(([id, color]) => [id, color, "#ffffff", "#ff9e80"])
-    ),
-  },
+const BASE_THEMES: Record<"light" | "dark", BibleTheme> = {
+  light: LIGHT_THEME,
+  dark: DARK_THEME,
 };
 
-/** Extensions a new Custom Branding starts with, as in the app. */
-const NEW_CUSTOMIZATION_EXTENSION_SETTINGS: Record<string, string> = {
-  "example-extension": "hidden",
-  ext_audioReader: "auto-installed",
-};
-
+/**
+ * A stored theme. Like the app's `CustomizationThemeVariant`, but with the
+ * fields and theme keys this worker doesn't know about kept.
+ */
 export interface StoredVariant {
   id: string;
   name: string;
@@ -285,7 +70,10 @@ export interface StoredVariant {
   [key: string]: unknown;
 }
 
-/** A Custom Branding record, with any fields this file doesn't know about kept as they are. */
+/**
+ * A stored Custom Branding. Like the app's `SeedBibleCustomization`, but with
+ * the fields this worker doesn't know about kept.
+ */
 export interface StoredCustomization {
   id: string;
   name: string;
@@ -307,154 +95,40 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-function parseVariant(value: unknown): StoredVariant | null {
-  if (!isRecord(value)) return null;
-  if (typeof value.id !== "string" || !value.id) return null;
-  if (typeof value.name !== "string" || !value.name) return null;
-  if (!isRecord(value.themes)) return null;
-  const themes: Record<string, string> = {};
-  for (const [key, v] of Object.entries(value.themes)) {
-    if (typeof v === "string") themes[key] = v;
-  }
-  const highlightColors: Record<string, HighlightColors> = {};
-  if (isRecord(value.highlightColors)) {
-    for (const [id, colors] of Object.entries(value.highlightColors)) {
-      if (!isRecord(colors)) continue;
-      const entry: HighlightColors = {};
-      for (const field of HIGHLIGHT_FIELDS) {
-        if (typeof colors[field] === "string") {
-          entry[field] = colors[field] as string;
-        }
-      }
-      highlightColors[id] = entry;
-    }
-  }
-  return {
-    ...value,
-    id: value.id,
-    name: value.name,
-    baseTheme:
-      typeof value.baseTheme === "string" && value.baseTheme
-        ? value.baseTheme
-        : "light",
-    themes,
-    highlightColors,
-    createdAt: typeof value.createdAt === "number" ? value.createdAt : 0,
-    updatedAt: typeof value.updatedAt === "number" ? value.updatedAt : 0,
-  };
-}
-
-/** A stored record as a Custom Branding, or null when it isn't a valid one. */
-export function parseCustomization(data: unknown): StoredCustomization | null {
-  if (!isRecord(data)) return null;
-  if (typeof data.id !== "string" || !data.id) return null;
-  if (typeof data.name !== "string" || !data.name) return null;
-  if (!Array.isArray(data.variants) || data.variants.length === 0) {
-    return null;
-  }
-  const variants: StoredVariant[] = [];
-  for (const v of data.variants) {
-    const parsed = parseVariant(v);
-    if (!parsed) return null;
-    variants.push(parsed);
-  }
-  if (
-    typeof data.defaultVariantId !== "string" ||
-    !variants.some((v) => v.id === data.defaultVariantId)
-  ) {
-    return null;
-  }
-  if (typeof data.createdAt !== "number") return null;
-  if (typeof data.updatedAt !== "number") return null;
-  return fillSchemeDefaults({
-    ...data,
-    id: data.id,
-    name: data.name,
-    variants,
-    defaultVariantId: data.defaultVariantId,
-    createdAt: data.createdAt,
-    updatedAt: data.updatedAt,
-  } as StoredCustomization);
-}
-
-function pickSchemeDefault(
-  variants: readonly StoredVariant[],
-  baseTheme: string,
-  current: string | undefined,
-  legacyDefaultId: string
-): string | undefined {
-  const ofScheme = variants.filter((v) => v.baseTheme === baseTheme);
-  if (ofScheme.some((v) => v.id === current)) return current;
-  return (ofScheme.find((v) => v.id === legacyDefaultId) ?? ofScheme[0])?.id;
-}
-
 /**
- * Keeps the Light, Dark and fallback default themes pointing at themes that
- * exist and fit, the same way the app does whenever it loads or edits one.
+ * A stored record as a Custom Branding, or null when the app wouldn't load
+ * it. What the app reads comes from the app's parse; everything else is
+ * carried over from the record so saving doesn't drop it.
  */
-export function fillSchemeDefaults(
-  customization: StoredCustomization
-): StoredCustomization {
-  const defaultLightVariantId = pickSchemeDefault(
-    customization.variants,
-    "light",
-    customization.defaultLightVariantId,
-    customization.defaultVariantId
-  );
-  const defaultDarkVariantId = pickSchemeDefault(
-    customization.variants,
-    "dark",
-    customization.defaultDarkVariantId,
-    customization.defaultVariantId
-  );
-  const fallback = customization.variants.find(
-    (v) => v.id === customization.defaultVariantId
-  );
-  const fallbackOfItsKind =
-    fallback?.baseTheme === "light"
-      ? defaultLightVariantId
-      : fallback?.baseTheme === "dark"
-        ? defaultDarkVariantId
-        : fallback?.id;
-  const next: StoredCustomization = {
-    ...customization,
-    defaultVariantId:
-      fallbackOfItsKind ??
-      defaultLightVariantId ??
-      defaultDarkVariantId ??
-      customization.variants[0]!.id,
+export function parseCustomization(data: unknown): StoredCustomization | null {
+  const parsed = parseAppCustomization(data);
+  if (!parsed || !isRecord(data) || !Array.isArray(data.variants)) {
+    return null;
+  }
+  const rawVariants: unknown[] = data.variants;
+  return {
+    ...data,
+    ...parsed,
+    variants: parsed.variants.map((variant, i) => {
+      const raw = rawVariants[i];
+      const stored = isRecord(raw) ? raw : {};
+      return {
+        ...stored,
+        ...variant,
+        // The app's parse validated these as strings, then kept only the
+        // keys it knows.
+        themes: {
+          ...(stored.themes as Record<string, string>),
+          ...variant.themes,
+        },
+        highlightColors: {
+          ...(stored.highlightColors as Record<string, HighlightColors>),
+          ...variant.highlightColors,
+        },
+      };
+    }),
   };
-  if (defaultLightVariantId) {
-    next.defaultLightVariantId = defaultLightVariantId;
-  } else {
-    delete next.defaultLightVariantId;
-  }
-  if (defaultDarkVariantId) {
-    next.defaultDarkVariantId = defaultDarkVariantId;
-  } else {
-    delete next.defaultDarkVariantId;
-  }
-  return next;
 }
-
-export type DefaultRole = "light" | "dark" | "fallback";
-
-function roleOf(baseTheme: string): DefaultRole {
-  return baseTheme === "light"
-    ? "light"
-    : baseTheme === "dark"
-      ? "dark"
-      : "fallback";
-}
-
-const ROLE_FIELD: Record<
-  DefaultRole,
-  "defaultLightVariantId" | "defaultDarkVariantId" | "defaultVariantId"
-> = {
-  light: "defaultLightVariantId",
-  dark: "defaultDarkVariantId",
-  fallback: "defaultVariantId",
-};
 
 /** The record a Custom Branding is saved in: its studio's, or its creator's own. */
 export function customizationRecordName(
@@ -488,6 +162,7 @@ export function newVariant(
   };
 }
 
+/** A new Custom Branding, as the app's create flow makes one. */
 export function newCustomization(options: {
   id: string;
   name: string;
@@ -514,88 +189,8 @@ export function newCustomization(options: {
 
 // Colors ------------------------------------------------------------------
 
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace("#", "");
-  const full =
-    clean.length === 3
-      ? clean
-          .split("")
-          .map((c) => c + c)
-          .join("")
-      : clean;
-  const num = parseInt(full, 16);
-  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
-}
-
-function rgbToHex([r, g, b]: [number, number, number]): string {
-  return (
-    "#" +
-    [r, g, b]
-      .map((c) =>
-        Math.round(Math.min(255, Math.max(0, c)))
-          .toString(16)
-          .padStart(2, "0")
-      )
-      .join("")
-  );
-}
-
-function rgbToHsl([r, g, b]: [number, number, number]): [
-  number,
-  number,
-  number,
-] {
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
-  const max = Math.max(rn, gn, bn);
-  const min = Math.min(rn, gn, bn);
-  const l = (max + min) / 2;
-  const d = max - min;
-  if (d === 0) return [0, 0, l];
-  const s = d / (1 - Math.abs(2 * l - 1));
-  let h: number;
-  if (max === rn) h = ((gn - bn) / d) % 6;
-  else if (max === gn) h = (bn - rn) / d + 2;
-  else h = (rn - gn) / d + 4;
-  h *= 60;
-  if (h < 0) h += 360;
-  return [h, s, l];
-}
-
-function hslToRgb([h, s, l]: [number, number, number]): [
-  number,
-  number,
-  number,
-] {
-  const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = l - c / 2;
-  const [r1, g1, b1] =
-    h < 60
-      ? [c, x, 0]
-      : h < 120
-        ? [x, c, 0]
-        : h < 180
-          ? [0, c, x]
-          : h < 240
-            ? [0, x, c]
-            : h < 300
-              ? [x, 0, c]
-              : [c, 0, x];
-  return [(r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255];
-}
-
+/** The only colors the primary color's lighter shades can be worked out from. */
 const HEX_COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
-
-/** Lightens a hex color toward white by `amount` (0-1) of its remaining headroom. */
-export function lightenColor(hex: string, amount: number): string {
-  const [h, s, l] = rgbToHsl(hexToRgb(hex));
-  return rgbToHex(hslToRgb([h, s, l + (1 - l) * amount]));
-}
-
-export const SECONDARY_LIGHTEN_AMOUNT = 0.35;
-export const TERTIARY_LIGHTEN_AMOUNT = 0.55;
 
 /**
  * A CSS color value safe to store, or null when it isn't one. Hex colors,
@@ -629,7 +224,7 @@ export function normalizeColor(value: string): string | null {
  */
 export function normalizeFont(value: string): string | null {
   const trimmed = value.trim();
-  const preset = FONT_PRESETS.find(
+  const preset = CUSTOMIZATION_FONT_PRESETS.find(
     (p) =>
       p.name.toLowerCase() === trimmed.toLowerCase() ||
       p.value.toLowerCase() === trimmed.toLowerCase()
@@ -648,11 +243,7 @@ export function normalizeFont(value: string): string | null {
     }
     return parts.join(", ");
   }
-  const name = trimmed
-    .replace(/[^A-Za-z0-9 ]/g, "")
-    .trim()
-    .replace(/\s+/g, " ");
-  return name && name.length <= 60 ? `${name}, sans-serif` : null;
+  return trimmed.length <= 60 ? buildCustomFontValue(trimmed) || null : null;
 }
 
 // Theme edits ---------------------------------------------------------------
@@ -677,7 +268,7 @@ export interface ThemeEdit {
   >;
 }
 
-function baseThemeOf(variant: StoredVariant): BaseTheme {
+function baseThemeOf(variant: StoredVariant): BibleTheme {
   return variant.baseTheme === "dark" ? BASE_THEMES.dark : BASE_THEMES.light;
 }
 
@@ -722,7 +313,8 @@ export function applyThemeEdit(
     }
     if (key === "primaryColor") {
       const previousPrimary =
-        variant.themes.primaryColor ?? baseThemeOf(variant).colors.primaryColor;
+        variant.themes.primaryColor ??
+        baseThemeOf(variant).variables.primaryColor;
       const follows = (
         field: "secondaryColor" | "tertiaryColor",
         amount: number
@@ -755,16 +347,16 @@ export function applyThemeEdit(
     const value = normalizeFont(raw);
     if (!value) {
       throw new BrandingEditError(
-        `"${raw}" isn't a font for ${key}. Use a font name such as "Lora" or one of: ${FONT_PRESETS.map((p) => p.name).join(", ")}.`
+        `"${raw}" isn't a font for ${key}. Use a font name such as "Lora" or one of: ${CUSTOMIZATION_FONT_PRESETS.map((p) => p.name).join(", ")}.`
       );
     }
     themes[key] = value;
   }
 
   for (const [id, patch] of Object.entries(edit.highlightColors ?? {})) {
-    if (!(HIGHLIGHT_IDS as readonly string[]).includes(id)) {
+    if (!(DEFAULT_HIGHLIGHT_IDS as readonly string[]).includes(id)) {
       throw new BrandingEditError(
-        `"${id}" isn't a highlight color. Use one of: ${HIGHLIGHT_IDS.join(", ")}.`
+        `"${id}" isn't a highlight color. Use one of: ${DEFAULT_HIGHLIGHT_IDS.join(", ")}.`
       );
     }
     if (patch === null || patch === undefined) {
@@ -817,14 +409,16 @@ export function setDefaultVariant(
   if (!variant) {
     throw new BrandingEditError(`There's no theme with id "${variantId}".`);
   }
-  const role = roleOf(variant.baseTheme);
+  const role = getThemeDefaultRole(variant.baseTheme);
   const fallback = customization.variants.find(
     (v) => v.id === customization.defaultVariantId
   );
-  const fallbackRole = fallback ? roleOf(fallback.baseTheme) : role;
+  const fallbackRole = fallback
+    ? getThemeDefaultRole(fallback.baseTheme)
+    : role;
   return {
     ...customization,
-    [ROLE_FIELD[role]]: variantId,
+    [DEFAULT_ROLE_FIELD_MAP[role]]: variantId,
     ...(fallbackRole === role ? { defaultVariantId: variantId } : {}),
   };
 }
@@ -844,12 +438,13 @@ export function removeVariant(
     );
   }
   const remaining = customization.variants.filter((v) => v.id !== variantId);
-  const removedRole = roleOf(removed.baseTheme);
+  const removedRole = getThemeDefaultRole(removed.baseTheme);
   const defaultVariantId =
     customization.defaultVariantId === variantId
       ? (
-          remaining.find((v) => roleOf(v.baseTheme) === removedRole) ??
-          remaining[0]!
+          remaining.find(
+            (v) => getThemeDefaultRole(v.baseTheme) === removedRole
+          ) ?? remaining[0]!
         ).id
       : customization.defaultVariantId;
   return fillSchemeDefaults({
@@ -874,8 +469,8 @@ export interface LocatedCustomization {
 function defaultRolesOf(
   customization: StoredCustomization,
   variant: StoredVariant
-): DefaultRole[] {
-  const roles: DefaultRole[] = [];
+): VariantDefaultRole[] {
+  const roles: VariantDefaultRole[] = [];
   if (customization.defaultLightVariantId === variant.id) roles.push("light");
   if (customization.defaultDarkVariantId === variant.id) roles.push("dark");
   if (customization.defaultVariantId === variant.id) roles.push("fallback");
@@ -909,12 +504,13 @@ export function describeVariant(
     highlightColors: variant.highlightColors,
     /** The theme's main colors as they'll look, overrides or not. */
     effective: {
-      primaryColor: colors.primaryColor ?? base.colors.primaryColor,
-      secondaryColor: colors.secondaryColor ?? base.colors.secondaryColor,
-      background: colors.background ?? base.colors.background,
-      readerBackground: colors.readerBackground ?? base.colors.readerBackground,
-      fontColor: colors.fontColor ?? base.colors.fontColor,
-      fontFamily: variant.themes.fontFamily ?? base.fonts.fontFamily,
+      primaryColor: colors.primaryColor ?? base.variables.primaryColor,
+      secondaryColor: colors.secondaryColor ?? base.variables.secondaryColor,
+      background: colors.background ?? base.variables.background,
+      readerBackground:
+        colors.readerBackground ?? base.variables.readerBackground,
+      fontColor: colors.fontColor ?? base.variables.fontColor,
+      fontFamily: variant.themes.fontFamily ?? base.variables.fontFamily,
     },
     updatedAt: new Date(variant.updatedAt).toISOString(),
   };
@@ -950,7 +546,7 @@ export function describeCustomization(located: LocatedCustomization) {
     : [];
   return {
     ...summarizeCustomization(located),
-    icons: pick(c.icons ?? {}, ICON_IDS),
+    icons: pick(c.icons ?? {}, CUSTOMIZATION_ICON_IDS),
     themes: c.variants.map((v) => describeVariant(c, v)),
     defaultThemes: {
       light: c.defaultLightVariantId ?? null,
@@ -978,32 +574,32 @@ export function describeThemeOptions() {
       id: t.id,
       name: t.name,
     })),
-    colors: COLOR_GROUPS.map((g) => ({
+    colors: CUSTOMIZATION_COLOR_GROUPS.map((g) => ({
       group: g.title,
       fields: g.fields.map((f) => ({
         key: f.key,
         label: f.label,
-        light: BASE_THEMES.light.colors[f.key],
-        dark: BASE_THEMES.dark.colors[f.key],
+        light: LIGHT_THEME.variables[f.key],
+        dark: DARK_THEME.variables[f.key],
       })),
     })),
-    fonts: FONT_FIELDS.map((f) => ({
+    fonts: CUSTOMIZATION_FONT_FIELDS.map((f) => ({
       key: f.key,
       label: f.label,
-      default: DEFAULT_FONTS[f.key],
+      default: LIGHT_THEME.variables[f.key],
     })),
-    fontPresets: FONT_PRESETS,
-    highlightColors: HIGHLIGHT_IDS.map((id) => ({
+    fontPresets: CUSTOMIZATION_FONT_PRESETS,
+    highlightColors: DEFAULT_HIGHLIGHT_IDS.map((id) => ({
       id,
-      light: BASE_THEMES.light.highlightColors[id],
-      dark: BASE_THEMES.dark.highlightColors[id],
+      light: LIGHT_THEME.highlightColors[id],
+      dark: DARK_THEME.highlightColors[id],
     })),
     highlightFields: {
       color: "Background of a highlighted verse",
       fontColor: "Text of a highlighted verse",
       wordsOfJesusFontColor: "Words of Jesus in a highlighted verse",
     },
-    icons: ICON_IDS,
+    icons: CUSTOMIZATION_ICON_IDS,
     notes: [
       "A theme only stores what it overrides; everything else comes from its base theme (light or dark).",
       "Setting primaryColor also sets secondaryColor and tertiaryColor to lighter shades of it, unless they were set to something else or are set in the same call.",

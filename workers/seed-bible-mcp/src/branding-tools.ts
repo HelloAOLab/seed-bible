@@ -6,9 +6,6 @@ import {
   BrandingEditError,
   COLOR_KEYS,
   FONT_KEYS,
-  HIGHLIGHT_IDS,
-  ICON_IDS,
-  MAX_ICON_BYTES,
   MAX_LOGO_BYTES,
   applyThemeEdit,
   describeCustomization,
@@ -21,6 +18,11 @@ import {
   summarizeCustomization,
   type ThemeEdit,
 } from "./branding";
+import {
+  CUSTOMIZATION_ICON_IDS,
+  MAX_CUSTOM_ICON_BYTES,
+} from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
+import { DEFAULT_HIGHLIGHT_IDS } from "../../../packages/seed-bible/seed-bible/managers/ThemeManager";
 import { SeedBibleError, type BrandingService } from "./branding-service";
 import { ImageInputError, LOGO_MIME_TYPES, loadImage } from "./images";
 
@@ -97,7 +99,7 @@ const highlightColorsParam = z
   )
   .optional()
   .describe(
-    `Verse highlight colors to set, by highlight id (${HIGHLIGHT_IDS.join(", ")}). Each sets any of color (background), fontColor and wordsOfJesusFontColor. A null value resets the whole highlight.`
+    `Verse highlight colors to set, by highlight id (${DEFAULT_HIGHLIGHT_IDS.join(", ")}). Each sets any of color (background), fontColor and wordsOfJesusFontColor. A null value resets the whole highlight.`
   );
 
 const baseThemeParam = z
@@ -335,7 +337,9 @@ export function registerBrandingTools(
       description: `Replace one of Seed Bible's navigation icons with an SVG for a Custom Branding, or put the app's own icon back. Icons: books, search, today, share, chat, discover. The SVG is used as a single-color mask, so only its shape matters; up to 256 KB.`,
       inputSchema: {
         brandingId,
-        icon: z.enum(ICON_IDS).describe("Which navigation icon to replace."),
+        icon: z
+          .enum(CUSTOMIZATION_ICON_IDS)
+          .describe("Which navigation icon to replace."),
         svg: z
           .string()
           .optional()
@@ -369,7 +373,7 @@ export function registerBrandingTools(
         const image = await loadImage(
           { url: svgUrl, svg },
           {
-            maxBytes: MAX_ICON_BYTES,
+            maxBytes: MAX_CUSTOM_ICON_BYTES,
             allowedTypes: ["image/svg+xml"],
             fetchImpl: options.fetchImpl,
           }

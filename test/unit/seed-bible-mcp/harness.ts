@@ -7,8 +7,8 @@ import { RecordsClient } from "../../../workers/seed-bible-mcp/src/seed-bible-re
 import {
   CONTENT_ITEM_MARKER,
   contentItemSchema,
-  publishChapters,
-} from "../../../workers/seed-bible-mcp/src/content-library";
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/schema";
+import { publishChapters } from "../../../packages/seed-bible/seed-bible/managers/customContent/publish";
 
 export interface FakeRecordsServerOptions {
   /** The emailed code every sign-in accepts. */

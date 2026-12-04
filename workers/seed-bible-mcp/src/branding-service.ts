@@ -2,14 +2,16 @@
 // server, the same way the Seed Bible app does.
 import {
   BrandingEditError,
-  CUSTOMIZATION_MARKER,
   customizationRecordName,
-  fillSchemeDefaults,
   parseCustomization,
   type BrandingRole,
   type LocatedCustomization,
   type StoredCustomization,
 } from "./branding";
+import {
+  CUSTOMIZATION_MARKER,
+  fillSchemeDefaults,
+} from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import {
   DEAD_SESSION_ERROR_CODES,
   type ProcedureResult,

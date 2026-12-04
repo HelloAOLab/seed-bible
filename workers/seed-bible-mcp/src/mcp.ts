@@ -1,4 +1,4 @@
-// MCP server definition shared by the Node.js and Cloudflare Workers entrypoints.
+// The MCP server: the Bible tools, and the account tools when signed in.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker";
 import * as z from "zod/v4";
@@ -22,7 +22,7 @@ import { BrandingService } from "./branding-service";
 import { RecordsClient } from "./seed-bible-records";
 import { registerContentTools } from "./content-tools";
 import { ContentService } from "./content-service";
-import { ContentImportClient } from "./content-import";
+import { createContentImportClient } from "../../../packages/seed-bible/seed-bible/managers/customContent/importClient";
 
 export interface BibleMcpOptions {
   /** Base URL of the Free Use Bible API. Defaults to https://bible.helloao.org/api */
@@ -36,8 +36,6 @@ export interface BibleMcpOptions {
    * directly (a few at a time) and publishing rebuilds chapters here.
    */
   contentImportUrl?: string;
-  /** A YouTube Data API key, for reading playlists without the import service. */
-  youtubeApiKey?: string;
   /** The fetch used to reach Seed Bible's records server and download images. Defaults to the global fetch. */
   fetch?: typeof fetch;
 }
@@ -393,15 +391,15 @@ export function createBibleMcpServer(
     registerContentTools(server, {
       service: new ContentService({
         brandings,
-        importClient: options.contentImportUrl
-          ? new ContentImportClient(
-              options.contentImportUrl,
-              account.sessionKey,
-              options.fetch
-            )
+        importService: options.contentImportUrl
+          ? {
+              client: createContentImportClient(
+                options.contentImportUrl,
+                options.fetch
+              ),
+              sessionKey: account.sessionKey,
+            }
           : undefined,
-        youtubeApiKey: options.youtubeApiKey,
-        fetchImpl: options.fetch,
       }),
     });
   }

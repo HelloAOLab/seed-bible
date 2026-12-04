@@ -1,8 +1,7 @@
 // A small client for Seed Bible's accounts and records server
 // (CasualOS, at https://auth.seedbible.org). It speaks the same
 // `/api/v3/callProcedure` protocol as `@casual-simulation/aux-records`'s
-// RecordsClient, using only web-standard APIs so it runs on Node.js and on
-// Cloudflare Workers.
+// RecordsClient, using only web-standard APIs.
 
 export const DEFAULT_SEED_BIBLE_RECORDS_ENDPOINT = "https://auth.seedbible.org";
 

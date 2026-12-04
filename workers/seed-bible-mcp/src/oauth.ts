@@ -197,7 +197,7 @@ function authorizationServerMetadata(origin: string) {
     code_challenge_methods_supported: ["S256"],
     scopes_supported: [SCOPE],
     service_documentation:
-      "https://github.com/HelloAOLab/bible-api/tree/main/packages/seed-bible-mcp",
+      "https://github.com/HelloAOLab/seed-bible/tree/develop/workers/seed-bible-mcp",
   };
 }
 
@@ -224,7 +224,7 @@ export async function handleOAuthRequest(
       bearer_methods_supported: ["header"],
       resource_name: "Seed Bible",
       resource_documentation:
-        "https://github.com/HelloAOLab/bible-api/tree/main/packages/seed-bible-mcp",
+        "https://github.com/HelloAOLab/seed-bible/tree/develop/workers/seed-bible-mcp",
     });
   }
   if (

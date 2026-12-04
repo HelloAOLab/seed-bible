@@ -7,28 +7,32 @@ import {
   unwrap,
   type BrandingService,
 } from "./branding-service";
-import {
-  ContentImportClient,
-  fetchYouTubePlaylist,
-  type ImportProgress,
-  type PlaylistLookup,
-} from "./content-import";
+import type {
+  ImportItemInput,
+  ImportProgress,
+  PlaylistLookup,
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
+import type { ContentImportService } from "../../../packages/seed-bible/seed-bible/managers/customContent/importClient";
 import {
   CONTENT_ITEM_MARKER,
   CONTENT_LIBRARY_MARKER,
   CONTENT_MANIFEST_ADDRESS,
   CONTENT_RECORD_PREFIX,
-  ContentLibraryError,
-  affectedChapterKeys,
   contentItemAddress,
-  contentItemSchema,
-  contentLibraryManifestSchema,
-  publishChapters,
-  readChapterIndex,
   type ContentChapterIndex,
   type ContentItem,
   type ContentLibraryManifest,
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/schema";
+import {
+  ContentLibraryError,
+  publishChapters,
+  readChapterIndex,
   type ContentRecordStore,
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/publish";
+import { affectedChapterKeys } from "../../../packages/seed-bible/seed-bible/managers/customContent/chapterIndex";
+import {
+  storedContentItemSchema,
+  storedManifestSchema,
 } from "./content-library";
 import { DEAD_SESSION_ERROR_CODES } from "./seed-bible-records";
 
@@ -48,11 +52,11 @@ export interface LinkPreview {
 
 export interface ContentServiceOptions {
   brandings: BrandingService;
-  /** Seed Bible's content import service, when this server has one. */
-  importClient?: ContentImportClient;
-  /** A YouTube Data API key, for reading playlists without the import service. */
-  youtubeApiKey?: string;
-  fetchImpl?: typeof fetch;
+  /**
+   * Seed Bible's content import service, when this server has one, with the
+   * signed-in user's session key that every call to it acts as.
+   */
+  importService?: { client: ContentImportService; sessionKey: string };
 }
 
 /** Items saved at once by a change to many of them. */
@@ -84,15 +88,15 @@ function cleanText(value: string | undefined, max: number): string | undefined {
 
 export class ContentService {
   readonly brandings: BrandingService;
-  readonly importClient: ContentImportClient | undefined;
-  private readonly youtubeApiKey: string | undefined;
-  private readonly fetchImpl: typeof fetch | undefined;
+  private readonly importService: ContentServiceOptions["importService"];
 
   constructor(options: ContentServiceOptions) {
     this.brandings = options.brandings;
-    this.importClient = options.importClient;
-    this.youtubeApiKey = options.youtubeApiKey;
-    this.fetchImpl = options.fetchImpl;
+    this.importService = options.importService;
+  }
+
+  get hasImportService(): boolean {
+    return !!this.importService;
   }
 
   private get client() {
@@ -162,7 +166,7 @@ export class ContentService {
       }
       fail(result, "open the content library");
     }
-    const parsed = contentLibraryManifestSchema.safeParse(result.data);
+    const parsed = storedManifestSchema.safeParse(result.data);
     if (!parsed.success) {
       throw new SeedBibleError(
         "invalid_library",
@@ -257,7 +261,7 @@ export class ContentService {
     if (!result.success) fail(result, "read the content library");
     const items: ContentItem[] = [];
     for (const entry of result.items) {
-      const parsed = contentItemSchema.safeParse(entry.data);
+      const parsed = storedContentItemSchema.safeParse(entry.data);
       if (parsed.success) items.push(parsed.data);
     }
     return items.sort((a, b) => b.createdAt - a.createdAt);
@@ -276,7 +280,7 @@ export class ContentService {
     items: readonly ContentItem[]
   ): Promise<void> {
     await inParallel(items, PARALLEL_ITEM_WRITES, async (item) => {
-      const parsed = contentItemSchema.safeParse(item);
+      const parsed = storedContentItemSchema.safeParse(item);
       if (!parsed.success) {
         throw new SeedBibleError(
           "invalid_item",
@@ -325,9 +329,11 @@ export class ContentService {
     }
     if (!options.full && keys.size === 0) return null;
     try {
-      if (this.importClient) {
+      if (this.importService) {
         // The service is the library's single writer when it's set up.
-        return await this.importClient.publish(library.recordName, {
+        const { client, sessionKey } = this.importService;
+        return await client.publish(sessionKey, {
+          contentRecordName: library.recordName,
           ...(options.full ? { full: true } : { keys: [...keys] }),
         });
       }
@@ -365,35 +371,26 @@ export class ContentService {
     return Object.values(preview).some(Boolean) ? preview : null;
   }
 
-  get canReadPlaylists(): boolean {
-    return !!this.importClient || !!this.youtubeApiKey;
-  }
-
   async getPlaylist(playlistId: string): Promise<PlaylistLookup> {
+    if (!this.importService) {
+      throw new SeedBibleError(
+        "playlist_unavailable",
+        "Importing YouTube playlists isn’t set up on this server (it needs CONTENT_IMPORT_URL). Add the videos with addContentFromLinks() instead."
+      );
+    }
+    const { client, sessionKey } = this.importService;
     try {
-      if (this.importClient) {
-        return await this.importClient.getPlaylist(playlistId);
-      }
-      if (this.youtubeApiKey) {
-        return await fetchYouTubePlaylist(
-          playlistId,
-          this.youtubeApiKey,
-          this.fetchImpl
-        );
-      }
+      return await client.getPlaylist(sessionKey, playlistId);
     } catch (error) {
       this.failed(error, "read the playlist");
     }
-    throw new SeedBibleError(
-      "playlist_unavailable",
-      "Importing YouTube playlists isn’t set up on this server (it needs CONTENT_IMPORT_URL or YOUTUBE_API_KEY). Add the videos with addContentFromLinks() instead."
-    );
   }
 
   async activeImport(recordName: string): Promise<ImportProgress | null> {
-    if (!this.importClient) return null;
+    if (!this.importService) return null;
+    const { client, sessionKey } = this.importService;
     try {
-      return await this.importClient.findActiveImport(recordName);
+      return await client.findActiveImport(sessionKey, recordName);
     } catch (error) {
       this.failed(error, "check the import");
     }
@@ -401,16 +398,20 @@ export class ContentService {
 
   async startImport(
     recordName: string,
-    items: Parameters<ContentImportClient["startImport"]>[1]
+    items: ImportItemInput[]
   ): Promise<ImportProgress> {
-    if (!this.importClient) {
+    if (!this.importService) {
       throw new SeedBibleError(
         "import_unavailable",
         "Importing in the background isn’t set up on this server."
       );
     }
+    const { client, sessionKey } = this.importService;
     try {
-      return await this.importClient.startImport(recordName, items);
+      return await client.startImport(sessionKey, {
+        contentRecordName: recordName,
+        items,
+      });
     } catch (error) {
       if (
         error instanceof ContentLibraryError &&
@@ -427,7 +428,8 @@ export class ContentService {
 
   async cancelImport(id: string): Promise<ImportProgress> {
     try {
-      return await this.importClient!.cancelImport(id);
+      const { client, sessionKey } = this.importService!;
+      return await client.cancelImport(sessionKey, id);
     } catch (error) {
       this.failed(error, "cancel the import");
     }

@@ -1,5 +1,4 @@
-// Web-standard (Request -> Response) MCP handler.
-// Used directly by the Cloudflare Worker and adapted for Node.js in node.ts.
+// Web-standard (Request -> Response) MCP handler, served by worker.ts.
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
   createBibleMcpServer,

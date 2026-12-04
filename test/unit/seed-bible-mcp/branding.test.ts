@@ -2,8 +2,6 @@
 import {
   BrandingEditError,
   applyThemeEdit,
-  fillSchemeDefaults,
-  lightenColor,
   newVariant,
   normalizeColor,
   normalizeFont,
@@ -14,6 +12,10 @@ import {
   type StoredCustomization,
   type StoredVariant,
 } from "../../../workers/seed-bible-mcp/src/branding";
+import {
+  fillSchemeDefaults,
+  lightenColor,
+} from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 
 function variant(
   id: string,

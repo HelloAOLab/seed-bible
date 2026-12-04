@@ -39,9 +39,9 @@ A branding's content library holds links (sermons, videos, articles, podcasts) t
 - `addContentFromLinks`: adds many links, skipping ones already in the library. Up to 25 are added right away (for review, or published with `publish`). With the import service configured, more (up to 10,000) are imported in the background, where Seed Bible reads each page to suggest passages; `getContentImportStatus` and `cancelContentImport` follow and stop it.
 - `importYouTubePlaylist`: reads a playlist and matches each video to the passage its title names (`Romans 8`, `Gospel of Mark - Chapter 3`, or `Chapter 3` in a playlist whose title names one book). `preview` shows the matches without adding anything; `passages` sets them for particular videos. Up to 200 new videos are added at a time, or more through the import service.
 
-Libraries use the app's format (`docs/custom-content-database.md` in the seed-bible repo): a record of their own holding a public `manifest` and `chapters` index, a private `item.{id}` entry per item, and a public `ch.{BOOK}.{chapter}` entry per chapter with what readers see. Publishing rebuilds the chapters an edit touches, with the app's code ported to `src/content-library.ts`; with `CONTENT_IMPORT_URL` set, it goes through the import service instead, which is the library's single writer, as in the app. Reading playlists needs either the import service or `YOUTUBE_API_KEY`.
+Libraries use the app's format ([`docs/custom-content-database.md`](../../docs/custom-content-database.md)). Reading, publishing and the chapter rebuild run the app's own code from `packages/seed-bible/seed-bible/managers/customContent/`, and passages are read and written by the app's parser, so the tools accept and name passages exactly as the app's editor does. With `CONTENT_IMPORT_URL` set, publishing goes through the content import worker, the library's single writer, as in the app; background imports and YouTube playlists need it too.
 
-Brandings are read from and saved to Seed Bible's records server (`https://auth.seedbible.org`, CasualOS) in the same format the app uses (`src/branding.ts` mirrors the app's `CustomizationsManager`), so changes show up in the app and on the branding's link right away. Each edit reads the branding fresh and changes only the fields it's about, so fields the server doesn't know about are kept.
+Brandings are read from and saved to Seed Bible's records server (`https://auth.seedbible.org`, CasualOS) by the app's own rules: `managers/customizationModel.ts` (the schema, defaults, colors, fonts and icons) and `managers/ThemeManager.tsx` (the Light and Dark base themes). Changes show up in the app and on the branding's link right away. Each edit reads the branding fresh and changes only the fields it's about, so fields a newer app writes are kept.
 
 ### How sign-in works
 
@@ -51,73 +51,69 @@ On the authorize page the person enters their email, Seed Bible emails them a co
 
 Seed Bible's records server checks that a sign-in code is entered from the same IP address that asked for it. Both steps run on this server, so that holds whenever the server's outgoing IP address stays the same between them.
 
-A public hosted instance runs at `https://free-use-bible-mcp.ao-lab.workers.dev/mcp` (open [`https://free-use-bible-mcp.ao-lab.workers.dev/`](https://free-use-bible-mcp.ao-lab.workers.dev/) in a browser for client setup instructions). The server speaks the Streamable HTTP transport at `/mcp` and runs statelessly, so the same code runs on Node.js and on Cloudflare Workers.
+The server speaks the Streamable HTTP transport at `/mcp` and runs statelessly on Cloudflare Workers. The production deployment keeps the name it had in `HelloAOLab/bible-api`, `free-use-bible-mcp`, so it's still served at `https://free-use-bible-mcp.ao-lab.workers.dev/mcp` when deployed to the same Cloudflare account.
 
 ## Layout
 
-| File                        | Purpose                                                               |
-| --------------------------- | --------------------------------------------------------------------- |
-| `src/bible.ts`              | Reference parsing and Bible API helpers (web-standard APIs only)      |
-| `src/mcp.ts`                | `createBibleMcpServer()`: registers the MCP tools                     |
-| `src/verse-of-the-day.ts`   | Picks the verse of the day from the `verse-of-the-day` dataset        |
-| `src/handler.ts`            | `handleRequest(Request): Response`: routing, CORS, transport          |
-| `src/oauth.ts`              | OAuth for `/account/mcp`: metadata, registration, sign-in pages       |
-| `src/sealed.ts`             | Encrypted, expiring tokens that carry the OAuth state                 |
-| `src/seed-bible-records.ts` | Client for Seed Bible's accounts and records server (CasualOS)        |
-| `src/branding.ts`           | Custom Branding records and the edits the tools make                  |
-| `src/branding-service.ts`   | Finds, reads and saves a signed-in user's brandings                   |
-| `src/branding-tools.ts`     | The Custom Branding MCP tools                                         |
-| `src/images.ts`             | Loads and checks logos and icons before upload                        |
-| `src/content-library.ts`    | Content library records, and rebuilding the chapters readers see      |
-| `src/content-service.ts`    | Opens, reads and saves a branding's content library                   |
-| `src/content-tools.ts`      | The content library MCP tools                                         |
-| `src/content-import.ts`     | Client for Seed Bible's content import service, and YouTube playlists |
-| `src/scripture.ts`          | Reads, finds and writes Bible passages ("John 3:16-18")               |
-| `src/verse-counts.ts`       | Verses per chapter, for checking passages                             |
-| `src/testing.ts`            | Test-only stand-ins for the records server and import service         |
-| `src/website.ts`            | The setup page served to browsers                                     |
-| `src/worker.ts`             | Cloudflare Workers entrypoint                                         |
-| `src/node.ts`               | Node.js entrypoint                                                    |
+| File                        | Purpose                                                         |
+| --------------------------- | --------------------------------------------------------------- |
+| `src/worker.ts`             | Cloudflare Workers entrypoint                                   |
+| `src/handler.ts`            | `handleRequest(Request): Response`: routing, CORS, transport    |
+| `src/mcp.ts`                | `createBibleMcpServer()`: registers the MCP tools               |
+| `src/bible.ts`              | Reference parsing and Free Use Bible API helpers                |
+| `src/verse-of-the-day.ts`   | The verse of the day, picked by the app's `verseOfTheDay.ts`    |
+| `src/oauth.ts`              | OAuth for `/account/mcp`: metadata, registration, sign-in pages |
+| `src/sealed.ts`             | Encrypted, expiring tokens that carry the OAuth state           |
+| `src/seed-bible-records.ts` | Client for Seed Bible's accounts and records server (CasualOS)  |
+| `src/branding.ts`           | Custom Branding records and the edits the tools make            |
+| `src/branding-service.ts`   | Finds, reads and saves a signed-in user's brandings             |
+| `src/branding-tools.ts`     | The Custom Branding MCP tools                                   |
+| `src/images.ts`             | Loads and checks logos and icons before upload                  |
+| `src/content-library.ts`    | What the tools add to the app's content library schemas         |
+| `src/content-service.ts`    | Opens, reads and saves a branding's content library             |
+| `src/content-tools.ts`      | The content library MCP tools                                   |
+| `src/website.ts`            | The setup page served to browsers                               |
 
-## Running on Node.js
+Tests are in `test/unit/seed-bible-mcp/`, with in-memory stand-ins for the records server and the import worker in `harness.ts`. Like the content import worker, it has no `package.json` of its own: it bundles the MCP SDK, `zod` and the app's code from the repo's `node_modules` and `packages/`.
+
+## Environments
+
+| Environment  | Deployed from | Worker                     | Signs in as / imports through                              |
+| ------------ | ------------- | -------------------------- | ---------------------------------------------------------- |
+| `alpha`      | `develop`     | `free-use-bible-mcp-alpha` | `alpha.seedbible.org`, and the alpha content import worker |
+| `production` | `main`        | `free-use-bible-mcp`       | `seedbible.org`, and the production content import worker  |
+
+The `deploy-seed-bible-mcp-worker` job in `.github/workflows/cd.yml` deploys it after the app's own checks pass, with the same Cloudflare secrets as the content import worker. It passes `CONTENT_IMPORT_URL` from the `CONTENT_IMPORT_URL` / `CONTENT_IMPORT_ALPHA_URL` variables the app's build uses, so the server and the app share one import worker. Every `wrangler` command takes `--env alpha` or `--env production`.
+
+## One-time setup
+
+Give each deployment its own `AUTH_SECRET` (any long random string). Without it, `/account/mcp` answers `503` and the Bible tools still work. Changing it signs everyone out.
 
 ```bash
-pnpm start        # or: pnpm dev (watch mode)
+cd workers/seed-bible-mcp
+openssl rand -base64 32 | wrangler secret put AUTH_SECRET --env alpha
+openssl rand -base64 32 | wrangler secret put AUTH_SECRET --env production
 ```
 
-Listens on `PORT` (default `8000`); the MCP endpoint is `http://localhost:8000/mcp`.
-
-## Running on Cloudflare Workers
+## Running locally
 
 ```bash
-pnpm dev:worker   # local dev with wrangler at http://localhost:8787/mcp
-pnpm deploy       # deploy to your Cloudflare account
+cd workers/seed-bible-mcp
+printf 'AUTH_SECRET=%s\n' "$(openssl rand -base64 32)" > .dev.vars
+pnpm dlx wrangler@4.127.1 dev --env alpha   # http://localhost:8787/mcp
 ```
 
-Configuration lives in `wrangler.jsonc`.
-
-### Continuous deployment
-
-`.github/workflows/deploy-bible-mcp-worker.yml` deploys the Worker whenever changes to this package are pushed to `main` (it can also be run manually from the Actions tab). Pull requests that touch the package get a type-check and a `wrangler deploy --dry-run`.
-
-The workflow needs two repository secrets:
-
-- `CLOUDFLARE_API_TOKEN`: an API token with the **Edit Cloudflare Workers** permission
-- `CLOUDFLARE_ACCOUNT_ID`: the Cloudflare account to deploy to
+Add `CONTENT_IMPORT_URL=...` to `.dev.vars` to use an import worker.
 
 ## Configuration
 
-| Variable                      | Default                         | Description                                                                                                                                    |
-| ----------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BIBLE_API_BASE`              | `https://bible.helloao.org/api` | Upstream Free Use Bible API                                                                                                                    |
-| `AUTH_SECRET`                 | (none)                          | Seals sign-in tokens. Required for `/account/mcp`; on Node.js a random one is used when it's missing, so sign-ins end when the server restarts |
-| `SEED_BIBLE_RECORDS_ENDPOINT` | `https://auth.seedbible.org`    | Seed Bible's accounts and records server                                                                                                       |
-| `SEED_BIBLE_ORIGIN`           | `https://seedbible.org`         | The `Origin` sent to the records server, which only answers origins it allows                                                                  |
-| `CONTENT_IMPORT_URL`          | (none)                          | Seed Bible's content import service (the `seed-bible-content-import` worker), for background imports, playlists, and publishing                |
-| `YOUTUBE_API_KEY`             | (none)                          | A YouTube Data API key, for reading playlists when there's no import service                                                                   |
-| `PORT`                        | `8000`                          | Node.js only: listening port                                                                                                                   |
-
-On Workers, set `BIBLE_API_BASE` under `vars` in `wrangler.jsonc` (or with `--var` for `wrangler dev`). Set `AUTH_SECRET` as a secret, once, with `wrangler secret put AUTH_SECRET` (any long random string, such as the output of `openssl rand -base64 32`). Without it, `/account/mcp` answers `503` and everything else works as before. `CONTENT_IMPORT_URL` goes under `vars`; set `YOUTUBE_API_KEY` with `wrangler secret put YOUTUBE_API_KEY`.
+| Variable                      | Default                         | Description                                                                                                           |
+| ----------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `BIBLE_API_BASE`              | `https://bible.helloao.org/api` | Upstream Free Use Bible API                                                                                           |
+| `AUTH_SECRET`                 | (none)                          | Secret. Seals sign-in tokens; required for `/account/mcp`                                                             |
+| `SEED_BIBLE_RECORDS_ENDPOINT` | `https://auth.seedbible.org`    | Seed Bible's accounts and records server                                                                              |
+| `SEED_BIBLE_ORIGIN`           | `https://seedbible.org`         | The `Origin` sent to the records server, which only answers origins it allows. Set per environment in `wrangler.toml` |
+| `CONTENT_IMPORT_URL`          | (none)                          | The content import worker (`workers/content-import`), for publishing, background imports and YouTube playlists        |
 
 ## Setup page
 

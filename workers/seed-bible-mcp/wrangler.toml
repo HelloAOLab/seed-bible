@@ -8,7 +8,7 @@
 # Always deploy with `--env alpha` or `--env production`.
 name = "free-use-bible-mcp"
 main = "src/worker.ts"
-compatibility_date = "2026-10-01"
+compatibility_date = "2026-09-01"
 compatibility_flags = ["nodejs_compat"]
 # Pinned in .github/workflows/cd.yml; deploy with that version.
 
@@ -16,10 +16,8 @@ compatibility_flags = ["nodejs_compat"]
 [observability]
 enabled = true
 
-# Secrets, per environment (`wrangler secret put NAME --env alpha`):
-#   AUTH_SECRET      seals sign-ins; without it /account/mcp is off
-#   YOUTUBE_API_KEY  optional; reads playlists when there's no
-#                    CONTENT_IMPORT_URL
+# AUTH_SECRET is a secret, per environment: it seals sign-ins, and without
+# it /account/mcp is off. `wrangler secret put AUTH_SECRET --env alpha`.
 # CONTENT_IMPORT_URL is passed by CD from the same variables the app's build
 # uses, so the server and the app always share one import worker.
 
