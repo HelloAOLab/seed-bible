@@ -5375,9 +5375,9 @@ describe("CustomizationsManager", () => {
     });
 
     describe("members", () => {
-      it("adds someone by email and reports an unknown email by its code", async () => {
+      it("adds someone by user ID and reports an unknown ID by its code", async () => {
         const addMock = vi
-          .spyOn(os, "addStudioMember")
+          .spyOn(os, "addStudioMemberById")
           .mockResolvedValueOnce({ success: true })
           .mockResolvedValueOnce({
             success: false,
@@ -5387,26 +5387,26 @@ describe("CustomizationsManager", () => {
         const shared = sharedCustomization("studio-1", "customization_shared");
         const { manager } = createManager();
 
-        await manager.addMember(shared, "  friend@example.com ", "member");
+        await manager.addMember(shared, "user-2", "member");
         await expect(
-          manager.addMember(shared, "nobody@example.com", "admin")
+          manager.addMember(shared, "user-nobody", "admin")
         ).rejects.toMatchObject({ code: "user_not_found" });
 
         expect(addMock).toHaveBeenNthCalledWith(
           1,
           "studio-1",
-          "friend@example.com",
+          "user-2",
           "member"
         );
       });
 
       it("refuses member changes on a customization that isn't shared", async () => {
-        const addMock = vi.spyOn(os, "addStudioMember");
+        const addMock = vi.spyOn(os, "addStudioMemberById");
         const { manager } = createManager();
         const own = await createOwn(manager);
 
         await expect(
-          manager.addMember(own, "friend@example.com", "member")
+          manager.addMember(own, "user-2", "member")
         ).rejects.toMatchObject({ code: "not_shared" });
         expect(addMock).not.toHaveBeenCalled();
       });
