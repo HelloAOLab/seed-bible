@@ -22,6 +22,8 @@
 
 ### 🐛 Fixed
 
+- Adding someone to a Custom Branding now takes their user ID (they can copy it from their Friends screen) instead of their email. Adding by email could give access to a different account with the same email address, so the person you meant to add never saw the Custom Branding.
+
 ### 🗑️ Removed
 
 ## v1.21.0 — 2026-11-30

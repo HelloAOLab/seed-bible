@@ -1180,10 +1180,10 @@ export interface CustomizationsManager {
   listMembers: (
     customization: SeedBibleCustomization
   ) => Promise<StudioMember[]>;
-  /** Adds someone to a shared customization by their sign-in email. Admins only. */
+  /** Adds someone to a shared customization by their user ID. Admins only. */
   addMember: (
     customization: SeedBibleCustomization,
-    email: string,
+    userId: string,
     role: StudioRole
   ) => Promise<void>;
   /** Removes someone from a shared customization. Admins only, and not themselves. */
@@ -3682,12 +3682,12 @@ export function createCustomizationsManager(
 
   const addMember = async (
     customization: SeedBibleCustomization,
-    email: string,
+    userId: string,
     role: StudioRole
   ): Promise<void> => {
-    const result = await os.addStudioMember(
+    const result = await os.addStudioMemberById(
       requireStudioId(customization),
-      email.trim(),
+      userId,
       role
     );
     if (!result.success) {
