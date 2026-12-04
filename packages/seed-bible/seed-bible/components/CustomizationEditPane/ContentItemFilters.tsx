@@ -1,6 +1,6 @@
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { useRef } from "preact/hooks";
+import { useId, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import { UNCATEGORIZED_ID } from "../../managers/CustomContentManager";
 import type {
@@ -15,6 +15,7 @@ import { SearchBar } from "../SearchBar/SearchBar";
 import { TextField } from "../TextField/TextField";
 import { contentFeatures } from "./contentFeatures";
 import {
+  countChipFilters,
   hasFilters,
   ITEM_SOURCES,
   itemSource,
@@ -87,6 +88,10 @@ export function ContentItemFilters(props: {
 }) {
   const { filters, onChange, categories, items } = props;
   const { t } = useI18n();
+  // Whether a narrow pane shows the chips; a wide one always does.
+  const chipsShown = useSignal(false);
+  const chipsId = useId();
+  const setCount = countChipFilters(filters);
   const set = (change: Partial<ItemFilters>) =>
     onChange({ ...filters, ...change });
 
@@ -136,135 +141,166 @@ export function ContentItemFilters(props: {
           defaultValue: "Search title, link or author",
         })}
       />
-      <FilterChip
-        label={t("custom-content-category", { defaultValue: "Category" })}
-        summary={summary(
-          categoryChoices
-            .filter((c) => filters.categories.has(c.id))
-            .map((c) => c.name)
-        )}
-        onClear={() => set({ categories: new Set() })}
+      <Button
+        className="sb-ccl-filter-toggle"
+        icon="filter_list"
+        aria-expanded={chipsShown.value}
+        aria-controls={chipsId}
+        onClick={() => {
+          chipsShown.value = !chipsShown.value;
+        }}
       >
-        {categoryChoices.map((choice) => (
-          <Checkbox
-            key={choice.id}
-            className="sb-ccl-filter-choice"
-            checked={filters.categories.has(choice.id)}
-            onToggled={(on) =>
-              set({ categories: toggled(filters.categories, choice.id, on) })
-            }
-            label={
-              <span className="sb-ccl-filter-choice-text">
-                <span dir="auto">{choice.name}</span>
-                <span className="sb-ccl-filter-count">
-                  {categoryCount(choice.id)}
+        {setCount > 0
+          ? t("custom-content-filters-set", {
+              count: setCount,
+              defaultValue: "Filters · {{count}}",
+            })
+          : t("custom-content-filters-button", { defaultValue: "Filters" })}
+      </Button>
+      <div
+        id={chipsId}
+        className={`sb-ccl-filter-chips${chipsShown.value ? " sb-ccl-filter-chips-shown" : ""}`}
+      >
+        <FilterChip
+          label={t("custom-content-category", { defaultValue: "Category" })}
+          summary={summary(
+            categoryChoices
+              .filter((c) => filters.categories.has(c.id))
+              .map((c) => c.name)
+          )}
+          onClear={() => set({ categories: new Set() })}
+        >
+          {categoryChoices.map((choice) => (
+            <Checkbox
+              key={choice.id}
+              className="sb-ccl-filter-choice"
+              checked={filters.categories.has(choice.id)}
+              onToggled={(on) =>
+                set({ categories: toggled(filters.categories, choice.id, on) })
+              }
+              label={
+                <span className="sb-ccl-filter-choice-text">
+                  <span dir="auto">{choice.name}</span>
+                  <span className="sb-ccl-filter-count">
+                    {categoryCount(choice.id)}
+                  </span>
                 </span>
-              </span>
-            }
-          />
-        ))}
-      </FilterChip>
-      <FilterChip
-        label={t("custom-content-filter-passage", { defaultValue: "Passage" })}
-        summary={
-          filters.noPassages
-            ? t("custom-content-no-verses", { defaultValue: "No passages yet" })
-            : filters.passage.trim() || null
-        }
-        onClear={() => set({ passage: "", noPassages: false })}
-      >
-        <TextField
-          id="sb-ccl-filter-passage"
-          className="sb-ccl-filter-passage"
-          label={t("custom-content-filter-passage-label", {
-            defaultValue: "Shows on",
+              }
+            />
+          ))}
+        </FilterChip>
+        <FilterChip
+          label={t("custom-content-filter-passage", {
+            defaultValue: "Passage",
           })}
-          hint={t("custom-content-filter-passage-hint", {
-            defaultValue:
-              "A book, chapter or range, e.g. John; Romans 5-8. Separate several with a semicolon.",
-          })}
-          error={
-            props.passage.unrecognized.length > 0
-              ? t("custom-content-verses-unrecognized", {
-                  passages: props.passage.unrecognized.join("; "),
-                  defaultValue: "Not a passage we recognize: {{passages}}",
+          summary={
+            filters.noPassages
+              ? t("custom-content-no-verses", {
+                  defaultValue: "No passages yet",
                 })
-              : undefined
+              : filters.passage.trim() || null
           }
-          value={filters.passage}
-          disabled={filters.noPassages}
-          onValueInput={(passage) => set({ passage })}
-        />
-        <Checkbox
-          className="sb-ccl-filter-choice"
-          checked={filters.noPassages}
-          onToggled={(noPassages) => set({ noPassages })}
-          label={
-            <span className="sb-ccl-filter-choice-text">
-              <span>
-                {t("custom-content-filter-no-passages", {
-                  defaultValue: "Only items with no passages yet",
-                })}
-              </span>
-              <span className="sb-ccl-filter-count">
-                {items.filter((item) => item.references.length === 0).length}
-              </span>
-            </span>
-          }
-        />
-      </FilterChip>
-      <FilterChip
-        label={t("custom-content-filter-source", { defaultValue: "Source" })}
-        summary={summary(
-          ITEM_SOURCES.filter((s) => filters.sources.has(s)).map((s) =>
-            sourceLabel(t, s)
-          )
-        )}
-        onClear={() => set({ sources: new Set() })}
-      >
-        {ITEM_SOURCES.map((source) => (
-          <Checkbox
-            key={source}
-            className="sb-ccl-filter-choice"
-            checked={filters.sources.has(source)}
-            onToggled={(on) =>
-              set({ sources: toggled(filters.sources, source, on) })
+          onClear={() => set({ passage: "", noPassages: false })}
+        >
+          <TextField
+            id="sb-ccl-filter-passage"
+            className="sb-ccl-filter-passage"
+            label={t("custom-content-filter-passage-label", {
+              defaultValue: "Shows on",
+            })}
+            hint={t("custom-content-filter-passage-hint", {
+              defaultValue:
+                "A book, chapter or range, e.g. John; Romans 5-8. Separate several with a semicolon.",
+            })}
+            error={
+              props.passage.unrecognized.length > 0
+                ? t("custom-content-verses-unrecognized", {
+                    passages: props.passage.unrecognized.join("; "),
+                    defaultValue: "Not a passage we recognize: {{passages}}",
+                  })
+                : undefined
             }
+            value={filters.passage}
+            disabled={filters.noPassages}
+            onValueInput={(passage) => set({ passage })}
+          />
+          <Checkbox
+            className="sb-ccl-filter-choice"
+            checked={filters.noPassages}
+            onToggled={(noPassages) => set({ noPassages })}
             label={
               <span className="sb-ccl-filter-choice-text">
-                <span>{sourceLabel(t, source)}</span>
+                <span>
+                  {t("custom-content-filter-no-passages", {
+                    defaultValue: "Only items with no passages yet",
+                  })}
+                </span>
                 <span className="sb-ccl-filter-count">
-                  {items.filter((item) => itemSource(item) === source).length}
+                  {items.filter((item) => item.references.length === 0).length}
                 </span>
               </span>
             }
           />
-        ))}
-      </FilterChip>
-      <FilterChip
-        label={t("custom-content-filter-attention", {
-          defaultValue: "Needs attention",
-        })}
-        summary={summary(
-          flags.filter((f) => filters.flags.has(f)).map((f) => flagLabel(t, f))
+        </FilterChip>
+        <FilterChip
+          label={t("custom-content-filter-source", { defaultValue: "Source" })}
+          summary={summary(
+            ITEM_SOURCES.filter((s) => filters.sources.has(s)).map((s) =>
+              sourceLabel(t, s)
+            )
+          )}
+          onClear={() => set({ sources: new Set() })}
+        >
+          {ITEM_SOURCES.map((source) => (
+            <Checkbox
+              key={source}
+              className="sb-ccl-filter-choice"
+              checked={filters.sources.has(source)}
+              onToggled={(on) =>
+                set({ sources: toggled(filters.sources, source, on) })
+              }
+              label={
+                <span className="sb-ccl-filter-choice-text">
+                  <span>{sourceLabel(t, source)}</span>
+                  <span className="sb-ccl-filter-count">
+                    {items.filter((item) => itemSource(item) === source).length}
+                  </span>
+                </span>
+              }
+            />
+          ))}
+        </FilterChip>
+        <FilterChip
+          label={t("custom-content-filter-attention", {
+            defaultValue: "Needs attention",
+          })}
+          summary={summary(
+            flags
+              .filter((f) => filters.flags.has(f))
+              .map((f) => flagLabel(t, f))
+          )}
+          onClear={() => set({ flags: new Set() })}
+        >
+          {flags.map((flag) => (
+            <Checkbox
+              key={flag}
+              className="sb-ccl-filter-choice"
+              checked={filters.flags.has(flag)}
+              onToggled={(on) =>
+                set({ flags: toggled(filters.flags, flag, on) })
+              }
+              label={flagLabel(t, flag)}
+            />
+          ))}
+        </FilterChip>
+        {hasFilters(filters) && (
+          <Button variant="ghost" onClick={() => onChange(NO_FILTERS)}>
+            {t("custom-content-clear-filters", {
+              defaultValue: "Clear filters",
+            })}
+          </Button>
         )}
-        onClear={() => set({ flags: new Set() })}
-      >
-        {flags.map((flag) => (
-          <Checkbox
-            key={flag}
-            className="sb-ccl-filter-choice"
-            checked={filters.flags.has(flag)}
-            onToggled={(on) => set({ flags: toggled(filters.flags, flag, on) })}
-            label={flagLabel(t, flag)}
-          />
-        ))}
-      </FilterChip>
-      {hasFilters(filters) && (
-        <Button variant="ghost" onClick={() => onChange(NO_FILTERS)}>
-          {t("custom-content-clear-filters", { defaultValue: "Clear filters" })}
-        </Button>
-      )}
+      </div>
     </div>
   );
 }

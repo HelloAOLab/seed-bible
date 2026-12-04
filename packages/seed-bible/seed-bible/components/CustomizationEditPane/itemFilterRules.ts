@@ -44,14 +44,17 @@ export const NO_FILTERS: ItemFilters = {
 };
 
 export function hasFilters(filters: ItemFilters): boolean {
-  return (
-    filters.search.trim() !== "" ||
-    filters.categories.size > 0 ||
-    filters.passage.trim() !== "" ||
-    filters.noPassages ||
-    filters.sources.size > 0 ||
-    filters.flags.size > 0
-  );
+  return filters.search.trim() !== "" || countChipFilters(filters) > 0;
+}
+
+/** How many of the filters other than the search box are set. */
+export function countChipFilters(filters: ItemFilters): number {
+  return [
+    filters.categories.size > 0,
+    filters.passage.trim() !== "" || filters.noPassages,
+    filters.sources.size > 0,
+    filters.flags.size > 0,
+  ].filter(Boolean).length;
 }
 
 export function itemSource(item: ContentItem): ItemSource {

@@ -421,6 +421,161 @@ describe("CustomizationContentView", () => {
       expect(picker().value).toBe("");
     });
 
+    describe("on a narrow screen", () => {
+      /** Opens an item's ⋯ menu, which sits outside the page. */
+      async function openMenu(title: string) {
+        const trigger = container.querySelector<HTMLButtonElement>(
+          `button[aria-label="More for ${title}"]`
+        );
+        if (!trigger) {
+          throw new Error(`No menu for "${title}"`);
+        }
+        await click(trigger);
+        return document.body.querySelector<HTMLElement>('[role="menu"]')!;
+      }
+
+      function menuItem(menu: HTMLElement, name: string): HTMLButtonElement {
+        const match = [
+          ...menu.querySelectorAll<HTMLButtonElement>("button"),
+        ].find((b) => label(b) === name);
+        if (!match) {
+          throw new Error(`No "${name}" in the menu`);
+        }
+        return match;
+      }
+
+      const summary = (title: string) =>
+        [...container.querySelectorAll(".sb-ccl-item")]
+          .find(
+            (row) =>
+              row.querySelector(".sb-ccl-item-title")!.textContent === title
+          )!
+          .querySelector(".sb-ccl-item-summary")!.textContent;
+
+      it("sums each row up on one line: category, passages and date", async () => {
+        const server = fakeRecordsServer();
+        const { customContent } = await renderEditor(server);
+        await createLibrary();
+        let sermons!: { id: string };
+        await act(async () => {
+          sermons = await customContent.addCategory("Sermons");
+          await customContent.saveItem({
+            url: "https://example.org/shepherd",
+            title: "Good Shepherd",
+            description: "",
+            categoryIds: [sermons.id],
+            references: [
+              { book: "JHN", chapter: 10, source: "owner", confidence: 1 },
+              { book: "PSA", chapter: 23, source: "owner", confidence: 1 },
+              { book: "EZK", chapter: 34, source: "owner", confidence: 1 },
+            ],
+          });
+          await customContent.saveItem({
+            url: "https://example.org/romans",
+            title: "Reading Romans",
+            description: "",
+            categoryIds: [],
+            references: [],
+          });
+        });
+
+        expect(summary("Good Shepherd")).toMatch(/^Sermons · John 10 \+2 · /);
+        expect(summary("Reading Romans")).toMatch(
+          /^Other · No passages yet · /
+        );
+        expect(
+          [...container.querySelectorAll(".sb-ccl-item-missing")].map(
+            (part) => part.textContent
+          )
+        ).toEqual(["No passages yet"]);
+      });
+
+      it("opens an item for editing from its title", async () => {
+        const server = fakeRecordsServer();
+        const { customContent } = await renderEditor(server);
+        await createLibrary();
+        await saveItem(customContent, "Good Shepherd");
+
+        await click(button("Good Shepherd"));
+
+        expect(
+          container.querySelector<HTMLInputElement>("#sb-ccl-title")!.value
+        ).toBe("Good Shepherd");
+      });
+
+      it("unpublishes and files an item from its ⋯ menu", async () => {
+        const server = fakeRecordsServer();
+        const { customContent } = await renderEditor(server);
+        await createLibrary();
+        let sermons!: { id: string };
+        await act(async () => {
+          sermons = await customContent.addCategory("Sermons");
+        });
+        const item = await saveItem(customContent, "Good Shepherd");
+        const current = () =>
+          customContent.items.value.find((i) => i.id === item.id)!;
+
+        let menu = await openMenu("Good Shepherd");
+        const radios = [...menu.querySelectorAll('[role="menuitemradio"]')];
+        expect(
+          radios.map((r) => [
+            label(r as HTMLElement),
+            r.getAttribute("aria-checked"),
+          ])
+        ).toEqual([
+          ["Sermons", "false"],
+          ["Other", "true"],
+        ]);
+        await click(menuItem(menu, "Sermons"));
+        await waitForCondition(() => current().categoryIds[0] === sermons.id);
+        expect(document.body.querySelector('[role="menu"]')).toBeNull();
+        expect(summary("Good Shepherd")).toMatch(/^Sermons · /);
+
+        menu = await openMenu("Good Shepherd");
+        await click(menuItem(menu, "Unpublish"));
+        await waitForCondition(() => current().status !== "published");
+      });
+
+      it("won't publish an item without passages from its menu", async () => {
+        const server = fakeRecordsServer();
+        const { customContent } = await renderEditor(server);
+        await createLibrary();
+        await act(async () => {
+          await customContent.saveItem({
+            url: "https://example.org/romans",
+            title: "Reading Romans",
+            description: "",
+            categoryIds: [],
+            references: [],
+          });
+        });
+
+        const menu = await openMenu("Reading Romans");
+
+        expect(menuItem(menu, "Publish").disabled).toBe(true);
+      });
+
+      it("asks before deleting from the menu, and can be talked out of it", async () => {
+        const server = fakeRecordsServer();
+        const { customContent } = await renderEditor(server);
+        await createLibrary();
+        await saveItem(customContent, "Good Shepherd");
+
+        await click(menuItem(await openMenu("Good Shepherd"), "Delete"));
+        expect(customContent.items.value).toHaveLength(1);
+        expect(
+          container.querySelector(".sb-ccl-item-confirming")
+        ).not.toBeNull();
+
+        await click(button("Cancel"));
+        expect(container.querySelector(".sb-ccl-item-confirming")).toBeNull();
+
+        await click(menuItem(await openMenu("Good Shepherd"), "Delete"));
+        await click(button("Confirm delete"));
+        await waitForCondition(() => customContent.items.value.length === 0);
+      });
+    });
+
     function box(name: string): HTMLInputElement {
       const match = container.querySelector<HTMLInputElement>(
         `input[type="checkbox"][aria-label="${name}"]`
@@ -834,6 +989,34 @@ describe("CustomizationContentView", () => {
         container.querySelector<HTMLInputElement>('input[type="search"]')!.value
       ).toBe("");
       expect(label(chip("Source"))).toBe("Source");
+    });
+
+    it("folds the filters behind a button that counts the ones set", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      let sermons!: { id: string };
+      await act(async () => {
+        sermons = await customContent.addCategory("Sermons");
+      });
+      await add(customContent, "Good Shepherd", { categoryIds: [sermons.id] });
+      const toggle = () =>
+        container.querySelector<HTMLButtonElement>(".sb-ccl-filter-toggle")!;
+      const chips = () =>
+        document.getElementById(toggle().getAttribute("aria-controls")!)!;
+
+      expect(label(toggle())).toBe("Filters");
+      expect(toggle().getAttribute("aria-expanded")).toBe("false");
+      expect(chips().contains(chip("Category"))).toBe(true);
+
+      await click(toggle());
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
+      expect(chips().classList).toContain("sb-ccl-filter-chips-shown");
+
+      // The search box has its own field, so it isn't counted.
+      await search("shepherd");
+      await choose("Category", "Sermons");
+      expect(label(toggle())).toBe("Filters · 1");
     });
 
     it("clears the ticks when a filter changes", async () => {
