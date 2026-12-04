@@ -1290,6 +1290,12 @@ export interface CustomizationsManager {
   /** Saves the draft over the other copy, or drops the draft's changes for it. */
   resolveSaveConflict: (choice: "keep-mine" | "use-theirs") => Promise<void>;
   /**
+   * Goes up each time the open draft is swapped for someone else's copy of
+   * the same customization ("use theirs"). Fields that keep what's typed
+   * locally key on it, so they show the new copy instead of the old text.
+   */
+  draftReplacedCount: ReadonlySignal<number>;
+  /**
    * Moves one of the user's own customizations into a new studio, with them
    * as its admin, so other people can be added to edit it. Its logo and
    * icons are copied over; sensitive settings and the content library stay
@@ -1691,6 +1697,7 @@ export function createCustomizationsManager(
   const isLoading = signal(false);
   const studioRoles = signal<Record<string, StudioRole>>({});
   const saveConflict = signal<CustomizationSaveConflict | null>(null);
+  const draftReplacedCount = signal(0);
   const editsDroppedAfterClose = signal<{ id: number; name: string } | null>(
     null
   );
@@ -2622,6 +2629,7 @@ export function createCustomizationsManager(
       c.id === conflict.theirs.id ? conflict.theirs : c
     );
     editingCustomization.value = conflict.theirs;
+    draftReplacedCount.value++;
     draftBaseUpdatedAt = conflict.theirs.updatedAt;
     const userId = login.userId.value;
     if (userId) {
@@ -3887,6 +3895,7 @@ export function createCustomizationsManager(
     saveConflict,
     editsDroppedAfterClose,
     resolveSaveConflict,
+    draftReplacedCount,
     shareWithOthers,
     listMembers,
     addMember,

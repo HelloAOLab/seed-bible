@@ -342,7 +342,7 @@
   column-gap: 0.5rem;
 }
 
-.sb-today-header > span {
+.sb-today-header > .sb-today-header-date {
   grid-column: 1 / 2;
   grid-row: 1 / 2;
   font-size: var(--sb-font-size-12);
@@ -368,7 +368,7 @@
   grid-template-columns: auto 1fr auto auto;
 }
 
-.sb-today-header-with-logo > span,
+.sb-today-header-with-logo > .sb-today-header-date,
 .sb-today-header-with-logo > h1 {
   grid-column: 2 / 3;
 }

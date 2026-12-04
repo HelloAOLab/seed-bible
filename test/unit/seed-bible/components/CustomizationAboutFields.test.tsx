@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
 import { CustomizationEditPane } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationEditPane";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
@@ -256,5 +257,89 @@ describe("Custom Branding About fields", () => {
 
     type(email, "");
     expect(about()).toBeUndefined();
+  });
+
+  it("says a link with a label but no address isn't saved, once the label is left", () => {
+    renderGeneral(branding());
+    press(field(".sb-cz-about-add-link"));
+    const label = linkRows()[0]!.querySelector<HTMLInputElement>(
+      ".sb-cz-about-link-label"
+    )!;
+
+    type(label, "Give");
+    expect(
+      container.querySelector(".sb-cz-about-link .sb-field-error")
+    ).toBeNull();
+    leave(label);
+
+    expect(
+      container.querySelector(".sb-cz-about-link .sb-field-error")?.textContent
+    ).toContain("This link isn't saved until then.");
+    expect(about()?.links).toBeUndefined();
+  });
+
+  it("keeps a line break typed first in an empty address", () => {
+    renderGeneral(branding());
+    const address = field<HTMLTextAreaElement>(
+      "#sb-customization-about-address"
+    );
+
+    type(address, "\n");
+
+    expect(address.value).toBe("\n");
+    type(address, "\n412 River Road");
+    expect(about()?.address).toBe("\n412 River Road");
+  });
+
+  it("shows the other copy's website, email and links after taking their version in a save conflict", () => {
+    const mine = branding({
+      websiteUrl: "https://mine.example.org/",
+      about: {
+        email: "mine@example.org",
+        links: [{ label: "Mine", url: "https://mine.example.org/x" }],
+      },
+    });
+    renderGeneral(mine);
+    // What "use theirs" does to the draft; the manager tests cover that it
+    // does this.
+    const replaced = signal(0);
+    state.customizations = Object.assign(Object.create(state.customizations), {
+      draftReplacedCount: replaced,
+    });
+    act(() => {
+      render(<CustomizationEditPane state={state} />, container);
+    });
+
+    act(() => {
+      state.customizations.editingCustomization.value = {
+        ...mine,
+        websiteUrl: "https://theirs.example.org/",
+        about: {
+          email: "theirs@example.org",
+          links: [
+            { label: "Y", url: "https://theirs.example.org/y" },
+            { label: "Z", url: "https://theirs.example.org/z" },
+          ],
+        },
+        updatedAt: 2,
+      };
+      replaced.value++;
+    });
+
+    expect(field("#sb-customization-website").value).toBe(
+      "https://theirs.example.org/"
+    );
+    expect(field("#sb-customization-about-email").value).toBe(
+      "theirs@example.org"
+    );
+    expect(
+      linkRows().map(
+        (row) =>
+          row.querySelector<HTMLInputElement>(".sb-cz-about-link-label")!.value
+      )
+    ).toEqual(["Y", "Z"]);
+    // Editing a link now builds on their links, not the old ones.
+    type(linkRows()[0]!.querySelector(".sb-cz-about-link-label")!, "Why");
+    expect(about()?.links?.map((link) => link.label)).toEqual(["Why", "Z"]);
   });
 });

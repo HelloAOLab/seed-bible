@@ -83,7 +83,7 @@ export const Header = (props: {
       className={`sb-today-header${props.logo ? " sb-today-header-with-logo" : ""}`}
     >
       {props.logo}
-      <span>{date}</span>
+      <span className="sb-today-header-date">{date}</span>
       <h1>
         {beforeName}
         {afterName === undefined ? null : <span>{username}</span>}

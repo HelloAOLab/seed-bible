@@ -21,7 +21,7 @@ interface LinkRow {
   key: number;
   label: string;
   url: string;
-  /** Left at least once, so a bad address may now say so. */
+  /** Left at least once, so a missing or bad address may now say so. */
   touched: boolean;
 }
 
@@ -44,11 +44,19 @@ function linksFrom(rows: LinkRow[]): BrandAboutLink[] {
   });
 }
 
+/** A labeled link with no address, or with one that isn't a web address. */
+function linkRowIsUnsaved(row: LinkRow): boolean {
+  const url = row.url.trim();
+  return url ? parseWebsiteUrl(url) === null : row.label.trim() !== "";
+}
+
 /**
  * The About card's fields in the Custom Branding editor's General section,
  * with a preview of the card beside them (under them on a narrow screen).
  * Text fields save as they're typed; an address that isn't valid yet isn't
- * saved, and says so once the field is left.
+ * saved, and says so once the field is left. What's typed is kept here
+ * rather than read back from the draft, which drops blank parts, so a
+ * leading space or line break isn't wiped as it's typed.
  */
 export function CustomizationAboutFields(props: { state: SeedBibleState }) {
   const { customizations } = props.state;
@@ -56,7 +64,10 @@ export function CustomizationAboutFields(props: { state: SeedBibleState }) {
   const record = customizations.editingCustomization.value;
   const about = record?.about ?? {};
   const rows = useSignal<LinkRow[]>(rowsFrom(about.links));
+  const description = useSignal(about.description ?? "");
   const email = useSignal(about.email ?? "");
+  const phone = useSignal(about.phone ?? "");
+  const address = useSignal(about.address ?? "");
   const emailTouched = useSignal(false);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -133,13 +144,14 @@ export function CustomizationAboutFields(props: { state: SeedBibleState }) {
             multiline
             maxLength={BRAND_ABOUT_LIMITS.description}
             showCount
-            value={about.description ?? ""}
+            value={description.value}
             hint={t("brand-about-description-hint", {
               defaultValue: "A sentence or two about who you are.",
             })}
-            onValueInput={(value) =>
-              customizations.updateEditingAbout({ description: value })
-            }
+            onValueInput={(value) => {
+              description.value = value;
+              customizations.updateEditingAbout({ description: value });
+            }}
           />
 
           <div className="sb-field">
@@ -160,10 +172,7 @@ export function CustomizationAboutFields(props: { state: SeedBibleState }) {
               >
                 {rows.value.map((row, index) => {
                   const number = index + 1;
-                  const badUrl =
-                    row.touched &&
-                    row.url.trim() !== "" &&
-                    parseWebsiteUrl(row.url) === null;
+                  const badUrl = row.touched && linkRowIsUnsaved(row);
                   const errorId = `sb-customization-about-link-${row.key}-error`;
                   return (
                     <li
@@ -218,6 +227,7 @@ export function CustomizationAboutFields(props: { state: SeedBibleState }) {
                           onValueInput={(label) =>
                             updateRow(row.key, { label })
                           }
+                          onBlur={() => updateRow(row.key, { touched: true })}
                         />
                         <TextInput
                           size="sm"
@@ -321,10 +331,11 @@ export function CustomizationAboutFields(props: { state: SeedBibleState }) {
               inputMode="tel"
               autoComplete="tel"
               maxLength={BRAND_ABOUT_LIMITS.phone}
-              value={about.phone ?? ""}
-              onValueInput={(phone) =>
-                customizations.updateEditingAbout({ phone })
-              }
+              value={phone.value}
+              onValueInput={(value) => {
+                phone.value = value;
+                customizations.updateEditingAbout({ phone: value });
+              }}
             />
           </div>
 
@@ -336,13 +347,14 @@ export function CustomizationAboutFields(props: { state: SeedBibleState }) {
             rows={2}
             maxLength={BRAND_ABOUT_LIMITS.address}
             autoComplete="street-address"
-            value={about.address ?? ""}
+            value={address.value}
             hint={t("brand-about-address-hint", {
               defaultValue: "Tapping it opens a map.",
             })}
-            onValueInput={(address) =>
-              customizations.updateEditingAbout({ address })
-            }
+            onValueInput={(value) => {
+              address.value = value;
+              customizations.updateEditingAbout({ address: value });
+            }}
           />
         </div>
 

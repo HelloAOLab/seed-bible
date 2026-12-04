@@ -4817,12 +4817,16 @@ describe("CustomizationsManager", () => {
       manager.updateEditingName("Mine");
       await manager.saveEditingCustomization().catch(() => undefined);
 
+      const replacedBefore = manager.draftReplacedCount.value;
+
       await manager.resolveSaveConflict("use-theirs");
 
       expect(manager.saveConflict.value).toBeNull();
       expect(manager.editingCustomization.value?.name).toBe(
         "Renamed by someone else"
       );
+      // So the editor's fields that hold typed text show their copy.
+      expect(manager.draftReplacedCount.value).toBe(replacedBefore + 1);
       expect(manager.hasUnsavedChanges.value).toBe(false);
       // Later edits build on their copy, so they save without a conflict.
       manager.updateEditingName("After");

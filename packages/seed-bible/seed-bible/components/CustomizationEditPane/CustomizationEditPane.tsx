@@ -1211,7 +1211,10 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
           )}
         </div>
 
-        <CustomizationWebsiteField key={record.id} state={state} />
+        <CustomizationWebsiteField
+          key={`${record.id}:${customizations.draftReplacedCount.value}`}
+          state={state}
+        />
 
         <ContextMenuWithButton
           buttonClassName="sb-cz-row"
@@ -1233,7 +1236,10 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
           <DefaultTranslationPickerMenuContent state={state} />
         </ContextMenuWithButton>
 
-        <CustomizationAboutFields key={record.id} state={state} />
+        <CustomizationAboutFields
+          key={`${record.id}:${customizations.draftReplacedCount.value}`}
+          state={state}
+        />
       </section>
     </div>
   );
@@ -1264,7 +1270,8 @@ function CustomizationWebsiteField(props: { state: SeedBibleState }) {
       autoComplete="url"
       value={text.value}
       hint={t("customization-website-hint", {
-        defaultValue: "Your logo in the sidebar links here.",
+        defaultValue:
+          "Shown on your About card. With nothing else on the card, your logo links straight here.",
       })}
       error={
         showError.value && !isValid(text.value)

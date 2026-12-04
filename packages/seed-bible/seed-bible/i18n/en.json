@@ -856,7 +856,7 @@
   "theme-system": "System",
   "customization-default-translation": "Default translation",
   "customization-website": "Website",
-  "customization-website-hint": "Your logo in the sidebar links here.",
+  "customization-website-hint": "Shown on your About card. With nothing else on the card, your logo links straight here.",
   "customization-website-invalid": "Enter a web address like example.org. Until then, the last valid address stays.",
   "customization-website-link": "{{name}} website",
   "brand-about-visit-website": "Visit website",
