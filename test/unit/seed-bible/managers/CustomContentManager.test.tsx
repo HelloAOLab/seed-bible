@@ -796,7 +796,7 @@ describe("CustomContentManager", () => {
       expect(stored(server, owner.customContent, other.id)?.status).toBe(
         "draft"
       );
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       const results = await discoverContent(reader.discover, "JHN", 10);
       expect(results.map((r) => r.title).sort()).toEqual(["First", "Second"]);
     });
@@ -820,7 +820,7 @@ describe("CustomContentManager", () => {
       expect(stored(server, owner.customContent, first.id)?.status).toBe(
         "draft"
       );
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       const results = await discoverContent(reader.discover, "JHN", 10);
       expect(results.map((r) => r.title)).toEqual(["Second"]);
       expect(second.status).toBe("published");
@@ -905,7 +905,7 @@ describe("CustomContentManager", () => {
       expect(owner.customContent.items.value.map((i) => i.id)).toEqual([
         kept.id,
       ]);
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       const results = await discoverContent(reader.discover, "JHN", 10);
       expect(results.map((r) => r.title)).toEqual(["Kept"]);
     });
@@ -926,7 +926,7 @@ describe("CustomContentManager", () => {
       expect(stored(server, owner.customContent, second.id)?.status).toBe(
         "published"
       );
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       const results = await discoverContent(reader.discover, "JHN", 10);
       expect(results.map((r) => r.title)).toEqual(["Second"]);
     });
