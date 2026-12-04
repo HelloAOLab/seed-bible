@@ -13,13 +13,14 @@ import {
 import { extractContentText } from "../../managers/ChapterText";
 import {
   AnnotationAuthor,
-  annotationBookName,
   annotationLocationLabel,
   AnnotationPreview,
+  findAnnotationBookName,
 } from "../Discover/AnnotationsSection";
 import { DiscoverPanelLayout } from "../Discover/DiscoverPanelHeader";
 import type { ChapterVerse } from "../../managers/FreeUseBibleAPI";
 import type { TabsManager } from "../../managers/TabsManager";
+import type { LoginManager } from "../../managers/LoginManager";
 import { sanitize } from "../../managers/Sanitization";
 import { captureEvent, isApplePlatform } from "../../managers/Utils";
 import {
@@ -28,8 +29,8 @@ import {
   type AnnotationEditorProps,
 } from "./PlainTextAnnotationEditor";
 import { retryChunkImport } from "./retryChunkImport";
+import { LocalSaveNotice } from "./LocalSaveNotice";
 import { useReplyToLabel } from "../Discover/useReplyToLabel";
-import type { LoginManager } from "../../managers";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import "../TextField/TextField.css";
@@ -88,21 +89,48 @@ function useAnnotationEditor(): ComponentType<AnnotationEditorProps> {
 
 interface CreateAnnotationFormProps {
   annotations: AnnotationsManager;
+  login: LoginManager;
   tabs: TabsManager;
   toast: (message: string) => void;
   onClose: () => void;
-  login: LoginManager;
+}
+
+/**
+ * The draft's book name, kept when no open tab knows the book any more. A
+ * translation switch can leave the draft on a book the reader's new
+ * translation lacks (an NT-only one has no Leviticus), and the title and verse
+ * reference would otherwise drop to the raw id. Only reused for the same book
+ * id, and only while nothing current can name it. Null when nothing names the
+ * book, so the caller picks what to show instead.
+ */
+function useDraftBookName(
+  editing: Annotation | null,
+  tabs: TabsManager
+): string | null {
+  const remembered = useRef<{ bookId: string; name: string } | null>(null);
+  if (!editing) {
+    return null;
+  }
+  const found = findAnnotationBookName(editing, tabs);
+  if (found) {
+    remembered.current = { bookId: editing.bookId, name: found };
+    return found;
+  }
+  return remembered.current?.bookId === editing.bookId
+    ? remembered.current.name
+    : null;
 }
 
 /** Back button plus "Annotate {location}", for the form's header. */
 function CreateAnnotationTitle(props: {
   annotations: AnnotationsManager;
   editing: Annotation;
+  bookName: string;
   tabs: TabsManager;
   login: LoginManager;
   parent?: Annotation | undefined;
 }) {
-  const { annotations, editing, tabs, login, parent } = props;
+  const { annotations, editing, bookName, tabs, login, parent } = props;
   const { t } = useI18n();
   const replyLabel = useReplyToLabel(
     answeredNote(editing.data)?.userId ?? parent?.data.userId,
@@ -122,7 +150,7 @@ function CreateAnnotationTitle(props: {
         {editing.data.replyTo
           ? replyLabel
           : t("annotate-title", {
-              location: annotationLocationLabel(editing, tabs),
+              location: annotationLocationLabel(editing, tabs, bookName),
               defaultValue: "Annotate {{location}}",
             })}
       </span>
@@ -154,7 +182,7 @@ function ParentPreview(props: {
 
 /** Create/edit-annotation screen shown inside the discover pane. */
 export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
-  const { annotations, tabs, toast, onClose, login } = props;
+  const { annotations, login, tabs, toast, onClose } = props;
   const { t } = useI18n();
   const EditorComponent = useAnnotationEditor();
   const editorRef = useRef<AnnotationEditorHandle | null>(null);
@@ -170,6 +198,7 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
   const [editorEmpty, setEditorEmpty] = useState(!editing?.data.html);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const draftBookName = useDraftBookName(editing, tabs);
 
   // Tell AnnotationsManager how to detect unsaved text for this mount, so
   // other entry points (verse-number clicks, cancel, opening another note)
@@ -201,12 +230,13 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
     return null;
   }
 
+  const bookName = draftBookName ?? editing.bookId;
   const verseNumbers = annotationVerseNumbers(editing);
   const chapterData =
     verseNumbers.length > 0 ? findAnnotationChapterData(editing, tabs) : null;
   const verseReference =
     verseNumbers.length > 0
-      ? `${annotationBookName(editing, tabs)} ${editing.chapterNumber}:${formatAnnotationVerseNumbers(verseNumbers)}`
+      ? `${bookName} ${editing.chapterNumber}:${formatAnnotationVerseNumbers(verseNumbers)}`
       : null;
   const verseQuoteText = chapterData
     ? chapterData.chapter.content
@@ -269,6 +299,7 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
         <CreateAnnotationTitle
           annotations={annotations}
           editing={editing}
+          bookName={bookName}
           tabs={tabs}
           parent={parent}
           login={login}
@@ -293,6 +324,8 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
           ) : null}
         </div>
       ) : null}
+
+      <LocalSaveNotice annotations={annotations} login={login} />
 
       {replyTo && (
         <span className="sb-reply-editor-label">

@@ -27,12 +27,13 @@ import {
   type ReaderTab,
   type TabsManager,
 } from "@packages/seed-bible/seed-bible/managers/TabsManager";
-import { computed, effect, signal, type Signal } from "@preact/signals";
+import { batch, computed, effect, signal, type Signal } from "@preact/signals";
 import { stubPageVisibility } from "../testUtils/pageVisibility";
 import {
   createFriendReadLimiter,
   FRIEND_READ_TIMEOUT_MS,
 } from "@packages/seed-bible/seed-bible/managers/friendContentFreshness";
+import type { TranslationBooks } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { Mock, Mocked } from "vitest";
 
 function createCommentAnnotation(
@@ -68,6 +69,8 @@ function createMockTab(
   return {
     id: overrides.id ?? "tab-1",
     readingState: {
+      translationId: signal("BSB"),
+      translationBooks: signal<TranslationBooks | null>(null),
       bookId: signal(overrides.bookId === undefined ? "GEN" : overrides.bookId),
       chapterNumber: signal(overrides.chapterNumber ?? 1),
       selectedVerses,
@@ -1757,6 +1760,240 @@ describe("AnnotationsManager", () => {
       expect(manager.editingAnnotation.value?.verseNumbers).toBeNull();
     });
 
+    describe("when the reader switches translation mid-draft", () => {
+      function catalog(...books: Array<[id: string, chapters: number]>) {
+        return {
+          books: books.map(([id, numberOfChapters]) => ({
+            id,
+            firstChapterNumber: 1,
+            numberOfChapters,
+          })),
+        } as unknown as TranslationBooks;
+      }
+      const fullBible = catalog(["GEN", 50], ["EXO", 40], ["JHN", 21]);
+      const newTestamentOnly = catalog(["MAT", 28], ["JHN", 21]);
+
+      // Signing in mid-draft does this when the account prefers another
+      // translation: the reader moves to it and clears its selection in one
+      // go, the same way `BibleReadingManager` applies a new position. The
+      // reader's book catalog follows the translation in the same step.
+      async function draftOnVerse3ThenSwitchTranslation(
+        landsOn: { bookId: string; chapterNumber: number } = {
+          bookId: "GEN",
+          chapterNumber: 1,
+        },
+        books: TranslationBooks | null = fullBible,
+        startsOn: { bookId: string; chapterNumber: number } = {
+          bookId: "GEN",
+          chapterNumber: 1,
+        }
+      ) {
+        tab = createMockTab({
+          ...startsOn,
+          selectedVerses: [{ ...startsOn, verse: { number: 3 } }],
+        });
+        tabs = createMockTabsManager(tab);
+        const manager = createManager();
+        await manager.createNewAnnotation();
+
+        batch(() => {
+          tab.readingState.translationId.value = "KJV";
+          (
+            tab.readingState.translationBooks as Signal<TranslationBooks | null>
+          ).value = books;
+          tab.readingState.bookId.value = landsOn.bookId;
+          tab.readingState.chapterNumber.value = landsOn.chapterNumber;
+          tab.readingState.clearSelectedVerses();
+        });
+        return manager;
+      }
+
+      /** What the form's Save does: write the text into the draft, then save. */
+      async function writeAndSave(
+        manager: ReturnType<typeof createManager>,
+        html: string
+      ) {
+        const draft = manager.editingAnnotation.value!;
+        manager.editingAnnotation.value = {
+          ...draft,
+          data: { ...draft.data, html },
+        };
+        await manager.saveEditingAnnotation();
+      }
+
+      it("saves the note on the verse it was started on", async () => {
+        const manager = await draftOnVerse3ThenSwitchTranslation();
+
+        await writeAndSave(manager, "<p>Let there be light</p>");
+
+        const [saved] = manager.getAnnotationsForChapter("GEN", 1).value;
+        expect(saved).toMatchObject({
+          bookId: "GEN",
+          chapterNumber: 1,
+          verseNumber: 3,
+          verseNumbers: [3],
+          data: { html: "<p>Let there be light</p>" },
+        });
+      });
+
+      it("stays on its passage when the new translation lacks the book and the reader falls back to another", async () => {
+        // A New Testament-only translation has no Genesis, so the reader lands
+        // on its first book instead.
+        const manager = await draftOnVerse3ThenSwitchTranslation(
+          { bookId: "MAT", chapterNumber: 1 },
+          newTestamentOnly
+        );
+
+        expect(manager.editingAnnotation.value).toMatchObject({
+          bookId: "GEN",
+          chapterNumber: 1,
+          verseNumbers: [3],
+        });
+
+        await writeAndSave(manager, "<p>Let there be light</p>");
+
+        expect(manager.getAnnotationsForChapter("GEN", 1).value).toMatchObject([
+          { verseNumber: 3, verseNumbers: [3] },
+        ]);
+        expect(manager.getAnnotationsForChapter("MAT", 1).value).toEqual([]);
+      });
+
+      it("moves to a verse selected in the book the reader fell back to", async () => {
+        const manager = await draftOnVerse3ThenSwitchTranslation(
+          { bookId: "MAT", chapterNumber: 1 },
+          newTestamentOnly
+        );
+
+        tab.readingState.selectedVerses.value = [
+          { bookId: "MAT", chapterNumber: 1, verse: { number: 5 } },
+        ] as never;
+
+        expect(manager.editingAnnotation.value).toMatchObject({
+          bookId: "MAT",
+          chapterNumber: 1,
+          verseNumbers: [5],
+        });
+      });
+
+      it("stays on its passage when the fallback book keeps the reader's chapter number", async () => {
+        // Restoring the profile's translation after signing in keeps the
+        // chapter number when it falls back to the translation's first book.
+        const manager = await draftOnVerse3ThenSwitchTranslation(
+          { bookId: "MAT", chapterNumber: 19 },
+          newTestamentOnly,
+          { bookId: "LEV", chapterNumber: 19 }
+        );
+
+        await writeAndSave(manager, "<p>Be holy</p>");
+
+        expect(manager.getAnnotationsForChapter("LEV", 19).value).toMatchObject(
+          [{ verseNumber: 3, verseNumbers: [3] }]
+        );
+        expect(manager.getAnnotationsForChapter("MAT", 19).value).toEqual([]);
+      });
+
+      it("follows the reader to a passage chosen in a translation that lacks the note's book", async () => {
+        // Back to Matthew 5 read earlier in a New Testament-only translation:
+        // the reader didn't fall back, the user went there.
+        const manager = await draftOnVerse3ThenSwitchTranslation(
+          { bookId: "MAT", chapterNumber: 5 },
+          newTestamentOnly,
+          { bookId: "LEV", chapterNumber: 19 }
+        );
+
+        await writeAndSave(manager, "<p>Blessed are the poor in spirit</p>");
+
+        expect(manager.getAnnotationsForChapter("MAT", 5).value).toMatchObject([
+          { verseNumber: null, verseNumbers: null },
+        ]);
+        expect(manager.getAnnotationsForChapter("LEV", 19).value).toEqual([]);
+      });
+
+      it("still follows a verse selected afterwards", async () => {
+        const manager = await draftOnVerse3ThenSwitchTranslation();
+
+        tab.readingState.selectedVerses.value = [
+          { bookId: "GEN", chapterNumber: 1, verse: { number: 8 } },
+        ] as never;
+        expect(manager.editingAnnotation.value?.verseNumbers).toEqual([8]);
+
+        // Deselecting by hand from there makes it a whole-chapter note again.
+        tab.readingState.clearSelectedVerses();
+        expect(manager.editingAnnotation.value?.verseNumbers).toBeNull();
+      });
+
+      it("still follows the reader to another chapter", async () => {
+        const manager = await draftOnVerse3ThenSwitchTranslation();
+
+        tab.readingState.chapterNumber.value = 2;
+
+        expect(manager.editingAnnotation.value).toMatchObject({
+          bookId: "GEN",
+          chapterNumber: 2,
+          verseNumbers: null,
+        });
+      });
+
+      it("follows the reader to a passage opened in another translation that also has the note's passage", async () => {
+        // Back to a page read in another translation, or a link to a passage
+        // in a specific translation: the user chose to go there.
+        const manager = await draftOnVerse3ThenSwitchTranslation({
+          bookId: "JHN",
+          chapterNumber: 3,
+        });
+
+        await writeAndSave(manager, "<p>For God so loved the world</p>");
+
+        expect(manager.getAnnotationsForChapter("JHN", 3).value).toMatchObject([
+          { verseNumber: null, verseNumbers: null },
+        ]);
+        expect(manager.getAnnotationsForChapter("GEN", 1).value).toEqual([]);
+      });
+
+      it("stays on its passage when the new translation has the book but not its chapter", async () => {
+        // Psalm 151 is only in some translations; one without it sends the
+        // reader to the book's first chapter.
+        tab = createMockTab({
+          bookId: "PSA",
+          chapterNumber: 151,
+          selectedVerses: [
+            { bookId: "PSA", chapterNumber: 151, verse: { number: 3 } },
+          ],
+        });
+        tabs = createMockTabsManager(tab);
+        const manager = createManager();
+        await manager.createNewAnnotation();
+
+        batch(() => {
+          tab.readingState.translationId.value = "KJV";
+          (
+            tab.readingState.translationBooks as Signal<TranslationBooks | null>
+          ).value = catalog(["PSA", 150]);
+          tab.readingState.chapterNumber.value = 1;
+          tab.readingState.clearSelectedVerses();
+        });
+
+        expect(manager.editingAnnotation.value).toMatchObject({
+          bookId: "PSA",
+          chapterNumber: 151,
+          verseNumbers: [3],
+        });
+      });
+
+      it("follows the reader when the new translation's catalog isn't known", async () => {
+        const manager = await draftOnVerse3ThenSwitchTranslation(
+          { bookId: "JHN", chapterNumber: 3 },
+          null
+        );
+
+        expect(manager.editingAnnotation.value).toMatchObject({
+          bookId: "JHN",
+          chapterNumber: 3,
+          verseNumbers: null,
+        });
+      });
+    });
+
     it("keeps syncing against the tab the draft was started on after switching the active tab", async () => {
       const tabA = createMockTab({
         id: "tab-1",
@@ -2783,15 +3020,11 @@ describe("AnnotationsManager", () => {
       expect(manager.editingAnnotation.value).not.toBeNull();
     });
 
-    it("starts a signed-out draft when the user dismisses the real sign-in prompt", async () => {
-      // Deliberately driven through a real `LoginManager` rather than the mock
-      // this file uses elsewhere. The bug being guarded here lived in the
-      // boundary between the two: `cancelLogin()` rejected the pending
-      // `login()` promise, so the dismissal threw out of `createNewAnnotation`
-      // before it could open the editor, and the user was simply stuck with
-      // nothing on screen and nothing explaining why. A mocked `login()`
-      // resolving `null` cannot catch that — it agrees with the caller while
-      // disagreeing with the manager, which is why the original bug shipped.
+    it("starts a signed-out draft online without opening the sign-in prompt", async () => {
+      // Driven through a real `LoginManager`, so "no prompt" means the prompt
+      // genuinely never opened, not that a mock happened to agree. Signing in
+      // is offered inside the editor instead; asking on every note got in the
+      // way of people who just wanted to write one.
       const realLogin = createLoginManager({ os });
       const manager = createAnnotationsManager(
         os,
@@ -2802,15 +3035,11 @@ describe("AnnotationsManager", () => {
         { store }
       );
       offlineManagers.push(manager);
+      expect(manager.sync.isOnline.value).toBe(true);
 
-      // Not awaited yet: `createNewAnnotation` is parked on the prompt until it
-      // is answered, which is the state a dismissal has to be delivered into.
-      const drafting = manager.createNewAnnotation();
-      await waitForCondition(() => realLogin.isLoginOpen.value);
+      await manager.createNewAnnotation();
 
-      await realLogin.cancelLogin();
-      await drafting;
-
+      expect(realLogin.isLoginOpen.value).toBe(false);
       const draft = manager.editingAnnotation.value;
       expect(draft).not.toBeNull();
       expect(discover.view.value).toBe("create_annotation");
@@ -2821,6 +3050,112 @@ describe("AnnotationsManager", () => {
 
       expect(await store.get(LOCAL_OWNER, draft!.id)).not.toBeNull();
       expect(recordDataMock).not.toHaveBeenCalled();
+    });
+
+    it("credits a draft started signed out to the account signed in before saving it", async () => {
+      login.userId.value = null;
+      const manager = createOfflineManager();
+      await manager.createNewAnnotation();
+      const draftId = manager.editingAnnotation.value!.id;
+
+      login.userId.value = "user-1";
+      await manager.saveEditingAnnotation();
+
+      const saved = await store.get("user-1", draftId);
+      expect(saved?.payload?.data.userId).toBe("user-1");
+    });
+
+    it("credits a note saved signed out to the account that edits it after signing in", async () => {
+      login.userId.value = null;
+      const manager = createOfflineManager();
+      const note = createCommentAnnotation({
+        id: "saved-signed-out",
+        data: { type: "comment", html: "<p>Hello</p>", userId: null },
+      });
+      await manager.saveAnnotation(note);
+
+      // Signing in moves the note into the account as it was, still authorless.
+      login.userId.value = "user-1";
+      await vi.waitFor(async () => {
+        const adopted = await store.get("user-1", note.id);
+        expect(adopted?.payload?.data.userId).toBeNull();
+      });
+
+      manager.editAnnotation(note);
+      await manager.saveEditingAnnotation();
+
+      const saved = await store.get("user-1", note.id);
+      expect(saved?.payload?.data.userId).toBe("user-1");
+    });
+
+    describe("localSaveReason", () => {
+      it("is null while signed in and online, where a note reaches the account", () => {
+        const manager = createOfflineManager();
+
+        expect(manager.localSaveReason.value).toBeNull();
+      });
+
+      it("names being signed out, and clears once the user signs in", () => {
+        login.userId.value = null;
+        const manager = createOfflineManager();
+
+        expect(manager.localSaveReason.value).toBe("signed-out");
+
+        login.userId.value = "user-1";
+        expect(manager.localSaveReason.value).toBeNull();
+      });
+
+      it("names being offline, and clears once the connection returns", () => {
+        const manager = createOfflineManager();
+        goOffline();
+
+        expect(manager.localSaveReason.value).toBe("offline");
+
+        window.dispatchEvent(new Event("online"));
+        expect(manager.localSaveReason.value).toBeNull();
+      });
+
+      it("names both when signed out and offline", () => {
+        login.userId.value = null;
+        const manager = createOfflineManager();
+        goOffline();
+
+        expect(manager.localSaveReason.value).toBe("signed-out-offline");
+
+        window.dispatchEvent(new Event("online"));
+        expect(manager.localSaveReason.value).toBe("signed-out");
+      });
+
+      it("is null under a record override, whose notes are never kept on the device", () => {
+        login.userId.value = null;
+        const manager = createAnnotationsManager(
+          os,
+          login,
+          tabs,
+          discover,
+          "team-record",
+          { store }
+        );
+        offlineManagers.push(manager);
+        goOffline();
+
+        expect(manager.localSaveReason.value).toBeNull();
+      });
+
+      it("is null without a local store, where nothing is kept on the device", () => {
+        login.userId.value = null;
+        const manager = createAnnotationsManager(
+          os,
+          login,
+          tabs,
+          discover,
+          undefined,
+          { store: null }
+        );
+        offlineManagers.push(manager);
+
+        expect(manager.localSaveReason.value).toBeNull();
+      });
     });
 
     it("shows signed-out drafts in the chapter listing", async () => {
