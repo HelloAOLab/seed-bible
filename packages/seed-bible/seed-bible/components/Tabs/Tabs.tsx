@@ -1,5 +1,5 @@
 import { Popover } from "../Popover/Popover";
-import { SidebarBrandLogo } from "../BrandAbout/SidebarBrandLogo";
+import { BrandLogo } from "../BrandAbout/BrandLogo";
 import { EmptyState } from "../EmptyState/EmptyState";
 import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./Tabs.inline.css";
@@ -976,11 +976,17 @@ export function TabsHeader(props: TabsHeaderProps) {
         />
 
         {activeCustomization && activeLogoUrl ? (
-          <SidebarBrandLogo
+          <BrandLogo
             customization={activeCustomization}
-            logoUrl={activeLogoUrl}
             isMobile={state.app.isMobile.value}
-          />
+            className="sb-sidebar-logo sb-tab-user-icon sb-tab-user-icon-has-image"
+          >
+            <img
+              className="sb-tab-user-icon-image"
+              src={activeLogoUrl}
+              alt=""
+            />
+          </BrandLogo>
         ) : (
           branding?.logo &&
           branding?.websiteUrl && (

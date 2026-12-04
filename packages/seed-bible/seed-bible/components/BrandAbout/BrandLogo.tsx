@@ -1,4 +1,5 @@
-import "./SidebarBrandLogo.css";
+import "./BrandLogo.css";
+import type { ComponentChildren } from "preact";
 import { useSignal } from "@preact/signals";
 import { useId, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
@@ -10,31 +11,30 @@ import { BottomSheet } from "../BottomSheet/BottomSheet";
 import { Popover } from "../Popover/Popover";
 import { BrandAboutCard } from "./BrandAboutCard";
 
-const LOGO_CLASSES =
-  "sb-sidebar-logo sb-tab-user-icon sb-tab-user-icon-has-image";
-
 /**
- * The active Custom Branding's logo at the top of the sidebar. With an About
- * card it opens the card (a pop-up beside it, or a sheet from the bottom on a
- * phone); with only a website it goes straight there; otherwise it's just the
- * picture.
+ * A Custom Branding's logo (the sidebar's, the welcome screen's). With an
+ * About card it opens the card (a pop-up beside it, or a sheet from the
+ * bottom on a phone); with only a website it goes straight there; otherwise
+ * it's just the picture.
  */
-export function SidebarBrandLogo(props: {
+export function BrandLogo(props: {
   customization: SeedBibleCustomization;
-  logoUrl: string;
   isMobile: boolean;
+  /** Placement and look of the logo's own element, whichever it turns out to be. */
+  className: string;
+  /** The logo image, with an empty `alt`: the element around it is named. */
+  children: ComponentChildren;
 }) {
-  const { customization, logoUrl, isMobile } = props;
+  const { customization, isMobile, className, children: image } = props;
   const { t } = useI18n();
   const isOpen = useSignal(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const cardId = useId();
-  const image = <img className="sb-tab-user-icon-image" src={logoUrl} alt="" />;
 
   if (!hasBrandAbout(customization)) {
     return customization.websiteUrl ? (
       <a
-        className={LOGO_CLASSES}
+        className={className}
         href={customization.websiteUrl}
         target="_blank"
         rel="noopener noreferrer"
@@ -46,7 +46,7 @@ export function SidebarBrandLogo(props: {
         {image}
       </a>
     ) : (
-      <span className={LOGO_CLASSES} aria-hidden="true">
+      <span className={className} aria-hidden="true">
         {image}
       </span>
     );
@@ -65,7 +65,7 @@ export function SidebarBrandLogo(props: {
       <button
         ref={buttonRef}
         type="button"
-        className={`${LOGO_CLASSES} sb-sidebar-logo-button`}
+        className={`${className} sb-brand-logo-button`}
         aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={isOpen.value}

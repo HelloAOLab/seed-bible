@@ -1,4 +1,5 @@
 import type { ReadonlySignal } from "@preact/signals";
+import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
 import type { LoginManager } from "../../managers/LoginManager";
 import type { BibleTheme } from "../../managers/ThemeManager";
 import type {
@@ -34,8 +35,8 @@ export interface TodayScreenProps {
   isMobile: ReadonlySignal<boolean>;
   /** The user's bookmarks, most recently moved first. */
   bookmarks: ReadonlySignal<BookmarkStripItem[]>;
-  /** The active customization's uploaded logo, or null when it has none. */
-  customizationLogoUrl: ReadonlySignal<string | null>;
+  /** The active Custom Branding, if any. */
+  customization: ReadonlySignal<SeedBibleCustomization | null>;
   /** Opens a passage in the reader and leaves Today. */
   onOpenPassage: (target: TodayPassageTarget) => void;
   /** Opens the book selector over the reader. */
@@ -92,7 +93,8 @@ function TodayContainer(props: TodayScreenProps) {
           <Welcome
             today={props.today}
             login={props.login}
-            customizationLogoUrl={props.customizationLogoUrl}
+            customization={props.customization}
+            isMobile={props.isMobile}
             onOpenBookSelector={props.onOpenBookSelector}
             onOpenPassage={props.onOpenPassage}
             onTakeTour={props.onTakeTour}

@@ -1,7 +1,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { BrandAboutCard } from "@packages/seed-bible/seed-bible/components/BrandAbout/BrandAboutCard";
-import { SidebarBrandLogo } from "@packages/seed-bible/seed-bible/components/BrandAbout/SidebarBrandLogo";
+import { BrandLogo } from "@packages/seed-bible/seed-bible/components/BrandAbout/BrandLogo";
 import { brandLinkIcon } from "@packages/seed-bible/seed-bible/components/BrandAbout/brandLinkIcon";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 
@@ -157,7 +157,7 @@ describe("BrandAboutCard", () => {
   });
 });
 
-describe("SidebarBrandLogo", () => {
+describe("BrandLogo", () => {
   let container: HTMLDivElement;
 
   beforeEach(() => {
@@ -173,11 +173,13 @@ describe("SidebarBrandLogo", () => {
   function renderLogo(customization: SeedBibleCustomization, isMobile = false) {
     act(() => {
       render(
-        <SidebarBrandLogo
+        <BrandLogo
           customization={customization}
-          logoUrl={LOGO}
           isMobile={isMobile}
-        />,
+          className="sb-sidebar-logo"
+        >
+          <img src={LOGO} alt="" />
+        </BrandLogo>,
         container
       );
     });

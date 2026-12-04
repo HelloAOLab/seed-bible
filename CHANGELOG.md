@@ -15,7 +15,7 @@
   - Choosing "Not now" stops it asking again until you next visit; installing it from Settings › Extensions asks again.
   - Removing the link removes its extensions from the Custom Branding.
 - Add your website to a Custom Branding under General, and its logo in the sidebar links there.
-- Give a Custom Branding an About card under General: a short description, up to six links, and an email, phone number and address. Tapping its logo in the sidebar opens the card, and it also appears at the top of the About page.
+- Give a Custom Branding an About card under General: a short description, up to six links, and an email, phone number and address. Tapping its logo, in the sidebar or above the welcome message, opens the card (a sheet from the bottom on a phone), and it also appears at the top of the About page.
   - Each link gets an icon from its address: a play button for YouTube or Vimeo, a microphone for podcast apps, a heart for giving sites, a calendar for events, people for social media, and a plain link icon otherwise.
 - See how many people visit your Custom Branding: page views, unique users and average session length over the last 7, 30 or 90 days, with a chart of each day, under Analytics in its editor. Everyone who can edit it can see them.
 

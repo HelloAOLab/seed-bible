@@ -1,10 +1,10 @@
-.sb-sidebar-logo-button {
+.sb-brand-logo-button {
   padding: 0;
   cursor: pointer;
 }
 
-.sb-sidebar-logo-button[aria-expanded="true"],
-.sb-sidebar-logo-button:focus-visible {
+.sb-brand-logo-button[aria-expanded="true"],
+.sb-brand-logo-button:focus-visible {
   outline: 3px solid
     color-mix(in srgb, var(--sb-primary-color), transparent 60%);
   outline-offset: 2px;

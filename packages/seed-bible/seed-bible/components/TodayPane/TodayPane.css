@@ -111,6 +111,23 @@
   aspect-ratio: 555 / 298;
 }
 
+/* A Custom Branding's logo is wrapped in a link or a button that opens its
+   About card; the image inside takes the height the wrapper gets above. */
+.sb-today-welcome-screen .sb-today-welcome-screen-logo-link {
+  display: flex;
+  padding: 0;
+  border: none;
+  border-radius: var(--sb-radius-md);
+  background: none;
+}
+
+.sb-today-welcome-screen .sb-today-welcome-screen-logo-link > img {
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+
 .sb-today-welcome-screen .sb-today-welcome-screen-logo-image {
   border-radius: var(--sb-radius-md);
   animation: sb-today-welcome-logo-fade-in 0.6s ease both;
