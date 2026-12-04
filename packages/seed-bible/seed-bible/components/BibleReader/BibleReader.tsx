@@ -292,8 +292,8 @@ interface ChapterNotesButtonProps {
  * when the chapter has no annotations. Jumps to (scrolls to and highlights)
  * the earliest annotated verse's group in the compact discover panel, which
  * is always visible inline below the scripture text on mobile — see
- * `AnnotationsSection`'s `scrollToVerse` consumer. Falls back to opening the
- * full Discover pane when none of the chapter's annotations target a
+ * `AnnotationsSection`'s `scrollToAnnotation` consumer. Falls back to opening
+ * the full Discover pane when none of the chapter's annotations target a
  * specific verse (whole-chapter annotations only), since there's nothing for
  * the compact panel to scroll to in that case.
  */
@@ -348,7 +348,7 @@ function ChapterNotesButton(props: ChapterNotesButtonProps) {
           }
           if (state.settings.settings.value.discoveredContent.showContent) {
             // Inline panel: no view change, so no note is at risk.
-            state.discover.scrollToVerse.value = {
+            state.discover.scrollToAnnotation.value = {
               bookId,
               chapterNumber,
               verseNumber: firstAnnotatedVerse,
@@ -359,7 +359,7 @@ function ChapterNotesButton(props: ChapterNotesButtonProps) {
           // the notes list (and scroll) once the editor is clear.
           state.annotations.runAfterLeavingAnnotationEditor(() => {
             state.discover.view.value = "discover";
-            state.discover.scrollToVerse.value = {
+            state.discover.scrollToAnnotation.value = {
               bookId,
               chapterNumber,
               verseNumber: firstAnnotatedVerse,
@@ -3364,7 +3364,7 @@ export function BibleReader(props: BibleReaderProps) {
     if (state.settings.settings.value.discoveredContent.showContent) {
       // Inline panel: no view change, so no note is at risk.
       readingState.discoverContentPanelInline.value = true;
-      state.discover.scrollToVerse.value = {
+      state.discover.scrollToAnnotation.value = {
         bookId: verse.bookId,
         chapterNumber: verse.chapterNumber,
         verseNumber,
@@ -3378,7 +3378,7 @@ export function BibleReader(props: BibleReaderProps) {
       state.discover.view.value = "discover";
       // AnnotationsSection's shared effect reacts to this target —
       // scrolling to and highlighting the note's group.
-      state.discover.scrollToVerse.value = {
+      state.discover.scrollToAnnotation.value = {
         bookId: verse.bookId,
         chapterNumber: verse.chapterNumber,
         verseNumber,

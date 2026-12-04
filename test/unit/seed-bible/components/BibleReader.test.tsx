@@ -490,7 +490,7 @@ function createMobileState(selectorState?: BibleSelectorState): SeedBibleState {
     panes: {} as any,
     modals: { openModal: vi.fn(), closeModal: vi.fn() },
     discover: {
-      scrollToVerse: signal(null),
+      scrollToAnnotation: signal(null),
       view: signal(null),
       inlineVideo: signal(null),
     },
@@ -3027,7 +3027,7 @@ describe("BibleReader", () => {
     });
 
     expect(readingState.discoverContentPanelInline.value).toBe(true);
-    expect(state.discover.scrollToVerse.value).toEqual({
+    expect(state.discover.scrollToAnnotation.value).toEqual({
       bookId: "GEN",
       chapterNumber: 1,
       verseNumber: 1,
@@ -3071,7 +3071,7 @@ describe("BibleReader", () => {
     });
 
     expect(state.discover.view.value).toBe("discover");
-    expect(state.discover.scrollToVerse.value).toEqual({
+    expect(state.discover.scrollToAnnotation.value).toEqual({
       bookId: "GEN",
       chapterNumber: 1,
       verseNumber: 1,
@@ -3131,7 +3131,7 @@ describe("BibleReader", () => {
     // Simulating "Discard note" runs the deferred action and switches the view.
     act(() => deferredAction!());
     expect(state.discover.view.value).toBe("discover");
-    expect(state.discover.scrollToVerse.value).toEqual({
+    expect(state.discover.scrollToAnnotation.value).toEqual({
       bookId: "GEN",
       chapterNumber: 1,
       verseNumber: 1,
@@ -3166,7 +3166,7 @@ describe("BibleReader", () => {
     });
 
     expect(readingState.discoverContentPanelInline.value).toBe(false);
-    expect(state.discover.scrollToVerse.value).toBeNull();
+    expect(state.discover.scrollToAnnotation.value).toBeNull();
     expect(readingState.pendingAnnotationScrollVerse.value).toBe(1);
     expect(selectVerse).toHaveBeenCalledTimes(1);
   });
@@ -3735,7 +3735,7 @@ describe("BibleReader", () => {
       notesButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    expect(state.discover.scrollToVerse.value).toEqual({
+    expect(state.discover.scrollToAnnotation.value).toEqual({
       bookId: "GEN",
       chapterNumber: 1,
       verseNumber: 3,
@@ -3777,7 +3777,7 @@ describe("BibleReader", () => {
     });
 
     expect(state.discover.view.value).toBe("discover");
-    expect(state.discover.scrollToVerse.value).toEqual({
+    expect(state.discover.scrollToAnnotation.value).toEqual({
       bookId: "GEN",
       chapterNumber: 1,
       verseNumber: 3,
@@ -3846,7 +3846,7 @@ describe("BibleReader", () => {
       notesButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    expect(discover.scrollToVerse.value).toEqual({
+    expect(discover.scrollToAnnotation.value).toEqual({
       bookId: "GEN",
       chapterNumber: 1,
       verseNumber: 3,
@@ -3890,7 +3890,7 @@ describe("BibleReader", () => {
       notesButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    expect(state.discover.scrollToVerse.value).toBeNull();
+    expect(state.discover.scrollToAnnotation.value).toBeNull();
     expect(state.app.openDiscover).toHaveBeenCalledTimes(1);
   });
 
@@ -6426,7 +6426,7 @@ describe("BibleReader", () => {
       },
       tools: createBibleToolsManager(testBranding),
       tabs: { selectedTabId: signal(""), ...createAttachedReadingStates() },
-      discover: { scrollToVerse: signal(null), inlineVideo: signal(null) },
+      discover: { scrollToAnnotation: signal(null), inlineVideo: signal(null) },
       playlists: {
         playing: signal(null),
         openingPlayback: signal(false),
@@ -7513,7 +7513,7 @@ describe("BibleReader — compact embed header", () => {
           isCompactReader: signal(true),
         },
         discover: {
-          scrollToVerse: signal(null),
+          scrollToAnnotation: signal(null),
           contentTypes: signal([]),
           inlineVideo: signal(null),
         },
