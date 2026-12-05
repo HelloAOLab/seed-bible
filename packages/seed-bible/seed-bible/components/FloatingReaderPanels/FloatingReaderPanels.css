@@ -675,21 +675,11 @@
   /* Tablets still float the chat above the reader toolbar. Phones override
      this below so the sheet meets the tab bar instead of hovering over it. */
   .sb-floating-chat-panel {
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
     bottom: 7.5rem;
     width: 100%;
-    animation: sb-floating-panel-rise 0.18s ease-out;
     border-radius: 0;
     border: none;
     box-shadow: var(--sb-shadow-sheet);
-  }
-
-  /* Already full width here, so expanding only adds height; this band sits
-     higher (7.5rem up), so keep the same 2rem gap at the top as wider ones. */
-  .sb-floating-chat-panel-expanded {
-    height: calc(100dvh - 9.5rem);
   }
 }
 
