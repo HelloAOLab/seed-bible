@@ -10,6 +10,7 @@ import {
   availableCreateOptions,
   type CreateMenuPlacement,
 } from "./createOptions";
+import "./CreateMenu.css";
 
 export interface CreateMenuProps extends CreateMenuPlacement {
   state: SeedBibleState;
@@ -32,7 +33,14 @@ export function CreateMenu(props: CreateMenuProps) {
       buttonClassName={className}
       trigger={(menu) => (
         <Button {...menu} variant="primary" size="sm" shape="pill" icon="add">
-          {t("create-menu", { defaultValue: "Create" })}
+          {/* The arrow tells it apart from a "+ New …" button, which makes
+              one thing straight away rather than opening a menu. */}
+          <span className="sb-create-menu-label">
+            {t("create-menu", { defaultValue: "Create" })}
+            <MaterialIcon className="sb-create-menu-arrow" aria-hidden="true">
+              expand_more
+            </MaterialIcon>
+          </span>
         </Button>
       )}
     >

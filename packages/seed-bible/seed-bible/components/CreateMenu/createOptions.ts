@@ -55,10 +55,20 @@ export interface CreateOption {
   ) => void | Promise<void>;
 }
 
+/**
+ * Apps with a Custom Branding on its way. The menu stays usable while the
+ * server makes it, and a second pick in that time would make a second one.
+ */
+const creatingCustomBranding = new WeakSet<SeedBibleState>();
+
 async function startCustomBranding(
   state: SeedBibleState,
   { leave, returnTo }: CreateMenuPlacement
 ) {
+  if (creatingCustomBranding.has(state)) {
+    return;
+  }
+  creatingCustomBranding.add(state);
   let created;
   try {
     created = await state.customizations.create();
@@ -73,6 +83,8 @@ async function startCustomBranding(
       })
     );
     return;
+  } finally {
+    creatingCustomBranding.delete(state);
   }
   // Left only once it exists, so a failure keeps the user where they were.
   state.navigation.batchWrites(() => {
@@ -107,6 +119,16 @@ export const CREATE_OPTIONS: readonly CreateOption[] = [
       void state.annotations.createNewAnnotation({
         leave,
         onBack: inDiscoverPane ? undefined : returnTo,
+        // Possible from Your content, which can be open with no chapter
+        // behind it.
+        onNoChapter: () => {
+          const { t } = state.i18n;
+          state.app.toast(
+            t("create-annotation-no-chapter", {
+              defaultValue: "Open a chapter to add an annotation to it.",
+            })
+          );
+        },
       });
     },
   },

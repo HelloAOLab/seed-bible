@@ -143,10 +143,13 @@ export interface AnnotationsManager {
    * `leave` runs just before the editor opens, so a screen covering the
    * reader can close itself only once the note is sure to open. `onBack`
    * runs once the note is saved or cancelled, to bring that screen back.
+   * `onNoChapter` runs instead when there's no chapter open to put the note
+   * on, so the caller can tell the user.
    */
   createNewAnnotation: (options?: {
     leave?: () => void;
     onBack?: () => void;
+    onNoChapter?: () => void;
   }) => Promise<void>;
 
   /**
@@ -1776,7 +1779,11 @@ export function createAnnotationsManager(
   };
 
   const createNewAnnotation = async (
-    createOptions: { leave?: () => void; onBack?: () => void } = {}
+    createOptions: {
+      leave?: () => void;
+      onBack?: () => void;
+      onNoChapter?: () => void;
+    } = {}
   ): Promise<void> => {
     const author = await resolveNewNoteAuthor();
 
@@ -1791,6 +1798,7 @@ export function createAnnotationsManager(
     const chapterNumber = readingState?.chapterNumber.value ?? null;
     if (!tab || !bookId || !chapterNumber) {
       console.warn("Cannot create an annotation: no active chapter.");
+      createOptions.onNoChapter?.();
       return;
     }
 

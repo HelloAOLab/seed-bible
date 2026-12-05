@@ -5715,6 +5715,56 @@ describe("editors opened from Profile and Your content", () => {
     // Nothing was made, so the user stays where they pressed Create.
     expect(isPaneOpen(state, DISCOVER_PANE_ID)).toBe(true);
   });
+
+  it("makes one Custom Branding when it's picked again while the first is being made", async () => {
+    const state = await signedInDesktopState();
+    let finishStudio!: () => void;
+    const createStudio = vi.spyOn(state.os, "createStudio").mockReturnValue(
+      new Promise((resolve) => {
+        finishStudio = () => resolve({ success: true, studioId: "studio-1" });
+      })
+    );
+    state.openYourContent();
+    await renderYourContentLoaded(state);
+
+    pickFromCreateMenu(".sb-content-create", "Custom Branding");
+    pickFromCreateMenu(".sb-content-create", "Custom Branding");
+    finishStudio();
+    await waitFor(() => isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID));
+
+    expect(createStudio).toHaveBeenCalledTimes(1);
+    expect(state.customizations.customizations.value).toHaveLength(1);
+
+    // Once it's made, picking it again makes another.
+    closePaneWithX(state, CUSTOMIZATION_EDIT_PANE_ID);
+    createStudio.mockResolvedValue({ success: true, studioId: "studio-2" });
+    state.openYourContent();
+    await renderYourContentLoaded(state);
+    pickFromCreateMenu(".sb-content-create", "Custom Branding");
+    await waitFor(() => state.customizations.customizations.value.length === 2);
+  });
+
+  it("says so when a note is started from Your content with no chapter open", async () => {
+    const state = await signedInDesktopState();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const toast = vi.spyOn(state.app, "toast");
+    act(() => {
+      for (const tab of state.tabs.tabs.peek()) {
+        state.tabs.removeTab(tab.id);
+      }
+    });
+    state.openYourContent();
+    await renderPane(state, YOUR_CONTENT_PANE_ID);
+
+    pickFromCreateMenu(".sb-content-create", "Annotation");
+
+    await waitFor(() => toast.mock.calls.length > 0);
+    expect(toast).toHaveBeenCalledWith(
+      "Open a chapter to add an annotation to it."
+    );
+    expect(state.annotations.editingAnnotation.value).toBeNull();
+    expect(state.isYourContentOpen.value).toBe(true);
+  });
 });
 
 describe("closing the Discover pane while a playlist plays", () => {

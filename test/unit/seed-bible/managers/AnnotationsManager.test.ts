@@ -1607,6 +1607,25 @@ describe("AnnotationsManager", () => {
       expect(warn).toHaveBeenCalled();
     });
 
+    it("tells the caller only when there's no chapter to put the note on", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const onNoChapter = vi.fn();
+
+      tabs = createMockTabsManager(null);
+      await createManager().createNewAnnotation({ onNoChapter });
+      tabs = createMockTabsManager(createMockTab({ bookId: null }));
+      await createManager().createNewAnnotation({ onNoChapter });
+      expect(onNoChapter).toHaveBeenCalledTimes(2);
+
+      login.userId.value = null;
+      login.login.mockResolvedValue(null);
+      await createManager().createNewAnnotation({ onNoChapter });
+      login.userId.value = "user-1";
+      tabs = createMockTabsManager(createMockTab({ bookId: "EXO" }));
+      await createManager().createNewAnnotation({ onNoChapter });
+      expect(onNoChapter).toHaveBeenCalledTimes(2);
+    });
+
     it("leaves the screen it was started from only once the draft opens", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
       const leave = vi.fn();

@@ -3088,6 +3088,11 @@ describe("DiscoverContentPanel", () => {
       const createButton =
         container.querySelector<HTMLButtonElement>(".sb-dcp-create-btn")!;
       expect(createButton.getAttribute("aria-haspopup")).toBe("menu");
+      // Its down arrow says it opens a menu; it's decoration for screen
+      // readers, which hear "Create" and that it has a menu.
+      const arrow = createButton.querySelector(".sb-create-menu-arrow");
+      expect(arrow?.textContent).toBe("expand_more");
+      expect(arrow?.getAttribute("aria-hidden")).toBe("true");
 
       act(() => {
         createButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));

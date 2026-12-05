@@ -2134,7 +2134,7 @@ describe("YourContentPane", () => {
     const dropdown = container.querySelector(".sb-content-filters select");
     if (!create || !dropdown) throw new Error("The toolbar did not render.");
     expect(create.querySelector(".sb-button-label")?.textContent).toBe(
-      "Create"
+      "Createexpand_more"
     );
     expect(
       create.compareDocumentPosition(dropdown) &
