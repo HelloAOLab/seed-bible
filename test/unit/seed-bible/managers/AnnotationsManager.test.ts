@@ -1607,6 +1607,75 @@ describe("AnnotationsManager", () => {
       expect(warn).toHaveBeenCalled();
     });
 
+    it("tells the caller only when there's no chapter to put the note on", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const onNoChapter = vi.fn();
+
+      tabs = createMockTabsManager(null);
+      await createManager().createNewAnnotation({ onNoChapter });
+      tabs = createMockTabsManager(createMockTab({ bookId: null }));
+      await createManager().createNewAnnotation({ onNoChapter });
+      expect(onNoChapter).toHaveBeenCalledTimes(2);
+
+      login.userId.value = null;
+      login.login.mockResolvedValue(null);
+      await createManager().createNewAnnotation({ onNoChapter });
+      login.userId.value = "user-1";
+      tabs = createMockTabsManager(createMockTab({ bookId: "EXO" }));
+      await createManager().createNewAnnotation({ onNoChapter });
+      expect(onNoChapter).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves the screen it was started from only once the draft opens", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const leave = vi.fn();
+
+      login.userId.value = null;
+      login.login.mockResolvedValue(null);
+      await createManager().createNewAnnotation({ leave });
+      expect(leave).not.toHaveBeenCalled();
+
+      login.userId.value = "user-1";
+      tabs = createMockTabsManager(createMockTab({ bookId: null }));
+      await createManager().createNewAnnotation({ leave });
+      expect(leave).not.toHaveBeenCalled();
+
+      tabs = createMockTabsManager(createMockTab({ bookId: "EXO" }));
+      const manager = createManager();
+      await manager.createNewAnnotation({ leave });
+      expect(leave).toHaveBeenCalledTimes(1);
+      expect(manager.editingAnnotation.value).not.toBeNull();
+    });
+
+    it("goes back to the screen it was started from once the note is saved or cancelled", async () => {
+      const manager = createManager();
+      const onBack = vi.fn();
+
+      await manager.createNewAnnotation({ onBack });
+      manager.cancelEditingAnnotation();
+      expect(onBack).toHaveBeenCalledTimes(1);
+
+      await manager.createNewAnnotation({ onBack });
+      const draft = manager.editingAnnotation.value!;
+      manager.editingAnnotation.value = {
+        ...draft,
+        data: { ...draft.data, html: "<p>A note</p>" },
+      };
+      await manager.saveEditingAnnotation();
+      expect(onBack).toHaveBeenCalledTimes(2);
+    });
+
+    it("forgets where to go back to when another note is opened over the draft", async () => {
+      const manager = createManager();
+      const onBack = vi.fn();
+
+      await manager.createNewAnnotation({ onBack });
+      manager.editAnnotation(createCommentAnnotation({ id: "other" }));
+      manager.cancelEditingAnnotation();
+
+      expect(onBack).not.toHaveBeenCalled();
+    });
+
     it("starts a whole-chapter draft on the active tab's chapter and switches the view", async () => {
       tab = createMockTab({ bookId: "EXO", chapterNumber: 3 });
       tabs = createMockTabsManager(tab);

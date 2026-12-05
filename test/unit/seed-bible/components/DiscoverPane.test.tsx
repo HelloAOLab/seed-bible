@@ -148,6 +148,7 @@ function createMockState(
     sidebar: { openChatPanel: vi.fn() },
     discover: { scrollToVerse: signal(null) },
     saves: { isPlaylistSaved: () => false },
+    login: { userId: signal(null) },
   } as unknown as SeedBibleState;
 }
 

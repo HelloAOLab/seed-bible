@@ -77,10 +77,7 @@ import {
   YourContentPane,
   YourContentPaneTitle,
 } from "../components/YourContentPane/YourContentPane";
-import {
-  buildCustomizationTutorialSteps,
-  customizationEditorPaneOptions,
-} from "../components/CustomizationEditPane/CustomizationEditPane";
+import { customizationEditorPaneOptions } from "../components/CustomizationEditPane/CustomizationEditPane";
 import { CUSTOMIZATION_EDIT_PANE_ID } from "../components/CustomizationEditPane/CustomizationCard";
 import {
   parseCustomizationEditorSection,
@@ -94,7 +91,6 @@ import {
 import {
   openReadingPlanDetail,
   openReadingPlanEditor,
-  openPlanCreate,
 } from "../components/ReadingPlansPane/ReadingPlansPane";
 import {
   FRIENDS_PANE_ID,
@@ -713,6 +709,18 @@ export interface SeedBibleState {
   openYourContent: () => void;
   /** Closes "Your content" (clears `content` from the URL). */
   closeYourContent: () => void;
+
+  /**
+   * Opens the reading plans pane beside the selected reader tab. False when
+   * there is no tab to open it beside, in which case nothing has changed on
+   * screen. `leave` closes the screen it's opened from (only once the pane is
+   * sure to open), and `returnTo` gives the pane a Back button that reopens
+   * that screen.
+   */
+  openReadingPlans: (options?: {
+    leave?: () => void;
+    returnTo?: () => void;
+  }) => boolean;
 
   /** True when the playlist history screen is showing. */
   isPlaylistHistoryOpen: ReadonlySignal<boolean>;
@@ -4240,6 +4248,38 @@ export function createSeedBibleState(
 
   const noIndex = computed(() => friendLinkPageUrl.value !== null);
 
+  const openReadingPlans: SeedBibleState["openReadingPlans"] = ({
+    leave,
+    returnTo,
+  } = {}) => {
+    const readingState = selectedTab.peek()?.readingState;
+    if (!readingState) {
+      return false;
+    }
+    leave?.();
+    openReadingPlansPane({
+      readingPlans,
+      readingState,
+      panesManager: panes,
+      modals,
+      playlists,
+      bibleData: data,
+      friends,
+      os,
+      login,
+      gallery,
+      toast,
+      app: state.app,
+      onBack: returnTo
+        ? () => {
+            panes.closePane(READING_PLANS_PANE_ID);
+            returnTo();
+          }
+        : undefined,
+    });
+    return true;
+  };
+
   const state: SeedBibleState = {
     os,
     bibleData: data,
@@ -4291,6 +4331,7 @@ export function createSeedBibleState(
     isYourContentOpen,
     openYourContent,
     closeYourContent,
+    openReadingPlans,
     isPlaylistHistoryOpen,
     openPlaylistHistory,
     closePlaylistHistory,
@@ -4580,39 +4621,17 @@ export function createSeedBibleState(
     const { t } = i18n;
     openProfilePictureModal({ modals, login, t });
   };
-  /**
-   * Opens the plans pane from one of the Profile screens. False when there is
-   * no reader to open it beside, in which case nothing has changed on screen.
-   * `reopen` brings back the screen it came from, which this closes, so the
-   * pane's back button can return there instead of dropping to the reader.
-   */
-  const openReadingPlansFromScreen = (reopen: () => void): boolean => {
-    const readingState = selectedTab.peek()?.readingState;
-    if (!readingState) {
-      return false;
-    }
+  const leaveProfileScreens = () => {
     closeYourContent();
     closeProfile();
-    openReadingPlansPane({
-      readingPlans,
-      readingState,
-      panesManager: panes,
-      modals,
-      playlists,
-      bibleData: data,
-      friends,
-      os,
-      login,
-      gallery,
-      toast,
-      app: state.app,
-      onBack: () => {
-        panes.closePane(READING_PLANS_PANE_ID);
-        reopen();
-      },
-    });
-    return true;
   };
+  /**
+   * Opens the plans pane from one of the Profile screens, which this closes.
+   * `reopen` brings that screen back, so the pane's back button can return
+   * there instead of dropping to the reader.
+   */
+  const openReadingPlansFromScreen = (reopen: () => void): boolean =>
+    openReadingPlans({ leave: leaveProfileScreens, returnTo: reopen });
   const openReadingPlansFromProfile = () => {
     openReadingPlansFromScreen(openProfile);
   };
@@ -4743,45 +4762,14 @@ export function createSeedBibleState(
     // uses — rather than growing a second editor on this screen.
     annotations.editAnnotation(annotation);
   };
-  const createPlaylistFromContent = () => {
-    closeYourContent();
-    closeProfile();
-    void playlists.createNewPlaylist(undefined, { onBack: openYourContent });
-  };
   const editCustomizationFromContent = (customizationId: string) => {
     closeYourContent();
     closeProfile();
     openCustomizationEditor(customizationId, { onBack: openYourContent });
   };
-  const createCustomizationFromContent = async () => {
-    closeYourContent();
-    closeProfile();
-    let created;
-    try {
-      created = await customizations.create();
-    } catch (error) {
-      console.error("Error creating customization:", error);
-      // Destructured for the translation lint rules, as in the toast above.
-      const { t } = i18n;
-      toast(
-        t("customization-create-failed", {
-          defaultValue:
-            "Couldn't create your Custom Branding. Please try again.",
-        })
-      );
-      return;
-    }
-    openCustomizationEditor(created.id, { onBack: openYourContent });
-    // First-time-only overview: the customization name and logo, then a
-    // deep-linked tour of the new theme's editor sections.
-    tutorial.startContextual(
-      "customization-created",
-      buildCustomizationTutorialSteps(state, created.defaultVariantId)
-    );
-  };
-  // All three land in the plans pane, opened the way the Profile card opens
-  // it, and then go straight to what the user picked (a plan, or the editor
-  // on a new one) so they don't have to find it in the list.
+  // Both land in the plans pane, opened the way the Profile card opens it, and
+  // then go straight to the plan the user picked so they don't have to find
+  // it in the list.
   const openReadingPlanFromContent = (plan: ReadingPlanMetadata) => {
     if (!openReadingPlansFromScreen(openYourContent)) {
       return;
@@ -4804,12 +4792,6 @@ export function createSeedBibleState(
     }
     void openReadingPlanEditor(readingPlans, plan, { fromAnotherScreen: true });
   };
-  const createReadingPlanFromContent = () => {
-    if (!openReadingPlansFromScreen(openYourContent)) {
-      return;
-    }
-    openPlanCreate(readingPlans, { fromAnotherScreen: true });
-  };
   const renderYourContentPane = () => (
     <YourContentPane
       state={state}
@@ -4819,12 +4801,10 @@ export function createSeedBibleState(
       onOpenSavedPlaylist={openSavedPlaylistFromContent}
       onEditPlaylist={editPlaylistFromContent}
       onEditAnnotation={editAnnotationFromContent}
-      onCreatePlaylist={createPlaylistFromContent}
       onOpenReadingPlan={openReadingPlanFromContent}
       onEditReadingPlan={editReadingPlanFromContent}
-      onCreateReadingPlan={createReadingPlanFromContent}
       onEditCustomization={editCustomizationFromContent}
-      onCreateCustomization={() => void createCustomizationFromContent()}
+      onLeaveToCreate={leaveProfileScreens}
     />
   );
   const renderYourContentPaneTitle = () => <YourContentPaneTitle />;

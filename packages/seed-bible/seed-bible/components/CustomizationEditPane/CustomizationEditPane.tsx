@@ -115,6 +115,7 @@ import {
 import { CustomizationAnalyticsView } from "./CustomizationAnalyticsView";
 import { CustomizationAboutFields } from "./CustomizationAboutFields";
 import { TextField, TextInput } from "../TextField/TextField";
+import { DISCOVER_ALIGNED_PANE_HEADER } from "../PaneHeader/PaneHeader";
 import "../Field/Field.css";
 
 // The picture editor pulls in `react-avatar-editor`, so it's only fetched on
@@ -729,6 +730,7 @@ export function customizationEditorPaneOptions(
   return {
     id: CUSTOMIZATION_EDIT_PANE_ID,
     placement: "fullscreen",
+    headerClassName: DISCOVER_ALIGNED_PANE_HEADER,
     title: () => <CustomizationEditPaneTitle state={state} />,
     icon: () => <CustomizationEditPaneIcon />,
     leading: () => <CustomizationEditPaneLeading state={state} />,
