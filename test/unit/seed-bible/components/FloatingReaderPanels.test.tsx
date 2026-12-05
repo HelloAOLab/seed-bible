@@ -352,6 +352,145 @@ describe("FloatingReaderPanels search panel", () => {
   });
 });
 
+// On desktop the chat panel can be switched to a larger size, remembered on
+// the device; the mobile layout already fills the screen and never changes.
+describe("FloatingChatPanel size", () => {
+  const DESKTOP: StubbedDevice = {
+    width: 1600,
+    height: 900,
+    screen: { width: 1920, height: 1080 },
+  };
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+    restoreViewport();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    window.localStorage.clear();
+  });
+
+  async function openChatOn(device: StubbedDevice): Promise<SeedBibleState> {
+    stubViewport(device);
+    const state = await createTestSeedBibleState();
+    state.app.applyViewport();
+    state.sidebar.openChatPanel();
+    act(() => {
+      render(<FloatingChatPanel state={state} />, container);
+    });
+    return state;
+  }
+
+  function getPanel(): HTMLElement {
+    const panel = container.querySelector<HTMLElement>(
+      ".sb-floating-chat-panel"
+    );
+    if (!panel) throw new Error("the chat panel isn't open");
+    return panel;
+  }
+
+  function getSizeButton(): HTMLButtonElement | null {
+    return container.querySelector<HTMLButtonElement>(
+      ".sb-floating-chat-header-size"
+    );
+  }
+
+  function clickSizeButton() {
+    act(() => {
+      getSizeButton()?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+  }
+
+  it("expands with the expand button and restores with the collapse button", async () => {
+    await openChatOn(DESKTOP);
+
+    expect(getPanel().classList).not.toContain(
+      "sb-floating-chat-panel-expanded"
+    );
+    expect(getSizeButton()?.getAttribute("aria-label")).toBe("Expand chat");
+
+    clickSizeButton();
+
+    expect(getPanel().classList).toContain("sb-floating-chat-panel-expanded");
+    expect(getSizeButton()?.getAttribute("aria-label")).toBe("Collapse chat");
+
+    clickSizeButton();
+
+    expect(getPanel().classList).not.toContain(
+      "sb-floating-chat-panel-expanded"
+    );
+    expect(getSizeButton()?.getAttribute("aria-label")).toBe("Expand chat");
+  });
+
+  it("reopens at the larger size after being closed while expanded", async () => {
+    const state = await openChatOn(DESKTOP);
+    clickSizeButton();
+
+    act(() => {
+      state.sidebar.closeChatPanel();
+    });
+    expect(container.querySelector(".sb-floating-chat-panel")).toBeNull();
+
+    act(() => {
+      state.sidebar.openChatPanel();
+    });
+    expect(getPanel().classList).toContain("sb-floating-chat-panel-expanded");
+  });
+
+  it("opens at the larger size on a later visit to the same device", async () => {
+    await openChatOn(DESKTOP);
+    clickSizeButton();
+    render(null, container);
+    restoreViewport();
+
+    await openChatOn(DESKTOP);
+
+    expect(getPanel().classList).toContain("sb-floating-chat-panel-expanded");
+  });
+
+  it("has no size button and keeps its size in the mobile layout, even with a saved larger size", async () => {
+    window.localStorage.setItem("sb-chat-panel-expanded", "true");
+
+    await openChatOn(SIDEWAYS_PHONE);
+
+    expect(getSizeButton()).toBeNull();
+    expect(getPanel().classList).not.toContain(
+      "sb-floating-chat-panel-expanded"
+    );
+  });
+
+  it("still expands for this visit when the device can't save the choice", async () => {
+    await openChatOn(DESKTOP);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Storage is full", "QuotaExceededError");
+    });
+    const uncaught: unknown[] = [];
+    const recordUncaught = (event: ErrorEvent) => {
+      uncaught.push(event.error);
+      event.preventDefault();
+    };
+    window.addEventListener("error", recordUncaught);
+
+    try {
+      clickSizeButton();
+    } finally {
+      window.removeEventListener("error", recordUncaught);
+    }
+
+    expect(uncaught).toEqual([]);
+    expect(getPanel().classList).toContain("sb-floating-chat-panel-expanded");
+  });
+});
+
 describe("ChatList", () => {
   let container: HTMLDivElement;
   let originalDateTime: unknown;
@@ -657,9 +796,14 @@ function createMockFloatingChatPanelState(
   const closeChatPanel = vi.fn();
   const selectChat = vi.fn();
   const state = {
+    app: {
+      isMobile: signal(false),
+    },
     sidebar: {
       isChatPanelOpen: signal(opts.isChatPanelOpen ?? true),
       closeChatPanel,
+      isChatPanelExpanded: signal(false),
+      toggleChatPanelExpanded: vi.fn(),
     },
     chats: {
       selectedChat: signal(opts.selectedChat ?? null),
