@@ -139,8 +139,15 @@ export interface AnnotationsManager {
    * from the reader's current text selection when one exists for that
    * chapter. No-op (with a console warning) when signed out and login is
    * declined, or when there is no active chapter to attach to.
+   *
+   * `leave` runs just before the editor opens, so a screen covering the
+   * reader can close itself only once the note is sure to open. `onBack`
+   * runs once the note is saved or cancelled, to bring that screen back.
    */
-  createNewAnnotation: () => Promise<void>;
+  createNewAnnotation: (options?: {
+    leave?: () => void;
+    onBack?: () => void;
+  }) => Promise<void>;
 
   /**
    * Starts a reply to `parent` and switches the pane to the create/edit view.
@@ -1578,6 +1585,10 @@ export function createAnnotationsManager(
   // chapter, and a note opened from the notes list returns to that list.
   // `null` means Discover was closed.
   let viewBeforeEditing: DiscoverView | null = null;
+  // Where saving or cancelling goes afterwards, when the editor was opened
+  // from a screen that asked to be returned to. Leaving the editor any other
+  // way (opening something else) forgets it.
+  let editorOnBack: (() => void) | null = null;
 
   // Live dirty check from CreateAnnotationForm while it is mounted. Null when
   // the form isn't up (or hasn't registered yet), which means "not dirty" —
@@ -1590,6 +1601,7 @@ export function createAnnotationsManager(
     // origin, instead of recording the editor as the place to return to.
     if (current !== "create_annotation") {
       viewBeforeEditing = current;
+      editorOnBack = null;
     }
   };
 
@@ -1602,6 +1614,7 @@ export function createAnnotationsManager(
       discover.view.value = viewBeforeEditing;
     }
     viewBeforeEditing = null;
+    editorOnBack = null;
     options.onAnnotationEditorClosed?.();
   };
 
@@ -1762,7 +1775,9 @@ export function createAnnotationsManager(
     return { userId };
   };
 
-  const createNewAnnotation = async (): Promise<void> => {
+  const createNewAnnotation = async (
+    createOptions: { leave?: () => void; onBack?: () => void } = {}
+  ): Promise<void> => {
     const author = await resolveNewNoteAuthor();
 
     if (!author) {
@@ -1782,7 +1797,9 @@ export function createAnnotationsManager(
     // Opening a new draft while another note is mid-edit would otherwise
     // replace it (and drop typed text) without asking.
     runAfterLeavingAnnotationEditor(() => {
+      createOptions.leave?.();
       beginNewAnnotationDraft(tab, bookId, chapterNumber, author.userId);
+      editorOnBack = createOptions.onBack ?? null;
     });
   };
 
@@ -1884,11 +1901,14 @@ export function createAnnotationsManager(
       tab.readingState.clearSelectedVerses();
     }
 
+    const onBack = editorOnBack;
     leaveAnnotationEditor();
+    onBack?.();
   };
 
   const cancelEditingAnnotation = (): void => {
-    runAfterLeavingAnnotationEditor(() => {});
+    const onBack = editorOnBack;
+    runAfterLeavingAnnotationEditor(() => onBack?.());
   };
 
   const saveAnnotationAndRefresh = async (

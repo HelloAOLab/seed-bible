@@ -10,6 +10,8 @@ import { EXTENSIONS_PANE_ID } from "@packages/seed-bible/seed-bible/components/E
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { READING_PLANS_PANE_ID } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import { YOUR_CONTENT_PANE_ID } from "@packages/seed-bible/seed-bible/components/YourContentPane/YourContentPane";
+import { CUSTOMIZATION_EDIT_PANE_ID } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationCard";
+import { CreateMenu } from "@packages/seed-bible/seed-bible/components/CreateMenu/CreateMenu";
 import {
   PlaylistPlayHistorySchema,
   PlaylistSchema,
@@ -5053,6 +5055,278 @@ describe("editors opened from Profile and Your content", () => {
 
     expect(state.playlists.editingPlaylist.value).toBeNull();
     expect(state.isYourContentOpen.value).toBe(false);
+  });
+
+  function pickFromCreateMenu(buttonSelector: string, label: string) {
+    click(container.querySelector(buttonSelector));
+    click(
+      Array.from(document.body.querySelectorAll(".sb-context-menu-item")).find(
+        (item) => item.textContent?.includes(label)
+      )
+    );
+  }
+
+  /** Renders a pane's header Back button and clicks it. */
+  async function clickPaneBack(state: SeedBibleState, paneId: string) {
+    const pane = state.panes.panes.value.find((p) => p.id === paneId);
+    const Provider = await realI18nProvider();
+    act(() => {
+      render(
+        h(Provider, {
+          i18n: state.i18n,
+          children: pane?.leading?.() ?? null,
+        }),
+        container
+      );
+    });
+    click(container.querySelector('button[aria-label="Back"]'));
+  }
+
+  const clickReadingPlansBack = (state: SeedBibleState) =>
+    clickPaneBack(state, READING_PLANS_PANE_ID);
+
+  const isPaneOpen = (state: SeedBibleState, paneId: string) =>
+    state.panes.panes.value.some((p) => p.id === paneId);
+
+  /** The pane's own close (X), which closes it without going anywhere. */
+  function closePaneWithX(state: SeedBibleState, paneId: string) {
+    act(() => {
+      state.panes.closePane(paneId, "user");
+    });
+  }
+
+  it("starts a new reading plan from Your content, with Back returning there", async () => {
+    const state = await signedInDesktopState();
+    state.openYourContent();
+    await renderPane(state, YOUR_CONTENT_PANE_ID);
+
+    pickFromCreateMenu(".sb-content-create", "Reading Plan");
+
+    expect(state.isYourContentOpen.value).toBe(false);
+    expect(state.readingPlans.editingReadingPlan.value?.isNew).toBe(true);
+
+    await clickReadingPlansBack(state);
+
+    expect(state.isYourContentOpen.value).toBe(true);
+    expect(isPaneOpen(state, READING_PLANS_PANE_ID)).toBe(false);
+  });
+
+  it("only closes a reading plan started from Your content when its X is used", async () => {
+    const state = await signedInDesktopState();
+    state.openYourContent();
+    await renderPane(state, YOUR_CONTENT_PANE_ID);
+
+    pickFromCreateMenu(".sb-content-create", "Reading Plan");
+    closePaneWithX(state, READING_PLANS_PANE_ID);
+
+    expect(isPaneOpen(state, READING_PLANS_PANE_ID)).toBe(false);
+    expect(state.isYourContentOpen.value).toBe(false);
+  });
+
+  it("starts a note from Your content in the reader's Discover pane", async () => {
+    const state = await signedInDesktopState();
+    state.openYourContent();
+    await renderPane(state, YOUR_CONTENT_PANE_ID);
+
+    pickFromCreateMenu(".sb-content-create", "Annotation");
+
+    await waitFor(() => state.annotations.editingAnnotation.value !== null);
+    expect(state.isYourContentOpen.value).toBe(false);
+    expect(state.discover.view.value).toBe("create_annotation");
+
+    act(() => state.annotations.cancelEditingAnnotation());
+
+    expect(state.annotations.editingAnnotation.value).toBeNull();
+    expect(state.isYourContentOpen.value).toBe(true);
+  });
+
+  // The plans pane takes the Discover pane's place, so Back has to bring
+  // Discover back.
+  it("returns to Discover when backing out of a reading plan started there", async () => {
+    const state = await signedInDesktopState();
+    state.app.openDiscover();
+    await renderPane(state, DISCOVER_PANE_ID);
+
+    pickFromCreateMenu(".sb-dcp-create-btn", "Reading Plan");
+
+    expect(state.readingPlans.editingReadingPlan.value?.isNew).toBe(true);
+
+    await clickReadingPlansBack(state);
+
+    expect(state.readingPlans.editingReadingPlan.value).toBeNull();
+    expect(isPaneOpen(state, READING_PLANS_PANE_ID)).toBe(false);
+    expect(isPaneOpen(state, DISCOVER_PANE_ID)).toBe(true);
+  });
+
+  // The playlist editor opens inside the Discover pane, so backing out shows
+  // the Discover list again without closing the pane on the way.
+  it("goes back to the Discover list from a playlist started in Discover", async () => {
+    const state = await signedInDesktopState();
+    state.app.openDiscover();
+    await renderPane(state, DISCOVER_PANE_ID);
+    const closed = vi.fn();
+    const stop = effect(() => {
+      if (!state.discover.view.value) closed();
+    });
+
+    pickFromCreateMenu(".sb-dcp-create-btn", "Playlist");
+    await waitFor(() => state.playlists.editingPlaylist.value !== null);
+    await renderPane(state, DISCOVER_PANE_ID);
+    click(playlistEditorBack());
+    stop();
+
+    expect(state.playlists.editingPlaylist.value).toBeNull();
+    expect(state.discover.view.value).toBe("discover");
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  // Started from the reader itself (the compact Discover panel), backing out
+  // just closes the editor, rather than opening the Discover pane.
+  it("goes back to the reader from a playlist or plan started in the reader", async () => {
+    const state = await signedInDesktopState();
+    const Provider = await realI18nProvider();
+    const renderReaderMenu = () =>
+      act(() => {
+        render(
+          h(Provider, {
+            i18n: state.i18n,
+            children: h(CreateMenu, {
+              state,
+              className: "sb-dcp-create-btn",
+            }),
+          }),
+          container
+        );
+      });
+
+    renderReaderMenu();
+    pickFromCreateMenu(".sb-dcp-create-btn", "Playlist");
+    await waitFor(() => state.playlists.editingPlaylist.value !== null);
+    await renderPane(state, DISCOVER_PANE_ID);
+    click(playlistEditorBack());
+
+    expect(state.playlists.editingPlaylist.value).toBeNull();
+    expect(state.discover.view.value).toBeNull();
+
+    renderReaderMenu();
+    pickFromCreateMenu(".sb-dcp-create-btn", "Reading Plan");
+    await clickReadingPlansBack(state);
+
+    expect(isPaneOpen(state, READING_PLANS_PANE_ID)).toBe(false);
+    expect(state.discover.view.value).toBeNull();
+  });
+
+  // The plans screen makes only plans, so its button starts one straight away
+  // and is labelled for it, unlike the "+ Create" menus.
+  it("labels the plans list's button '+ New plan' and starts a plan without a menu", async () => {
+    const state = await signedInDesktopState();
+    state.openProfile();
+    await renderPane(state, PROFILE_PANE_ID);
+    click(container.querySelector(".sb-profile-plans"));
+
+    const pane = state.panes.panes.value.find(
+      (p) => p.id === READING_PLANS_PANE_ID
+    );
+    const Provider = await realI18nProvider();
+    act(() => {
+      render(
+        h(Provider, {
+          i18n: state.i18n,
+          children: pane?.header?.() ?? null,
+        }),
+        container
+      );
+    });
+    const button = container.querySelector(".sb-reading-plans-create");
+
+    expect(button?.textContent).toBe("addNew plan");
+    // Its name is what it says, so voice control finds it by "New plan".
+    expect(button?.hasAttribute("aria-label")).toBe(false);
+    expect(button?.getAttribute("aria-haspopup")).toBeNull();
+
+    click(button);
+
+    expect(state.readingPlans.editingReadingPlan.value?.isNew).toBe(true);
+    expect(document.body.querySelector(".sb-context-menu-item")).toBeNull();
+  });
+
+  it("returns to Discover from Custom Branding's Back, but its X only closes it", async () => {
+    const state = await signedInDesktopState();
+    state.app.openDiscover();
+    await renderPane(state, DISCOVER_PANE_ID);
+
+    pickFromCreateMenu(".sb-dcp-create-btn", "Custom Branding");
+    await waitFor(
+      () => state.customizations.editingCustomization.value !== null
+    );
+    expect(isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID)).toBe(true);
+    expect(state.customizations.customizations.value).toHaveLength(1);
+
+    await clickPaneBack(state, CUSTOMIZATION_EDIT_PANE_ID);
+
+    expect(isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID)).toBe(false);
+    expect(isPaneOpen(state, DISCOVER_PANE_ID)).toBe(true);
+
+    await renderPane(state, DISCOVER_PANE_ID);
+    pickFromCreateMenu(".sb-dcp-create-btn", "Custom Branding");
+    await waitFor(() => isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID));
+    closePaneWithX(state, CUSTOMIZATION_EDIT_PANE_ID);
+
+    expect(isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID)).toBe(false);
+    expect(isPaneOpen(state, DISCOVER_PANE_ID)).toBe(false);
+  });
+
+  /**
+   * Your content reloads the Custom Branding list when it opens. With no
+   * records on the fake server, a reload finishing after one is created
+   * would drop it from the list, so this waits for the reload first.
+   */
+  async function renderYourContentLoaded(state: SeedBibleState) {
+    await renderPane(state, YOUR_CONTENT_PANE_ID);
+    await waitFor(() => !state.customizations.isLoading.value);
+  }
+
+  it("returns to Your content from Custom Branding's Back, but its X only closes it", async () => {
+    const state = await signedInDesktopState();
+    state.openYourContent();
+    await renderYourContentLoaded(state);
+
+    pickFromCreateMenu(".sb-content-create", "Custom Branding");
+    await waitFor(
+      () => state.customizations.editingCustomization.value !== null
+    );
+    expect(state.isYourContentOpen.value).toBe(false);
+
+    await clickPaneBack(state, CUSTOMIZATION_EDIT_PANE_ID);
+
+    expect(state.isYourContentOpen.value).toBe(true);
+
+    await renderYourContentLoaded(state);
+    pickFromCreateMenu(".sb-content-create", "Custom Branding");
+    await waitFor(() => isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID));
+    closePaneWithX(state, CUSTOMIZATION_EDIT_PANE_ID);
+
+    expect(isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID)).toBe(false);
+    expect(state.isYourContentOpen.value).toBe(false);
+  });
+
+  it("says so when Custom Branding can't be created", async () => {
+    const state = await signedInDesktopState();
+    vi.spyOn(state.os, "recordData").mockRejectedValue(new Error("offline"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const toast = vi.spyOn(state.app, "toast");
+    state.app.openDiscover();
+    await renderPane(state, DISCOVER_PANE_ID);
+
+    pickFromCreateMenu(".sb-dcp-create-btn", "Custom Branding");
+
+    await waitFor(() => toast.mock.calls.length > 0);
+    expect(toast).toHaveBeenCalledWith(
+      "Couldn't create your Custom Branding. Please try again."
+    );
+    expect(isPaneOpen(state, CUSTOMIZATION_EDIT_PANE_ID)).toBe(false);
+    // Nothing was made, so the user stays where they pressed Create.
+    expect(isPaneOpen(state, DISCOVER_PANE_ID)).toBe(true);
   });
 });
 

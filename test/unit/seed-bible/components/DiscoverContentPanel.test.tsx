@@ -211,6 +211,7 @@ function createMockState(
       activeReadingState: (tab: ReaderTab) => tab.readingState,
     },
     panes: { closeFullscreenPanes: vi.fn() },
+    navigation: { batchWrites: <T,>(fn: () => T) => fn() },
     modals: overrides.modals ?? { openModal: vi.fn(), closeModal: vi.fn() },
     discover,
     friends: {
@@ -3058,10 +3059,59 @@ describe("DiscoverContentPanel", () => {
     });
   });
 
-  it("in the compact panel, '+ Create' creates an annotation straight away", () => {
+  // One shared menu, so neither panel can drift from the other.
+  it.each(["compact", "full"] as const)(
+    "in the %s panel, '+ Create' opens the shared menu of every kind of content",
+    (variant) => {
+      const tab = createMockTab();
+      const state = createMockState({
+        annotationsForChapter: [createAnnotation()],
+        userId: "me",
+      });
+
+      act(() => {
+        render(
+          variant === "full" ? (
+            <DiscoverContentPanel
+              variant="full"
+              onClose={vi.fn()}
+              tab={tab}
+              state={state}
+            />
+          ) : (
+            <DiscoverContentPanel variant="compact" tab={tab} state={state} />
+          ),
+          container
+        );
+      });
+
+      const createButton =
+        container.querySelector<HTMLButtonElement>(".sb-dcp-create-btn")!;
+      expect(createButton.getAttribute("aria-haspopup")).toBe("menu");
+
+      act(() => {
+        createButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+
+      // The menu is portaled to <body>, outside the render container.
+      const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
+      expect(items.map((item) => item.textContent)).toEqual([
+        "edit_noteAnnotation",
+        "queue_musicPlaylist",
+        "menu_bookReading Plan",
+        "paletteCustom Branding",
+      ]);
+      // Opening the menu doesn't create anything by itself.
+      expect(state.annotations.createNewAnnotation).not.toHaveBeenCalled();
+      expect(state.playlists.createNewPlaylist).not.toHaveBeenCalled();
+    }
+  );
+
+  it("leaves the account-only options out of '+ Create' when signed out", () => {
     const tab = createMockTab();
     const state = createMockState({
       annotationsForChapter: [createAnnotation()],
+      userId: null,
     });
 
     act(() => {
@@ -3070,22 +3120,20 @@ describe("DiscoverContentPanel", () => {
         container
       );
     });
-
-    const createButton = container.querySelector(
-      ".sb-dcp-create-btn"
-    ) as HTMLButtonElement;
-    expect(createButton).toBeTruthy();
-    expect(createButton.getAttribute("aria-haspopup")).toBeNull();
-
     act(() => {
-      createButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      container
+        .querySelector(".sb-dcp-create-btn")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    expect(state.annotations.createNewAnnotation).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(
+      Array.from(document.querySelectorAll('[role="menuitem"]')).map(
+        (item) => item.textContent
+      )
+    ).toEqual(["edit_noteAnnotation", "queue_musicPlaylist"]);
   });
 
-  it("in the full panel, '+ Create' offers an annotation or a playlist", () => {
+  it("in the full panel, '+ Create' starts an annotation or a playlist", () => {
     const tab = createMockTab();
     const state = createMockState({
       annotationsForChapter: [createAnnotation()],
@@ -3109,29 +3157,20 @@ describe("DiscoverContentPanel", () => {
           .querySelector(".sb-dcp-create-btn")!
           .dispatchEvent(new MouseEvent("click", { bubbles: true }));
       });
-      // The menu is portaled to <body>, outside the render container.
       return Array.from(
         document.querySelectorAll('[role="menuitem"]')
       ) as HTMLButtonElement[];
     };
 
-    let items = openMenu();
-    expect(items.map((item) => item.textContent)).toEqual([
-      expect.stringContaining("Annotation"),
-      expect.stringContaining("Playlist"),
-    ]);
-    // Opening the menu doesn't create anything by itself.
-    expect(state.annotations.createNewAnnotation).not.toHaveBeenCalled();
-    expect(state.playlists.createNewPlaylist).not.toHaveBeenCalled();
-
+    const annotation = openMenu()[0]!;
     act(() => {
-      items[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      annotation.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(state.annotations.createNewAnnotation).toHaveBeenCalledTimes(1);
 
-    items = openMenu();
+    const playlist = openMenu()[1]!;
     act(() => {
-      items[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      playlist.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(state.playlists.createNewPlaylist).toHaveBeenCalledTimes(1);
   });

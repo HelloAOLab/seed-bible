@@ -1,0 +1,173 @@
+import type { useI18n } from "../../i18n/I18nManager";
+import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
+import {
+  buildCustomizationTutorialSteps,
+  openCustomizationEditPane,
+} from "../CustomizationEditPane/CustomizationEditPane";
+import { openPlanCreate } from "../ReadingPlansPane/ReadingPlansPane";
+
+type Translate = ReturnType<typeof useI18n>["t"];
+
+/**
+ * Where the menu is, which every option's Back button returns to. (An
+ * editor's close button just closes it.) The options open their editors
+ * beside the reader, so a screen that covers the reader has to get out of the
+ * way first.
+ */
+export interface CreateMenuPlacement {
+  /**
+   * Closes the screen the menu is on. Runs only once the new item's editor is
+   * sure to open, so a failure or a declined sign-in leaves the user there.
+   */
+  leave?: () => void;
+  /**
+   * Brings back the screen the menu is on. Without it the menu is in the
+   * reader itself, and backing out just closes the editor.
+   */
+  returnTo?: () => void;
+  /**
+   * The menu is in the Discover pane. The note and playlist editors open
+   * inside that pane and go back to what it showed by themselves, so only
+   * the editors that replace the pane need `returnTo`.
+   */
+  inDiscoverPane?: boolean;
+}
+
+/** Backing out to the reader: closing the editor is all it takes. */
+const backToReader = () => {};
+
+export type CreateOptionId =
+  | "annotation"
+  | "playlist"
+  | "reading-plan"
+  | "custom-branding";
+
+export interface CreateOption {
+  id: CreateOptionId;
+  /** A Material Symbols name. */
+  icon: string;
+  label: (t: Translate) => string;
+  /**
+   * The item is saved only to the user's account, so a signed-out user
+   * couldn't keep it. Such options are left out of the menu for them.
+   */
+  needsAccount: boolean;
+  start: (
+    state: SeedBibleState,
+    placement: CreateMenuPlacement
+  ) => void | Promise<void>;
+}
+
+async function startCustomBranding(
+  state: SeedBibleState,
+  { leave, returnTo }: CreateMenuPlacement
+) {
+  let created;
+  try {
+    created = await state.customizations.create();
+  } catch (error) {
+    console.error("Error creating customization:", error);
+    // Destructured because the translation lint rules only recognise calls
+    // made through a bare `t`.
+    const { t } = state.i18n;
+    state.app.toast(
+      t("customization-create-failed", {
+        defaultValue: "Couldn't create your Custom Branding. Please try again.",
+      })
+    );
+    return;
+  }
+  // Left only once it exists, so a failure keeps the user where they were.
+  state.navigation.batchWrites(() => {
+    leave?.();
+    openCustomizationEditPane(state, created.id, {
+      onBack: returnTo ?? backToReader,
+    });
+  });
+  // First-time-only overview: the customization name and logo, then a
+  // deep-linked tour of the new theme's editor sections.
+  state.tutorial.startContextual(
+    "customization-created",
+    buildCustomizationTutorialSteps(state, created.defaultVariantId)
+  );
+}
+
+/**
+ * Everything "+ Create" can make, in menu order. Every "+ Create" menu shows
+ * this same list, so a new kind of content added here shows up everywhere.
+ */
+export const CREATE_OPTIONS: readonly CreateOption[] = [
+  {
+    id: "annotation",
+    icon: "edit_note",
+    label: (t) =>
+      t("create-annotation-menu-item", { defaultValue: "Annotation" }),
+    // A signed-out user's note is kept on the device until they sign in.
+    needsAccount: false,
+    start: (state, { leave, returnTo, inDiscoverPane }) => {
+      // Without `onBack` the editor goes back to what Discover showed before
+      // it, or closes when Discover was closed: the reader.
+      void state.annotations.createNewAnnotation({
+        leave,
+        onBack: inDiscoverPane ? undefined : returnTo,
+      });
+    },
+  },
+  {
+    id: "playlist",
+    icon: "queue_music",
+    label: (t) => t("create-playlist-menu-item", { defaultValue: "Playlist" }),
+    // Offers a sign-in when it's needed, rather than hiding.
+    needsAccount: false,
+    start: (state, { leave, returnTo, inDiscoverPane }) => {
+      // One history entry for leaving and opening the editor, when it opens
+      // straight away (no sign-in to wait for).
+      state.navigation.batchWrites(() => {
+        void state.playlists.createNewPlaylist(undefined, {
+          leave,
+          // Without `onBack` the editor goes back to what Discover showed
+          // before it, which opens Discover when it was closed.
+          onBack: inDiscoverPane ? undefined : (returnTo ?? backToReader),
+        });
+      });
+    },
+  },
+  {
+    id: "reading-plan",
+    icon: "menu_book",
+    label: (t) =>
+      t("create-reading-plan-menu-item", { defaultValue: "Reading Plan" }),
+    needsAccount: true,
+    start: (state, { leave, returnTo }) => {
+      state.navigation.batchWrites(() => {
+        if (
+          !state.openReadingPlans({ leave, returnTo: returnTo ?? backToReader })
+        ) {
+          return;
+        }
+        // Back from the editor leaves the plans pane for the menu's screen,
+        // rather than stopping at the plans list on the way.
+        openPlanCreate(state.readingPlans, { fromAnotherScreen: true });
+      });
+    },
+  },
+  {
+    id: "custom-branding",
+    icon: "palette",
+    label: (t) =>
+      t("create-custom-branding-menu-item", {
+        defaultValue: "Custom Branding",
+      }),
+    needsAccount: true,
+    start: startCustomBranding,
+  },
+];
+
+/** The options a user can pick right now: all of them once signed in. */
+export function availableCreateOptions(
+  signedIn: boolean
+): readonly CreateOption[] {
+  return signedIn
+    ? CREATE_OPTIONS
+    : CREATE_OPTIONS.filter((option) => !option.needsAccount);
+}

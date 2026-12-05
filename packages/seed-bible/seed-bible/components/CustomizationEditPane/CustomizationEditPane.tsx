@@ -98,6 +98,7 @@ import {
   studioRoleLabel,
 } from "./CustomizationPeopleView";
 import { TextInput } from "../TextField/TextField";
+import { DISCOVER_ALIGNED_PANE_HEADER } from "../PaneHeader/PaneHeader";
 import "../Field/Field.css";
 
 // The picture editor pulls in `react-avatar-editor`, so it's only fetched on
@@ -448,10 +449,15 @@ export function CustomizationEditPaneHelp(props: { state: SeedBibleState }) {
   );
 }
 
-/** Pane header back button, shown on every screen except the main editor. */
-export function CustomizationEditPaneLeading() {
+/**
+ * Pane header back button. Inside the editor it goes back to the main editor;
+ * on the main editor it leaves for the screen that opened it, when that screen
+ * passed `onBack`, and is otherwise not shown (the pane's X closes it).
+ */
+export function CustomizationEditPaneLeading(props: { onBack?: () => void }) {
   const { t } = useI18n();
-  if (customizationEditView.value === "edit") {
+  const onMainEditor = customizationEditView.value === "edit";
+  if (onMainEditor && !props.onBack) {
     return null;
   }
   return (
@@ -459,7 +465,11 @@ export function CustomizationEditPaneLeading() {
       icon="arrow_back"
       label={t("back", { defaultValue: "Back" })}
       onClick={() => {
-        customizationEditView.value = "edit";
+        if (onMainEditor) {
+          props.onBack?.();
+        } else {
+          customizationEditView.value = "edit";
+        }
       }}
     />
   );
@@ -597,24 +607,67 @@ async function saveCustomizationOrToast(
 }
 
 /**
+ * Asks what to do with the draft's unsaved changes, then closes the editor
+ * (unless saving fails, which keeps it open) and runs `afterClose`.
+ */
+function confirmLeavingUnsavedChanges(
+  state: SeedBibleState,
+  afterClose?: () => void
+) {
+  const close = () => {
+    state.panes.closePane(CUSTOMIZATION_EDIT_PANE_ID, "user");
+    afterClose?.();
+  };
+  openUnsavedChangesConfirm(
+    state.modals,
+    () => {
+      state.customizations.discardEditingCustomization();
+      close();
+    },
+    () => {
+      void (async () => {
+        if (await saveCustomizationOrToast(state)) {
+          close();
+        }
+      })();
+    }
+  );
+}
+
+/**
  * Opens (or, if already open, updates) the customization editor side pane on
  * a specific customization. Called from the Branding section of Your content.
+ * `onBack` gives the main editor a Back button that closes it and returns to
+ * the screen that opened it, which closed itself to make room.
  */
 export function openCustomizationEditPane(
   state: SeedBibleState,
-  id: string
+  id: string,
+  options: { onBack?: () => void } = {}
 ): void {
+  const { onBack } = options;
+  const goBack = onBack
+    ? () => {
+        if (state.customizations.hasUnsavedChanges.peek()) {
+          confirmLeavingUnsavedChanges(state, onBack);
+          return;
+        }
+        state.panes.closePane(CUSTOMIZATION_EDIT_PANE_ID, "user");
+        onBack();
+      }
+    : undefined;
   state.customizations.startEditing(id);
   customizationEditView.value = "edit";
   state.panes.openPane({
     id: CUSTOMIZATION_EDIT_PANE_ID,
     placement: "side",
     exclusive: true,
+    headerClassName: DISCOVER_ALIGNED_PANE_HEADER,
     title: () => (
       <CustomizationEditPaneTitle customizations={state.customizations} />
     ),
     icon: () => <CustomizationEditPaneIcon />,
-    leading: () => <CustomizationEditPaneLeading />,
+    leading: () => <CustomizationEditPaneLeading onBack={goBack} />,
     header: () => <CustomizationEditPaneHelp state={state} />,
     component: () => <CustomizationEditPane state={state} />,
     onClose: () => {
@@ -628,21 +681,7 @@ export function openCustomizationEditPane(
       if (!state.customizations.hasUnsavedChanges.value) {
         return true;
       }
-      openUnsavedChangesConfirm(
-        state.modals,
-        () => {
-          state.customizations.discardEditingCustomization();
-          state.panes.closePane(CUSTOMIZATION_EDIT_PANE_ID, "user");
-        },
-        () => {
-          void (async () => {
-            // A failed save leaves the editor open so the changes aren't lost.
-            if (await saveCustomizationOrToast(state)) {
-              state.panes.closePane(CUSTOMIZATION_EDIT_PANE_ID, "user");
-            }
-          })();
-        }
-      );
+      confirmLeavingUnsavedChanges(state);
       return false;
     },
   });

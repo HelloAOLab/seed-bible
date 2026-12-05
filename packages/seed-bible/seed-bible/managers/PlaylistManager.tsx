@@ -2502,10 +2502,13 @@ export function createPlaylistManager(
    * with the given title/description/items (e.g. an AI-generated playlist).
    * Persisting happens later via `saveEditingPlaylist`. No-op when not
    * signed in.
+   *
+   * `leave` runs just before the editor opens, so a screen covering the
+   * reader can close itself only once the editor is sure to open.
    */
   const createNewPlaylist = async (
     initial?: Pick<Playlist, "title" | "description" | "items">,
-    options?: PlaylistEditorOptions
+    options?: PlaylistEditorOptions & { leave?: () => void }
   ): Promise<Signal<Playlist | null> | null> => {
     let userId = login.userId.value;
     if (!userId) {
@@ -2528,6 +2531,7 @@ export function createPlaylistManager(
       createdAtMs: now,
       updatedAtMs: now,
     });
+    options?.leave?.();
     openDraft(draft, clonePlaylist(draft), false);
     editingPlaylistOnBack.value = options?.onBack ?? null;
 

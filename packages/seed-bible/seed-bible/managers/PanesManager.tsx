@@ -91,6 +91,8 @@ export interface Pane {
   showHeader: boolean;
   /** Extra class on a side pane's shell. See PaneOpenOptions.shellClassName. */
   shellClassName?: string;
+  /** Extra class on the header bar. See PaneOpenOptions.headerClassName. */
+  headerClassName?: string;
 }
 
 export interface PaneOpenOptions {
@@ -170,6 +172,11 @@ export interface PaneOpenOptions {
    * calls for a different frame (the playlist editor's floating card, say).
    */
   shellClassName?: string;
+  /**
+   * Extra class for the built-in header bar, in every placement, for a pane
+   * whose header has to line up with another (see `PaneHeader.css`).
+   */
+  headerClassName?: string;
   /**
    * When true, opening (or reusing) this pane closes every other pane —
    * including fullscreen ones — so it is the only pane left open, the same
@@ -350,6 +357,7 @@ export function createPanes(isMobile?: ReadonlySignal<boolean>): PanesManager {
           confirmClose: options.confirmClose,
           showHeader: options.showHeader ?? true,
           shellClassName: options.shellClassName,
+          headerClassName: options.headerClassName,
         };
         syncPaneState(
           closesOthers
