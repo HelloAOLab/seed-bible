@@ -853,11 +853,18 @@ describe("ExtensionSettingsManager sensitive settings", () => {
         customizations
       );
 
+    /** The studio a new Customization starts in. */
+    const OWNER_STUDIO_ID = "studio-owner";
+
     /** The owner creates a Customization, opens it, and saves its key. */
     const ownerSavesKey = async (visibility?: "private" | "public") => {
       vi.spyOn(os, "listAllDataByMarker").mockResolvedValue({
         success: true,
         items: [],
+      });
+      vi.spyOn(os, "createStudio").mockResolvedValue({
+        success: true,
+        studioId: OWNER_STUDIO_ID,
       });
       const customizations = createCustomizations();
       const manager = createWith(customizations);
@@ -937,14 +944,14 @@ describe("ExtensionSettingsManager sensitive settings", () => {
       return manager;
     };
 
-    it("saves the key in the owner's own proxy, public by default, and records only where it is", async () => {
+    it("saves the key in a proxy in the Customization's studio, public by default, and records only where it is", async () => {
       const { manager, saved, id } = await ownerSavesKey();
 
       expect(saved).toBe(true);
       expect(recordProxyMock).toHaveBeenCalledTimes(1);
       const [recordName, address, host, data, options] =
         recordProxyMock.mock.calls[0]!;
-      expect(recordName).toBe("user-1");
+      expect(recordName).toBe(OWNER_STUDIO_ID);
       expect(host).toBe("api.example.com");
       expect(data).toEqual({ "headers.authorization.bearer": "shared-key" });
       expect(options).toEqual({ marker: "publicRead" });
@@ -956,7 +963,7 @@ describe("ExtensionSettingsManager sensitive settings", () => {
       expect(
         record.extensionSensitiveProxies["ext-1"]?.exampleApi
       ).toMatchObject({
-        recordName: "user-1",
+        recordName: OWNER_STUDIO_ID,
         address,
         visibility: "public",
         keys: ["apiKey"],
@@ -1011,7 +1018,7 @@ describe("ExtensionSettingsManager sensitive settings", () => {
         )
       ).toBe(true);
 
-      expect(eraseProxyMock).toHaveBeenCalledWith("user-1", address);
+      expect(eraseProxyMock).toHaveBeenCalledWith(OWNER_STUDIO_ID, address);
       expect(lastCustomizationWrite(id)!.extensionSensitiveProxies).toEqual({});
       expect(
         manager.customizationSensitiveSettings.hasStoredSensitiveValues(

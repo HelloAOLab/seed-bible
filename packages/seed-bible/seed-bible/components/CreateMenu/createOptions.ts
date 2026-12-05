@@ -1,18 +1,15 @@
 import type { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
-import {
-  buildCustomizationTutorialSteps,
-  openCustomizationEditPane,
-} from "../CustomizationEditPane/CustomizationEditPane";
+import { buildCustomizationTutorialSteps } from "../CustomizationEditPane/CustomizationEditPane";
 import { openPlanCreate } from "../ReadingPlansPane/ReadingPlansPane";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
 /**
  * Where the menu is, which every option's Back button returns to. (An
- * editor's close button just closes it.) The options open their editors
- * beside the reader, so a screen that covers the reader has to get out of the
- * way first.
+ * editor's close button just closes it.) The options open their editors over
+ * or beside the reader, so a screen that covers the reader has to get out of
+ * the way first.
  */
 export interface CreateMenuPlacement {
   /**
@@ -80,7 +77,7 @@ async function startCustomBranding(
   // Left only once it exists, so a failure keeps the user where they were.
   state.navigation.batchWrites(() => {
     leave?.();
-    openCustomizationEditPane(state, created.id, {
+    state.openCustomizationEditor(created.id, {
       onBack: returnTo ?? backToReader,
     });
   });

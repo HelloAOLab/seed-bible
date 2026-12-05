@@ -1,73 +1,11 @@
-/*
- * The full-screen Admin page. Laid out like the Extensions page: a section
- * list on the left, the chosen section on the right.
- */
-.sb-admin-page {
-  --sb-admin-page-muted: color-mix(
-    in srgb,
-    var(--sb-font-color),
-    transparent 30%
-  );
-  box-sizing: border-box;
-  height: 100%;
-  overflow-y: auto;
-  padding: 1.75rem 2rem 3.5rem;
-  color: var(--sb-font-color);
-}
-
+/* The full-screen Admin page. Its columns come from SectionPage.css. */
 .sb-admin-page-centered {
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.sb-admin-page-columns {
-  max-width: 80rem;
-  margin-inline: auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 2rem;
-}
-
-.sb-admin-page-nav {
-  flex: 1 1 12.5rem;
-  max-width: 15rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.sb-admin-page-nav-item {
-  min-height: 2.75rem;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0 0.875rem;
-  border: none;
-  border-radius: var(--sb-radius-lg);
-  background: transparent;
-  color: var(--sb-font-color);
-  font-family: inherit;
-  font-size: var(--sb-font-size-15);
-  text-align: start;
-  cursor: pointer;
-}
-
-.sb-admin-page-nav-item:hover {
-  background: color-mix(in srgb, var(--sb-font-color), transparent 94%);
-}
-
-.sb-admin-page-nav-item[aria-current="page"] {
-  background: color-mix(in srgb, var(--sb-font-color), transparent 90%);
-  font-weight: 600;
-}
-
 .sb-admin-page-main {
-  flex: 999 1 30rem;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
   align-items: flex-start;
   gap: 1.25rem;
 }
@@ -81,7 +19,7 @@
 .sb-admin-page-intro {
   margin: 0;
   max-width: 40rem;
-  color: var(--sb-admin-page-muted);
+  color: var(--sb-section-page-muted);
   font-size: var(--sb-font-size-15);
   line-height: 1.5;
 }
@@ -111,7 +49,7 @@
 }
 
 .sb-admin-stat-label {
-  color: var(--sb-admin-page-muted);
+  color: var(--sb-section-page-muted);
   font-size: var(--sb-font-size-14);
 }
 
@@ -142,7 +80,7 @@
 
 .sb-admin-add-hint {
   margin: 0;
-  color: var(--sb-admin-page-muted);
+  color: var(--sb-section-page-muted);
   font-size: var(--sb-font-size-13);
 }
 
@@ -199,7 +137,7 @@
 }
 
 .sb-admin-user-email {
-  color: var(--sb-admin-page-muted);
+  color: var(--sb-section-page-muted);
   font-size: var(--sb-font-size-13);
 }
 
@@ -248,7 +186,7 @@
 
 .sb-admin-verified-id,
 .sb-admin-verified-status {
-  color: var(--sb-admin-page-muted);
+  color: var(--sb-section-page-muted);
   font-size: var(--sb-font-size-13);
   overflow-wrap: anywhere;
 }
@@ -279,10 +217,6 @@
 }
 
 @media (max-width: 40rem) {
-  .sb-admin-page {
-    padding: 1rem 1rem 2.5rem;
-  }
-
   .sb-admin-page-nav {
     max-width: none;
     flex-direction: row;
