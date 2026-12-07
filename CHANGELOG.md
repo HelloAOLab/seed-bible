@@ -4,6 +4,16 @@
 
 ### ✨ Added
 
+### 🔧 Changed
+
+### 🐛 Fixed
+
+### 🗑️ Removed
+
+## v1.22.0 — 2026-12-07
+
+### ✨ Added
+
 - Reply to your own and your friends' notes; replies appear under the note in Discover and in Your content. ([#2169](https://github.com/HelloAOLab/seed-bible/pull/2169))
   - Replying to a reply quotes that reply, and in the thread it says "Replied to {name}" with a link back to it.
   - Deleting a note keeps its replies, each saying the note it answered was removed.
@@ -57,8 +67,6 @@
 - Fix Tab stopping on reader controls hidden behind the Welcome screen and inside the closed book picker. ([#2252](https://github.com/HelloAOLab/seed-bible/pull/2252))
 - Fix Tab going through all seven formatting buttons in the note editor before reaching the text. ([#2248](https://github.com/HelloAOLab/seed-bible/pull/2248))
 - Fix a Custom Branding's logo in the sidebar showing only its top-left corner. ([#2307](https://github.com/HelloAOLab/seed-bible/pull/2307))
-
-### 🗑️ Removed
 
 ## v1.21.0 — 2026-11-30
 
