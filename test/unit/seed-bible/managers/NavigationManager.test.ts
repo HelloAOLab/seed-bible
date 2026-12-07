@@ -416,9 +416,12 @@ describe("createNavigationManager history state", () => {
       // jsdom swallows what a listener throws, so the fake keeps a copy of
       // what a real browser would have thrown.
       const thrown: unknown[] = [];
+      const interceptOptions: ({ focusReset?: string } | undefined)[] = [];
       return {
         target,
         thrown,
+        /** The options of every `intercept()` call. */
+        interceptOptions,
         /** Fires a `navigate` event; returns whether it was intercepted. */
         dispatch: (
           url: string,
@@ -431,7 +434,8 @@ describe("createNavigationManager history state", () => {
             navigationType,
             downloadRequest: null,
             canIntercept,
-            intercept: () => {
+            intercept: (options?: { focusReset?: string }) => {
+              interceptOptions.push(options);
               if (!canIntercept) {
                 const error = new DOMException(
                   "Event is not interceptable",
@@ -490,6 +494,24 @@ describe("createNavigationManager history state", () => {
 
       expect(navigation.currentUrl.peek().href).toBe(destination);
       expect(intercepted).toBe(true);
+
+      navigation.dispose();
+      api.remove();
+    });
+
+    // Without this the browser moves focus to the page body when the
+    // intercepted navigation finishes. The reader saves its scroll offset with
+    // a replaceState while someone arrows through verses, so focus (and the
+    // Shift+Arrow selection that depends on it) was dropped mid-navigation.
+    it("keeps keyboard focus where it is when it handles a navigation", () => {
+      const api = installNavigationApi();
+      const navigation = createNavigationManager();
+      navigation.push("/genesis/1");
+
+      const url = navigation.currentUrl.peek().href;
+      api.dispatch(url, "replace");
+
+      expect(api.interceptOptions).toEqual([{ focusReset: "manual" }]);
 
       navigation.dispose();
       api.remove();
