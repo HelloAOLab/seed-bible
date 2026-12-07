@@ -1,5 +1,9 @@
 import { Project, SyntaxKind } from "ts-morph";
-import { getTutorialStepTranslationKeys } from "../../../script/getTranslationUsageStats";
+import {
+  getToolTitleTranslationKeys,
+  getTranslationCallKey,
+  getTutorialStepTranslationKeys,
+} from "../../../script/getTranslationUsageStats";
 
 /**
  * Runs the extractor over every object literal in a snippet, the same way the
@@ -113,5 +117,83 @@ describe("getTutorialStepTranslationKeys", () => {
         };
       `)
     ).toEqual([]);
+  });
+});
+
+function extractCallKeys(source: string): string[] {
+  const project = new Project({ useInMemoryFileSystem: true });
+  const sourceFile = project.createSourceFile("snippet.ts", source);
+
+  return sourceFile
+    .getDescendantsOfKind(SyntaxKind.CallExpression)
+    .flatMap((node) => getTranslationCallKey(node)?.key ?? []);
+}
+
+describe("getTranslationCallKey", () => {
+  it("collects keys from bare t() calls", () => {
+    expect(extractCallKeys(`t("close", { defaultValue: "Close" });`)).toEqual([
+      "close",
+    ]);
+  });
+
+  // Keys only reached through i18n.t used to look unused, and the
+  // auto-fixable unused-keys rule would delete them from en.json.
+  it("collects keys from i18n.t() calls on any i18n object", () => {
+    expect(
+      extractCallKeys(`
+        i18n.t("playlist-url-copied", { defaultValue: "Copied" });
+        sb.i18n.t("customization-saved");
+        state.i18n.t("session-ended");
+      `)
+    ).toEqual(["playlist-url-copied", "customization-saved", "session-ended"]);
+  });
+
+  it("ignores .t() on objects that aren't i18n", () => {
+    expect(
+      extractCallKeys(`
+        app.t("close");
+        myi18n.t("close");
+      `)
+    ).toEqual([]);
+  });
+
+  it("ignores keys built at runtime", () => {
+    expect(extractCallKeys("i18n.t(`color-${name}`);")).toEqual([]);
+  });
+});
+
+function extractTitleKeys(source: string): string[] {
+  const project = new Project({ useInMemoryFileSystem: true });
+  const sourceFile = project.createSourceFile("snippet.ts", source);
+
+  return sourceFile
+    .getDescendantsOfKind(SyntaxKind.ObjectLiteralExpression)
+    .flatMap((node) => getToolTitleTranslationKeys(node).map((t) => t.key));
+}
+
+describe("getToolTitleTranslationKeys", () => {
+  it("collects the key of a title object", () => {
+    expect(
+      extractTitleKeys(`
+        openModal({ title: { key: "share", defaultValue: "Share" } });
+      `)
+    ).toEqual(["share"]);
+  });
+
+  it("collects both keys when the title picks between two objects", () => {
+    expect(
+      extractTitleKeys(`
+        openModal({
+          title:
+            kind === "session"
+              ? { key: "session-qr-modal-title", defaultValue: "Scan to join" }
+              : ({ key: "link-qr-scan-to-open", defaultValue: "Scan to open" }),
+        });
+      `)
+    ).toEqual(["session-qr-modal-title", "link-qr-scan-to-open"]);
+  });
+
+  it("ignores a title that is a plain string", () => {
+    expect(extractTitleKeys(`openModal({ title: "Share" });`)).toEqual([]);
   });
 });
