@@ -58,6 +58,14 @@ describe("parsePastedLinks", () => {
 });
 
 describe("parseImportCsv", () => {
+  it("reads a language column under any of its usual names", () => {
+    for (const header of ["language", "Lang", "locale"]) {
+      expect(
+        parseImportCsv(`url,${header}\nhttps://example.org/a,Spanish`)?.entries
+      ).toEqual([{ url: "https://example.org/a", language: "Spanish" }]);
+    }
+  });
+
   it("reads the columns it knows, in any order and case", () => {
     const parsed = parseImportCsv(
       [

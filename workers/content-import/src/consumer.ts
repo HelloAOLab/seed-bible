@@ -33,6 +33,10 @@ import {
 import { ArchiveError, fetchArchivedPage } from "./commonCrawl/warc";
 import { trimSiteName } from "../../../packages/seed-bible/seed-bible/managers/customContent/titles";
 import { extractPage } from "./commonCrawl/extract";
+import {
+  normalizeContentLanguage,
+  parseLanguage,
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/language";
 import { findPageReferences } from "../../../packages/seed-bible/seed-bible/managers/customContent/explicitReferences";
 import type {
   Env,
@@ -112,6 +116,7 @@ async function importOne(
     image?: string;
     author?: string;
     mediaUrl?: string;
+    language?: string;
   } | null;
   let references = input.references;
   let classification: ContentItem["classification"];
@@ -127,6 +132,7 @@ async function importOne(
       image: page.image,
       author: page.author,
       mediaUrl: page.mediaUrl,
+      language: page.language,
     };
     // The full text names passages the short description doesn't. It's
     // read here and thrown away; only the passages are kept, as step 1's
@@ -155,6 +161,12 @@ async function importOne(
     input.author ?? details?.author ?? job.default_author ?? undefined,
     200
   );
+  // Common Crawl's reading of the text comes before the page's own tag,
+  // which is often a theme's `lang="en"` whatever the page is written in.
+  const language =
+    (input.language ? parseLanguage(input.language) : null) ??
+    normalizeContentLanguage(input.site?.languages) ??
+    (details?.language ? parseLanguage(details.language) : null);
   const image = safeImageUrl(details?.image);
   const mediaUrl = safeImageUrl(details?.mediaUrl);
   const item: ContentItem = contentItemSchema.parse({
@@ -182,6 +194,7 @@ async function importOne(
     ...(image ? { image } : {}),
     ...(author ? { author } : {}),
     ...(mediaUrl ? { mediaUrl } : {}),
+    ...(language ? { metadata: { language } } : {}),
     categoryIds: input.categoryIds ?? [],
     references: references ?? [],
     ...(input.playlist

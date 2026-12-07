@@ -1,5 +1,7 @@
 import {
   isShownToReader,
+  normalizeContentLanguage,
+  parseLanguage,
   sameLanguage,
 } from "@packages/seed-bible/seed-bible/managers/customContent/language";
 
@@ -40,5 +42,49 @@ describe("isShownToReader", () => {
   it("shows an item with no language, or to a reader whose languages aren't known", () => {
     expect(isShownToReader({}, ["en"])).toBe(true);
     expect(isShownToReader({ language: "es" }, ["", ""])).toBe(true);
+  });
+});
+
+describe("normalizeContentLanguage", () => {
+  it.each([
+    ["es", "es"],
+    ["es-ES", "es"],
+    ["en_US", "en"],
+    ["PT-br", "pt"],
+    ["spa", "es"],
+    ["heb", "he"],
+    // Common Crawl lists the main language first.
+    ["spa,eng", "es"],
+    // A language the app has no translation for keeps its own code.
+    ["ha", "ha"],
+    ["hau", "hau"],
+  ])("reads %s as %s", (raw, expected) => {
+    expect(normalizeContentLanguage(raw)).toBe(expected);
+  });
+
+  it.each(["", "  ", "und", "zxx", "mul", "english", "x-klingon", null])(
+    "finds no language in %j",
+    (raw) => {
+      expect(normalizeContentLanguage(raw)).toBeNull();
+    }
+  );
+});
+
+describe("parseLanguage", () => {
+  it.each([
+    ["es", "es"],
+    ["Spanish", "es"],
+    ["Español", "es"],
+    ["espanol", "es"],
+    ["  french ", "fr"],
+    ["Deutsch", "de"],
+    ["Portuguese", "pt"],
+  ])("reads %j as %s", (typed, expected) => {
+    expect(parseLanguage(typed)).toBe(expected);
+  });
+
+  it("finds nothing in what isn't a language", () => {
+    expect(parseLanguage("Sermons")).toBeNull();
+    expect(parseLanguage("")).toBeNull();
   });
 });

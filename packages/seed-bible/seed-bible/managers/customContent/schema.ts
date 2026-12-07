@@ -99,6 +99,8 @@ export const contentSiteSourceSchema = z.object({
   lastImportedAt: z.number(),
   /** The newest crawl looked at, so the next check only needs newer ones. */
   newestCrawlId: z.string().min(1).max(100),
+  /** The language given to every page imported from it. Absent: each page's own. */
+  language: z.string().min(2).max(20).optional(),
 });
 
 export type ContentSiteSource = z.infer<typeof contentSiteSourceSchema>;

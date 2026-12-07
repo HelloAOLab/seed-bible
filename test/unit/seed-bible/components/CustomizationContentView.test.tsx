@@ -598,6 +598,31 @@ describe("CustomizationContentView", () => {
       );
     });
 
+    it("sends the language chosen for pasted links with each of them", async () => {
+      const server = fakeRecordsServer();
+      const { service } = stubImportService();
+      await renderEditor(server, { importService: service });
+      await createLibrary();
+
+      const select = container.querySelector<HTMLSelectElement>(
+        "#sb-ccl-import-language"
+      )!;
+      expect(select.value).toBe("");
+      expect(select.selectedOptions[0]!.textContent).toBe("Find automatically");
+      await act(() => {
+        select.value = "es";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await typeLinks("https://example.org/a\nhttps://example.org/b");
+      await click(button("Import links"));
+      await waitForCondition(() => service.startImport.mock.calls.length > 0);
+
+      expect(service.startImport.mock.calls[0]![1].items).toEqual([
+        { url: "https://example.org/a", language: "es" },
+        { url: "https://example.org/b", language: "es" },
+      ]);
+    });
+
     it("offers to continue an import that paused when the session ended", async () => {
       const server = fakeRecordsServer();
       const { service, update } = stubImportService();

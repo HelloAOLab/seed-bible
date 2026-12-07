@@ -26,6 +26,12 @@ export const importItemInputSchema = z.object({
   author: z.string().max(200).optional(),
   categoryIds: z.array(z.string()).max(20).optional(),
   references: z.array(contentReferenceSchema).max(50).optional(),
+  /**
+   * The language the content is in, when the owner or its source said so
+   * (a CSV column, the import's language, a video's own). The worker
+   * normalizes it; without one it looks at the page itself.
+   */
+  language: z.string().max(40).optional(),
   /** A thumbnail, for a video whose details came with it (a playlist's). */
   image: z.string().max(MAX_CONTENT_URL_LENGTH).optional(),
   /**
@@ -43,6 +49,8 @@ export const importItemInputSchema = z.object({
       filename: z.string().min(1).max(500),
       offset: z.number().int().nonnegative(),
       length: z.number().int().positive(),
+      /** The languages Common Crawl detected in the page's text, main one first (`"spa,eng"`). */
+      languages: z.string().max(100).optional(),
     })
     .optional(),
 });
@@ -131,6 +139,8 @@ export const startSiteImportRequestSchema = z.object({
   sourceId: z.string().min(1).max(100).optional(),
   /** Only look in crawls newer than this one. */
   sinceCrawlId: z.string().min(1).max(100).optional(),
+  /** Every page's language, instead of the one found on each page. */
+  language: z.string().min(2).max(20).optional(),
 });
 
 export type StartSiteImportRequest = z.infer<
@@ -163,6 +173,8 @@ export const siteImportSchema = z.object({
   }),
   /** More pages matched than {@link MAX_SITE_PAGES}; only the first are offered. */
   capped: z.boolean(),
+  /** The language the owner gave every page. Absent: each page's own. */
+  language: z.string().optional(),
   /** Present once the lookup has finished. */
   candidates: z.array(siteCandidateSchema).optional(),
 });
@@ -188,6 +200,8 @@ export const playlistVideoSchema = z.object({
   thumbnail: z.string().optional(),
   /** The channel that posted the video, which may not be the playlist's. */
   channelTitle: z.string().optional(),
+  /** The language YouTube says it's in, when the channel said. */
+  language: z.string().optional(),
 });
 
 export type PlaylistVideo = z.infer<typeof playlistVideoSchema>;

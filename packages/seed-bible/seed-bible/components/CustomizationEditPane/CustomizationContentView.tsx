@@ -153,6 +153,49 @@ function languageName(code: string): string {
   return LANG_META[code]?.display ?? code;
 }
 
+/** A language dropdown's choices after its first one. `selected` is listed even when it isn't one of the app's languages. */
+function LanguageOptions(props: { selected: string }) {
+  return (
+    <>
+      {props.selected && !LANG_META[props.selected] && (
+        <option value={props.selected}>{props.selected}</option>
+      )}
+      {LANGUAGE_OPTIONS.map((option) => (
+        <option key={option.code} value={option.code}>
+          {option.name}
+        </option>
+      ))}
+    </>
+  );
+}
+
+/** The language for everything one import brings in; empty finds each item's own. */
+function ImportLanguageField(props: {
+  id: string;
+  value: string;
+  hint: string;
+  onChange: (language: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <SelectField
+      id={props.id}
+      className="sb-ccl-field"
+      label={t("custom-content-import-language", { defaultValue: "Language" })}
+      hint={props.hint}
+      value={props.value}
+      onValueChange={props.onChange}
+    >
+      <option value="">
+        {t("custom-content-import-language-detect", {
+          defaultValue: "Find automatically",
+        })}
+      </option>
+      <LanguageOptions selected={props.value} />
+    </SelectField>
+  );
+}
+
 function draftFromItem(
   item: ContentItem,
   books: TranslationBook[] | undefined
@@ -1026,14 +1069,7 @@ function ItemForm(props: {
               defaultValue: "Not set",
             })}
           </option>
-          {form.value.language && !LANG_META[form.value.language] && (
-            <option value={form.value.language}>{form.value.language}</option>
-          )}
-          {LANGUAGE_OPTIONS.map((option) => (
-            <option key={option.code} value={option.code}>
-              {option.name}
-            </option>
-          ))}
+          <LanguageOptions selected={form.value.language} />
         </SelectField>
         <SelectField
           id="sb-ccl-filter"
@@ -1140,6 +1176,7 @@ function ImportPanel(props: {
   const { customContent } = state;
   const { t } = useI18n();
   const links = useSignal("");
+  const language = useSignal("");
   const message = useSignal<string | null>(null);
   const isStarting = useSignal(false);
   const csvInput = useRef<HTMLInputElement>(null);
@@ -1161,6 +1198,7 @@ function ImportPanel(props: {
       await run(async () => {
         const summary = await customContent.importEntries(parsed.entries, {
           books,
+          ...(language.value ? { language: language.value } : {}),
         });
         const notes = [
           t("custom-content-import-queued", {
@@ -1192,6 +1230,15 @@ function ImportPanel(props: {
               names: summary.unknownCategories.join(", "),
               defaultValue:
                 "Categories not in your library were left off: {{names}}.",
+            })
+          );
+        }
+        if (summary.unrecognizedLanguages.length > 0) {
+          notes.push(
+            t("custom-content-import-unknown-languages", {
+              names: summary.unrecognizedLanguages.join(", "),
+              defaultValue:
+                "Languages we didn't recognize, so they were found automatically: {{names}}.",
             })
           );
         }
@@ -1277,6 +1324,17 @@ function ImportPanel(props: {
               links.value = value;
             }}
           />
+          <ImportLanguageField
+            id="sb-ccl-import-language"
+            value={language.value}
+            hint={t("custom-content-import-language-links-hint", {
+              defaultValue:
+                "Left on Find automatically, each link gets the language its page names, if it names one. A CSV's language column wins over this.",
+            })}
+            onChange={(value) => {
+              language.value = value;
+            }}
+          />
           <div className="sb-ccl-import-actions">
             <Button
               variant="primary"
@@ -1323,7 +1381,7 @@ function ImportPanel(props: {
           <p className="sb-cz-hint">
             {t("custom-content-import-csv-hint", {
               defaultValue:
-                "A CSV can also have title, description, author, categories and passages columns. Separate several categories or passages with a semicolon.",
+                "A CSV can also have title, description, author, categories, passages and language columns. Separate several categories or passages with a semicolon.",
             })}
           </p>
         </>
@@ -1846,10 +1904,11 @@ function SiteImportForm(props: {
 }) {
   const { state, run } = props;
   const { customContent } = state;
-  const { t, language } = useI18n();
+  const { t, language: uiLanguage } = useI18n();
   const site = useSignal("");
   const include = useSignal("");
   const exclude = useSignal("");
+  const language = useSignal("");
   const permission = useSignal(false);
   const isStarting = useSignal(false);
   const invalid = useSignal(false);
@@ -1868,6 +1927,7 @@ function SiteImportForm(props: {
           site: site.value,
           include: splitPatterns(include.value),
           exclude: splitPatterns(exclude.value),
+          ...(language.value ? { language: language.value } : {}),
         })
       );
     } finally {
@@ -1931,6 +1991,17 @@ function SiteImportForm(props: {
           exclude.value = value;
         }}
       />
+      <ImportLanguageField
+        id="sb-ccl-site-language"
+        value={language.value}
+        hint={t("custom-content-import-language-site-hint", {
+          defaultValue:
+            "Left on Find automatically, each page gets the language it's written in.",
+        })}
+        onChange={(value) => {
+          language.value = value;
+        }}
+      />
       <p className="sb-cz-hint">
         {t("custom-content-site-noise", {
           defaultValue:
@@ -1971,10 +2042,11 @@ function SiteImportForm(props: {
                 <span className="sb-cz-hint">
                   {t("custom-content-site-last-imported", {
                     date: new Date(source.lastImportedAt).toLocaleDateString(
-                      language
+                      uiLanguage
                     ),
                     defaultValue: "Last imported {{date}}",
                   })}
+                  {source.language && ` · ${languageName(source.language)}`}
                 </span>
                 <Button
                   disabled={isStarting.value}
@@ -2013,6 +2085,7 @@ function PlaylistImportForm(props: {
   const link = useSignal("");
   const invalid = useSignal(false);
   const isBusy = useSignal(false);
+  const language = useSignal("");
   const preview = useSignal<PlaylistPreview | null>(null);
 
   const find = async () => {
@@ -2115,6 +2188,17 @@ function PlaylistImportForm(props: {
           .filter(Boolean)
           .join(" ")}
       </p>
+      <ImportLanguageField
+        id="sb-ccl-playlist-language"
+        value={language.value}
+        hint={t("custom-content-import-language-playlist-hint", {
+          defaultValue:
+            "Left on Find automatically, each video gets the language YouTube lists for it, if its channel gave one.",
+        })}
+        onChange={(value) => {
+          language.value = value;
+        }}
+      />
       <ul className="sb-ccl-pages sb-ccl-videos">
         {fresh.map((video) => (
           <li key={video.videoId} className="sb-ccl-video">
@@ -2133,6 +2217,9 @@ function PlaylistImportForm(props: {
                 : t("custom-content-playlist-no-passage", {
                     defaultValue: "No passage found",
                   })}
+              {!language.value && video.language && (
+                <span>{languageName(video.language)}</span>
+              )}
             </span>
           </li>
         ))}
@@ -2154,7 +2241,10 @@ function PlaylistImportForm(props: {
             isBusy.value = true;
             try {
               const ok = await run(async () => {
-                const summary = await customContent.importPlaylist(playlist);
+                const summary = await customContent.importPlaylist(
+                  playlist,
+                  language.value ? { language: language.value } : {}
+                );
                 onImported(
                   summary.queued === 0
                     ? t("custom-content-playlist-all-imported", {

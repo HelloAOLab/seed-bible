@@ -57,6 +57,8 @@ export interface SiteJobDetails {
   exclude: string[];
   sourceId: string;
   crawls: { id: string; name: string }[];
+  /** The language the owner gave every page, instead of each page's own. */
+  language?: string;
 }
 
 export interface ItemRow {

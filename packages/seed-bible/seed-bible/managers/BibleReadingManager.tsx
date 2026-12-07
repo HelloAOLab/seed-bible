@@ -51,6 +51,9 @@ import {
   type Annotation,
   type AnnotationsManager,
 } from "../managers/AnnotationsManager";
+import { UI_TO_BIBLE_LANGUAGE_CODES } from "../i18n/languageMeta";
+
+export { UI_TO_BIBLE_LANGUAGE_CODES };
 
 export interface DiscoverTypedProviderResults<TResult> {
   providerId: string;
@@ -691,70 +694,6 @@ export const DEFAULT_TRANSLATIONS_BY_LANGUAGE = new Map<
 const FALLBACK_TRANSLATION: TranslationWithLanguage = {
   id: "AAB",
   language: "eng",
-};
-
-/**
- * UI locale → ISO 639-3 codes used by the Bible API `translation.language`.
- * Includes aliases so we can match the nearest available text even when the
- * preferred hardcoded ID is missing from the loaded catalog.
- */
-export const UI_TO_BIBLE_LANGUAGE_CODES: Record<string, string[]> = {
-  am: ["amh"],
-  ar: ["arb", "ara"],
-  bn: ["ben"],
-  en: ["eng"],
-  es: ["spa"],
-  fa: ["pes", "fas"],
-  fr: ["fra"],
-  he: ["heb"],
-  hi: ["hin"],
-  ind: ["ind"],
-  iw: ["heb"],
-  ja: ["jpn"],
-  ko: ["kor"],
-  ne: ["npi", "nep"],
-  pt: ["por"],
-  ru: ["rus"],
-  sw: ["swh", "swa"],
-  tr: ["tur"],
-  ug: ["uig"],
-  uk: ["ukr"],
-  ur: ["urd"],
-  vi: ["vie"],
-  zh: ["cmn", "zho"],
-  de: ["deu", "ger"],
-  it: ["ita"],
-  nl: ["nld", "dut"],
-  pl: ["pol"],
-  sv: ["swe"],
-  th: ["tha"],
-  ta: ["tam"],
-  te: ["tel"],
-  gu: ["guj"],
-  ml: ["mal"],
-  mr: ["mar"],
-  kn: ["kan"],
-  pa: ["pan"],
-  ms: ["zlm", "msa", "may"],
-  fil: ["tgl", "fil"],
-  tl: ["tgl", "fil"],
-  ca: ["cat"],
-  ro: ["ron", "rum"],
-  cs: ["ces", "cze"],
-  sk: ["slk", "slo"],
-  el: ["ell", "gre"],
-  hu: ["hun"],
-  fi: ["fin"],
-  da: ["dan"],
-  no: ["nor", "nob"],
-  nb: ["nob", "nor"],
-  is: ["isl", "ice"],
-  af: ["afr"],
-  zu: ["zul"],
-  my: ["mya", "bur"],
-  km: ["khm"],
-  lo: ["lao"],
-  mn: ["mon", "khk"],
 };
 
 /**

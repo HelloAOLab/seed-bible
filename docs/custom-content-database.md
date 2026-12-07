@@ -496,6 +496,21 @@ Common Crawl provides copies of pages, but the content still belongs to each sit
 - **Only playlists read chapter phrases.** Step 1 (§5.3) for pasted links and website pages doesn't: in a playlist, the series makes "Chapter 3" very likely a Bible chapter, while in a single title it often isn't. So a single pasted LUMO video link gets no passage from its title.
 - **Importing** sends each video through the normal link import (§5.8), carrying the title, description, thumbnail and channel the API already gave, so the worker doesn't preview the link again. Items are marked `origin: { kind: "playlist", playlistId }`. A video that was matched is saved with step 1 already done (`classification.status = "done"`), because the match may have used the playlist's title, which the editor won't have when it would otherwise redo step 1. An unmatched video goes through the usual step 1 (which also reads its description) and can be sent to the AI.
 
+### 5.7.2 Each imported item's language
+
+**Short answer:** every import fills in an item's language (§4.4) when it can tell. The owner can also choose one language for a whole import, which wins over anything found. An item whose language can't be found has none, so it shows to every reader until the owner sets one.
+
+Where the language comes from, first match wins:
+
+1. **What the owner gave.** A CSV's `language` column (also read as `lang` or `locale`) takes a code or a name: "es", "spa", "Spanish" and "Español" all give `es`. A value that isn't a language is reported back and that row falls back to the next step. Next comes the language chosen for the whole import in the import form (the "Language" dropdown, which starts on "Find automatically").
+2. **What the source says**, which differs by import:
+   - _Website pages:_ Common Crawl's index records the languages its detector read in each page's text (`languages`, main one first, e.g. `spa,eng`). That comes before the page's own `<html lang>`, which many sites leave at a theme's `lang="en"` whatever they're written in. Then the page's `og:locale`, then a `content-language` meta tag.
+   - _YouTube videos:_ the video's `defaultAudioLanguage` (the language spoken in it), then its `defaultLanguage` (its title's), then the playlist's `defaultLanguage`. The worker asks YouTube's `videos` endpoint for these, one call per 50 videos; if that call fails the playlist is still listed, just without languages. The editor shows each video's language in the playlist preview.
+   - _Pasted links:_ the CasualOS link preview's `locale` (the page's `og:locale`), then a `language` or `content-language` meta tag from its list of the page's meta tags. Many pages have neither.
+3. **The AI**, when the owner asks it for suggestions (§5.4). Its JSON answer has a `language` field, and its language is used only for an item that has none: it never replaces one the owner chose or an import found. (AI suggestions aren't offered in the editor yet; see `contentFeatures.ts`.)
+
+All of these go through `normalizeContentLanguage`/`parseLanguage` (`managers/customContent/language.ts`), so `es-ES`, `es_ES` and `spa` are all stored as `es`. A language the app has no translation for keeps its own code (`ha` for Hausa). Codes that name no language (`und`, `zxx`, `mul`) count as none. A website's chosen language is also saved on its `siteSources` entry, so "Check for new pages" uses it again.
+
 ### 5.8 The import worker (Cloudflare)
 
 **Short answer:** imports and publishing run on Cloudflare Workers. The browser hands over a list of links along with the owner's CasualOS session key. The worker checks the key with CasualOS, puts one message per link on a **Cloudflare Queue**, and processes the links in the background, acting as the owner. The editor shows live progress, but nothing depends on it staying open.

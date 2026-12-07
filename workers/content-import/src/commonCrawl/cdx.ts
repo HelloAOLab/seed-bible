@@ -267,6 +267,8 @@ export interface Capture {
   filename: string;
   offset: number;
   length: number;
+  /** The languages Common Crawl detected in the text, main one first (`"spa,eng"`). */
+  languages?: string;
 }
 
 const FILENAME_PATTERN = /^crawl-data\/[\w.\-/]+\.warc\.gz$/;
@@ -307,6 +309,7 @@ export function parseCaptures(body: string): Capture[] {
     ) {
       continue;
     }
+    const languages = text("languages").toLowerCase();
     captures.push({
       url: text("url"),
       timestamp: text("timestamp"),
@@ -314,6 +317,7 @@ export function parseCaptures(body: string): Capture[] {
       filename: text("filename"),
       offset,
       length,
+      ...(/^[a-z]{3}(,[a-z]{3}){0,9}$/.test(languages) ? { languages } : {}),
     });
   }
   return captures;
@@ -340,6 +344,8 @@ export function selectCandidates(
     sourceId: string;
     include: readonly string[];
     exclude: readonly string[];
+    /** The owner's language for every page; otherwise each page's own is used. */
+    language?: string;
   }
 ): CandidatePage[] {
   const byKey = new Map<string, CandidatePage>();
@@ -362,6 +368,7 @@ export function selectCandidates(
       digest: capture.digest,
       input: {
         url: capture.url,
+        ...(options.language ? { language: options.language } : {}),
         site: {
           sourceId: options.sourceId,
           crawlId: options.crawlId,
@@ -369,6 +376,7 @@ export function selectCandidates(
           filename: capture.filename,
           offset: capture.offset,
           length: capture.length,
+          ...(capture.languages ? { languages: capture.languages } : {}),
         },
       },
     });

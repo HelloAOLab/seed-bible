@@ -317,6 +317,66 @@ describe("content import worker", () => {
       });
     });
 
+    it("finds a link's language in its preview when it wasn't given one", async () => {
+      const { worker, key, casualos } = setup();
+      casualos.previews.set("https://example.org/a", {
+        title: "A",
+        locale: "es_MX",
+        meta: { "og:locale": "es_MX" },
+      });
+      casualos.previews.set("https://example.org/b", {
+        title: "B",
+        meta: { Language: "French" },
+      });
+      casualos.previews.set("https://example.org/c", {
+        title: "C",
+        locale: "es_ES",
+      });
+      await startImport(worker, key, [
+        { url: "https://example.org/a" },
+        { url: "https://example.org/b" },
+        // What the owner gave wins over what the page says.
+        { url: "https://example.org/c", language: "en" },
+        { url: "https://example.org/d" },
+      ]);
+      await worker.drain();
+
+      expect(
+        Object.fromEntries(
+          libraryItems(casualos).map((item) => [
+            item.title,
+            item.metadata?.language ?? null,
+          ])
+        )
+      ).toEqual({
+        A: "es",
+        B: "fr",
+        C: "en",
+        "Title of https://example.org/d": null,
+      });
+    });
+
+    it("saves the language each link was given, in the app's own code", async () => {
+      const { worker, key, casualos } = setup();
+      await startImport(worker, key, [
+        { url: "https://example.org/a", language: "spa" },
+        { url: "https://example.org/b", language: "pt_BR" },
+        { url: "https://example.org/c", language: "not a language" },
+        { url: "https://example.org/e", language: "German" },
+        { url: "https://example.org/d" },
+      ]);
+      await worker.drain();
+
+      expect(
+        Object.fromEntries(
+          libraryItems(casualos).map((item) => [
+            item.url.slice(-1),
+            item.metadata?.language ?? null,
+          ])
+        )
+      ).toEqual({ a: "es", b: "pt", c: null, d: null, e: "de" });
+    });
+
     it("still adds a link whose page can't be previewed, for the owner to fill in", async () => {
       const { worker, key, casualos } = setup();
       casualos.previews.set("https://example.org/a", "unacceptable_url");
@@ -511,6 +571,59 @@ describe("content import worker", () => {
         thumbnail: "https://i.ytimg.com/vi/mark1/hq.jpg",
         channelTitle: "LUMO",
       });
+    });
+
+    it("gives each video the language spoken in it, else its title's, else the playlist's", async () => {
+      const { worker, key } = setup();
+      worker.youtube.playlists.set(PLAYLIST, {
+        title: "Sermones",
+        channel: "Iglesia",
+        language: "es",
+        items: [
+          // Spoken in Spanish, titled in English.
+          {
+            videoId: "a",
+            title: "A",
+            channel: "Iglesia",
+            audioLanguage: "es-419",
+            language: "en",
+          },
+          { videoId: "b", title: "B", channel: "Iglesia", language: "pt-BR" },
+          { videoId: "c", title: "C", channel: "Iglesia" },
+          // YouTube's "doesn't apply" code names no language.
+          {
+            videoId: "d",
+            title: "D",
+            channel: "Iglesia",
+            audioLanguage: "zxx",
+          },
+        ],
+      });
+      worker.youtube.pageSize.value = 3;
+
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
+      const playlist = (await response.json()) as PlaylistLookup;
+      expect(
+        Object.fromEntries(playlist.videos.map((v) => [v.videoId, v.language]))
+      ).toEqual({ a: "es", b: "pt", c: "es", d: "es" });
+      // One language lookup per page of videos, each asking only about that page.
+      expect(worker.youtube.videoLookups).toEqual([["a", "b", "c"], ["d"]]);
+    });
+
+    it("still lists the playlist when YouTube won't say what language its videos are in", async () => {
+      const { worker, key } = setup();
+      withPlaylist(worker);
+      worker.youtube.failure.videos = true;
+
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
+      expect(response.status).toBe(200);
+      const playlist = (await response.json()) as PlaylistLookup;
+      expect(playlist.videos).toHaveLength(16);
+      expect(playlist.videos.every((v) => v.language === undefined)).toBe(true);
     });
 
     it("says when a playlist doesn't exist, isn't a playlist, or isn't set up", async () => {

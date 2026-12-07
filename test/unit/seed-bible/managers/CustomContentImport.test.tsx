@@ -161,6 +161,35 @@ describe("importing into a content library", () => {
     ]);
   });
 
+  it("gives each link its CSV row's language, else the one chosen for the import", async () => {
+    const { owner, worker } = await setup();
+    const csv = parseImportCsv(
+      [
+        "url,title,language",
+        "https://example.org/a,A,Spanish",
+        "https://example.org/b,B,pt-BR",
+        "https://example.org/c,C,Klingonese",
+        "https://example.org/d,D,",
+      ].join("\n")
+    )!;
+
+    const summary = await owner.customContent.importEntries(csv.entries, {
+      language: "fr",
+    });
+    expect(summary.unrecognizedLanguages).toEqual(["Klingonese"]);
+    await worker.drain();
+    await waitForCondition(() => owner.customContent.items.value.length === 4);
+
+    expect(
+      Object.fromEntries(
+        owner.customContent.items.value.map((item) => [
+          item.title,
+          item.metadata?.language,
+        ])
+      )
+    ).toEqual({ A: "es", B: "pt", C: "fr", D: "fr" });
+  });
+
   it("pauses when the session ends and finishes after the owner continues it", async () => {
     const { owner, worker, casualos } = await setup();
     await owner.customContent.importEntries([
@@ -277,6 +306,48 @@ describe("importing into a content library", () => {
           [{ book: "MRK", chapter: 3, source: "explicit", confidence: 1 }],
         ],
       ]);
+    });
+
+    it("gives each video the language YouTube lists, unless the owner chose one for all", async () => {
+      const languagesAfterImport = async (language?: string) => {
+        const { owner, worker } = await setup();
+        worker.youtube.playlists.set(PLAYLIST, {
+          title: "Sermones",
+          channel: "Iglesia",
+          items: [
+            {
+              videoId: "a",
+              title: "A",
+              channel: "Iglesia",
+              audioLanguage: "es",
+            },
+            { videoId: "b", title: "B", channel: "Iglesia" },
+          ],
+        });
+        const preview = await owner.customContent.findPlaylist(LINK);
+        expect(preview.videos.map((video) => video.language)).toEqual([
+          "es",
+          undefined,
+        ]);
+        await owner.customContent.importPlaylist(
+          preview,
+          language ? { language } : {}
+        );
+        await worker.drain();
+        await waitForCondition(
+          () => owner.customContent.items.value.length === 2
+        );
+        return Object.fromEntries(
+          owner.customContent.items.value.map((item) => [
+            item.url.slice(-1),
+            item.metadata?.language ?? null,
+          ])
+        );
+      };
+
+      expect(await languagesAfterImport()).toEqual({ a: "es", b: null });
+      clearPlaylistCache();
+      expect(await languagesAfterImport("en")).toEqual({ a: "en", b: "en" });
     });
 
     it("takes the channel's name off video titles, and only that", async () => {
@@ -494,6 +565,57 @@ describe("importing into a content library", () => {
       expect(
         owner.customContent.siteCandidates.value.pages.map((p) => p.url)
       ).toEqual([`${SITE}/b`]);
+    });
+
+    it("gives every page the language chosen for the site, and keeps it for the next check", async () => {
+      const context = await setup();
+      const { owner, worker } = context;
+      worker.commonCrawl.addPage(
+        "CC-MAIN-2026-38",
+        `${SITE}/a`,
+        '<html lang="en"><title>A</title></html>'
+      );
+      await lookedUp(context, () =>
+        owner.customContent.startSiteImport({
+          site: "gracecommunity.org/sermons",
+          language: "es",
+        })
+      );
+      await owner.customContent.pickSitePages(
+        owner.customContent.siteCandidates.value.pages.map((p) => p.itemId)
+      );
+      expect(owner.customContent.manifest.value?.siteSources).toEqual([
+        expect.objectContaining({ language: "es" }),
+      ]);
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.importProgress.value?.status === "done"
+      );
+
+      worker.clock.now += 30 * 24 * 60 * 60 * 1000;
+      worker.commonCrawl.crawls.unshift({
+        id: "CC-MAIN-2026-43",
+        name: "October",
+      });
+      worker.commonCrawl.addPage(
+        "CC-MAIN-2026-43",
+        `${SITE}/b`,
+        '<html lang="en"><title>B</title></html>'
+      );
+      const source = owner.customContent.manifest.value!.siteSources![0]!;
+      await lookedUp(context, () =>
+        owner.customContent.checkSiteForNewPages(source.id)
+      );
+      await owner.customContent.pickSitePages(
+        owner.customContent.siteCandidates.value.pages.map((p) => p.itemId)
+      );
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.items.value.length === 2
+      );
+      expect(
+        owner.customContent.items.value.map((item) => item.metadata?.language)
+      ).toEqual(["es", "es"]);
     });
 
     it("finds a website waiting for a pick again when the library is reopened", async () => {

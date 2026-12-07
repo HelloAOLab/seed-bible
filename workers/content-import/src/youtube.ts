@@ -3,6 +3,7 @@ import {
   type PlaylistLookup,
   type PlaylistVideo,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
+import { normalizeContentLanguage } from "../../../packages/seed-bible/seed-bible/managers/customContent/language";
 import type { WorkerDeps } from "./deps";
 import { HttpError } from "./http";
 import type { Env } from "./platform";
@@ -11,7 +12,8 @@ import type { Env } from "./platform";
  * Listing a YouTube playlist's videos with the YouTube Data API, for the
  * editor to show before anything is imported. The API needs a key, which
  * is the worker's (`YOUTUBE_API_KEY`), so it never reaches the browser.
- * Each page of 50 videos costs one unit of the key's daily quota.
+ * Each page of 50 videos costs one unit of the key's daily quota, and so
+ * does looking up those 50 videos' languages.
  */
 
 const API = "https://www.googleapis.com/youtube/v3";
@@ -41,7 +43,15 @@ interface PlaylistResponse {
       title?: string;
       description?: string;
       channelTitle?: string;
+      defaultLanguage?: string;
     };
+  }[];
+}
+
+interface VideosResponse {
+  items?: {
+    id?: string;
+    snippet?: { defaultAudioLanguage?: string; defaultLanguage?: string };
   }[];
 }
 
@@ -167,6 +177,8 @@ async function fetchPlaylist(
     );
   }
 
+  const playlistLanguage = normalizeContentLanguage(snippet.defaultLanguage);
+
   const videos: PlaylistVideo[] = [];
   // A playlist can hold the same video more than once; it's listed once.
   const seen = new Set<string>();
@@ -180,6 +192,7 @@ async function fetchPlaylist(
       key,
       ...(pageToken ? { pageToken } : {}),
     });
+    const pageStart = videos.length;
     for (const item of page.items ?? []) {
       const video = item.snippet;
       const videoId = video?.resourceId?.videoId;
@@ -211,6 +224,7 @@ async function fetchPlaylist(
         channelTitle: video.videoOwnerChannelTitle,
       });
     }
+    await addLanguages(deps, key, videos.slice(pageStart), playlistLanguage);
     pageToken = page.nextPageToken;
   } while (pageToken && !capped);
 
@@ -222,4 +236,45 @@ async function fetchPlaylist(
     videos: videos.sort((a, b) => a.position - b.position),
     capped,
   };
+}
+
+/**
+ * Sets each video's language from its own details: the language spoken in
+ * it, else the one its title is written in, else the playlist's. A failed
+ * lookup leaves the languages out rather than failing the playlist.
+ */
+async function addLanguages(
+  deps: WorkerDeps,
+  key: string,
+  videos: PlaylistVideo[],
+  playlistLanguage: string | null
+): Promise<void> {
+  if (videos.length === 0) {
+    return;
+  }
+  const byId = new Map<string, string>();
+  try {
+    const response = await get<VideosResponse>(deps, "videos", {
+      part: "snippet",
+      id: videos.map((video) => video.videoId).join(","),
+      fields: "items(id,snippet(defaultAudioLanguage,defaultLanguage))",
+      key,
+    });
+    for (const item of response.items ?? []) {
+      const language =
+        normalizeContentLanguage(item.snippet?.defaultAudioLanguage) ??
+        normalizeContentLanguage(item.snippet?.defaultLanguage);
+      if (item.id && language) {
+        byId.set(item.id, language);
+      }
+    }
+  } catch (error) {
+    console.warn("Couldn't look up the videos' languages:", error);
+  }
+  for (const video of videos) {
+    const language = byId.get(video.videoId) ?? playlistLanguage;
+    if (language) {
+      video.language = language;
+    }
+  }
 }

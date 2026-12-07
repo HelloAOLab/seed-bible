@@ -27,7 +27,7 @@ import {
 } from "./customContent/importApi";
 import type { ContentImportService } from "./customContent/importClient";
 import type { ImportEntry } from "./customContent/importEntries";
-import { isShownToReader } from "./customContent/language";
+import { isShownToReader, parseLanguage } from "./customContent/language";
 import type { MappedPlaylistVideo } from "./customContent/youtubePlaylist";
 import { normalizeContentUrl } from "./customContent/normalizeUrl";
 import { trimSiteName } from "./customContent/titles";
@@ -108,6 +108,8 @@ export interface ImportSummary {
   unknownCategories: string[];
   /** Passages that didn't parse; their links are imported without them. */
   unrecognizedPassages: string[];
+  /** Languages that matched no language; their links get the import's, or are detected. */
+  unrecognizedLanguages: string[];
 }
 
 /** A YouTube playlist looked up for import, with each video's passages worked out. */
@@ -187,7 +189,11 @@ export interface CustomContentManager {
    */
   importEntries: (
     entries: readonly ImportEntry[],
-    options?: { books?: TranslationBook[] }
+    options?: {
+      books?: TranslationBook[];
+      /** For links whose row names no language. Absent: found from each link. */
+      language?: string;
+    }
   ) => Promise<ImportSummary>;
   cancelImport: () => Promise<void>;
   /** Continues an import that paused because the session it started with ended. */
@@ -208,6 +214,8 @@ export interface CustomContentManager {
     site: string;
     include?: string[];
     exclude?: string[];
+    /** Every page's language. Absent: each page's own, as found. */
+    language?: string;
   }) => Promise<void>;
   /** Looks a website imported before up again, in crawls newer than the last look. */
   checkSiteForNewPages: (sourceId: string) => Promise<void>;
@@ -228,7 +236,13 @@ export interface CustomContentManager {
    * Imports a looked-up playlist's videos, each with the passages found for
    * it, skipping videos already in the library.
    */
-  importPlaylist: (playlist: PlaylistPreview) => Promise<ImportSummary>;
+  importPlaylist: (
+    playlist: PlaylistPreview,
+    options?: {
+      /** Every video's language. Absent: the one YouTube gave each video. */
+      language?: string;
+    }
+  ) => Promise<ImportSummary>;
 
   /** Chat providers that can suggest categories and passages (they implement `classifyContent`). */
   classifierProviders: ReadonlySignal<readonly ChatProvider[]>;
@@ -1130,7 +1144,7 @@ export function createCustomContentManager(deps: {
 
   const importEntries = async (
     entries: readonly ImportEntry[],
-    options: { books?: TranslationBook[] } = {}
+    options: { books?: TranslationBook[]; language?: string } = {}
   ): Promise<ImportSummary> => {
     if (!importService) {
       throw new ContentLibraryError(
@@ -1148,6 +1162,7 @@ export function createCustomContentManager(deps: {
     );
     const unknownCategories = new Set<string>();
     const unrecognizedPassages: string[] = [];
+    const unrecognizedLanguages = new Set<string>();
     let alreadyInLibrary = 0;
 
     const inputs: ImportItemInput[] = [];
@@ -1182,11 +1197,21 @@ export function createCustomContentManager(deps: {
         MAX_CONTENT_DESCRIPTION_LENGTH
       );
       const author = entry.author?.slice(0, 200);
+      let language = options.language;
+      if (entry.language) {
+        const parsed = parseLanguage(entry.language);
+        if (parsed) {
+          language = parsed;
+        } else {
+          unrecognizedLanguages.add(entry.language);
+        }
+      }
       inputs.push({
         url: entry.url,
         ...(title ? { title } : {}),
         ...(description ? { description } : {}),
         ...(author ? { author } : {}),
+        ...(language ? { language } : {}),
         ...(categoryIds.length ? { categoryIds } : {}),
         ...(references?.length ? { references } : {}),
       });
@@ -1197,6 +1222,7 @@ export function createCustomContentManager(deps: {
       alreadyInLibrary,
       unknownCategories: [...unknownCategories],
       unrecognizedPassages,
+      unrecognizedLanguages: [...unrecognizedLanguages],
     };
   };
 
@@ -1285,11 +1311,13 @@ export function createCustomContentManager(deps: {
     site: string;
     include?: string[];
     exclude?: string[];
+    language?: string;
   }): Promise<void> =>
     lookUpSite({
       site: request.site,
       ...(request.include?.length ? { include: request.include } : {}),
       ...(request.exclude?.length ? { exclude: request.exclude } : {}),
+      ...(request.language ? { language: request.language } : {}),
     });
 
   const checkSiteForNewPages = async (sourceId: string): Promise<void> => {
@@ -1306,6 +1334,7 @@ export function createCustomContentManager(deps: {
       exclude: source.exclude,
       sourceId: source.id,
       sinceCrawlId: source.newestCrawlId,
+      ...(source.language ? { language: source.language } : {}),
     });
   };
 
@@ -1343,6 +1372,7 @@ export function createCustomContentManager(deps: {
         exclude: lookup.exclude,
         lastImportedAt: Date.now(),
         newestCrawlId,
+        ...(lookup.language ? { language: lookup.language } : {}),
       };
       await writeManifest(record, {
         ...current,
@@ -1395,7 +1425,8 @@ export function createCustomContentManager(deps: {
   };
 
   const importPlaylist = async (
-    playlist: PlaylistPreview
+    playlist: PlaylistPreview,
+    options: { language?: string } = {}
   ): Promise<ImportSummary> => {
     if (!importService) {
       throw new ContentLibraryError(
@@ -1437,6 +1468,9 @@ export function createCustomContentManager(deps: {
         ...(video.references.length
           ? { references: video.references.slice(0, 50) }
           : {}),
+        ...((options.language ?? video.language)
+          ? { language: options.language ?? video.language }
+          : {}),
       });
     }
     await sendImport(record, key, inputs);
@@ -1445,6 +1479,7 @@ export function createCustomContentManager(deps: {
       alreadyInLibrary,
       unknownCategories: [],
       unrecognizedPassages: [],
+      unrecognizedLanguages: [],
     };
   };
 
