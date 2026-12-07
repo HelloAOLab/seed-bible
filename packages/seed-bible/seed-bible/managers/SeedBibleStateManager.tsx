@@ -1028,8 +1028,8 @@ export function createSeedBibleState(
   const os = CasualOSManager();
   const login = createLoginManager({ os });
   const modals = createModalManager();
-  // Both managers ask through the same prompt, so one sign-in raises one
-  // dialog even when the device holds highlights and notes.
+  // Every manager asks through the same prompt, so one sign-in raises one
+  // dialog even when the device holds highlights, notes and bookmarks.
   const askToAdopt = createAdoptionPrompt(modals);
   // One limit on reading friends' content, shared by every manager that does.
   const friendReads = createFriendReadLimiter();
@@ -1040,6 +1040,7 @@ export function createSeedBibleState(
   const saves = createSavesManager(os, login);
   const bookmarks = createBookmarksManager(os, login, {
     store: options.bookmarksStore,
+    confirmAdoption: (owner) => askToAdopt(owner, "bookmarks"),
   });
   // The saves and bookmarks panels occupy the same spot in the sidebar, so
   // opening either one closes the other.
