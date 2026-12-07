@@ -49,6 +49,7 @@ import { createStore, type ArtifactStore, type BranchPointer } from "./store";
 import { BuildCache } from "./buildCache";
 import { startBuildWorker, type RenderFn } from "./buildWorker";
 import Bowser from "bowser";
+import { PointerCache } from "./pointerCache";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
 import {
@@ -160,8 +161,10 @@ export function clientConfigFromHeaders(
   headers: IncomingHttpHeaders
 ): ClientConfig {
   const userAgent = headers["user-agent"] ?? "";
-  const browser = Bowser.getParser(userAgent);
-  const renderedAsMobile = browser.getPlatformType(true) === "mobile";
+  // Bowser throws on an empty string, and scanners often send no User-Agent.
+  const renderedAsMobile =
+    userAgent !== "" &&
+    Bowser.getParser(userAgent).getPlatformType(true) === "mobile";
   const renderedAsWebKit = isWebKitUserAgent(userAgent);
   const acceptedLanguages = headers["accept-language"]
     ? parseAcceptLanguages(headers["accept-language"])
@@ -192,7 +195,7 @@ function acceptsGzip(headers: IncomingHttpHeaders): boolean {
  * latency on nearly every page. `close` is listened for as well as `finish` so
  * an aborted connection still settles this rather than leaking a span.
  */
-function responseFinished(
+export function responseFinished(
   req: IncomingMessage,
   res: ServerResponse
 ): Promise<void> {
@@ -206,7 +209,16 @@ function responseFinished(
     return Promise.resolve();
   }
   return new Promise((resolve) => {
-    const done = (): void => resolve();
+    // Removes every listener once any fires: a kept-alive socket serves many
+    // requests, and leaving one "close" listener behind per request leaked
+    // them (and their closures) until the connection finally closed.
+    const done = (): void => {
+      res.off("finish", done);
+      res.off("close", done);
+      req.off("aborted", done);
+      socket?.off("close", done);
+      resolve();
+    };
     res.once("finish", done);
     res.once("close", done);
     // Bun is the reason for the next two. When a client disconnects mid-
@@ -305,23 +317,14 @@ function sendHtml(
 let store!: ArtifactStore;
 
 // ─── Pointer cache (branch → live buildId), short TTL ────────────────────────
-interface PointerEntry {
-  pointer: BranchPointer | null;
-  expires: number;
-}
-const pointerCache = new Map<string, PointerEntry>();
+const pointerCache = new PointerCache<BranchPointer | null>(
+  (branch) => store.readPointer(branch),
+  POINTER_TTL_MS,
+  (hit) => recordCacheLookup("pointer", hit)
+);
 
-async function resolvePointer(branch: string): Promise<BranchPointer | null> {
-  const cached = pointerCache.get(branch);
-  const now = Date.now();
-  if (cached && cached.expires > now) {
-    recordCacheLookup("pointer", true);
-    return cached.pointer;
-  }
-  recordCacheLookup("pointer", false);
-  const pointer = await store.readPointer(branch);
-  pointerCache.set(branch, { pointer, expires: now + POINTER_TTL_MS });
-  return pointer;
+function resolvePointer(branch: string): Promise<BranchPointer | null> {
+  return pointerCache.get(branch);
 }
 
 // ─── Module cache (buildId → SSR worker + pre-rendered html), LRU ────────────

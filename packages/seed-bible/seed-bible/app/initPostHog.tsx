@@ -90,6 +90,10 @@ if (
     api_host: "https://i.seedbible.org",
     ui_host: "https://us.posthog.com",
     defaults: "2026-05-30",
+    // Attribution names the element behind a slow LCP, a layout shift (CLS)
+    // or a slow interaction (INP) on each `$web_vitals` event; without it the
+    // weekly review can see which pages shift but not what moved.
+    capture_performance: { web_vitals: true, web_vitals_attribution: true },
   });
 
   posthog.register({});
