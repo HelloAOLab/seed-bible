@@ -212,7 +212,7 @@ export default defineConfig([
         },
       ],
       "seed-bible-i18n/translation-incomplete-translations": "warn",
-      "seed-bible-i18n/translation-placeholders": "warn",
+      "seed-bible-i18n/translation-placeholders": "error",
     },
   },
   {
@@ -225,7 +225,7 @@ export default defineConfig([
     rules: {
       "seed-bible-i18n/translation-extension-incomplete-translations": "warn",
       "seed-bible-i18n/translation-extension-key-format": "error",
-      "seed-bible-i18n/translation-placeholders": "warn",
+      "seed-bible-i18n/translation-placeholders": "error",
     },
   },
   {
