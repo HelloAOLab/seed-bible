@@ -47,6 +47,7 @@ export function todayScreenPropsStub(
     theme: signal({ variables: {} } as unknown as BibleTheme),
     isMobile: signal(false),
     bookmarks: signal([]),
+    customization: signal(null),
     onOpenPassage: vi.fn(),
     onOpenBookSelector: vi.fn(),
     onTakeTour: vi.fn(),

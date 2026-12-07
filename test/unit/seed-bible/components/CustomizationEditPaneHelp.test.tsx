@@ -66,7 +66,7 @@ describe("CustomizationEditPaneHelp", () => {
   /** Opens the branding in the editor, the way the Custom Branding list does. */
   function editBranding() {
     state.customizations.customizations.value = [BRANDING];
-    act(() => state.customizations.startEditing(BRANDING.id));
+    act(() => state.openCustomizationEditor(BRANDING.id));
   }
 
   /** The pane header's back and help buttons, and optionally the editor itself. */
@@ -75,7 +75,7 @@ describe("CustomizationEditPaneHelp", () => {
       render(
         <TestHost state={state}>
           <div className="leading">
-            <CustomizationEditPaneLeading />
+            <CustomizationEditPaneLeading state={state} />
           </div>
           <CustomizationEditPaneHelp state={state} />
           {options.withEditor && <CustomizationEditPane state={state} />}
@@ -85,7 +85,7 @@ describe("CustomizationEditPaneHelp", () => {
     });
   }
 
-  /** The pane header's Back, shown on every screen but the main editor. */
+  /** The pane header's Back, shown inside a theme (or a section, on a phone). */
   function back() {
     return container.querySelector(".leading button");
   }
@@ -168,8 +168,9 @@ describe("CustomizationEditPaneHelp", () => {
     expect(back()).not.toBeNull();
   });
 
-  it("goes back to the main editor, where the tour starts, from a theme", () => {
+  it("goes back to General, where the tour starts, from a theme", () => {
     editBranding();
+    act(() => state.showCustomizationEditorSection("themes"));
     renderHelp({ withEditor: true });
     const themeCard = container.querySelector<HTMLButtonElement>(
       ".sb-cz-theme-card-open"

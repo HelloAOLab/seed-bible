@@ -1,14 +1,19 @@
 import { Popover } from "../Popover/Popover";
+import { BrandLogo } from "../BrandAbout/BrandLogo";
 import { EmptyState } from "../EmptyState/EmptyState";
 import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./Tabs.inline.css";
 import "./Tabs.css";
 import { useSignal } from "@preact/signals";
 import {
+  comparePlaylistSaves,
   compareSaves,
   DEFAULT_SAVE_CATEGORY,
   formatSaveVerse,
+  playlistOfSave,
   saveBelongsToCategory,
+  type PlaylistSave,
+  type PlaylistSaveTarget,
   type SaveVerse,
 } from "../../managers/SavesManager";
 import { translationShortName } from "../../managers/BibleDataManager";
@@ -35,7 +40,10 @@ import {
   TabSessionParticipants,
   isTabParticipantsListExpanded,
 } from "../SessionParticipants/SessionParticipants";
-import { getShareUrl, openShareModal } from "../../managers/BibleToolsManager";
+import {
+  getReaderShareLink,
+  openShareModal,
+} from "../../managers/BibleToolsManager";
 import {
   isConnectedUserHost,
   VIEWING_AREA_HOSTS_ONLY_MIN_USERS,
@@ -879,6 +887,7 @@ export function openShareSessionModal(
 function openShareSheetForCurrentTab(state: SeedBibleState) {
   const tab = state.app.selectedTab.value;
   if (!tab) return;
+  const shareLink = getReaderShareLink(tab.readingState);
   openShareModal(
     {
       modals: state.modals,
@@ -888,7 +897,9 @@ function openShareSheetForCurrentTab(state: SeedBibleState) {
       embedThemes: state.theme.themes,
       customizationLocator: state.customizations.activeCustomizationLocator,
     },
-    getShareUrl(tab.readingState)
+    shareLink.url,
+    undefined,
+    { embeddable: shareLink.embeddable }
   );
 }
 
@@ -942,7 +953,8 @@ export function TabsHeader(props: TabsHeaderProps) {
   const { branding } = useAppConfig();
   const { sidebar, settings, customizations } = state;
   const isAwake = settings.settings.value.keepScreenAwake;
-  const activeLogoUrl = customizations.activeCustomization.value?.logoUrl;
+  const activeCustomization = customizations.activeCustomization.value;
+  const activeLogoUrl = activeCustomization?.logoUrl;
   const { t } = useI18n();
   const layoutAnchorRef = useRef<HTMLDivElement | null>(null);
   const layoutTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -963,12 +975,18 @@ export function TabsHeader(props: TabsHeaderProps) {
           }
         />
 
-        {activeLogoUrl ? (
-          <span
+        {activeCustomization && activeLogoUrl ? (
+          <BrandLogo
+            customization={activeCustomization}
+            isMobile={state.app.isMobile.value}
             className="sb-sidebar-logo sb-tab-user-icon sb-tab-user-icon-has-image"
-            style={{ backgroundImage: `url(${activeLogoUrl})` }}
-            aria-hidden="true"
-          />
+          >
+            <img
+              className="sb-tab-user-icon-image"
+              src={activeLogoUrl}
+              alt=""
+            />
+          </BrandLogo>
         ) : (
           branding?.logo &&
           branding?.websiteUrl && (
@@ -1231,7 +1249,36 @@ export function openSaveModalForLocation(
   );
   openSaveCategoryModal(
     state,
-    location,
+    { kind: "passage", location },
+    existing ? { mode: "edit", saveId: existing.id } : undefined
+  );
+}
+
+/** Label for a playlist's save button, like {@link saveChapterLabel}. */
+export function savePlaylistLabel(
+  t: ReturnType<typeof useI18n>["t"],
+  isSaved: boolean
+): string {
+  return isSaved
+    ? t("edit-save", { defaultValue: "Edit save" })
+    : t("save-playlist", { defaultValue: "Save playlist" });
+}
+
+/**
+ * Opens the folder picker for a playlist, in edit mode when it is already
+ * saved, for the same reason as {@link openSaveModalForLocation}.
+ */
+export function openSaveModalForPlaylist(
+  state: SeedBibleState,
+  playlist: PlaylistSaveTarget
+): void {
+  const existing = state.saves.getPlaylistSave(
+    playlist.recordName,
+    playlist.id
+  );
+  openSaveCategoryModal(
+    state,
+    { kind: "playlist", playlist },
     existing ? { mode: "edit", saveId: existing.id } : undefined
   );
 }
@@ -1299,14 +1346,14 @@ function TabRow(props: TabRowProps) {
   // Phones have their own participants sheet in the reader header, so the
   // drawer's tabs keep just the avatar row.
   const showsTabParticipants = hasSessionUsers && !app.isMobile.value;
-  // Fills the star, and decides whether pressing it files or edits.
+  // Shows the star, and decides whether Save chapter files or edits.
   const isChapterSaved = saves.isLocationSaved(
     tab.readingState.translationId.value,
     tab.readingState.bookId.value,
     tab.readingState.chapterNumber.value
   );
-  // Never a toggle: pressing a filled star edits the existing save's folders
-  // rather than removing it. Removing is done from the saves panel.
+  // Run from the tab menu's Save chapter item. Never a toggle: on a saved
+  // chapter it edits that save's folders rather than removing it.
   const handleSaveAction = () => {
     const translationId = tab.readingState.translationId.value;
     const bookId = tab.readingState.bookId.value;
@@ -1341,6 +1388,20 @@ function TabRow(props: TabRowProps) {
             •
           </span>
           <span className="sb-tab-main-translation">{shortSubTitle}</span>
+          {isChapterSaved && !tab.sharedSession && (
+            <span
+              className="sb-tab-saved-marker"
+              role="img"
+              aria-label={t("tab-chapter-saved", {
+                defaultValue: "Chapter saved",
+              })}
+              title={t("tab-chapter-saved", {
+                defaultValue: "Chapter saved",
+              })}
+            >
+              <SaveStarIcon isSaved size={12} />
+            </span>
+          )}
           {frontBookmark && (
             <span
               className="sb-tab-bookmark-marker"
@@ -1399,23 +1460,6 @@ function TabRow(props: TabRowProps) {
             </div>
           )}
       </button>
-
-      {isSelected && !tab.sharedSession && (
-        <IconButton
-          size="sm"
-          className={`sb-tab-save-button${
-            isChapterSaved ? " sb-tab-save-button-saved" : ""
-          }`}
-          icon={<SaveStarIcon isSaved={isChapterSaved} size={18} />}
-          label={saveChapterLabel(t, isChapterSaved)}
-          onClick={(event: MouseEvent) => {
-            event.stopPropagation();
-            closeContextMenus();
-            closeLayoutMenu();
-            handleSaveAction();
-          }}
-        />
-      )}
 
       <ContextMenuWithButton
         onClick={() => {
@@ -1574,12 +1618,17 @@ export interface SaveLocation {
   verse?: SaveVerse;
 }
 
+/** What the save folder picker files: a passage, or a playlist. */
+type SaveTarget =
+  | { kind: "passage"; location: SaveLocation }
+  | { kind: "playlist"; playlist: PlaylistSaveTarget };
+
 /**
  * Modal body shown when the user triggers "Save" from a tab menu, the sidebar
- * tab row, the reader's quick actions, the verse toolbar, or "Edit save" from
- * a save's kebab menu. Lets the user pick any number of folders the save
- * belongs to (checkboxes). Folder creation only happens here — there is no
- * inline "+ New folder" button in the sidebar list anymore.
+ * tab row, the reader's quick actions, the verse toolbar, a playlist's page,
+ * or "Edit save" from a save's kebab menu. Lets the user pick any number of
+ * folders the save belongs to (checkboxes). Folder creation only happens here
+ * — there is no inline "+ New folder" button in the sidebar list anymore.
  *
  * "Add to new" only stages a folder name in local state (checked in the list).
  * New folders are persisted when the user hits Save — abandoning the modal
@@ -1588,12 +1637,12 @@ export interface SaveLocation {
  */
 function SaveCategoryPickerContent(props: {
   state: SeedBibleState;
-  location: SaveLocation;
+  target: SaveTarget;
   onClose: () => void;
   mode?: "add" | "edit";
   saveId?: string;
 }) {
-  const { state, location, onClose, mode = "add", saveId } = props;
+  const { state, target, onClose, mode = "add", saveId } = props;
   const { saves } = state;
   const { t } = useI18n();
   const isEdit = mode === "edit";
@@ -1601,7 +1650,9 @@ function SaveCategoryPickerContent(props: {
 
   const existingSave =
     isEdit && saveId
-      ? saves.saves.value.find((save) => save.id === saveId)
+      ? [...saves.saves.value, ...saves.playlistSaves.value].find(
+          (save) => save.id === saveId
+        )
       : undefined;
   const initialSelection = existingSave
     ? existingSave.categories
@@ -1686,15 +1737,22 @@ function SaveCategoryPickerContent(props: {
         if (!saveId) return;
         await saves.setSaveCategories(saveId, nextSelection);
       } else {
-        const saved = await saves.addSave(
-          location.translationId,
-          location.bookId,
-          location.chapterNumber,
-          {
-            categories: nextSelection,
-            ...(location.verse !== undefined ? { verse: location.verse } : {}),
-          }
-        );
+        const saved =
+          target.kind === "playlist"
+            ? await saves.addPlaylistSave(target.playlist, {
+                categories: nextSelection,
+              })
+            : await saves.addSave(
+                target.location.translationId,
+                target.location.bookId,
+                target.location.chapterNumber,
+                {
+                  categories: nextSelection,
+                  ...(target.location.verse !== undefined
+                    ? { verse: target.location.verse }
+                    : {}),
+                }
+              );
         // Declining to sign in is the user's own choice, not a failure to
         // report; the window just closes as it always has.
         if (!saved && state.login.userId.value) {
@@ -1869,37 +1927,47 @@ function SaveCategoryPickerContent(props: {
   );
 }
 
-/**
- * Opens the save category picker modal for the given location.
- *
- * Module-private on purpose: callers that only know a *location* must go
- * through `openSaveModalForLocation`, which picks add or edit mode for them.
- * Reaching straight for this with the default add mode is the bug that made
- * folder edits on an already-saved chapter silently vanish. Only the saves
- * panel calls it directly, and only because it already holds the save id.
- *
- * Pass `mode: "edit"` with `saveId` to change which folders an existing save
- * belongs to (any number of categories).
- */
-function openSaveCategoryModal(
-  state: SeedBibleState,
-  location: SaveLocation,
-  options?: {
-    mode?: "add" | "edit";
-    saveId?: string;
+/** Names the add-mode picker window, so opening it twice reuses one. */
+function saveTargetKey(target: SaveTarget): string {
+  if (target.kind === "playlist") {
+    return `playlist-${target.playlist.recordName}-${target.playlist.id}`;
   }
-) {
-  const mode = options?.mode ?? "add";
+  const { location } = target;
   const verseKey =
     location.verse === undefined
       ? "chapter"
       : Array.isArray(location.verse)
         ? `${location.verse[0]}-${location.verse[1]}`
         : String(location.verse);
+  return `${location.translationId}-${location.bookId}-${location.chapterNumber}-${verseKey}`;
+}
+
+/**
+ * Opens the save category picker modal for the given passage or playlist.
+ *
+ * Module-private on purpose: callers that only know a *location* or a
+ * playlist must go through `openSaveModalForLocation` or
+ * `openSaveModalForPlaylist`, which pick add or edit mode for them. Reaching
+ * straight for this with the default add mode is the bug that made folder
+ * edits on an already-saved chapter silently vanish. Only the saves panel
+ * calls it directly, and only because it already holds the save id.
+ *
+ * Pass `mode: "edit"` with `saveId` to change which folders an existing save
+ * belongs to (any number of categories).
+ */
+function openSaveCategoryModal(
+  state: SeedBibleState,
+  target: SaveTarget,
+  options?: {
+    mode?: "add" | "edit";
+    saveId?: string;
+  }
+) {
+  const mode = options?.mode ?? "add";
   const modalId =
     mode === "edit" && options?.saveId
       ? `save-edit-${options.saveId}`
-      : `save-category-${location.translationId}-${location.bookId}-${location.chapterNumber}-${verseKey}`;
+      : `save-category-${saveTargetKey(target)}`;
   state.modals.openModal({
     id: modalId,
     title:
@@ -1916,7 +1984,7 @@ function openSaveCategoryModal(
     content: () => (
       <SaveCategoryPickerContent
         state={state}
-        location={location}
+        target={target}
         mode={mode}
         saveId={options?.saveId}
         onClose={() => state.modals.closeModal(modalId)}
@@ -1931,9 +1999,10 @@ function openSaveCategoryModal(
  * their other folders.
  */
 function confirmDeleteSaveFolder(state: SeedBibleState, folderName: string) {
-  const inFolder = state.saves.saves
-    .peek()
-    .filter((save) => saveBelongsToCategory(save, folderName));
+  const inFolder = [
+    ...state.saves.saves.peek(),
+    ...state.saves.playlistSaves.peek(),
+  ].filter((save) => saveBelongsToCategory(save, folderName));
   const onlyHere = inFolder.filter(
     (save) => save.categories.length === 1
   ).length;
@@ -1988,6 +2057,114 @@ interface SavesSectionProps {
 }
 
 /**
+ * A save's menu item for taking it out of one folder. That deletes the save
+ * when this is its only folder, but leaves it in any others, so the label
+ * says which.
+ */
+function RemoveSaveMenuItem(props: {
+  state: SeedBibleState;
+  save: { id: string; categories: string[] };
+  folderName: string;
+}) {
+  const { state, save, folderName } = props;
+  const { t } = useI18n();
+  const inOtherFolders = save.categories.length > 1;
+  return (
+    <ContextMenuItem
+      className="sb-tab-menu-item"
+      onClick={() => {
+        void state.saves.removeSaveFromCategory(save.id, folderName);
+      }}
+    >
+      <MaterialIcon className="sb-context-menu-item-icon" aria-hidden="true">
+        {inOtherFolders ? "folder_delete" : "delete"}
+      </MaterialIcon>
+      <span>
+        {inOtherFolders
+          ? t("remove-from-folder", { defaultValue: "Remove from folder" })
+          : t("delete", { defaultValue: "Delete" })}
+      </span>
+    </ContextMenuItem>
+  );
+}
+
+/**
+ * A saved playlist in a saves folder: the app's playlist icon and its title.
+ * Choosing it opens the playlist's page; its menu is a passage's. Showing it
+ * checks the playlist for a new title, or for having been deleted, which
+ * leaves the row unable to open but still removable.
+ */
+function SavedPlaylistItem(props: {
+  key?: string;
+  state: SeedBibleState;
+  save: PlaylistSave;
+  folderName: string;
+  onOpen: (save: PlaylistSave) => void;
+}) {
+  const { state, save, folderName } = props;
+  const { t } = useI18n();
+  useEffect(() => {
+    state.saves.checkPlaylistSave(save);
+  }, [save.id]);
+  const unavailable = state.saves.isPlaylistSaveUnavailable(save.id);
+  return (
+    <div
+      className={`sb-save-item sb-save-item-playlist${
+        unavailable ? " sb-save-item-unavailable" : ""
+      }`}
+    >
+      <button
+        type="button"
+        className="sb-save-item-button"
+        disabled={unavailable}
+        onClick={() => props.onOpen(save)}
+      >
+        <MaterialIcon
+          className="sb-save-item-playlist-icon"
+          role="img"
+          aria-label={t("saved-playlist", { defaultValue: "Playlist" })}
+        >
+          queue_music
+        </MaterialIcon>
+        <span className="sb-save-item-playlist-text">
+          <span className="sb-tab-main-title" dir="auto">
+            {save.title ??
+              t("untitled-playlist", { defaultValue: "Untitled playlist" })}
+          </span>
+          {unavailable && (
+            <span className="sb-save-item-unavailable-note">
+              {t("playlist-no-longer-available", {
+                defaultValue: "No longer available",
+              })}
+            </span>
+          )}
+        </span>
+      </button>
+      <ContextMenuWithButton
+        anchorClassName="sb-tab-menu-anchor"
+        buttonClassName="sb-tab-menu-button"
+        menuClassName="sb-tab-menu"
+        label={t("save-options", { defaultValue: "Save options" })}
+      >
+        <ContextMenuItem
+          className="sb-tab-menu-item"
+          onClick={() => openSaveModalForPlaylist(state, playlistOfSave(save))}
+        >
+          <MaterialIcon
+            className="sb-context-menu-item-icon"
+            aria-hidden="true"
+          >
+            edit
+          </MaterialIcon>
+          <span>{t("edit-save", { defaultValue: "Edit save" })}</span>
+        </ContextMenuItem>
+        <RemoveSaveMenuItem state={state} save={save} folderName={folderName} />
+      </ContextMenuWithButton>
+    </div>
+  );
+}
+
+/**
  * The pinned "saves" view shown above the regular tab list when the saves
  * toggle in the sidebar header is on. Renders each category as a collapsible
  * folder containing the user's filed Bible locations. Below it, the normal tab
@@ -2007,6 +2184,9 @@ function SavesSection(props: SavesSectionProps) {
   const categories = saves.categories.value;
   // In Bible order. The list itself is in the order the saves were made.
   const allSaves = [...saves.saves.value].sort(compareSaves);
+  const allPlaylistSaves = [...saves.playlistSaves.value].sort(
+    comparePlaylistSaves
+  );
   const expanded = saves.expandedCategories.value;
   // Subscribe to the translation books cache so book-name lookups re-render
   // when a previously unloaded translation finishes loading.
@@ -2049,6 +2229,18 @@ function SavesSection(props: SavesSectionProps) {
     );
   };
 
+  // As choosing a passage does through `selectTab`: on a phone the drawer
+  // gives way to the page, and both land in one history entry.
+  const openPlaylistSave = (save: PlaylistSave) => {
+    state.navigation.batchWrites(() => {
+      closeContextMenus();
+      closeLayoutMenu();
+      state.sidebar.closeSettings();
+      state.sidebar.closeSidebar();
+      state.playlists.openPlaylistPageFor(playlistOfSave(save));
+    });
+  };
+
   const commitRename = (oldName: string) => {
     const next = renameValue.value.trim();
     renamingCategory.value = null;
@@ -2062,6 +2254,10 @@ function SavesSection(props: SavesSectionProps) {
       {categories.map((category) => {
         const items = allSaves.filter((b) =>
           saveBelongsToCategory(b, category.name)
+        );
+        // After the passages, so they stay in Bible order on their own.
+        const playlistItems = allPlaylistSaves.filter((save) =>
+          saveBelongsToCategory(save, category.name)
         );
         const isExpanded = expanded.has(category.name);
         const isRenaming = renamingCategory.value === category.name;
@@ -2173,141 +2369,125 @@ function SavesSection(props: SavesSectionProps) {
 
             {isExpanded && (
               <div className="sb-save-category-items">
-                {items.length === 0 ? (
+                {items.length === 0 && playlistItems.length === 0 ? (
                   <EmptyState className="sb-save-category-empty">
                     {t("save-folder-empty", {
                       defaultValue: "No saves here yet.",
                     })}
                   </EmptyState>
                 ) : (
-                  items.map((save) => {
-                    // Saves are pure links — they always render as a
-                    // compact entry, never as the tab itself. Clicking one
-                    // selects an open tab on the same chapter (and scrolls to
-                    // the saved verse if any), or creates a new tab at the
-                    // saved location when none is open.
-                    ensureTranslationBooks(save.translationId);
-                    const bookName =
-                      lookupBookName(save.translationId, save.bookId) ??
-                      save.bookId;
-                    const verseSuffix = formatSaveVerse(save.verse);
-                    return (
-                      <div
-                        key={save.id}
-                        className={`sb-save-item${
-                          save.verse !== undefined ? " sb-save-item-verse" : ""
-                        }`}
-                        dir="auto"
-                      >
-                        <button
-                          type="button"
-                          className="sb-save-item-button"
-                          onClick={() => {
-                            openSave(
-                              save.translationId,
-                              save.bookId,
-                              save.chapterNumber,
-                              save.verse
-                            );
-                          }}
+                  <>
+                    {items.map((save) => {
+                      // Saves are pure links — they always render as a
+                      // compact entry, never as the tab itself. Clicking one
+                      // selects an open tab on the same chapter (and scrolls to
+                      // the saved verse if any), or creates a new tab at the
+                      // saved location when none is open.
+                      ensureTranslationBooks(save.translationId);
+                      const bookName =
+                        lookupBookName(save.translationId, save.bookId) ??
+                        save.bookId;
+                      const verseSuffix = formatSaveVerse(save.verse);
+                      return (
+                        <div
+                          key={save.id}
+                          className={`sb-save-item${
+                            save.verse !== undefined
+                              ? " sb-save-item-verse"
+                              : ""
+                          }`}
+                          dir="auto"
                         >
-                          <span className="sb-tab-main-title">
-                            {`${bookName} ${save.chapterNumber}${verseSuffix}`}
-                          </span>
-                          <span className="sb-tab-main-sep" aria-hidden="true">
-                            •
-                          </span>
-                          <span className="sb-tab-main-translation">
-                            {translationShortName(
-                              translationBooksMap,
-                              save.translationId
-                            )}
-                          </span>
-                        </button>
-                        <ContextMenuWithButton
-                          anchorClassName="sb-tab-menu-anchor"
-                          buttonClassName="sb-tab-menu-button"
-                          menuClassName="sb-tab-menu"
-                          label={t("save-options", {
-                            defaultValue: "Save options",
-                          })}
-                        >
-                          <ContextMenuItem
-                            className="sb-tab-menu-item"
+                          <button
+                            type="button"
+                            className="sb-save-item-button"
                             onClick={() => {
-                              openSaveCategoryModal(
-                                state,
-                                {
-                                  translationId: save.translationId,
-                                  bookId: save.bookId,
-                                  chapterNumber: save.chapterNumber,
-                                  ...(save.verse !== undefined
-                                    ? { verse: save.verse }
-                                    : {}),
-                                },
-                                {
-                                  mode: "edit",
-                                  saveId: save.id,
-                                }
+                              openSave(
+                                save.translationId,
+                                save.bookId,
+                                save.chapterNumber,
+                                save.verse
                               );
                             }}
                           >
-                            <MaterialIcon
-                              className="sb-context-menu-item-icon"
+                            <span className="sb-tab-main-title">
+                              {`${bookName} ${save.chapterNumber}${verseSuffix}`}
+                            </span>
+                            <span
+                              className="sb-tab-main-sep"
                               aria-hidden="true"
                             >
-                              edit
-                            </MaterialIcon>
-                            <span>
-                              {t("edit-save", {
-                                defaultValue: "Edit save",
-                              })}
+                              •
                             </span>
-                          </ContextMenuItem>
-                          <ContextMenuItem
-                            className="sb-tab-menu-item"
-                            onClick={() => {
-                              void saves.removeSaveFromCategory(
-                                save.id,
-                                category.name
-                              );
-                            }}
+                            <span className="sb-tab-main-translation">
+                              {translationShortName(
+                                translationBooksMap,
+                                save.translationId
+                              )}
+                            </span>
+                          </button>
+                          <ContextMenuWithButton
+                            anchorClassName="sb-tab-menu-anchor"
+                            buttonClassName="sb-tab-menu-button"
+                            menuClassName="sb-tab-menu"
+                            label={t("save-options", {
+                              defaultValue: "Save options",
+                            })}
                           >
-                            {/* Only this folder's copy goes. That deletes the
-                                save when this is its only folder, but leaves
-                                it in any others, so the label says which. */}
-                            {save.categories.length > 1 ? (
-                              <>
-                                <MaterialIcon
-                                  className="sb-context-menu-item-icon"
-                                  aria-hidden="true"
-                                >
-                                  folder_delete
-                                </MaterialIcon>
-                                <span>
-                                  {t("remove-from-folder", {
-                                    defaultValue: "Remove from folder",
-                                  })}
-                                </span>
-                              </>
-                            ) : (
-                              <>
-                                <MaterialIcon
-                                  className="sb-context-menu-item-icon"
-                                  aria-hidden="true"
-                                >
-                                  delete
-                                </MaterialIcon>
-                                <span>
-                                  {t("delete", { defaultValue: "Delete" })}
-                                </span>
-                              </>
-                            )}
-                          </ContextMenuItem>
-                        </ContextMenuWithButton>
-                      </div>
-                    );
-                  })
+                            <ContextMenuItem
+                              className="sb-tab-menu-item"
+                              onClick={() => {
+                                openSaveCategoryModal(
+                                  state,
+                                  {
+                                    kind: "passage",
+                                    location: {
+                                      translationId: save.translationId,
+                                      bookId: save.bookId,
+                                      chapterNumber: save.chapterNumber,
+                                      ...(save.verse !== undefined
+                                        ? { verse: save.verse }
+                                        : {}),
+                                    },
+                                  },
+                                  {
+                                    mode: "edit",
+                                    saveId: save.id,
+                                  }
+                                );
+                              }}
+                            >
+                              <MaterialIcon
+                                className="sb-context-menu-item-icon"
+                                aria-hidden="true"
+                              >
+                                edit
+                              </MaterialIcon>
+                              <span>
+                                {t("edit-save", {
+                                  defaultValue: "Edit save",
+                                })}
+                              </span>
+                            </ContextMenuItem>
+                            <RemoveSaveMenuItem
+                              state={state}
+                              save={save}
+                              folderName={category.name}
+                            />
+                          </ContextMenuWithButton>
+                        </div>
+                      );
+                    })}
+                    {playlistItems.map((save) => (
+                      <SavedPlaylistItem
+                        key={save.id}
+                        state={state}
+                        save={save}
+                        folderName={category.name}
+                        onOpen={openPlaylistSave}
+                      />
+                    ))}
+                  </>
                 )}
               </div>
             )}
@@ -2752,11 +2932,14 @@ export function SharedSessionsToasts(props: { state: SeedBibleState }) {
               {hostImage ? (
                 <span
                   className="sb-tab-user-icon sb-tab-user-icon-has-image"
-                  style={{
-                    borderColor: visual.color,
-                    backgroundImage: `url(${hostImage})`,
-                  }}
-                />
+                  style={{ borderColor: visual.color }}
+                >
+                  <img
+                    className="sb-tab-user-icon-image"
+                    src={hostImage}
+                    alt=""
+                  />
+                </span>
               ) : (
                 <span
                   className="sb-tab-user-icon sb-tab-user-icon-animal"

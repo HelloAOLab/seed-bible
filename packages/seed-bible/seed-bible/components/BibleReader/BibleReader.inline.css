@@ -474,6 +474,87 @@
   font-size: 1.75rem;
 }
 
+/* Holds the swipe viewport and, while a discovered video plays inline, the
+   player above the chapter, or beside it on a phone held sideways (the
+   `orientation: landscape` block below). */
+.sb-reader-mobile-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  width: 100%;
+  min-height: 0;
+  overflow: clip;
+}
+
+/* The player floats over the top of the chapter, as the mobile header does,
+   and slides up with the header when it hides. Moving it with `transform`
+   leaves the chapter's size alone, so the verses never shift: the room the
+   player gives up just shows more of the text scrolling behind it. The solid
+   strip hides that text around the card's rounded corners. */
+.sb-reader-mobile-body > .sb-inline-video-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  padding: 3.25rem 0.75rem 0.5rem;
+  background: var(--sb-reader-background);
+  transition: transform var(--sb-duration-slow) ease;
+}
+
+/* Matches the mobile header's slide (see `.sb-bible-reader-mobile-header`),
+   leaving the same 0.5rem above the card as below it. */
+.sb-reader-mobile-body > .sb-inline-video-slot--header-hidden {
+  transform: translateY(-2.75rem);
+}
+
+/* The chapter starts below the player; the slot publishes its height. */
+.sb-bible-reader-mobile
+  .sb-reader-mobile-body--inline-video
+  .sb-reader-swipe-panel {
+  padding-top: var(--sb-inline-video-height, 2.5rem);
+}
+
+/* A phone held sideways keeps this layout but is too short for the player
+   above the text, so the player docks beside the chapter instead. It still
+   slides with the header. Its width is also capped so the whole card fits
+   between the header and the bottom bars: the 16:9 video sets its height,
+   plus about 4rem for the card's title row and padding. The verse sheet is
+   left out of that (`--sb-reader-bottom-bars`), so it covers the player
+   instead of shrinking it. */
+@media (orientation: landscape) {
+  .sb-reader-mobile-body--inline-video {
+    flex-direction: row;
+  }
+
+  .sb-reader-mobile-body > .sb-inline-video-slot {
+    position: relative;
+    left: auto;
+    right: auto;
+    order: 1;
+    flex: 0 0
+      min(
+        40%,
+        22.5rem,
+        calc(
+          (100dvh - 7.75rem - var(--sb-reader-bottom-bars, 0px)) * 16 / 9 +
+            2.25rem
+        )
+      );
+    align-self: flex-start;
+    box-sizing: border-box;
+    min-width: 0;
+    padding-inline-start: 0;
+  }
+
+  .sb-bible-reader-mobile
+    .sb-reader-mobile-body--inline-video
+    .sb-reader-swipe-panel {
+    padding-top: 2.5rem;
+  }
+}
+
 .sb-reader-swipe-viewport {
   flex: 1 1 auto;
   position: relative;
@@ -1150,13 +1231,14 @@
     flex-direction: column;
     align-items: stretch;
 
-    & > .sb-bible-reader-discover-panel {
+    & .sb-bible-reader-discover-panel {
       max-width: var(--sb-scripture-width, 68ch);
     }
 
     /* As wide as the passages above it when there are three to a row, and
        centred under them as they are. */
     &:has(.sb-playlist-compare-columns--many)
+      > .sb-bible-reader-side-column
       > .sb-bible-reader-discover-panel {
       max-width: calc(var(--sb-scripture-width, 68ch) * 1.5);
       margin-inline: auto;
@@ -1206,7 +1288,7 @@
   max-width: var(--sb-scripture-width, 68ch);
   padding-bottom: var(--sb-reader-bottom-inset);
 
-  &:has(+ .sb-bible-reader-discover-panel) {
+  &:has(+ .sb-bible-reader-side-column > .sb-bible-reader-discover-panel) {
     padding-bottom: 5rem;
   }
 
@@ -1246,7 +1328,148 @@
   }
 
   .sb-bible-reader-content:not(.sb-bible-reader-content--discover-below)
+    > .sb-bible-reader-side-column
     > .sb-bible-reader-discover-panel {
     width: 22.5rem;
+  }
+}
+
+/* ── Inline video (desktop layout) ──
+   The side column groups a discovered video playing inline with the compact
+   Discover panel. With no video it's `display: contents`, so the panel lays
+   out exactly as a direct child of `.sb-bible-reader-content`. */
+.sb-bible-reader-side-column {
+  display: contents;
+}
+
+/* Too narrow for a side column (a tablet held upright, a narrow window, a
+   reader narrowed by a side pane or split view): the player goes above the
+   scripture and stays there while the chapter scrolls
+   under it. The slot is a solid strip the width of the reader, so the text
+   disappears under it instead of showing around the card's rounded corners.
+   Its top padding keeps the card's border clear of the reader's top edge once
+   it sticks; the matching negative margin keeps the card where it starts. */
+.sb-bible-reader-content--inline-video .sb-inline-video-slot {
+  order: -1;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: -1rem;
+  padding: 1rem 0 0.5rem;
+  background: var(--sb-reader-background);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+
+  & > .sb-inline-video {
+    max-width: var(--sb-scripture-width, 68ch);
+    margin-inline: auto;
+  }
+}
+
+/* Beside the scripture, above the compact Discover panel, both sticking while
+   the chapter scrolls. The panel sticks just below the player (the slot
+   publishes its height), so the two never overlap. Only when the reader
+   itself has room (`--room-beside`, measured by BibleReader): a side pane or
+   a split view can narrow it on a wide window, and then the player goes
+   above the text as in a narrow window, rather than wrapping under the
+   whole chapter. */
+@media (min-width: 1024px) {
+  .sb-bible-reader-content--inline-video.sb-bible-reader-content--room-beside:not(
+      .sb-bible-reader-content--discover-below
+    )
+    > .sb-bible-reader-side-column {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    flex: 1 1 0;
+    min-width: 18rem;
+    max-width: 22.5rem;
+
+    & > .sb-inline-video-slot {
+      top: 1rem;
+      margin-top: 0;
+      padding: 0;
+      background: none;
+    }
+
+    & > .sb-bible-reader-discover-panel {
+      flex: 1 1 auto;
+      width: auto;
+      min-width: 0;
+      max-width: none;
+    }
+
+    & .sb-discover-content-panel {
+      top: calc(2rem + var(--sb-inline-video-height, 0px));
+    }
+  }
+
+  /* The Discover panel is set to sit below the scripture: the player still
+     goes beside it, and the panel wraps onto a line of its own. */
+  .sb-bible-reader-content--inline-video.sb-bible-reader-content--room-beside.sb-bible-reader-content--discover-below {
+    flex-direction: row;
+    flex-wrap: wrap;
+
+    & .sb-inline-video-slot {
+      order: 0;
+      flex: 1 1 0;
+      align-self: flex-start;
+      min-width: 18rem;
+      max-width: 22.5rem;
+      top: 1rem;
+      margin-top: 0;
+      padding: 0;
+      background: none;
+    }
+
+    /* `contain` keeps the panel's one-line item descriptions from setting
+       the row's minimum width, which otherwise stretched the reader far
+       past the screen. */
+    & .sb-bible-reader-discover-panel {
+      flex: 0 0 100%;
+      min-width: 0;
+      max-width: none;
+      contain: inline-size;
+    }
+
+    & .sb-discover-content-panel {
+      max-width: var(--sb-scripture-width, 68ch);
+    }
+  }
+}
+
+/* A short, wide desktop window: too short for the player above the text, so
+   it goes beside it, and the Discover panel wraps below the chapter. (A phone
+   held sideways keeps the mobile layout; see `.sb-reader-mobile-body`.) */
+@media (max-width: 1023px) and (orientation: landscape) and (max-height: 540px) {
+  .sb-bible-reader-content--inline-video {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: stretch;
+
+    & > .sb-bible-reader-main-content {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+
+    & .sb-inline-video-slot {
+      order: 0;
+      flex: 0 0 min(45%, 22.5rem);
+      align-self: flex-start;
+      top: 0.5rem;
+      margin-top: 0;
+      padding: 0;
+      background: none;
+    }
+
+    /* `contain` keeps the panel's one-line item descriptions from setting
+       the row's minimum width, which otherwise stretched the reader far
+       past the screen. */
+    & .sb-bible-reader-discover-panel {
+      flex: 0 0 100%;
+      min-width: 0;
+      max-width: none;
+      contain: inline-size;
+    }
   }
 }
