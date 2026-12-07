@@ -576,6 +576,112 @@ describe("CustomizationContentView", () => {
       });
     });
 
+    /** Puts items in the library's record as an import would, and reopens it. */
+    async function plant(
+      server: FakeRecordsServer,
+      customContent: Awaited<ReturnType<typeof renderEditor>>["customContent"],
+      planted: ContentItem[]
+    ) {
+      const recordName = customContent.recordName.value!;
+      for (const item of planted) {
+        server.records.get(recordName)!.set(contentItemAddress(item.id), {
+          data: item,
+          markers: [CONTENT_ITEM_MARKER],
+        });
+      }
+      await act(() => customContent.openLibrary(recordName));
+      await waitForCondition(() =>
+        planted.every((item) => container.textContent!.includes(item.title))
+      );
+    }
+
+    const imported = (overrides: Partial<ContentItem>): ContentItem => ({
+      id: "imported",
+      url: "https://example.org/imported",
+      status: "needs_review",
+      title: "Imported",
+      description: "",
+      categoryIds: [],
+      references: [
+        { book: "JHN", chapter: 10, source: "explicit", confidence: 1 },
+      ],
+      origin: { kind: "links" },
+      classification: { status: "done", at: 1 },
+      createdAt: 1,
+      updatedAt: 1,
+      ...overrides,
+    });
+
+    it("keeps an imported item's review status and reading results when its category changes", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      let sermons!: { id: string };
+      await act(async () => {
+        sermons = await customContent.addCategory("Sermons");
+      });
+      await plant(server, customContent, [imported({})]);
+      const picker = container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Category for Imported"]'
+      )!;
+
+      await act(() => {
+        picker.value = sermons.id;
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      const stored = () =>
+        server.records
+          .get(customContent.recordName.value!)!
+          .get(contentItemAddress("imported"))!.data as ContentItem;
+      await waitForCondition(() => stored().categoryIds[0] === sermons.id);
+
+      expect(stored().status).toBe("needs_review");
+      expect(stored().classification).toEqual({ status: "done", at: 1 });
+      expect(customContent.classifyQueue.value).toBe(0);
+    });
+
+    it("leaves items that are still importing out of group actions", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await plant(server, customContent, [
+        imported({ id: "busy", title: "Still importing", status: "pending" }),
+        imported({ id: "done", title: "Imported" }),
+      ]);
+
+      await tick("Select Still importing");
+      await tick("Select Imported");
+      await click(
+        [...bar()!.querySelectorAll("button")].find(
+          (b) => label(b) === "Delete"
+        )!
+      );
+      await click(button("Delete 1 item"));
+      await waitForCondition(() => customContent.items.value.length === 1);
+
+      expect(customContent.items.value[0]!.id).toBe("busy");
+    });
+
+    it("doesn't keep the tick on an item that leaves the table and comes back", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      const item = await saveItem(customContent, "Good Shepherd");
+      await click(
+        [
+          ...container.querySelectorAll<HTMLButtonElement>(".sb-ccl-filter"),
+        ].find((b) => b.textContent!.startsWith("Published"))!
+      );
+      await tick("Select Good Shepherd");
+
+      await act(() => customContent.setItemPublished(item.id, false));
+      expect(container.textContent).not.toContain("Good Shepherd");
+      await act(() => customContent.setItemPublished(item.id, true));
+
+      expect(box("Select Good Shepherd").checked).toBe(false);
+      expect(bar()).toBeNull();
+    });
+
     function box(name: string): HTMLInputElement {
       const match = container.querySelector<HTMLInputElement>(
         `input[type="checkbox"][aria-label="${name}"]`
@@ -1017,6 +1123,29 @@ describe("CustomizationContentView", () => {
       await search("shepherd");
       await choose("Category", "Sermons");
       expect(label(toggle())).toBe("Filters · 1");
+    });
+
+    it("doesn't show a passage filter it couldn't read as on", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await add(customContent, "Good Shepherd", {
+        passages: [{ book: "JHN", chapter: 10 }],
+      });
+
+      await click(chip("Passage"));
+      await typeInPanel("Shows on", "Jhn 99 zzz");
+
+      expect(label(chip("Passage"))).toBe("Passage");
+      expect(
+        label(container.querySelector<HTMLElement>(".sb-ccl-filter-toggle")!)
+      ).toBe("Filters");
+
+      await typeInPanel("Shows on", "John");
+      expect(label(chip("Passage"))).toBe("Passage: John");
+      expect(
+        label(container.querySelector<HTMLElement>(".sb-ccl-filter-toggle")!)
+      ).toBe("Filters · 1");
     });
 
     it("clears the ticks when a filter changes", async () => {

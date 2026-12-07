@@ -770,6 +770,58 @@ describe("CustomContentManager", () => {
       return { first, second, bare };
     }
 
+    it("keeps a one-item unpublish made while a group publish waits its turn", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const all: ContentItem[] = [];
+      // One more than a batch, so the last item waits for the first batch.
+      for (let i = 0; i < 7; i++) {
+        all.push(
+          await addSermon(
+            owner.customContent,
+            { url: `https://example.org/${i}`, title: `Item ${i}` },
+            false
+          )
+        );
+      }
+      // Saved in the list's order, six at a time.
+      const order = owner.customContent.items.value;
+      const held = order[0]!;
+      const waiting = order[6]!;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.hooks.beforeWrite = async (address) => {
+        if (address === contentItemAddress(held.id)) {
+          await gate;
+        }
+      };
+
+      const group = owner.customContent.setItemsPublished(
+        all.map((item) => item.id),
+        true
+      );
+      await waitForCondition(
+        () =>
+          owner.customContent.items.value.find((i) => i.id === waiting.id)
+            ?.status === "published"
+      );
+      const single = owner.customContent.setItemPublished(waiting.id, false);
+      release();
+      await Promise.all([group, single]);
+
+      expect(
+        owner.customContent.items.value.find((i) => i.id === waiting.id)?.status
+      ).toBe("draft");
+      expect(stored(server, owner.customContent, waiting.id)?.status).toBe(
+        "draft"
+      );
+      expect(stored(server, owner.customContent, held.id)?.status).toBe(
+        "published"
+      );
+    });
+
     it("publishes the chosen items to Discover, leaving out one without passages", async () => {
       const server = fakeRecordsServer();
       const owner = await ownerWithLibrary(server);

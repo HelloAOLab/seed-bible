@@ -43,15 +43,37 @@ export const NO_FILTERS: ItemFilters = {
   flags: new Set(),
 };
 
+/** Whether anything is typed or picked, so there's something to clear. */
 export function hasFilters(filters: ItemFilters): boolean {
-  return filters.search.trim() !== "" || countChipFilters(filters) > 0;
+  return (
+    filters.search.trim() !== "" ||
+    filters.categories.size > 0 ||
+    filters.passage.trim() !== "" ||
+    filters.noPassages ||
+    filters.sources.size > 0 ||
+    filters.flags.size > 0
+  );
 }
 
-/** How many of the filters other than the search box are set. */
-export function countChipFilters(filters: ItemFilters): number {
+/**
+ * Whether the passage filter narrows the list. Typed text that isn't a
+ * passage doesn't, so it isn't shown as on.
+ */
+export function passageFilterSet(
+  filters: ItemFilters,
+  passage: PassageQuery
+): boolean {
+  return filters.noPassages || passage.ranges.length > 0;
+}
+
+/** How many of the filters other than the search box narrow the list. */
+export function countChipFilters(
+  filters: ItemFilters,
+  passage: PassageQuery
+): number {
   return [
     filters.categories.size > 0,
-    filters.passage.trim() !== "" || filters.noPassages,
+    passageFilterSet(filters, passage),
     filters.sources.size > 0,
     filters.flags.size > 0,
   ].filter(Boolean).length;

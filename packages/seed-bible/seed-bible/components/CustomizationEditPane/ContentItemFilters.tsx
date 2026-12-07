@@ -17,6 +17,7 @@ import { contentFeatures } from "./contentFeatures";
 import {
   countChipFilters,
   hasFilters,
+  passageFilterSet,
   ITEM_SOURCES,
   itemSource,
   NO_FILTERS,
@@ -91,7 +92,7 @@ export function ContentItemFilters(props: {
   // Whether a narrow pane shows the chips; a wide one always does.
   const chipsShown = useSignal(false);
   const chipsId = useId();
-  const setCount = countChipFilters(filters);
+  const setCount = countChipFilters(filters, props.passage);
   const set = (change: Partial<ItemFilters>) =>
     onChange({ ...filters, ...change });
 
@@ -198,7 +199,9 @@ export function ContentItemFilters(props: {
               ? t("custom-content-no-verses", {
                   defaultValue: "No passages yet",
                 })
-              : filters.passage.trim() || null
+              : passageFilterSet(filters, props.passage)
+                ? filters.passage.trim()
+                : null
           }
           onClear={() => set({ passage: "", noPassages: false })}
         >

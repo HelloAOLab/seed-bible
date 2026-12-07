@@ -1054,16 +1054,24 @@ export function createCustomContentManager(deps: {
    */
   const changeItems = async (
     ids: readonly string[] | null,
-    change: (item: ContentItem) => ContentItem
+    change: (item: ContentItem, library: ContentLibraryManifest) => ContentItem,
+    options: {
+      /**
+       * Leave an item the owner changed after this change was shown, instead
+       * of applying the change on top. A one-item publish or category pick
+       * made while a group action waits its turn is the newer choice.
+       */
+      keepNewer?: boolean;
+    } = {}
   ): Promise<number> => {
     const { record, keys, count, failure } = await queueWrite(async () => {
-      const { record, all } = requireOpen();
+      const { record, current, all } = requireOpen();
       const wanted = ids ? new Set(ids) : null;
       const changed = all.flatMap((before) => {
         if (wanted && !wanted.has(before.id)) {
           return [];
         }
-        const after = change(before);
+        const after = change(before, current);
         return after === before ? [] : [{ before, after }];
       });
       // Shown at once, so an item published meanwhile is published with
@@ -1079,10 +1087,15 @@ export function createCustomContentManager(deps: {
             inItemOrder(after.id, async () => {
               // The item as it is now, in case it changed since.
               const latest = items.value.find((it) => it.id === after.id);
-              if (!latest) {
+              if (
+                !latest ||
+                (options.keepNewer &&
+                  latest !== after &&
+                  latest.updatedAt >= after.updatedAt)
+              ) {
                 return;
               }
-              const saved = change(latest);
+              const saved = change(latest, current);
               try {
                 assertStored(
                   await store.recordData(
@@ -1126,12 +1139,8 @@ export function createCustomContentManager(deps: {
   };
 
   const cleanupTitles = (): Promise<number> =>
-    changeItems(null, (item) => {
-      const title = trimSiteName(
-        item.title,
-        [manifest.value?.defaultAuthor],
-        item.url
-      );
+    changeItems(null, (item, library) => {
+      const title = trimSiteName(item.title, [library.defaultAuthor], item.url);
       return title === item.title
         ? item
         : { ...item, title, updatedAt: Date.now() };
@@ -1141,19 +1150,22 @@ export function createCustomContentManager(deps: {
     ids: readonly string[],
     published: boolean
   ): Promise<number> =>
-    changeItems(ids, (item) =>
-      (item.status === "published") === published ||
-      // Discover has nowhere to show an item without passages.
-      (published && item.references.length === 0)
-        ? item
-        : withDefaultAuthor({
-            ...item,
-            status: published ? "published" : "draft",
-            updatedAt: Date.now(),
-          })
+    changeItems(
+      ids,
+      (item) =>
+        (item.status === "published") === published ||
+        // Discover has nowhere to show an item without passages.
+        (published && item.references.length === 0)
+          ? item
+          : withDefaultAuthor({
+              ...item,
+              status: published ? "published" : "draft",
+              updatedAt: Date.now(),
+            }),
+      { keepNewer: true }
     );
 
-  const setItemsCategory = (
+  const setItemsCategory = async (
     ids: readonly string[],
     categoryId: string | null
   ): Promise<number> => {
@@ -1162,22 +1174,24 @@ export function createCustomContentManager(deps: {
       categoryId !== null &&
       !current.categories.some((category) => category.id === categoryId)
     ) {
-      return Promise.reject(
-        new ContentLibraryError(
-          "unknown_category",
-          "That category isn't in this library."
-        )
+      throw new ContentLibraryError(
+        "unknown_category",
+        "That category isn't in this library."
       );
     }
-    return changeItems(ids, (item) => {
-      const next = categoryId
-        ? [categoryId, ...item.categoryIds.filter((id) => id !== categoryId)]
-        : [];
-      return next.length === item.categoryIds.length &&
-        next.every((id, i) => id === item.categoryIds[i])
-        ? item
-        : { ...item, categoryIds: next, updatedAt: Date.now() };
-    });
+    return changeItems(
+      ids,
+      (item) => {
+        const next = categoryId
+          ? [categoryId, ...item.categoryIds.filter((id) => id !== categoryId)]
+          : [];
+        return next.length === item.categoryIds.length &&
+          next.every((id, i) => id === item.categoryIds[i])
+          ? item
+          : { ...item, categoryIds: next, updatedAt: Date.now() };
+      },
+      { keepNewer: true }
+    );
   };
 
   const deleteItems = async (ids: readonly string[]): Promise<number> => {

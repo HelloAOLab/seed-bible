@@ -393,6 +393,17 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
   const visibleCount = useSignal(PAGE_SIZE);
   const selected = useSignal<ReadonlySet<string>>(new Set());
   const filters = useSignal<ItemFilters>(NO_FILTERS);
+  // Ticks only stay on items the table still lists, so one that comes back
+  // (a failed save put back) doesn't return already ticked.
+  const tableIds = useRef<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    const listed = tableIds.current;
+    if (listed && [...selected.value].some((id) => !listed.has(id))) {
+      selected.value = new Set(
+        [...selected.value].filter((id) => listed.has(id))
+      );
+    }
+  });
 
   const manifest = customContent.manifest.value;
   const items = customContent.items.value;
@@ -431,6 +442,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
   const tableItems = matching.filter((item) =>
     matchesFilter(item, filter.value)
   );
+  tableIds.current = new Set(tableItems.map((item) => item.id));
 
   const chapterCount = Object.keys(
     customContent.chapterIndex.value?.chapters ?? {}
@@ -1345,11 +1357,6 @@ function compareItems(a: ContentItem, b: ContentItem, key: ItemSortKey) {
 }
 
 /**
- * The library's items as a table, one row each, sortable by title, status
- * and last change. Without a chosen sort it keeps the manager's order,
- * newest added first. A narrow pane stacks each row's cells instead.
- */
-/**
  * The row's details on one line, "Sermons · John 10 +1 · Dec 2", which stands
  * in for the category, passage and date columns when the pane is too narrow
  * for them.
@@ -1386,6 +1393,11 @@ function ItemSummary(props: {
   );
 }
 
+/**
+ * The library's items as a table, one row each, sortable by title, status
+ * and last change. Without a chosen sort it keeps the manager's order,
+ * newest added first. A narrow pane shows each row as a compact list entry instead.
+ */
 function ItemsTable(props: {
   state: SeedBibleState;
   /** The items the status filter lets through. */
@@ -1488,23 +1500,10 @@ function ItemsTable(props: {
     );
   };
 
+  // The same change as the group action, which keeps the rest of the item
+  // (its status and passage-reading results) as it is.
   const setCategory = (item: ContentItem, categoryId: string) =>
-    run(() =>
-      customContent.saveItem({
-        id: item.id,
-        url: item.url,
-        title: item.title,
-        description: item.description,
-        image: item.image,
-        author: item.author,
-        // The first category is the one Discover files the item under;
-        // "Other" means none.
-        categoryIds: categoryId
-          ? [categoryId, ...item.categoryIds.filter((id) => id !== categoryId)]
-          : [],
-        references: item.references,
-      })
-    );
+    run(() => customContent.setItemsCategory([item.id], categoryId || null));
 
   return (
     <>
@@ -1718,7 +1717,7 @@ function ItemsTable(props: {
                         title,
                         defaultValue: "Category for {{title}}",
                       })}
-                      value={item.categoryIds[0] ?? ""}
+                      value={mainCategory}
                       // An import is still filling the item in.
                       disabled={busy || item.status === "pending"}
                       onValueChange={(value) => void setCategory(item, value)}
@@ -1937,13 +1936,15 @@ function BulkActions(props: {
   const { chosen, busy, run } = props;
   const { t } = useI18n();
   const confirmingDelete = useSignal(false);
-  const ids = chosen.map((item) => item.id);
-  const unpublished = chosen.filter((item) => item.status !== "published");
+  // As on the rows, an item an import is still filling in is left alone.
+  const ready = chosen.filter((item) => item.status !== "pending");
+  const ids = ready.map((item) => item.id);
+  const unpublished = ready.filter((item) => item.status !== "published");
   const withoutPassages = unpublished.filter(
     (item) => item.references.length === 0
   ).length;
   const canPublish = unpublished.length > withoutPassages;
-  const canUnpublish = unpublished.length < chosen.length;
+  const canUnpublish = unpublished.length < ready.length;
   const canSuggest =
     contentFeatures.aiSuggestions &&
     customContent.classifier.value !== null &&
@@ -2039,7 +2040,7 @@ function BulkActions(props: {
             }}
           >
             {t("custom-content-bulk-confirm-delete", {
-              count: chosen.length,
+              count: ids.length,
               defaultValue_one: "Delete {{count}} item",
               defaultValue: "Delete {{count}} items",
             })}
@@ -2070,7 +2071,7 @@ function BulkActions(props: {
               defaultValue: "Set the category of the selected items",
             })}
             value=""
-            disabled={busy}
+            disabled={busy || ids.length === 0}
             onValueChange={setCategory}
           >
             <option value="">
@@ -2108,7 +2109,7 @@ function BulkActions(props: {
             variant="ghost"
             tone="danger"
             icon="delete"
-            disabled={busy}
+            disabled={busy || ids.length === 0}
             onClick={() => {
               confirmingDelete.value = true;
             }}
