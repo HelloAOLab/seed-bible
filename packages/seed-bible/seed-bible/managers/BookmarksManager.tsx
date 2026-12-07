@@ -197,8 +197,9 @@ export interface CreateBookmarksManagerOptions {
   /**
    * Where bookmarks are kept on the device before they reach the server.
    * Defaults to IndexedDB, or to memory where the browser has none (SSR, some
-   * private windows) — there changes still queue and sync while the page is
-   * open, they just don't survive a reload. Tests pass their own.
+   * private windows). There, changes made signed out or offline are refused,
+   * since memory doesn't survive a reload; signed in and online, they save
+   * to the server as usual. Tests pass their own.
    */
   store?: OfflineRecordStore<BookmarksPayload>;
   /** See {@link CreateRecordSyncManagerOptions.confirmAdoption}. */

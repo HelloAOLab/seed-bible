@@ -1,6 +1,7 @@
 import "./AdoptDeviceContentModal.css";
 import { effect } from "@preact/signals";
 import { useI18n } from "../../i18n/I18nManager";
+import { formatList } from "../../i18n/I18nContext";
 import type { ModalManager } from "../../managers/ModalManager";
 import type { AdoptionChoice } from "../../managers/RecordSyncManager";
 import { Button } from "../Button/Button";
@@ -37,14 +38,7 @@ function contentLabel(
         });
     }
   });
-  try {
-    return new Intl.ListFormat(language, {
-      style: "long",
-      type: "conjunction",
-    }).format(labels);
-  } catch {
-    return labels.join(", ");
-  }
+  return formatList(labels, language);
 }
 
 export function AdoptDeviceContentModalContent(props: {
