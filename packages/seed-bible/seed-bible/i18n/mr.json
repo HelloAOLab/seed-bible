@@ -1691,7 +1691,7 @@
   "custom-content-playlist-intro": "प्रत्येक व्हिडिओ त्याच्या शीर्षकाच्या नावाप्रमाणे, जसे की \"मार्कचे शुभवर्तमान - अध्याय १\" किंवा \"रोमन्स ८\", या उताऱ्याशी जुळवला जातो. काहीही आयात करण्यापूर्वी तुम्हाला हे जुळणारे भाग दिसतील.",
   "custom-content-playlist-link": "प्लेलिस्ट लिंक",
   "custom-content-playlist-find": "व्हिडिओ शोधा",
-  "custom-content-playlist-matched": "{{ {{count}} {{matched}} }} व्हिडिओ एका परिच्छेदाशी जुळले.",
+  "custom-content-playlist-matched": "{{count}} पैकी {{matched}} व्हिडिओ एका उताऱ्याशी जुळले.",
   "custom-content-playlist-unmatched": "बाकीचे आयात केले जातात जेणेकरून तुम्ही त्यात परिच्छेद जोडू शकाल किंवा एआयला त्याबद्दल विचारू शकाल.",
   "custom-content-playlist-capped": "प्लेलिस्टमधील फक्त पहिले {{count}} व्हिडिओ सूचीबद्ध केले आहेत.",
   "custom-content-playlist-all-imported": "या प्लेलिस्टमधील प्रत्येक व्हिडिओ तुमच्या लायब्ररीमध्ये आधीपासूनच आहे.",

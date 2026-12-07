@@ -1691,7 +1691,7 @@
   "custom-content-playlist-intro": "Ар бир видео үзүндүнүн аталышы менен дал келет, мисалы, \"Марктын Инжили - 1-бөлүм\" же \"Римдиктерге 8\". Бир нерсе импорттолгонго чейин дал келген видеолорду көрөсүз.",
   "custom-content-playlist-link": "Ойнотмо тизмеге шилтеме",
   "custom-content-playlist-find": "Видеолорду табыңыз",
-  "custom-content-playlist-matched": "{{ {{count}} {{matched}} }} видео бир үзүндүгө дал келди.",
+  "custom-content-playlist-matched": "{{count}} видеонун {{matched}} бир үзүндүгө дал келди.",
   "custom-content-playlist-unmatched": "Калгандары сиз үзүндүлөрдү кошуу же жасалма интеллекттен суроо үчүн импорттолот.",
   "custom-content-playlist-capped": "Ойнотмо тизменин алгачкы {{count}} видеолору гана тизмеде көрсөтүлгөн.",
   "custom-content-playlist-all-imported": "Бул ойнотмо тизмедеги ар бир видео мурунтан эле сиздин китепканаңызда.",

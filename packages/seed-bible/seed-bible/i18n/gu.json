@@ -1691,7 +1691,7 @@
   "custom-content-playlist-intro": "દરેક વિડીયો તેના શીર્ષક નામો, જેમ કે \"માર્કની સુવાર્તા - પ્રકરણ 1\" અથવા \"રોમનો 8\", સાથે મેળ ખાય છે. કંઈપણ આયાત કરતા પહેલા તમને મેચ જોવા મળશે.",
   "custom-content-playlist-link": "પ્લેલિસ્ટ લિંક",
   "custom-content-playlist-find": "વિડિઓઝ શોધો",
-  "custom-content-playlist-matched": "{ {{count}} વિડિઓઝમાંથી {{ {{matched}} ને એક ફકરા સાથે મેચ કરવામાં આવ્યા હતા.",
+  "custom-content-playlist-matched": "{{count}} વિડિઓઝમાંથી {{matched}} ને એક ભાગ સાથે મેળવવામાં આવ્યા.",
   "custom-content-playlist-unmatched": "બાકીના તમારા માટે ફકરાઓ ઉમેરવા અથવા AI ને પૂછવા માટે આયાત કરવામાં આવે છે.",
   "custom-content-playlist-capped": "ફક્ત પ્લેલિસ્ટના પહેલા {{count}} વિડિઓઝ સૂચિબદ્ધ છે.",
   "custom-content-playlist-all-imported": "આ પ્લેલિસ્ટમાંનો દરેક વિડિઓ પહેલેથી જ તમારી લાઇબ્રેરીમાં છે.",

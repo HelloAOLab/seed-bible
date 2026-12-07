@@ -1691,7 +1691,7 @@
   "custom-content-playlist-intro": "Har bir video oʻz nomlari, masalan, “Mark Xushxabari - 1-bob” yoki “Rimliklarga 8” kabi parchalar bilan mos keladi. Biror narsa import qilinishidan oldin mos keladiganlarini koʻrasiz.",
   "custom-content-playlist-link": "Pleylist havolasi",
   "custom-content-playlist-find": "Videolarni toping",
-  "custom-content-playlist-matched": "{ {{count}} ta videodan {{ {{matched}} tasi bitta parchaga moslashtirildi.",
+  "custom-content-playlist-matched": "{{count}} ta videodan {{matched}} tasi bitta parchaga moslashtirildi.",
   "custom-content-playlist-unmatched": "Qolganlari sizga parchalar qo'shish yoki AI dan so'rash uchun import qilinadi.",
   "custom-content-playlist-capped": "Faqat pleylistning dastlabki {{count}} videolari ro'yxatda keltirilgan.",
   "custom-content-playlist-all-imported": "Ushbu pleylistdagi har bir video allaqachon kutubxonangizda.",

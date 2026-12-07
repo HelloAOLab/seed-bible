@@ -1691,7 +1691,7 @@
   "custom-content-playlist-intro": "प्रत्येक वीडियो को उसके शीर्षक में उल्लिखित अंश से मिलाया गया है, जैसे \"मरकुस का सुसमाचार - अध्याय 1\" या \"रोमियों 8\"। कुछ भी आयात करने से पहले आपको मिलान दिखाई देगा।",
   "custom-content-playlist-link": "प्लेलिस्ट लिंक",
   "custom-content-playlist-find": "वीडियो ढूंढ़ो",
-  "custom-content-playlist-matched": "{{ {{count}} {{matched}} }} वीडियो एक पैराग्राफ से मेल खाते थे।",
+  "custom-content-playlist-matched": "{{count}} में से {{matched}} वीडियो एक अंश से मेल खाते थे।",
   "custom-content-playlist-unmatched": "बाकी फाइलें इसलिए आयात की गई हैं ताकि आप उनमें अंश जोड़ सकें या एआई से उनके बारे में प्रश्न पूछ सकें।",
   "custom-content-playlist-capped": "प्लेलिस्ट के केवल पहले {{count}} वीडियो ही सूचीबद्ध हैं।",
   "custom-content-playlist-all-imported": "इस प्लेलिस्ट के सभी वीडियो पहले से ही आपकी लाइब्रेरी में मौजूद हैं।",

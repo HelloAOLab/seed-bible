@@ -1691,7 +1691,7 @@
   "custom-content-playlist-intro": "ప్రతి వీడియో దాని శీర్షిక పేర్లకు సంబంధించిన వాక్యభాగంతో జత చేయబడుతుంది, ఉదాహరణకు \"మార్కు సువార్త - అధ్యాయం 1\" లేదా \"రోమీయులు 8\". ఏదైనా దిగుమతి చేయడానికి ముందే మీరు ఆ జతలను చూస్తారు.",
   "custom-content-playlist-link": "ప్లేలిస్ట్ లింక్",
   "custom-content-playlist-find": "వీడియోలను కనుగొనండి",
-  "custom-content-playlist-matched": "{{ {{count}} {{matched}} }} వీడియోలు ఒక పేరాకు సరిపోలాయి.",
+  "custom-content-playlist-matched": "{{count}} వీడియోలలో {{matched}} ఒక భాగానికి సరిపోలాయి.",
   "custom-content-playlist-unmatched": "మిగిలినవి మీరు పేరాగ్రాఫ్‌లను జోడించడానికి లేదా AIని అడగడానికి దిగుమతి చేయబడతాయి.",
   "custom-content-playlist-capped": "ప్లేలిస్ట్‌లోని మొదటి {{count}} వీడియోలు మాత్రమే జాబితా చేయబడ్డాయి.",
   "custom-content-playlist-all-imported": "ఈ ప్లేలిస్ట్‌లోని ప్రతి వీడియో ఇప్పటికే మీ లైబ్రరీలో ఉంది.",

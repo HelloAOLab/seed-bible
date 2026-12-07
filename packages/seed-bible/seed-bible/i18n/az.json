@@ -1691,7 +1691,7 @@
   "custom-content-playlist-intro": "Hər bir video, \"Mark Müjdəsi - Fəsil 1\" və ya \"Romalılar 8\" kimi başlıq adları ilə uyğunlaşdırılır. Hər hansı bir video idxal edilməzdən əvvəl uyğunluqları görəcəksiniz.",
   "custom-content-playlist-link": "Pleylist linki",
   "custom-content-playlist-find": "Videolar tapın",
-  "custom-content-playlist-matched": "{{ {{count}} {{matched}} }-i bir hissə ilə uyğunlaşdırıldı.",
+  "custom-content-playlist-matched": "{{count}} videodan {{matched}} ədədi bir hissə ilə uyğunlaşdırıldı.",
   "custom-content-playlist-unmatched": "Qalanları sizin keçidlər əlavə etməyiniz və ya süni intellektdən soruşmağınız üçün idxal olunur.",
   "custom-content-playlist-capped": "Yalnız pleylistdəki ilk {{count}} video sadalanmışdır.",
   "custom-content-playlist-all-imported": "Bu pleylistdəki hər bir video artıq kitabxananızdadır.",

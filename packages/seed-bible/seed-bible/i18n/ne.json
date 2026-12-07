@@ -1691,7 +1691,7 @@
   "custom-content-playlist-intro": "प्रत्येक भिडियोलाई \"मर्कूसको सुसमाचार - अध्याय १\" वा \"रोमी ८\" जस्ता खण्डको शीर्षक नामहरूसँग मिलाइएको छ। तपाईंले कुनै पनि कुरा आयात गर्नु अघि मिल्दोजुल्दो देख्नुहुनेछ।",
   "custom-content-playlist-link": "प्लेलिस्ट लिङ्क",
   "custom-content-playlist-find": "भिडियोहरू खोज्नुहोस्",
-  "custom-content-playlist-matched": "{{ {{count}} {{matched}} }} भिडियोहरू एउटा अनुच्छेदसँग मिलाइएका थिए।",
+  "custom-content-playlist-matched": "{{count}} मध्ये {{matched}} भिडियोहरू एउटा खण्डसँग मिलाइएका थिए।",
   "custom-content-playlist-unmatched": "बाँकी अंशहरू तपाईंको लागि परिच्छेदहरू थप्न वा AI लाई सोध्नको लागि आयात गरिन्छ।",
   "custom-content-playlist-capped": "प्लेलिस्टको पहिलो {{count}} भिडियोहरू मात्र सूचीबद्ध छन्।",
   "custom-content-playlist-all-imported": "यस प्लेलिस्टमा भएका हरेक भिडियो पहिले नै तपाईंको लाइब्रेरीमा छन्।",

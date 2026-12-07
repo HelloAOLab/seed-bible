@@ -1691,7 +1691,7 @@
   "custom-content-playlist-intro": "Her video, \"Markos İncili - 1. Bölüm\" veya \"Romalılar 8\" gibi başlığında belirtilen pasajla eşleştirilir. Herhangi bir şey içe aktarılmadan önce eşleşmeleri göreceksiniz.",
   "custom-content-playlist-link": "Çalma listesi bağlantısı",
   "custom-content-playlist-find": "Videoları bulun",
-  "custom-content-playlist-matched": "{{ {{count}} {{matched}} }} tanesi bir pasajla eşleştirildi.",
+  "custom-content-playlist-matched": "{{count}} videodan {{matched}} tanesi bir pasajla eşleştirildi.",
   "custom-content-playlist-unmatched": "Geri kalanlar ise sizin eklemeniz veya yapay zekaya sormanız için içe aktarılır.",
   "custom-content-playlist-capped": "Oynatma listesinin yalnızca ilk {{count}} videosu listelenmiştir.",
   "custom-content-playlist-all-imported": "Bu oynatma listesindeki her video zaten kütüphanenizde mevcut.",

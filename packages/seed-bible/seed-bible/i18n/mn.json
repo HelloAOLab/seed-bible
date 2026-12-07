@@ -1691,7 +1691,7 @@
   "custom-content-playlist-intro": "Видео бүрийг \"Маркийн сайн мэдээ - 1-р бүлэг\" эсвэл \"Ром 8\" гэх мэт гарчгийн нэртэй нь тохируулсан. Та ямар нэгэн зүйл импортлохоос өмнө тохирохыг нь харах болно.",
   "custom-content-playlist-link": "Тоглуулах жагсаалтын холбоос",
   "custom-content-playlist-find": "Видеонуудыг олох",
-  "custom-content-playlist-matched": "{{ {{count}} {{matched}} }} нь нэг хэсэгтэй таарсан.",
+  "custom-content-playlist-matched": "{{count}} видеоноос {{matched}} нь нэг хэсэгтэй таарсан.",
   "custom-content-playlist-unmatched": "Үлдсэнийг нь танд хэсгүүд нэмэх эсвэл хиймэл оюун ухаанаас асуух зорилгоор импортолсон болно.",
   "custom-content-playlist-capped": "Зөвхөн тоглуулах жагсаалтын эхний {{count}} видеонууд жагсаагдсан байна.",
   "custom-content-playlist-all-imported": "Энэ тоглуулах жагсаалтын бүх видео таны санд аль хэдийн байна.",
