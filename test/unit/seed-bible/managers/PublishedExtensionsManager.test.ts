@@ -56,6 +56,15 @@ function setup(
   return { manager, os, userId };
 }
 
+/** A listing that answers only when the test says so. */
+function heldListing() {
+  let answer: (items: { address: string; data: unknown }[]) => void = () => {};
+  const promise = new Promise<{ address: string; data: unknown }[]>(
+    (resolve) => (answer = resolve)
+  );
+  return { promise, answer };
+}
+
 describe("PublishedExtensionsManager", () => {
   it("lists the sets under extension-sets/ in the signed-in user's record", async () => {
     const { manager, os } = setup({
@@ -190,6 +199,52 @@ describe("PublishedExtensionsManager", () => {
     );
   });
 
+  it("loads the new account's list when accounts switch during a refresh", async () => {
+    const { manager, os, userId } = setup({
+      items: [{ address: "extension-sets/alpha", data: publishedSet("alpha") }],
+    });
+    await manager.load();
+    const refresh = heldListing();
+    os.listDataWithPrefix.mockImplementationOnce(() => refresh.promise);
+    const refreshing = manager.load();
+
+    userId.value = "user-2";
+    os.listDataWithPrefix.mockImplementationOnce(async () => [
+      { address: "extension-sets/beta", data: publishedSet("beta") },
+    ]);
+    await manager.load();
+    // The first account's refresh comes back last, with its own list.
+    refresh.answer([
+      { address: "extension-sets/alpha", data: publishedSet("alpha") },
+    ]);
+    await refreshing;
+
+    expect(os.listDataWithPrefix).toHaveBeenLastCalledWith(
+      "user-2",
+      "extension-sets/"
+    );
+    expect(manager.status.value).toBe("ready");
+    expect(manager.published.value.map((p) => p.meta.id)).toEqual(["beta"]);
+  });
+
+  it("isn't left loading when accounts switch during the first load", async () => {
+    const { manager, os, userId } = setup();
+    const first = heldListing();
+    os.listDataWithPrefix.mockImplementationOnce(() => first.promise);
+    const loading = manager.load();
+
+    userId.value = "user-2";
+    os.listDataWithPrefix.mockImplementationOnce(async () => [
+      { address: "extension-sets/beta", data: publishedSet("beta") },
+    ]);
+    await manager.load();
+    first.answer([]);
+    await loading;
+
+    expect(manager.status.value).toBe("ready");
+    expect(manager.published.value.map((p) => p.meta.id)).toEqual(["beta"]);
+  });
+
   it("shares a Seed Bible link that offers to install the extension", async () => {
     const { manager } = setup({
       items: [{ address: "extension-sets/alpha", data: publishedSet("alpha") }],
@@ -285,6 +340,69 @@ describe("PublishedExtensionsManager", () => {
         "user-1",
         "https://files.example.com/cover.png"
       );
+    });
+
+    it("doesn't bring back an extension a refresh read before it was unpublished", async () => {
+      const { manager, os } = await loaded([
+        { address: "extension-sets/alpha", data: publishedSet("alpha") },
+        { address: "extension-sets/beta", data: publishedSet("beta") },
+      ]);
+      const refresh = heldListing();
+      os.listDataWithPrefix.mockImplementationOnce(() => refresh.promise);
+      const refreshing = manager.load();
+
+      await manager.remove(manager.published.value[0]!);
+      refresh.answer([
+        { address: "extension-sets/alpha", data: publishedSet("alpha") },
+        { address: "extension-sets/beta", data: publishedSet("beta") },
+      ]);
+      await refreshing;
+
+      expect(manager.published.value.map((p) => p.meta.id)).toEqual(["beta"]);
+    });
+
+    it("refreshes again after an unpublish, rather than reusing the refresh it overtook", async () => {
+      const { manager, os } = await loaded([
+        { address: "extension-sets/alpha", data: publishedSet("alpha") },
+      ]);
+      const refresh = heldListing();
+      os.listDataWithPrefix.mockImplementationOnce(() => refresh.promise);
+      void manager.load();
+      await manager.remove(manager.published.value[0]!);
+
+      os.listDataWithPrefix.mockClear();
+      await manager.load();
+
+      expect(os.listDataWithPrefix).toHaveBeenCalledTimes(1);
+      refresh.answer([]);
+    });
+
+    it("leaves a bundle that a record it doesn't list still uses", async () => {
+      // Not a set the CLI writes (it has two extensions), so it isn't listed,
+      // but erasing the bundle would still break it.
+      const shared = "https://files.example.com/same.js";
+      const { manager, os } = await loaded([
+        {
+          address: "extension-sets/alpha",
+          data: publishedSet("alpha", { bundle: shared }),
+        },
+        {
+          address: "extension-sets/handmade",
+          data: {
+            id: "handmade",
+            extensions: [
+              ...publishedSet("one", { bundle: shared }).extensions,
+              ...publishedSet("two").extensions,
+            ],
+          },
+        },
+      ]);
+      expect(manager.published.value.map((p) => p.meta.id)).toEqual(["alpha"]);
+
+      await manager.remove(manager.published.value[0]!);
+
+      expect(os.eraseData).toHaveBeenCalled();
+      expect(os.eraseFile).not.toHaveBeenCalled();
     });
 
     it("still counts as removed when only the bundle fails to erase", async () => {

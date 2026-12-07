@@ -1204,13 +1204,20 @@ export function YourContentPane(props: YourContentScreenProps) {
     bookmarksLoad.value === "failed" &&
     sectionCounts.bookmarks === 0;
 
-  // Likewise only the Extensions filter waits on, or reports, its own list.
-  const onExtensionsChip = filter === "extensions" && !!userId;
+  // Published extensions are waited on under "all" too, but only while
+  // nothing else has turned up: otherwise someone whose only content is
+  // extensions would be told they have nothing until the list arrives. A
+  // failed list is reported under "all" as well, or it would look like none.
   const extensionsStatus = publishedExtensions.status.value;
+  const extensionsShown =
+    !!userId && (filter === "extensions" || filter === "all");
   const extensionsPending =
-    onExtensionsChip &&
-    (extensionsStatus === "loading" || extensionsStatus === "idle");
-  const extensionsFailed = onExtensionsChip && extensionsStatus === "error";
+    extensionsShown &&
+    (extensionsStatus === "loading" || extensionsStatus === "idle") &&
+    (filter === "extensions" ||
+      (status === "ready" &&
+        Object.values(sectionCounts).every((count) => count === 0)));
+  const extensionsFailed = extensionsShown && extensionsStatus === "error";
 
   const nothingToShow =
     status === "ready" &&

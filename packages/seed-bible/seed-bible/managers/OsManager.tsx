@@ -251,6 +251,11 @@ async function listAllPages<T>(
  * Reads every page of a data listing, each continuing after the last address
  * the one before it returned. Throws on a failed page. `onPage` is called as
  * each page arrives.
+ *
+ * `startAfter` begins the listing past an address instead of at the start,
+ * and the listing ends at the first item `stopAt` returns true for, leaving
+ * that item out. Together they read one stretch of a record: pages come
+ * sorted by address, which is what lets each continue after the last.
  */
 export async function listAllByAddress(
   fetchPage: (lastAddress: string | undefined) => Promise<
@@ -261,10 +266,14 @@ export async function listAllByAddress(
       }
     | { success: false; errorCode: string }
   >,
-  onPage?: () => void
+  onPage?: () => void,
+  options: {
+    startAfter?: string;
+    stopAt?: (item: { address: string; data: unknown }) => boolean;
+  } = {}
 ): Promise<{ success: true; items: { address: string; data: unknown }[] }> {
   const allItems: { address: string; data: unknown }[] = [];
-  let lastAddress: string | undefined;
+  let lastAddress: string | undefined = options.startAfter;
 
   while (true) {
     const page = await fetchPage(lastAddress);
@@ -280,6 +289,14 @@ export async function listAllByAddress(
     }
 
     for (const item of page.items) {
+      // An item not past the cursor means the server ignored it and would
+      // send the same page forever.
+      if (lastAddress !== undefined && item.address <= lastAddress) {
+        return { success: true, items: allItems };
+      }
+      if (options.stopAt?.(item)) {
+        return { success: true, items: allItems };
+      }
       allItems.push({ address: item.address, data: item.data });
     }
 
@@ -796,32 +813,18 @@ export function CasualOSManager(
     listDataWithPrefix: async (
       recordName: string,
       prefix: string
-    ): Promise<{ address: string; data: unknown }[]> => {
-      const items: { address: string; data: unknown }[] = [];
-      let lastAddress = prefix;
-      while (true) {
-        const page = await client.listData({
-          recordName,
-          address: lastAddress,
-        });
-        if (!page.success) {
-          console.error("Error listing data:", page);
-          throw new Error(`Error listing data: ${page.errorCode}`);
-        }
-        if (page.items.length === 0) {
-          return items;
-        }
-        for (const item of page.items) {
-          // An item not past the cursor means the server ignored it, and
-          // would hand back the same page forever.
-          if (item.address <= lastAddress || !item.address.startsWith(prefix)) {
-            return items;
+    ): Promise<{ address: string; data: unknown }[]> =>
+      (
+        await listAllByAddress(
+          (lastAddress) =>
+            client.listData({ recordName, address: lastAddress }),
+          undefined,
+          {
+            startAfter: prefix,
+            stopAt: (item) => !item.address.startsWith(prefix),
           }
-          items.push({ address: item.address, data: item.data });
-        }
-        lastAddress = page.items[page.items.length - 1]!.address;
-      }
-    },
+        )
+      ).items,
 
     /**
      * Every data item in a record, paged by address.

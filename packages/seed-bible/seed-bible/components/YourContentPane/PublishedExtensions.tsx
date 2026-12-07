@@ -145,7 +145,7 @@ function PublishedExtensionRow(props: {
           <MaterialIcon className="sb-context-menu-item-icon">
             delete
           </MaterialIcon>
-          {t("delete", { defaultValue: "Delete" })}
+          {t("unpublish", { defaultValue: "Unpublish" })}
         </ContextMenuItem>
       </ContextMenuWithButton>
     </li>

@@ -184,6 +184,8 @@ function bookmark(
 interface StateOptions {
   /** Records under `extension-sets/` in the user's record. */
   publishedSets?: { address: string; data: unknown }[];
+  /** Holds the published-extensions listing until `releasePublishedList`. */
+  holdPublishedList?: boolean;
   /** Makes listing the published extensions fail. */
   publishedListError?: Error;
   /** Makes erasing a published set fail with this error code. */
@@ -424,7 +426,14 @@ function createState(options: StateOptions = {}) {
   const closePane = vi.fn();
   // Published extensions run on the real manager, with the records server
   // faked under it.
+  let releasePublishedList = () => {};
+  const publishedListReleased = options.holdPublishedList
+    ? new Promise<void>((resolve) => {
+        releasePublishedList = resolve;
+      })
+    : Promise.resolve();
   const listDataWithPrefix = vi.fn(async () => {
+    if (options.holdPublishedList) await publishedListReleased;
     if (options.publishedListError) throw options.publishedListError;
     return options.publishedSets ?? [];
   });
@@ -562,6 +571,7 @@ function createState(options: StateOptions = {}) {
     filter,
     syncPhotos,
     listDataWithPrefix,
+    releasePublishedList: () => releasePublishedList(),
     eraseData,
     eraseFile,
     loadCustomizations,
@@ -1576,7 +1586,7 @@ describe("YourContentPane", () => {
       renderPane(state);
       await settle();
 
-      choose("Delete");
+      choose("Unpublish");
       const dialog = renderOpenedModal(openModal);
       expect(eraseData).not.toHaveBeenCalled();
       expect(dialog.textContent).toContain(
@@ -1605,7 +1615,7 @@ describe("YourContentPane", () => {
       renderPane(state);
       await settle();
 
-      choose("Delete");
+      choose("Unpublish");
       await confirmDelete(renderOpenedModal(openModal));
 
       expect(toast).toHaveBeenCalledWith("Couldn't unpublish the extension.");
@@ -1621,6 +1631,71 @@ describe("YourContentPane", () => {
       expect(
         container.querySelector(".sb-content-status")?.textContent
       ).toContain("Extensions you publish to your account");
+    });
+
+    it("under All, waits for the list before saying there's nothing", async () => {
+      const { state, releasePublishedList, listDataWithPrefix } = createState({
+        holdPublishedList: true,
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      const status = container.querySelector(".sb-content-status");
+      expect(status?.textContent).toContain("Gathering your content");
+      expect(container.textContent).not.toContain("will show up here");
+
+      await act(async () => {
+        releasePublishedList();
+        await listDataWithPrefix.mock.results[0]!.value;
+      });
+
+      expect(rowTitles()).toEqual(["Verse Art"]);
+      expect(container.textContent).not.toContain("Gathering your content");
+    });
+
+    it("under All, doesn't hold up other content while the list loads", async () => {
+      const { state } = createState({
+        holdPublishedList: true,
+        saves: [save("b1")],
+      });
+      renderPane(state);
+      await settle();
+
+      expect(sectionTitles()).toEqual(["Saves"]);
+      expect(container.textContent).not.toContain("Gathering your content");
+    });
+
+    it("under All, says the list couldn't load and offers to try again", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { state, listDataWithPrefix } = createState({
+        publishedListError: new Error("offline"),
+        saves: [save("b1")],
+      });
+      renderPane(state);
+      await settle();
+
+      expect(container.textContent).toContain(
+        "Couldn't load your published extensions."
+      );
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(".sb-content-retry")!
+          .click();
+      });
+      expect(listDataWithPrefix).toHaveBeenCalledTimes(2);
+    });
+
+    it("labels the menu item Unpublish, since it breaks the link for everyone", async () => {
+      const { state } = createState({
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      const labels = openRowMenu().map((item) => item.textContent);
+      expect(labels.some((label) => label?.includes("Unpublish"))).toBe(true);
+      expect(labels.some((label) => label?.includes("Delete"))).toBe(false);
     });
 
     it("says the list couldn't load, rather than that there are none, and retries", async () => {
@@ -1652,9 +1727,10 @@ describe("YourContentPane", () => {
     expect(sectionTitles()).toEqual(["Saves"]);
   });
 
-  it("tells a user with nothing yet what will show up here", () => {
+  it("tells a user with nothing yet what will show up here", async () => {
     const { state } = createState();
     renderPane(state);
+    await act(async () => {});
 
     expect(
       container.querySelector(".sb-content-status")?.textContent
@@ -1747,7 +1823,7 @@ describe("YourContentPane", () => {
     expect(sectionTitles()).toEqual(["Annotations"]);
   });
 
-  it("says so when a search matches nothing", () => {
+  it("says so when a search matches nothing", async () => {
     const { state, query } = createState({
       saves: [save("b1")],
     });
@@ -1756,6 +1832,7 @@ describe("YourContentPane", () => {
     act(() => {
       query.value = "nothing here";
     });
+    await act(async () => {});
 
     expect(
       container.querySelector(".sb-content-status")?.textContent
@@ -1883,12 +1960,13 @@ describe("YourContentPane", () => {
       ).not.toContain("Nothing matches");
     });
 
-    it("says nothing matches once the read has finished", () => {
+    it("says nothing matches once the read has finished", async () => {
       const { state, query } = createState({
         highlights: [highlight("JHN", "green", 3, 16)],
         isReadingHighlightVerseText: false,
       });
       search(state, query, "nothing like this");
+      await act(async () => {});
 
       expect(
         container.querySelector(".sb-content-status")?.textContent

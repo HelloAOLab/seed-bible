@@ -1838,5 +1838,6 @@
   "extension-availability-auto-installed-linked-hint": "Offered to everyone automatically; each person approves its permissions",
   "customization-extension-links": "Extensions from links",
   "customization-extension-link-empty": "No extensions found at this link right now",
-  "customization-extension-link-remove": "Remove link"
+  "customization-extension-link-remove": "Remove link",
+  "unpublish": "Unpublish"
 }

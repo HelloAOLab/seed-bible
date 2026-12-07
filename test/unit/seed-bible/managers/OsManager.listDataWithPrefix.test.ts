@@ -94,7 +94,8 @@ describe("CasualOSManager.listDataWithPrefix()", () => {
     const listData = vi.fn(async () => ({
       success: true,
       items: [{ address: "extension-sets/a", data: 1 }],
-      totalCount: 1,
+      // More than it sends, so only the repeat guard can end the listing.
+      totalCount: 99,
     }));
     (os.client as unknown as { listData: unknown }).listData = listData;
 

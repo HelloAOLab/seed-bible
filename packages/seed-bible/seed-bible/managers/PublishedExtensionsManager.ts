@@ -92,6 +92,29 @@ export function parsePublishedExtension(
   };
 }
 
+/**
+ * The bundle links a listed record names, read loosely: a record that isn't
+ * a valid set can still point at a bundle, and erasing that bundle would
+ * break it.
+ */
+function bundleUrlsOf(data: unknown, setUrl: string): string[] {
+  const extensions = (data as { extensions?: unknown } | null)?.extensions;
+  if (!Array.isArray(extensions)) {
+    return [];
+  }
+  return extensions.flatMap((extension) => {
+    const url = (extension as { url?: unknown } | null)?.url;
+    if (typeof url !== "string") {
+      return [];
+    }
+    try {
+      return [new URL(url, setUrl).href];
+    } catch {
+      return [];
+    }
+  });
+}
+
 export function createPublishedExtensionsManager(options: {
   os: Pick<CasualOSManager, "listDataWithPrefix" | "eraseData" | "eraseFile">;
   login: Pick<LoginManager, "userId">;
@@ -104,12 +127,29 @@ export function createPublishedExtensionsManager(options: {
   const status = signal<PublishedExtensionsStatus>("idle");
   /** Whose list `published` holds, so a different user's never shows. */
   let loadedFor: string | null = null;
-  let inFlight: Promise<void> | null = null;
+  /**
+   * Every record the last load found under the prefix, including ones that
+   * aren't listed because they aren't a set the CLI writes: a bundle is only
+   * erased when none of them uses it.
+   */
+  let listedItems: { address: string; data: unknown }[] = [];
+  /** The running load, and whose account it is reading. */
+  let inFlight: { userId: string; promise: Promise<void> } | null = null;
+  /**
+   * Bumped by each load and each unpublish. A load whose number is no longer
+   * current has been overtaken, so its result is dropped rather than written
+   * over a newer list — such as one an extension was just unpublished from.
+   */
+  let generation = 0;
 
   const runLoad = async (userId: string): Promise<void> => {
+    const ownGeneration = ++generation;
+    const isCurrent = () =>
+      ownGeneration === generation && login.userId.peek() === userId;
     const quiet = loadedFor === userId && status.peek() === "ready";
     if (!quiet) {
       published.value = [];
+      loadedFor = null;
       status.value = "loading";
     }
     try {
@@ -117,9 +157,10 @@ export function createPublishedExtensionsManager(options: {
         userId,
         EXTENSION_SET_ADDRESS_PREFIX
       );
-      if (login.userId.peek() !== userId) {
+      if (!isCurrent()) {
         return;
       }
+      listedItems = items;
       published.value = items
         .map((item) =>
           parsePublishedExtension(
@@ -132,7 +173,7 @@ export function createPublishedExtensionsManager(options: {
       status.value = "ready";
     } catch (error) {
       console.error("Error listing published extensions:", error);
-      if (!quiet && login.userId.peek() === userId) {
+      if (!quiet && isCurrent()) {
         status.value = "error";
       }
     }
@@ -141,18 +182,24 @@ export function createPublishedExtensionsManager(options: {
   const load = (): Promise<void> => {
     const userId = login.userId.peek();
     if (!userId) {
+      generation++;
+      inFlight = null;
       published.value = [];
+      listedItems = [];
       status.value = "idle";
       loadedFor = null;
       return Promise.resolve();
     }
-    if (inFlight) {
-      return inFlight;
+    if (inFlight?.userId === userId) {
+      return inFlight.promise;
     }
-    inFlight = runLoad(userId).finally(() => {
-      inFlight = null;
+    const promise = runLoad(userId).finally(() => {
+      if (inFlight?.promise === promise) {
+        inFlight = null;
+      }
     });
-    return inFlight;
+    inFlight = { userId, promise };
+    return promise;
   };
 
   const shareUrl = (extension: PublishedExtension): string => {
@@ -179,15 +226,24 @@ export function createPublishedExtensionsManager(options: {
         `Couldn't erase ${extension.address}: ${erased.errorCode}`
       );
     }
+    // A load that read the list before this erase would put it back.
+    generation++;
+    inFlight = null;
     published.value = published.value.filter(
+      (item) => item.address !== extension.address
+    );
+    listedItems = listedItems.filter(
       (item) => item.address !== extension.address
     );
 
     // Files are stored by their contents, so two sets with the same bundle
     // share one file. Images are left alone for the same reason: an icon
     // can be the very file the user also picked as a playlist cover.
-    const stillUsed = published.value.some(
-      (item) => item.bundleUrl === extension.bundleUrl
+    const stillUsed = listedItems.some((item) =>
+      bundleUrlsOf(
+        item.data,
+        recordDataUrl(recordsEndpoint, userId, item.address)
+      ).includes(extension.bundleUrl)
     );
     if (!stillUsed) {
       try {
