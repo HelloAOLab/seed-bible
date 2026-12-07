@@ -424,20 +424,24 @@ function AnnotationItem(props: {
 const FLASHED_CLASS = "sb-annotation-item--highlighted";
 const flashTimers = new WeakMap<HTMLElement, number>();
 
+function findAnnotationElement(scope: HTMLElement, annotationId: string) {
+  return (
+    Array.from(
+      scope.querySelectorAll<HTMLElement>("[data-annotation-id]")
+    ).find((el) => el.dataset.annotationId === annotationId) ?? null
+  );
+}
+
 /**
  * Scrolls to the note with `annotationId` in the list `from` sits in, and
  * flashes it. Looked up from `from` rather than by a page-wide id, since the
  * same note can be on screen in more than one panel.
  */
 function jumpToAnnotation(from: HTMLElement, annotationId: string) {
-  const find = (scope: HTMLElement) =>
-    Array.from(
-      scope.querySelectorAll<HTMLElement>("[data-annotation-id]")
-    ).find((el) => el.dataset.annotationId === annotationId) ?? null;
   let scope: HTMLElement | null = from.parentElement;
   let element: HTMLElement | null = null;
   while (scope && !element) {
-    element = find(scope);
+    element = findAnnotationElement(scope, annotationId);
     scope = scope.parentElement;
   }
   if (!element) {
@@ -977,16 +981,23 @@ export function AnnotationsSection(props: {
 
       const groupKey = annotationGroupKey(found.group);
       const { threadId } = found;
+      const { annotationId } = target;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         frame = 0;
-        document
-          .getElementById(
-            threadId !== null
-              ? threadElementId(threadId)
-              : groupElementId(groupKey)
-          )
-          ?.scrollIntoView({ block: "center" });
+        const flashed = document.getElementById(
+          threadId !== null
+            ? threadElementId(threadId)
+            : groupElementId(groupKey)
+        );
+        // A reply deep in a thread taller than the panel would stay out of
+        // view if the whole thread were centred. A folded thread doesn't
+        // draw its replies, so the thread is centred instead.
+        const reply =
+          flashed && annotationId !== undefined && annotationId !== threadId
+            ? findAnnotationElement(flashed, annotationId)
+            : null;
+        (reply ?? flashed)?.scrollIntoView({ block: "center" });
       });
 
       window.clearTimeout(highlightTimer);

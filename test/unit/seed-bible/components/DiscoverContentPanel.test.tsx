@@ -1628,6 +1628,67 @@ describe("DiscoverContentPanel", () => {
           expect(groupFlashed()).toBe(false);
         });
       });
+
+      describe("a reply", () => {
+        const threadWithReply = () => [
+          createAnnotation({ id: "parent", verseNumber: 3 }),
+          createAnnotation({
+            id: "reply",
+            verseNumber: 3,
+            data: {
+              type: "comment",
+              html: "<p>Agreed</p>",
+              replyTo: "parent",
+            },
+          } as Partial<Annotation>),
+        ];
+        const replyTarget = {
+          bookId: "GEN",
+          chapterNumber: 1,
+          annotationId: "reply",
+        };
+
+        it("is scrolled to itself in an unfolded thread, so it shows even when the thread is taller than the panel", () => {
+          const tab = createMockTab({ chapterData: genesis1 });
+          const state = createMockState({
+            tab,
+            annotationsForChapter: threadWithReply(),
+          });
+          state.annotations.setThreadOpen("parent", true);
+
+          withImmediateFrames(() => {
+            renderFull(tab, state);
+            act(() => {
+              state.discover.scrollToAnnotation.value = replyTarget;
+            });
+
+            const [thread] = threads();
+            expect(isFlashed(thread)).toBe(true);
+            expect(scrolledTo()).toBe(
+              thread!.querySelector('[data-annotation-id="reply"]')
+            );
+          });
+        });
+
+        it("scrolls to its thread when the thread is folded and the reply isn't drawn", () => {
+          const tab = createMockTab({ chapterData: genesis1 });
+          const state = createMockState({
+            tab,
+            annotationsForChapter: threadWithReply(),
+          });
+
+          withImmediateFrames(() => {
+            renderFull(tab, state);
+            act(() => {
+              state.discover.scrollToAnnotation.value = replyTarget;
+            });
+
+            const [thread] = threads();
+            expect(isFlashed(thread)).toBe(true);
+            expect(scrolledTo()).toBe(thread);
+          });
+        });
+      });
     });
 
     it("switches from another filter to Notes and highlights the note targeted by discover.scrollToAnnotation", () => {
