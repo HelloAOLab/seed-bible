@@ -294,7 +294,7 @@ const SearchBar = (props: {
         <div class="testament-selection starterAnimation">
           {!isMobile.value && (
             <>
-              {!bibleSelectorState.picking.value && (
+              {bibleSelectorState.canSwitchTranslation.value && (
                 <div
                   class="sidebar-translation-selector flex-between-center"
                   style={
@@ -1133,8 +1133,13 @@ const SideBarChapters = (props: {
           aria-current={isCurrentChapter ? "true" : undefined}
           onClick={() => {
             cancel();
+            // A chapter picked for something on screen (a compare passage)
+            // goes back to it, so whatever is open stays open.
+            const picking = bibleSelectorState.picking.peek();
             selectChapter(bd.id, chapterNumber);
-            app.closeFullscreenPanes();
+            if (!picking) {
+              app.closeFullscreenPanes();
+            }
             isOpen.value = false;
           }}
           {...chapterPressHandler}

@@ -13,7 +13,7 @@ const QR_FILE_NAME = "seed-bible-session-qr.png";
  * What the code links to, which only changes the wording: a session invites
  * people to join it, a playlist or reading plan just opens.
  */
-export type QRCodeKind = "session" | "playlist" | "readingPlan";
+export type QRCodeKind = "session" | "playlist" | "readingPlan" | "compare";
 
 /**
  * Generates a PNG data URL for the given link. `dataUrl` stays null until
@@ -115,10 +115,15 @@ function QRCodeErrorMessage(props: { kind: QRCodeKind }) {
               defaultValue:
                 "Couldn't generate a QR code. Copy the reading plan link to share it instead.",
             })
-          : t("session-qr-error", {
-              defaultValue:
-                "Couldn't generate a QR code. Copy the session link to share it instead.",
-            })}
+          : props.kind === "compare"
+            ? t("compare-qr-error", {
+                defaultValue:
+                  "Couldn't generate a QR code. Copy the comparison link to share it instead.",
+              })
+            : t("session-qr-error", {
+                defaultValue:
+                  "Couldn't generate a QR code. Copy the session link to share it instead.",
+              })}
     </span>
   );
 }
@@ -150,6 +155,20 @@ function useQRCodeLabels(kind: QRCodeKind) {
       scan: t("link-qr-scan-to-open", { defaultValue: "Scan to open" }),
       description: t("reading-plan-qr-scan-description", {
         defaultValue: "Opens this reading plan on their phone.",
+      }),
+    };
+  }
+  if (kind === "compare") {
+    return {
+      subtitle: t("compare-qr-subtitle", {
+        defaultValue: "Let others scan to open this comparison.",
+      }),
+      alt: t("compare-qr-alt", {
+        defaultValue: "QR code to open this comparison",
+      }),
+      scan: t("link-qr-scan-to-open", { defaultValue: "Scan to open" }),
+      description: t("compare-qr-scan-description", {
+        defaultValue: "Opens this comparison on their phone.",
       }),
     };
   }

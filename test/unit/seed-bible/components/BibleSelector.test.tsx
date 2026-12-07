@@ -1431,6 +1431,91 @@ describe("BibleSelector translation selector", () => {
     expect(optionTexts.some((t) => t.includes("rvr"))).toBe(false);
   });
 
+  it("hands a picked chapter back without closing the page it was picked for", async () => {
+    const { selectorState, bibleDataManager, state, slot } =
+      await createSelectorFixture({ open: false });
+    act(() => {
+      state.panes.openPane({
+        id: "picking-page",
+        placement: "fullscreen",
+        title: () => "Page",
+        component: () => <div />,
+      });
+    });
+    const onChapterPick = vi.fn();
+    await act(async () => {
+      await selectorState.setOpen(true, slot, { onChapterPick });
+    });
+    act(() => {
+      render(
+        <BibleSelector
+          isOpen={selectorState.isOpen.value}
+          onClose={vi.fn()}
+          selectorState={selectorState}
+          bibleDataManager={bibleDataManager}
+          app={state.app}
+        />,
+        container
+      );
+    });
+    await waitFor(() =>
+      Array.from(container.querySelectorAll(".chapter-btn")).some(
+        (button) => button.textContent?.trim() === "2"
+      )
+    );
+
+    act(() => {
+      Array.from(container.querySelectorAll<HTMLButtonElement>(".chapter-btn"))
+        .find((button) => button.textContent?.trim() === "2")!
+        .click();
+    });
+
+    expect(onChapterPick).toHaveBeenCalledWith("GEN", 2);
+    expect(selectorState.isOpen.value).toBe(false);
+    expect(
+      state.panes.panes.value.some((pane) => pane.id === "picking-page")
+    ).toBe(true);
+  });
+
+  it("opens a picker on its own translation and hands a switched translation back, leaving the reader's alone", async () => {
+    const { selectorState, bibleDataManager, state, slot } =
+      await createSelectorFixture({ open: false });
+    const readerTranslation = slot.tab!.readingState.translationId.value;
+    const onChapterPick = vi.fn();
+    const onTranslationPick = vi.fn();
+    await act(async () => {
+      await selectorState.setOpen(true, slot, {
+        onChapterPick,
+        onTranslationPick,
+        translationId: "BSB",
+      });
+    });
+    act(() => {
+      render(
+        <BibleSelector
+          isOpen={selectorState.isOpen.value}
+          onClose={vi.fn()}
+          selectorState={selectorState}
+          bibleDataManager={bibleDataManager}
+          app={state.app}
+        />,
+        container
+      );
+    });
+    expect(
+      container.querySelector(".sidebar-translation-selector")?.textContent
+    ).toContain("BSB");
+
+    await act(async () => {
+      await selectorState.pickTranslation("NIV");
+    });
+
+    expect(onTranslationPick).toHaveBeenCalledWith("NIV");
+    expect(onChapterPick).not.toHaveBeenCalled();
+    expect(selectorState.isOpen.value).toBe(false);
+    expect(slot.tab!.readingState.translationId.value).toBe(readerTranslation);
+  });
+
   it("offers no translation switch while picking a chapter", async () => {
     const { selectorState, bibleDataManager, state, slot } =
       await createSelectorFixture({ open: false });

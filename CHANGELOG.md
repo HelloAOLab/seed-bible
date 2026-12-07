@@ -18,6 +18,10 @@
 - Give a Custom Branding an About card under General: a short description, up to six links, and an email, phone number and address. Tapping its logo, in the sidebar, above the welcome message, or at the top of the Today screen on a phone, opens the card (a sheet from the bottom on a phone), and it also appears at the top of the About page, which Settings then lists as just "About".
   - Each link gets an icon from its address: the site's own logo for social media, video and podcast sites (Facebook, Instagram, X, YouTube, Spotify and others, from [Simple Icons](https://simpleicons.org)), and otherwise a giving, calendar, map or podcast icon when the address shows what the link is for, or a plain link icon.
 - See how many people visit your Custom Branding: page views, unique users and average session length over the last 7, 30 or 90 days, with a chart of each day, under Analytics in its editor. Everyone who can edit it can see them.
+- Compare up to four passages side by side on a page you can share with a link: `/{lang}/compare/{translation}/{references}`, e.g. `/en/compare/BSB/JHN 3+MAT 1+REV 1`. ([#2277](https://github.com/HelloAOLab/seed-bible/issues/2277))
+  - References can be written as `John 3:16-18` or `John.3.16-18`, joined by `+`.
+  - Passages are edited as in a playlist's compare step: a passage's reference opens the book selector, tapping its first and last verse chooses its verses, and passages can be added and removed.
+  - Change the translation from the book selector, as in the reader. On a phone the page has the reader's header, with Share and the translation button.
 
 ### 🔧 Changed
 

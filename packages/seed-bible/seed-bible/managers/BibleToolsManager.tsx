@@ -762,7 +762,11 @@ function CopyVerseIcon() {
   return <MaterialIcon>content_copy</MaterialIcon>;
 }
 
-function ShareIcon() {
+/**
+ * The reader's Share icon, which a customization can replace. Exported so
+ * other share buttons (the Compare page's) match the reader's.
+ */
+export function ShareIcon() {
   return (
     <CustomizableIcon id="share">
       <MaterialIcon>share</MaterialIcon>
