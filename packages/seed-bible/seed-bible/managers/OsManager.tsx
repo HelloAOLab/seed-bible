@@ -251,6 +251,11 @@ async function listAllPages<T>(
  * Reads every page of a data listing, each continuing after the last address
  * the one before it returned. Throws on a failed page. `onPage` is called as
  * each page arrives.
+ *
+ * `startAfter` begins the listing past an address instead of at the start,
+ * and the listing ends at the first item `stopAt` returns true for, leaving
+ * that item out. Together they read one stretch of a record: pages come
+ * sorted by address, which is what lets each continue after the last.
  */
 export async function listAllByAddress(
   fetchPage: (lastAddress: string | undefined) => Promise<
@@ -261,10 +266,14 @@ export async function listAllByAddress(
       }
     | { success: false; errorCode: string }
   >,
-  onPage?: () => void
+  onPage?: () => void,
+  options: {
+    startAfter?: string;
+    stopAt?: (item: { address: string; data: unknown }) => boolean;
+  } = {}
 ): Promise<{ success: true; items: { address: string; data: unknown }[] }> {
   const allItems: { address: string; data: unknown }[] = [];
-  let lastAddress: string | undefined;
+  let lastAddress: string | undefined = options.startAfter;
 
   while (true) {
     const page = await fetchPage(lastAddress);
@@ -280,6 +289,14 @@ export async function listAllByAddress(
     }
 
     for (const item of page.items) {
+      // An item not past the cursor means the server ignored it and would
+      // send the same page forever.
+      if (lastAddress !== undefined && item.address <= lastAddress) {
+        return { success: true, items: allItems };
+      }
+      if (options.stopAt?.(item)) {
+        return { success: true, items: allItems };
+      }
       allItems.push({ address: item.address, data: item.data });
     }
 
@@ -771,6 +788,31 @@ export function CasualOSManager(
         onPage
       );
     },
+
+    /**
+     * Every data item in a record whose address starts with `prefix`.
+     *
+     * Listing pages by "addresses after this one", which only works because
+     * the server returns a record's items sorted by address. So the items
+     * under a prefix sit together: this starts at the prefix and stops at the
+     * first address past it, rather than sweeping the whole record the way
+     * {@link listAllData} does. Throws when a page fails.
+     */
+    listDataWithPrefix: async (
+      recordName: string,
+      prefix: string
+    ): Promise<{ address: string; data: unknown }[]> =>
+      (
+        await listAllByAddress(
+          (lastAddress) =>
+            client.listData({ recordName, address: lastAddress }),
+          undefined,
+          {
+            startAfter: prefix,
+            stopAt: (item) => !item.address.startsWith(prefix),
+          }
+        )
+      ).items,
 
     /**
      * Every data item in a record, paged by address.
