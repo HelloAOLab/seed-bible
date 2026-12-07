@@ -526,6 +526,36 @@ describe("bookmarks", () => {
       );
     });
 
+    // Dashes mean "nothing bookmarked here", so a button that only opens the
+    // bookmarks list (the sidebar toggle, the toolbar's menu) keeps its solid
+    // outline, and so does an off toggle that outlines a real bookmark.
+    it("dashes its outline only when empty and asked to", () => {
+      const dashArray = (root: HTMLElement) =>
+        root.querySelector("path")!.getAttribute("stroke-dasharray");
+
+      const dashed = renderInto(
+        <BookmarkStackIcon bookmarks={[]} dashedWhenEmpty />
+      );
+      expect(dashArray(dashed)).not.toBeNull();
+      // The dash sizes are fractions of `pathLength`, which only counts on
+      // the path itself.
+      expect(
+        dashed.querySelector("path")!.getAttribute("pathLength")
+      ).not.toBeNull();
+      expect(dashArray(icon([]))).toBeNull();
+      expect(
+        dashArray(
+          renderInto(
+            <BookmarkStackIcon
+              bookmarks={[aBookmark()]}
+              paint="outline"
+              dashedWhenEmpty
+            />
+          )
+        )
+      ).toBeNull();
+    });
+
     it("is filled in the bookmark's color for one", () => {
       const root = icon([aBookmark({ colorId: "red" })]);
       expect(ribbonColors(root)).toEqual(["red"]);

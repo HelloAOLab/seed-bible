@@ -2786,6 +2786,29 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
     expect(saveTrigger()!.getAttribute("aria-pressed")).toBeNull();
   });
 
+  // A dashed star means "not saved yet", the same as the reader's empty
+  // bookmark and save buttons.
+  const starDashes = () =>
+    saveTrigger()!.querySelector("svg")!.getAttribute("stroke-dasharray");
+
+  it("dashes its star while the verses aren't saved", async () => {
+    await renderSheet();
+    expect(starDashes()).not.toBeNull();
+  });
+
+  it("draws a solid star once the verses are saved", async () => {
+    vi.spyOn(state.saves, "getSaveForLocation").mockReturnValue({
+      id: "save-1",
+      translationId: "BSB",
+      bookId: "GEN",
+      chapterNumber: 1,
+      createdAt: 1,
+      categories: ["My Saves"],
+    });
+    await renderSheet();
+    expect(starDashes()).toBeNull();
+  });
+
   it("hides the swipe hint once the extra actions are gone", async () => {
     // Once Share and the two extra tools are gone, what's left (save, note,
     // copy) fits on one row.

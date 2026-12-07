@@ -271,6 +271,28 @@ function outlinePaint(scale = 1) {
 }
 
 /**
+ * `outlinePaint` broken into dashes, for "nothing bookmarked here". A solid
+ * outline can't say that: a white bookmark in the light theme (or a black one
+ * in the dark theme) is drawn as a pale fill with a thin outline, which reads
+ * as the same empty ribbon.
+ *
+ * `pathLength` makes the outline 16 units long, so the dashes repeat a whole
+ * number of times and meet evenly where the path closes. The offset centers a
+ * dash on the notch, which with this count also lands dashes on the two bottom
+ * corners and the top middle. The dash ends stay flat (the default `butt`
+ * cap): a `round` or `square` cap extends each dash into the gaps, and at 1x
+ * pixel density the outline then blurs back to solid.
+ */
+function dashedOutlinePaint() {
+  return {
+    ...outlinePaint(),
+    pathLength: 16,
+    "stroke-dasharray": "0.6 0.4",
+    "stroke-dashoffset": 0.548,
+  } as const;
+}
+
+/**
  * A bookmark icon for a list of bookmarks, most recently moved first: an
  * outline when there are none, a filled ribbon for one, and a fan of up to
  * three ribbons — the most recently moved in front — for more.
@@ -285,6 +307,12 @@ export function BookmarkStackIcon(props: {
   size?: number;
   /** For a toggle: "outline" while it is off, "current" while it is on. */
   paint?: "outline" | "current";
+  /**
+   * Dashes the empty outline, for a button that shows whether something is
+   * bookmarked (rather than one that opens the bookmarks list), so an empty
+   * button can't be mistaken for a pale white or black bookmark.
+   */
+  dashedWhenEmpty?: boolean;
 }) {
   const size = props.size ?? 22;
   const shown = props.bookmarks.slice(0, MAX_STACKED_GLYPHS);
@@ -297,6 +325,7 @@ export function BookmarkStackIcon(props: {
       : bookmarkColorValue(bookmark.colorId);
 
   if (shown.length === 0 || (props.paint === "outline" && shown.length === 1)) {
+    const isDashed = !!props.dashedWhenEmpty && shown.length === 0;
     return (
       <svg
         width={size}
@@ -305,7 +334,10 @@ export function BookmarkStackIcon(props: {
         fill="none"
         aria-hidden="true"
       >
-        <path d={BOOKMARK_PATH} {...outlinePaint()} />
+        <path
+          d={BOOKMARK_PATH}
+          {...(isDashed ? dashedOutlinePaint() : outlinePaint())}
+        />
       </svg>
     );
   }

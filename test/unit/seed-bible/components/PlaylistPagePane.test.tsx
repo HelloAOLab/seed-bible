@@ -139,6 +139,21 @@ describe("PlaylistPagePane", () => {
       expect(onSave).toHaveBeenCalledTimes(1);
     });
 
+    // A dashed star means "not saved yet", the same as the reader's empty
+    // bookmark and save buttons.
+    it("dashes the star only while the playlist isn't saved", () => {
+      const starDashes = () =>
+        container
+          .querySelector(".sb-playlist-page-save svg")!
+          .getAttribute("stroke-dasharray");
+
+      renderPane(makePlaylist());
+      expect(starDashes()).not.toBeNull();
+
+      renderPane(makePlaylist(), null, undefined, true);
+      expect(starDashes()).toBeNull();
+    });
+
     it("offers Share, which opens the playlist's share sheet", () => {
       const { onShare, click } = renderPane(makePlaylist());
 

@@ -1722,8 +1722,11 @@ const BookmarkIcon = (props: any) => {
  * star through its variable `FILL` axis, and the app requests the font with
  * that axis pinned (see the Google Fonts link in `app/main.tsx`), so a filled
  * variant is not available without shipping a much larger font file.
+ *
+ * `pathLength` is the exception: it isn't inherited, so it goes on the path,
+ * where a dash pattern passed on the `<svg>` is measured against it.
  */
-const StarIcon = (props: any) => {
+const StarIcon = ({ pathLength, ...props }: any) => {
   return (
     <svg
       width="24"
@@ -1738,6 +1741,7 @@ const StarIcon = (props: any) => {
       <path
         d="M12 2.5L15.09 8.76L22 9.77L17 14.64L18.18 21.52L12 18.27L5.82 21.52L7 14.64L2 9.77L8.91 8.76L12 2.5Z"
         stroke-linejoin="round"
+        pathLength={pathLength}
       />
     </svg>
   );

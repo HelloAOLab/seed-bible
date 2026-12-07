@@ -7179,6 +7179,62 @@ describe("BibleReader", () => {
       );
     });
 
+    /**
+     * Paths in `root` drawn dashed, wherever the dash pattern was set. Each
+     * must carry its own `pathLength`: the dash sizes are fractions of it, and
+     * browsers ignore `pathLength` anywhere but the path, which would leave
+     * half-pixel dashes that read as a faint solid line.
+     */
+    const dashedPaths = (root: Element) => {
+      const dashed = Array.from(root.querySelectorAll("path")).filter(
+        (path) =>
+          (path.getAttribute("stroke-dasharray") ??
+            path.closest("svg")!.getAttribute("stroke-dasharray")) !== null
+      );
+      for (const path of dashed) {
+        expect(path.getAttribute("pathLength")).not.toBeNull();
+      }
+      return dashed;
+    };
+
+    // A solid empty outline looked just like a white bookmark in the light
+    // theme (and a black one in the dark theme): both are a pale ribbon with
+    // a thin edge.
+    it("dashes the bookmark outline only while nothing is bookmarked here", () => {
+      renderHeader(createMobileState());
+      expect(dashedPaths(bookmarkButton()!)).toHaveLength(1);
+
+      const bookmarked = createMobileState();
+      (bookmarked.bookmarks.getBookmarksForLocation as Mock).mockReturnValue([
+        {
+          id: "bm-1",
+          name: "Reading plan",
+          colorId: "white",
+          translationId: "BSB",
+          bookId: "GEN",
+          chapterNumber: 1,
+          createdAt: 1000,
+          updatedAt: 1000,
+        },
+      ]);
+      renderHeader(bookmarked);
+      expect(
+        bookmarkButton()!.querySelector("[data-bookmark-color='white']")
+      ).not.toBeNull();
+      expect(dashedPaths(bookmarkButton()!)).toHaveLength(0);
+    });
+
+    it("dashes the save star only while the chapter is unsaved, to match", () => {
+      renderHeader(createMobileState());
+      expect(dashedPaths(saveButton()!)).toHaveLength(1);
+
+      const saved = createMobileState();
+      (saved.saves.isLocationSaved as Mock).mockReturnValue(true);
+      (saved.saves.getSaveForLocation as Mock).mockReturnValue({ id: "s1" });
+      renderHeader(saved);
+      expect(dashedPaths(saveButton()!)).toHaveLength(0);
+    });
+
     // The two header clusters are built separately, and they had drifted:
     // desktop rendered the extension quick tools first, so Save sat to the
     // right of Share there and to the left of it on mobile. Asserting the
