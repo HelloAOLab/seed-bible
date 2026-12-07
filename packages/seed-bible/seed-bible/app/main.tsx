@@ -42,6 +42,7 @@ import {
 import { Tutorial } from "../components/Tutorial/Tutorial";
 import { TutorialPrompt } from "../components/TutorialPrompt/TutorialPrompt";
 import { TutorialSkipPrompt } from "../components/TutorialSkipPrompt/TutorialSkipPrompt";
+import { DisplayNamePrompt } from "../components/DisplayNamePrompt/DisplayNamePrompt";
 import { OfflineDownloadPrompt } from "../components/OfflineDownloadPrompt/OfflineDownloadPrompt";
 import { OfflineUpdatePrompt } from "../components/OfflineDownloadPrompt/OfflineUpdatePrompt";
 import { OfflineRecoveryToast } from "../components/OfflineDownloadPrompt/OfflineRecoveryToast";
@@ -296,7 +297,9 @@ function MainContent(props: {
         {!isMinimalEmbed && <Sidebar state={state} />}
 
         <div className="sb-content-row">
-          <main className="sb-main-content">
+          {/* A fullscreen pane (Today, Profile…) covers the reader without
+              hiding it, so its controls would otherwise still take Tab focus. */}
+          <main className="sb-main-content" inert={fullscreenPane !== null}>
             <TabsLayout state={state} />
           </main>
           {sidePane && <SidePane state={state} pane={sidePane} />}
@@ -369,6 +372,12 @@ function MainContent(props: {
           customizationName={
             state.customizations.activeCustomization.value?.name
           }
+        />
+
+        <DisplayNamePrompt
+          login={state.login}
+          onboarding={state.onboarding}
+          className={`${webkitClass}`}
         />
 
         <TutorialPrompt

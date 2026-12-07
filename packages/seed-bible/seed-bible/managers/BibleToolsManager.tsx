@@ -985,16 +985,20 @@ function getDefaultQuickToolbarTools(
       // Header-level so Share stays visible instead of sitting in the bottom
       // toolbar (desktop) or More menu (mobile). Hidden on the
       // mobile-navigation-bar surface, which is reserved for the audio play
-      // control.
+      // control. Also hidden beside a playing saved playlist's list of steps
+      // on a wider screen: that list has its own Share for the playlist, as
+      // the reader's star and bookmark give way to its star while it plays.
       isVisible: (context) =>
         computed(
           () =>
             context.surface === "quick-toolbar" &&
             !!context.modals &&
-            !!context.app
+            !!context.app &&
+            !playlistStepsBeside(context)
         ),
       onSelect: (context) => {
-        openShareModal(context, getShareUrl(context.readingState));
+        const { url, embeddable } = getReaderShareLink(context.readingState);
+        openShareModal(context, url, undefined, { embeddable });
       },
     },
   ];
@@ -1605,6 +1609,43 @@ export interface ToolsManager {
 }
 
 /**
+ * True when this reader is playing a saved playlist (one that owns the
+ * reader's address) and its list of steps is open beside it, which only a
+ * wider screen does; a phone shows one or the other.
+ */
+function playlistStepsBeside(context: QuickToolContext): boolean {
+  return (
+    !context.playlists.isMobile.value &&
+    context.playlists.actualView.value === "play_playlist" &&
+    context.readingState.getUrlPathOverride() !== null
+  );
+}
+
+/**
+ * What Share passes on for a reader as a whole: the address it's showing.
+ * That's its passage (`getShareUrl`), except while an extension owns the
+ * reader's address, as a playing saved playlist does with its current step;
+ * then it's that address, so the link opens the playlist at that step. Such a
+ * link isn't a passage, so it can't be embedded.
+ */
+export function getReaderShareLink(readingState: BibleReadingState): {
+  url: URL;
+  embeddable: boolean;
+} {
+  const pathOverride = readingState.getUrlPathOverride();
+  if (!pathOverride) {
+    return { url: getShareUrl(readingState), embeddable: true };
+  }
+  const { basePath } = readInjectedConfig();
+  return {
+    url: toShareableUrl(
+      new URL(`${basePath}${pathOverride}`, window.location.origin)
+    ),
+    embeddable: false,
+  };
+}
+
+/**
  * Generates a sharable URL for the given reading state.
  * @param readingState The Bible reading state to generate the URL from.
  * @returns A URL object representing the sharable link for the current reading state.
@@ -1682,7 +1723,9 @@ type ShareSheetContext = {
 export function openShareModal(
   context: ShareSheetContext,
   shareUrl: URL,
-  shareText?: string
+  shareText?: string,
+  /** `embeddable: false` leaves out Embed, for a link that isn't a passage. */
+  options: { embeddable?: boolean } = {}
 ) {
   const modals = context.modals;
   const app = context.app;
@@ -1697,6 +1740,7 @@ export function openShareModal(
         modals={modals}
         session={context.sharedSession ?? null}
         shareUrl={shareUrl}
+        hideEmbed={options.embeddable === false}
         themes={context.embedThemes}
         customizationLocator={context.customizationLocator}
         onClose={() => modals.closeModal(modalId)}

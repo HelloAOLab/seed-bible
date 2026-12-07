@@ -102,7 +102,7 @@ export function SessionGroupBar({
                   <Avatar
                     imageUrl={user.profile?.pictureUrl ?? null}
                     visual={user.visual}
-                    title={getUserDisplayName(user)}
+                    title={getUserDisplayName(user, t)}
                   />
                 </span>
               ))}
@@ -126,7 +126,7 @@ export function SessionGroupBar({
           (user) => !user.isSelf && session.isHost(user)
         );
       const leaderName = leader
-        ? getUserDisplayName(leader)
+        ? getUserDisplayName(leader, t)
         : t("host", { defaultValue: "Host" });
       const passage = `${resolveBookName(listened.bookId)} ${listened.chapterNumber}`;
 
@@ -228,7 +228,7 @@ export function SessionGroupBar({
               <Avatar
                 imageUrl={sender.profile?.pictureUrl ?? null}
                 visual={sender.visual}
-                title={getUserDisplayName(sender)}
+                title={getUserDisplayName(sender, t)}
               />
             </span>
           )}
@@ -237,7 +237,7 @@ export function SessionGroupBar({
               {t("session-audio-offer-title", {
                 defaultValue: "{{name}} would like to play {{passage}}",
                 name: sender
-                  ? getUserDisplayName(sender)
+                  ? getUserDisplayName(sender, t)
                   : t("host", { defaultValue: "Host" }),
                 passage: `${resolveBookName(offer.bookId)} ${offer.chapterNumber}`,
               })}
@@ -292,7 +292,7 @@ export function SessionGroupBar({
       (user) => user.connectionId === request.fromConnectionId
     );
     const senderName = sender
-      ? getUserDisplayName(sender)
+      ? getUserDisplayName(sender, t)
       : t("host", { defaultValue: "Host" });
     return (
       <div
@@ -374,7 +374,7 @@ export function SessionGroupBar({
               <Avatar
                 imageUrl={user.profile?.pictureUrl ?? null}
                 visual={user.visual}
-                title={getUserDisplayName(user)}
+                title={getUserDisplayName(user, t)}
               />
             </span>
           ))}

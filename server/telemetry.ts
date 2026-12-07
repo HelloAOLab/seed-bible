@@ -333,6 +333,9 @@ function createInstruments(meter: Meter): Instruments {
 export function routeLabel(pathname: string): string {
   if (pathname === "/healthz") return "/healthz";
   if (pathname.startsWith("/__invalidate")) return "/__invalidate";
+  if (pathname === "/api/customization-analytics") {
+    return "/api/customization-analytics";
+  }
 
   const segments = pathname.split("/").filter(Boolean);
   if (segments[0] === "b" && segments.length >= 2) {

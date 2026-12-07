@@ -1,5 +1,6 @@
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createDiscoverManager } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import {
   setupExtensionContext,
   unregisterExtension,
@@ -9,7 +10,7 @@ const { default: initTheographicExtension, openInSameTab } =
   await import("@packages/theographic-extension/ext_theographic/init");
 
 function createContext() {
-  const discover = createDiscoverManager();
+  const discover = createDiscoverManager({ modals: createModalManager() });
   const context = {
     discover,
     bibleData: { api: { endpoint: "https://bible.example/" } },

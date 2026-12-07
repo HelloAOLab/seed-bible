@@ -249,6 +249,7 @@ const discoverResultsSchema = z
         ...linkResultShape,
         thumbnail: z.string().max(2000).optional(),
         durationSeconds: z.number().min(0).max(1_000_000).optional(),
+        playInline: z.boolean().optional(),
       }),
       z.object({
         type: z.literal("website"),
@@ -833,9 +834,13 @@ export function createSandboxServices(
               durationSeconds={isVideo ? result.durationSeconds : undefined}
             />
           ),
-          onClick: () => {
-            window.open(url.href, "_blank", "noopener,noreferrer");
-          },
+          ...(isVideo
+            ? { media: { url: url.href, playInline: result.playInline } }
+            : {
+                onClick: () => {
+                  window.open(url.href, "_blank", "noopener,noreferrer");
+                },
+              }),
         };
       }
     }

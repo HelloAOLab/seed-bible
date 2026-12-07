@@ -65,6 +65,20 @@ describe("createAdoptionPrompt()", () => {
     expect(modals.modals.value).toEqual([]);
   });
 
+  it("names bookmarks alongside highlights and notes", async () => {
+    const modals = createModalManager();
+    const ask = createAdoptionPrompt(modals);
+
+    // In the order the sync managers happen to ask, not the order named.
+    void ask("user-1", "bookmarks");
+    void ask("user-1", "highlights");
+    void ask("user-1", "notes");
+
+    expect(renderOpenModal(modals).textContent).toContain(
+      "storing highlights, notes, and bookmarks that"
+    );
+  });
+
   it("resolves 'discard' from the Don't add button", async () => {
     const modals = createModalManager();
     const answer = createAdoptionPrompt(modals)("user-1", "notes");
