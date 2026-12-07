@@ -46,6 +46,8 @@ export interface ShareModalProps {
   shareUrl?: URL;
   /** Leaves out Embed though there's a link, for one that isn't a passage. */
   hideEmbed?: boolean;
+  /** Leaves out the reading session action, for a link that isn't reading. */
+  hideSession?: boolean;
   /** Theme presets offered besides System. */
   themes?: { readonly value: readonly EmbedThemeChoice[] };
   /** Active customization locator (`recordName.id`), if the viewer is in one. */
@@ -84,7 +86,8 @@ export const ShareModal = (props: ShareModalProps) => {
 
   const sessionActive = props.session !== null;
   // A partner-site embed shares a link to the passage, not a live session.
-  const hideSharedSession = props.app.isMinimalEmbed.value;
+  const hideSharedSession =
+    props.app.isMinimalEmbed.value || props.hideSession === true;
 
   const canShareVia =
     typeof navigator !== "undefined" && typeof navigator.share === "function";

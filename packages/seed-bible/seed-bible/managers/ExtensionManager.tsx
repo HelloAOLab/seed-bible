@@ -761,7 +761,10 @@ export function isExtensionSetUrl(value: string): boolean {
   }
 }
 
-function withResolvedMedia(meta: ExtensionMeta, setUrl: string): ExtensionMeta {
+export function withResolvedMedia(
+  meta: ExtensionMeta,
+  setUrl: string
+): ExtensionMeta {
   const { icon, screenshots, ...rest } = meta;
   const result: ExtensionMeta = { ...rest };
   const resolve = (src: string): string | undefined => {
@@ -822,7 +825,7 @@ function unwrapRecordData(url: string, body: unknown): unknown {
  * function-valued and can never appear in real JSON, so a fetched set simply
  * never has it.
  */
-function isExtensionSet(value: unknown): value is ExtensionSet {
+export function isExtensionSet(value: unknown): value is ExtensionSet {
   if (typeof value !== "object" || value === null) {
     return false;
   }

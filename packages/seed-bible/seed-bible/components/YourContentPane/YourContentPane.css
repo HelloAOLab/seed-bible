@@ -603,3 +603,19 @@
   margin: 0 0 12px;
   padding-inline-start: 20px;
 }
+
+/* ------------------------------------------------------ published extensions */
+
+.sb-content-extension-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--sb-content-muted);
+  font-size: var(--sb-font-size-13);
+}
+
+.sb-content-extension-version {
+  color: var(--sb-content-muted);
+  font-size: var(--sb-font-size-12);
+}
