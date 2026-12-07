@@ -4017,7 +4017,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                       title={saveLabel}
                     >
                       <span className="sb-verse-toolbar-action-icon">
-                        <SaveStarIcon isSaved={isSelectionSaved} size={20} />
+                        <SaveStarIcon
+                          isSaved={isSelectionSaved}
+                          size={20}
+                          dashedWhenEmpty
+                        />
                       </span>
                       <span className="sb-verse-toolbar-action-label">
                         {saveLabel}

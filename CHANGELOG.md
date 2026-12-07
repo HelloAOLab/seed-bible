@@ -24,6 +24,7 @@
 ### 🔧 Changed
 
 - A new Custom Branding is ready to share from the start: add people from its People screen without choosing "Share with others" first. Its content library belongs to the group too, so every Manager and Editor can change it.
+- Show an empty Bookmark or Save button with a dashed outline instead of a solid one, so it can't be mistaken for a white bookmark (or a black one in dark mode).
 
 ### 🐛 Fixed
 

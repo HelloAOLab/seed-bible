@@ -164,7 +164,7 @@ function ReaderSaveButton(props: ReaderChapterActionProps) {
       className={`sb-bible-reader-save-button${
         isSaved ? " sb-bible-reader-save-button-saved" : ""
       }`}
-      icon={<SaveStarIcon isSaved={isSaved} />}
+      icon={<SaveStarIcon isSaved={isSaved} dashedWhenEmpty />}
       label={saveChapterLabel(t, isSaved)}
       onClick={() => {
         if (!canSave || !translationId || !bookId || !chapterNumber) {
@@ -249,7 +249,8 @@ function OfflineFallbackSwitch(props: {
 
 /**
  * Opens the bookmark modal for the chapter in the reader. The icon shows what
- * is already here: an outline for nothing, the bookmark's own color for one,
+ * is already here: a dashed outline for nothing (a solid one would pass for a
+ * white bookmark), the bookmark's own color for one,
  * and a fan of colors for several — only bookmarks in this translation count.
  */
 function ReaderBookmarkButton(props: ReaderChapterActionProps) {
@@ -268,7 +269,7 @@ function ReaderBookmarkButton(props: ReaderChapterActionProps) {
       className={`sb-bible-reader-bookmark-button${
         bookmarksHere.length > 0 ? " sb-bible-reader-bookmark-button-set" : ""
       }`}
-      icon={<BookmarkStackIcon bookmarks={bookmarksHere} />}
+      icon={<BookmarkStackIcon bookmarks={bookmarksHere} dashedWhenEmpty />}
       label={label}
       onClick={() => {
         if (!translationId || !bookId || !chapterNumber) {

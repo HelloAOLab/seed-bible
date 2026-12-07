@@ -1197,14 +1197,35 @@ export function SaveStarIcon(props: {
   isSaved: boolean;
   size?: number;
   className?: string;
+  /**
+   * Dashes the unsaved outline, for a button that shows whether something is
+   * saved (rather than one that opens the saves list). A dashed outline means
+   * "not saved or bookmarked yet" wherever it appears, as on the reader's
+   * bookmark button.
+   */
+  dashedWhenEmpty?: boolean;
 }) {
   const size = props.size ?? 22;
+  // `pathLength` makes each of the star's ten edges 2 units long, so the
+  // offset puts a dash on every point and inner corner and halfway along each
+  // edge. The dash ends stay flat (no `round` or `square` cap) for the same
+  // reason as the bookmark's (`dashedOutlinePaint` in Bookmarks.tsx): a cap
+  // fills the gaps, and at 1x the outline blurs back to solid.
+  const dash =
+    props.dashedWhenEmpty && !props.isSaved
+      ? {
+          pathLength: 20,
+          "stroke-dasharray": "0.6 0.4",
+          "stroke-dashoffset": 0.3,
+        }
+      : {};
   return (
     <StarIcon
       width={size}
       height={size}
       fill={props.isSaved ? "currentColor" : "none"}
       stroke-width="1.5"
+      {...dash}
       className={props.className}
       aria-hidden="true"
     />
@@ -1558,6 +1579,7 @@ function TabRow(props: TabRowProps) {
             <SaveStarIcon
               isSaved={isChapterSaved}
               size={20}
+              dashedWhenEmpty
               className="sb-context-menu-item-icon"
             />
             <span>{saveChapterLabel(t, isChapterSaved)}</span>
