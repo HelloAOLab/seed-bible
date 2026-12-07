@@ -76,8 +76,8 @@
 /* The list scrolls, so it clips anything drawn past its edges. It reaches
    `--sb-dcp-list-gutter` into the panel's padding and pads itself back by
    the same amount, which keeps its content where it was while leaving room
-   for the annotation thread highlight's spread (see DiscoverPane.css), which
-   reads the same variable. */
+   for the note highlights' spread (see DiscoverPane.css), which
+   read the same variable. */
 .sb-discover-content-panel .sb-discover-content-panel-scroll {
   --sb-dcp-list-gutter: 4px;
   margin-inline: calc(-1 * var(--sb-dcp-list-gutter));
@@ -96,6 +96,12 @@
   background: var(--sb-background);
   border-radius: var(--sb-radius-sm);
   padding: 12px 16px;
+}
+
+/* Wider than the base spacing in DiscoverPane.css, which the verse toolbar's
+   note list on mobile keeps, where room is short. */
+.sb-discover-content-panel .sb-annotation-group + .sb-annotation-group {
+  margin-top: 8px;
 }
 
 /* ── Discovered content hidden in a shared session ── */

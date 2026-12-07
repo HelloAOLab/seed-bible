@@ -21,6 +21,7 @@ vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
 
 function createMockState(): SeedBibleState {
   return {
+    customizations: { activeCustomization: signal(null) },
     sidebar: {
       requestedSettingsView: signal<string>("main"),
       closeSettings: vi.fn(),

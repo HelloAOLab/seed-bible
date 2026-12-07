@@ -119,6 +119,9 @@ To install it, paste that link into Seed Bible's Settings > Extensions >
 "Add extensions from a link", or share a link that offers to install it:
 
   https://seedbible.org/?extensionSet=${encodeURIComponent(setUrl)}&autoinstall-${info.extensionId}=true
+
+Signed in to Seed Bible with the same account, you'll also find it under
+Your content > Extensions, where you can share it or unpublish it.
 `);
 
   return 0;

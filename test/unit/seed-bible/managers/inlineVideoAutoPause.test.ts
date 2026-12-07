@@ -5,6 +5,7 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/AudioPlaybackManager";
 import type { BibleReadingState } from "@packages/seed-bible/seed-bible/managers/BibleReadingManager";
 import { createDiscoverManager } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import { startInlineVideoAutoPause } from "@packages/seed-bible/seed-bible/managers/inlineVideoAutoPause";
 
 const video = {
@@ -37,6 +38,7 @@ function fakeNarration(): AudioPlaybackController {
 function setup() {
   const selectedTabId = signal<string | null>("tab-1");
   const discover = createDiscoverManager({
+    modals: createModalManager(),
     selectedTabId: () => selectedTabId.peek(),
   });
   const audioPlayback = createAudioPlaybackManager();

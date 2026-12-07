@@ -79,8 +79,13 @@ import {
 } from "../components/YourContentPane/YourContentPane";
 import {
   buildCustomizationTutorialSteps,
-  openCustomizationEditPane,
+  customizationEditorPaneOptions,
 } from "../components/CustomizationEditPane/CustomizationEditPane";
+import { CUSTOMIZATION_EDIT_PANE_ID } from "../components/CustomizationEditPane/CustomizationCard";
+import {
+  parseCustomizationEditorSection,
+  type CustomizationEditorSection,
+} from "../components/CustomizationEditPane/customizationEditorSections";
 import {
   PLAYLIST_HISTORY_PANE_ID,
   PlaylistHistoryPane,
@@ -685,6 +690,8 @@ export interface SeedBibleState {
   audioPlayback: AudioPlaybackManager;
   /** Saved photos the user has uploaded, for reuse as covers and later features. */
   gallery: UserGalleryManager;
+  /** Extensions the user has published to their account from the CLI. */
+  publishedExtensions: PublishedExtensionsManager;
   /** Aggregated computed app state and top-level UI actions. */
   app: AppState;
   /** Extension loading and runtime manager. */
@@ -744,6 +751,35 @@ export interface SeedBibleState {
   openExtensions: (extensionId?: string | null) => void;
   /** Closes the Extensions page (clears `extensions` and `extension`). */
   closeExtensions: () => void;
+
+  /**
+   * The Custom Branding open in the full-screen editor, or null. Reflected in
+   * the URL as `?edit-branding=<id>`.
+   */
+  customizationEditorId: ReadonlySignal<string | null>;
+  /**
+   * The editor's screen (`?branding-section=`), with the theme being edited
+   * in `customizations.editingVariantId` (`?branding-theme=`). Null is the
+   * section list on a phone, and General on a wider screen.
+   */
+  customizationEditorSection: ReadonlySignal<CustomizationEditorSection | null>;
+  /**
+   * Where the editor's back button leads once it's left, when it was opened
+   * from another screen; null otherwise.
+   */
+  customizationEditorBack: ReadonlySignal<(() => void) | null>;
+  /**
+   * Opens the full-screen editor on a Custom Branding. `onBack` reopens the
+   * screen it was opened from, for the editor's back button.
+   */
+  openCustomizationEditor: (
+    id: string,
+    options?: { onBack?: () => void }
+  ) => void;
+  /** Moves the open editor to another screen. */
+  showCustomizationEditorSection: (
+    section: CustomizationEditorSection | null
+  ) => void;
 
   /** True when the Profile screen is showing. */
   isProfileOpen: ReadonlySignal<boolean>;
@@ -813,6 +849,10 @@ import {
   createUserGalleryManager,
   type UserGalleryManager,
 } from "./UserGalleryManager";
+import {
+  createPublishedExtensionsManager,
+  type PublishedExtensionsManager,
+} from "./PublishedExtensionsManager";
 import {
   createTextToSpeechManager,
   type TextToSpeechManager,
@@ -1067,6 +1107,7 @@ export function createSeedBibleState(
   const discover = createDiscoverManager({
     selectedTabId: () => tabs.selectedTabId.peek(),
     isCompactReader: () => isCompactReader.peek(),
+    modals,
   });
   const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
   const customContent = createCustomContentManager({
@@ -1074,7 +1115,6 @@ export function createSeedBibleState(
     login,
     customizations,
     discover,
-    modals,
     chats,
     // Set at build time; without it bulk import is off and publishing
     // happens in the browser.
@@ -1225,10 +1265,18 @@ export function createSeedBibleState(
   effect(() => {
     const active = customizations.activeCustomization.value;
     const targetIds = active ? customizations.activeExtensionIds.value : null;
+    const setUrls = customizations.activeExtensionSetUrls.value;
     if (targetIds === null && !hasEnteredCustomizationExtensionMode) {
       return;
     }
-    const key = targetIds === null ? "default" : [...targetIds].sort().join("");
+    const key =
+      targetIds === null
+        ? "default"
+        : JSON.stringify([
+            active?.id,
+            [...targetIds].sort(),
+            [...setUrls].sort(),
+          ]);
     if (key === previousExtensionTargetKey) {
       return;
     }
@@ -1236,7 +1284,10 @@ export function createSeedBibleState(
     if (targetIds !== null) {
       hasEnteredCustomizationExtensionMode = true;
     }
-    void extensions.reconcileInstalledExtensions(targetIds);
+    void extensions.reconcileInstalledExtensions(targetIds, {
+      extensionSetUrls: setUrls,
+      scope: active?.id,
+    });
   });
   const search = createSearchManager();
 
@@ -1403,6 +1454,73 @@ export function createSeedBibleState(
     });
   };
 
+  // The full-screen Custom Branding editor, bound to `?edit-branding=<id>`
+  // and `?branding-section=`. Kept out of SSR like Profile below: it renders
+  // account data.
+  const editorUrl = import.meta.env.SSR ? null : navigation.currentUrl.value;
+  const customizationEditorIdSignal = signal<string | null>(
+    editorUrl?.searchParams.get("edit-branding") ?? null
+  );
+  const customizationEditorSectionSignal =
+    signal<CustomizationEditorSection | null>(
+      parseCustomizationEditorSection(
+        editorUrl?.searchParams.get("branding-section") ?? null
+      )
+    );
+  if (customizationEditorSectionSignal.peek() === "theme") {
+    customizations.editingVariantId.value =
+      editorUrl?.searchParams.get("branding-theme") ?? null;
+  }
+  const customizationEditorBackSignal = signal<(() => void) | null>(null);
+  const customizationEditorId = computed(
+    () => customizationEditorIdSignal.value
+  );
+  const customizationEditorSection = computed(() => {
+    const id = customizationEditorIdSignal.value;
+    const section = customizationEditorSectionSignal.value;
+    if (!id || section !== "theme") {
+      return id ? section : null;
+    }
+    // A link to a theme that isn't named, or no longer exists (an old link
+    // after the theme was deleted), shows the theme list rather than an empty
+    // theme editor. Until the draft loads there's no telling, so it waits.
+    const variantId = customizations.editingVariantId.value;
+    const editing = customizations.editingCustomization.value;
+    const missing =
+      !variantId ||
+      (editing?.id === id &&
+        !editing.variants.some((variant) => variant.id === variantId));
+    return missing ? "themes" : section;
+  });
+  const customizationEditorBack = computed(
+    () => customizationEditorBackSignal.value
+  );
+  const openCustomizationEditor = (
+    id: string,
+    options?: { onBack?: () => void }
+  ) => {
+    if (today.isOpen.peek()) {
+      today.close();
+    }
+    batch(() => {
+      customizationEditorIdSignal.value = id;
+      customizationEditorSectionSignal.value = null;
+      customizationEditorBackSignal.value = options?.onBack ?? null;
+    });
+  };
+  const showCustomizationEditorSection = (
+    section: CustomizationEditorSection | null
+  ) => {
+    customizationEditorSectionSignal.value = section;
+  };
+  const closeCustomizationEditor = () => {
+    batch(() => {
+      customizationEditorIdSignal.value = null;
+      customizationEditorSectionSignal.value = null;
+      customizationEditorBackSignal.value = null;
+    });
+  };
+
   // The Profile screen. Two-way bound to `?profile=open` so it can be
   // deep-linked and so the browser's back button leaves it, mirroring Today.
   //
@@ -1515,6 +1633,43 @@ export function createSeedBibleState(
         extensionsPageEntry.value = newValue;
       },
     },
+    "edit-branding": {
+      get value() {
+        return customizationEditorIdSignal.value;
+      },
+      set value(newValue) {
+        customizationEditorIdSignal.value = newValue;
+      },
+    },
+    "branding-section": {
+      get value() {
+        return customizationEditorSection.value;
+      },
+      set value(newValue) {
+        customizationEditorSectionSignal.value =
+          parseCustomizationEditorSection(newValue);
+      },
+    },
+    "branding-theme": {
+      get value() {
+        return customizationEditorSection.value === "theme"
+          ? customizations.editingVariantId.value
+          : null;
+      },
+      set value(newValue) {
+        // Leaving a theme is the section changing; the theme being edited is
+        // still worth keeping until another is chosen. Arriving at another one
+        // (Back or Forward between two themes) previews it in the app, as
+        // opening it from the theme list does.
+        if (
+          newValue !== null &&
+          newValue !== customizations.editingVariantId.peek()
+        ) {
+          customizations.editingVariantId.value = newValue;
+          void customizations.selectActiveVariant(newValue);
+        }
+      },
+    },
     "edit-profile": {
       get value() {
         return editProfileOpen.value ? "open" : null;
@@ -1554,6 +1709,12 @@ export function createSeedBibleState(
     friendReads,
   });
   const gallery = createUserGalleryManager(os, login);
+  const publishedExtensions = createPublishedExtensionsManager({
+    os,
+    login,
+    navigation,
+    recordsEndpoint: os.client.endpoint,
+  });
   const textToSpeech = createTextToSpeechManager();
   const audioPlayback = createAudioPlaybackManager();
 
@@ -4134,6 +4295,7 @@ export function createSeedBibleState(
     readingPlans,
     playlists,
     gallery,
+    publishedExtensions,
     textToSpeech,
     audioPlayback,
     tutorial,
@@ -4155,6 +4317,11 @@ export function createSeedBibleState(
     extensionsPageEntryId,
     openExtensions,
     closeExtensions,
+    customizationEditorId,
+    customizationEditorSection,
+    customizationEditorBack,
+    openCustomizationEditor,
+    showCustomizationEditorSection,
     isProfileOpen,
     openProfile,
     closeProfile,
@@ -4360,6 +4527,7 @@ export function createSeedBibleState(
       theme={themeManager.currentTheme}
       isMobile={isMobile}
       bookmarks={bookmarks.bookmarks}
+      customization={customizations.activeCustomization}
       onOpenPassage={(target) => openTodayPassage(state, today, target)}
       onOpenBookSelector={openTodayBookSelector}
       onTakeTour={() => tutorial.acceptPrompt()}
@@ -4593,12 +4761,10 @@ export function createSeedBibleState(
     closeProfile();
     void playlists.createNewPlaylist(undefined, { onBack: openYourContent });
   };
-  // The customization editor is a side pane beside the reader, so the
-  // fullscreen screens above it close first, as for the playlist editor.
   const editCustomizationFromContent = (customizationId: string) => {
     closeYourContent();
     closeProfile();
-    openCustomizationEditPane(state, customizationId);
+    openCustomizationEditor(customizationId, { onBack: openYourContent });
   };
   const createCustomizationFromContent = async () => {
     closeYourContent();
@@ -4618,7 +4784,7 @@ export function createSeedBibleState(
       );
       return;
     }
-    openCustomizationEditPane(state, created.id);
+    openCustomizationEditor(created.id, { onBack: openYourContent });
     // First-time-only overview: the customization name and logo, then a
     // deep-linked tour of the new theme's editor sections.
     tutorial.startContextual(
@@ -4813,6 +4979,68 @@ export function createSeedBibleState(
     if (!paneOpen && isExtensionsOpen.peek()) {
       closeExtensions();
     }
+  });
+
+  effect(() => {
+    if (customizationEditorIdSignal.value) {
+      panes.openPane(customizationEditorPaneOptions(state));
+    } else {
+      panes.closePane(CUSTOMIZATION_EDIT_PANE_ID); // no-op when already closed
+    }
+  });
+
+  effect(() => {
+    const paneOpen = panes.panes.value.some(
+      (pane) => pane.id === CUSTOMIZATION_EDIT_PANE_ID
+    );
+    if (!paneOpen && customizationEditorIdSignal.peek()) {
+      closeCustomizationEditor();
+    }
+  });
+
+  // The full-screen editor covers the screen that normally loads the list,
+  // so a link or reload straight to the editor loads it here instead.
+  effect(() => {
+    const id = customizationEditorIdSignal.value;
+    if (!id || !login.userId.value) {
+      return;
+    }
+    untracked(() => {
+      const known = customizations.customizations
+        .peek()
+        .some((customization) => customization.id === id);
+      if (!known && !customizations.isLoading.peek()) {
+        void customizations.load();
+      }
+    });
+  });
+
+  // Seeds the draft once the Custom Branding is known, which on a link
+  // straight to the editor is only after the list has loaded.
+  effect(() => {
+    const id = customizationEditorIdSignal.value;
+    const known = customizations.customizations.value.some(
+      (customization) => customization.id === id
+    );
+    if (!id || !known) {
+      return;
+    }
+    const editing = customizations.editingCustomization.peek();
+    if (editing?.id === id) {
+      return;
+    }
+    untracked(() => {
+      // Read first: stopping the other draft clears it.
+      const variantId = customizations.editingVariantId.peek();
+      if (editing) {
+        customizations.stopEditing();
+      }
+      customizations.startEditing(id);
+      if (customizationEditorSectionSignal.peek() === "theme" && variantId) {
+        customizations.editingVariantId.value = variantId;
+        void customizations.selectActiveVariant(variantId);
+      }
+    });
   });
 
   const renderAboutPane = () => <AboutPage state={state} />;

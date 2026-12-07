@@ -1,10 +1,8 @@
 import type { DiscoverContentResult } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
 import { registerExtension, type SeedBibleState } from "seed-bible";
-import { PlaylistLinkContent } from "seed-bible/components";
 import {
   findBibleProjectContentForChapter,
   findDiscoveredContentForChapter,
-  playsInline,
 } from "./discoveredContent";
 
 export default function initDefaultContentExtension() {
@@ -24,24 +22,7 @@ export default function initDefaultContentExtension() {
               reference,
               author: item.author,
               image: item.imageUrl,
-              onClick: () => {
-                if (playsInline(item)) {
-                  context.discover.playInline({
-                    id: `discovered-content-${item.id}`,
-                    title: item.title,
-                    url: item.url,
-                    author: item.author,
-                  });
-                  return;
-                }
-                context.modals.openModal({
-                  id: `discovered-content-${item.id}`,
-                  title: item.title,
-                  content: () => (
-                    <PlaylistLinkContent url={item.url} title={item.title} />
-                  ),
-                });
-              },
+              media: { url: item.url, playInline: item.playInline },
             })
           );
         },
@@ -65,15 +46,7 @@ export default function initDefaultContentExtension() {
               },
               author: "Bible Project",
               image: item.video.images.medium,
-              // Always a video file, so it always plays inline.
-              onClick: () => {
-                context.discover.playInline({
-                  id: `bible-project-content-${item.video.id}`,
-                  title: item.section_title,
-                  url: item.video.paths.mp4,
-                  author: "Bible Project",
-                });
-              },
+              media: { url: item.video.paths.mp4 },
             })
           );
         },

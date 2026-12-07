@@ -5,29 +5,7 @@
  */
 .sb-extensions-page {
   --sb-extensions-page-border: var(--sb-divider-color);
-  --sb-extensions-page-muted: color-mix(
-    in srgb,
-    var(--sb-font-color),
-    transparent 30%
-  );
-  box-sizing: border-box;
-  height: 100%;
-  overflow-y: auto;
-  position: relative;
-  padding: 1.75rem 2rem 3.5rem;
-  color: var(--sb-font-color);
-}
-
-/* The reader toolbar floats over the bottom of the pane, so leave room to
-   scroll the last card clear of it. On phones the pane already stops above it
-   (see PaneLayout.css). */
-:where(html:not([data-sb-app-layout="mobile"])) .sb-extensions-page {
-  padding-bottom: var(--sb-reader-bottom-inset, 6rem);
-}
-
-.sb-extensions-page > * {
-  max-width: 80rem;
-  margin-inline: auto;
+  --sb-extensions-page-muted: var(--sb-section-page-muted);
 }
 
 .sb-extensions-page-toolbar {
@@ -49,79 +27,7 @@
   gap: 1rem;
 }
 
-.sb-extensions-page-columns {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 2rem;
-}
-
-.sb-extensions-page-filters {
-  flex: 1 1 12.5rem;
-  max-width: 15rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.sb-extensions-page-filter {
-  min-height: 2.75rem;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0 0.875rem;
-  border: none;
-  border-radius: var(--sb-radius-lg);
-  background: transparent;
-  color: var(--sb-font-color);
-  font-family: inherit;
-  font-size: var(--sb-font-size-15);
-  text-align: start;
-  cursor: pointer;
-}
-
-.sb-extensions-page-filter:hover {
-  background: color-mix(in srgb, var(--sb-font-color), transparent 94%);
-}
-
-.sb-extensions-page-filter[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--sb-primary-color), transparent 85%);
-  color: color-mix(in srgb, var(--sb-primary-color), var(--sb-font-color) 40%);
-  font-weight: 600;
-}
-
-.sb-extensions-page-filter-count {
-  font-size: var(--sb-font-size-13);
-  color: var(--sb-extensions-page-muted);
-}
-
-.sb-extensions-page-filter[aria-pressed="true"]
-  .sb-extensions-page-filter-count {
-  color: inherit;
-}
-
-.sb-extensions-page-filters-divider {
-  width: 100%;
-  margin: 0.625rem 0;
-  border: none;
-  border-top: 1px solid var(--sb-extensions-page-border);
-}
-
-.sb-extensions-page-filters-title {
-  padding: 0 0.875rem 0.25rem;
-  font-size: var(--sb-font-size-12);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--sb-extensions-page-muted);
-}
-
 .sb-extensions-page-main {
-  flex: 999 1 35rem;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
   gap: 1.75rem;
 }
 

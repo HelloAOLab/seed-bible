@@ -194,7 +194,7 @@ function createMockState(
     new Set(overrides.openThreadIds ?? [])
   );
   const readingPlansForChapter = overrides.readingPlansForChapter ?? [];
-  const discover = createDiscoverManager();
+  const discover = createDiscoverManager({ modals: createModalManager() });
   for (const definition of overrides.contentTypes ?? []) {
     discover.registerContentType(definition);
   }

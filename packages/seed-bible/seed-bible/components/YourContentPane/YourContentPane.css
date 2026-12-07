@@ -52,13 +52,8 @@
   margin: var(--sb-content-padding);
 }
 
-/* ------------------------------------------------------------------- chips */
+/* ----------------------------------------------------------------- toolbar */
 
-/*
- * The chip strip scrolls sideways rather than wrapping — with six filters it
- * would otherwise take two lines on a narrow phone and push the first section
- * below the fold.
- */
 .sb-content-toolbar {
   display: flex;
   align-items: center;
@@ -78,11 +73,9 @@
 }
 
 .sb-content-filters {
-  flex: 1;
-  --sb-filter-pills-font-size: var(--sb-font-size-14);
-  --sb-filter-pills-padding: 7px 16px;
-  --sb-filter-pills-background: var(--sb-content-surface-strong);
-  --sb-filter-pills-selected-background: var(--sb-content-accent);
+  flex: 0 1 auto;
+  --sb-text-input-border-color: transparent;
+  --sb-text-input-hover-border-color: transparent;
 }
 
 /* ---------------------------------------------------------------- sections */
@@ -609,4 +602,20 @@
 .sb-images-usage-list {
   margin: 0 0 12px;
   padding-inline-start: 20px;
+}
+
+/* ------------------------------------------------------ published extensions */
+
+.sb-content-extension-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--sb-content-muted);
+  font-size: var(--sb-font-size-13);
+}
+
+.sb-content-extension-version {
+  color: var(--sb-content-muted);
+  font-size: var(--sb-font-size-12);
 }
