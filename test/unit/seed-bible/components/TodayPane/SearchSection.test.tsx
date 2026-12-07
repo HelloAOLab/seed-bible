@@ -3,7 +3,13 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal, type Signal } from "@preact/signals";
 import { SearchSection } from "@packages/seed-bible/seed-bible/components/TodayPane/SearchSection";
-import type { VerseSearchResult } from "@packages/seed-bible/seed-bible/managers/TodayManager";
+import {
+  createDiscoverManager,
+  type DiscoverManager,
+  type DiscoverSearchContext,
+  type DiscoverSearchResult,
+  type DiscoverVerseResult,
+} from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
 import { todayStub } from "../../testUtils/todayStubs";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
@@ -24,15 +30,13 @@ function deferred<T>() {
 }
 
 function makeVerse(
-  overrides: Partial<VerseSearchResult> = {}
-): VerseSearchResult {
+  overrides: Partial<Omit<DiscoverVerseResult, "type">> = {}
+): DiscoverVerseResult {
   return {
-    id: "1",
+    type: "verse",
     translationId: "AAB",
-    bookId: "JHN",
-    chapterNumber: 3,
-    verseNumber: 16,
-    reference: "John 3:16",
+    reference: { book: "JHN", chapter: 3, verse: 16 },
+    label: "John 3:16",
     text: "For God so loved...",
     ...overrides,
   };
@@ -40,7 +44,11 @@ function makeVerse(
 
 describe("SearchSection", () => {
   let container: HTMLDivElement;
-  let searchVerses: Mock;
+  let discover: DiscoverManager;
+  /** The verse provider's `search`, which each test answers as it needs. */
+  let searchVerses: Mock<
+    (context: DiscoverSearchContext) => Promise<DiscoverSearchResult[]>
+  >;
   let onOpenBookSelector: Mock;
   let onOpenPassage: Mock;
   let isMobile: Signal<boolean>;
@@ -49,7 +57,15 @@ describe("SearchSection", () => {
     container = document.createElement("div");
     document.body.appendChild(container);
     vi.useFakeTimers();
-    searchVerses = vi.fn(async () => [] as VerseSearchResult[]);
+    searchVerses = vi.fn(async () => []);
+    discover = createDiscoverManager({ modals: { openModal: vi.fn() } });
+    discover.registerDiscoverProvider({
+      id: "verses",
+      title: "Verses",
+      description: "",
+      discover: () => [],
+      search: searchVerses,
+    });
     onOpenBookSelector = vi.fn();
     onOpenPassage = vi.fn();
     isMobile = signal(false);
@@ -66,7 +82,17 @@ describe("SearchSection", () => {
     act(() =>
       render(
         <SearchSection
-          today={todayStub({ searchVerses })}
+          today={todayStub({
+            search: (query, abort) =>
+              discover.search({
+                query,
+                translationId: "AAB",
+                language: "eng",
+                signal: abort,
+              }),
+            bookNames: signal(new Map([["GEN", "Genesis"]])),
+          })}
+          discover={discover}
           isMobile={isMobile}
           onOpenBookSelector={onOpenBookSelector}
           onOpenPassage={onOpenPassage}
@@ -257,8 +283,8 @@ describe("SearchSection", () => {
 
     it("renders a result row per hit, with its reference and text", async () => {
       searchVerses.mockResolvedValue([
-        makeVerse({ id: "1", reference: "John 3:16", text: "For God..." }),
-        makeVerse({ id: "2", reference: "Genesis 1:1", text: "In the..." }),
+        makeVerse({ label: "John 3:16", text: "For God..." }),
+        makeVerse({ label: "Genesis 1:1", text: "In the..." }),
       ]);
       setup();
 
@@ -296,7 +322,11 @@ describe("SearchSection", () => {
       await search("ge");
 
       expect(searchVerses).toHaveBeenCalledTimes(1);
-      expect(searchVerses).toHaveBeenCalledWith("ge");
+      expect(searchVerses.mock.calls[0]![0]).toMatchObject({
+        query: "ge",
+        translationId: "AAB",
+        language: "eng",
+      });
     });
 
     it("surfaces the message when the search rejects with an Error", async () => {
@@ -318,7 +348,7 @@ describe("SearchSection", () => {
       await search("gen");
 
       expect(q(".sb-today-searchbar-status-error")!.textContent).toBe(
-        "Unable to search verses."
+        "Search isn't working right now."
       );
     });
 
@@ -327,31 +357,31 @@ describe("SearchSection", () => {
     // passes even with the request-id guard removed — the shape these tests had
     // before they were mutation-checked.
     it("ignores a stale (superseded) response", async () => {
-      const stale = deferred<VerseSearchResult[]>();
-      const fresh = deferred<VerseSearchResult[]>();
+      const stale = deferred<DiscoverSearchResult[]>();
+      const fresh = deferred<DiscoverSearchResult[]>();
       searchVerses
         .mockReturnValueOnce(stale.promise)
         .mockReturnValueOnce(fresh.promise);
       setup();
 
-      // Type "a" and fire its debounce → searchVerses("a") is pending.
+      // Type "a" and fire its debounce → the search for "a" is pending.
       typeQuery("a");
       act(() => void vi.advanceTimersByTime(DEBOUNCE_MS));
       // Supersede it → bumps the request id; fire that debounce too.
       typeQuery("b");
       act(() => void vi.advanceTimersByTime(DEBOUNCE_MS));
 
-      fresh.resolve([makeVerse({ reference: "Fresh" })]);
+      fresh.resolve([makeVerse({ label: "Fresh" })]);
       await flush();
-      stale.resolve([makeVerse({ reference: "Stale" })]);
+      stale.resolve([makeVerse({ label: "Stale" })]);
       await flush();
 
       expect(resultRefs()).toEqual(["Fresh"]);
     });
 
     it("ignores a stale rejection without surfacing its error", async () => {
-      const stale = deferred<VerseSearchResult[]>();
-      const fresh = deferred<VerseSearchResult[]>();
+      const stale = deferred<DiscoverSearchResult[]>();
+      const fresh = deferred<DiscoverSearchResult[]>();
       searchVerses
         .mockReturnValueOnce(stale.promise)
         .mockReturnValueOnce(fresh.promise);
@@ -362,7 +392,7 @@ describe("SearchSection", () => {
       typeQuery("b");
       act(() => void vi.advanceTimersByTime(DEBOUNCE_MS));
 
-      fresh.resolve([makeVerse({ reference: "Fresh" })]);
+      fresh.resolve([makeVerse({ label: "Fresh" })]);
       await flush();
       stale.reject(new Error("stale failure"));
       await flush();
@@ -386,10 +416,100 @@ describe("SearchSection", () => {
     });
   });
 
+  describe("several providers", () => {
+    it("lists each kind of result under its own heading, providers in registration order", async () => {
+      discover.registerDiscoverProvider({
+        id: "extension",
+        title: "Sermons",
+        description: "",
+        discover: () => [],
+        search: () => [
+          {
+            type: "content",
+            title: "Born again",
+            description: "A sermon on John 3",
+            reference: { book: "JHN", chapter: 3 },
+          },
+        ],
+      });
+      searchVerses.mockResolvedValue([makeVerse()]);
+      setup();
+
+      await search("john");
+
+      const headings = Array.from(qa(".sb-today-searchbar-section-title")).map(
+        (el) => el.textContent
+      );
+      expect(headings).toEqual(["Verses", "Sermons"]);
+      expect(resultRefs()).toEqual(["John 3:16", "Born again"]);
+    });
+
+    it("keeps registration order when a later provider answers first", async () => {
+      const verses = deferred<DiscoverSearchResult[]>();
+      searchVerses.mockReturnValue(verses.promise);
+      discover.registerDiscoverProvider({
+        id: "extension",
+        title: "Sermons",
+        description: "",
+        discover: () => [],
+        search: () => [
+          {
+            type: "content",
+            title: "Born again",
+            description: "",
+            reference: { book: "JHN", chapter: 3 },
+          },
+        ],
+      });
+      setup();
+
+      await search("john");
+      expect(resultRefs()).toEqual(["Born again"]);
+      verses.resolve([makeVerse()]);
+      await flush();
+
+      expect(resultRefs()).toEqual(["John 3:16", "Born again"]);
+    });
+
+    it("still shows what one provider found when another fails", async () => {
+      discover.registerDiscoverProvider({
+        id: "broken",
+        title: "Broken",
+        description: "",
+        discover: () => [],
+        search: () => {
+          throw new Error("broken provider");
+        },
+      });
+      searchVerses.mockResolvedValue([makeVerse()]);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      setup();
+
+      await search("john");
+
+      expect(resultRefs()).toEqual(["John 3:16"]);
+      expect(q(".sb-today-searchbar-status-error")).toBeNull();
+    });
+
+    it("tells the superseded search's providers to stop", async () => {
+      const pending = deferred<DiscoverSearchResult[]>();
+      searchVerses.mockReturnValueOnce(pending.promise);
+      setup();
+
+      await search("a");
+      const first = searchVerses.mock.calls[0]![0];
+      expect(first.signal.aborted).toBe(false);
+
+      typeQuery("ab");
+
+      expect(first.signal.aborted).toBe(true);
+    });
+  });
+
   describe("choosing a result", () => {
     it("opens the verse and clears the box", async () => {
       searchVerses.mockResolvedValue([
-        makeVerse({ bookId: "GEN", chapterNumber: 1, verseNumber: 5 }),
+        makeVerse({ reference: { book: "GEN", chapter: 1, verse: 5 } }),
       ]);
       setup();
       await search("gen");
@@ -406,9 +526,9 @@ describe("SearchSection", () => {
       expect(dropdown()).toBeNull();
     });
 
-    it("leaves the verse unset when the hit has no verse number", async () => {
+    it("opens a book found without a chapter at its first chapter", async () => {
       searchVerses.mockResolvedValue([
-        makeVerse({ bookId: "PSA", chapterNumber: 23, verseNumber: null }),
+        { type: "book", translationId: "AAB", book: "PSA", name: "Psalms" },
       ]);
       setup();
       await search("psa");
@@ -417,9 +537,51 @@ describe("SearchSection", () => {
 
       expect(onOpenPassage).toHaveBeenCalledWith({
         bookId: "PSA",
-        chapter: 23,
+        chapter: 1,
         verse: undefined,
         translationId: "AAB",
+      });
+    });
+
+    it("runs a content result's own action instead of opening its passage", async () => {
+      const onClick = vi.fn();
+      searchVerses.mockResolvedValue([
+        {
+          type: "content",
+          title: "Born again",
+          description: "",
+          reference: { book: "JHN", chapter: 3 },
+          onClick,
+        },
+      ]);
+      setup();
+      await search("john");
+
+      act(() => q<HTMLButtonElement>(".sb-today-searchbar-result")!.click());
+
+      expect(onClick).toHaveBeenCalledTimes(1);
+      expect(onOpenPassage).not.toHaveBeenCalled();
+    });
+
+    it("opens a cross reference at the passage it points to, named by the reader's books", async () => {
+      searchVerses.mockResolvedValue([
+        {
+          type: "cross-reference",
+          reference: { book: "JHN", chapter: 1, verse: 1 },
+          crossReference: { book: "GEN", chapter: 1, verse: 1 },
+        },
+      ]);
+      setup();
+      await search("beginning");
+
+      expect(resultRefs()).toEqual(["Genesis 1:1"]);
+      act(() => q<HTMLButtonElement>(".sb-today-searchbar-result")!.click());
+
+      expect(onOpenPassage).toHaveBeenCalledWith({
+        bookId: "GEN",
+        chapter: 1,
+        verse: 1,
+        translationId: undefined,
       });
     });
   });

@@ -1,6 +1,6 @@
 import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import { useSignal, type ReadonlySignal } from "@preact/signals";
-import { useRef, useEffect } from "preact/hooks";
+import { useRef } from "preact/hooks";
 import { TitledSection } from "./TitledSection";
 import { useClickOutside } from "../useClickOutside";
 import { SeedBibleIcon } from "../icons";
@@ -9,11 +9,20 @@ import { useI18n } from "../../i18n";
 import type {
   TodayManager,
   TodayPassageTarget,
-  VerseSearchResult,
 } from "../../managers/TodayManager";
+import type { DiscoverManager } from "../../managers/DiscoverManager";
+import {
+  buildSearchSections,
+  type SearchEntry,
+} from "../SearchResults/searchEntries";
+import {
+  searchFailure,
+  useProviderSearch,
+} from "../SearchResults/useProviderSearch";
 
 export const SearchSection = (props: {
   today: TodayManager;
+  discover: Pick<DiscoverManager, "providers" | "contentTypes">;
   isMobile: ReadonlySignal<boolean>;
   onOpenBookSelector: () => void;
   onOpenPassage: (target: TodayPassageTarget) => void;
@@ -44,103 +53,69 @@ export const SearchSection = (props: {
           />
           {t("books", { defaultValue: "Books" })}
         </button>
-        <VerseSearch today={props.today} onOpenPassage={props.onOpenPassage} />
+        <ProviderSearch
+          today={props.today}
+          discover={props.discover}
+          onOpenPassage={props.onOpenPassage}
+        />
       </div>
     </TitledSection>
   );
 };
 
-const DEBOUNCE_MS = 180;
-
-function VerseSearch(props: {
+function ProviderSearch(props: {
   today: TodayManager;
+  discover: Pick<DiscoverManager, "providers" | "contentTypes">;
   onOpenPassage: (target: TodayPassageTarget) => void;
 }) {
-  const { searchVerses } = props.today;
+  const { today, discover } = props;
   const { t } = useI18n();
 
-  const query = useSignal("");
-  const results = useSignal<VerseSearchResult[]>([]);
-  const loading = useSignal(false);
-  const error = useSignal<string | null>(null);
+  const search = useProviderSearch(today.search);
   const isOpen = useSignal(false);
-
   const containerRef = useRef<HTMLDivElement | null>(null);
-
-  // `latestRequestRef` guards against out-of-order responses; `debounceTimeoutRef`
-  // coalesces keystrokes into a single search.
-  const latestRequestRef = useRef(0);
-  const debounceTimeoutRef = useRef<number | null>(null);
 
   useClickOutside([containerRef], () => {
     isOpen.value = false;
   });
 
-  useEffect(() => {
-    return () => {
-      if (debounceTimeoutRef.current !== null) {
-        window.clearTimeout(debounceTimeoutRef.current);
-      }
-    };
-  }, []);
-
   const runSearch = (nextQuery: string) => {
-    query.value = nextQuery;
+    search.setQuery(nextQuery);
     isOpen.value = true;
-
-    if (debounceTimeoutRef.current !== null) {
-      window.clearTimeout(debounceTimeoutRef.current);
-      debounceTimeoutRef.current = null;
-    }
-
-    const trimmed = nextQuery.trim();
-    const requestId = ++latestRequestRef.current;
-
-    if (!trimmed) {
-      results.value = [];
-      loading.value = false;
-      error.value = null;
-      return;
-    }
-
-    loading.value = true;
-    error.value = null;
-
-    debounceTimeoutRef.current = window.setTimeout(() => {
-      searchVerses(trimmed)
-        .then((found) => {
-          if (latestRequestRef.current !== requestId) return;
-          results.value = found;
-          loading.value = false;
-        })
-        .catch((err: unknown) => {
-          if (latestRequestRef.current !== requestId) return;
-          results.value = [];
-          loading.value = false;
-          error.value =
-            err instanceof Error ? err.message : "Unable to search verses.";
-        });
-    }, DEBOUNCE_MS);
   };
 
-  const handleSelect = (result: VerseSearchResult) => {
+  const handleSelect = (entry: SearchEntry) => {
     // Clear the query before leaving, so reopening Today shows an empty box.
     runSearch("");
     isOpen.value = false;
+    if (entry.onSelect) {
+      entry.onSelect();
+      return;
+    }
+    if (!entry.passage) return;
     props.onOpenPassage({
-      bookId: result.bookId,
-      chapter: result.chapterNumber,
-      verse: result.verseNumber ?? undefined,
-      translationId: result.translationId,
+      bookId: entry.passage.book,
+      chapter: entry.passage.chapter ?? 1,
+      verse: entry.passage.verse,
+      translationId: entry.passage.translationId,
     });
   };
 
-  const showDropdown = isOpen.value && query.value.trim().length > 0;
+  const bookNames = today.bookNames.value;
+  const sections = buildSearchSections(search.answers.value, {
+    providers: discover.providers.value,
+    contentTypes: discover.contentTypes.value,
+    bookName: (bookId) => bookNames.get(bookId) ?? bookId,
+    t,
+  });
+  const loading = search.loading.value;
+  const failure = loading ? null : searchFailure(search.answers.value);
+  const showDropdown = isOpen.value && search.query.value.trim().length > 0;
 
   return (
     <div className="sb-today-searchbar" ref={containerRef}>
       <SearchBar
-        value={query.value}
+        value={search.query.value}
         onInput={runSearch}
         onFocus={() => {
           isOpen.value = true;
@@ -151,7 +126,32 @@ function VerseSearch(props: {
       />
       {showDropdown && (
         <div className="sb-today-searchbar-dropdown">
-          {loading.value && (
+          {sections.map((section) => (
+            <div key={section.key} className="sb-today-searchbar-section">
+              <div className="sb-today-searchbar-section-title">
+                {section.title}
+              </div>
+              {section.entries.map((entry) => (
+                <button
+                  key={entry.key}
+                  type="button"
+                  className="sb-today-searchbar-result"
+                  onClick={() => handleSelect(entry)}
+                >
+                  <span className="sb-today-searchbar-result-ref">
+                    {entry.title}
+                  </span>
+                  {entry.text ? (
+                    <span className="sb-today-searchbar-result-text">
+                      {entry.text}
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          ))}
+
+          {loading && (
             <div className="sb-today-searchbar-status">
               <LoadingStatus>
                 {t("searching", { defaultValue: "Searching..." })}
@@ -159,37 +159,23 @@ function VerseSearch(props: {
             </div>
           )}
 
-          {!loading.value && error.value && (
+          {failure !== null && (
             <div className="sb-today-searchbar-status sb-today-searchbar-status-error">
-              {error.value}
+              {failure instanceof Error
+                ? failure.message
+                : t("search-failed", {
+                    defaultValue: "Search isn't working right now.",
+                  })}
             </div>
           )}
 
-          {!loading.value && !error.value && results.value.length === 0 && (
+          {!loading && failure === null && sections.length === 0 && (
             <div className="sb-today-searchbar-status">
               {t("no-search-results", {
                 defaultValue: "No matching verses.",
               })}
             </div>
           )}
-
-          {!loading.value &&
-            !error.value &&
-            results.value.map((result) => (
-              <button
-                key={result.id}
-                type="button"
-                className="sb-today-searchbar-result"
-                onClick={() => handleSelect(result)}
-              >
-                <span className="sb-today-searchbar-result-ref">
-                  {result.reference}
-                </span>
-                <span className="sb-today-searchbar-result-text">
-                  {result.text}
-                </span>
-              </button>
-            ))}
         </div>
       )}
     </div>

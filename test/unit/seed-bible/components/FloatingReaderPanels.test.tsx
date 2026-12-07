@@ -352,6 +352,182 @@ describe("FloatingReaderPanels search panel", () => {
   });
 });
 
+describe("FloatingReaderPanels search results", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    // jsdom has no layout, so no scrollIntoView for the highlighted result.
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  /** Ticks real timers inside act() until `check` passes (or gives up). */
+  async function waitFor(check: () => boolean, timeoutMs = 2000) {
+    const deadline = Date.now() + timeoutMs;
+    while (!check()) {
+      if (Date.now() > deadline) throw new Error("condition never became true");
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+    }
+  }
+
+  /**
+   * Opens search with only the given providers registered, so the test
+   * doesn't depend on the built-in ones reaching the verse index.
+   */
+  async function openSearch(
+    providers: Parameters<
+      SeedBibleState["discover"]["registerDiscoverProvider"]
+    >[0][]
+  ) {
+    const state = await createTestSeedBibleState();
+    for (const provider of state.discover.providers.peek()) {
+      state.discover.registerDiscoverProvider(provider)();
+    }
+    for (const provider of providers) {
+      state.discover.registerDiscoverProvider(provider);
+    }
+    state.sidebar.openSearchPanel();
+    act(() => {
+      render(<FloatingReaderPanels state={state} />, container);
+    });
+    return state;
+  }
+
+  function type(text: string) {
+    const input = container.querySelector<HTMLInputElement>(
+      ".sb-floating-search-panel input"
+    )!;
+    input.value = text;
+    act(() => {
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    return input;
+  }
+
+  const titles = () =>
+    Array.from(
+      container.querySelectorAll(".sb-floating-search-result-ref")
+    ).map((el) => el.textContent);
+
+  it("lists every provider's results under headings, books and verses first", async () => {
+    await openSearch([
+      {
+        id: "books",
+        title: "Books",
+        description: "",
+        discover: () => [],
+        search: ({ translationId }) => [
+          {
+            type: "book",
+            translationId,
+            book: "JHN",
+            name: "John",
+            chapter: 3,
+          },
+        ],
+      },
+      {
+        id: "verses",
+        title: "Verses",
+        description: "",
+        discover: () => [],
+        search: ({ translationId }) => [
+          {
+            type: "verse",
+            translationId,
+            reference: { book: "JHN", chapter: 3, verse: 16 },
+            label: "John 3:16",
+            text: "For God so loved the world",
+          },
+        ],
+      },
+      {
+        id: "sermons",
+        title: "Sermons",
+        description: "",
+        discover: () => [],
+        search: () => [
+          {
+            type: "content",
+            title: "Born again",
+            description: "A sermon on John 3",
+            reference: { book: "JHN", chapter: 3 },
+          },
+        ],
+      },
+    ]);
+
+    type("john 3");
+    await waitFor(() => titles().length === 3);
+
+    expect(
+      Array.from(
+        container.querySelectorAll(".sb-floating-search-section-title")
+      ).map((el) => el.textContent)
+    ).toEqual(["Books", "Verses", "Sermons"]);
+    expect(titles()).toEqual(["John 3", "John 3:16", "Born again"]);
+  });
+
+  it("runs a result's own action when it's chosen with the keyboard, and closes search", async () => {
+    const onClick = vi.fn();
+    const state = await openSearch([
+      {
+        id: "verses",
+        title: "Verses",
+        description: "",
+        discover: () => [],
+        search: ({ translationId }) => [
+          {
+            type: "verse",
+            translationId,
+            reference: { book: "JHN", chapter: 3, verse: 16 },
+            label: "John 3:16",
+            text: "For God so loved the world",
+          },
+        ],
+      },
+      {
+        id: "sermons",
+        title: "Sermons",
+        description: "",
+        discover: () => [],
+        search: () => [
+          {
+            type: "content",
+            title: "Born again",
+            description: "",
+            reference: { book: "JHN", chapter: 3 },
+            onClick,
+          },
+        ],
+      },
+    ]);
+
+    const input = type("john");
+    await waitFor(() => titles().length === 2);
+    // Down twice crosses from the verses section into the sermons one.
+    for (const key of ["ArrowDown", "ArrowDown", "Enter"]) {
+      act(() => {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true })
+        );
+      });
+    }
+
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
+  });
+});
+
 describe("ChatList", () => {
   let container: HTMLDivElement;
   let originalDateTime: unknown;

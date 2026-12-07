@@ -1164,3 +1164,26 @@
   > button {
   font-size: var(--sb-font-size-12);
 }
+
+.sb-today-container
+  .sb-today-search-container
+  .sb-today-searchbar
+  .sb-today-searchbar-dropdown
+  .sb-today-searchbar-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sb-today-container
+  .sb-today-search-container
+  .sb-today-searchbar
+  .sb-today-searchbar-dropdown
+  .sb-today-searchbar-section-title {
+  font-size: var(--sb-font-size-11);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 45%);
+  padding-inline: 0.25rem;
+}

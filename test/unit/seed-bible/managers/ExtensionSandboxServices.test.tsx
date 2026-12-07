@@ -494,6 +494,135 @@ describe("sandboxed extension services", () => {
       await vi.waitFor(() => expect(selected).toEqual(["approved"]));
     });
 
+    async function searchFor(query: string) {
+      const answers = [];
+      for await (const answer of h.host.discover.search({
+        query,
+        translationId: "BSB",
+        language: "eng",
+        signal: new AbortController().signal,
+      })) {
+        answers.push(answer);
+      }
+      return answers.flatMap((answer) => answer.results);
+    }
+
+    it("answers searches with verses, books and content, as data", async () => {
+      const selected: string[] = [];
+      const asked: unknown[] = [];
+      const { sb } = await install({
+        id: "ext.search",
+        permissions: ["reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "Probe",
+        description: "",
+        discover: () => [],
+        search: (request) => {
+          asked.push(request);
+          return [
+            {
+              type: "verse",
+              translationId: "BSB",
+              bookId: "JHN",
+              chapter: 3,
+              verse: 16,
+              reference: "John 3:16",
+              text: "For God so loved the world",
+            },
+            { type: "book", bookId: "JHN", name: "John", chapter: 3 },
+            {
+              type: "content",
+              id: "sermon",
+              title: "Born again",
+              description: "",
+              reference: { bookId: "JHN", chapter: 3 },
+            },
+          ];
+        },
+        onSelect: (resultId) => void selected.push(resultId),
+      });
+
+      const results = await searchFor("born again");
+
+      expect(asked).toEqual([
+        {
+          providerId: "p",
+          query: "born again",
+          translationId: "BSB",
+          language: "eng",
+        },
+      ]);
+      expect(results).toEqual([
+        {
+          type: "verse",
+          translationId: "BSB",
+          reference: { book: "JHN", chapter: 3, verse: 16 },
+          label: "John 3:16",
+          text: "For God so loved the world",
+        },
+        {
+          type: "book",
+          translationId: "BSB",
+          book: "JHN",
+          name: "John",
+          chapter: 3,
+        },
+        expect.objectContaining({ type: "content", title: "Born again" }),
+      ]);
+      (results[2] as { onClick: () => void }).onClick();
+      await vi.waitFor(() => expect(selected).toEqual(["sermon"]));
+    });
+
+    it("leaves a provider without `search` out of searches", async () => {
+      const { sb } = await install({
+        id: "ext.no-search",
+        permissions: ["reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "Chapter only",
+        description: "",
+        discover: () => [],
+      });
+
+      const scoped = h.host.discover.providers.value.find((provider) =>
+        provider.id.includes("ext.no-search")
+      );
+      expect(scoped).toBeDefined();
+      expect(scoped?.search).toBeUndefined();
+    });
+
+    it("shows nothing, and no error, from a search that answers with something malformed", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const { sb } = await install({
+        id: "ext.bad-search",
+        permissions: ["reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "Bad",
+        description: "",
+        discover: () => [],
+        search: () => [{ type: "verse", text: "<script>" }] as never,
+      });
+
+      const answers = [];
+      for await (const answer of h.host.discover.search({
+        query: "anything",
+        translationId: "BSB",
+        language: "eng",
+        signal: new AbortController().signal,
+      })) {
+        answers.push(answer);
+      }
+
+      expect(
+        answers.filter((answer) => answer.providerId.includes("ext.bad-search"))
+      ).toEqual([{ providerId: expect.any(String), results: [] }]);
+    });
+
     it("shows nothing from a provider that answers with something malformed", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
       const { sb } = await install({

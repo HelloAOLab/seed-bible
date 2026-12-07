@@ -625,6 +625,7 @@ discover: {
     title: string;          // 1–100 characters
     description: string;    // up to 300 characters
     discover(request: SandboxDiscoverRequest): SandboxDiscoverResult[] | Promise<SandboxDiscoverResult[]>;
+    search?(request: SandboxDiscoverSearchRequest): SandboxDiscoverSearchResult[] | Promise<SandboxDiscoverSearchResult[]>;
     onSelect?(resultId: string): void;
   }): Promise<{ unregister(): Promise<void> }>;
 };
@@ -678,6 +679,38 @@ await sb.discover.registerProvider({
 ```
 
 If `discover` takes longer than **5 seconds**, throws, or returns something that doesn't match, your provider shows nothing for that request (the error is logged in the console). Results are data, not markup: you can't render your own UI in the Discover panel.
+
+#### Search
+
+A provider can also answer what the reader types into search, by adding an optional `search`. Without one, your provider only shows in the Discover panel. (If it only has search results, return `[]` from `discover`.)
+
+The app calls `search` once typing pauses, with `{ providerId, query, translationId, language }`: `query` is what the reader typed (trimmed, up to 200 characters), and `translationId` and `language` are the translation they have open. Return up to 50 results, best match first. Any result `discover` can return works here too, plus two more:
+
+| `type`    | Fields                                                                                  | Shown as                                                                                                            |
+| --------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `"verse"` | `translationId`, `bookId`, `chapter`, `verse`, `reference` (like `"John 3:16"`), `text` | A verse in the Verses section. Selecting it opens the verse. The same shape `sb.bible.search` returns, plus `type`. |
+| `"book"`  | `bookId`, `name` (1–100 characters), and optional `chapter`, `translationId`            | A book in the Books section. Selecting it opens `chapter`, or the book's first chapter.                             |
+
+Results from every provider are shown together, grouped under headings: books and verses first (Seed Bible's own come before any extension's), then each kind of content. The same 5-second limit applies; a search that fails or doesn't match simply leaves your results out.
+
+```ts
+await sb.discover.registerProvider({
+  id: "sermons",
+  title: "Sermons",
+  description: "Sermons on the passage.",
+  discover: () => [],
+  search: async ({ query }) =>
+    (await findSermons(query)).map((sermon) => ({
+      type: "content",
+      id: sermon.id,
+      title: sermon.title,
+      description: sermon.summary,
+      reference: sermon.passage,
+    })),
+  onSelect: (id) =>
+    void sb.panes.open({ view: "sermon", title: "Sermon", props: { id } }),
+});
+```
 
 ### `sb.chats`
 
