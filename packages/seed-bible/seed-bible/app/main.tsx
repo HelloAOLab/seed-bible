@@ -297,7 +297,9 @@ function MainContent(props: {
         {!isMinimalEmbed && <Sidebar state={state} />}
 
         <div className="sb-content-row">
-          <main className="sb-main-content">
+          {/* A fullscreen pane (Today, Profile…) covers the reader without
+              hiding it, so its controls would otherwise still take Tab focus. */}
+          <main className="sb-main-content" inert={fullscreenPane !== null}>
             <TabsLayout state={state} />
           </main>
           {sidePane && <SidePane state={state} pane={sidePane} />}
