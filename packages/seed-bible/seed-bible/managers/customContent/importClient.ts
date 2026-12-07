@@ -1,8 +1,10 @@
 import {
   importApiErrorSchema,
   importProgressSchema,
+  playlistLookupSchema,
   siteImportSchema,
   type ImportProgress,
+  type PlaylistLookup,
   type PublishRequest,
   type SiteImport,
   type StartImportRequest,
@@ -43,6 +45,11 @@ export interface ContentImportService {
     id: string,
     itemIds: readonly string[]
   ) => Promise<ImportProgress>;
+  /** A YouTube playlist's public videos, looked up before anything is imported. */
+  getPlaylist: (
+    sessionKey: string,
+    playlistId: string
+  ) => Promise<PlaylistLookup>;
 }
 
 /** The import worker's HTTP API, at `baseUrl`. */
@@ -109,7 +116,26 @@ export function createContentImportClient(
     return parsed.data;
   };
 
+  const playlist = (json: unknown): PlaylistLookup => {
+    const parsed = playlistLookupSchema.safeParse(json);
+    if (!parsed.success) {
+      throw new ContentLibraryError(
+        "invalid_response",
+        "The import service sent an unexpected answer."
+      );
+    }
+    return parsed.data;
+  };
+
   return {
+    getPlaylist: async (sessionKey, playlistId) =>
+      playlist(
+        await call(
+          sessionKey,
+          "GET",
+          `/playlists/${encodeURIComponent(playlistId)}`
+        )
+      ),
     startSiteImport: async (sessionKey, request) =>
       site(await call(sessionKey, "POST", "/site-imports", request)),
     getSiteImport: async (sessionKey, id) =>

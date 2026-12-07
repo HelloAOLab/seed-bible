@@ -1,11 +1,16 @@
 import type { JSX, VNode } from "preact";
 import {
+  batch,
   computed,
   signal,
   type ReadonlySignal,
   type Signal,
 } from "@preact/signals";
 import type { TranslatableTitle } from "./BibleToolsManager";
+import { SHARED_CONTENT_TYPE_DEFINITIONS } from "./DiscoverSharedContentTypes";
+import type { ModalManager } from "./ModalManager";
+import { isPlayableVideo } from "./resolveLinkMedia";
+import { PlaylistLinkContent } from "../components/PlaylistLinkContent/PlaylistLinkContent";
 
 export type DiscoverView =
   | null
@@ -80,6 +85,29 @@ export interface DiscoverContentTypeDefinition {
 /** Where a registered type sorts when it doesn't say. */
 const DEFAULT_CONTENT_TYPE_PRIORITY = 500;
 
+/**
+ * The media a discovered item links to. Describing it, instead of handling
+ * the click, lets core open every source's media the same way: a video plays
+ * in the reader (see {@link DiscoverManager.playInline}) and anything else
+ * opens in a pop-up.
+ */
+export interface DiscoverMedia {
+  /** A YouTube or Vimeo link, a direct video file, or any other web page. */
+  url: string;
+  /**
+   * `false` opens a video in a pop-up instead of playing it in the reader.
+   * Has no effect on a link that isn't a video, which always opens in a
+   * pop-up.
+   */
+  playInline?: boolean;
+}
+
+/** Whether clicking `media` plays it in the reader rather than a pop-up. */
+export function playsInline(media: DiscoverMedia): boolean {
+  if (media.playInline === false) return false;
+  return isPlayableVideo(media.url);
+}
+
 export interface DiscoverContentResult {
   type: "content";
   contentType?: DiscoverContentType;
@@ -92,8 +120,19 @@ export interface DiscoverContentResult {
   author?: string;
   /** A preview image URL, shown above the item's title. */
   image?: string;
-  /** Called when the item's card is clicked. */
+  /**
+   * What the item links to. When set, core opens it on click (see
+   * {@link DiscoverMedia}) and `onClick` is ignored.
+   */
+  media?: DiscoverMedia;
+  /** Called when the item's card is clicked, unless it has `media`. */
   onClick?: () => void;
+  /**
+   * Overrides the type's {@link DiscoverContentTypeDefinition.layout} for
+   * this result, so a provider whose `content` is already the whole card can
+   * share a section with providers whose results use the standard layout.
+   */
+  layout?: "standard" | "custom";
 }
 
 export interface DiscoverCrossReferenceResult {
@@ -127,6 +166,28 @@ export interface DiscoverScrollTarget {
   bookId: string;
   chapterNumber: number;
   verseNumber: number;
+  /**
+   * The tab whose panel should act on the target. Set when the target is
+   * raised together with a switch to a new tab: the panel is mounted per
+   * reader slot, not per tab, so until it re-renders it still shows the
+   * previous tab, which may be on the same chapter and would take the target
+   * for itself. Omitted, any panel showing the chapter acts on it.
+   */
+  tabId?: string;
+}
+
+/**
+ * A video the reader chose to watch beside the scripture instead of in a
+ * modal. See {@link DiscoverManager.playInline}.
+ */
+export interface DiscoverInlineVideo {
+  /** Identifies the video; playing the same id again leaves the player as is. */
+  id: string;
+  title: string;
+  /** A YouTube or Vimeo watch link, or a direct video file. */
+  url: string;
+  /** Shown under the title, e.g. "Bible Project". */
+  author?: string;
 }
 
 export interface DiscoverManager {
@@ -149,6 +210,16 @@ export interface DiscoverManager {
   registerContentType: (
     definition: DiscoverContentTypeDefinition
   ) => () => void;
+
+  /**
+   * Registers the shared content types ("People", "Videos" and so on; see
+   * `SHARED_CONTENT_TYPES`) for as long as at least one caller holds them, and returns the
+   * release — `yield` it from an extension's `init`. Counted rather than
+   * registered per caller, so that with two providers using them, removing
+   * one doesn't take the sections away from the other. Releasing twice is
+   * safe.
+   */
+  retainSharedContentTypes: () => () => void;
 
   /** Registered content types, sorted by `priority` then registration order. */
   contentTypes: ReadonlySignal<readonly DiscoverContentTypeDefinition[]>;
@@ -184,6 +255,67 @@ export interface DiscoverManager {
    * by the annotations section to scroll to that verse's group, then cleared.
    */
   scrollToVerse: Signal<DiscoverScrollTarget | null>;
+
+  /**
+   * The video playing in the reader's inline player, or null when none is.
+   * It stays open across chapter changes until the reader closes it.
+   */
+  inlineVideo: ReadonlySignal<DiscoverInlineVideo | null>;
+  /**
+   * The tab that was selected when the video started. Its reader keeps the
+   * player while it's on screen, so clicking into the other side of a split
+   * view doesn't move the player and restart it.
+   */
+  inlineVideoTabId: ReadonlySignal<string | null>;
+  /**
+   * Plays a video in the reader instead of a modal: beside the scripture on
+   * wide screens and phones held sideways, above it on phones held upright.
+   * Replaces whatever video was playing there. Playing the video that's
+   * already open from another tab moves it to that tab. On a phone it also
+   * closes the Discover pane, which would otherwise cover the player.
+   */
+  playInline: (video: DiscoverInlineVideo) => void;
+  /** Closes the inline player. */
+  closeInlineVideo: () => void;
+  /**
+   * Whether the inline video is paused: by the app (the reader was covered,
+   * the video's tab left the screen, something else started playing, the app
+   * went to the background) or by the reader with the player's own controls.
+   * A paused player that is drawn again doesn't start by itself, and tapping
+   * the video again plays it.
+   */
+  inlineVideoPaused: ReadonlySignal<boolean>;
+  /** Pauses the inline video (see {@link inlineVideoPaused}). */
+  pauseInlineVideo: () => void;
+  /**
+   * Goes up on every {@link pauseInlineVideo}, even one that finds the video
+   * already paused: the player sends its pause again, in case it was started
+   * without telling the page (a video site that never answers its messages).
+   */
+  inlineVideoPauses: ReadonlySignal<number>;
+  /**
+   * Goes up whenever a play starts the inline video, including tapping it
+   * again while it's paused. The reader rebuilds the player when it changes,
+   * so the new one starts playing from where the last one was.
+   */
+  inlineVideoStarts: ReadonlySignal<number>;
+  /** Records that the inline video is playing again, e.g. the reader pressed play. */
+  markInlineVideoPlaying: () => void;
+  /**
+   * Records that the player paused itself, e.g. the reader pressed its pause
+   * button. Unlike {@link pauseInlineVideo} nothing is sent back to it.
+   */
+  markInlineVideoPaused: () => void;
+  /**
+   * Opens a discovered item's {@link DiscoverContentResult.media}: plays a
+   * video in the reader, or opens anything else in a pop-up. Clicking a
+   * result with `media` already does this.
+   */
+  openMedia: (
+    item: Pick<DiscoverContentResult, "title" | "author"> & {
+      media: DiscoverMedia;
+    }
+  ) => void;
 }
 
 /** How many distinct chapters (including UI locale) stay cached per session. */
@@ -234,7 +366,21 @@ function registerById<T extends { id: string }>(
   };
 }
 
-export function createDiscoverManager(): DiscoverManager {
+/**
+ * What the manager uses when a discovered item is opened. The tab and layout
+ * are functions rather than signals because they are set up after this
+ * manager, which the tabs manager needs.
+ */
+export interface DiscoverManagerOptions {
+  selectedTabId?: () => string | null;
+  isCompactReader?: () => boolean;
+  /** Where media that doesn't play inline opens. */
+  modals: Pick<ModalManager, "openModal">;
+}
+
+export function createDiscoverManager(
+  options: DiscoverManagerOptions
+): DiscoverManager {
   const providers = signal<readonly DiscoverProvider[]>([]);
   const registeredContentTypes = signal<
     readonly DiscoverContentTypeDefinition[]
@@ -246,9 +392,16 @@ export function createDiscoverManager(): DiscoverManager {
         (b.priority ?? DEFAULT_CONTENT_TYPE_PRIORITY)
     )
   );
+  let sharedContentTypeHolders = 0;
+  let unregisterSharedContentTypes: (() => void) | null = null;
   const view = signal<DiscoverView>(null);
   const isDiscoverOpen = computed(() => !!view.value);
   const scrollToVerse = signal<DiscoverScrollTarget | null>(null);
+  const inlineVideo = signal<DiscoverInlineVideo | null>(null);
+  const inlineVideoTabId = signal<string | null>(null);
+  const inlineVideoPaused = signal(false);
+  const inlineVideoPauses = signal(0);
+  const inlineVideoStarts = signal(0);
   // One answer per provider per chapter. Later registrations and a return
   // visit reuse it; a failed lookup is dropped so the next visit can retry.
   // `chapterOrder` is oldest first and caps how many chapter keys we keep,
@@ -309,7 +462,7 @@ export function createDiscoverManager(): DiscoverManager {
     };
     // The callbacks run after this function stores `entry`, so they can tell
     // a later replacement of this provider from the lookup they belong to.
-    entry.promise = entry.promise.then(
+    entry.promise = entry.promise.then(withMediaClicks).then(
       (results) => {
         if (chapterCache.get(key) === entry) {
           entry.results = results;
@@ -326,6 +479,68 @@ export function createDiscoverManager(): DiscoverManager {
     chapterCache.set(key, entry);
     rememberChapter(key);
     return entry;
+  }
+
+  function playInline(video: DiscoverInlineVideo): void {
+    batch(() => {
+      if (options.isCompactReader?.()) {
+        view.value = null;
+      }
+      const tabId = options.selectedTabId?.() ?? null;
+      const current = inlineVideo.peek();
+      if (current?.id === video.id) {
+        // The same video can be listed by two sources under different titles:
+        // show the one just clicked. The player is keyed on the id and the
+        // start count, so this doesn't reload it.
+        if (current.title !== video.title || current.author !== video.author) {
+          inlineVideo.value = video;
+        }
+        // Played again from another tab's Discover panel it moves there, and
+        // tapped again while paused it plays; playing already, it's left be.
+        const moved = tabId !== inlineVideoTabId.peek();
+        if (!moved && !inlineVideoPaused.peek()) return;
+        inlineVideoTabId.value = tabId;
+        inlineVideoPaused.value = false;
+        inlineVideoStarts.value = inlineVideoStarts.peek() + 1;
+        return;
+      }
+      inlineVideoTabId.value = tabId;
+      inlineVideo.value = video;
+      inlineVideoPaused.value = false;
+      inlineVideoStarts.value = inlineVideoStarts.peek() + 1;
+    });
+  }
+
+  const openMedia: DiscoverManager["openMedia"] = ({
+    title,
+    author,
+    media,
+  }) => {
+    // The URL is the identity: two sources listing the same video share the
+    // player rather than restarting it.
+    const id = `discover-media:${media.url}`;
+    if (playsInline(media)) {
+      playInline({ id, title, url: media.url, author });
+      return;
+    }
+    options.modals.openModal({
+      id,
+      title,
+      content: () => <PlaylistLinkContent url={media.url} title={title} />,
+    });
+  };
+
+  /** Gives each result with `media` the click that opens it. */
+  function withMediaClicks(results: DiscoverResult[]): DiscoverResult[] {
+    return results.map((result) => {
+      if (result.type !== "content" || !result.media) return result;
+      const media = result.media;
+      return {
+        ...result,
+        onClick: () =>
+          openMedia({ title: result.title, author: result.author, media }),
+      };
+    });
   }
 
   function cachedResults(context: DiscoverContext): DiscoverProviderResults[] {
@@ -365,6 +580,26 @@ export function createDiscoverManager(): DiscoverManager {
     registerContentType(definition: DiscoverContentTypeDefinition) {
       return registerById(registeredContentTypes, definition);
     },
+    retainSharedContentTypes() {
+      if (sharedContentTypeHolders++ === 0) {
+        const unregisters = SHARED_CONTENT_TYPE_DEFINITIONS.map((definition) =>
+          registerById(registeredContentTypes, definition)
+        );
+        unregisterSharedContentTypes = () =>
+          unregisters.forEach((unregister) => unregister());
+      }
+      let released = false;
+      return () => {
+        if (released) {
+          return;
+        }
+        released = true;
+        if (--sharedContentTypeHolders === 0) {
+          unregisterSharedContentTypes?.();
+          unregisterSharedContentTypes = null;
+        }
+      };
+    },
     contentTypes,
 
     cachedResults,
@@ -373,6 +608,34 @@ export function createDiscoverManager(): DiscoverManager {
     isDiscoverOpen,
     resolveActualView,
     scrollToVerse,
+
+    inlineVideo,
+    inlineVideoTabId,
+    playInline,
+    closeInlineVideo() {
+      batch(() => {
+        inlineVideo.value = null;
+        inlineVideoTabId.value = null;
+        inlineVideoPaused.value = false;
+      });
+    },
+    inlineVideoPaused,
+    inlineVideoPauses,
+    inlineVideoStarts,
+    pauseInlineVideo() {
+      if (!inlineVideo.peek()) return;
+      batch(() => {
+        inlineVideoPaused.value = true;
+        inlineVideoPauses.value = inlineVideoPauses.peek() + 1;
+      });
+    },
+    markInlineVideoPaused() {
+      if (inlineVideo.peek()) inlineVideoPaused.value = true;
+    },
+    markInlineVideoPlaying() {
+      if (inlineVideo.peek()) inlineVideoPaused.value = false;
+    },
+    openMedia,
 
     async *discover(
       context: DiscoverContext

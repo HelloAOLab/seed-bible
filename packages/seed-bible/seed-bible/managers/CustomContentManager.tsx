@@ -1,6 +1,5 @@
 import { computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { v4 as uuid } from "uuid";
-import { PlaylistLinkContent } from "../components/PlaylistLinkContent/PlaylistLinkContent";
 import type { CustomizationsManager } from "./CustomizationsManager";
 import type {
   DiscoverContentResult,
@@ -9,7 +8,6 @@ import type {
 } from "./DiscoverManager";
 import type { TranslationBook } from "./FreeUseBibleAPI";
 import type { LoginManager } from "./LoginManager";
-import type { ModalManager } from "./ModalManager";
 import type { CasualOSManager } from "./OsManager";
 import type { ChatProvider, ChatsManager } from "./ChatsManager";
 import type { ContentClassificationResult } from "./customContent/classify";
@@ -22,12 +20,14 @@ import {
   MAX_IMPORT_ITEMS,
   type ImportItemInput,
   type ImportProgress,
+  type PlaylistLookup,
   type SiteCandidate,
   type SiteImport,
   type StartSiteImportRequest,
 } from "./customContent/importApi";
 import type { ContentImportService } from "./customContent/importClient";
 import type { ImportEntry } from "./customContent/importEntries";
+import type { MappedPlaylistVideo } from "./customContent/youtubePlaylist";
 import { normalizeContentUrl } from "./customContent/normalizeUrl";
 import { trimSiteName } from "./customContent/titles";
 import {
@@ -61,6 +61,7 @@ import {
   type ContentLibraryManifest,
   type ContentSiteSource,
   type ContentReference,
+  CONTENT_RECORD_PREFIX,
 } from "./customContent/schema";
 
 export { ContentLibraryError };
@@ -76,6 +77,11 @@ export interface ContentItemInput {
   author?: string;
   categoryIds: string[];
   references: ContentReference[];
+  /**
+   * `false` opens a video in a pop-up instead of playing it in the reader.
+   * Absent keeps what the item had.
+   */
+  playInline?: boolean;
 }
 
 export type ContentLibraryStatus =
@@ -95,6 +101,17 @@ export interface ImportSummary {
   unknownCategories: string[];
   /** Passages that didn't parse; their links are imported without them. */
   unrecognizedPassages: string[];
+}
+
+/** A YouTube playlist looked up for import, with each video's passages worked out. */
+export interface PlaylistPreview extends Pick<
+  PlaylistLookup,
+  "id" | "title" | "channelTitle" | "capped"
+> {
+  videos: (MappedPlaylistVideo & {
+    /** The library already has this video; it won't be imported again. */
+    alreadyInLibrary: boolean;
+  })[];
 }
 
 export interface CustomContentManager {
@@ -190,6 +207,22 @@ export interface CustomContentManager {
   /** Imports the chosen pages, and remembers the site for "Check for new pages". */
   pickSitePages: (itemIds: readonly string[]) => Promise<void>;
 
+  /**
+   * Looks a YouTube playlist up from a link to it, and works out the
+   * passage each video covers from its title ("Gospel of Mark - Chapter 1"
+   * is Mark 1). Nothing is imported yet. Throws a `ContentLibraryError`
+   * ("invalid_playlist") for a link that isn't to a playlist.
+   */
+  findPlaylist: (
+    link: string,
+    options?: { books?: TranslationBook[] }
+  ) => Promise<PlaylistPreview>;
+  /**
+   * Imports a looked-up playlist's videos, each with the passages found for
+   * it, skipping videos already in the library.
+   */
+  importPlaylist: (playlist: PlaylistPreview) => Promise<ImportSummary>;
+
   /** Chat providers that can suggest categories and passages (they implement `classifyContent`). */
   classifierProviders: ReadonlySignal<readonly ChatProvider[]>;
   /** The open library's chosen provider, while it's registered. */
@@ -226,7 +259,6 @@ export interface AiSuggestionRun {
   stopping?: boolean;
 }
 
-const RECORD_NAME_PREFIX = "seedbible-content-";
 const DEFAULT_IMPORT_POLL_MS = 3000;
 
 /**
@@ -292,14 +324,13 @@ export function createCustomContentManager(deps: {
     DiscoverManager,
     "registerDiscoverProvider" | "registerContentType"
   >;
-  modals: Pick<ModalManager, "openModal">;
   /** Chat providers registered by extensions; ones with `classifyContent` can suggest categories and passages. */
   chats: Pick<ChatsManager, "providers">;
   /** The import worker. Without one, bulk import is off and publishing happens in the browser. */
   importService?: ContentImportService | null;
   importPollMs?: number;
 }): CustomContentManager {
-  const { os, login, customizations, discover, modals, chats } = deps;
+  const { os, login, customizations, discover, chats } = deps;
   const importService = deps.importService ?? null;
   const importPollMs = deps.importPollMs ?? DEFAULT_IMPORT_POLL_MS;
   const store = storeFor(os);
@@ -713,8 +744,12 @@ export function createCustomContentManager(deps: {
           "Sign in and open a Custom Branding to create a content library."
         );
       }
-      const record = `${RECORD_NAME_PREFIX}${uuid()}`;
-      const createdRecord = await os.createRecord(record, userId);
+      const record = `${CONTENT_RECORD_PREFIX}${uuid()}`;
+      // A shared customization's library belongs to its studio too, which
+      // only the studio's admins may add records to.
+      const createdRecord = customization.studioId
+        ? await os.createStudioRecord(record, customization.studioId)
+        : await os.createRecord(record, userId);
       if (!createdRecord.success) {
         throw new ContentLibraryError(
           String(createdRecord.errorCode),
@@ -724,7 +759,7 @@ export function createCustomContentManager(deps: {
       const created: ContentLibraryManifest = {
         schemaVersion: 1,
         name: customization.name,
-        customizationLocator: `${userId}.${customization.id}`,
+        customizationLocator: `${customization.studioId ?? userId}.${customization.id}`,
         categories: [],
         updatedAt: Date.now(),
       };
@@ -901,6 +936,12 @@ export function createCustomContentManager(deps: {
         // The embedded video belongs to the page; a new link drops it.
         ...(before?.mediaUrl && before.url === url
           ? { mediaUrl: before.mediaUrl }
+          : {}),
+        // Only the opt-out is stored; playing inline is the default. Like the
+        // embedded video, it was chosen for the old link, so a new one drops it.
+        ...((input.playInline ??
+          (before?.url === url ? before.playInline : undefined)) === false
+          ? { playInline: false }
           : {}),
         ...(before?.origin ? { origin: before.origin } : {}),
         createdAt: before?.createdAt ?? now,
@@ -1126,14 +1167,22 @@ export function createCustomContentManager(deps: {
         ...(references?.length ? { references } : {}),
       });
     }
-    const summary: ImportSummary = {
+    await sendImport(record, key, inputs);
+    return {
       queued: inputs.length,
       alreadyInLibrary,
       unknownCategories: [...unknownCategories],
       unrecognizedPassages,
     };
+  };
+
+  const sendImport = async (
+    record: string,
+    key: string,
+    inputs: ImportItemInput[]
+  ): Promise<void> => {
     if (inputs.length === 0) {
-      return summary;
+      return;
     }
     if (inputs.length > MAX_IMPORT_ITEMS) {
       throw new ContentLibraryError(
@@ -1141,12 +1190,11 @@ export function createCustomContentManager(deps: {
         `One import can hold up to ${MAX_IMPORT_ITEMS} links.`
       );
     }
-    const started = await importService.startImport(key, {
+    const started = await importService!.startImport(key, {
       contentRecordName: record,
       items: inputs,
     });
     watchImport(record, started);
-    return summary;
   };
 
   const cancelImport = async (): Promise<void> => {
@@ -1280,6 +1328,100 @@ export function createCustomContentManager(deps: {
         updatedAt: Date.now(),
       });
     });
+  };
+
+  // --- Importing a YouTube playlist ---
+
+  const findPlaylist = async (
+    link: string,
+    options: { books?: TranslationBook[] } = {}
+  ): Promise<PlaylistPreview> => {
+    if (!importService) {
+      throw new ContentLibraryError(
+        "import_unavailable",
+        "Importing isn't set up on this server."
+      );
+    }
+    const { parsePlaylistId, mapPlaylistVideos } =
+      await import("./customContent/youtubePlaylist");
+    const id = parsePlaylistId(link);
+    if (!id) {
+      throw new ContentLibraryError(
+        "invalid_playlist",
+        "That isn't a link to a YouTube playlist."
+      );
+    }
+    requireOpen();
+    const playlist = await importService.getPlaylist(requireSessionKey(), id);
+    const inLibrary = new Set(
+      requireOpen()
+        .all.map((item) => normalizeContentUrl(item.url))
+        .filter(Boolean)
+    );
+    return {
+      id: playlist.id,
+      title: playlist.title,
+      ...(playlist.channelTitle ? { channelTitle: playlist.channelTitle } : {}),
+      capped: playlist.capped,
+      videos: mapPlaylistVideos(playlist, options.books).map((video) => ({
+        ...video,
+        alreadyInLibrary: inLibrary.has(normalizeContentUrl(video.url)),
+      })),
+    };
+  };
+
+  const importPlaylist = async (
+    playlist: PlaylistPreview
+  ): Promise<ImportSummary> => {
+    if (!importService) {
+      throw new ContentLibraryError(
+        "import_unavailable",
+        "Importing isn't set up on this server."
+      );
+    }
+    const { record, all } = requireOpen();
+    const key = requireSessionKey();
+    // Checked again: the library may have changed since the lookup.
+    const inLibrary = new Set(
+      all.map((item) => normalizeContentUrl(item.url)).filter(Boolean)
+    );
+    let alreadyInLibrary = 0;
+    const inputs: ImportItemInput[] = [];
+    for (const video of playlist.videos) {
+      if (inLibrary.has(normalizeContentUrl(video.url))) {
+        alreadyInLibrary++;
+        continue;
+      }
+      const title = trimSiteName(
+        video.title,
+        [video.channelTitle, playlist.channelTitle],
+        video.url
+      ).slice(0, MAX_CONTENT_TITLE_LENGTH);
+      const description = video.description.slice(
+        0,
+        MAX_CONTENT_DESCRIPTION_LENGTH
+      );
+      inputs.push({
+        url: video.url,
+        playlist: { playlistId: playlist.id },
+        ...(title ? { title } : {}),
+        ...(description ? { description } : {}),
+        ...(video.thumbnail ? { image: video.thumbnail } : {}),
+        ...(video.channelTitle
+          ? { author: video.channelTitle.slice(0, 200) }
+          : {}),
+        ...(video.references.length
+          ? { references: video.references.slice(0, 50) }
+          : {}),
+      });
+    }
+    await sendImport(record, key, inputs);
+    return {
+      queued: inputs.length,
+      alreadyInLibrary,
+      unknownCategories: [],
+      unrecognizedPassages: [],
+    };
   };
 
   // --- Suggesting categories and passages ---
@@ -1554,19 +1696,6 @@ export function createCustomContentManager(deps: {
 
   // --- Reading: Discover for the active Customization's library ---
 
-  const openEntry = (entry: ContentChapterEntry): void => {
-    modals.openModal({
-      id: `custom-content-${entry.itemId}`,
-      title: entry.title,
-      content: () => (
-        <PlaylistLinkContent
-          url={entry.mediaUrl ?? entry.url}
-          title={entry.title}
-        />
-      ),
-    });
-  };
-
   /** One page of a chapter's entries; empty when it can't be read. */
   const readChapterPage = async (
     record: string,
@@ -1650,7 +1779,10 @@ export function createCustomContentManager(deps: {
             reference: entry.reference,
             author: entry.author,
             image: entry.image,
-            onClick: () => openEntry(entry),
+            media: {
+              url: entry.mediaUrl ?? entry.url,
+              playInline: entry.playInline,
+            },
           };
         });
       },
@@ -1717,6 +1849,8 @@ export function createCustomContentManager(deps: {
     startSiteImport,
     checkSiteForNewPages,
     pickSitePages,
+    findPlaylist,
+    importPlaylist,
     openLibrary,
     closeLibrary,
     createLibrary,

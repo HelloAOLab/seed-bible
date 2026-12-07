@@ -62,7 +62,11 @@ async function ownerWithLibrary(server: FakeRecordsServer) {
   const created = await app.customizations.create();
   app.customizations.startEditing(created.id);
   await app.customContent.createLibrary();
-  return { ...app, customizationId: created.id };
+  return {
+    ...app,
+    customizationId: created.id,
+    customizationRecord: created.studioId!,
+  };
 }
 
 /**
@@ -70,8 +74,11 @@ async function ownerWithLibrary(server: FakeRecordsServer) {
  * has picked up the library. A fresh app has nothing cached, so what it sees
  * is exactly what's stored.
  */
-async function readerOf(server: FakeRecordsServer, customizationId: string) {
-  const locator = `${OWNER}.${customizationId}`;
+async function readerOf(
+  server: FakeRecordsServer,
+  owner: { customizationRecord: string; customizationId: string }
+) {
+  const locator = `${owner.customizationRecord}.${owner.customizationId}`;
   const reader = createApp(server, {
     userId: null,
     href: `http://localhost/?customization=${locator}`,
@@ -117,24 +124,42 @@ describe("CustomContentManager", () => {
   });
 
   describe("creating a library", () => {
-    it("puts the library in a new record of its own, and only the pointer in the owner's record", async () => {
+    it("puts the library in a new record its studio owns, and only the pointer in the studio's own record", async () => {
       const server = fakeRecordsServer();
-      const { customContent, customizationId } = await ownerWithLibrary(server);
+      const { customContent, customizationId, customizationRecord } =
+        await ownerWithLibrary(server);
 
       const recordName = customContent.recordName.value!;
       expect(recordName).toMatch(/^seedbible-content-/);
+      expect(server.studioOwners.get(recordName)).toBe(customizationRecord);
       expect(
         server.records.get(recordName)?.has(CONTENT_MANIFEST_ADDRESS)
       ).toBe(true);
+      expect(server.records.get(OWNER)!.size).toBe(0);
 
-      const personal = server.records.get(OWNER)!;
-      expect([...personal.keys()]).toEqual([customizationId]);
-      const saved = personal.get(customizationId)!;
+      const studio = server.records.get(customizationRecord)!;
+      expect([...studio.keys()]).toEqual([customizationId]);
+      const saved = studio.get(customizationId)!;
       expect(saved.markers).toEqual([CUSTOMIZATION_MARKER]);
       expect(
         (saved.data as { contentRecordName?: string }).contentRecordName
       ).toBe(recordName);
       expect(customContent.status.value).toBe("ready");
+    });
+
+    it("points the library's manifest at the Custom Branding's studio address", async () => {
+      const server = fakeRecordsServer();
+      const { customContent, customizationId, customizationRecord } =
+        await ownerWithLibrary(server);
+
+      const manifest = server.records
+        .get(customContent.recordName.value!)!
+        .get(CONTENT_MANIFEST_ADDRESS)!.data as {
+        customizationLocator: string;
+      };
+      expect(manifest.customizationLocator).toBe(
+        `${customizationRecord}.${customizationId}`
+      );
     });
 
     it("reports a plan limit and leaves the Custom Branding without a library", async () => {
@@ -161,7 +186,7 @@ describe("CustomContentManager", () => {
       const sermons = await owner.customContent.addCategory("Sermons");
       await addSermon(owner.customContent, { categoryIds: [sermons.id] });
 
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       const results = await discoverContent(reader.discover, "JHN", 10);
       expect(results).toHaveLength(1);
       expect(results[0]).toMatchObject({
@@ -178,6 +203,104 @@ describe("CustomContentManager", () => {
       ).toContain("Sermons");
     });
 
+    it("plays a video item in the reader and opens a web page in a pop-up", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=abc123",
+        title: "Video sermon",
+      });
+      await addSermon(owner.customContent, {
+        url: "https://gracecommunity.org/sermons/the-good-shepherd",
+        title: "Sermon notes",
+      });
+
+      const reader = await readerOf(server, owner);
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      const click = (title: string) =>
+        results.find((result) => result.title === title)!.onClick!();
+
+      click("Video sermon");
+      expect(reader.discover.inlineVideo.value).toMatchObject({
+        title: "Video sermon",
+        url: "https://www.youtube.com/watch?v=abc123",
+      });
+      expect(reader.modals.modals.value).toEqual([]);
+
+      click("Sermon notes");
+      expect(reader.modals.modals.value.map((modal) => modal.title)).toEqual([
+        "Sermon notes",
+      ]);
+    });
+
+    it("opens a video item in a pop-up once it's set not to play inline, and keeps that through later saves", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const saved = await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=abc123",
+        playInline: false,
+      });
+      await owner.customContent.saveItem({
+        ...saved,
+        title: "Renamed",
+        playInline: undefined,
+      });
+
+      const reader = await readerOf(server, owner);
+      const [result] = await discoverContent(reader.discover, "JHN", 10);
+      result!.onClick!();
+      expect(reader.discover.inlineVideo.value).toBeNull();
+      expect(reader.modals.modals.value.map((modal) => modal.title)).toEqual([
+        "Renamed",
+      ]);
+    });
+
+    it("plays a video item again once its link changes, dropping the old link's pop-up choice", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const saved = await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=abc123",
+        playInline: false,
+      });
+      await owner.customContent.saveItem({
+        ...saved,
+        url: "https://www.youtube.com/watch?v=xyz789",
+        playInline: undefined,
+      });
+
+      const reader = await readerOf(server, owner);
+      const [result] = await discoverContent(reader.discover, "JHN", 10);
+      result!.onClick!();
+      expect(reader.discover.inlineVideo.value?.url).toBe(
+        "https://www.youtube.com/watch?v=xyz789"
+      );
+      expect(reader.modals.modals.value).toEqual([]);
+    });
+
+    it("decides from the link whether an item is a video, not from the type saved when it was published", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=abc123",
+      });
+      // A chapter published before the app learned this link plays as video.
+      const chapter = server.records
+        .get(owner.customContent.recordName.value!)!
+        .get(contentChapterAddress("JHN", 10))!;
+      const data = chapter.data as { entries: { mediaKind: string }[] };
+      chapter.data = {
+        ...data,
+        entries: data.entries.map((entry) => ({ ...entry, mediaKind: "link" })),
+      };
+
+      const reader = await readerOf(server, owner);
+      const [result] = await discoverContent(reader.discover, "JHN", 10);
+      result!.onClick!();
+      expect(reader.discover.inlineVideo.value?.url).toBe(
+        "https://www.youtube.com/watch?v=abc123"
+      );
+    });
+
     it("never shows drafts", async () => {
       const server = fakeRecordsServer();
       const owner = await ownerWithLibrary(server);
@@ -185,7 +308,7 @@ describe("CustomContentManager", () => {
 
       const record = server.records.get(owner.customContent.recordName.value!)!;
       expect(record.has(contentChapterAddress("JHN", 10))).toBe(false);
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       expect(await discoverContent(reader.discover, "JHN", 10)).toEqual([]);
     });
 
@@ -196,7 +319,7 @@ describe("CustomContentManager", () => {
         references: [ref({ book: "PSA", chapter: 23 })],
       });
 
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       const [result] = await discoverContent(reader.discover, "PSA", 23);
       expect(result?.title).toBe("The Good Shepherd");
       expect(result?.verses).toBeUndefined();
@@ -228,7 +351,7 @@ describe("CustomContentManager", () => {
       await owner.customContent.setItemPublished(saved.id, false);
 
       expect(owner.customContent.chapterIndex.value?.chapters).toEqual({});
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       expect(await discoverContent(reader.discover, "JHN", 10)).toEqual([]);
       expect(reader.os.getData).not.toHaveBeenCalledWith(
         owner.customContent.recordName.value,
@@ -246,7 +369,7 @@ describe("CustomContentManager", () => {
       });
       await owner.customContent.deleteItem(first.id);
 
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       const results = await discoverContent(reader.discover, "JHN", 10);
       expect(results.map((r) => r.title)).toEqual(["I Am the Door"]);
     });
@@ -285,7 +408,7 @@ describe("CustomContentManager", () => {
       await owner.customContent.rebuildIndex();
 
       expect(mostAtOnce).toBeGreaterThan(1);
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       for (const chapter of [1, 5, 8]) {
         const results = await discoverContent(reader.discover, "JHN", chapter);
         expect(results.map((r) => r.title)).toEqual([`John ${chapter}`]);
@@ -343,7 +466,7 @@ describe("CustomContentManager", () => {
         "The Good Shepherd": "Frontline Bible Church",
         "I Am the Door": "Pastor Dana",
       });
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       const results = await discoverContent(reader.discover, "JHN", 10);
       expect(
         Object.fromEntries(results.map((r) => [r.title, r.author]))
@@ -360,7 +483,7 @@ describe("CustomContentManager", () => {
       await owner.customContent.setDefaultAuthor("Frontline Bible Church");
       await owner.customContent.rebuildIndex();
 
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       const [result] = await discoverContent(reader.discover, "JHN", 10);
       expect(result?.author).toBe("Frontline Bible Church");
     });
@@ -422,7 +545,7 @@ describe("CustomContentManager", () => {
       // Batched: not one rebuild of John 10 per click.
       expect(chapters.chapterWrites()).toBeLessThan(4);
 
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       const results = await discoverContent(reader.discover, "JHN", 10);
       expect(results.map((r) => r.title).sort()).toEqual([
         "Sermon 0",
@@ -459,7 +582,7 @@ describe("CustomContentManager", () => {
         .get(recordName)!
         .get(contentItemAddress(item!.id))?.data as ContentItem;
       expect(stored.status).toBe("draft");
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       expect(await discoverContent(reader.discover, "JHN", 10)).toEqual([]);
     });
 
@@ -524,7 +647,7 @@ describe("CustomContentManager", () => {
       expect(storedTitle(server, owner.customContent, untouched.id)).toBe(
         "Grace – The Gift"
       );
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       const results = await discoverContent(reader.discover, "JHN", 10);
       expect(results.map((r) => r.title)).toEqual(["The Good Shepherd"]);
       expect(await owner.customContent.cleanupTitles()).toBe(0);
@@ -587,7 +710,7 @@ describe("CustomContentManager", () => {
           .get(owner.customContent.recordName.value!)!
           .get(contentItemAddress(later!.id))?.data
       ).toMatchObject({ title: "Sermon 0", status: "published" });
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       const results = await discoverContent(reader.discover, "JHN", 10);
       expect(results.map((r) => r.title)).toEqual(["Sermon 0"]);
     });
@@ -660,7 +783,7 @@ describe("CustomContentManager", () => {
         owner.record.has(contentChapterAddress("JHN", 3, pages! + 1))
       ).toBe(false);
 
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       const results = await discoverContent(reader.discover, "JHN", 3);
       expect(results).toHaveLength(400);
       expect(new Set(results.map((r) => r.title)).size).toBe(400);
@@ -678,7 +801,7 @@ describe("CustomContentManager", () => {
         [...owner.record.keys()].filter((address) => address.startsWith("ch."))
       ).toEqual([contentChapterAddress("JHN", 3)]);
       expect(owner.customContent.chapterIndex.value?.pages).toBeUndefined();
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       const results = await discoverContent(reader.discover, "JHN", 3);
       expect(results.map((r) => r.title).sort()).toEqual(
         remaining.map((item) => item.title).sort()
@@ -695,7 +818,7 @@ describe("CustomContentManager", () => {
       await owner.customContent.removeCategory(kids.id);
 
       expect(owner.customContent.items.value[0]?.categoryIds).toEqual([]);
-      const reader = await readerOf(server, owner.customizationId);
+      const reader = await readerOf(server, owner);
       expect(reader.discover.contentTypes.value.map((t) => t.id)).toEqual([
         customContentTypeId(
           owner.customContent.recordName.value!,
@@ -760,7 +883,9 @@ describe("CustomContentManager", () => {
       await expect(owner.customContent.deleteLibrary()).rejects.toMatchObject({
         code: "delete_incomplete",
       });
-      const saved = server.records.get(OWNER)!.get(owner.customizationId)!;
+      const saved = server.records
+        .get(owner.customizationRecord)!
+        .get(owner.customizationId)!;
       expect(
         (saved.data as { contentRecordName?: string }).contentRecordName
       ).toBe(recordName);
@@ -781,7 +906,9 @@ describe("CustomContentManager", () => {
       await owner.customContent.deleteLibrary();
 
       expect(server.records.get(recordName)?.size).toBe(0);
-      const saved = server.records.get(OWNER)!.get(owner.customizationId)!;
+      const saved = server.records
+        .get(owner.customizationRecord)!
+        .get(owner.customizationId)!;
       expect(
         (saved.data as { contentRecordName?: string }).contentRecordName
       ).toBeUndefined();

@@ -126,9 +126,11 @@ export function useExtensionCatalog(state: SeedBibleState) {
     // While a customization is active, installs are customization-scoped:
     // the actual install happens automatically via the reconcile effect in
     // SeedBibleStateManager reacting to activeExtensionIds, not as a direct
-    // result of this click.
+    // result of this click. The exception is one the viewer said "Not now"
+    // to, which reconciling no longer asks about: choosing it here asks again.
     if (activeCustomization) {
       await customizations.addExtensionToActiveCustomization(extensionId);
+      await extensions.retryDeclinedExtension(extensionId);
       return;
     }
     const extension = extensions.extensions.value.find(

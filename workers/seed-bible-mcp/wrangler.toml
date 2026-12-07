@@ -1,0 +1,45 @@
+# Seed Bible MCP server. Setup steps: README.md.
+#
+# Two deployments, so trying a change on alpha never signs anyone in to
+# production:
+#   alpha       deployed from `develop`; talks to alpha.seedbible.org's
+#               content import worker and signs in as alpha.seedbible.org
+#   production  deployed from `main`; the public server
+# Always deploy with `--env alpha` or `--env production`.
+name = "free-use-bible-mcp"
+main = "src/worker.ts"
+compatibility_date = "2026-09-01"
+# global_fetch_strictly_public: the content import worker is on this
+# account's workers.dev too, and without it Cloudflare answers a fetch from
+# one of the account's Workers to another with a 404 (error 1042) instead
+# of routing it.
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+# Pinned in .github/workflows/cd.yml; deploy with that version.
+
+# Workers Logs, under the worker's Observability tab in Cloudflare.
+[observability]
+enabled = true
+
+# AUTH_SECRET is a secret, per environment: it seals sign-ins, and without
+# it /account/mcp is off. `wrangler secret put AUTH_SECRET --env alpha`.
+# CONTENT_IMPORT_URL is passed by CD from the same variables the app's build
+# uses, so the server and the app always share one import worker.
+
+# ─── alpha (develop) ────────────────────────────────────────────────────────
+
+[env.alpha]
+name = "free-use-bible-mcp-alpha"
+
+[env.alpha.vars]
+# The records server only answers its allowed origins; this is the app's.
+SEED_BIBLE_ORIGIN = "https://alpha.seedbible.org"
+
+# ─── production (main) ──────────────────────────────────────────────────────
+
+# Keeps the name it had when it was deployed from HelloAOLab/bible-api, so
+# its URL doesn't change.
+[env.production]
+name = "free-use-bible-mcp"
+
+[env.production.vars]
+SEED_BIBLE_ORIGIN = "https://seedbible.org"

@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import {
   createCustomizationsManager,
   buildBibleThemeFromCustomizationTheme,
@@ -5,6 +7,10 @@ import {
   CUSTOMIZATION_COLOR_FIELDS,
   CUSTOMIZATION_CONTRAST_PAIRS,
   CUSTOMIZATION_MARKER,
+  CustomizationSaveConflictError,
+  CustomizationSharingError,
+  MOVED_CUSTOMIZATION_MARKER,
+  NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
   getContrastRatio,
   getExtensionAvailability,
   getFontPresetsForField,
@@ -12,9 +18,13 @@ import {
   lightenColor,
   MAX_CUSTOM_ICON_BYTES,
   MIN_READABLE_CONTRAST_RATIO,
+  parseWebsiteUrl,
+  parseEmailAddress,
+  hasBrandAbout,
   SECONDARY_LIGHTEN_AMOUNT,
   TERTIARY_LIGHTEN_AMOUNT,
   type InitialCustomizationSeed,
+  type SeedBibleCustomization,
 } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import {
   createCustomizationVariantSelectionsManager,
@@ -47,12 +57,20 @@ function hexToRgbTuple(hex: string): [number, number, number] {
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
+// Extensions every new customization auto-installs, which `create()` seeds.
+const SEEDED_AUTO_INSTALLED = Object.entries(
+  NEW_CUSTOMIZATION_EXTENSION_SETTINGS
+)
+  .filter(([, availability]) => availability === "auto-installed")
+  .map(([id]) => id);
+
 describe("CustomizationsManager", () => {
   let recordDataMock: Mock;
   let eraseDataMock: Mock;
   let listAllDataByMarkerMock: Mock;
   let recordFileMock: Mock;
   let getDataMock: Mock;
+  let listStudiosMock: Mock;
   let warnSpy: Mock;
   let login: Mocked<LoginManager>;
   let os: CasualOSManager;
@@ -61,6 +79,13 @@ describe("CustomizationsManager", () => {
 
   beforeEach(() => {
     os = CasualOSManager();
+    listStudiosMock = vi
+      .spyOn(os, "listStudios")
+      .mockResolvedValue({ success: true, studios: [] });
+    vi.spyOn(os, "createStudio").mockResolvedValue({
+      success: true,
+      studioId: "studio-1",
+    });
     getDataMock = vi.spyOn(os, "getData").mockResolvedValue({
       success: false,
       errorCode: "data_not_found",
@@ -93,6 +118,8 @@ describe("CustomizationsManager", () => {
       profilePromise: null,
       isProfileLoading: signal(false),
       isSavingProfile: signal(false),
+      needsDisplayNamePrompt: signal(false),
+      dismissDisplayNamePrompt: vi.fn(),
       updateProfile: vi.fn().mockResolvedValue(undefined),
       login: vi.fn().mockResolvedValue(undefined),
       logout: vi.fn().mockResolvedValue(undefined),
@@ -268,6 +295,129 @@ describe("CustomizationsManager", () => {
     expect(manager.customizations.value[0]).not.toHaveProperty("active");
   });
 
+  it("load() keeps a customization whose saved website isn't a web link, without the link", async () => {
+    listAllDataByMarkerMock.mockResolvedValue({
+      success: true,
+      items: [
+        {
+          address: "customization_bad-website",
+          data: {
+            id: "customization_bad-website",
+            name: "Bad website",
+            variants: [
+              {
+                id: "variant_a",
+                name: "Default",
+                themes: {},
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            ],
+            defaultVariantId: "variant_a",
+            logoUrl: null,
+            websiteUrl: "javascript:alert(1)",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      ],
+    });
+    const { manager } = createManager();
+
+    await manager.load();
+
+    expect(manager.customizations.value).toHaveLength(1);
+    expect(manager.customizations.value[0]?.websiteUrl).toBeUndefined();
+  });
+
+  it("saves the website link set on the draft, and removes it when cleared", async () => {
+    const { manager } = createManager();
+    const created = await manager.create();
+    manager.startEditing(created.id);
+
+    manager.updateEditingWebsiteUrl("https://example.org/");
+    await manager.saveEditingCustomization();
+    expect(recordDataMock.mock.calls.at(-1)?.[2].websiteUrl).toBe(
+      "https://example.org/"
+    );
+
+    manager.updateEditingWebsiteUrl(null);
+    await manager.saveEditingCustomization();
+    expect(recordDataMock.mock.calls.at(-1)?.[2].websiteUrl).toBeUndefined();
+  });
+
+  it("load() keeps the good parts of a saved About card and drops the bad ones", async () => {
+    listAllDataByMarkerMock.mockResolvedValue({
+      success: true,
+      items: [
+        {
+          address: "customization_about",
+          data: {
+            id: "customization_about",
+            name: "About",
+            variants: [
+              {
+                id: "variant_a",
+                name: "Default",
+                themes: {},
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            ],
+            defaultVariantId: "variant_a",
+            logoUrl: null,
+            about: {
+              description: "x".repeat(281),
+              links: [
+                { label: "Good", url: "https://example.org/" },
+                { label: "Script", url: "javascript:alert(1)" },
+                "not a link",
+              ],
+              email: "not an email",
+              phone: "(555) 014-2290",
+              address: "412 River Road",
+            },
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      ],
+    });
+    const { manager } = createManager();
+
+    await manager.load();
+
+    expect(manager.customizations.value[0]?.about).toEqual({
+      links: [{ label: "Good", url: "https://example.org/" }],
+      phone: "(555) 014-2290",
+      address: "412 River Road",
+    });
+  });
+
+  it("saves About card changes on the draft, and drops the card once every part is cleared", async () => {
+    const { manager } = createManager();
+    const created = await manager.create();
+    manager.startEditing(created.id);
+
+    manager.updateEditingAbout({
+      description: "A church on the river.",
+      links: [{ label: "Live", url: "https://youtube.com/@r" }],
+    });
+    manager.updateEditingAbout({ phone: "(555) 014-2290" });
+    await manager.saveEditingCustomization();
+    expect(recordDataMock.mock.calls.at(-1)?.[2].about).toEqual({
+      description: "A church on the river.",
+      links: [{ label: "Live", url: "https://youtube.com/@r" }],
+      phone: "(555) 014-2290",
+    });
+    expect(hasBrandAbout(manager.editingCustomization.value!)).toBe(true);
+
+    manager.updateEditingAbout({ description: "  ", links: [], phone: "" });
+    await manager.saveEditingCustomization();
+    expect(recordDataMock.mock.calls.at(-1)?.[2]).not.toHaveProperty("about");
+    expect(hasBrandAbout(manager.editingCustomization.value!)).toBe(false);
+  });
+
   it("load() defaults extensionSettings to {} for a record persisted before the field existed", async () => {
     listAllDataByMarkerMock.mockResolvedValue({
       success: true,
@@ -419,12 +569,80 @@ describe("CustomizationsManager", () => {
     expect(resolved.highlightColors).toEqual(
       theme.currentTheme.value.highlightColors
     );
-    expect(created.extensionSettings).toEqual({});
-    expect(recordDataMock).toHaveBeenCalledWith("user-1", created.id, created, {
-      marker: CUSTOMIZATION_MARKER,
+    expect(created.extensionSettings).toEqual({
+      "example-extension": "hidden",
+      ext_audioReader: "auto-installed",
     });
+    expect(recordDataMock).toHaveBeenCalledWith(
+      "studio-1",
+      created.id,
+      created,
+      {
+        marker: CUSTOMIZATION_MARKER,
+      }
+    );
     expect(manager.customizations.value).toEqual([created]);
     expect(manager.activeThemeOverrides.value).toEqual({});
+  });
+
+  it("create() starts each new customization in its own studio, with the creator as its admin", async () => {
+    const { manager } = createManager();
+
+    const created = await manager.create();
+
+    expect(os.createStudio).toHaveBeenCalledWith(created.name);
+    expect(created.studioId).toBe("studio-1");
+    expect(created.movedFromRecordName).toBeUndefined();
+    expect(manager.getStudioRole(created)).toBe("admin");
+    expect(recordDataMock).not.toHaveBeenCalledWith(
+      "user-1",
+      created.id,
+      expect.anything(),
+      expect.anything()
+    );
+  });
+
+  it("create() saves nothing when its studio can't be created", async () => {
+    vi.mocked(os.createStudio).mockResolvedValue({
+      success: false,
+      errorCode: "not_authorized",
+      errorMessage: "",
+    });
+    const { manager } = createManager();
+
+    await expect(manager.create()).rejects.toMatchObject({
+      code: "not_authorized",
+    });
+    expect(recordDataMock).not.toHaveBeenCalled();
+    expect(manager.customizations.value).toEqual([]);
+  });
+
+  it("create() doesn't list a customization the server didn't save", async () => {
+    recordDataMock.mockResolvedValue({
+      success: false,
+      errorCode: "server_error",
+      errorMessage: "",
+    });
+    const { manager } = createManager();
+
+    await expect(manager.create()).rejects.toThrow();
+    expect(manager.customizations.value).toEqual([]);
+  });
+
+  it("NEW_CUSTOMIZATION_EXTENSION_SETTINGS only names extensions that exist in the catalog", () => {
+    const packagesDir = path.resolve(__dirname, "../../../../packages");
+    const catalogIds = fs
+      .readdirSync(packagesDir)
+      .map((dir) => path.join(packagesDir, dir, "extension.json"))
+      .filter((file) => fs.existsSync(file))
+      .map(
+        (file) =>
+          (JSON.parse(fs.readFileSync(file, "utf8")) as { id: string }).id
+      );
+
+    for (const id of Object.keys(NEW_CUSTOMIZATION_EXTENSION_SETTINGS)) {
+      expect(catalogIds).toContain(id);
+    }
   });
 
   it("lightenColor() moves a color's lightness toward white by the given amount", () => {
@@ -910,6 +1128,7 @@ describe("CustomizationsManager", () => {
     expect(savedRecord.variants[0].themes.primaryColor).toBe("#123456");
     expect(savedRecord.variants).toHaveLength(2);
     expect(savedRecord.extensionSettings).toEqual({
+      ...NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
       "ext.example": "auto-installed",
     });
     expect(manager.customizations.value[0]?.name).toBe("Renamed");
@@ -1155,6 +1374,10 @@ describe("CustomizationsManager", () => {
     await manager.saveEditingCustomization();
     const persisted = manager.customizations.value[0]!;
 
+    listStudiosMock.mockResolvedValue({
+      success: true,
+      studios: [{ studioId: "studio-1", displayName: "Studio", role: "admin" }],
+    });
     listAllDataByMarkerMock.mockResolvedValue({
       success: true,
       items: [{ address: persisted.id, data: persisted }],
@@ -1173,6 +1396,7 @@ describe("CustomizationsManager", () => {
     manager.setEditingExtensionAvailability("ext.example", "auto-installed");
 
     expect(manager.editingCustomization.value?.extensionSettings).toEqual({
+      ...NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
       "ext.example": "auto-installed",
     });
     expect(recordDataMock).not.toHaveBeenCalled();
@@ -1180,6 +1404,7 @@ describe("CustomizationsManager", () => {
     manager.setEditingExtensionAvailability("ext.example", "hidden");
 
     expect(manager.editingCustomization.value?.extensionSettings).toEqual({
+      ...NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
       "ext.example": "hidden",
     });
     expect(recordDataMock).not.toHaveBeenCalled();
@@ -1193,7 +1418,9 @@ describe("CustomizationsManager", () => {
 
     manager.setEditingExtensionAvailability("ext.example", null);
 
-    expect(manager.editingCustomization.value?.extensionSettings).toEqual({});
+    expect(
+      manager.editingCustomization.value?.extensionSettings
+    ).not.toHaveProperty("ext.example");
   });
 
   it('setEditingExtensionAvailability() keeps an explicit "available" so it survives the default changing to hidden', async () => {
@@ -1237,11 +1464,151 @@ describe("CustomizationsManager", () => {
     await manager.saveEditingCustomization();
 
     expect(recordDataMock).toHaveBeenCalledWith(
-      "user-1",
+      "studio-1",
       created.id,
       expect.objectContaining({ defaultExtensionAvailability: "hidden" }),
       expect.anything()
     );
+  });
+
+  describe("extension set links", () => {
+    const SET_URL = "https://files.example.com/set.json";
+
+    it("addEditingExtensionSetUrl() saves the link and makes its extensions available, even under a hidden default", async () => {
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      manager.setEditingDefaultExtensionAvailability("hidden");
+      recordDataMock.mockClear();
+
+      manager.addEditingExtensionSetUrl(SET_URL, ["ext.linked"]);
+      await manager.saveEditingCustomization();
+
+      expect(recordDataMock).toHaveBeenCalledWith(
+        "studio-1",
+        created.id,
+        expect.objectContaining({
+          extensionSets: [{ url: SET_URL, extensionIds: ["ext.linked"] }],
+          extensionSettings: expect.objectContaining({
+            "ext.linked": "available",
+          }),
+        }),
+        expect.anything()
+      );
+      expect(manager.activeExtensionSetUrls.value).toEqual([SET_URL]);
+      expect(manager.getActiveExtensionAvailability("ext.linked")).toBe(
+        "available"
+      );
+    });
+
+    it("addEditingExtensionSetUrl() keeps an availability the author already chose, and adds new extensions to a link it already has", async () => {
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      manager.addEditingExtensionSetUrl(SET_URL, ["ext.linked"]);
+      manager.setEditingExtensionAvailability("ext.linked", "auto-installed");
+
+      manager.addEditingExtensionSetUrl(SET_URL, ["ext.linked", "ext.new"]);
+
+      expect(manager.editingCustomization.value).toMatchObject({
+        extensionSets: [
+          { url: SET_URL, extensionIds: ["ext.linked", "ext.new"] },
+        ],
+        extensionSettings: {
+          "ext.linked": "auto-installed",
+          "ext.new": "available",
+        },
+      });
+    });
+
+    it("an auto-installed extension from a link is one the active customization installs", async () => {
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      manager.addEditingExtensionSetUrl(SET_URL, ["ext.linked"]);
+      manager.setEditingExtensionAvailability("ext.linked", "auto-installed");
+      await manager.saveEditingCustomization();
+
+      expect(manager.activeExtensionIds.value).toContain("ext.linked");
+    });
+
+    it("removeEditingExtensionSetUrl() drops the link along with what it set for that link's extensions only", async () => {
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      manager.setEditingExtensionAvailability("ext.built-in", "hidden");
+      manager.addEditingExtensionSetUrl(SET_URL, ["ext.linked"]);
+      manager.setEditingExtensionAvailability("ext.linked", "auto-installed");
+      manager.setEditingExtensionSettingDefault("ext.linked", "color", "red");
+
+      // Nothing about what's at the link is needed: the record says what came
+      // from it, so this works even when the link no longer loads.
+      manager.removeEditingExtensionSetUrl(SET_URL);
+      await manager.saveEditingCustomization();
+
+      expect(manager.activeCustomization.value).toMatchObject({
+        extensionSets: [],
+        extensionSettings: { "ext.built-in": "hidden" },
+      });
+      expect(
+        manager.activeCustomization.value?.extensionSettings
+      ).not.toHaveProperty("ext.linked");
+      expect(
+        manager.activeCustomization.value?.extensionSettingDefaults
+      ).toEqual({});
+      expect(manager.activeExtensionIds.value).not.toContain("ext.linked");
+      expect(manager.activeExtensionSetUrls.value).toEqual([]);
+    });
+
+    it("removeEditingExtensionSetUrl() keeps the settings of an extension another link also supplies", async () => {
+      const OTHER_URL = "https://files.example.com/other-set.json";
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      manager.addEditingExtensionSetUrl(SET_URL, ["ext.shared", "ext.only"]);
+      manager.addEditingExtensionSetUrl(OTHER_URL, ["ext.shared"]);
+      manager.setEditingExtensionAvailability("ext.shared", "auto-installed");
+
+      manager.removeEditingExtensionSetUrl(SET_URL);
+
+      expect(manager.editingCustomization.value).toMatchObject({
+        extensionSets: [{ url: OTHER_URL, extensionIds: ["ext.shared"] }],
+        extensionSettings: { "ext.shared": "auto-installed" },
+      });
+    });
+
+    it("load() treats a record saved before links existed as having none", async () => {
+      listAllDataByMarkerMock.mockResolvedValue({
+        success: true,
+        items: [
+          {
+            address: "customization_pre-links",
+            data: {
+              id: "customization_pre-links",
+              name: "Pre-links",
+              variants: [
+                {
+                  id: "variant_a",
+                  name: "Default",
+                  themes: {},
+                  createdAt: 1,
+                  updatedAt: 1,
+                },
+              ],
+              defaultVariantId: "variant_a",
+              logoUrl: null,
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          },
+        ],
+      });
+      const { manager } = createManager();
+
+      await manager.load();
+
+      expect(manager.customizations.value[0]?.extensionSets).toEqual([]);
+    });
   });
 
   it("setEditingDefaultExtensionAvailability() no-ops when there is no open draft", async () => {
@@ -1649,7 +2016,7 @@ describe("CustomizationsManager", () => {
 
     await manager.remove(created.id);
 
-    expect(eraseDataMock).toHaveBeenCalledWith("user-1", created.id);
+    expect(eraseDataMock).toHaveBeenCalledWith("studio-1", created.id);
     expect(manager.customizations.value).toEqual([]);
     expect(manager.activeThemeOverrides.value).toEqual({});
   });
@@ -1721,7 +2088,7 @@ describe("CustomizationsManager", () => {
 
       expect(saved).toBe(true);
       expect(recordDataMock).toHaveBeenLastCalledWith(
-        "user-1",
+        "studio-1",
         created.id,
         expect.objectContaining({
           extensionSensitiveProxies: { "ext-1": { exampleApi: pointer } },
@@ -1937,7 +2304,7 @@ describe("CustomizationsManager", () => {
 
     await manager.uploadLogo(file);
 
-    expect(recordFileMock).toHaveBeenCalledWith("user-1", file, {
+    expect(recordFileMock).toHaveBeenCalledWith("studio-1", file, {
       mimeType: "image/png",
       marker: CUSTOMIZATION_MARKER,
     });
@@ -2003,7 +2370,7 @@ describe("CustomizationsManager", () => {
 
     await manager.uploadIcon("search", file);
 
-    expect(recordFileMock).toHaveBeenCalledWith("user-1", file, {
+    expect(recordFileMock).toHaveBeenCalledWith("studio-1", file, {
       mimeType: "image/svg+xml",
       marker: CUSTOMIZATION_MARKER,
     });
@@ -2147,7 +2514,7 @@ describe("CustomizationsManager", () => {
 
     await manager.uploadIcon("chat", untyped);
 
-    expect(recordFileMock).toHaveBeenCalledWith("user-1", untyped, {
+    expect(recordFileMock).toHaveBeenCalledWith("studio-1", untyped, {
       mimeType: "image/svg+xml",
       marker: CUSTOMIZATION_MARKER,
     });
@@ -2257,13 +2624,13 @@ describe("CustomizationsManager", () => {
     expect(manager.activeCustomization.value).toBeNull();
   });
 
-  it("getShareLink() builds a link with the owner's recordName and the customization's id", async () => {
+  it("getShareLink() builds a link with the customization's record name and id", async () => {
     const { manager } = createManager();
     const created = await manager.create();
 
     const link = manager.getShareLink(created);
 
-    expect(link).toBe(`http://localhost/?customization=user-1.${created.id}`);
+    expect(link).toBe(`http://localhost/?customization=studio-1.${created.id}`);
   });
 
   it("getShareLink() points at the public website when shared from the native apps", async () => {
@@ -2275,7 +2642,7 @@ describe("CustomizationsManager", () => {
     const remove = injectNativeAppConfig();
     try {
       expect(manager.getShareLink(created)).toBe(
-        `https://seedbible.org/?customization=user-1.${created.id}`
+        `https://seedbible.org/?customization=studio-1.${created.id}`
       );
     } finally {
       remove();
@@ -2292,7 +2659,7 @@ describe("CustomizationsManager", () => {
 
     const link = manager.getShareLink(created);
 
-    expect(link).toBe(`http://localhost/?customization=user-1.${created.id}`);
+    expect(link).toBe(`http://localhost/?customization=studio-1.${created.id}`);
   });
 
   it("getShareLink() drops the sharer's reading position from the URL path too, keeping only customization", async () => {
@@ -2306,7 +2673,7 @@ describe("CustomizationsManager", () => {
 
     const link = manager.getShareLink(created);
 
-    expect(link).toBe(`http://localhost/?customization=user-1.${created.id}`);
+    expect(link).toBe(`http://localhost/?customization=studio-1.${created.id}`);
   });
 
   it("getShareLink() keeps the deployment's basePath prefix while dropping the reading position", async () => {
@@ -2320,7 +2687,7 @@ describe("CustomizationsManager", () => {
     const link = manager.getShareLink(created);
 
     expect(link).toBe(
-      `http://localhost/b/some-branch?customization=user-1.${created.id}`
+      `http://localhost/b/some-branch?customization=studio-1.${created.id}`
     );
   });
 
@@ -2537,7 +2904,7 @@ describe("CustomizationsManager", () => {
     expect(recordDataMock).toHaveBeenCalledWith(
       "user-1",
       VARIANT_SELECTIONS_ADDRESS,
-      { selections: { [`user-1.${created.id}`]: second!.id } },
+      { selections: { [`studio-1.${created.id}`]: second!.id } },
       { marker: "publicRead" }
     );
     // ...never to the customization's own record...
@@ -2564,17 +2931,23 @@ describe("CustomizationsManager", () => {
     manager.setEditingExtensionAvailability("ext.base", "auto-installed");
     await manager.saveEditingCustomization();
 
-    expect(manager.activeExtensionIds.value).toEqual(["ext.base"]);
+    expect(manager.activeExtensionIds.value).toEqual([
+      ...SEEDED_AUTO_INSTALLED,
+      "ext.base",
+    ]);
 
     await manager.addExtensionToActiveCustomization("ext.extra");
 
     expect(manager.activeExtensionIds.value.sort()).toEqual(
-      ["ext.base", "ext.extra"].sort()
+      [...SEEDED_AUTO_INSTALLED, "ext.base", "ext.extra"].sort()
     );
 
     await manager.removeExtensionFromActiveCustomization("ext.extra");
 
-    expect(manager.activeExtensionIds.value).toEqual(["ext.base"]);
+    expect(manager.activeExtensionIds.value).toEqual([
+      ...SEEDED_AUTO_INSTALLED,
+      "ext.base",
+    ]);
   });
 
   it("activeExtensionIds never includes a hidden extension, even one the viewer previously added as an extra", async () => {
@@ -2584,7 +2957,10 @@ describe("CustomizationsManager", () => {
     await manager.saveEditingCustomization();
     await manager.addExtensionToActiveCustomization("ext.was-available");
 
-    expect(manager.activeExtensionIds.value).toEqual(["ext.was-available"]);
+    expect(manager.activeExtensionIds.value).toEqual([
+      ...SEEDED_AUTO_INSTALLED,
+      "ext.was-available",
+    ]);
 
     // The owner later marks it hidden — a stale extra pick from before that
     // change must not keep forcing it into the active set.
@@ -2592,7 +2968,7 @@ describe("CustomizationsManager", () => {
     manager.setEditingExtensionAvailability("ext.was-available", "hidden");
     await manager.saveEditingCustomization();
 
-    expect(manager.activeExtensionIds.value).toEqual([]);
+    expect(manager.activeExtensionIds.value).toEqual(SEEDED_AUTO_INSTALLED);
   });
 
   it("activeExtensionIds drops an extra the viewer added once the default becomes hidden, unless the owner set that extension to available", async () => {
@@ -2608,7 +2984,10 @@ describe("CustomizationsManager", () => {
     manager.setEditingDefaultExtensionAvailability("hidden");
     await manager.saveEditingCustomization();
 
-    expect(manager.activeExtensionIds.value).toEqual(["ext.kept-available"]);
+    expect(manager.activeExtensionIds.value).toEqual([
+      ...SEEDED_AUTO_INSTALLED,
+      "ext.kept-available",
+    ]);
   });
 
   it("addExtensionToActiveCustomization() no-ops for an extension the active customization's default hides", async () => {
@@ -2620,7 +2999,7 @@ describe("CustomizationsManager", () => {
 
     await manager.addExtensionToActiveCustomization("ext.unreviewed");
 
-    expect(manager.activeExtensionIds.value).toEqual([]);
+    expect(manager.activeExtensionIds.value).toEqual(SEEDED_AUTO_INSTALLED);
   });
 
   it("addExtensionToActiveCustomization() no-ops for an extension the active customization marks hidden", async () => {
@@ -2633,7 +3012,7 @@ describe("CustomizationsManager", () => {
 
     await manager.addExtensionToActiveCustomization("ext.hidden");
 
-    expect(manager.activeExtensionIds.value).toEqual([]);
+    expect(manager.activeExtensionIds.value).toEqual(SEEDED_AUTO_INSTALLED);
     expect(recordDataMock).not.toHaveBeenCalledWith(
       "user-1",
       EXTENSION_PREFERENCES_ADDRESS,
@@ -2654,7 +3033,7 @@ describe("CustomizationsManager", () => {
       "user-1",
       EXTENSION_PREFERENCES_ADDRESS,
       {
-        extraExtensionIds: { [`user-1.${created.id}`]: ["ext.extra"] },
+        extraExtensionIds: { [`studio-1.${created.id}`]: ["ext.extra"] },
         removedExtensionIds: {},
       },
       { marker: "publicRead" }
@@ -2672,7 +3051,7 @@ describe("CustomizationsManager", () => {
       "user-1",
       EXTENSION_PREFERENCES_ADDRESS,
       {
-        extraExtensionIds: { [`user-1.${created.id}`]: [] },
+        extraExtensionIds: { [`studio-1.${created.id}`]: [] },
         removedExtensionIds: {},
       },
       { marker: "publicRead" }
@@ -3038,7 +3417,7 @@ describe("CustomizationsManager", () => {
       manager.startEditing(created.id);
 
       expect(manager.activeCustomizationLocator.value).toBe(
-        `user-1.${created.id}`
+        `studio-1.${created.id}`
       );
     });
   });
@@ -3206,6 +3585,7 @@ describe("CustomizationsManager", () => {
       createdAt: 1,
       updatedAt: 1,
       extensionSettings: {},
+      extensionSets: [],
       extensionSettingDefaults: {},
       extensionSensitiveProxies: {},
     };
@@ -3499,7 +3879,7 @@ describe("CustomizationsManager", () => {
     const { manager } = createManager();
     const created = await manager.create();
     getDataMock.mockResolvedValue({ success: true, data: created });
-    await manager.loadByLocator(`user-1.${created.id}`);
+    await manager.loadByLocator(`studio-1.${created.id}`);
     expect(manager.getActiveExtensionAvailability("ext.unreviewed")).toBe(
       "available"
     );
@@ -4158,4 +4538,932 @@ describe("CustomizationsManager", () => {
       expect(manager.resolveVariantBaseTheme(added).id).toBe("dark");
     });
   });
+  describe("shared customizations (CasualOS studios)", () => {
+    /** Data stored per record, the way the records server keeps it. */
+    let records: Map<string, Map<string, { data: unknown; marker?: string }>>;
+    /** Studios the signed-in user is in, with their role. */
+    let studios: {
+      studioId: string;
+      displayName: string;
+      role: "admin" | "member";
+    }[];
+
+    const store = (recordName: string) => {
+      let record = records.get(recordName);
+      if (!record) {
+        record = new Map();
+        records.set(recordName, record);
+      }
+      return record;
+    };
+
+    /** One of the user's own customizations, from before new ones started in a studio. */
+    const personalCustomization = (id: string, updatedAt = 1000) => {
+      const variant = {
+        id: "variant-1",
+        name: "Light",
+        baseTheme: "light",
+        themes: {},
+        highlightColors: {},
+        createdAt: 1,
+        updatedAt: 1,
+      };
+      return {
+        id,
+        name: "Grace Church",
+        variants: [variant],
+        defaultVariantId: variant.id,
+        logoUrl: null,
+        icons: {},
+        createdAt: 1,
+        updatedAt,
+        extensionSettings: {},
+        extensionSettingDefaults: {},
+        extensionSensitiveProxies: {},
+      };
+    };
+
+    /** A customization saved in a studio, as another member's save would leave it. */
+    const sharedCustomization = (
+      studioId: string,
+      id: string,
+      updatedAt = 1000
+    ) => ({ ...personalCustomization(id, updatedAt), studioId });
+
+    /** Loads one of the user's own customizations kept in their own record. */
+    const createOwn = async (
+      manager: ReturnType<typeof createManager>["manager"]
+    ): Promise<SeedBibleCustomization> => {
+      const id = "customization_own";
+      store("user-1").set(id, {
+        data: personalCustomization(id),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      await manager.load();
+      return manager.customizations.value.find((c) => c.id === id)!;
+    };
+
+    beforeEach(() => {
+      records = new Map();
+      studios = [];
+      listStudiosMock.mockImplementation(async () => ({
+        success: true,
+        studios: structuredClone(studios),
+      }));
+      getDataMock.mockImplementation(
+        async (recordName: string, address: string) => {
+          const entry = records.get(recordName)?.get(address);
+          return entry
+            ? { success: true, data: structuredClone(entry.data) }
+            : { success: false, errorCode: "data_not_found", errorMessage: "" };
+        }
+      );
+      recordDataMock.mockImplementation(
+        async (
+          recordName: string,
+          address: string,
+          data: unknown,
+          options: { marker?: string }
+        ) => {
+          store(recordName).set(address, {
+            data: structuredClone(data),
+            marker: options.marker,
+          });
+          return { success: true };
+        }
+      );
+      eraseDataMock.mockImplementation(
+        async (recordName: string, address: string) => {
+          const erased = records.get(recordName)?.delete(address);
+          return erased
+            ? { success: true }
+            : { success: false, errorCode: "data_not_found", errorMessage: "" };
+        }
+      );
+      listAllDataByMarkerMock.mockImplementation(
+        async (recordName: string, marker: string) => ({
+          success: true,
+          items: [...(records.get(recordName)?.entries() ?? [])]
+            .filter(([, entry]) => entry.marker === marker)
+            .map(([address, entry]) => ({
+              address,
+              data: structuredClone(entry.data),
+            })),
+        })
+      );
+    });
+
+    const joinStudio = (
+      studioId: string,
+      role: "admin" | "member" = "member"
+    ) => {
+      studios.push({ studioId, displayName: studioId, role });
+    };
+
+    const saveAsAnotherMember = (
+      studioId: string,
+      id: string,
+      updatedAt: number
+    ) => {
+      const current = records.get(studioId)!.get(id)!.data as ReturnType<
+        typeof sharedCustomization
+      >;
+      store(studioId).set(id, {
+        data: { ...current, name: "Renamed by someone else", updatedAt },
+        marker: CUSTOMIZATION_MARKER,
+      });
+    };
+
+    it("load() lists the customizations of every studio the user is in, alongside their own", async () => {
+      const { manager } = createManager();
+      const own = await createOwn(manager);
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: sharedCustomization("studio-1", "customization_shared"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+
+      await manager.load();
+
+      expect(manager.customizations.value.map((c) => c.id).sort()).toEqual(
+        [own.id, "customization_shared"].sort()
+      );
+      const shared = manager.customizations.value.find(
+        (c) => c.id === "customization_shared"
+      )!;
+      expect(manager.getStudioRole(shared)).toBe("member");
+    });
+
+    it("load() skips a record in a studio that says it belongs to another studio", async () => {
+      joinStudio("studio-1");
+      store("studio-1").set("customization_stray", {
+        data: sharedCustomization("studio-2", "customization_stray"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const { manager } = createManager();
+
+      await manager.load();
+
+      expect(manager.customizations.value).toEqual([]);
+    });
+
+    it("load() still shows the user's own customizations when their studios can't be listed", async () => {
+      const { manager } = createManager();
+      const own = await createOwn(manager);
+      listStudiosMock.mockResolvedValue({
+        success: false,
+        errorCode: "server_error",
+        errorMessage: "",
+      });
+
+      await manager.load();
+
+      expect(manager.customizations.value.map((c) => c.id)).toEqual([own.id]);
+    });
+
+    it("saves a shared customization's edits into its studio's record, and links to it there", async () => {
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: sharedCustomization("studio-1", "customization_shared"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_shared");
+
+      manager.updateEditingName("New name");
+      await manager.saveEditingCustomization();
+
+      expect(
+        (
+          records.get("studio-1")!.get("customization_shared")!.data as {
+            name: string;
+          }
+        ).name
+      ).toBe("New name");
+      expect(records.get("user-1")?.has("customization_shared")).toBeFalsy();
+      expect(manager.activeCustomizationLocator.value).toBe(
+        "studio-1.customization_shared"
+      );
+      expect(
+        manager.getShareLink(manager.editingCustomization.value!)
+      ).toContain("customization=studio-1.customization_shared");
+    });
+
+    it("keeps saving a shared draft while nobody else saves it", async () => {
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: sharedCustomization("studio-1", "customization_shared"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_shared");
+
+      manager.updateEditingName("First");
+      await manager.saveEditingCustomization();
+      manager.updateEditingName("Second");
+      await manager.saveEditingCustomization();
+
+      expect(manager.saveConflict.value).toBeNull();
+      expect(
+        (
+          records.get("studio-1")!.get("customization_shared")!.data as {
+            name: string;
+          }
+        ).name
+      ).toBe("Second");
+    });
+
+    it("refuses to save over someone else's newer save, and reports the conflict instead", async () => {
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: sharedCustomization("studio-1", "customization_shared"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_shared");
+      saveAsAnotherMember("studio-1", "customization_shared", 2000);
+
+      manager.updateEditingName("Mine");
+      await expect(manager.saveEditingCustomization()).rejects.toBeInstanceOf(
+        CustomizationSaveConflictError
+      );
+
+      expect(
+        (
+          records.get("studio-1")!.get("customization_shared")!.data as {
+            name: string;
+          }
+        ).name
+      ).toBe("Renamed by someone else");
+      expect(manager.saveConflict.value?.theirs.name).toBe(
+        "Renamed by someone else"
+      );
+      expect(manager.hasUnsavedChanges.value).toBe(true);
+    });
+
+    it("resolveSaveConflict('use-theirs') swaps the draft for the other save", async () => {
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: sharedCustomization("studio-1", "customization_shared"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_shared");
+      saveAsAnotherMember("studio-1", "customization_shared", 2000);
+      manager.updateEditingName("Mine");
+      await manager.saveEditingCustomization().catch(() => undefined);
+
+      const replacedBefore = manager.draftReplacedCount.value;
+
+      await manager.resolveSaveConflict("use-theirs");
+
+      expect(manager.saveConflict.value).toBeNull();
+      expect(manager.editingCustomization.value?.name).toBe(
+        "Renamed by someone else"
+      );
+      // So the editor's fields that hold typed text show their copy.
+      expect(manager.draftReplacedCount.value).toBe(replacedBefore + 1);
+      expect(manager.hasUnsavedChanges.value).toBe(false);
+      // Later edits build on their copy, so they save without a conflict.
+      manager.updateEditingName("After");
+      await manager.saveEditingCustomization();
+      expect(
+        (
+          records.get("studio-1")!.get("customization_shared")!.data as {
+            name: string;
+          }
+        ).name
+      ).toBe("After");
+    });
+
+    it("resolveSaveConflict('keep-mine') saves the draft over the other save", async () => {
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: sharedCustomization("studio-1", "customization_shared"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_shared");
+      saveAsAnotherMember("studio-1", "customization_shared", 2000);
+      manager.updateEditingName("Mine");
+      await manager.saveEditingCustomization().catch(() => undefined);
+
+      await manager.resolveSaveConflict("keep-mine");
+
+      expect(manager.saveConflict.value).toBeNull();
+      expect(
+        (
+          records.get("studio-1")!.get("customization_shared")!.data as {
+            name: string;
+          }
+        ).name
+      ).toBe("Mine");
+    });
+
+    it("an auto-save that hits a conflict reports it without logging an error", async () => {
+      vi.useFakeTimers();
+      try {
+        joinStudio("studio-1");
+        store("studio-1").set("customization_shared", {
+          data: sharedCustomization("studio-1", "customization_shared"),
+          marker: CUSTOMIZATION_MARKER,
+        });
+        const errorSpy = vi
+          .spyOn(console, "error")
+          .mockImplementation(() => undefined);
+        const { manager } = createManager();
+        await manager.load();
+        manager.startEditing("customization_shared");
+        saveAsAnotherMember("studio-1", "customization_shared", 2000);
+
+        manager.updateEditingName("Mine");
+        await vi.advanceTimersByTimeAsync(5000);
+
+        expect(manager.saveConflict.value).not.toBeNull();
+        expect(errorSpy).not.toHaveBeenCalled();
+        errorSpy.mockRestore();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("doesn't check personal customizations for conflicts", async () => {
+      const { manager } = createManager();
+      const own = await createOwn(manager);
+      manager.startEditing(own.id);
+      getDataMock.mockClear();
+
+      manager.updateEditingName("Renamed");
+      await manager.saveEditingCustomization();
+
+      expect(getDataMock).not.toHaveBeenCalled();
+      expect(manager.saveConflict.value).toBeNull();
+    });
+
+    it("lets a member who isn't its creator delete it, leaving a key only the creator may erase", async () => {
+      const pointer = (recordName: string, address: string) => ({
+        recordName,
+        address,
+        host: "api.example.com",
+        defaultHost: "api.example.com",
+        visibility: "public" as const,
+        requestMapping: { "headers.authorization.bearer": "apiKey" },
+        keys: ["apiKey"],
+      });
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: {
+          ...sharedCustomization("studio-1", "customization_shared"),
+          extensionSensitiveProxies: {
+            "ext-1": { old: pointer("creator-1", "creator-proxy") },
+            "ext-2": { current: pointer("studio-1", "studio-proxy") },
+          },
+        },
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const eraseProxyMock = vi
+        .spyOn(os, "eraseProxy")
+        .mockImplementation(async (recordName) =>
+          recordName === "creator-1"
+            ? {
+                success: false,
+                errorCode: "not_authorized",
+                errorMessage: "",
+              }
+            : { success: true }
+        );
+      const { manager } = createManager();
+      await manager.load();
+
+      await manager.remove("customization_shared");
+
+      expect(records.get("studio-1")!.has("customization_shared")).toBe(false);
+      expect(eraseProxyMock).toHaveBeenCalledWith("studio-1", "studio-proxy");
+      expect(manager.customizations.value).toEqual([]);
+    });
+
+    it("still stops a delete when a key in the studio's own record can't be erased", async () => {
+      joinStudio("studio-1");
+      store("studio-1").set("customization_shared", {
+        data: {
+          ...sharedCustomization("studio-1", "customization_shared"),
+          extensionSensitiveProxies: {
+            "ext-1": {
+              current: {
+                recordName: "studio-1",
+                address: "studio-proxy",
+                host: "api.example.com",
+                defaultHost: "api.example.com",
+                visibility: "public",
+                requestMapping: { "headers.authorization.bearer": "apiKey" },
+                keys: ["apiKey"],
+              },
+            },
+          },
+        },
+        marker: CUSTOMIZATION_MARKER,
+      });
+      vi.spyOn(os, "eraseProxy").mockResolvedValue({
+        success: false,
+        errorCode: "not_authorized",
+        errorMessage: "",
+      });
+      const { manager } = createManager();
+      await manager.load();
+
+      await expect(manager.remove("customization_shared")).rejects.toThrow(
+        "not_authorized"
+      );
+      expect(records.get("studio-1")!.has("customization_shared")).toBe(true);
+    });
+
+    it("records a new content library during a save conflict, and keeps it when using their version", async () => {
+      joinStudio("studio-1", "admin");
+      store("studio-1").set("customization_shared", {
+        data: sharedCustomization("studio-1", "customization_shared"),
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const { manager } = createManager();
+      await manager.load();
+      manager.startEditing("customization_shared");
+      saveAsAnotherMember("studio-1", "customization_shared", 2000);
+      manager.updateEditingName("Mine");
+      await manager.saveEditingCustomization().catch(() => undefined);
+      expect(manager.saveConflict.value).not.toBeNull();
+
+      await manager.setEditingContentRecordName("seedbible-content-1");
+
+      const stored = records.get("studio-1")!.get("customization_shared")!
+        .data as { name: string; contentRecordName?: string };
+      expect(stored.contentRecordName).toBe("seedbible-content-1");
+      // Their rename is kept: only the library was written.
+      expect(stored.name).toBe("Renamed by someone else");
+
+      await manager.resolveSaveConflict("use-theirs");
+      expect(manager.editingCustomization.value?.contentRecordName).toBe(
+        "seedbible-content-1"
+      );
+    });
+
+    it("says so when edits waiting to save as the editor closed hit someone else's save", async () => {
+      vi.useFakeTimers();
+      try {
+        joinStudio("studio-1");
+        store("studio-1").set("customization_shared", {
+          data: sharedCustomization("studio-1", "customization_shared"),
+          marker: CUSTOMIZATION_MARKER,
+        });
+        const { manager } = createManager();
+        await manager.load();
+        manager.startEditing("customization_shared");
+        saveAsAnotherMember("studio-1", "customization_shared", 2000);
+        manager.updateEditingName("Mine");
+
+        manager.stopEditing();
+        await vi.waitFor(() =>
+          expect(manager.editsDroppedAfterClose.value).not.toBeNull()
+        );
+
+        expect(manager.editsDroppedAfterClose.value?.name).toBe("Mine");
+        expect(manager.saveConflict.value).toBeNull();
+        expect(
+          (
+            records.get("studio-1")!.get("customization_shared")!.data as {
+              name: string;
+            }
+          ).name
+        ).toBe("Renamed by someone else");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps a viewer's theme and extension choices made through the address from before the move", async () => {
+      joinStudio("studio-1");
+      const shared = {
+        ...sharedCustomization("studio-1", "customization_shared"),
+        movedFromRecordName: "creator-1",
+        extensionSettings: {
+          "ext.a": "available" as const,
+          "ext.b": "available" as const,
+        },
+      };
+      shared.variants = [
+        ...shared.variants,
+        { ...shared.variants[0]!, id: "variant-2", name: "Dark" },
+      ];
+      store("studio-1").set("customization_shared", {
+        data: shared,
+        marker: CUSTOMIZATION_MARKER,
+      });
+      const oldLocator = "creator-1.customization_shared";
+      store("user-1").set(VARIANT_SELECTIONS_ADDRESS, {
+        data: { selections: { [oldLocator]: "variant-2" } },
+        marker: "publicRead",
+      });
+      store("user-1").set(EXTENSION_PREFERENCES_ADDRESS, {
+        data: {
+          extraExtensionIds: { [oldLocator]: ["ext.a"] },
+          removedExtensionIds: {},
+        },
+        marker: "publicRead",
+      });
+      const viewerNav = createNavigationManager({
+        initialHref:
+          "http://localhost/?customization=studio-1.customization_shared",
+      });
+      const { manager } = createManager(viewerNav);
+      await manager.initialCustomizationLoadPromise;
+
+      await vi.waitFor(() =>
+        expect(manager.activeVariant.value?.id).toBe("variant-2")
+      );
+      await vi.waitFor(() =>
+        expect(manager.activeExtensionIds.value).toEqual(["ext.a"])
+      );
+
+      // The first change under the new address brings the old choices along.
+      await manager.addExtensionToActiveCustomization("ext.b");
+
+      expect([...manager.activeExtensionIds.value].sort()).toEqual([
+        "ext.a",
+        "ext.b",
+      ]);
+      const saved = records.get("user-1")!.get(EXTENSION_PREFERENCES_ADDRESS)!
+        .data as { extraExtensionIds: Record<string, string[]> };
+      expect(
+        [...saved.extraExtensionIds["studio-1.customization_shared"]!].sort()
+      ).toEqual(["ext.a", "ext.b"]);
+    });
+
+    describe("shareWithOthers()", () => {
+      let createStudioMock: Mock;
+
+      beforeEach(() => {
+        createStudioMock = vi
+          .spyOn(os, "createStudio")
+          .mockResolvedValue({ success: true, studioId: "studio-new" });
+        vi.spyOn(os, "getFileRecordName").mockImplementation(async (url) =>
+          url.startsWith("https://files.example.com/user-1/") ? "user-1" : null
+        );
+        vi.spyOn(os, "readFile").mockResolvedValue(
+          new Blob(["logo"], { type: "image/png" })
+        );
+        recordFileMock.mockImplementation(async (recordName: string) => ({
+          success: true,
+          url: `https://files.example.com/${recordName}/copied.png`,
+        }));
+      });
+
+      it("moves the customization into a new studio, with its own files, and leaves a note at the old address", async () => {
+        const { manager } = createManager();
+        const own = await createOwn(manager);
+        manager.startEditing(own.id);
+        recordFileMock.mockResolvedValueOnce({
+          success: true,
+          url: "https://files.example.com/user-1/logo.png",
+        });
+        await manager.uploadLogo(
+          new File(["logo"], "logo.png", { type: "image/png" })
+        );
+
+        const moved = await manager.shareWithOthers(own.id);
+
+        expect(createStudioMock).toHaveBeenCalledWith(own.name);
+        expect(moved.studioId).toBe("studio-new");
+        expect(moved.logoUrl).toBe(
+          "https://files.example.com/studio-new/copied.png"
+        );
+        const studioCopy = records.get("studio-new")!.get(own.id)!;
+        expect(studioCopy.marker).toBe(CUSTOMIZATION_MARKER);
+        expect((studioCopy.data as { studioId: string }).studioId).toBe(
+          "studio-new"
+        );
+        expect(records.get("user-1")!.get(own.id)).toEqual({
+          data: { movedTo: { recordName: "studio-new", id: own.id } },
+          marker: MOVED_CUSTOMIZATION_MARKER,
+        });
+        expect(manager.editingCustomization.value?.studioId).toBe("studio-new");
+        expect(manager.getStudioRole(moved)).toBe("admin");
+        expect(manager.activeCustomizationLocator.value).toBe(
+          `studio-new.${own.id}`
+        );
+      });
+
+      it("lists the moved customization once after a reload", async () => {
+        const { manager } = createManager();
+        const own = await createOwn(manager);
+        await manager.shareWithOthers(own.id);
+        joinStudio("studio-new", "admin");
+
+        await manager.load();
+
+        expect(manager.customizations.value.map((c) => c.id)).toEqual([own.id]);
+        expect(manager.customizations.value[0]!.studioId).toBe("studio-new");
+      });
+
+      it("keeps a file it can't copy at its old address rather than failing", async () => {
+        vi.mocked(os.readFile).mockRejectedValue(new Error("offline"));
+        const { manager } = createManager();
+        const own = await createOwn(manager);
+        manager.startEditing(own.id);
+        recordFileMock.mockResolvedValueOnce({
+          success: true,
+          url: "https://files.example.com/user-1/logo.png",
+        });
+        await manager.uploadLogo(
+          new File(["logo"], "logo.png", { type: "image/png" })
+        );
+
+        const moved = await manager.shareWithOthers(own.id);
+
+        expect(moved.logoUrl).toBe("https://files.example.com/user-1/logo.png");
+      });
+
+      it("keeps only the original when the note can't be left at the old address", async () => {
+        const { manager } = createManager();
+        const own = await createOwn(manager);
+        recordDataMock.mockImplementation(
+          async (
+            recordName: string,
+            address: string,
+            data: unknown,
+            options: { marker?: string }
+          ) => {
+            if (options.marker === MOVED_CUSTOMIZATION_MARKER) {
+              return {
+                success: false,
+                errorCode: "server_error",
+                errorMessage: "",
+              };
+            }
+            store(recordName).set(address, {
+              data: structuredClone(data),
+              marker: options.marker,
+            });
+            return { success: true };
+          }
+        );
+
+        await expect(manager.shareWithOthers(own.id)).rejects.toBeInstanceOf(
+          CustomizationSharingError
+        );
+
+        expect(records.get("studio-new")?.has(own.id)).toBeFalsy();
+        expect(manager.customizations.value[0]!.studioId).toBeUndefined();
+        expect(records.get("user-1")!.get(own.id)!.marker).toBe(
+          CUSTOMIZATION_MARKER
+        );
+      });
+
+      it("reports a studio that can't be created, and changes nothing", async () => {
+        createStudioMock.mockResolvedValue({
+          success: false,
+          errorCode: "not_authorized",
+          errorMessage: "",
+        });
+        const { manager } = createManager();
+        const own = await createOwn(manager);
+
+        await expect(manager.shareWithOthers(own.id)).rejects.toMatchObject({
+          code: "not_authorized",
+        });
+        expect(manager.customizations.value[0]!.studioId).toBeUndefined();
+      });
+
+      it("a link made before the move opens the studio's copy", async () => {
+        const { manager: owner } = createManager();
+        const own = await createOwn(owner);
+        await owner.shareWithOthers(own.id);
+
+        const viewerNav = createNavigationManager({
+          initialHref: `http://localhost/?customization=user-1.${own.id}`,
+        });
+        const { manager: viewer } = createManager(viewerNav);
+        await viewer.initialCustomizationLoadPromise;
+
+        expect(viewer.linkedCustomization.value?.studioId).toBe("studio-new");
+        expect(viewer.activeCustomizationLocator.value).toBe(
+          `studio-new.${own.id}`
+        );
+      });
+
+      it("a page rendered on the server for a link from before the move keeps the studio's copy once it loads", async () => {
+        const { manager: owner } = createManager();
+        const own = await createOwn(owner);
+        await owner.shareWithOthers(own.id);
+        const linkedNav = createNavigationManager({
+          initialHref: `http://localhost/?customization=user-1.${own.id}`,
+        });
+        const { manager: server } = createManager(linkedNav);
+        await server.initialCustomizationLoadPromise;
+
+        const seed = JSON.parse(
+          JSON.stringify(server.getInitialCustomizationSeed())
+        ) as InitialCustomizationSeed;
+        getDataMock.mockClear();
+        const { manager: client } = createManager(linkedNav, seed);
+        await client.initialCustomizationLoadPromise;
+
+        expect(seed.customization?.studioId).toBe("studio-new");
+        expect(client.linkedCustomization.value?.studioId).toBe("studio-new");
+        expect(client.activeCustomizationLocator.value).toBe(
+          `studio-new.${own.id}`
+        );
+        // The seed was used as it is, not fetched again.
+        expect(
+          getDataMock.mock.calls.filter(([, address]) => address === own.id)
+        ).toEqual([]);
+      });
+
+      it("saves edits that waited behind a share into the studio, not back over the note", async () => {
+        let release: () => void = () => undefined;
+        createStudioMock.mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              release = () =>
+                resolve({ success: true, studioId: "studio-new" });
+            })
+        );
+        const { manager } = createManager();
+        const own = await createOwn(manager);
+        manager.startEditing(own.id);
+        recordFileMock.mockResolvedValueOnce({
+          success: true,
+          url: "https://files.example.com/user-1/logo.png",
+        });
+        await manager.uploadLogo(
+          new File(["logo"], "logo.png", { type: "image/png" })
+        );
+
+        const sharing = manager.shareWithOthers(own.id);
+        await vi.waitFor(() => expect(createStudioMock).toHaveBeenCalled());
+        manager.updateEditingName("Renamed during the share");
+        const saving = manager.saveEditingCustomization();
+        release();
+        await sharing;
+        await saving;
+
+        expect(records.get("user-1")!.get(own.id)!.marker).toBe(
+          MOVED_CUSTOMIZATION_MARKER
+        );
+        const studioCopy = records.get("studio-new")!.get(own.id)!.data as {
+          name: string;
+          studioId: string;
+          logoUrl: string;
+        };
+        expect(studioCopy).toMatchObject({
+          name: "Renamed during the share",
+          studioId: "studio-new",
+          logoUrl: "https://files.example.com/studio-new/copied.png",
+        });
+      });
+
+      it("uses the studio from a failed attempt again when trying once more", async () => {
+        const { manager } = createManager();
+        const own = await createOwn(manager);
+        const storeData = recordDataMock.getMockImplementation()!;
+        recordDataMock.mockImplementation(
+          async (
+            recordName: string,
+            address: string,
+            data: unknown,
+            options: { marker?: string }
+          ) =>
+            options.marker === MOVED_CUSTOMIZATION_MARKER
+              ? { success: false, errorCode: "server_error", errorMessage: "" }
+              : storeData(recordName, address, data, options)
+        );
+        await expect(manager.shareWithOthers(own.id)).rejects.toBeInstanceOf(
+          CustomizationSharingError
+        );
+        recordDataMock.mockImplementation(storeData);
+
+        const moved = await manager.shareWithOthers(own.id);
+
+        expect(createStudioMock).toHaveBeenCalledTimes(1);
+        expect(moved.studioId).toBe("studio-new");
+      });
+
+      it("follows only one moved note, so two pointing at each other can't loop", async () => {
+        store("a").set("customization_x", {
+          data: { movedTo: { recordName: "b", id: "customization_x" } },
+          marker: MOVED_CUSTOMIZATION_MARKER,
+        });
+        store("b").set("customization_x", {
+          data: { movedTo: { recordName: "a", id: "customization_x" } },
+          marker: MOVED_CUSTOMIZATION_MARKER,
+        });
+        const { manager } = createManager();
+
+        await manager.loadByLocator("a.customization_x");
+
+        expect(manager.linkedCustomization.value).toBeNull();
+        const loopReads = getDataMock.mock.calls.filter(
+          ([recordName]) => recordName === "a" || recordName === "b"
+        );
+        expect(loopReads).toEqual([
+          ["a", "customization_x"],
+          ["b", "customization_x"],
+        ]);
+      });
+    });
+
+    describe("members", () => {
+      it("adds someone by user ID and reports an unknown ID by its code", async () => {
+        const addMock = vi
+          .spyOn(os, "addStudioMemberById")
+          .mockResolvedValueOnce({ success: true })
+          .mockResolvedValueOnce({
+            success: false,
+            errorCode: "user_not_found",
+            errorMessage: "",
+          });
+        const shared = sharedCustomization("studio-1", "customization_shared");
+        const { manager } = createManager();
+
+        await manager.addMember(shared, "user-2", "member");
+        await expect(
+          manager.addMember(shared, "user-nobody", "admin")
+        ).rejects.toMatchObject({ code: "user_not_found" });
+
+        expect(addMock).toHaveBeenNthCalledWith(
+          1,
+          "studio-1",
+          "user-2",
+          "member"
+        );
+      });
+
+      it("refuses member changes on a customization that isn't shared", async () => {
+        const addMock = vi.spyOn(os, "addStudioMemberById");
+        const { manager } = createManager();
+        const own = await createOwn(manager);
+
+        await expect(
+          manager.addMember(own, "user-2", "member")
+        ).rejects.toMatchObject({ code: "not_shared" });
+        expect(addMock).not.toHaveBeenCalled();
+      });
+
+      it("removes someone and surfaces a refusal", async () => {
+        vi.spyOn(os, "removeStudioMember").mockResolvedValue({
+          success: false,
+          errorCode: "not_authorized",
+          errorMessage: "",
+        });
+        const { manager } = createManager();
+
+        await expect(
+          manager.removeMember(
+            sharedCustomization("studio-1", "customization_shared"),
+            "user-2"
+          )
+        ).rejects.toMatchObject({ code: "not_authorized" });
+      });
+    });
+  });
+});
+
+describe("parseWebsiteUrl", () => {
+  it.each([
+    ["example.org", "https://example.org/"],
+    ["  https://example.org/about  ", "https://example.org/about"],
+    [
+      "http://church.example.com/visit?x=1",
+      "http://church.example.com/visit?x=1",
+    ],
+  ])("reads %j as %j", (input, expected) => {
+    expect(parseWebsiteUrl(input)).toBe(expected);
+  });
+
+  it.each([
+    "",
+    "church",
+    "our church",
+    "javascript:alert(1)",
+    "ftp://example.org",
+    "https://user:pass@example.org",
+    `https://example.org/${"a".repeat(1100)}`,
+  ])("rejects %j", (input) => {
+    expect(parseWebsiteUrl(input)).toBeNull();
+  });
+});
+
+describe("parseEmailAddress", () => {
+  it("reads a typed address, trimmed", () => {
+    expect(parseEmailAddress("  hello@example.org ")).toBe("hello@example.org");
+  });
+
+  it.each(["", "hello", "hello@", "hello@example", "a b@example.org"])(
+    "rejects %j",
+    (input) => {
+      expect(parseEmailAddress(input)).toBeNull();
+    }
+  );
 });

@@ -41,7 +41,43 @@ export function fakeRecordsServer() {
     beforeWrite: async (_address: string): Promise<void> => undefined,
   };
 
+  /** The studio that owns each studio-owned record. */
+  const studioOwners = new Map<string, string>();
+
+  /** Studios created so far, all by the owner, who is their admin. */
+  const studios: { studioId: string; displayName: string }[] = [];
+
   function attach(os: CasualOSManager) {
+    vi.spyOn(os, "createStudio").mockImplementation(async (displayName) => {
+      const studioId = `studio-${studios.length + 1}`;
+      studios.push({ studioId, displayName });
+      records.set(studioId, new Map());
+      studioOwners.set(studioId, studioId);
+      return { success: true, studioId };
+    });
+    vi.spyOn(os, "createStudioRecord").mockImplementation(
+      async (recordName, studioId) => {
+        if (failNextCreate.code) {
+          const errorCode = failNextCreate.code;
+          failNextCreate.code = null;
+          return {
+            success: false,
+            errorCode,
+            errorMessage: errorCode,
+          } as never;
+        }
+        if (records.has(recordName)) {
+          return {
+            success: false,
+            errorCode: "record_already_exists",
+            errorMessage: "exists",
+          } as never;
+        }
+        records.set(recordName, new Map());
+        studioOwners.set(recordName, studioId);
+        return { success: true } as never;
+      }
+    );
     vi.spyOn(os, "createRecord").mockImplementation(async (recordName) => {
       if (failNextCreate.code) {
         const errorCode = failNextCreate.code;
@@ -122,6 +158,13 @@ export function fakeRecordsServer() {
       }
       return { success: true, recordName: recordKey, address } as never;
     });
+    vi.spyOn(os, "listStudios").mockImplementation(async (userId) => ({
+      success: true,
+      studios:
+        userId === OWNER
+          ? studios.map((studio) => ({ ...studio, role: "admin" as const }))
+          : [],
+    }));
     vi.spyOn(os, "listAllDataByMarker").mockImplementation(
       async (recordName, marker) => ({
         success: true,
@@ -137,6 +180,7 @@ export function fakeRecordsServer() {
 
   return {
     records,
+    studioOwners,
     attach,
     failNextCreate,
     failWritesTo,
@@ -205,14 +249,13 @@ export function createApp(
     createCustomizationVariantSelectionsManager(os, login),
     createCustomizationExtensionPreferencesManager(os, login)
   );
-  const discover = createDiscoverManager();
   const modals = createModalManager();
+  const discover = createDiscoverManager({ modals });
   const customContent = createCustomContentManager({
     os,
     login,
     customizations,
     discover,
-    modals,
     importService: options.importService,
     importPollMs: options.importPollMs,
     chats: { providers: signal(options.chatProviders ?? []) },

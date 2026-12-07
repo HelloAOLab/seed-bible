@@ -25,7 +25,7 @@ Owners with a website full of content don't even need the links: they enter the 
 
 **Non-goals (v1)**
 
-- Several people editing the same library (only the Customization owner edits).
+- Several people editing the same library, beyond what sharing the Customization through a studio gives (see §4.1).
 - Hosting the content itself. We store links and metadata; the video or article stays where it is.
 - Full-text search across the library (the chapter index is for lookup by chapter, not search).
 - Translating category names into other languages (they're shown as the owner typed them).
@@ -50,6 +50,8 @@ Owners with a website full of content don't even need the links: they enter the 
 ### 4.1 Where things are stored
 
 Each Customization's content gets **its own CasualOS record**, created when the owner presses "Create content library" and owned by them. Its name is generated, e.g. `seedbible-content-{uuid}`. The Customization record itself stays where it is today, in the owner's personal record (`recordName` = their user id).
+
+**Studio-owned Customizations.** A new Customization starts in a CasualOS studio of its own, with its creator as the studio's admin: the Customization record, its files and its proxies live in the record named after the studio, and every studio member can edit them. Its library is created in the studio too (`createStudioRecord`), which only studio admins ("Managers") may do; studio members ("Editors") can then edit it. Customizations made before this were kept in their creator's own record, and move into a studio when shared from the editor's People screen. A library such an older Customization already had stays owned by the person who created it, since CasualOS can't hand a record over to a studio, so only they can change it.
 
 Why a separate record rather than the owner's personal one:
 
@@ -185,6 +187,8 @@ interface ContentChapterEntry {
   itemId: string;
   url: string;
   mediaKind: "embed" | "video" | "link";
+  /** Copied from the item; `false` opens a video in a pop-up instead of the reader. */
+  playInline?: false;
   title: string;
   description: string; // trimmed to ~300 characters
   image?: string;
@@ -424,6 +428,7 @@ Full page text is used during classification and then **discarded**. Only the us
 ```ts
 // ContentItem (§4.4) gains:
 mediaUrl?: string; // video embedded in the page, opened instead of the page itself
+playInline?: boolean; // false opens a video in a pop-up instead of the reader (no editor control yet); dropped when the link changes
 // Set by website imports; pasted links leave it out.
 origin?: { kind: "site"; sourceId: string; crawlId: string; capturedAt: string };
 
@@ -463,6 +468,15 @@ Common Crawl provides copies of pages, but the content still belongs to each sit
 **Reading from CloudFront.** `data.commoncrawl.org` is served by Amazon CloudFront. When the CloudFront location that answers doesn't have a file cached yet, it may answer a range request with the whole file (HTTP 200), and caches the file meanwhile; once cached, it answers ranges properly (206). From Cloudflare this happened for many saved-page files under `/crawl-data/`. The worker only ever accepts the exact slice it asked for: a whole-file answer fails as `range_not_honored` (logging what was sent, without reading the file) and is retried, by which time the file is usually cached. Every request is a single `bytes=<first>-<last>` range with whole numbers, since CloudFront answers a range it considers invalid with the whole file too.
 
 **As built.** A lookup that meets a passing failure (a 5xx or 429 from the archive, a whole-file answer, a network error) is retried with the queue's growing delays; after 5 tries it's recorded as failed and the listing finishes without it, and the editor says some pages may be missing. Listing state is two D1 tables (migrations `0002_site_imports.sql`, `0003_index_blocks.sql`): `site_lookups`, one row per lookup (the block a lookup reads is stored on its row), and `import_items` rows in state `candidate`, one per offered page. A page's item id is a hash of its normalized address, so finding it again in another crawl or on a retry updates the same row, which keeps the newest capture. The job moves `listing` → `awaiting_pick` when its last lookup finishes, and `awaiting_pick` → `running` when the owner picks, which is also when the owner's session key is stored: listing needs no key. Picked pages then run through the same queue, slots and retries as pasted links, but are read from the archive instead of through `getLinkPreview`, so the site itself is never contacted.
+
+### 5.7.1 Importing a YouTube playlist
+
+**Short answer:** the owner pastes a playlist link. The worker lists the playlist's public videos with the YouTube Data API, the editor works out each video's passage from its title, and the owner sees every match before importing. A playlist with one video per chapter ("Gospel of Mark - Chapter 1 | LUMO Gospel Films", "… Chapter 2", …) lands one video on each chapter with no AI involved.
+
+- **Listing** (`GET /playlists/:id`, `workers/content-import/src/youtube.ts`) needs the worker's `YOUTUBE_API_KEY` secret, so the key never reaches the browser. The editor reads the id out of the link the owner pasted; the worker only checks it has an id's shape and lets YouTube say whether it can list it. Private and deleted videos are left out, a video the playlist holds twice is listed once, and at most 1,000 videos are listed. Without a key the route answers `playlist_unavailable`. A lookup is kept for 10 minutes (per worker instance), so pressing "Find videos" again doesn't spend the key's quota again.
+- **Matching** (`youtubePlaylist.ts`, `chapterPhrases.ts`) reads only titles. On top of ordinary references ("Romans 8"), it reads chapters written out in words: "Chapter 3", "Ch. 3", "Chapters 3 & 4", "Chapter 5:1-20", "Chapter 2 of the Book of Ruth". The book must be named right next to the phrase, with only punctuation between ("Gospel of Mark - Chapter 1"); a book further away is usually something else ("Acts of Kindness, Chapter 2"). A chapter "of" something that isn't a Bible book is that work's chapter and is skipped ("Mark: Chapter 3 of Mere Christianity"). Only full book names count ("Mark", "1 John", "Song of Solomon"), never abbreviations, since "is" or "am" in a title would otherwise read as Isaiah or Amos, and a name's words must be joined by spaces, so "Episode 1 - John" is John, not 1 John. A title with a chapter but no book next to it ("Chapter 3: Gleaning") takes the book the playlist's title names, when it names exactly one.
+- **Only playlists read chapter phrases.** Step 1 (§5.3) for pasted links and website pages doesn't: in a playlist, the series makes "Chapter 3" very likely a Bible chapter, while in a single title it often isn't. So a single pasted LUMO video link gets no passage from its title.
+- **Importing** sends each video through the normal link import (§5.8), carrying the title, description, thumbnail and channel the API already gave, so the worker doesn't preview the link again. Items are marked `origin: { kind: "playlist", playlistId }`. A video that was matched is saved with step 1 already done (`classification.status = "done"`), because the match may have used the playlist's title, which the editor won't have when it would otherwise redo step 1. An unmatched video goes through the usual step 1 (which also reads its description) and can be sent to the AI.
 
 ### 5.8 The import worker (Cloudflare)
 
@@ -636,7 +650,11 @@ discover: async ({ book, chapter }) => {
     reference: entry.reference,
     author: entry.author,
     image: entry.image,
-    onClick: () => openContentModal(entry), // PlaylistLinkContent, like default-content-extension
+    // Core opens it: a video plays in the reader, anything else in a pop-up.
+    media: {
+      url: entry.mediaUrl ?? entry.url,
+      playInline: entry.playInline, // whether it's a video is read from the URL
+    },
   }));
 };
 ```
