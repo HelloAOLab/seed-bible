@@ -1691,7 +1691,7 @@
   "custom-content-playlist-intro": "วิดีโอแต่ละรายการจะถูกจับคู่กับข้อความที่ระบุไว้ในชื่อวิดีโอ เช่น \"พระวรสารของมาระโก - บทที่ 1\" หรือ \"โรม 8\" คุณจะเห็นการจับคู่ก่อนที่จะนำเข้าข้อมูลใดๆ",
   "custom-content-playlist-link": "ลิงก์เพลย์ลิสต์",
   "custom-content-playlist-find": "ค้นหาวิดีโอ",
-  "custom-content-playlist-matched": "มีการจับคู่คลิปวิดีโอจำนวน { {{count}} {{matched}} รายการกับข้อความที่กำหนด",
+  "custom-content-playlist-matched": "วิดีโอ {{matched}} จาก {{count}} รายการถูกจับคู่กับข้อพระคัมภีร์",
   "custom-content-playlist-unmatched": "ส่วนที่เหลือจะถูกนำเข้าเพื่อให้คุณสามารถเพิ่มข้อความลงไป หรือถามคำถามกับ AI ได้",
   "custom-content-playlist-capped": "แสดงเฉพาะวิดีโอ {{count}} รายการแรกในเพลย์ลิสต์เท่านั้น",
   "custom-content-playlist-all-imported": "วิดีโอทั้งหมดในเพลย์ลิสต์นี้อยู่ในคลังวิดีโอของคุณแล้ว",

@@ -1223,7 +1223,7 @@
   "friends-playlists-filter": "朋友们的播放列表",
   "friend-link-social-title": "添加{{name}}为好友",
   "friend-link-meta-description": "{{name}}想在{{brand}}上成为你的好友",
-  "friend-link-title": "在{{brand}}上将{{name}} } 添加到好友",
+  "friend-link-title": "在{{brand}}上添加{{name}}为好友",
   "testament": "遗嘱",
   "text-field-count": "{{count}}个{{max}}个字符",
   "set-as-light-default-variant": "设置为默认浅色",

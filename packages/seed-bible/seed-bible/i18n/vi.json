@@ -929,7 +929,7 @@
   "bookmark-chapter": "Đánh dấu chương",
   "bookmark-this-chapter": "Đánh dấu chương này",
   "bookmark-on-this-chapter": "Đánh dấu trang chương này: {{names}}",
-  "bookmarks-on-this-chapter": "Số lượt đánh dấu trang cho chương này: { {{count}} {{names}}",
+  "bookmarks-on-this-chapter": "{{count}} dấu trang trong chương này: {{names}}",
   "bookmark-name": "Tên dấu trang",
   "bookmark-color": "màu đánh dấu trang",
   "bookmark-color-orange": "Quả cam",

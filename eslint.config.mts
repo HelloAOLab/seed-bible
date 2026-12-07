@@ -8,6 +8,7 @@ import i18nIncompleteTranslationsRule from "./script/eslint/i18nIncompleteTransl
 import i18nExtensionIncompleteTranslationsRule from "./script/eslint/i18nExtensionIncompleteTranslationsRule";
 import i18nExtensionKeyFormatRule from "./script/eslint/i18nExtensionKeyFormatRule";
 import i18nUntranslatedContentRule from "./script/eslint/i18nUntranslatedContentRule";
+import i18nPlaceholdersRule from "./script/eslint/i18nPlaceholdersRule";
 import noImmediateStorageAccessRule from "./script/eslint/noImmediateStorageAccessRule";
 import json from "@eslint/json";
 
@@ -35,6 +36,7 @@ const i18nJsonPlugin = {
     "translation-extension-incomplete-translations":
       i18nExtensionIncompleteTranslationsRule,
     "translation-extension-key-format": i18nExtensionKeyFormatRule,
+    "translation-placeholders": i18nPlaceholdersRule,
   },
 } as unknown as Record<string, unknown>;
 
@@ -210,6 +212,7 @@ export default defineConfig([
         },
       ],
       "seed-bible-i18n/translation-incomplete-translations": "warn",
+      "seed-bible-i18n/translation-placeholders": "warn",
     },
   },
   {
@@ -222,6 +225,7 @@ export default defineConfig([
     rules: {
       "seed-bible-i18n/translation-extension-incomplete-translations": "warn",
       "seed-bible-i18n/translation-extension-key-format": "error",
+      "seed-bible-i18n/translation-placeholders": "warn",
     },
   },
   {
