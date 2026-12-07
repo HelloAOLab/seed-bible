@@ -1101,7 +1101,8 @@ export function createAnnotationsManager(
           owner,
           annotationCollection(bookId, chapterNumber),
           fromServer.map((a) => ({ address: a.id, payload: a })),
-          Date.now()
+          Date.now(),
+          annotationSyncDomain
         );
       } catch (error) {
         // Couldn't refresh. The mirror still holds whatever we last knew, which

@@ -25,6 +25,7 @@ import type { LoginManager } from "./LoginManager";
 import type { CasualOSManager } from "./OsManager";
 import { FATAL_SESSION_ERROR_CODES } from "./SessionGuard";
 import {
+  holdsUnacceptedChange,
   LOCAL_OWNER,
   MAX_SYNC_ATTEMPTS,
   syncedRow,
@@ -73,6 +74,15 @@ type PassResult = "completed" | "network" | "stopped";
  */
 const RETRY_BASE_MS = 30_000;
 const RETRY_MAX_MS = 5 * 60_000;
+
+/**
+ * How long a change paused after repeated server errors waits before it is
+ * tried again, when nothing else (a reconnect, a sign-in, another change
+ * reaching the server) has resumed it sooner. A tab can stay open for days
+ * without an `online` event, so without this a short outage could strand a
+ * change until the app is restarted.
+ */
+const PAUSE_RESUME_MS = 15 * 60_000;
 
 /** Why a local change and the server's copy can't both be kept as they are. */
 export type ConflictKind =
@@ -157,6 +167,14 @@ export interface RecordSyncManager<T> {
   syncErrors: ReadonlySignal<Map<string, string>>;
 
   /**
+   * How many changes the server has refused this session, counting a second
+   * refusal of the same record again. Goes up by one per refusal, so a screen
+   * can tell the user each time. Server errors don't count: those changes stay
+   * queued and are sent later.
+   */
+  refusals: ReadonlySignal<number>;
+
+  /**
    * Runs a sync pass.
    *
    * Resolves when the pass finishes. Does nothing while offline, while signed
@@ -228,6 +246,7 @@ export function createRecordSyncManager<T>(
   const pendingRows = signal<StoredRecord<T>[]>([]);
   const conflicts = signal<RecordConflict<T>[]>([]);
   const syncErrors = signal<Map<string, string>>(new Map());
+  const refusals = signal(0);
 
   const pendingCount = computed(() => pendingRows.value.length);
 
@@ -237,6 +256,52 @@ export function createRecordSyncManager<T>(
   // Rows already raised as a conflict, so a repeated pass doesn't queue the
   // same question twice while the user is still looking at the first one.
   const awaitingUser = new Map<string, RecordConflict<T>>();
+
+  // Rows the server failed on {@link MAX_SYNC_ATTEMPTS} times in a row, by key,
+  // as they were when paused. Still queued, but skipped until something
+  // suggests the server has recovered (see `resumePaused`), so an outage
+  // doesn't cost a request on every pass. Only that version is skipped: a
+  // newer edit to the same record is tried as usual.
+  const paused = new Map<string, StoredRecord<T>>();
+  let resumeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const isPaused = (row: StoredRecord<T>): boolean => {
+    const pausedRow = paused.get(row.key);
+    if (!pausedRow) {
+      return false;
+    }
+    if (isUnchangedSince(pausedRow, row)) {
+      return true;
+    }
+    paused.delete(row.key);
+    return false;
+  };
+
+  const cancelResume = (): void => {
+    if (resumeTimer !== null) {
+      clearTimeout(resumeTimer);
+      resumeTimer = null;
+    }
+  };
+
+  /** Lets every paused row be tried again on the next pass. */
+  const resumePaused = (): void => {
+    paused.clear();
+    cancelResume();
+  };
+
+  const scheduleResume = (): void => {
+    if (resumeTimer !== null || paused.size === 0) {
+      return;
+    }
+    resumeTimer = setTimeout(() => {
+      resumeTimer = null;
+      paused.clear();
+      // A pass already running has skipped the paused rows, and may stop
+      // early rather than go round again, so a fresh pass starts once it ends.
+      void (running ?? Promise.resolve()).then(() => sync());
+    }, PAUSE_RESUME_MS);
+  };
 
   let running: Promise<void> | null = null;
   // Set only when *new* local work arrives mid-pass. One extra pass afterwards
@@ -566,7 +631,10 @@ export function createRecordSyncManager<T>(
     return writeToServer(owner, row, row.payload);
   };
 
-  /** Records a failed attempt, giving up on the row once it's hopeless. */
+  /**
+   * Records a failed attempt. A refusal takes the row off the queue; a server
+   * error only counts towards pausing it (see {@link paused}).
+   */
   const recordFailure = async (
     owner: string,
     row: StoredRecord<T>,
@@ -581,20 +649,48 @@ export function createRecordSyncManager<T>(
     // bookkeeping write is a blind overwrite by key, so spreading a stale row
     // would revert content the user saved during the failed round trip. A newer
     // edit deserves its own attempt count anyway.
+    // Decided inside the update but acted on only once it has been saved, so
+    // memory never disagrees with a write that failed.
+    let refused = false;
+    let toPause: StoredRecord<T> | null = null;
     await store.update(owner, row.address, (current) => {
       if (!current || !isUnchangedSince(row, current)) {
         return undefined;
       }
       if (outcome.status === "permanent") {
+        refused = true;
         return { ...current, pendingOp: null };
       }
       const attempts = current.attempts + 1;
-      return {
-        ...current,
-        attempts,
-        pendingOp: attempts >= MAX_SYNC_ATTEMPTS ? null : current.pendingOp,
-      };
+      if (attempts < MAX_SYNC_ATTEMPTS) {
+        return { ...current, attempts };
+      }
+      // Counted afresh once resumed, so it gets its full set of tries then.
+      toPause = current;
+      return { ...current, attempts: 0 };
     });
+    const pausedRow = toPause as StoredRecord<T> | null;
+    if (pausedRow) {
+      paused.set(pausedRow.key, pausedRow);
+    }
+    // Only when the refused edit was still the latest: a newer one saved
+    // during the round trip stays queued and may well go through, so telling
+    // the user it couldn't be saved would be wrong.
+    if (refused) {
+      refusals.value += 1;
+    }
+  };
+
+  /**
+   * The server just answered a push on its merits (accepted it, or found a
+   * conflict), so it has recovered: paused rows get another pass now rather
+   * than waiting for the timer.
+   */
+  const resumeAfterServerAnswered = (): void => {
+    if (paused.size > 0) {
+      resumePaused();
+      dirty = true;
+    }
   };
 
   /**
@@ -628,6 +724,9 @@ export function createRecordSyncManager<T>(
       if (awaitingUser.has(`${owner}/${row.address}`)) {
         continue;
       }
+      if (isPaused(row)) {
+        continue;
+      }
 
       let outcome: PushOutcome<T>;
       try {
@@ -643,18 +742,20 @@ export function createRecordSyncManager<T>(
       if (outcome.status === "conflict") {
         awaitingUser.set(outcome.conflict.id, outcome.conflict);
         conflicts.value = [...conflicts.value, outcome.conflict];
+        resumeAfterServerAnswered();
         continue;
       }
 
       if (outcome.status === "done") {
         clearError(row.address);
+        resumeAfterServerAnswered();
         continue;
       }
 
       if (outcome.status === "session_ended") {
         // The change is fine; there is just no live session to land it in. Leave
-        // the row exactly as it is — `recordFailure` would clear `pendingOp` and
-        // the edit would never be retried after signing back in.
+        // the row exactly as it is — `recordFailure` would count it towards
+        // pausing the row, which a session ending says nothing about.
         console.warn(
           "Record sync stopped: the session ended.",
           outcome.message
@@ -699,12 +800,15 @@ export function createRecordSyncManager<T>(
         running = null;
         isSyncing.value = false;
         await refreshPendingCount();
+        if (isOnline.peek() && login.userId.peek()) {
+          scheduleResume();
+        }
         if (result === "completed") {
           cancelRetry();
         } else if (
           // Only a failure to reach the server. A server error counts as a
           // failed try (see `recordFailure`), and a timer making the tries
-          // would give a change up after a few minutes of outage.
+          // would pause a change after a few minutes of outage.
           result === "network" &&
           pendingRows.peek().length > 0 &&
           isOnline.peek() &&
@@ -864,12 +968,14 @@ export function createRecordSyncManager<T>(
 
   const handleOnline = () => {
     isOnline.value = true;
+    resumePaused();
     void sync();
   };
   const handleOffline = () => {
     isOnline.value = false;
     // Coming back online syncs right away, so there is nothing to retry.
     cancelRetry();
+    cancelResume();
   };
 
   if (typeof window !== "undefined") {
@@ -903,6 +1009,12 @@ export function createRecordSyncManager<T>(
     }
     const previous = lastOwner;
     lastOwner = owner;
+    resumePaused();
+    // On any change of account, signing out or straight to another, so one
+    // account's errors are never shown as the next one's.
+    if (syncErrors.peek().size > 0) {
+      syncErrors.value = new Map();
+    }
 
     if (!store) {
       return;
@@ -910,11 +1022,17 @@ export function createRecordSyncManager<T>(
 
     if (!owner) {
       // Signing out: keep unsynced writing, drop the rest so a shared device
-      // isn't left holding readable records.
+      // isn't left holding readable records. A change the server refused is
+      // no longer queued but is still the user's writing, and the next chapter
+      // refresh keeps it on screen, so it stays too.
       if (previous) {
-        void store.clearSynced(previous).catch((error: unknown) => {
-          console.warn("Failed to clear synced records.", error);
-        });
+        void store
+          .clearSynced(previous, (row) =>
+            holdsUnacceptedChange(row, domain.sameVersion)
+          )
+          .catch((error: unknown) => {
+            console.warn("Failed to clear synced records.", error);
+          });
       }
       pendingRows.value = [];
       conflicts.value = [];
@@ -951,6 +1069,7 @@ export function createRecordSyncManager<T>(
 
   const dispose = () => {
     cancelRetry();
+    cancelResume();
     if (typeof window !== "undefined") {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
@@ -964,6 +1083,7 @@ export function createRecordSyncManager<T>(
     pendingCountForCollection,
     conflicts,
     syncErrors,
+    refusals,
     sync,
     resolveConflict,
     notifyLocalChange,

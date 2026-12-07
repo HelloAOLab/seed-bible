@@ -1827,6 +1827,7 @@
   "playlist-editor-compare-remove": "Remove {{passage}}",
   "playlist-step-compare-label": "Compare verses",
   "bookmark-sync-failed": "Couldn't save a bookmark to your account. It's still on this device.",
+  "highlight-sync-failed": "Couldn't save a highlight to your account. It's still on this device.",
   "customization-general": "General",
   "customization-sections": "Custom Branding sections",
   "customization-loading": "Loading your Custom Branding…",

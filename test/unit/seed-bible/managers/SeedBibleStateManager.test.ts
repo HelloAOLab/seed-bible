@@ -165,6 +165,7 @@ function anySpanFor(bookId: string, chapter: number) {
 const mockHighlightsManager = {
   getChapterHighlights: vi.fn().mockReturnValue(signal({ highlights: [] })),
   saveChapterHighlights: vi.fn(),
+  sync: { refusals: signal(0) },
 };
 const mockSessionsManager = {
   createSession: vi.fn(),
@@ -358,6 +359,25 @@ describe("createSeedBibleState", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("tells the user each time the server refuses a highlight, not just the first time", async () => {
+    const state = await createState();
+    vi.useFakeTimers();
+    try {
+      const shown = recordShownToasts(state);
+      const message =
+        "Couldn't save a highlight to your account. It's still on this device.";
+
+      mockHighlightsManager.sync.refusals.value += 1;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+      mockHighlightsManager.sync.refusals.value += 1;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+
+      expect(shown.filter((m) => m === message)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("created with default values", async () => {

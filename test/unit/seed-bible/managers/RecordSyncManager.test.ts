@@ -226,7 +226,7 @@ describe("RecordSyncManager", () => {
       await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
 
       // Tries are counted per real attempt (a reconnect, an edit, an app
-      // start), so an outage alone can't make the change be given up.
+      // start), so an outage alone can't pause the change.
       expect(await store.get(OWNER, "ann-1")).toMatchObject({
         pendingOp: "upsert",
         attempts: 1,
@@ -250,7 +250,7 @@ describe("RecordSyncManager", () => {
     });
   });
 
-  it("drops a change the server refused at sign-out, along with synced records", async () => {
+  it("keeps a change the server refused at sign-out, dropping synced records", async () => {
     const onServer = makeAnnotation("ann-1", { updatedAtMs: 1_000 });
     // Edited here, then refused by the server: no longer queued.
     await store.put(
@@ -272,9 +272,43 @@ describe("RecordSyncManager", () => {
       expect(await store.get(OWNER, "ann-2")).toBeNull()
     );
 
-    // Not queued, so not kept: nothing would bring it back on the next
-    // sign-in, and a shared device shouldn't hold it until then.
-    expect(await store.get(OWNER, "ann-1")).toBeNull();
+    // Not queued, but still the user's writing: the next chapter refresh
+    // keeps it on screen, so signing out mustn't be what loses it.
+    expect((await store.get(OWNER, "ann-1"))?.payload?.data.html).toBe(
+      "<p>mine</p>"
+    );
+  });
+
+  it("clears its error list when switching straight to another account", async () => {
+    await store.put(pendingUpsert(makeAnnotation("ann-1"), null));
+    recordDataMock.mockResolvedValue({
+      success: false,
+      errorCode: "not_authorized",
+      errorMessage: "nope",
+    } as never);
+    const sync = createSync();
+    await sync.sync();
+    expect(sync.syncErrors.value.size).toBe(1);
+
+    login.userId.value = "user-2";
+
+    expect(sync.syncErrors.value.size).toBe(0);
+  });
+
+  it("clears its error list at sign-out, so the next account starts fresh", async () => {
+    await store.put(pendingUpsert(makeAnnotation("ann-1"), null));
+    recordDataMock.mockResolvedValue({
+      success: false,
+      errorCode: "not_authorized",
+      errorMessage: "nope",
+    } as never);
+    const sync = createSync();
+    await sync.sync();
+    expect(sync.syncErrors.value.size).toBe(1);
+
+    login.userId.value = null;
+
+    expect(sync.syncErrors.value.size).toBe(0);
   });
 
   describe("pending upsert", () => {
@@ -796,25 +830,237 @@ describe("RecordSyncManager", () => {
       expect(sync.syncErrors.value.get("ann-1")).toBe("nope");
     });
 
-    it("retries a server error, but not forever", async () => {
-      await store.put(
-        pendingUpsert(makeAnnotation("ann-1"), null, {
-          attempts: MAX_SYNC_ATTEMPTS - 1,
-        })
+    describe("a change paused after repeated server errors", () => {
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      /** Has the server fail on ann-1 until it is paused. */
+      async function pauseAnn1(sync: RecordSyncManager<Annotation>) {
+        await store.put(pendingUpsert(makeAnnotation("ann-1"), null));
+        recordDataMock.mockResolvedValue({
+          success: false,
+          errorCode: "server_error",
+        } as never);
+        for (let i = 0; i < MAX_SYNC_ATTEMPTS; i++) {
+          await sync.sync();
+        }
+        await sync.sync();
+        expect(recordDataMock).toHaveBeenCalledTimes(MAX_SYNC_ATTEMPTS);
+        recordDataMock.mockResolvedValue({ success: true } as never);
+      }
+
+      it("still sends a newer edit to the same record", async () => {
+        const sync = createSync();
+        await pauseAnn1(sync);
+
+        await store.put(
+          pendingUpsert(
+            makeAnnotation("ann-1", { html: "<p>newer</p>" }),
+            null,
+            {
+              updatedAtMs: 10_000,
+            }
+          )
+        );
+        await sync.sync();
+
+        expect(recordDataMock).toHaveBeenLastCalledWith(
+          OWNER,
+          "ann-1",
+          expect.objectContaining({
+            data: expect.objectContaining({ html: "<p>newer</p>" }),
+          }),
+          expect.anything()
+        );
+        expect((await store.get(OWNER, "ann-1"))?.pendingOp).toBeNull();
+      });
+
+      it("is tried again after a while, with no reconnect", async () => {
+        vi.useFakeTimers();
+        const sync = createSync();
+        await pauseAnn1(sync);
+
+        await vi.advanceTimersByTimeAsync(15 * 60_000);
+
+        expect((await store.get(OWNER, "ann-1"))?.pendingOp).toBeNull();
+      });
+
+      it("is tried again when the timer fires while another pass is running, even if that pass stops early", async () => {
+        vi.useFakeTimers();
+        const sync = createSync();
+        await pauseAnn1(sync);
+
+        // ann-2's push is still in the air when the timer fires, and then
+        // fails, which stops that pass without going round again.
+        let answerAnn2!: () => void;
+        const ann2Answered = new Promise<void>((resolve) => {
+          answerAnn2 = resolve;
+        });
+        recordDataMock.mockImplementation(async (_owner, address) => {
+          if (address === "ann-2") {
+            await ann2Answered;
+            return { success: false, errorCode: "server_error" };
+          }
+          return { success: true };
+        });
+        await store.put(
+          pendingUpsert(makeAnnotation("ann-2"), null, { updatedAtMs: 10_000 })
+        );
+        const inFlight = sync.sync();
+        await vi.advanceTimersByTimeAsync(15 * 60_000);
+        answerAnn2();
+        await inFlight;
+        await vi.advanceTimersByTimeAsync(0);
+
+        await vi.waitFor(async () =>
+          expect((await store.get(OWNER, "ann-1"))?.pendingOp).toBeNull()
+        );
+      });
+
+      it("is tried again as soon as the server answers another push with a conflict", async () => {
+        const sync = createSync();
+        await pauseAnn1(sync);
+
+        // ann-2 was edited here and elsewhere, so the server answers with a
+        // conflict rather than accepting it.
+        const base = makeAnnotation("ann-2", { updatedAtMs: 1_000 });
+        await store.put(
+          pendingUpsert(
+            makeAnnotation("ann-2", { html: "<p>mine</p>" }),
+            base,
+            {
+              updatedAtMs: 10_000,
+            }
+          )
+        );
+        getDataMock.mockImplementation(async (_owner, address) =>
+          address === "ann-2"
+            ? {
+                success: true,
+                data: makeAnnotation("ann-2", { updatedAtMs: 3_000 }),
+              }
+            : { success: false, errorCode: "data_not_found" }
+        );
+        await sync.sync();
+
+        expect(sync.conflicts.value).toHaveLength(1);
+        expect((await store.get(OWNER, "ann-1"))?.pendingOp).toBeNull();
+      });
+
+      it("isn't paused when saving the pause to the device fails", async () => {
+        await store.put(
+          pendingUpsert(makeAnnotation("ann-1"), null, {
+            attempts: MAX_SYNC_ATTEMPTS - 1,
+          })
+        );
+        recordDataMock.mockResolvedValue({
+          success: false,
+          errorCode: "server_error",
+        } as never);
+        const inner = store;
+        let failWrites = true;
+        store = {
+          ...inner,
+          update: async (owner, address, change) => {
+            if (!failWrites) return inner.update(owner, address, change);
+            change(await inner.get(owner, address));
+            throw new Error("The transaction was aborted.");
+          },
+        };
+        const sync = createSync();
+        await sync.sync();
+        failWrites = false;
+
+        await sync.sync();
+
+        // The device never recorded the pause, so the change is tried again.
+        expect(recordDataMock).toHaveBeenCalledTimes(2);
+      });
+
+      it("is tried again as soon as another change reaches the server", async () => {
+        const sync = createSync();
+        await pauseAnn1(sync);
+
+        await store.put(
+          pendingUpsert(makeAnnotation("ann-2"), null, { updatedAtMs: 10_000 })
+        );
+        await sync.sync();
+
+        expect((await store.get(OWNER, "ann-1"))?.pendingOp).toBeNull();
+        expect((await store.get(OWNER, "ann-2"))?.pendingOp).toBeNull();
+      });
+    });
+
+    it("doesn't count a refusal when a newer edit was saved during the push", async () => {
+      await store.put(pendingUpsert(makeAnnotation("ann-1"), null));
+      const newer = pendingUpsert(
+        makeAnnotation("ann-1", { html: "<p>newer</p>" }),
+        null,
+        { updatedAtMs: 10_000 }
       );
+      recordDataMock.mockImplementationOnce(async () => {
+        await store.put(newer);
+        return { success: false, errorCode: "not_authorized" };
+      });
+      const sync = createSync();
+
+      await sync.sync();
+
+      expect(sync.refusals.value).toBe(0);
+      expect((await store.get(OWNER, "ann-1"))?.pendingOp).toBe("upsert");
+    });
+
+    it("keeps a change queued after repeated server errors, and sends it on the next reconnect", async () => {
+      await store.put(pendingUpsert(makeAnnotation("ann-1"), null));
       recordDataMock.mockResolvedValue({
         success: false,
         errorCode: "server_error",
         errorMessage: "boom",
       } as never);
-
       const sync = createSync();
-      await sync.sync();
 
-      const row = await store.get(OWNER, "ann-1");
-      expect(row?.attempts).toBe(MAX_SYNC_ATTEMPTS);
-      expect(row?.pendingOp).toBeNull();
+      for (let i = 0; i < MAX_SYNC_ATTEMPTS; i++) {
+        await sync.sync();
+      }
+      expect(recordDataMock).toHaveBeenCalledTimes(MAX_SYNC_ATTEMPTS);
+      expect((await store.get(OWNER, "ann-1"))?.pendingOp).toBe("upsert");
       expect(sync.syncErrors.value.get("ann-1")).toBe("boom");
+      // A server error is not a refusal, so there's nothing to tell the user.
+      expect(sync.refusals.value).toBe(0);
+
+      // Paused: further passes leave it alone rather than hammer the server.
+      await sync.sync();
+      expect(recordDataMock).toHaveBeenCalledTimes(MAX_SYNC_ATTEMPTS);
+
+      recordDataMock.mockResolvedValue({ success: true } as never);
+      window.dispatchEvent(new Event("online"));
+
+      await vi.waitFor(async () =>
+        expect((await store.get(OWNER, "ann-1"))?.pendingOp).toBeNull()
+      );
+      expect(sync.syncErrors.value.size).toBe(0);
+    });
+
+    it("counts every refusal, including a second one for the same record", async () => {
+      recordDataMock.mockResolvedValue({
+        success: false,
+        errorCode: "not_authorized",
+        errorMessage: "nope",
+      } as never);
+      const sync = createSync();
+
+      await store.put(pendingUpsert(makeAnnotation("ann-1"), null));
+      await sync.sync();
+      expect(sync.refusals.value).toBe(1);
+
+      await store.put(
+        pendingUpsert(makeAnnotation("ann-1", { html: "<p>again</p>" }), null, {
+          updatedAtMs: 10_000,
+        })
+      );
+      await sync.sync();
+      expect(sync.refusals.value).toBe(2);
     });
 
     it("leaves a retryable failure pending while attempts remain", async () => {
