@@ -17,7 +17,10 @@ import { useI18n } from "../i18n/I18nManager";
 import { translateTitle } from "../app/utils";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { hasOpenModalLayer } from "./useModalFocus";
-import { revealReadAlongVerse } from "./BibleReader/readerViewport";
+import {
+  revealFocusedElement,
+  revealReadAlongVerse,
+} from "./BibleReader/readerViewport";
 import {
   isPlaylistEditorTab,
   PlaylistEditorWorkspace,
@@ -327,6 +330,20 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       dispose();
     };
   }, [scroller, readingState]);
+
+  // Tabbing or arrowing onto something hidden behind the header or toolbar
+  // brings it into view. Mouse focus is left alone, so clicking never scrolls.
+  useEffect(() => {
+    if (!scroller) return;
+    const handleFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (!target.matches(":focus-visible")) return;
+      revealFocusedElement(target, scroller);
+    };
+    scroller.addEventListener("focusin", handleFocusIn);
+    return () => scroller.removeEventListener("focusin", handleFocusIn);
+  }, [scroller]);
 
   // Record where the reader has scrolled to, and drive the mobile chrome. Pure
   // observation — this effect never writes `scrollTop`.
