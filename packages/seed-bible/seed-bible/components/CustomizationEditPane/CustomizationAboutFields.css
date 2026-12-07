@@ -1,0 +1,125 @@
+.sb-cz-about-wrap {
+  container-type: inline-size;
+  border-top: 1px solid var(--sb-divider-color);
+  padding-top: 1.125rem;
+}
+
+.sb-cz-about {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+.sb-cz-about-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+  min-width: 0;
+}
+
+.sb-cz-about-heading {
+  margin: 0;
+  font-size: var(--sb-font-size-16);
+  font-weight: 700;
+}
+
+.sb-cz-about-intro {
+  margin: 0.25rem 0 0;
+  font-size: var(--sb-font-size-13);
+  opacity: 0.75;
+}
+
+.sb-cz-about-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sb-cz-about-link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  background: var(--sb-reader-background);
+}
+
+.sb-cz-about-link-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 0.8fr) minmax(0, 1.2fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.sb-cz-about-link-handle {
+  display: inline-flex;
+  padding: 0.25rem;
+  border: none;
+  border-radius: var(--sb-radius-sm);
+  background: none;
+  color: inherit;
+  opacity: 0.6;
+  cursor: grab;
+  touch-action: none;
+}
+
+.sb-cz-about-link-handle:hover,
+.sb-cz-about-link-handle:focus-visible {
+  opacity: 1;
+  background: var(--sb-divider-color);
+}
+
+.sb-cz-about-add-link {
+  align-self: flex-start;
+}
+
+.sb-cz-about-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.sb-cz-about-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.sb-cz-about-preview-card {
+  /* As wide as the card readers get beside the logo. */
+  max-width: 21rem;
+  padding: 1rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-reader-background);
+  box-shadow: var(--sb-shadow-raised);
+}
+
+@container (max-width: 440px) {
+  .sb-cz-about-link-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .sb-cz-about-link-url {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .sb-cz-about-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (min-width: 760px) {
+  .sb-cz-about {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+
+  .sb-cz-about-preview {
+    position: sticky;
+    top: 1rem;
+    align-self: start;
+  }
+}

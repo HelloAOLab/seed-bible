@@ -64,6 +64,7 @@ import {
   type ContentLibraryManifest,
   type ContentSiteSource,
   type ContentReference,
+  CONTENT_RECORD_PREFIX,
 } from "./customContent/schema";
 
 export { ContentLibraryError };
@@ -265,7 +266,6 @@ export interface AiSuggestionRun {
   stopping?: boolean;
 }
 
-const RECORD_NAME_PREFIX = "seedbible-content-";
 const DEFAULT_IMPORT_POLL_MS = 3000;
 
 /**
@@ -756,7 +756,7 @@ export function createCustomContentManager(deps: {
           "Sign in and open a Custom Branding to create a content library."
         );
       }
-      const record = `${RECORD_NAME_PREFIX}${uuid()}`;
+      const record = `${CONTENT_RECORD_PREFIX}${uuid()}`;
       // A shared customization's library belongs to its studio too, which
       // only the studio's admins may add records to.
       const createdRecord = customization.studioId

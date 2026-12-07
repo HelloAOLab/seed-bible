@@ -24,6 +24,9 @@ export const CONTENT_IMPORT_STATUS_ADDRESS = "importStatus";
 export const CONTENT_IMPORT_ACCESS_ADDRESS = "importAccess";
 export const CONTENT_IMPORT_STATUS_MARKER = "seedBibleContentImport";
 /** Items hold review state and owner notes, so only the owner reads them. */
+/** What every library's record name starts with: the prefix and a uuid. */
+export const CONTENT_RECORD_PREFIX = "seedbible-content-";
+
 export const CONTENT_ITEM_MARKER = "seedBibleContentItem";
 export const CONTENT_CHAPTER_MARKER = "publicRead:seedBibleContentChapter";
 

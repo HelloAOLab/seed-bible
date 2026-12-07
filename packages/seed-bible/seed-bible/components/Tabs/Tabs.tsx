@@ -1,4 +1,5 @@
 import { Popover } from "../Popover/Popover";
+import { BrandLogo } from "../BrandAbout/BrandLogo";
 import { EmptyState } from "../EmptyState/EmptyState";
 import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./Tabs.inline.css";
@@ -952,7 +953,8 @@ export function TabsHeader(props: TabsHeaderProps) {
   const { branding } = useAppConfig();
   const { sidebar, settings, customizations } = state;
   const isAwake = settings.settings.value.keepScreenAwake;
-  const activeLogoUrl = customizations.activeCustomization.value?.logoUrl;
+  const activeCustomization = customizations.activeCustomization.value;
+  const activeLogoUrl = activeCustomization?.logoUrl;
   const { t } = useI18n();
   const layoutAnchorRef = useRef<HTMLDivElement | null>(null);
   const layoutTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -973,17 +975,18 @@ export function TabsHeader(props: TabsHeaderProps) {
           }
         />
 
-        {activeLogoUrl ? (
-          <span
+        {activeCustomization && activeLogoUrl ? (
+          <BrandLogo
+            customization={activeCustomization}
+            isMobile={state.app.isMobile.value}
             className="sb-sidebar-logo sb-tab-user-icon sb-tab-user-icon-has-image"
-            aria-hidden="true"
           >
             <img
               className="sb-tab-user-icon-image"
               src={activeLogoUrl}
               alt=""
             />
-          </span>
+          </BrandLogo>
         ) : (
           branding?.logo &&
           branding?.websiteUrl && (

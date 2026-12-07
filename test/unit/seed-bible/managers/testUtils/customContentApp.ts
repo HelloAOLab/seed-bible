@@ -44,16 +44,28 @@ export function fakeRecordsServer() {
   /** The studio that owns each studio-owned record. */
   const studioOwners = new Map<string, string>();
 
+  /** Studios created so far, all by the owner, who is their admin. */
+  const studios: { studioId: string; displayName: string }[] = [];
+
   function attach(os: CasualOSManager) {
-    let studioCount = 0;
-    vi.spyOn(os, "createStudio").mockImplementation(async () => {
-      const studioId = `studio-${++studioCount}`;
+    vi.spyOn(os, "createStudio").mockImplementation(async (displayName) => {
+      const studioId = `studio-${studios.length + 1}`;
+      studios.push({ studioId, displayName });
       records.set(studioId, new Map());
       studioOwners.set(studioId, studioId);
       return { success: true, studioId };
     });
     vi.spyOn(os, "createStudioRecord").mockImplementation(
       async (recordName, studioId) => {
+        if (failNextCreate.code) {
+          const errorCode = failNextCreate.code;
+          failNextCreate.code = null;
+          return {
+            success: false,
+            errorCode,
+            errorMessage: errorCode,
+          } as never;
+        }
         if (records.has(recordName)) {
           return {
             success: false,
@@ -146,10 +158,13 @@ export function fakeRecordsServer() {
       }
       return { success: true, recordName: recordKey, address } as never;
     });
-    vi.spyOn(os, "listStudios").mockResolvedValue({
+    vi.spyOn(os, "listStudios").mockImplementation(async (userId) => ({
       success: true,
-      studios: [],
-    });
+      studios:
+        userId === OWNER
+          ? studios.map((studio) => ({ ...studio, role: "admin" as const }))
+          : [],
+    }));
     vi.spyOn(os, "listAllDataByMarker").mockImplementation(
       async (recordName, marker) => ({
         success: true,
