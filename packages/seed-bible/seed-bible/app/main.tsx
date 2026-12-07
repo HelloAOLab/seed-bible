@@ -297,10 +297,8 @@ function MainContent(props: {
         {!isMinimalEmbed && <Sidebar state={state} />}
 
         <div className="sb-content-row">
-          {/* When a fullscreen pane (Today, Profile, Reading Plans…) covers the
-              reader area, the reader's tab order must be unreachable. `inert`
-              removes all descendant controls from focus and the accessibility
-              tree while the pane is open, the same as if they were display:none. */}
+          {/* A fullscreen pane (Today, Profile…) covers the reader without
+              hiding it, so its controls would otherwise still take Tab focus. */}
           <main className="sb-main-content" inert={fullscreenPane !== null}>
             <TabsLayout state={state} />
           </main>
