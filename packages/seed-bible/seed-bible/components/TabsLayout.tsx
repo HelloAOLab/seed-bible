@@ -16,7 +16,11 @@ import { batch, effect } from "@preact/signals";
 import { useI18n } from "../i18n/I18nManager";
 import { translateTitle } from "../app/utils";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { revealReadAlongVerse } from "./BibleReader/readerViewport";
+import { hasOpenModalLayer } from "./useModalFocus";
+import {
+  revealFocusedElement,
+  revealReadAlongVerse,
+} from "./BibleReader/readerViewport";
 import {
   isPlaylistEditorTab,
   PlaylistEditorWorkspace,
@@ -118,6 +122,9 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   const [nextChapterPreview, setNextChapterPreview] =
     useState<TranslationBookChapter | null>(null);
   const [showMobileSettings, setShowMobileSettings] = useState(false);
+  // Read by the keyboard shortcuts below, whose listener outlives a render.
+  const showMobileSettingsRef = useRef(showMobileSettings);
+  showMobileSettingsRef.current = showMobileSettings;
   const [isScrolled, setIsScrolled] = useState(false);
 
   // Mirror scroll-direction state to a body class so chrome rendered outside
@@ -323,6 +330,20 @@ export function TabSlotReader(props: TabSlotReaderProps) {
       dispose();
     };
   }, [scroller, readingState]);
+
+  // Tabbing or arrowing onto something hidden behind the header or toolbar
+  // brings it into view. Mouse focus is left alone, so clicking never scrolls.
+  useEffect(() => {
+    if (!scroller) return;
+    const handleFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (!target.matches(":focus-visible")) return;
+      revealFocusedElement(target, scroller);
+    };
+    scroller.addEventListener("focusin", handleFocusIn);
+    return () => scroller.removeEventListener("focusin", handleFocusIn);
+  }, [scroller]);
 
   // Record where the reader has scrolled to, and drive the mobile chrome. Pure
   // observation — this effect never writes `scrollTop`.
@@ -726,10 +747,27 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     };
   }, [isCompactReader, readingState]);
 
-  // Keyboard chapter navigation for the selected slot. Left/Right move between
-  // chapters (respecting text direction, like the swipe gesture and toolbar
-  // chevrons), and Up surfaces the search panel. Down is intentionally unbound.
+  // Keyboard shortcuts for the selected slot:
+  //   Up          — open the search panel
+  //   Left/Right  — move between chapters (respects RTL, matches swipe/chevrons)
+  //   Down        — intentionally unbound
+  // These shortcuts must not fire when the user is interacting with a widget
+  // that owns arrow-key semantics (menus, dialogs, the tutorial, toolbars,
+  // sliders). Those widgets either call event.preventDefault() themselves (so
+  // the defaultPrevented guard below catches them) or carry an ARIA role that
+  // the explicit closest() guard catches.
   useEffect(() => {
+    const isOverlayOpen = () =>
+      hasOpenModalLayer() ||
+      state.modals.modals.value.length > 0 ||
+      state.selector.isOpen.value ||
+      state.sidebar.isSettingsOpen.value ||
+      showMobileSettingsRef.current ||
+      state.app.effectivePanes.value.some(
+        (pane) => pane.placement === "fullscreen"
+      ) ||
+      !!document.querySelector('[role="menu"], [aria-modal="true"]');
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -753,9 +791,48 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         return;
       }
 
-      if (event.key === "ArrowUp") {
-        event.preventDefault();
-        state.sidebar.openSearch();
+      // Don't fire when focus is inside a widget that uses arrow keys for its
+      // own navigation — dialogs (including the tutorial and floating panels),
+      // menus, toolbars, and sliders. Widgets that call event.preventDefault()
+      // are already stopped by the defaultPrevented check above; this guard
+      // covers the rest (e.g. the tutorial which has no arrow handler of its own).
+      if (
+        target?.closest(
+          '[role="dialog"], [role="menu"], [role="toolbar"], [role="slider"]'
+        )
+      ) {
+        return;
+      }
+
+      // Focus isn't always inside what's open: a menu, the Bible selector or
+      // Settings opened with the mouse leaves focus on the page or on the
+      // button that opened it. Whatever is open then owns the arrow keys, so
+      // they neither change the chapter nor open search behind it.
+      const isArrow =
+        event.key === "ArrowUp" ||
+        event.key === "ArrowDown" ||
+        event.key === "ArrowLeft" ||
+        event.key === "ArrowRight";
+      if (isArrow && isOverlayOpen()) {
+        // With nothing focused, the browser would scroll the page behind.
+        if (!target || target === document.body) {
+          event.preventDefault();
+        }
+        return;
+      }
+
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        // When focus is on a verse span the chapter key handler in BibleReader
+        // owns ArrowUp/Down (verse navigation). Don't compete with it here —
+        // the explicit check is more reliable than depending on defaultPrevented
+        // across Preact's delegated event dispatch.
+        if (target?.closest(".sb-verse[data-verse-number]")) return;
+
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          state.sidebar.openSearch();
+        }
+        // ArrowDown is intentionally unbound when focus is not on a verse.
         return;
       }
 

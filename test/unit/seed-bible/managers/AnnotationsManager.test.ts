@@ -16,6 +16,7 @@ import {
   type OfflineRecordStore,
 } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
 import { createDiscoverManager } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import {
   createLoginManager,
   type LoginManager,
@@ -153,7 +154,7 @@ describe("AnnotationsManager", () => {
 
     tab = createMockTab();
     tabs = createMockTabsManager(tab);
-    discover = createDiscoverManager();
+    discover = createDiscoverManager({ modals: createModalManager() });
   });
 
   function createManager() {

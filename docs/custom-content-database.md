@@ -51,7 +51,7 @@ Owners with a website full of content don't even need the links: they enter the 
 
 Each Customization's content gets **its own CasualOS record**, created when the owner presses "Create content library" and owned by them. Its name is generated, e.g. `seedbible-content-{uuid}`. The Customization record itself stays where it is today, in the owner's personal record (`recordName` = their user id).
 
-**Shared Customizations.** A Customization shared from the editor's People screen moves into a CasualOS studio: the Customization record, its files and its proxies live in the record named after the studio, and every studio member can edit them. A library created after that is created in the studio too (`createStudioRecord`), which only studio admins ("Managers") may do; studio members ("Editors") can then edit it. A library created before the share stays owned by the person who created it, since CasualOS can't hand a record over to a studio, so only they can change it.
+**Studio-owned Customizations.** A new Customization starts in a CasualOS studio of its own, with its creator as the studio's admin: the Customization record, its files and its proxies live in the record named after the studio, and every studio member can edit them. Its library is created in the studio too (`createStudioRecord`), which only studio admins ("Managers") may do; studio members ("Editors") can then edit it. Customizations made before this were kept in their creator's own record, and move into a studio when shared from the editor's People screen. A library such an older Customization already had stays owned by the person who created it, since CasualOS can't hand a record over to a studio, so only they can change it.
 
 Why a separate record rather than the owner's personal one:
 
@@ -187,6 +187,8 @@ interface ContentChapterEntry {
   itemId: string;
   url: string;
   mediaKind: "embed" | "video" | "link";
+  /** Copied from the item; `false` opens a video in a pop-up instead of the reader. */
+  playInline?: false;
   title: string;
   description: string; // trimmed to ~300 characters
   image?: string;
@@ -426,6 +428,7 @@ Full page text is used during classification and then **discarded**. Only the us
 ```ts
 // ContentItem (§4.4) gains:
 mediaUrl?: string; // video embedded in the page, opened instead of the page itself
+playInline?: boolean; // false opens a video in a pop-up instead of the reader (no editor control yet); dropped when the link changes
 // Set by website imports; pasted links leave it out.
 origin?: { kind: "site"; sourceId: string; crawlId: string; capturedAt: string };
 
@@ -647,7 +650,11 @@ discover: async ({ book, chapter }) => {
     reference: entry.reference,
     author: entry.author,
     image: entry.image,
-    onClick: () => openContentModal(entry), // PlaylistLinkContent, like default-content-extension
+    // Core opens it: a video plays in the reader, anything else in a pop-up.
+    media: {
+      url: entry.mediaUrl ?? entry.url,
+      playInline: entry.playInline, // whether it's a video is read from the URL
+    },
   }));
 };
 ```

@@ -1,4 +1,4 @@
-import { signal, type ReadonlySignal } from "@preact/signals";
+import { computed, signal, type ReadonlySignal } from "@preact/signals";
 import type { BibleReadingState } from "./BibleReadingManager";
 
 /**
@@ -102,6 +102,12 @@ export interface AudioPlaybackManager {
     readingState: BibleReadingState,
     controller: AudioPlaybackController
   ) => () => void;
+
+  /** Whether any tab's playback is playing right now. */
+  isAnyPlaying: ReadonlySignal<boolean>;
+
+  /** Pauses every tab's playback, keeping each one's place. */
+  pauseAll: () => void;
 }
 
 export function createAudioPlaybackManager(): AudioPlaybackManager {
@@ -128,7 +134,19 @@ export function createAudioPlaybackManager(): AudioPlaybackManager {
     };
   };
 
-  return { controllerFor, show };
+  const isAnyPlaying = computed(() =>
+    [...controllers.value.values()].some(
+      (controller) => controller.isPlaying.value
+    )
+  );
+
+  const pauseAll = () => {
+    for (const controller of controllers.peek().values()) {
+      if (controller.isPlaying.peek()) controller.pause();
+    }
+  };
+
+  return { controllerFor, show, isAnyPlaying, pauseAll };
 }
 
 /**

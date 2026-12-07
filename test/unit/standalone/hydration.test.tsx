@@ -323,6 +323,34 @@ describe("client hydration", () => {
     );
   });
 
+  // The reader behind Today would otherwise take dozens of Tab presses before
+  // the Welcome screen's own buttons. The sidebar and bottom toolbar stay on
+  // screen beside Today, so they have to stay usable.
+  it("keeps the reader behind the Today page out of reach, but not the sidebar or toolbar", async () => {
+    const { container } = await installSsrDocument(TODAY_PATH);
+    const isInert = (selector: string) => {
+      const element = container.querySelector(selector);
+      expect(element).not.toBeNull();
+      return element!.closest("[inert]") !== null;
+    };
+
+    // Already true in the served HTML, before any script runs.
+    expect(isInert(".sb-main-content")).toBe(true);
+    expect(isInert(".sb-tabs-sidebar")).toBe(false);
+    expect(isInert(".sb-reader-toolbar-button")).toBe(false);
+
+    const { config, state } = await createClientState();
+    hydrate(<Main initialState={state} config={config} />, container);
+
+    act(() => {
+      state.today.close();
+    });
+
+    expect(isInert(".sb-main-content")).toBe(false);
+
+    render(null, container);
+  });
+
   // A link to the terms has the server draw them open, so the policy text is
   // in the page before any script runs; the browser must keep that dialog
   // where the server put it rather than drawing its own somewhere else.

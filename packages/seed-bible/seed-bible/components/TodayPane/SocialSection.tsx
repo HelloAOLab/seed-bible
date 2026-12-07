@@ -50,6 +50,7 @@ import { displayNameOf, trimmedOrNull } from "../../managers/Utils";
 import { htmlToPlainText } from "../CreateAnnotationForm/PlainTextAnnotationEditor";
 import { IconButton } from "../IconButton/IconButton";
 import { useTranslationShortName } from "../useTranslationShortName";
+import { formatList } from "../../i18n/I18nContext";
 
 const FEED_KINDS = ["all", "notes", "reading"] as const;
 
@@ -545,7 +546,7 @@ function CrossedPathsRow(props: {
     ...item.userIds.filter((id) => id === props.selfUserId),
     ...item.userIds.filter((id) => id !== props.selfUserId),
   ];
-  const names = formatNameList(
+  const names = formatList(
     orderedIds.map((id) =>
       displayName(id, props.selfUserId, userProfileMap.get(id), t)
     ),
@@ -793,16 +794,4 @@ function displayName(
     return t("you", { defaultValue: "You" });
   }
   return profile?.name ?? t("anonymous", { defaultValue: "Anonymous" });
-}
-
-/** "You and Jonah", "You, Jonah and Ruth" — in the language's own idiom. */
-function formatNameList(names: string[], language: string): string {
-  try {
-    return new Intl.ListFormat(language, {
-      style: "long",
-      type: "conjunction",
-    }).format(names);
-  } catch {
-    return names.join(", ");
-  }
 }
