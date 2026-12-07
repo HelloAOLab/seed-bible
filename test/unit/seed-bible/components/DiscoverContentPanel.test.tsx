@@ -2017,6 +2017,45 @@ describe("DiscoverContentPanel", () => {
           }
         });
 
+        it("stops waiting for a verse jump the reader never finishes, and shows the note anyway", () => {
+          const tab = createMockTab({ chapterData: genesis1WithVerses });
+          tab.readingState.scrollToVerse.value = 7;
+          const state = createMockState({
+            tab,
+            annotationsForChapter: [verse7],
+          });
+          vi.useFakeTimers();
+          const frames = queueFrames();
+          scrollIntoView.mockClear();
+
+          try {
+            renderFull(tab, state);
+            act(() => {
+              state.discover.scrollToAnnotation.value = noteTarget(tab.id);
+            });
+            frames.flush();
+
+            act(() => {
+              vi.advanceTimersByTime(999);
+            });
+            frames.flush();
+            expect(scrollIntoView).not.toHaveBeenCalled();
+
+            act(() => {
+              vi.advanceTimersByTime(1);
+            });
+            frames.flush();
+
+            expect(state.discover.scrollToAnnotation.value).toBeNull();
+            expect(scrollIntoView).toHaveBeenCalledTimes(1);
+            expect(flashedThread()).not.toBeNull();
+            expect(scrollIntoView.mock.contexts[0]).toBe(flashedThread());
+          } finally {
+            frames.restore();
+            vi.useRealTimers();
+          }
+        });
+
         it("doesn't wait for a chapter that failed to load", () => {
           const tab = createMockTab();
           (tab.readingState.error as Signal<string | null>).value =

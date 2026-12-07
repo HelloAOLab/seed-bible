@@ -1,6 +1,6 @@
 import { EmptyState } from "../EmptyState/EmptyState";
 import "./DiscoverPane.css";
-import { effect, useSignal } from "@preact/signals";
+import { effect, signal, useSignal } from "@preact/signals";
 import { lazy, Suspense } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { ComponentChildren, JSX } from "preact";
@@ -61,6 +61,9 @@ const AnnotationOverrideBanner = lazy(
  * `AnnotationsSection`'s `highlight`). Matches the CSS fade in
  * DiscoverPane.css's `.sb-annotation-group--highlighted` rule. */
 const HIGHLIGHT_DURATION_MS = 2000;
+
+/** The longest a targeted note waits for the reader's jump to its verse. */
+const VERSE_JUMP_WAIT_MS = 1000;
 
 /** Identifies a verse-range group within its chapter. */
 function annotationGroupKey(group: AnnotationGroup): string {
@@ -843,6 +846,9 @@ export function AnnotationsSection(props: {
     let frame = 0;
     let highlightTimer = 0;
     let settlingTarget: DiscoverScrollTarget | null = null;
+    let verseJumpTarget: DiscoverScrollTarget | null = null;
+    let verseJumpTimer = 0;
+    const stoppedWaitingFor = signal<DiscoverScrollTarget | null>(null);
 
     const findTarget = (
       target: DiscoverScrollTarget
@@ -892,7 +898,9 @@ export function AnnotationsSection(props: {
     // one wins. The note waits for the chapter text and the verse jump, so it
     // always lands last. A verse the chapter lacks (left out by this
     // translation) is never jumped to or cleared, and a chapter that failed
-    // to load never arrives, so neither is waited for.
+    // to load never arrives, so neither is waited for. The verse jump is
+    // waited for only so long: TabsLayout drops it silently when the verse
+    // isn't drawn, and the note must still show.
     const isReaderStillPlacing = (target: DiscoverScrollTarget) => {
       const { readingState } = tab;
       const chapter = readingState.chapterData.value;
@@ -903,7 +911,20 @@ export function AnnotationsSection(props: {
         return readingState.error.value === null;
       }
       const verse = readingState.scrollToVerse.value;
-      return verse !== null && chapterHasVerse(chapter, verse);
+      if (verse === null || !chapterHasVerse(chapter, verse)) {
+        return false;
+      }
+      if (stoppedWaitingFor.value === target) {
+        return false;
+      }
+      if (verseJumpTarget !== target) {
+        verseJumpTarget = target;
+        window.clearTimeout(verseJumpTimer);
+        verseJumpTimer = window.setTimeout(() => {
+          stoppedWaitingFor.value = target;
+        }, VERSE_JUMP_WAIT_MS);
+      }
+      return true;
     };
 
     const dispose = effect(() => {
@@ -978,6 +999,7 @@ export function AnnotationsSection(props: {
     return () => {
       cancelAnimationFrame(frame);
       window.clearTimeout(highlightTimer);
+      window.clearTimeout(verseJumpTimer);
       // The timer that would have cleared the highlight is gone; clear it now,
       // or the next highlight of the same group never restarts its animation.
       highlight.value = null;
