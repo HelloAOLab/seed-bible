@@ -92,6 +92,9 @@ import {
 import { VerseReferenceText } from "../../app/verseReferenceLink";
 import { flingSafeTapHandlers } from "../../app/flingSafeTap";
 import { DiscoverContentPanel } from "../Discover/DiscoverContentPanel";
+import { InlineVideoPanel } from "../Discover/InlineVideoPanel";
+import { usePublishSlotHeight } from "./usePublishSlotHeight";
+import { useWidthAtLeast } from "./useWidthAtLeast";
 import {
   ReturnToStepButton,
   ScriptureNotePopover,
@@ -104,7 +107,7 @@ import { PlaylistCompareStep } from "../PlaylistCompareStep/PlaylistCompareStep"
 import { passageChapter } from "../PlaylistCompareStep/passageChapter";
 import { passageLabel, playlistItemLabel } from "../playlistItemLabel";
 import {
-  hasScriptureNote,
+  comparePassages,
   type PlaylistItemData,
   type VerseRef as PlaylistVerseRef,
 } from "../../managers/PlaylistManager";
@@ -336,17 +339,32 @@ function ChapterNotesButton(props: ChapterNotesButtonProps) {
         onClick={(e: MouseEvent) => {
           e.stopPropagation();
           if (firstAnnotatedVerse === null || !bookId || !chapterNumber) {
-            state.app.openDiscover();
+            // No verse to scroll to: toggle Discover open, guarded so an open
+            // editor gets a chance to save before the view changes.
+            state.annotations.runAfterLeavingAnnotationEditor(() => {
+              state.app.openDiscover();
+            });
             return;
           }
-          if (!state.settings.settings.value.discoveredContent.showContent) {
-            state.discover.view.value = "discover";
+          if (state.settings.settings.value.discoveredContent.showContent) {
+            // Inline panel: no view change, so no note is at risk.
+            state.discover.scrollToVerse.value = {
+              bookId,
+              chapterNumber,
+              verseNumber: firstAnnotatedVerse,
+            };
+            return;
           }
-          state.discover.scrollToVerse.value = {
-            bookId,
-            chapterNumber,
-            verseNumber: firstAnnotatedVerse,
-          };
+          // Don't yank Discover off an unsaved note — ask first, then show
+          // the notes list (and scroll) once the editor is clear.
+          state.annotations.runAfterLeavingAnnotationEditor(() => {
+            state.discover.view.value = "discover";
+            state.discover.scrollToVerse.value = {
+              bookId,
+              chapterNumber,
+              verseNumber: firstAnnotatedVerse,
+            };
+          });
         }}
         aria-label={label}
       >
@@ -3118,6 +3136,9 @@ export function BibleReader(props: BibleReaderProps) {
     selectFootnote,
   } = readingState;
   const readerRootRef = useRef<HTMLDivElement>(null);
+  // Needed above for presence / highlight author labels; hooks must run before
+  // any early return, so this stays with the other hooks at the top.
+  const { t, language, isRtl } = useI18n();
 
   if (import.meta.env.SSR && !readingState.initialChapterLoadSettled.value) {
     throw readingState.chapterDataPromise;
@@ -3162,6 +3183,7 @@ export function BibleReader(props: BibleReaderProps) {
   const prefersReducedMotionValue = prefersReducedMotion.value || undefined;
 
   const isMinimalEmbed = state?.app.isMinimalEmbed?.value ?? false;
+  const mobileHeaderHidden = !isMinimalEmbed && !!mobileChrome?.isScrolled;
   const isCompactReader =
     state?.app.isCompactReader?.value ?? state?.app.isMobile.value ?? false;
 
@@ -3208,7 +3230,7 @@ export function BibleReader(props: BibleReaderProps) {
       if (!range) continue;
       found.push({
         connectionId: user.connectionId,
-        displayName: getUserDisplayName(user),
+        displayName: getUserDisplayName(user, t),
         imageUrl: user.profile?.pictureUrl ?? null,
         visual: user.visual,
         firstVerse: range.first,
@@ -3340,19 +3362,28 @@ export function BibleReader(props: BibleReaderProps) {
     }
 
     if (state.settings.settings.value.discoveredContent.showContent) {
+      // Inline panel: no view change, so no note is at risk.
       readingState.discoverContentPanelInline.value = true;
-    } else {
-      state.discover.view.value = "discover";
+      state.discover.scrollToVerse.value = {
+        bookId: verse.bookId,
+        chapterNumber: verse.chapterNumber,
+        verseNumber,
+      };
+      return;
     }
 
-    // AnnotationsSection's shared effect reacts to this target either way —
-    // scrolling to and highlighting the note's group — whether it's mounted
-    // in this tab's compact panel or the toolbar-toggled Discover pane.
-    state.discover.scrollToVerse.value = {
-      bookId: verse.bookId,
-      chapterNumber: verse.chapterNumber,
-      verseNumber,
-    };
+    // Switching Discover to the notes list unmounts the annotation editor.
+    // Ask before discarding typed text; once clear, open/scroll as usual.
+    state.annotations.runAfterLeavingAnnotationEditor(() => {
+      state.discover.view.value = "discover";
+      // AnnotationsSection's shared effect reacts to this target —
+      // scrolling to and highlighting the note's group.
+      state.discover.scrollToVerse.value = {
+        bookId: verse.bookId,
+        chapterNumber: verse.chapterNumber,
+        verseNumber,
+      };
+    });
   };
   const handleAnnotationVerseClick = annotationVerseClickIn(readingState);
 
@@ -3391,8 +3422,6 @@ export function BibleReader(props: BibleReaderProps) {
     isContentStale && (chapterData.value === null || isWaitLong);
   const dimStaleChapter = isContentStale && !showChapterSkeleton;
 
-  const { t, language, isRtl } = useI18n();
-
   // Outside a session a decoration comes from an extension or a link, which
   // nobody in particular made. In a session every decoration has an owner,
   // and one not yet recorded was just added on this device.
@@ -3420,7 +3449,7 @@ export function BibleReader(props: BibleReaderProps) {
       if (!user) return null;
       return {
         key: getConnectedUserVisualKey(user),
-        displayName: getUserDisplayName(user),
+        displayName: getUserDisplayName(user, t),
         imageUrl: user.profile?.pictureUrl ?? null,
         visual: user.visual,
       };
@@ -3564,11 +3593,12 @@ export function BibleReader(props: BibleReaderProps) {
     const activeFlares = activeVerseFlaresRef.current;
 
     return effect(() => {
-      // Either passage of a compare step, which a flare can come from.
+      // Any passage of a compare step, which a flare can come from.
       const selected = [
         ...selectedVerses.value,
-        ...(state?.playlists.playing.value?.compareReadingState.value
-          ?.selectedVerses.value ?? []),
+        ...(
+          state?.playlists.playing.value?.compareReadingStates.value ?? []
+        ).flatMap((beside) => beside.selectedVerses.value),
       ];
       if (activeFlares.size === 0) return;
 
@@ -3761,19 +3791,21 @@ export function BibleReader(props: BibleReaderProps) {
     playingStep && playingStep.type !== "bible-verse" ? playingStep : null;
   const stepPage =
     pageStep && !playbackHere?.awayFromStep.value ? pageStep : null;
-  // A compare step shows its two passages side by side instead, once its
-  // second passage has somewhere to load.
+  // A compare step shows its passages side by side instead, once each after
+  // the first has somewhere to load.
   const compareStep =
     playingStep?.type === "bible-verse" && playingStep.compare
       ? playingStep
       : null;
-  const compareReadingState = playbackHere?.compareReadingState.value ?? null;
-  // Two passages side by side leave no room for Discover beside them, so it
-  // goes below. Decided by the step rather than `comparePage` so the panel
-  // doesn't jump while the second passage is still loading.
+  const compareReadingStates = playbackHere?.compareReadingStates.value ?? [];
+  // Passages side by side leave no room for Discover beside them, so it goes
+  // below. Decided by the step rather than `comparePage` so the panel doesn't
+  // jump while the other passages are still loading.
   const compareStepShown = !!compareStep && !playbackHere?.awayFromStep.value;
   const comparePage =
-    compareStep && compareReadingState && !playbackHere?.awayFromStep.value
+    compareStep &&
+    compareReadingStates.length === comparePassages(compareStep).length - 1 &&
+    !playbackHere?.awayFromStep.value
       ? compareStep
       : null;
   // Everyone in a session plays the same queue, so a step's position in it
@@ -3789,10 +3821,10 @@ export function BibleReader(props: BibleReaderProps) {
 
   const renderComparePage = (
     item: Extract<PlaylistItemData, { type: "bible-verse" }>,
-    second: BibleReadingState
+    others: readonly BibleReadingState[]
   ) => {
-    const compare = item.compare!;
-    // Using either passage points the verse toolbar, the note editor and
+    const [first, ...rest] = comparePassages(item);
+    // Using any passage points the verse toolbar, the note editor and
     // Discover at it (see `TabsManager.activeReadingState`).
     const focus = (target: BibleReadingState) => {
       if (currentSlot.tab && state) {
@@ -3816,12 +3848,12 @@ export function BibleReader(props: BibleReaderProps) {
         title={isCompactReader ? comparePageTitle : null}
         passages={[
           {
-            label: passageLabel(item.ref, resolveBookName),
+            label: passageLabel(first!, resolveBookName),
             content: (
               <Suspense fallback={null}>
                 <PassageContent
                   {...shared}
-                  passage={item.ref}
+                  passage={first!}
                   chapterData={chapterData}
                   chapterDataPromise={readingState.chapterDataPromise}
                   initialChapterLoadSettled={
@@ -3850,57 +3882,57 @@ export function BibleReader(props: BibleReaderProps) {
               </Suspense>
             ),
           },
-          {
-            label: passageLabel(compare.ref, resolveBookName),
-            // Works as the first does: selecting verses here points the verse
-            // toolbar, the note editor and Discover at this passage (see
-            // `TabsManager.activeReadingState`).
-            content: (
-              <Suspense fallback={null}>
-                <PassageContent
-                  {...shared}
-                  passage={compare.ref}
-                  chapterData={second.chapterData}
-                  chapterDataPromise={second.chapterDataPromise}
-                  initialChapterLoadSettled={second.initialChapterLoadSettled}
-                  selectedVerses={second.selectedVerses}
-                  highlights={second.highlights}
-                  decorations={second.decorations}
-                  selectVerse={(verse, x, y) => {
-                    focus(second);
-                    second.selectVerse(verse, x, y);
-                  }}
-                  selectFootnote={(noteId) => {
-                    focus(second);
-                    second.selectFootnote(noteId);
-                  }}
-                  selectVersesFromTextSelection={() =>
-                    selectVersesFromTextSelectionIn(second)
-                  }
-                  justConvertedSelectionRef={justConvertedSelectionRef}
-                  onAnnotationVerseClick={annotationVerseClickIn(second)}
-                  // The session's verse flares show and go out from here as
-                  // from the first: they reach this passage the way its
-                  // highlights do (see `shareDecorationsWithTab`).
-                  sharedSession={sharedSession}
-                  onHostVerseClick={handleHostVerseClick}
-                  presence={areaPresence(`${stepArea}-second`)}
-                  onVisibleVersesChange={reportVisibleArea(
-                    `${stepArea}-second`
-                  )}
-                />
-              </Suspense>
-            ),
-          },
+          ...rest.map((ref, index) => {
+            const beside = others[index]!;
+            // The second keeps the name it had when there could only be two,
+            // so people in a session on an older version still see each
+            // other there.
+            const area =
+              index === 0 ? `${stepArea}-second` : `${stepArea}-${index + 2}`;
+            return {
+              label: passageLabel(ref, resolveBookName),
+              // Works as the first does: selecting verses here points the
+              // verse toolbar, the note editor and Discover at this passage
+              // (see `TabsManager.activeReadingState`).
+              content: (
+                <Suspense fallback={null}>
+                  <PassageContent
+                    {...shared}
+                    passage={ref}
+                    chapterData={beside.chapterData}
+                    chapterDataPromise={beside.chapterDataPromise}
+                    initialChapterLoadSettled={beside.initialChapterLoadSettled}
+                    selectedVerses={beside.selectedVerses}
+                    highlights={beside.highlights}
+                    decorations={beside.decorations}
+                    selectVerse={(verse, x, y) => {
+                      focus(beside);
+                      beside.selectVerse(verse, x, y);
+                    }}
+                    selectFootnote={(noteId) => {
+                      focus(beside);
+                      beside.selectFootnote(noteId);
+                    }}
+                    selectVersesFromTextSelection={() =>
+                      selectVersesFromTextSelectionIn(beside)
+                    }
+                    justConvertedSelectionRef={justConvertedSelectionRef}
+                    onAnnotationVerseClick={annotationVerseClickIn(beside)}
+                    // The session's verse flares show and go out from here as
+                    // from the first: they reach this passage the way its
+                    // highlights do (see `shareDecorationsWithTab`).
+                    sharedSession={sharedSession}
+                    onHostVerseClick={handleHostVerseClick}
+                    presence={areaPresence(area)}
+                    onVisibleVersesChange={reportVisibleArea(area)}
+                  />
+                </Suspense>
+              ),
+            };
+          }),
         ]}
-        note={
-          hasScriptureNote(item)
-            ? {
-                title: item.noteTitle?.trim() || null,
-                html: item.note?.trim() ? item.note : null,
-              }
-            : null
-        }
+        // Its note title is the step's title, shown as the page's heading.
+        note={item.note?.trim() ? item.note : null}
         onReferenceClick={(ref) => void playbackHere?.visitReference(ref)}
         onStepClick={(index) => void playbackHere?.jumpTo(index)}
         wrapNote={withAreaPresence(`${stepArea}-note`)}
@@ -3908,20 +3940,25 @@ export function BibleReader(props: BibleReaderProps) {
     );
   };
 
-  // The footnote open in the tab's own passage, or in a compare step's second.
+  // The footnote open in the tab's own passage, or in another of a compare
+  // step's.
   const openFootnote =
     selectedFootnote.value ??
-    compareReadingState?.selectedFootnote.value ??
+    compareReadingStates
+      .map((beside) => beside.selectedFootnote.value)
+      .find((footnote) => footnote != null) ??
     null;
   const closeFootnote = () => {
     selectFootnote(null);
-    compareReadingState?.selectFootnote(null);
+    for (const beside of compareReadingStates) {
+      beside.selectFootnote(null);
+    }
   };
 
   const renderMainContent = () =>
-    comparePage && compareReadingState ? (
+    comparePage ? (
       <>
-        {renderComparePage(comparePage, compareReadingState)}
+        {renderComparePage(comparePage, compareReadingStates)}
         {mobileChrome?.belowContent}
       </>
     ) : stepPage ? (
@@ -4177,6 +4214,49 @@ export function BibleReader(props: BibleReaderProps) {
       />
     ) : null;
 
+  // A video playing inline shows in one reader only, so a split view never
+  // plays it twice: the one for the tab it was started from. It stays with
+  // that tab rather than following the selection, so it never ends up beside
+  // a chapter it has nothing to do with (while that tab is off screen it's
+  // paused; see inlineVideoAutoPause). The selected tab's reader has it only
+  // when nothing recorded where it started.
+  const playingInlineVideo =
+    state && !isMinimalEmbed ? state.discover.inlineVideo.value : null;
+  const inlineVideoHere = (() => {
+    if (!state || !playingInlineVideo || currentSlot.tab == null) return false;
+    const ownerTabId = state.discover.inlineVideoTabId.value;
+    return ownerTabId != null
+      ? currentSlot.tab.id === ownerTabId
+      : state.tabs.selectedTabId.value === currentSlot.tab.id;
+  })();
+  const inlineVideo = inlineVideoHere ? playingInlineVideo : null;
+  const inlineVideoPanel =
+    state && inlineVideo ? (
+      <InlineVideoPanel
+        key={`${inlineVideo.id}:${state.discover.inlineVideoStarts.value}`}
+        video={inlineVideo}
+        onClose={state.discover.closeInlineVideo}
+        paused={state.discover.inlineVideoPaused.value}
+        pauses={state.discover.inlineVideoPauses.value}
+        onPlay={state.discover.markInlineVideoPlaying}
+        onPause={state.discover.markInlineVideoPaused}
+      />
+    ) : null;
+  const inlineVideoSlotRef = usePublishSlotHeight();
+  // The scripture's minimum width, the side column's, and the gap between
+  // them (BibleReader.inline.css): with less room than this a video beside
+  // the text would wrap under the whole chapter, so it goes above the text.
+  const [readerRoomRef, hasRoomBeside] = useWidthAtLeast(40);
+  const setReaderRoot = useCallback(
+    (element: HTMLDivElement | null) => {
+      readerRootRef.current = element;
+      readerRoomRef(element);
+    },
+    [readerRoomRef]
+  );
+  const discoverBelow =
+    readingState.discoverContentPanelInline.value === false || compareStepShown;
+
   // Playback opens on the selected tab only. Other slots in a split view
   // must not show this loader.
   const playlistOpeningHere =
@@ -4201,7 +4281,7 @@ export function BibleReader(props: BibleReaderProps) {
 
   return (
     <div
-      ref={readerRootRef}
+      ref={setReaderRoot}
       className={`sb-bible-reader ${readerFontSizeClass}${
         isCompactReader ? " sb-bible-reader-mobile" : ""
       }`}
@@ -4228,9 +4308,7 @@ export function BibleReader(props: BibleReaderProps) {
         <Fragment key="mobile">
           <div
             className={`sb-bible-reader-mobile-header${
-              !isMinimalEmbed && mobileChrome?.isScrolled
-                ? " sb-bible-reader-mobile-header-hidden"
-                : ""
+              mobileHeaderHidden ? " sb-bible-reader-mobile-header-hidden" : ""
             }`}
           >
             {!isMinimalEmbed && state.playlists.playing.value ? (
@@ -4385,51 +4463,71 @@ export function BibleReader(props: BibleReaderProps) {
             </div>
           </div>
 
+          {/* Always rendered, so opening a video doesn't remount the swipe
+            viewport and lose the reader's scroll position. */}
           <div
-            ref={mobileChrome?.swipeViewportRef}
-            className="sb-reader-swipe-viewport"
+            className={`sb-reader-mobile-body${
+              inlineVideoPanel ? " sb-reader-mobile-body--inline-video" : ""
+            }`}
           >
+            {inlineVideoPanel ? (
+              <div
+                ref={inlineVideoSlotRef}
+                className={`sb-inline-video-slot${
+                  mobileHeaderHidden
+                    ? " sb-inline-video-slot--header-hidden"
+                    : ""
+                }`}
+              >
+                {inlineVideoPanel}
+              </div>
+            ) : null}
             <div
-              ref={mobileChrome?.swipeTrackRef}
-              className="sb-reader-swipe-track"
+              ref={mobileChrome?.swipeViewportRef}
+              className="sb-reader-swipe-viewport"
             >
               <div
-                className="sb-reader-swipe-panel sb-reader-swipe-panel-side"
-                aria-hidden="true"
+                ref={mobileChrome?.swipeTrackRef}
+                className="sb-reader-swipe-track"
               >
-                {mobileChrome?.prevChapterPreview &&
-                  renderMobileChapterTitle(
-                    mobileChrome.prevChapterPreview.book.name,
-                    mobileChrome.prevChapterPreview.chapter.number
-                  )}
-                <div className="sb-chapter-content sb-chapter-content-note-gutter">
-                  {renderStaticChapterContent(
-                    mobileChrome?.prevChapterPreview ?? null,
-                    scriptureElements
-                  )}
+                <div
+                  className="sb-reader-swipe-panel sb-reader-swipe-panel-side"
+                  aria-hidden="true"
+                >
+                  {mobileChrome?.prevChapterPreview &&
+                    renderMobileChapterTitle(
+                      mobileChrome.prevChapterPreview.book.name,
+                      mobileChrome.prevChapterPreview.chapter.number
+                    )}
+                  <div className="sb-chapter-content sb-chapter-content-note-gutter">
+                    {renderStaticChapterContent(
+                      mobileChrome?.prevChapterPreview ?? null,
+                      scriptureElements
+                    )}
+                  </div>
                 </div>
-              </div>
-              <div
-                ref={mobileChrome?.currentScrollerRefCallback}
-                className="sb-reader-swipe-panel sb-reader-swipe-panel-current"
-              >
-                {renderMainContent()}
-                {extraContent}
-              </div>
-              <div
-                className="sb-reader-swipe-panel sb-reader-swipe-panel-side"
-                aria-hidden="true"
-              >
-                {mobileChrome?.nextChapterPreview &&
-                  renderMobileChapterTitle(
-                    mobileChrome.nextChapterPreview.book.name,
-                    mobileChrome.nextChapterPreview.chapter.number
-                  )}
-                <div className="sb-chapter-content sb-chapter-content-note-gutter">
-                  {renderStaticChapterContent(
-                    mobileChrome?.nextChapterPreview ?? null,
-                    scriptureElements
-                  )}
+                <div
+                  ref={mobileChrome?.currentScrollerRefCallback}
+                  className="sb-reader-swipe-panel sb-reader-swipe-panel-current"
+                >
+                  {renderMainContent()}
+                  {extraContent}
+                </div>
+                <div
+                  className="sb-reader-swipe-panel sb-reader-swipe-panel-side"
+                  aria-hidden="true"
+                >
+                  {mobileChrome?.nextChapterPreview &&
+                    renderMobileChapterTitle(
+                      mobileChrome.nextChapterPreview.book.name,
+                      mobileChrome.nextChapterPreview.chapter.number
+                    )}
+                  <div className="sb-chapter-content sb-chapter-content-note-gutter">
+                    {renderStaticChapterContent(
+                      mobileChrome?.nextChapterPreview ?? null,
+                      scriptureElements
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -4536,16 +4634,25 @@ export function BibleReader(props: BibleReaderProps) {
           </div>
           <div
             className={`sb-bible-reader-content${
-              readingState.discoverContentPanelInline.value === false ||
-              compareStepShown
-                ? " sb-bible-reader-content--discover-below"
-                : ""
+              discoverBelow ? " sb-bible-reader-content--discover-below" : ""
+            }${inlineVideoPanel ? " sb-bible-reader-content--inline-video" : ""}${
+              hasRoomBeside ? " sb-bible-reader-content--room-beside" : ""
             }`}
           >
             <div className="sb-bible-reader-main-content">
               {renderMainContent()}
             </div>
-            {extraContent}
+            {/* Without a video this column is `display: contents`, so the
+              Discover panel lays out exactly as a direct child. It's always
+              rendered so opening a video doesn't remount (and reset) it. */}
+            <div className="sb-bible-reader-side-column">
+              {inlineVideoPanel ? (
+                <div ref={inlineVideoSlotRef} className="sb-inline-video-slot">
+                  {inlineVideoPanel}
+                </div>
+              ) : null}
+              {extraContent}
+            </div>
           </div>
         </Fragment>
       )}

@@ -1361,7 +1361,12 @@ function SettingsMainView(props: {
                   <MaterialIcon>info</MaterialIcon>
                 </span>
                 <span className="sb-settings-nav-label">
-                  {t("about-title", { defaultValue: "About Seed Bible" })}
+                  {/* Under a Custom Branding the page is about the brand
+                      first, so the brand's name doesn't belong to Seed
+                      Bible alone. */}
+                  {state.customizations.activeCustomization.value
+                    ? t("about-nav-label-branded", { defaultValue: "About" })
+                    : t("about-title", { defaultValue: "About Seed Bible" })}
                 </span>
                 <span className="material-symbols-outlined rtl-mirror">
                   chevron_right

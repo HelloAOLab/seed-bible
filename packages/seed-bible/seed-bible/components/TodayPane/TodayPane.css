@@ -86,6 +86,68 @@
   color: var(--sb-today-muted-font-color);
 }
 
+.sb-today-welcome-screen .sb-today-welcome-screen-logo {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 3.25rem;
+  color: var(--sb-primary-color);
+}
+
+/* Height-led so every logo keeps its own proportions: the wide Seed Bible
+   shape, a square customization logo, or a white-label brand icon. This
+   overrides the width/height attributes SeedBibleIcon puts on both its SVG
+   and a brand icon's <img>. */
+.sb-today-welcome-screen .sb-today-welcome-screen-logo > * {
+  height: 100%;
+  width: auto;
+  max-width: 12rem;
+  object-fit: contain;
+}
+
+/* An <svg> takes its proportions from its width/height attributes, which
+   SeedBibleIcon sets square, rather than from its drawing. */
+.sb-today-welcome-screen .sb-today-welcome-screen-logo > svg {
+  aspect-ratio: 555 / 298;
+}
+
+/* A Custom Branding's logo is wrapped in a link or a button that opens its
+   About card; the image inside takes the height the wrapper gets above. */
+.sb-today-welcome-screen .sb-today-welcome-screen-logo-link {
+  display: flex;
+  padding: 0;
+  border: none;
+  border-radius: var(--sb-radius-md);
+  background: none;
+}
+
+.sb-today-welcome-screen .sb-today-welcome-screen-logo-link > img {
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.sb-today-welcome-screen .sb-today-welcome-screen-logo-image {
+  border-radius: var(--sb-radius-md);
+  animation: sb-today-welcome-logo-fade-in 0.6s ease both;
+}
+
+@keyframes sb-today-welcome-logo-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-today-welcome-screen .sb-today-welcome-screen-logo-image {
+    animation: none;
+  }
+}
+
 .sb-today-welcome-screen .sb-today-welcome-screen-heading {
   display: flex;
   flex-direction: column;
@@ -280,7 +342,7 @@
   column-gap: 0.5rem;
 }
 
-.sb-today-header > span {
+.sb-today-header > .sb-today-header-date {
   grid-column: 1 / 2;
   grid-row: 1 / 2;
   font-size: var(--sb-font-size-12);
@@ -299,6 +361,36 @@
 
 .sb-today-header > h1 > span {
   color: var(--sb-primary-color);
+}
+
+/* A Custom Branding's logo, before the date and greeting. */
+.sb-today-header.sb-today-header-with-logo {
+  grid-template-columns: auto 1fr auto auto;
+}
+
+.sb-today-header-with-logo > .sb-today-header-date,
+.sb-today-header-with-logo > h1 {
+  grid-column: 2 / 3;
+}
+
+.sb-today-header-logo {
+  grid-column: 1 / 2;
+  grid-row: 1 / 3;
+  align-self: center;
+  display: inline-flex;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-full);
+  background: none;
+}
+
+.sb-today-header-logo > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 /* Always the last one in the row, whatever other buttons join it. */

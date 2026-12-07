@@ -665,17 +665,19 @@ export function CasualOSManager(
       ),
 
     /**
-     * Adds someone to a studio by the email they sign in with. Only a studio
-     * admin may. Fails with `user_not_found` when no account uses that email:
-     * a studio can only hold people who have signed in at least once.
+     * Adds someone to a studio by their user ID. Only a studio admin may.
+     * Fails with `user_not_found` when no account has that ID. There's no
+     * by-email version: the server looks emails up outside the Seed Bible
+     * comID (casual-simulation/casualos#890), so it can add a different
+     * account that shares the address.
      */
-    addStudioMember: async (
+    addStudioMemberById: async (
       studioId: string,
-      email: string,
+      userId: string,
       role: StudioRole
     ): Promise<StudioResult<object>> =>
       toStudioResult(
-        await client.addStudioMember({ studioId, addedEmail: email, role }),
+        await client.addStudioMember({ studioId, addedUserId: userId, role }),
         () => ({})
       ),
 

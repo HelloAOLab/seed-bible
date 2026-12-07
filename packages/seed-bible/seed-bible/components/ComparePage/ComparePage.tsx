@@ -12,10 +12,12 @@ import { EmptyState } from "../EmptyState/EmptyState";
 import { PaneHeader } from "../PaneHeader/PaneHeader";
 import { ShareIcon } from "../../managers/BibleToolsManager";
 import { openLinkShareModal } from "../ShareModal/openLinkShareModal";
+import { compareColumnsClass } from "../PlaylistCompareStep/PlaylistCompareStep";
 import type { ScriptureChapterLoader } from "../PlaylistItemInlinePreview/PlaylistItemInlinePreview";
 import {
   ComparePassageColumn,
   ComparePickBar,
+  keysByReference,
   useComparePassagePick,
 } from "../PlaylistEditor/ComparePassageEditor";
 
@@ -87,6 +89,8 @@ export function ComparePage(props: { state: SeedBibleState }) {
   if (!page) {
     return null;
   }
+
+  const passageKeys = keysByReference(passages);
 
   const title =
     passages.length > 0
@@ -203,8 +207,9 @@ export function ComparePage(props: { state: SeedBibleState }) {
       )}
       <div className="sb-pe-compare-scroll">
         <article
-          className="sb-playlist-step-page sb-playlist-compare sb-pe-compare-page"
-          data-passages={passages.length}
+          className={`sb-playlist-step-page sb-playlist-compare sb-pe-compare-page${
+            passages.length > 2 ? " sb-pe-compare-page--wide" : ""
+          }`}
         >
           <h2 className="sb-playlist-step-page-title" dir="auto">
             {title}
@@ -242,10 +247,10 @@ export function ComparePage(props: { state: SeedBibleState }) {
                   </Button>
                 )}
               </div>
-              <div className="sb-playlist-compare-columns">
+              <div className={compareColumnsClass(passages.length)}>
                 {passages.map((passage, index) => (
                   <ComparePassageColumn
-                    key={index}
+                    key={passageKeys[index]}
                     passage={passage}
                     translationId={translationId}
                     loadChapter={loadChapter}

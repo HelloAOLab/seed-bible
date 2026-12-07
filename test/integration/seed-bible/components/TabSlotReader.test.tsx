@@ -2,6 +2,7 @@ import { createAttachedReadingStates } from "@packages/seed-bible/seed-bible/man
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { createDiscoverManager } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import { batch, computed, signal, type Signal } from "@preact/signals";
 import {
   PANEL_PCT,
@@ -243,7 +244,7 @@ function createBookmarksStub() {
 }
 
 function createMobileState(): SeedBibleState {
-  const discover = createDiscoverManager();
+  const discover = createDiscoverManager({ modals: createModalManager() });
   return {
     app: {
       isMobile: signal(true),
@@ -283,6 +284,8 @@ function createMobileState(): SeedBibleState {
       playing: signal(null),
       openingPlayback: signal(false),
       view: signal(null),
+      actualView: signal(null),
+      isMobile: signal(false),
     },
     features: {
       isFeatureEnabled: vi.fn(() => signal(true)),
@@ -306,7 +309,7 @@ function createMobileState(): SeedBibleState {
 }
 
 function createDesktopState(): SeedBibleState {
-  const discover = createDiscoverManager();
+  const discover = createDiscoverManager({ modals: createModalManager() });
   return {
     app: {
       isMobile: signal(false),
@@ -345,6 +348,8 @@ function createDesktopState(): SeedBibleState {
       playing: signal(null),
       openingPlayback: signal(false),
       view: signal(null),
+      actualView: signal(null),
+      isMobile: signal(false),
     },
     features: {
       isFeatureEnabled: vi.fn(() => signal(true)),

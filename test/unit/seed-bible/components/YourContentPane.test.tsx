@@ -7,7 +7,10 @@ import { highlightKey } from "@packages/seed-bible/seed-bible/managers/YourConte
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { StoredHighlight } from "@packages/seed-bible/seed-bible/managers/HighlightsManager";
-import type { Save } from "@packages/seed-bible/seed-bible/managers/SavesManager";
+import type {
+  PlaylistSave,
+  Save,
+} from "@packages/seed-bible/seed-bible/managers/SavesManager";
 import {
   createBookmarksManager,
   type Bookmark,
@@ -181,6 +184,9 @@ interface StateOptions {
   annotations?: Annotation[];
   highlights?: StoredHighlight[];
   saves?: Save[];
+  playlistSaves?: PlaylistSave[];
+  /** Ids of saved playlists whose playlist was found deleted. */
+  unavailablePlaylistSaves?: string[];
   /** The save folders, in order. Defaults to just "My Saves". */
   saveCategories?: string[];
   /** The bookmarks the records server holds when the screen's user signs in. */
@@ -447,12 +453,16 @@ function createState(options: StateOptions = {}) {
     },
     saves: {
       saves: signal(options.saves ?? []),
+      playlistSaves: signal(options.playlistSaves ?? []),
       categories: signal(
         (options.saveCategories ?? ["My Saves"]).map((name) => ({ name }))
       ),
       expandedCategories: signal([]),
       removeSave: removeSave,
       removeSaveFromCategory,
+      checkPlaylistSave: vi.fn(),
+      isPlaylistSaveUnavailable: (id: string) =>
+        (options.unavailablePlaylistSaves ?? []).includes(id),
     },
     bookmarks,
     playlists: {
@@ -492,6 +502,7 @@ function createState(options: StateOptions = {}) {
       getDefaultTranslation: () => "BSB",
     },
     panes: { closePane },
+    customizationEditorBack: signal(null),
   } as unknown as SeedBibleState;
 
   return {
@@ -558,6 +569,7 @@ describe("YourContentPane", () => {
   let onOpenPassage: Mock<(target: unknown) => void>;
   let onOpenAnnotationThread: Mock<(annotation: unknown) => void>;
   let onPlayPlaylist: Mock<(playlist: unknown) => void>;
+  let onOpenSavedPlaylist: Mock<(save: unknown) => void>;
   let onEditPlaylist: Mock<(playlist: unknown) => void>;
   let onEditAnnotation: Mock<(annotation: unknown) => void>;
   let onCreatePlaylist: Mock<() => void>;
@@ -573,6 +585,7 @@ describe("YourContentPane", () => {
     onOpenPassage = vi.fn((_target: unknown) => {});
     onOpenAnnotationThread = vi.fn((_annotation: unknown) => {});
     onPlayPlaylist = vi.fn((_playlist: unknown) => {});
+    onOpenSavedPlaylist = vi.fn((_save: unknown) => {});
     onEditPlaylist = vi.fn((_playlist: unknown) => {});
     onEditAnnotation = vi.fn((_annotation: unknown) => {});
     onCreatePlaylist = vi.fn(() => {});
@@ -599,6 +612,7 @@ describe("YourContentPane", () => {
           onOpenPassage={onOpenPassage}
           onOpenAnnotationThread={onOpenAnnotationThread}
           onPlayPlaylist={onPlayPlaylist}
+          onOpenSavedPlaylist={onOpenSavedPlaylist}
           onEditPlaylist={onEditPlaylist}
           onEditAnnotation={onEditAnnotation}
           onCreatePlaylist={onCreatePlaylist}
@@ -874,7 +888,7 @@ describe("YourContentPane", () => {
       );
     });
 
-    it("says what will show up under the Branding chip when there is none", () => {
+    it("says what will show up under the Branding filter when there is none", () => {
       const { state, filter } = createState({ saves: [save("b1")] });
       filter.value = "branding";
       renderPane(state);
@@ -1069,7 +1083,7 @@ describe("YourContentPane", () => {
         .map((el) => el.textContent)
         .join(" | ");
 
-    it("says how to place one when the Bookmarks chip has none", async () => {
+    it("says how to place one when the Bookmarks filter has none", async () => {
       const { state, filter } = createState({ saves: [save("s1")] });
       filter.value = "bookmarks";
       await renderWithBookmarks(state);
@@ -1362,7 +1376,7 @@ describe("YourContentPane", () => {
       expect(tileSrcs()).toHaveLength(4);
     });
 
-    it("says what will show up under the Images chip when there are none", () => {
+    it("says what will show up under the Images filter when there are none", () => {
       const { state, filter } = createState({ saves: [save("b1")] });
       filter.value = "images";
       renderPane(state);
@@ -1422,19 +1436,24 @@ describe("YourContentPane", () => {
     expect(load).toHaveBeenLastCalledWith({ force: true });
   });
 
-  it("narrows to one section when a chip is picked", () => {
+  it("narrows to one section when a filter is picked from the dropdown", () => {
     const { state, filter } = createState({
       annotations: [annotation("a", "<p>note</p>")],
       saves: [save("b1")],
     });
     renderPane(state);
 
-    const chips = Array.from(
-      container.querySelectorAll(".sb-filter-pill")
-    ) as HTMLButtonElement[];
-    const savesChip = chips.find((c) => c.textContent === "Saves")!;
+    const dropdown = container.querySelector<HTMLSelectElement>(
+      ".sb-content-filters select"
+    );
+    if (!dropdown) throw new Error("The filter dropdown did not render.");
+    expect(dropdown.getAttribute("aria-label")).toBe("Filter your content");
+    expect(Array.from(dropdown.options).map((o) => o.textContent)).toContain(
+      "Saves"
+    );
     act(() => {
-      savesChip.click();
+      dropdown.value = "saves";
+      dropdown.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
     expect(filter.value).toBe("saves");
@@ -1702,6 +1721,157 @@ describe("YourContentPane", () => {
       ]);
     });
 
+    function playlistSave(
+      id: string,
+      title: string,
+      createdAt: number
+    ): PlaylistSave {
+      return {
+        id,
+        type: "playlist",
+        playlistRecordName: "someone-else",
+        playlistId: `pl-${id}`,
+        title,
+        heroImageUrl: null,
+        createdAt,
+        categories: ["My Saves"],
+      };
+    }
+
+    it("lists saved playlists after a folder's passages, newest saved first", () => {
+      const { state } = createState({
+        saves: [save("a", 1)],
+        playlistSaves: [
+          playlistSave("older", "Advent week 1", 1761998400000),
+          playlistSave("newer", "Lent week 1", 1762084800000),
+        ],
+      });
+      renderPane(state);
+
+      expect(folders()).toEqual([
+        {
+          name: "My Saves",
+          saves: ["Psalm 23:1", "Lent week 1", "Advent week 1"],
+        },
+      ]);
+      const metas = Array.from(
+        container.querySelectorAll(".sb-content-save-meta")
+      ).map((meta) => meta.textContent);
+      expect(metas.slice(1)).toEqual(["Nov 02", "Nov 01"]);
+    });
+
+    it("marks saved playlists apart from saved passages with an icon", () => {
+      const { state } = createState({
+        saves: [save("a", 1)],
+        playlistSaves: [playlistSave("older", "Advent week 1", 1761998400000)],
+      });
+      renderPane(state);
+
+      const cards = Array.from(
+        container.querySelectorAll<HTMLButtonElement>(".sb-content-save")
+      );
+      expect(
+        cards.map((card) => [
+          card.querySelector(".sb-content-save-name")?.textContent,
+          card.querySelector('[role="img"]')?.getAttribute("aria-label") ??
+            null,
+          !!card.querySelector(".sb-content-save-icon"),
+        ])
+      ).toEqual([
+        ["Psalm 23:1", null, true],
+        ["Advent week 1", "Playlist", true],
+      ]);
+    });
+
+    it("opens a saved playlist's page", () => {
+      const advent = playlistSave("older", "Advent week 1", 1761998400000);
+      const { state } = createState({ playlistSaves: [advent] });
+      renderPane(state);
+
+      act(() => {
+        (
+          container.querySelector(".sb-content-save") as HTMLButtonElement
+        ).click();
+      });
+
+      expect(onOpenSavedPlaylist).toHaveBeenCalledWith(advent);
+    });
+
+    it("asks for each saved playlist it shows to be checked", () => {
+      const advent = playlistSave("older", "Advent week 1", 1761998400000);
+      const { state } = createState({ playlistSaves: [advent] });
+      renderPane(state);
+
+      expect(state.saves.checkPlaylistSave).toHaveBeenCalledWith(advent);
+    });
+
+    it("says a deleted playlist is no longer available, and doesn't open it", () => {
+      const { state } = createState({
+        playlistSaves: [
+          playlistSave("gone", "Advent week 1", 1761998400000),
+          playlistSave("here", "Lent week 1", 1762084800000),
+        ],
+        unavailablePlaylistSaves: ["gone"],
+      });
+      renderPane(state);
+
+      const cards = Array.from(
+        container.querySelectorAll<HTMLButtonElement>(".sb-content-save")
+      );
+      expect(
+        cards.map((card) => [
+          card.querySelector(".sb-content-save-meta")?.textContent,
+          card.disabled,
+        ])
+      ).toEqual([
+        ["Nov 02", false],
+        ["No longer available", true],
+      ]);
+      act(() => {
+        cards[1]!.click();
+      });
+      expect(onOpenSavedPlaylist).not.toHaveBeenCalled();
+    });
+
+    it("finds a saved playlist by its title", () => {
+      const { state, query } = createState({
+        saves: [save("a", 1)],
+        playlistSaves: [
+          playlistSave("older", "Advent week 1", 1761998400000),
+          playlistSave("newer", "Lent week 1", 1762084800000),
+        ],
+      });
+      renderPane(state);
+
+      act(() => {
+        query.value = "advent";
+      });
+
+      expect(folders()).toEqual([
+        { name: "My Saves", saves: ["Advent week 1"] },
+      ]);
+    });
+
+    it("finds an untitled saved playlist by the name its card shows", () => {
+      const untitled = {
+        ...playlistSave("untitled", "", 1761998400000),
+        title: null,
+      };
+      const { state, query } = createState({
+        saves: [save("a", 1)],
+        playlistSaves: [untitled],
+      });
+      renderPane(state);
+
+      act(() => {
+        query.value = "untitled";
+      });
+
+      expect(folders()).toEqual([
+        { name: "My Saves", saves: ["Untitled playlist"] },
+      ]);
+    });
+
     it("leaves out a folder with nothing in it", () => {
       const { state } = createState({
         saveCategories: ["My Saves", "Empty"],
@@ -1964,18 +2134,19 @@ describe("YourContentPane", () => {
     });
   };
 
-  it("puts the Create button ahead of the filter chips", () => {
+  it("puts the Create button ahead of the filter dropdown", () => {
     const { state } = createState();
     renderPane(state);
 
     const create = container.querySelector(".sb-content-create");
-    const chips = container.querySelector(".sb-filter-pills-row");
-    if (!create || !chips) throw new Error("The toolbar did not render.");
+    const dropdown = container.querySelector(".sb-content-filters select");
+    if (!create || !dropdown) throw new Error("The toolbar did not render.");
     expect(create.querySelector(".sb-button-label")?.textContent).toBe(
       "Create"
     );
     expect(
-      create.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING
+      create.compareDocumentPosition(dropdown) &
+        Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });
 
@@ -2306,7 +2477,7 @@ describe("YourContentPane", () => {
     });
   });
 
-  // A chip for a section with nothing in it used to render nothing at all:
+  // A filter for a section with nothing in it used to render nothing at all:
   // the empty message counted every section, and the other sections still
   // had content.
   it("says a chosen section is empty even when other sections aren't", () => {
@@ -2663,7 +2834,7 @@ describe("YourContentPane", () => {
       expect(planRows()).toHaveLength(4);
     });
 
-    it("says the plans section is empty when that chip is chosen", () => {
+    it("says the plans section is empty when that filter is chosen", () => {
       const { state, filter } = createState({ saves: [save("b1")] });
       renderPane(state);
 
@@ -2707,6 +2878,7 @@ describe("YourContentPane save options", () => {
           onOpenPassage={vi.fn()}
           onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}
@@ -2807,6 +2979,7 @@ describe("YourContentPane save options", () => {
           onOpenPassage={vi.fn()}
           onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}
@@ -2860,6 +3033,7 @@ describe("YourContentPane save options", () => {
           onOpenPassage={onOpenPassage}
           onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}
@@ -2906,6 +3080,7 @@ describe("YourContentPane clearing a highlight", () => {
           onOpenPassage={vi.fn()}
           onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}
@@ -3002,6 +3177,7 @@ describe("YourContentPane clearing a highlight", () => {
           onOpenPassage={onOpenPassage}
           onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}

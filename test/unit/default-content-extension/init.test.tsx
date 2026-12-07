@@ -1,6 +1,11 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { Mock } from "vitest";
+import {
+  createDiscoverManager,
+  type DiscoverResult,
+} from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import {
   setupExtensionContext,
@@ -14,7 +19,8 @@ vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
 
 vi.mock(
   "@packages/default-content-extension/ext_DefaultContent/discoveredContent",
-  () => ({
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
     findDiscoveredContentForChapter: vi.fn(() => [
       {
         item: {
@@ -49,24 +55,52 @@ vi.mock(
 
 const { default: initDefaultContentExtension } =
   await import("@packages/default-content-extension/ext_DefaultContent/init");
+const { findDiscoveredContentForChapter } =
+  await import("@packages/default-content-extension/ext_DefaultContent/discoveredContent");
 
 function createFakeContext(): SeedBibleState {
+  const modals = createModalManager();
   return {
-    discover: { registerDiscoverProvider: vi.fn() },
-    modals: { openModal: vi.fn() },
+    discover: createDiscoverManager({ modals }),
+    modals,
   } as unknown as SeedBibleState;
 }
 
-function findProvider(context: SeedBibleState, id: string) {
-  const registerDiscoverProvider = context.discover
-    .registerDiscoverProvider as Mock;
-  const call = registerDiscoverProvider.mock.calls.find(
-    ([provider]) => provider.id === id
-  );
-  if (!call) {
-    throw new Error(`Provider '${id}' was never registered.`);
+/** A curated item for `findDiscoveredContentForChapter` to return once. */
+function curatedItemOnce(item: { url: string; playInline?: boolean }) {
+  (findDiscoveredContentForChapter as Mock).mockReturnValueOnce([
+    {
+      item: {
+        id: "curated-1",
+        title: "Curated Title",
+        author: "Curated Author",
+        description: "Curated description",
+        references: [{ book: "GEN", chapter: 28 }],
+        ...item,
+      },
+      reference: { book: "GEN", chapter: 28 },
+    },
+  ]);
+}
+
+/**
+ * Initializes the extension and clicks the first card `providerId` returns,
+ * as Discover hands it to the panel.
+ */
+async function clickFirstCard(context: SeedBibleState, providerId: string) {
+  setupExtensionContext(context);
+  initDefaultContentExtension();
+  let results: DiscoverResult[] = [];
+  for await (const answer of context.discover.discover({
+    book: "GEN",
+    chapter: 28,
+    translationId: "t1",
+    language: "en",
+  })) {
+    if (answer.providerId === providerId) results = answer.results;
   }
-  return call[0];
+  expect(results).toHaveLength(1);
+  act(() => (results[0] as { onClick: () => void }).onClick());
 }
 
 describe("initDefaultContentExtension", () => {
@@ -86,63 +120,61 @@ describe("initDefaultContentExtension", () => {
     errorSpy.mockRestore();
   });
 
-  it("opens a modal that embeds the YouTube video when a curated content card is clicked", async () => {
+  it("plays a curated video in the reader by default", async () => {
+    curatedItemOnce({ url: "https://youtu.be/abc123" });
     const context = createFakeContext();
-    setupExtensionContext(context);
-    initDefaultContentExtension();
 
-    const provider = findProvider(context, "default-content-extension");
-    const results = await provider.discover({
-      book: "GEN",
-      chapter: 28,
-      translationId: "t1",
-      language: "en",
+    await clickFirstCard(context, "default-content-extension");
+
+    expect(context.discover.inlineVideo.value).toEqual({
+      id: "discover-media:https://youtu.be/abc123",
+      title: "Curated Title",
+      author: "Curated Author",
+      url: "https://youtu.be/abc123",
     });
+    expect(context.modals.modals.value).toEqual([]);
+  });
 
-    expect(results).toHaveLength(1);
-    act(() => results[0].onClick());
+  it("opens a curated video in a pop-up when it's set not to play inline", async () => {
+    curatedItemOnce({ url: "https://youtu.be/abc123", playInline: false });
+    const context = createFakeContext();
 
-    const openModal = context.modals.openModal as Mock;
-    expect(openModal).toHaveBeenCalledTimes(1);
-    const modal = openModal.mock.calls[0]![0];
-    expect(modal.id).toBe("discovered-content-curated-1");
+    await clickFirstCard(context, "default-content-extension");
+
+    expect(context.discover.inlineVideo.value).toBeNull();
+    expect(context.modals.modals.value).toHaveLength(1);
+    const modal = context.modals.modals.value[0]!;
+
     expect(modal.title).toBe("Curated Title");
-
     act(() => {
-      render(modal.content(), container);
+      render(<>{modal.content({ t: (key) => key })}</>, container);
     });
-    const iframe = container.querySelector("iframe");
-    expect(iframe?.getAttribute("src")).toBe(
+    expect(container.querySelector("iframe")?.getAttribute("src")).toBe(
       "https://www.youtube.com/embed/abc123"
     );
   });
 
-  it("opens a modal that plays the Bible Project video's mp4 URL when its card is clicked", async () => {
+  it("opens a curated link that isn't a video in a pop-up, even when it's marked to play inline", async () => {
+    curatedItemOnce({ url: "https://example.com/article", playInline: true });
     const context = createFakeContext();
-    setupExtensionContext(context);
-    initDefaultContentExtension();
 
-    const provider = findProvider(context, "bible-project-discover-provider");
-    const results = await provider.discover({
-      book: "GEN",
-      chapter: 28,
-      translationId: "t1",
-      language: "en",
+    await clickFirstCard(context, "default-content-extension");
+
+    expect(context.discover.inlineVideo.value).toBeNull();
+    expect(context.modals.modals.value).toHaveLength(1);
+  });
+
+  it("plays a Bible Project video's mp4 in the reader", async () => {
+    const context = createFakeContext();
+
+    await clickFirstCard(context, "bible-project-discover-provider");
+
+    expect(context.discover.inlineVideo.value).toEqual({
+      id: "discover-media:https://example.com/bp-video.mp4",
+      title: "Bible Project Section",
+      author: "Bible Project",
+      url: "https://example.com/bp-video.mp4",
     });
-
-    expect(results).toHaveLength(1);
-    act(() => results[0].onClick());
-
-    const openModal = context.modals.openModal as Mock;
-    expect(openModal).toHaveBeenCalledTimes(1);
-    const modal = openModal.mock.calls[0]![0];
-    expect(modal.id).toBe("bible-project-content-42");
-    expect(modal.title).toBe("Bible Project Section");
-
-    act(() => {
-      render(modal.content(), container);
-    });
-    const video = container.querySelector("video");
-    expect(video?.getAttribute("src")).toBe("https://example.com/bp-video.mp4");
+    expect(context.modals.modals.value).toEqual([]);
   });
 });

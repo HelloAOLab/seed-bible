@@ -25,6 +25,29 @@ const CONTEXT_VERSES = 2;
 /** How many more each "Earlier verses" or "Later verses" shows. */
 const MORE_VERSES = 5;
 
+/**
+ * A key for each passage that stays with it as others are added or taken
+ * out: its reference, numbered when the same one appears more than once.
+ * Keying by position instead would hand a removed passage's "earlier/later
+ * verses" to the one that moves into its place.
+ */
+export function keysByReference(passages: readonly VerseRef[]): string[] {
+  const seen = new Map<string, number>();
+  return passages.map((ref) => {
+    const base = [
+      ref.bookId,
+      ref.chapter,
+      ref.verse ?? "",
+      ref.endVerse ?? "",
+      ref.endChapter ?? "",
+      ref.toEndOfChapter ? "end" : "",
+    ].join("-");
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return `${base}#${count}`;
+  });
+}
+
 /** The first verse tapped in one of the passages, until the last is. */
 export interface ComparePassagePick {
   /** Which passage, by its index. */
@@ -146,7 +169,7 @@ export function ComparePassageColumn(props: {
             icon="close"
             size="sm"
             className="sb-pe-compare-remove"
-            label={t("compare-page-remove-passage", {
+            label={t("playlist-editor-compare-remove", {
               passage: label,
               defaultValue: "Remove {{passage}}",
             })}

@@ -760,6 +760,12 @@
   margin: 0 auto;
 }
 
+/* Room for three passages to a row: the reader's width for them
+   (BibleReader.inline.css), so both show as many to a row. */
+.sb-pe-compare-page--wide {
+  max-width: calc(var(--sb-scripture-width, 68ch) * 1.5);
+}
+
 /* Desktop: the title as the reader's header shows a playing step's, ruled off
    above the passages. */
 .sb-pe-compare-editor:not(.sb-pe-compare-editor--mobile)
@@ -802,17 +808,20 @@
   }
 }
 
-/* A passage the Compare page can remove: its X at the end of the reference's
-   line. */
+/* A passage's reference, with its remove button at the far end. */
 .sb-pe-compare-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.25rem;
+  gap: 4px;
 }
 
 .sb-pe-compare-remove {
   flex-shrink: 0;
+}
+
+.sb-pe-compare-add {
+  margin-top: 1.25rem;
 }
 
 .sb-pe-compare-reference-icon {

@@ -40,21 +40,6 @@
   --sb-compare-page-toolbar-clearance: env(safe-area-inset-bottom, 0px);
 }
 
-/* Room for three columns once there are more than two passages. */
-.sb-compare-page
-  .sb-pe-compare-page:is([data-passages="3"], [data-passages="4"]) {
-  max-width: 72rem;
-}
-
-/* At most three columns side by side: each takes at least a third of the
-   row, so a fourth passage wraps under them. */
-.sb-compare-page .sb-playlist-compare-columns {
-  grid-template-columns: repeat(
-    auto-fit,
-    minmax(max(min(100%, 16rem), calc((100% - 4rem) / 3)), 1fr)
-  );
-}
-
 .sb-compare-page-actions {
   display: flex;
   flex-wrap: wrap;
