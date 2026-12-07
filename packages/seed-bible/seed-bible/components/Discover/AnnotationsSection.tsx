@@ -842,8 +842,9 @@ export function AnnotationsSection(props: {
   // Clicking an annotated verse number on desktop (BibleReader.tsx), or opening
   // a note from another screen (`openTodayAnnotationThread`), sets this once;
   // scroll to and highlight that note's thread or that verse's annotation group
-  // if it's this tab's chapter, then clear it. Mirrors the mobile equivalent in
-  // BibleReaderToolbar.tsx.
+  // if it's this tab's chapter, then clear it. The verse-group part mirrors
+  // the mobile equivalent in BibleReaderToolbar.tsx
+  // (`pendingAnnotationScrollVerse`).
   useEffect(() => {
     if (!tab) return;
 
