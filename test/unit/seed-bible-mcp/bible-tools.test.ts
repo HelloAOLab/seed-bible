@@ -371,6 +371,21 @@ describe("fetchChapter", () => {
       "chapter request failed: 404"
     );
   });
+
+  it("reads an id without the trailing colon", async () => {
+    const result = await callJson("fetchChapter", { id: "BSB:JHN:3" });
+    expect(result.title).toBe("JHN 3 (BSB)");
+    expect(result.text.split("\n")).toHaveLength(3);
+  });
+
+  it("refuses an id it didn’t make, without downloading anything", async () => {
+    for (const id of ["John 3:16", "BSB:JHN:three:", "BSB:JHN:3:16-"]) {
+      expect(await callError("fetchChapter", { id })).toBe(
+        `"${id}" is not a result id from getBibleReference().`
+      );
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("fetchVerse", () => {
@@ -638,18 +653,133 @@ describe("reading references", () => {
     expect(chapterRequests()).toHaveLength(0);
   });
 
-  // Known gap (#2336): the tools read one chapter at a time.
-  it.fails("reads a range across two chapters", async () => {
-    const { text } = await callJson("fetchVerse", {
+  it("reads a range across two chapters, numbering verses with their chapter", async () => {
+    const result = await callJson("fetchVerse", {
       reference: "Romans 8:38-9:2",
     });
 
-    const wanted = [ROMANS_8[38], ROMANS_8[39], ROMANS_9[1], ROMANS_9[2]];
-    const positions = wanted.map((verseText) => text.indexOf(verseText));
-    expect(positions.every((p) => p >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
-    expect(text).not.toContain(ROMANS_8[37]);
-    expect(text).not.toContain(ROMANS_9[3]);
+    expect(result).toMatchObject({
+      id: "BSB:ROM:8:38-9:2",
+      title: "ROM 8:38-9:2 (BSB)",
+      metadata: {
+        translation: "BSB",
+        book: "ROM",
+        chapter: 8,
+        verses: "38-9:2",
+      },
+    });
+    expect(result.text).toBe(
+      [
+        `8:38. ${ROMANS_8[38]}`,
+        `8:39. ${ROMANS_8[39]}`,
+        `9:1. ${ROMANS_9[1]}`,
+        `9:2. ${ROMANS_9[2]}`,
+      ].join("\n")
+    );
+    expect((await callJson("fetchChapter", { id: result.id })).text).toBe(
+      result.text
+    );
+  });
+
+  it("reads a range of whole chapters", async () => {
+    const [result] = (
+      await callJson("getBibleReference", { query: "Romans 8-9" })
+    ).results;
+    expect(result.id).toBe("BSB:ROM:8-9:");
+    expect(result.title).toBe("ROM 8-9 (BSB)");
+
+    const { text, metadata } = await callJson("fetchChapter", {
+      id: result.id,
+    });
+    expect(metadata).toEqual({
+      translation: "BSB",
+      book: "ROM",
+      chapter: 8,
+      endChapter: 9,
+      verses: null,
+    });
+    expect(text.split("\n").map((line: string) => line.split(" ")[0])).toEqual([
+      "8:37.",
+      "8:38.",
+      "8:39.",
+      "9:1.",
+      "9:2.",
+      "9:3.",
+    ]);
+  });
+
+  it("links to the first chapter of a passage across chapters", async () => {
+    expect(
+      await callJson("getSeedBibleLink", { reference: "Romans 8:38-9:2" })
+    ).toEqual({
+      title: "ROM 8:38-9:2 (BSB)",
+      url: "https://seedbible.org/BSB/ROM/8",
+      metadata: {
+        translation: "BSB",
+        book: "ROM",
+        chapter: 8,
+        verses: "38-9:2",
+      },
+    });
+  });
+
+  it("says how many chapters a book has when asked for one past its end", async () => {
+    expect(await callError("fetchVerse", { reference: "Romans 17:1" })).toBe(
+      "Romans has 16 chapters."
+    );
+    expect(await callError("fetchVerse", { reference: "Jude 2:1" })).toBe(
+      "Jude has 1 chapter."
+    );
+    expect(
+      await callError("getBibleReference", { query: "Romans 15-17" })
+    ).toBe("Romans has 16 chapters.");
+    expect(chapterRequests()).toHaveLength(0);
+  });
+
+  it("says when a passage is more than the server can download at once", async () => {
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url) => {
+      // What Cloudflare throws past its limit on requests per request.
+      if (url.endsWith(".simple.json"))
+        throw new Error("Too many subrequests.");
+      return answer(url);
+    });
+
+    expect(await callError("fetchChapter", { id: "BSB:ROM:8-9:" })).toBe(
+      "ROM 8-9 (BSB) covers 2 chapters, more than can be downloaded at once. Ask for fewer chapters."
+    );
+  });
+
+  it("tells a book on its own how to ask for the whole book", async () => {
+    const { results } = await callJson("getBibleReference", {
+      query: "Romans",
+    });
+    expect(results).toEqual([
+      expect.objectContaining({
+        id: "BSB:ROM:1:",
+        note: 'Romans has 16 chapters; this is chapter 1. For the whole book, ask for "Romans 1-16".',
+      }),
+    ]);
+
+    const jude = await callJson("getBibleReference", { query: "Jude" });
+    expect(jude.results[0]).not.toHaveProperty("note");
+  });
+
+  it("names the other references a sentence mentions", async () => {
+    const { results } = await callJson("getBibleReference", {
+      query: "Compare John 3:16 with 1 John 1:9 and Romans 8:38",
+    });
+    expect(results).toEqual([
+      expect.objectContaining({
+        id: "BSB:JHN:3:16",
+        note: "Also mentions 1 John 1:9 and Romans 8:38; ask for them separately.",
+      }),
+    ]);
+
+    const verse = await callJson("fetchVerse", {
+      reference: "Is John 3:16 like 1 John 1:9?",
+    });
+    expect(verse.note).toBe("Also mentions 1 John 1:9; ask for it separately.");
   });
 
   it("reads every part of a verse list", async () => {

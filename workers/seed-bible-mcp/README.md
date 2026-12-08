@@ -2,10 +2,10 @@
 
 An [MCP](https://modelcontextprotocol.io) server that exposes the [Free Use Bible API](https://bible.helloao.org) (1,500+ translations, defaulting to BSB, WEB, Hebrew WLC, or SBL Greek NT) through six tools, and lets people signed in with Seed Bible manage their Custom Brandings and their content libraries (see [below](#custom-brandings-signed-in)):
 
-- `getBibleReference`: turns a reference such as `John 3:16` or `Gen 1:1-3 WEB` into a passage result ID.
+- `getBibleReference`: turns a reference such as `John 3:16`, `Gen 1:1-3 WEB` or `Romans 1-16` into a passage result ID. References are read by the app's parser, so short and localized book names, verse lists (`1 Cor 15:3-8, 20`) and ranges across chapters (`Romans 8:38-9:2`) work as they do in the app. A book on its own is its first chapter. A result can carry a `note`, such as other references the query mentioned.
 - `fetchChapter`: returns the passage text for a result ID from `getBibleReference`.
-- `fetchVerse`: returns the text of a verse or verse range within one chapter, for a reference such as `John 3:16` or `Gen 1:1-3 WEB`.
-- `getSeedBibleLink`: returns a link to the chapter on [Seed Bible](https://seedbible.org) (`https://seedbible.org/{translationId}/{bookId}/{chapter}`) for a reference such as `John 3:16` or `Ps 23 WEB`.
+- `fetchVerse`: returns the text of a verse, verse range or verse list, for a reference such as `John 3:16`, `Gen 1:1-3 WEB` or `Romans 8:38-9:2`. A passage across several chapters numbers each verse with its chapter (`9:1.`).
+- `getSeedBibleLink`: returns a link to the chapter on [Seed Bible](https://seedbible.org) (`https://seedbible.org/{translationId}/{bookId}/{chapter}`) for a reference such as `John 3:16` or `Ps 23 WEB`. A passage across chapters links to its first chapter.
 - `getVerseOfTheDay`: returns the verse of the day for a date (`YYYY-MM-DD`, defaulting to today in UTC), with its text, categories, and a Seed Bible link. On Christian holidays (such as Christmas and Resurrection Sunday), the verse is one of the holiday's verses, and the result names the holiday. It follows the same [convention](https://bible.helloao.org/docs/reference/datasets/#picking-a-verse-of-the-day) as the SDKs, so it picks the same verse on the same day, and takes an optional `category` and `seed`.
 - `listTranslations`: lists the available translations, optionally filtered by language (for example, `spa` or `Spanish`) and by name.
 
