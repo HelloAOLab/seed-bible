@@ -12,6 +12,7 @@ import {
   createInMemoryRecordStore,
   createIndexedDbRecordStore,
   holdsUnacceptedChange,
+  LOCAL_OWNER,
   pendingRow,
   withMemoryFallback,
   syncedRow,
@@ -23,6 +24,7 @@ import type { CasualOSManager } from "./OsManager";
 import { readRecord } from "./RecordRead";
 import {
   createRecordSyncManager,
+  type CreateRecordSyncManagerOptions,
   type RecordSyncManager,
 } from "./RecordSyncManager";
 
@@ -109,8 +111,8 @@ function compareByMostRecentlyMoved(a: Bookmark, b: Bookmark): number {
 
 export interface BookmarksManager {
   /**
-   * The current user's bookmarks, most recently moved first. Empty when logged
-   * out.
+   * The current user's bookmarks, most recently moved first. While signed out,
+   * the ones made on this device without an account.
    */
   bookmarks: ReadonlySignal<Bookmark[]>;
 
@@ -144,17 +146,26 @@ export interface BookmarksManager {
   ) => Bookmark[];
 
   /**
-   * Resolves once the signed-in user's bookmarks are in memory, from the
-   * server or from the copy kept on the device, retrying a load that failed
-   * earlier. False when signed out, or when neither could be read — in which
-   * case nothing should be offered that would change a list we never saw.
+   * Resolves once the current user's bookmarks are in memory, from the server
+   * or from the copy kept on the device, retrying a load that failed earlier.
+   * Signed out, only the device is read. False when neither could be read —
+   * in which case nothing should be offered that would change a list we never
+   * saw.
    */
   ensureLoaded: () => Promise<boolean>;
 
   /**
+   * Whether bookmarks made while signed out can be kept on this device. False
+   * when the browser has no device storage or it has failed: then a signed-out
+   * change would be lost on reload, so it is refused and the user should sign
+   * in instead.
+   */
+  canKeepSignedOut: () => boolean;
+
+  /**
    * Creates a bookmark at the given chapter. Returns the new bookmark, or null
-   * when nothing was written: the user is signed out, the record never loaded,
-   * the name is blank, or the user is already at {@link MAX_BOOKMARKS}.
+   * when nothing was written: the record never loaded, the name is blank, or
+   * the user is already at {@link MAX_BOOKMARKS}.
    */
   createBookmark: (
     details: BookmarkDetails,
@@ -177,6 +188,8 @@ export interface BookmarksManager {
    * Sends changes made on this device to the server. Every change is kept on
    * the device first, so bookmarks can be created, moved, renamed and deleted
    * offline; the queued list is merged with the server's on reconnect.
+   * Bookmarks made while signed out stay on the device until a sign-in adopts
+   * them (see {@link CreateBookmarksManagerOptions.confirmAdoption}).
    */
   sync: RecordSyncManager<BookmarksPayload>;
 }
@@ -185,10 +198,13 @@ export interface CreateBookmarksManagerOptions {
   /**
    * Where bookmarks are kept on the device before they reach the server.
    * Defaults to IndexedDB, or to memory where the browser has none (SSR, some
-   * private windows) — there changes still queue and sync while the page is
-   * open, they just don't survive a reload. Tests pass their own.
+   * private windows). There, changes made signed out or offline are refused,
+   * since memory doesn't survive a reload; signed in and online, they save
+   * to the server as usual. Tests pass their own.
    */
   store?: OfflineRecordStore<BookmarksPayload>;
+  /** See {@link CreateRecordSyncManagerOptions.confirmAdoption}. */
+  confirmAdoption?: CreateRecordSyncManagerOptions<BookmarksPayload>["confirmAdoption"];
 }
 
 export function createBookmarksManager(
@@ -196,29 +212,33 @@ export function createBookmarksManager(
   login: LoginManager,
   options: CreateBookmarksManagerOptions = {}
 ): BookmarksManager {
-  /** Set once device storage has failed and bookmarks are kept in memory. */
-  let inMemoryOnly = false;
-  const store = withMemoryFallback(
+  const lastingStore =
     options.store ??
-      createIndexedDbRecordStore<BookmarksPayload>(
-        bookmarksSyncDomain.dbName
-      ) ??
-      createInMemoryRecordStore<BookmarksPayload>(),
+    createIndexedDbRecordStore<BookmarksPayload>(bookmarksSyncDomain.dbName);
+  /**
+   * Set when bookmarks are kept only in memory: from the start on a browser
+   * with no device storage, or once that storage has failed.
+   */
+  let inMemoryOnly = !lastingStore;
+  const store = withMemoryFallback(
+    lastingStore ?? createInMemoryRecordStore<BookmarksPayload>(),
     // The new store starts empty: reload into it before any change is built
     // on it (mutations wait for the load through `ensureLoaded`).
     () => {
       inMemoryOnly = true;
-      const userId = login.userId.peek();
-      if (!userId) return;
-      loadedUserId.value = null;
-      startLoad(userId);
+      loadedOwner.value = null;
+      startLoad(peekOwner());
     }
   );
 
   const stored = signal<Bookmark[]>([]);
-  const loadedUserId = signal<string | null>(null);
+  /** Whose list `stored` holds: an account id, or {@link LOCAL_OWNER}. */
+  const loadedOwner = signal<string | null>(null);
   const isPanelOpen = signal(false);
   const openedFromToolbar = signal(false);
+
+  /** The account bookmarks belong to right now, or the signed-out bucket. */
+  const peekOwner = (): string => login.userId.peek() ?? LOCAL_OWNER;
 
   /**
    * The load for the current user while it is in flight. Mutators wait on it
@@ -249,23 +269,23 @@ export function createBookmarksManager(
   );
   const canCreate = computed(() => stored.value.length < MAX_BOOKMARKS);
 
-  /** Shows what the device holds for this user, if they're still signed in. */
+  /** Shows what the device holds for this owner, if they're still current. */
   const showRow = (
-    userId: string,
+    owner: string,
     row: StoredRecord<BookmarksPayload> | null
   ): void => {
-    if (login.userId.peek() !== userId) return;
+    if (peekOwner() !== owner) return;
     stored.value = row?.payload?.bookmarks ?? [];
   };
 
-  const refreshFromStore = (userId: string): Promise<void> =>
+  const refreshFromStore = (owner: string): Promise<void> =>
     enqueue(async () => {
-      showRow(userId, await store.get(userId, STORAGE_ADDRESS));
+      showRow(owner, await store.get(owner, STORAGE_ADDRESS));
     });
 
   /** Started by the sync engine, which doesn't wait on it. */
-  const refreshAfterSync = (userId: string): void => {
-    refreshFromStore(userId).catch((error: unknown) => {
+  const refreshAfterSync = (owner: string): void => {
+    refreshFromStore(owner).catch((error: unknown) => {
       console.warn("Could not show the synced bookmarks.", error);
     });
   };
@@ -277,6 +297,10 @@ export function createBookmarksManager(
     domain: bookmarksSyncDomain,
     onSynced: (_address, _payload, owner) => refreshAfterSync(owner),
     onRemoved: (_address, owner) => refreshAfterSync(owner),
+    confirmAdoption: options.confirmAdoption,
+    // Offline, the sign-in sync pass pushes nothing and so never refreshes;
+    // without this the bookmarks just added would only show after a reload.
+    onAdopted: (owner) => refreshAfterSync(owner),
   });
 
   /** The server's list, "absent" when it has none, or null when unreadable. */
@@ -300,6 +324,14 @@ export function createBookmarksManager(
   };
 
   const loadBookmarks = async (userId: string): Promise<void> => {
+    if (userId === LOCAL_OWNER) {
+      // Signed out there is no server copy: the device's list is all there is.
+      await refreshFromStore(LOCAL_OWNER);
+      if (peekOwner() === LOCAL_OWNER) {
+        loadedOwner.value = LOCAL_OWNER;
+      }
+      return;
+    }
     const local = await store.get(userId, STORAGE_ADDRESS);
     if (login.userId.peek() !== userId) return;
     if (local) {
@@ -307,7 +339,7 @@ export function createBookmarksManager(
       // hidden behind the older list.
       await refreshFromStore(userId);
       if (login.userId.peek() !== userId) return;
-      loadedUserId.value = userId;
+      loadedOwner.value = userId;
     }
 
     const server = sync.isOnline.peek() ? await readServer(userId) : null;
@@ -356,7 +388,7 @@ export function createBookmarksManager(
     });
     await refreshFromStore(userId);
     if (login.userId.peek() === userId) {
-      loadedUserId.value = userId;
+      loadedOwner.value = userId;
     }
   };
 
@@ -378,38 +410,39 @@ export function createBookmarksManager(
     if (pending) {
       await pending;
     }
-    const userId = login.userId.value;
-    if (!userId) {
-      return false;
-    }
-    if (loadedUserId.value === userId) {
+    const owner = peekOwner();
+    if (loadedOwner.value === owner) {
       return true;
     }
     // Share a retry another caller already started rather than firing another.
     if (loadPromise === pending) {
-      startLoad(userId);
+      startLoad(owner);
     }
     const retry = loadPromise;
     if (retry) {
       await retry;
     }
-    return loadedUserId.value === userId;
+    return loadedOwner.value === peekOwner();
   };
 
+  let lastOwner: string | null = null;
   effect(() => {
-    const userId = login.userId.value;
-    if (!userId) {
-      stored.value = [];
-      loadedUserId.value = null;
-      loadPromise = null;
+    const owner = login.userId.value ?? LOCAL_OWNER;
+    if (owner === lastOwner) {
+      return;
+    }
+    const previous = lastOwner;
+    lastOwner = owner;
+    // Never show one owner's list under another, even for the moment the next
+    // load takes.
+    stored.value = [];
+    loadedOwner.value = null;
+    loadPromise = null;
+    if (previous !== null && previous !== LOCAL_OWNER) {
       isPanelOpen.value = false;
       openedFromToolbar.value = false;
-      return;
     }
-    if (loadedUserId.value === userId) {
-      return;
-    }
-    startLoad(userId);
+    startLoad(owner);
   });
 
   // Coming back online reads the server again, so bookmarks changed on another
@@ -433,21 +466,24 @@ export function createBookmarksManager(
     change: (current: Bookmark[]) => { next: Bookmark[]; result: R } | null
   ): Promise<R | null> =>
     enqueue(async () => {
-      const userId = login.userId.peek();
-      if (!userId) return null;
-      if (inMemoryOnly && !sync.isOnline.peek()) {
-        // Memory is gone when the app closes, and offline the change can't
-        // reach the server first, so it would look saved and then vanish.
-        // Failing tells the user it didn't stick.
+      const userId = peekOwner();
+      const signedOut = userId === LOCAL_OWNER;
+      if (inMemoryOnly && (signedOut || !sync.isOnline.peek())) {
+        // Memory is gone when the app closes, and offline or signed out the
+        // change can't reach the server first, so it would look saved and
+        // then vanish. Failing tells the user it didn't stick.
         throw new Error(
-          "Bookmarks can't be kept on this device; offline changes can't be saved."
+          "Bookmarks can't be kept on this device; this change can't be saved."
         );
       }
       let outcome: { next: Bookmark[]; result: R } | null = null;
       await store.update(userId, STORAGE_ADDRESS, (row) => {
-        if (login.userId.peek() !== userId) return undefined;
+        if (peekOwner() !== userId) return undefined;
         outcome = change(row?.payload?.bookmarks ?? []);
         if (!outcome) return undefined;
+        // An empty signed-out list holds nothing to offer an account, so it
+        // goes rather than prompting the next sign-in about nothing.
+        if (signedOut && outcome.next.length === 0) return null;
         return pendingRow({
           owner: userId,
           address: STORAGE_ADDRESS,
@@ -464,7 +500,7 @@ export function createBookmarksManager(
       if (!applied) return null;
       // A sign-out while the save finished has already emptied the screen; the
       // saved row stays on the device for that account, as unsent changes do.
-      if (login.userId.peek() !== userId) return applied.result;
+      if (peekOwner() !== userId) return applied.result;
       stored.value = applied.next;
       sync.notifyLocalChange();
       return applied.result;
@@ -581,6 +617,7 @@ export function createBookmarksManager(
     },
     getBookmarksForLocation,
     ensureLoaded,
+    canKeepSignedOut: () => !inMemoryOnly,
     createBookmark,
     moveBookmark,
     updateBookmark,

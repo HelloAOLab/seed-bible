@@ -26,7 +26,8 @@ export type ContentFilter =
   | "playlists"
   | "reading-plans"
   | "branding"
-  | "images";
+  | "images"
+  | "extensions";
 
 export const CONTENT_FILTERS: ContentFilter[] = [
   "all",
@@ -38,6 +39,7 @@ export const CONTENT_FILTERS: ContentFilter[] = [
   "reading-plans",
   "branding",
   "images",
+  "extensions",
 ];
 
 /** How far a load has got. `error` keeps a failure from looking like "empty". */

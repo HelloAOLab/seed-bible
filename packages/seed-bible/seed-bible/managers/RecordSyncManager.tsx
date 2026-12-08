@@ -219,6 +219,12 @@ export interface CreateRecordSyncManagerOptions<T> {
    * the next sign-in.
    */
   confirmAdoption?: (owner: string) => Promise<AdoptionChoice>;
+  /**
+   * Called once signed-out records have been moved onto `owner`, before the
+   * sync pass that follows, so caches can show them even when that pass can't
+   * reach the server.
+   */
+  onAdopted?: (owner: string) => void;
 }
 
 /** What the server currently holds for one record. */
@@ -236,8 +242,16 @@ type PushOutcome<T> =
 export function createRecordSyncManager<T>(
   options: CreateRecordSyncManagerOptions<T>
 ): RecordSyncManager<T> {
-  const { os, login, store, domain, onSynced, onRemoved, confirmAdoption } =
-    options;
+  const {
+    os,
+    login,
+    store,
+    domain,
+    onSynced,
+    onRemoved,
+    confirmAdoption,
+    onAdopted,
+  } = options;
 
   const isOnline = signal<boolean>(
     typeof navigator === "undefined" ? true : navigator.onLine !== false
@@ -1052,10 +1066,13 @@ export function createRecordSyncManager<T>(
           // With no base, the domain's merge is a union in which the
           // signed-out edit wins over the account's unsent one per item.
           const { merge } = domain;
-          await store.adoptLocalRows(
+          const adopted = await store.adoptLocalRows(
             owner,
             merge ? (account, local) => merge(null, local, account) : undefined
           );
+          if (adopted.length > 0) {
+            onAdopted?.(owner);
+          }
         } else if (choice === "discard") {
           await store.discardLocalRows();
         }
