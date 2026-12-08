@@ -5,12 +5,14 @@ import * as z from "zod/v4";
 import {
   DEFAULT_BIBLE_API_BASE,
   chapterUrl,
+  closestBookHint,
   extractVerses,
   fetchSimpleChapterJson,
   filterTranslations,
   getAvailableTranslations,
   makeResultId,
   parseQueryToRef,
+  parseQueryToRefs,
   parseResultId,
   resolveTranslationId,
   passageTitle,
@@ -86,7 +88,7 @@ const translationParam = z
   .string()
   .optional()
   .describe(
-    'The translation to use: any translation id from listTranslations() (e.g. "spa_rv1909"), or one of BSB, WEB, WLC, SBL. Overrides a translation named in the reference. Defaults to BSB.'
+    'The translation to use: any translation id from listTranslations() (e.g. "spa_onbv"), or one of BSB, WEB, WLC, SBL. Overrides a translation named in the reference. Defaults to BSB.'
   );
 
 function unknownTranslation(translation: string) {
@@ -130,7 +132,7 @@ export function createBibleMcpServer(
     "getBibleReference",
     {
       description:
-        "Interpret a natural-language query into a single Bible passage result.",
+        'Interpret a natural-language query into a Bible passage result, or one result for each book a shortened name could mean ("Phil 1" is Philippians 1 or Philemon 1).',
       inputSchema: {
         query: z
           .string()
@@ -147,18 +149,13 @@ export function createBibleMcpServer(
       if (translationId === null) {
         return unknownTranslation(requestedTranslation!);
       }
-      const ref = await parseQueryToRef(apiBase, query, translationId);
-      if (!ref) return json({ results: [] });
-
-      const [translation, book, chapter, verses] = ref;
+      const refs = await parseQueryToRefs(apiBase, query, translationId);
       return json({
-        results: [
-          {
-            id: makeResultId(translation, book, chapter, verses),
-            title: passageTitle(translation, book, chapter, verses),
-            url: chapterUrl(apiBase, translation, book, chapter),
-          },
-        ],
+        results: refs.map(([translation, book, chapter, verses]) => ({
+          id: makeResultId(translation, book, chapter, verses),
+          title: passageTitle(translation, book, chapter, verses),
+          url: chapterUrl(apiBase, translation, book, chapter),
+        })),
       });
     }
   );
@@ -215,7 +212,7 @@ export function createBibleMcpServer(
       const ref = await parseQueryToRef(apiBase, reference, translationId);
       if (!ref || !ref[3]) {
         return error(
-          `Could not interpret "${reference}" as a verse reference.`
+          `Could not interpret "${reference}" as a verse reference.${ref ? "" : closestBookHint(reference)}`
         );
       }
 
@@ -271,7 +268,7 @@ export function createBibleMcpServer(
       const ref = await parseQueryToRef(apiBase, reference, translationId);
       if (!ref) {
         return error(
-          `Could not interpret "${reference}" as a Bible reference.`
+          `Could not interpret "${reference}" as a Bible reference.${closestBookHint(reference)}`
         );
       }
 
