@@ -66,6 +66,7 @@
     "@preact/signals": "^2.9.1"
   },
   "dependencies": {
+    "@bible-atlas/bible-core": "git+https://github.com/VictorUvarov/bible-core.git#bible-core-v0.1.0",
     "@casual-simulation/aux-common": "catalog:",
     "@casual-simulation/aux-records": "4.2.8-alpha.38630400059",
     "@casual-simulation/aux-websocket": "catalog:",

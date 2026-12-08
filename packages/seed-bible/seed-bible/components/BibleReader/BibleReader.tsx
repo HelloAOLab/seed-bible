@@ -1,4 +1,5 @@
 import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
+import { decorate } from "@bible-atlas/bible-core/passage";
 import "./BibleReader.inline.css";
 import "./BibleReader.css";
 import {
@@ -779,60 +780,19 @@ function renderInlineContent(
       ];
     }
 
-    const boundaries = new Set<number>([0, text.length]);
-    for (const range of ranges) {
-      boundaries.add(range.start);
-      boundaries.add(range.end);
-    }
-
-    const sortedBoundaries = Array.from(boundaries).sort((a, b) => a - b);
-    const segments: Array<{
-      text: string;
-      className: string;
-      style?: JSX.CSSProperties;
-    }> = [];
-
-    for (let i = 0; i < sortedBoundaries.length - 1; i += 1) {
-      const segmentStart = sortedBoundaries[i]!;
-      const segmentEnd = sortedBoundaries[i + 1]!;
-      if (segmentStart === segmentEnd) {
-        continue;
-      }
-
-      const segmentText = text.slice(segmentStart, segmentEnd);
-      if (!segmentText) {
-        continue;
-      }
-
-      const activeRanges = ranges.filter(
-        (range) => segmentStart >= range.start && segmentEnd <= range.end
-      );
-      const className = activeRanges
+    return decorate([{ kind: "text", text }], ranges).flatMap((node) => {
+      if (node.kind !== "text") return [];
+      const className = node.annotations
         .map((range) => range.className)
         .filter((name) => name.length > 0)
         .join(" ");
-      const style = activeRanges.reduce<JSX.CSSProperties | undefined>(
-        (merged, range) => {
-          if (!range.style) {
-            return merged;
-          }
-
-          return {
-            ...(merged ?? {}),
-            ...range.style,
-          };
-        },
+      const style = node.annotations.reduce<JSX.CSSProperties | undefined>(
+        (merged, range) =>
+          range.style ? { ...(merged ?? {}), ...range.style } : merged,
         undefined
       );
-
-      segments.push({
-        text: segmentText,
-        className,
-        style,
-      });
-    }
-
-    return segments;
+      return [{ text: node.text, className, style }];
+    });
   };
 
   if (typeof part === "string") {

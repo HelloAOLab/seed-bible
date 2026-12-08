@@ -3347,6 +3347,48 @@ describe("BibleReader", () => {
     expect(decoratedPieces[0]?.textContent).toBe("created");
   });
 
+  it("combines overlapping decorations in range order", () => {
+    const { slot, selectorState, readingState, decorations } = createFixture();
+    decorations.value = [
+      {
+        id: "long",
+        bookId: "GEN",
+        chapterNumber: 1,
+        verses: [1],
+        startIndex: 31,
+        endIndex: 42,
+        className: "long",
+        style: { color: "red" },
+      },
+      {
+        id: "short",
+        bookId: "GEN",
+        chapterNumber: 1,
+        verses: [1],
+        startIndex: 31,
+        endIndex: 34,
+        className: "short",
+        style: { color: "blue" },
+      },
+    ];
+    act(() => {
+      render(
+        <BibleReader
+          currentSlot={slot}
+          selectorState={selectorState}
+          readingState={readingState}
+        />,
+        container
+      );
+    });
+    const overlap = container.querySelector(".short.long") as HTMLElement;
+    expect(overlap.textContent).toBe("God");
+    expect(overlap.style.color).toBe("red");
+    expect(container.querySelector(".long:not(.short)")?.textContent).toBe(
+      " created"
+    );
+  });
+
   it("applies start/end-only decoration to just that index range", () => {
     const { slot, selectorState, readingState, decorations } = createFixture();
 

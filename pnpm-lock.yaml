@@ -621,6 +621,9 @@ importers:
 
   packages/seed-bible:
     dependencies:
+      '@bible-atlas/bible-core':
+        specifier: git+https://github.com/VictorUvarov/bible-core.git#bible-core-v0.1.0
+        version: https://codeload.github.com/VictorUvarov/bible-core/tar.gz/3013d6691c3b9181f6e5f264b114864784afcbe6
       '@casual-simulation/aux-common':
         specifier: 'catalog:'
         version: 4.2.8-alpha.38630400059
@@ -1735,6 +1738,11 @@ packages:
   '@bcoe/v8-coverage@1.0.2':
     resolution: {integrity: sha512-6zABk/ECA/QYSCQ1NGiVwwbQerUCZ+TQbp64Q3AgmfNvurHH0j8TtXa1qbShXA6qqkpAj4V5W8pP6mLe1mcMqA==}
     engines: {node: '>=18'}
+
+  '@bible-atlas/bible-core@https://codeload.github.com/VictorUvarov/bible-core/tar.gz/3013d6691c3b9181f6e5f264b114864784afcbe6':
+    resolution: {gitHosted: true, tarball: https://codeload.github.com/VictorUvarov/bible-core/tar.gz/3013d6691c3b9181f6e5f264b114864784afcbe6}
+    version: 0.1.0
+    engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
 
   '@bramus/specificity@2.4.2':
     resolution: {integrity: sha512-ctxtJ/eA+t+6q2++vj5j7FYX3nRu311q1wfYH3xjlLOsczhlhxAg2FWNUXhpGvAw3BWo1xBcvOV6/YLc2r5FJw==}
@@ -9336,6 +9344,8 @@ snapshots:
   '@bcoe/v8-coverage@0.2.3': {}
 
   '@bcoe/v8-coverage@1.0.2': {}
+
+  '@bible-atlas/bible-core@https://codeload.github.com/VictorUvarov/bible-core/tar.gz/3013d6691c3b9181f6e5f264b114864784afcbe6': {}
 
   '@bramus/specificity@2.4.2':
     dependencies:
