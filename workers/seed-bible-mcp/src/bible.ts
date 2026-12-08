@@ -36,9 +36,10 @@ const TRANSLATION_ALIASES: Record<string, string> = {
 
 // A translation named as a word of its own, so "Hebrews" isn't the Hebrew
 // Old Testament and "website" isn't the WEB. A leading "in" goes with it
-// ("John 1:1 in Greek").
+// ("John 1:1 in Greek"), and so do brackets around it ("Jude 3 (WEB)").
+const TRANSLATION_NAMES = Object.keys(TRANSLATION_ALIASES).join("|");
 const TRANSLATION_NAME_RE = new RegExp(
-  `(?:\\bin\\s+)?\\b(${Object.keys(TRANSLATION_ALIASES).join("|")})\\b`,
+  `[([]\\s*(?:in\\s+)?(${TRANSLATION_NAMES})\\s*[)\\]]|(?:\\bin\\s+)?\\b(${TRANSLATION_NAMES})\\b`,
   "i"
 );
 
@@ -271,7 +272,7 @@ function takeTranslationName(query: string): {
   const match = TRANSLATION_NAME_RE.exec(query);
   if (!match) return { rest: query };
   return {
-    translation: TRANSLATION_ALIASES[match[1]!.toUpperCase()],
+    translation: TRANSLATION_ALIASES[(match[1] ?? match[2])!.toUpperCase()],
     rest:
       query.slice(0, match.index) + query.slice(match.index + match[0].length),
   };
@@ -494,6 +495,28 @@ function verseItem(p: PassageNumbers): string {
 }
 
 /**
+ * Whether verses `a` include all of `b` and more, both starting in the same
+ * chapter ("16-18" covers "16"). Equal items don't cover each other, so a
+ * repeat is kept once.
+ */
+function covers(a: PassageNumbers, b: PassageNumbers): boolean {
+  const end = (p: PassageNumbers) =>
+    p.endChapter !== undefined && p.endChapter !== p.chapter
+      ? [p.endChapter, p.endVerse ?? 0]
+      : [p.chapter, p.endVerse ?? p.verse ?? 0];
+  const [aEndChapter = 0, aEndVerse = 0] = end(a);
+  const [bEndChapter = 0, bEndVerse = 0] = end(b);
+  const reachesEnd =
+    aEndChapter > bEndChapter ||
+    (aEndChapter === bEndChapter && aEndVerse >= bEndVerse);
+  const sameItem =
+    a.verse === b.verse &&
+    aEndChapter === bEndChapter &&
+    aEndVerse === bEndVerse;
+  return (a.verse ?? 0) <= (b.verse ?? 0) && reachesEnd && !sameItem;
+}
+
+/**
  * The passage a query's parts name, checked against the translation's books
  * (see {@link checkPassage}). Sections are put in chapter order, and each
  * chapter's verses in order without repeats.
@@ -509,6 +532,12 @@ function toPassage(
     if (part.verse === undefined) {
       const crosses =
         part.endChapter !== undefined && part.endChapter !== part.chapter;
+      const repeated = wholeChapters.some(
+        (s) =>
+          s.chapter === part.chapter &&
+          (s.endChapter ?? s.chapter) === (part.endChapter ?? part.chapter)
+      );
+      if (repeated) continue;
       wholeChapters.push({
         chapter: part.chapter,
         ...(crosses ? { endChapter: part.endChapter } : {}),
@@ -525,14 +554,16 @@ function toPassage(
     chapter,
     verses: [
       ...new Set(
-        [...inChapter]
+        inChapter
+          .filter((p) => !inChapter.some((other) => covers(other, p)))
           .sort((a, b) => (a.verse ?? 0) - (b.verse ?? 0))
           .map(verseItem)
       ),
     ].join(","),
   }));
+  const wholeFirst = (s: PassageSection) => (s.verses === null ? 0 : 1);
   const [first, ...more] = [...wholeChapters, ...verseSections].sort(
-    (a, b) => a.chapter - b.chapter || (a.verses === null ? -1 : 1)
+    (a, b) => a.chapter - b.chapter || wholeFirst(a) - wholeFirst(b)
   );
 
   const passage: Passage = {

@@ -324,6 +324,25 @@ describe("getBibleReference", () => {
     expect(await ids("John 1:1 in Greek")).toEqual(["grc_sbl:JHN:1:1"]);
   });
 
+  it("reads a translation named in brackets", async () => {
+    expect(await ids("Jude 3 (WEB)")).toEqual(["ENGWEBP:JUD:1:3"]);
+    expect(await ids("Jude 3 [WEB]")).toEqual(["ENGWEBP:JUD:1:3"]);
+    expect(await ids("John 1:1 (in Greek)")).toEqual(["grc_sbl:JHN:1:1"]);
+    const { text } = await callJson("fetchVerse", {
+      reference: "Psalm 23 (WEB)",
+    });
+    expect(text).toMatch(/^1\. The LORD is my shepherd;/);
+  });
+
+  it("refuses a reference too long to be one, before reading it", async () => {
+    // A list-shaped query that doesn't end like a list is the slow case for
+    // the list reader.
+    const query = `John 3:16${", 1".repeat(2000)} x`;
+    const { isError, text } = await call("getBibleReference", { query });
+    expect(isError).toBe(true);
+    expect(text).toMatch(/1000/);
+  });
+
   it("lets the translation parameter win, matching its id in any case", async () => {
     expect(await ids("John 3:16 WEB", "SPA_R09")).toEqual(["spa_r09:JHN:3:16"]);
     expect(await ids("John 3:16", "web")).toEqual(["ENGWEBP:JHN:3:16"]);
@@ -986,6 +1005,19 @@ describe("reading references", () => {
       "9:3.",
       "12:1.",
     ]);
+  });
+
+  it("names a repeated chapter or verse once", async () => {
+    const [chapter] = (
+      await callJson("getBibleReference", { query: "Romans 9, 9" })
+    ).results;
+    expect(chapter.id).toBe("BSB:ROM:9:");
+    expect(chapter.title).toBe("ROM 9 (BSB)");
+    const verses = await callJson("fetchVerse", {
+      reference: "Romans 8:37-39, 38",
+    });
+    expect(verses.id).toBe("BSB:ROM:8:37-39");
+    expect(verses.text.split("\n")).toHaveLength(3);
   });
 
   it("says which listed verses past a chapter’s end were left out, chapter by chapter", async () => {

@@ -87,6 +87,10 @@ function error(message: string) {
   };
 }
 
+// Longer text is refused before it reaches the reference reader, whose list
+// matching slows down sharply on long text. No real reference comes close.
+const MAX_REFERENCE_LENGTH = 1000;
+
 const translationParam = z
   .string()
   .optional()
@@ -137,6 +141,7 @@ export function createBibleMcpServer(
       inputSchema: {
         query: z
           .string()
+          .max(MAX_REFERENCE_LENGTH)
           .describe(
             'A passage reference, e.g. "John 3:16", "Gen 1:1-3", "Romans 8:38-9:2" or "Jude" (a whole book).'
           ),
@@ -203,6 +208,7 @@ export function createBibleMcpServer(
       inputSchema: {
         reference: z
           .string()
+          .max(MAX_REFERENCE_LENGTH)
           .describe(
             'A passage reference, e.g. "John 3:16", "Gen 1:1-3", "Acts 2:28,31,38", "John 3:16-18, 4:1" or "Psalm 23".'
           ),
@@ -260,6 +266,7 @@ export function createBibleMcpServer(
       inputSchema: {
         reference: z
           .string()
+          .max(MAX_REFERENCE_LENGTH)
           .describe(
             'A chapter, verse, or verse range reference, e.g. "John 3", "John 3:16" or "Ps 23". Seed Bible links point to the whole chapter; for a passage across chapters, its first chapter.'
           ),

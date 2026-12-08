@@ -146,7 +146,6 @@ export function matchTypedBookName(
   return [{ bookId, book: books?.find((b) => b.id === bookId) }];
 }
 
-// A reference ending in a verse, then more verses of the same chapter:
 // A reference, then a comma-separated list: "1 Cor 15:3-8, 20",
 // "Acts 2:28,31,38", "John 3:16-18, 4:1", "Genesis 1, 3-5". The first part
 // may be the one-chapter shorthand ("Jude 3, 5").
