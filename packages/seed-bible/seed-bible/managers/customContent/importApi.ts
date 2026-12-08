@@ -34,6 +34,17 @@ export const importItemInputSchema = z.object({
    * given were already found from its title.
    */
   playlist: z.object({ playlistId: z.string().min(1).max(100) }).optional(),
+  /**
+   * For an entry from a followed feed: its details came with the feed, and
+   * `references` (when given) were found in its text.
+   */
+  feed: z
+    .object({
+      feedId: z.string().min(1).max(100),
+      /** Publish without review when it names a passage. */
+      publishWithPassage: z.boolean().optional(),
+    })
+    .optional(),
   /** For a page found in Common Crawl: where its saved copy is. */
   site: z
     .object({
@@ -81,7 +92,7 @@ export const ACTIVE_IMPORT_STATUSES: readonly ImportJobStatus[] = [
 export const importProgressSchema = z.object({
   id: z.string(),
   contentRecordName: z.string(),
-  kind: z.enum(["links", "site"]).default("links"),
+  kind: z.enum(["links", "site", "feed"]).default("links"),
   status: z.enum(IMPORT_JOB_STATUSES),
   total: z.number().int().nonnegative(),
   queued: z.number().int().nonnegative(),
@@ -204,3 +215,103 @@ export const playlistLookupSchema = z.object({
 });
 
 export type PlaylistLookup = z.infer<typeof playlistLookupSchema>;
+
+/**
+ * RSS and Atom feeds a library follows (design doc §5.7.2). The worker
+ * checks each one about every hour and imports entries it hasn't seen.
+ */
+
+/** Most feeds one library may follow. */
+export const MAX_LIBRARY_FEEDS = 20;
+/** Entries a feed lookup lists, and most a single check imports. */
+export const MAX_FEED_ENTRIES = 200;
+
+/**
+ * What happens to a feed's new entries: `off` leaves every one for review;
+ * `with_passage` publishes an entry straight away when its title or text
+ * names at least one Bible passage, and leaves the rest for review.
+ */
+export const FEED_AUTO_PUBLISH_MODES = ["off", "with_passage"] as const;
+export type FeedAutoPublish = (typeof FEED_AUTO_PUBLISH_MODES)[number];
+
+export const feedEntrySummarySchema = z.object({
+  url: z.string(),
+  title: z.string(),
+  /** Milliseconds since 1970, when the feed says. */
+  publishedAt: z.number().optional(),
+});
+
+export type FeedEntrySummary = z.infer<typeof feedEntrySummarySchema>;
+
+/** A feed looked up before it's added: its name and the entries it holds now. */
+export const feedLookupSchema = z.object({
+  url: z.string(),
+  title: z.string(),
+  /** The website the feed belongs to, when it says. */
+  siteUrl: z.string().optional(),
+  entries: z.array(feedEntrySummarySchema),
+});
+
+export type FeedLookup = z.infer<typeof feedLookupSchema>;
+
+const feedSettingsShape = {
+  autoPublish: z.enum(FEED_AUTO_PUBLISH_MODES),
+  /** The category new entries get. Null or absent: none. */
+  categoryId: z.string().min(1).max(100).nullable().optional(),
+};
+
+export const addFeedRequestSchema = z.object({
+  contentRecordName: z.string().min(1).max(200),
+  url: z.string().min(1).max(MAX_CONTENT_URL_LENGTH),
+  ...feedSettingsShape,
+  /**
+   * Entry links not to import: ones already in the library, or every
+   * current entry when the owner only wants entries published from now on.
+   */
+  skipUrls: z
+    .array(z.string().max(MAX_CONTENT_URL_LENGTH))
+    .max(MAX_FEED_ENTRIES)
+    .optional(),
+});
+
+export type AddFeedRequest = z.infer<typeof addFeedRequestSchema>;
+
+export const updateFeedRequestSchema = z.object(feedSettingsShape);
+
+export type UpdateFeedRequest = z.infer<typeof updateFeedRequestSchema>;
+
+export const FEED_STATUSES = [
+  "active",
+  /** The sign-in it checks with has ended; it waits for the owner to sign in again. */
+  "paused_signin",
+] as const;
+
+export const contentFeedSchema = z.object({
+  id: z.string(),
+  contentRecordName: z.string(),
+  url: z.string(),
+  title: z.string(),
+  autoPublish: z.enum(FEED_AUTO_PUBLISH_MODES),
+  categoryId: z.string().nullable(),
+  status: z.enum(FEED_STATUSES),
+  /** Whether the caller added it (and so whose sign-in it checks with). */
+  mine: z.boolean(),
+  createdAt: z.number(),
+  lastCheckedAt: z.number().nullable(),
+  nextCheckAt: z.number().nullable(),
+  /** Why the latest check failed; null once a check works. */
+  lastError: z.string().nullable(),
+  /** What the latest import of new entries did. */
+  lastImport: z
+    .object({
+      at: z.number(),
+      added: z.number().int().nonnegative(),
+      published: z.number().int().nonnegative(),
+      failed: z.number().int().nonnegative(),
+    })
+    .nullable(),
+  /** True while new entries are being imported. */
+  importing: z.boolean(),
+});
+
+export type ContentFeed = z.infer<typeof contentFeedSchema>;

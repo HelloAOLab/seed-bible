@@ -18,6 +18,10 @@ import {
 import {
   ACTIVE_IMPORT_STATUSES,
   MAX_IMPORT_ITEMS,
+  type ContentFeed,
+  type FeedAutoPublish,
+  type FeedEntrySummary,
+  type FeedLookup,
   type ImportItemInput,
   type ImportProgress,
   type PlaylistLookup,
@@ -123,6 +127,18 @@ export interface ActiveContentLibrary {
   categories: readonly ContentCategory[];
   /** Newest first; empty until something has been published since this existed. */
   recent: readonly ContentRecentEntry[];
+}
+
+/** A feed looked up before it's added, with the entries the library already has marked. */
+export interface FeedPreview extends Omit<FeedLookup, "entries"> {
+  entries: (FeedEntrySummary & { alreadyInLibrary: boolean })[];
+}
+
+/** How a followed feed treats its new entries. */
+export interface FeedSettings {
+  autoPublish: FeedAutoPublish;
+  /** The category new entries get, or null for none. */
+  categoryId: string | null;
 }
 
 export interface CustomContentManager {
@@ -258,6 +274,33 @@ export interface CustomContentManager {
    */
   importPlaylist: (playlist: PlaylistPreview) => Promise<ImportSummary>;
 
+  /**
+   * The RSS and Atom feeds the open library follows. The import service
+   * checks each about hourly and imports entries it hasn't seen. Empty
+   * without an import service.
+   */
+  feeds: ReadonlySignal<readonly ContentFeed[]>;
+  /**
+   * Looks a feed up from its link, to show its name and entries before
+   * it's added. Throws a `ContentLibraryError` ("not_a_feed",
+   * "feed_unreachable", …) when it can't be read.
+   */
+  findFeed: (url: string) => Promise<FeedPreview>;
+  /**
+   * Follows a looked-up feed. Entries already in the library are never
+   * imported; with `importExisting: false`, neither is anything the feed
+   * holds now, only what it publishes from here on.
+   */
+  addFeed: (
+    preview: FeedPreview,
+    settings: FeedSettings & { importExisting: boolean }
+  ) => Promise<ContentFeed>;
+  updateFeed: (id: string, settings: FeedSettings) => Promise<void>;
+  /** Checks a feed for new entries now, instead of waiting for its next check. */
+  checkFeed: (id: string) => Promise<void>;
+  /** Stops following a feed. Items it already imported stay. */
+  removeFeed: (id: string) => Promise<void>;
+
   /** Chat providers that can suggest categories and passages (they implement `classifyContent`). */
   classifierProviders: ReadonlySignal<readonly ChatProvider[]>;
   /** The open library's chosen provider, while it's registered. */
@@ -294,6 +337,41 @@ export interface AiSuggestionRun {
   stopping?: boolean;
 }
 
+/**
+ * Remembers, per user, the libraries where they've added a feed, so their
+ * app knows to hand the import service each new session key (feeds are
+ * checked with it). Nobody else's key is ever sent unasked.
+ */
+const FEED_OWNER_STORAGE_PREFIX = "seed-bible:content-feed-libraries:";
+
+function readFeedLibraries(userId: string): Set<string> {
+  try {
+    const stored = localStorage.getItem(FEED_OWNER_STORAGE_PREFIX + userId);
+    const parsed: unknown = stored ? JSON.parse(stored) : [];
+    return new Set(
+      Array.isArray(parsed)
+        ? parsed.filter((v): v is string => typeof v === "string")
+        : []
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function writeFeedLibraries(userId: string, records: Set<string>): void {
+  try {
+    if (records.size === 0) {
+      localStorage.removeItem(FEED_OWNER_STORAGE_PREFIX + userId);
+    } else {
+      localStorage.setItem(
+        FEED_OWNER_STORAGE_PREFIX + userId,
+        JSON.stringify([...records])
+      );
+    }
+  } catch {
+    // Best effort: without it, the key is handed over when the editor opens.
+  }
+}
 const DEFAULT_IMPORT_POLL_MS = 3000;
 
 /**
@@ -377,6 +455,7 @@ export function createCustomContentManager(deps: {
   const items = signal<readonly ContentItem[]>([]);
   const importProgress = signal<ImportProgress | null>(null);
   const siteImport = signal<SiteImport | null>(null);
+  const feeds = signal<readonly ContentFeed[]>([]);
   const pendingWrites = signal(0);
   const isSaving = computed(() => pendingWrites.value > 0);
   // Bumped after the owner publishes, so their own Discover picks it up.
@@ -697,6 +776,7 @@ export function createCustomContentManager(deps: {
     manifest.value = null;
     chapterIndex.value = null;
     items.value = [];
+    feeds.value = [];
     try {
       const [loadedManifest, loadedIndex, loadedItems] = await Promise.all([
         readLibraryManifest(store, record),
@@ -739,6 +819,7 @@ export function createCustomContentManager(deps: {
       } catch (error) {
         console.warn("Couldn't check for a running content import:", error);
       }
+      await loadFeeds(record, { resumePaused: true });
     }
   };
 
@@ -753,6 +834,8 @@ export function createCustomContentManager(deps: {
     manifest.value = null;
     chapterIndex.value = null;
     items.value = [];
+    feeds.value = [];
+    feedWatchGeneration++;
   };
 
   // Signing out (or in as someone else) closes the library, so the last
@@ -1580,6 +1663,251 @@ export function createCustomContentManager(deps: {
     };
   };
 
+  // --- Following feeds ---
+
+  const requireImportService = (): ContentImportService => {
+    if (!importService) {
+      throw new ContentLibraryError(
+        "import_unavailable",
+        "Importing isn't set up on this server."
+      );
+    }
+    return importService;
+  };
+
+  /** Notes whether the signed-in user added any of this library's feeds. */
+  const rememberFeedOwnership = (
+    record: string,
+    list: readonly ContentFeed[]
+  ): void => {
+    const userId = login.userId.peek();
+    if (!userId) {
+      return;
+    }
+    const libraries = readFeedLibraries(userId);
+    const had = libraries.has(record);
+    const has = list.some((feed) => feed.mine);
+    if (had !== has) {
+      if (has) {
+        libraries.add(record);
+      } else {
+        libraries.delete(record);
+      }
+      writeFeedLibraries(userId, libraries);
+    }
+  };
+
+  const setFeedsIfOpen = (record: string, list: readonly ContentFeed[]) => {
+    if (recordName.value === record) {
+      feeds.value = list;
+      rememberFeedOwnership(record, list);
+    }
+  };
+
+  /**
+   * Loads the open library's feeds. With `resumePaused`, a feed of the
+   * owner's that paused because its sign-in ended gets the current one.
+   */
+  const loadFeeds = async (
+    record: string,
+    options: { resumePaused?: boolean } = {}
+  ): Promise<void> => {
+    const key = os.sessionKey.value;
+    if (!importService || !key) {
+      return;
+    }
+    try {
+      let list = await importService.listFeeds(key, record);
+      if (
+        options.resumePaused &&
+        list.some((feed) => feed.mine && feed.status === "paused_signin")
+      ) {
+        await importService.updateFeedSession(key);
+        lastHandedKey = key;
+        list = await importService.listFeeds(key, record);
+      }
+      setFeedsIfOpen(record, list);
+      if (list.some((feed) => feed.importing)) {
+        watchFeeds(record);
+      }
+    } catch (error) {
+      console.warn("Couldn't load the library's feeds:", error);
+    }
+  };
+
+  let feedWatchGeneration = 0;
+  /** Feeds asked to check, by id, with when each was last checked before asking. */
+  const awaitedChecks = new Map<string, number | null>();
+  const FEED_WATCH_TICKS = 200;
+
+  /**
+   * Polls the library's feeds while a check the owner asked for is due or
+   * an import of new entries runs, reloading the items once it's done.
+   */
+  const watchFeeds = (record: string): void => {
+    const generation = ++feedWatchGeneration;
+    const watching = () =>
+      generation === feedWatchGeneration && recordName.value === record;
+    const landed = () =>
+      feeds.value.map((feed) => feed.lastImport?.at ?? 0).join(",");
+    void (async () => {
+      let seen = landed();
+      for (let tick = 0; tick < FEED_WATCH_TICKS; tick++) {
+        await new Promise((resolve) => setTimeout(resolve, importPollMs));
+        const key = os.sessionKey.value;
+        if (!watching() || !importService || !key) {
+          return;
+        }
+        try {
+          const list = await importService.listFeeds(key, record);
+          if (!watching()) {
+            return;
+          }
+          setFeedsIfOpen(record, list);
+          for (const feed of list) {
+            if (
+              awaitedChecks.has(feed.id) &&
+              feed.lastCheckedAt !== awaitedChecks.get(feed.id)
+            ) {
+              awaitedChecks.delete(feed.id);
+            }
+          }
+          // A finished import moves its feed's `lastImport` on.
+          const now = landed();
+          const importing = list.some((feed) => feed.importing);
+          if (now !== seen) {
+            seen = now;
+            await reloadItems(record);
+          }
+          if (
+            !importing &&
+            ![...awaitedChecks.keys()].some((id) =>
+              list.some((feed) => feed.id === id)
+            )
+          ) {
+            return;
+          }
+        } catch (error) {
+          console.warn("Couldn't check on the library's feeds:", error);
+        }
+      }
+    })();
+  };
+
+  const findFeed = async (url: string): Promise<FeedPreview> => {
+    const service = requireImportService();
+    requireOpen();
+    const lookup = await service.lookUpFeed(requireSessionKey(), url.trim());
+    const inLibrary = new Set(
+      requireOpen()
+        .all.map((item) => normalizeContentUrl(item.url))
+        .filter(Boolean)
+    );
+    return {
+      ...lookup,
+      entries: lookup.entries.map((entry) => ({
+        ...entry,
+        alreadyInLibrary: inLibrary.has(normalizeContentUrl(entry.url)),
+      })),
+    };
+  };
+
+  const addFeed = async (
+    preview: FeedPreview,
+    settings: FeedSettings & { importExisting: boolean }
+  ): Promise<ContentFeed> => {
+    const service = requireImportService();
+    const { record, all } = requireOpen();
+    const key = requireSessionKey();
+    // Checked again: the library may have changed since the lookup.
+    const inLibrary = new Set(
+      all.map((item) => normalizeContentUrl(item.url)).filter(Boolean)
+    );
+    const skipUrls = preview.entries
+      .filter(
+        (entry) =>
+          !settings.importExisting ||
+          inLibrary.has(normalizeContentUrl(entry.url))
+      )
+      .map((entry) => entry.url);
+    const added = await service.addFeed(key, {
+      contentRecordName: record,
+      url: preview.url,
+      autoPublish: settings.autoPublish,
+      categoryId: settings.categoryId,
+      ...(skipUrls.length ? { skipUrls } : {}),
+    });
+    lastHandedKey = key;
+    awaitedChecks.set(added.id, added.lastCheckedAt);
+    setFeedsIfOpen(record, [
+      ...feeds.value.filter((feed) => feed.id !== added.id),
+      added,
+    ]);
+    watchFeeds(record);
+    return added;
+  };
+
+  const replaceFeed = (record: string, next: ContentFeed) => {
+    setFeedsIfOpen(
+      record,
+      feeds.value.map((feed) => (feed.id === next.id ? next : feed))
+    );
+  };
+
+  const updateFeed = async (
+    id: string,
+    settings: FeedSettings
+  ): Promise<void> => {
+    const service = requireImportService();
+    const { record } = requireOpen();
+    replaceFeed(
+      record,
+      await service.updateFeed(requireSessionKey(), id, settings)
+    );
+  };
+
+  const checkFeed = async (id: string): Promise<void> => {
+    const service = requireImportService();
+    const { record } = requireOpen();
+    const next = await service.checkFeed(requireSessionKey(), id);
+    awaitedChecks.set(id, next.lastCheckedAt);
+    replaceFeed(record, next);
+    watchFeeds(record);
+  };
+
+  const removeFeed = async (id: string): Promise<void> => {
+    const service = requireImportService();
+    const { record } = requireOpen();
+    await service.removeFeed(requireSessionKey(), id);
+    awaitedChecks.delete(id);
+    setFeedsIfOpen(
+      record,
+      feeds.value.filter((feed) => feed.id !== id)
+    );
+  };
+
+  // Feeds are checked with the session key of whoever added them, and the
+  // app replaces its key about weekly, which ends the old one. So a user
+  // who has added feeds hands each new key over as soon as it arrives.
+  let lastHandedKey: string | null = null;
+  effect(() => {
+    const key = os.sessionKey.value;
+    const userId = login.userId.value;
+    if (
+      !importService ||
+      !key ||
+      !userId ||
+      key === lastHandedKey ||
+      readFeedLibraries(userId).size === 0
+    ) {
+      return;
+    }
+    lastHandedKey = key;
+    importService.updateFeedSession(key).catch((error: unknown) => {
+      console.warn("Couldn't hand the feeds the new sign-in:", error);
+    });
+  });
+
   // --- Suggesting categories and passages ---
 
   const classifierProviders = computed(() =>
@@ -2037,6 +2365,12 @@ export function createCustomContentManager(deps: {
     pickSitePages,
     findPlaylist,
     importPlaylist,
+    feeds,
+    findFeed,
+    addFeed,
+    updateFeed,
+    checkFeed,
+    removeFeed,
     openLibrary,
     closeLibrary,
     createLibrary,

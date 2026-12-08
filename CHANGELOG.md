@@ -8,6 +8,10 @@
   - Add the church's own sections: an announcement (with an optional button and the days it shows), recent sermons and videos from the content library, and a featured reading plan with each person's progress.
   - The church's sections sit together under a heading ("From {name}" unless you write one), which visitors can fold away; visitors can also dismiss an announcement.
   - First-time visitors see the church's sections under the Welcome screen.
+- Follow an RSS or Atom feed (a podcast, blog or video channel) from a Custom Branding's content library. New entries are added by themselves, checked about every hour.
+  - Each feed can publish new entries straight away when they name a Bible passage, and leave the rest for your review; or leave everything for review.
+  - The library lists its feeds, with when each was last checked, what it last added, and whether it needs attention. You can change a feed's settings, check it now, or stop following it.
+  - A feed is checked with the sign-in of the person who added it, and pauses if they don't open Seed Bible for about two weeks.
 
 ### 🔧 Changed
 
