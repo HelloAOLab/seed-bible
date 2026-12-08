@@ -46,6 +46,15 @@ openssl rand -base64 32 | wrangler secret put SESSION_KEY_SECRET --env productio
 
 Use a different `SESSION_KEY_SECRET` for each. If the worker doesn't exist yet when you run `secret put`, wrangler offers to create it.
 
+**YouTube playlist import (optional).** Listing a playlist's videos uses the YouTube Data API, which needs an API key. Without one, the editor's "YouTube playlist" tab answers that playlist import isn't set up; everything else works. To turn it on, create a key in the Google Cloud console (enable "YouTube Data API v3", then Credentials → Create credentials → API key, and restrict the key to that API), then give it to each worker:
+
+```bash
+wrangler secret put YOUTUBE_API_KEY --env alpha
+wrangler secret put YOUTUBE_API_KEY --env production
+```
+
+Each page of 50 videos costs one unit of the key's free daily quota of 10,000, so even a 1,000-video playlist costs 21 units.
+
 Then in the GitHub repository settings:
 
 | Kind     | Name                                  | Value                                                                                        |

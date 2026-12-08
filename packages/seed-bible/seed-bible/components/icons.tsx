@@ -152,11 +152,18 @@ export function resetSeedBibleIconIntroForTests(): void {
 /**
  * How far into the intro a newly mounted animated icon should start, or null
  * if the intro has already finished and the icon should render static.
+ * `"always"` plays the intro from the start on every mount, apart from the
+ * once-per-page intro the toolbar icons share.
  */
-function useSeedBibleIconIntroElapsed(animated: boolean): number | null {
+function useSeedBibleIconIntroElapsed(
+  animated: boolean | "always"
+): number | null {
   const [elapsed] = useState(() => {
     if (!animated) {
       return null;
+    }
+    if (animated === "always") {
+      return 0;
     }
     if (seedBibleIconIntroStartedAt === null) {
       return 0;
@@ -165,7 +172,11 @@ function useSeedBibleIconIntroElapsed(animated: boolean): number | null {
     return elapsed < SEED_BIBLE_ICON_INTRO_MS ? elapsed : null;
   });
   useEffect(() => {
-    if (elapsed !== null && seedBibleIconIntroStartedAt === null) {
+    if (
+      animated !== "always" &&
+      elapsed !== null &&
+      seedBibleIconIntroStartedAt === null
+    ) {
       seedBibleIconIntroStartedAt = Date.now();
     }
   }, [elapsed]);
@@ -176,7 +187,11 @@ export function SeedBibleIcon({
   size = 32,
   animated = false,
   ...props
-}: { size?: number; animated?: boolean; [key: string]: any } = {}) {
+}: {
+  size?: number;
+  animated?: boolean | "always";
+  [key: string]: any;
+} = {}) {
   const { branding } = useAppConfig();
   const introElapsed = useSeedBibleIconIntroElapsed(animated);
 

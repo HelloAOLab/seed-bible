@@ -32,7 +32,10 @@ import {
   type SeedBibleCustomization,
 } from "../../managers/CustomizationsManager";
 import { UnusedSensitiveSettingsList } from "../ExtensionSettingsForm/SensitiveSettingsForm";
-import type { ExtensionListEntry } from "../../managers/ExtensionManager";
+import {
+  linkedExtensionsSupported,
+  type ExtensionListEntry,
+} from "../../managers/ExtensionManager";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   ExtensionsIcon,
@@ -1133,15 +1136,17 @@ function ExtensionsSettingsView(props: { state: SeedBibleState }) {
           t={t}
         />
 
-        <Button
-          size="lg"
-          shape="pill"
-          icon="link"
-          className="sb-extensions-add-link-button"
-          onClick={openAddFromLink}
-        >
-          {t("extension-add-link-label")}
-        </Button>
+        {linkedExtensionsSupported() && (
+          <Button
+            size="lg"
+            shape="pill"
+            icon="link"
+            className="sb-extensions-add-link-button"
+            onClick={openAddFromLink}
+          >
+            {t("extension-add-link-label")}
+          </Button>
+        )}
         <Button
           size="lg"
           shape="pill"
@@ -1356,7 +1361,12 @@ function SettingsMainView(props: {
                   <MaterialIcon>info</MaterialIcon>
                 </span>
                 <span className="sb-settings-nav-label">
-                  {t("about-title", { defaultValue: "About Seed Bible" })}
+                  {/* Under a Custom Branding the page is about the brand
+                      first, so the brand's name doesn't belong to Seed
+                      Bible alone. */}
+                  {state.customizations.activeCustomization.value
+                    ? t("about-nav-label-branded", { defaultValue: "About" })
+                    : t("about-title", { defaultValue: "About Seed Bible" })}
                 </span>
                 <span className="material-symbols-outlined rtl-mirror">
                   chevron_right

@@ -89,6 +89,11 @@ export interface Env {
   ALLOWED_ORIGINS: string;
   /** Base64 of 32 random bytes. Encrypts the session keys imports hold. A secret, set with `wrangler secret put`. */
   SESSION_KEY_SECRET: string;
+  /**
+   * A YouTube Data API key, for listing playlists' videos. A secret, set
+   * with `wrangler secret put`. Without one, playlist import is off.
+   */
+  YOUTUBE_API_KEY?: string;
   /** Name of the dead-letter queue, so the consumer can tell its batches apart. */
   DEAD_LETTER_QUEUE?: string;
 }
