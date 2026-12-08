@@ -24,12 +24,12 @@ const TOOLS: { name: string; description: string }[] = [
   },
   {
     name: "fetchVerse",
-    description: "Returns the text of a verse or a range of verses.",
+    description: "Returns the text of a verse, a range, or a list of verses.",
   },
   {
     name: "getSeedBibleLink",
     description:
-      "Gives a link that opens the chapter in the Seed Bible reader.",
+      "Gives a link that opens the passage in the Seed Bible reader with its verses highlighted, or the code to embed it in a website.",
   },
   {
     name: "getVerseOfTheDay",

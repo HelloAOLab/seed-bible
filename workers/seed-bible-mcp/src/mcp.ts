@@ -4,18 +4,34 @@ import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validatio
 import * as z from "zod/v4";
 import {
   DEFAULT_BIBLE_API_BASE,
+  LINK_ONLY_TRANSLATIONS,
+  PassageTooLongError,
   chapterUrl,
-  extractVerses,
-  fetchSimpleChapterJson,
+  fetchPassageText,
   filterTranslations,
   getAvailableTranslations,
   makeResultId,
-  parseQueryToRef,
+  parsePassageQuery,
   parseResultId,
   resolveTranslationId,
   passageTitle,
-  seedBibleUrl,
+  splitReferences,
 } from "./bible";
+import {
+  formatLocation,
+  formatVerses,
+  getTranslationBooks,
+  spansChapters,
+  type Passage,
+} from "./passages";
+import {
+  FONT_SIZES,
+  SETTINGS_VIEWS,
+  THEMES,
+  UI_SIZES,
+  seedBibleIframe,
+  seedBibleLink,
+} from "./seed-bible-link";
 import { getVerseOfTheDay } from "./verse-of-the-day";
 import { registerBrandingTools } from "./branding-tools";
 import { BrandingService } from "./branding-service";
@@ -49,7 +65,7 @@ const BIBLE_INSTRUCTIONS =
   "Use getBibleReference() to interpret a user query into a Bible passage result. " +
   "Then use fetchChapter() to retrieve the full passage text. " +
   "To get the text of a verse or verse range directly, use fetchVerse(). " +
-  "To link a reader to a chapter on Seed Bible (seedbible.org), use getSeedBibleLink(). " +
+  "To link a reader to a passage on Seed Bible (seedbible.org), or embed it in a site, use getSeedBibleLink(). " +
   "For the verse of the day (or the verse for a given date), use getVerseOfTheDay(). " +
   "Use listTranslations() to find available translations by language or name, then pass a translation id as the translation parameter. " +
   "References can name BSB, WEB (ENGWEBP), Hebrew WLC (heb_wlc), or SBL Greek NT (grc_sbl) directly; other translations need the translation parameter.";
@@ -82,17 +98,56 @@ function error(message: string) {
   };
 }
 
+/** The text tools' translation when none is named. */
+const DEFAULT_TEXT_TRANSLATION = "BSB";
+
 const translationParam = z
   .string()
   .optional()
   .describe(
-    'The translation to use: any translation id from listTranslations() (e.g. "spa_rv1909"), or one of BSB, WEB, WLC, SBL. Overrides a translation named in the reference. Defaults to BSB.'
+    'The translation to use: any translation id from listTranslations() (e.g. "spa_onbv"), or one of BSB, WEB, WLC, SBL. Overrides a translation named in the reference. Defaults to BSB.'
   );
 
 function unknownTranslation(translation: string) {
   return error(
     `Unknown translation "${translation}". Use listTranslations() to find available translation ids.`
   );
+}
+
+function isLinkOnly(translation: string): boolean {
+  return LINK_ONLY_TRANSLATIONS.includes(translation);
+}
+
+function linkOnlyTranslation(translation: string) {
+  return error(
+    `${translation} is licensed, so its text isn't in the Free Use Bible API. getSeedBibleLink() can still open it in Seed Bible.`
+  );
+}
+
+function ignoredNote(ignored: string | undefined) {
+  return ignored
+    ? { note: `"${ignored}" was not understood and was left out.` }
+    : {};
+}
+
+function passageMetadata(translation: string | undefined, passage: Passage) {
+  return {
+    ...(translation ? { translation } : {}),
+    book: passage.book,
+    chapter: passage.chapter,
+    verses: spansChapters(passage)
+      ? (passage.verse?.toString() ?? null)
+      : passage.verses.length > 0
+        ? formatVerses(passage.verses)
+        : null,
+    ...(spansChapters(passage)
+      ? {
+          endChapter: passage.endChapter,
+          ...(passage.endVerse ? { endVerse: passage.endVerse } : {}),
+        }
+      : {}),
+    location: formatLocation(passage),
+  };
 }
 
 /**
@@ -126,6 +181,19 @@ export function createBibleMcpServer(
     }
   );
 
+  /** A translation the caller asked for, as an API id. */
+  async function resolveRequested(
+    requested: string | undefined
+  ): Promise<{ id?: string } | { error: ReturnType<typeof error> }> {
+    if (!requested) return {};
+    const linkOnly = LINK_ONLY_TRANSLATIONS.find(
+      (t) => t.toLowerCase() === requested.trim().toLowerCase()
+    );
+    if (linkOnly) return { error: linkOnlyTranslation(linkOnly) };
+    const id = await resolveTranslationId(apiBase, requested);
+    return id ? { id } : { error: unknownTranslation(requested) };
+  }
+
   server.registerTool(
     "getBibleReference",
     {
@@ -135,28 +203,31 @@ export function createBibleMcpServer(
         query: z
           .string()
           .describe(
-            'A passage reference, e.g. "John 3:16" or "Gen 1:1-3 WEB".'
+            'A passage reference, e.g. "John 3:16", "Ps 23", "Romans 8:38-9:2", "1 Cor 15:3-8, 20" or "Gen 1:1-3 WEB".'
           ),
         translation: translationParam,
       },
     },
     async ({ query, translation: requestedTranslation }) => {
-      const translationId = requestedTranslation
-        ? await resolveTranslationId(apiBase, requestedTranslation)
-        : undefined;
-      if (translationId === null) {
-        return unknownTranslation(requestedTranslation!);
-      }
-      const ref = await parseQueryToRef(apiBase, query, translationId);
-      if (!ref) return json({ results: [] });
+      const requested = await resolveRequested(requestedTranslation);
+      if ("error" in requested) return requested.error;
+      const parsed = await parsePassageQuery(apiBase, query, requested.id);
+      if (!parsed.ok) return json({ results: [], note: parsed.error });
 
-      const [translation, book, chapter, verses] = ref;
+      const translation = parsed.translation ?? DEFAULT_TEXT_TRANSLATION;
+      const { passage } = parsed;
       return json({
         results: [
           {
-            id: makeResultId(translation, book, chapter, verses),
-            title: passageTitle(translation, book, chapter, verses),
-            url: chapterUrl(apiBase, translation, book, chapter),
+            id: makeResultId(translation, passage),
+            title: passageTitle(translation, passage),
+            url: chapterUrl(
+              apiBase,
+              translation,
+              passage.book,
+              passage.chapter
+            ),
+            ...ignoredNote(parsed.ignored),
           },
         ],
       });
@@ -173,20 +244,28 @@ export function createBibleMcpServer(
       },
     },
     async ({ id }) => {
-      const [translation, book, chapter, verses] = parseResultId(id);
-      const chapterJson = await fetchSimpleChapterJson(
-        apiBase,
-        translation,
-        book,
-        chapter
-      );
+      const result = parseResultId(id);
+      if (!result) {
+        return error(
+          `"${id}" is not a result id. Use getBibleReference() to get one.`
+        );
+      }
+      const { translation, passage } = result;
+      if (isLinkOnly(translation)) return linkOnlyTranslation(translation);
+      let text: string;
+      try {
+        text = await fetchPassageText(apiBase, translation, passage);
+      } catch (err) {
+        if (err instanceof PassageTooLongError) return error(err.message);
+        throw err;
+      }
 
       return json({
         id,
-        title: passageTitle(translation, book, chapter, verses),
-        text: extractVerses(chapterJson, verses),
-        url: chapterUrl(apiBase, translation, book, chapter),
-        metadata: { translation, book, chapter, verses },
+        title: passageTitle(translation, passage),
+        text,
+        url: chapterUrl(apiBase, translation, passage.book, passage.chapter),
+        metadata: passageMetadata(translation, passage),
       });
     }
   );
@@ -195,54 +274,60 @@ export function createBibleMcpServer(
     "fetchVerse",
     {
       description:
-        'Retrieve the text of a single Bible verse or a range of verses within one chapter, from a reference such as "John 3:16" or "John 3:16-18".',
+        'Retrieve the text of a Bible verse, a verse range, or a list of verses, from a reference such as "John 3:16", "John 3:16-18", "1 Cor 15:3-8, 20" or "Romans 8:38-9:2".',
       inputSchema: {
         reference: z
           .string()
           .describe(
-            'A verse or verse range reference, optionally followed by a translation, e.g. "John 3:16", "Gen 1:1-3" or "Ps 23:1-6 WEB".'
+            'A verse reference, optionally followed by a translation, e.g. "John 3:16", "Gen 1:1-3" or "Ps 23:1-6 WEB".'
           ),
         translation: translationParam,
       },
     },
     async ({ reference, translation: requestedTranslation }) => {
-      const translationId = requestedTranslation
-        ? await resolveTranslationId(apiBase, requestedTranslation)
-        : undefined;
-      if (translationId === null) {
-        return unknownTranslation(requestedTranslation!);
-      }
-      const ref = await parseQueryToRef(apiBase, reference, translationId);
-      if (!ref || !ref[3]) {
+      const requested = await resolveRequested(requestedTranslation);
+      if ("error" in requested) return requested.error;
+      const parsed = await parsePassageQuery(apiBase, reference, requested.id);
+      if (!parsed.ok) return error(parsed.error);
+      const { passage } = parsed;
+      const namesVerses = spansChapters(passage)
+        ? passage.verse !== undefined
+        : passage.verses.length > 0;
+      if (!namesVerses) {
         return error(
-          `Could not interpret "${reference}" as a verse reference.`
+          `"${reference}" names no verse. Use getBibleReference() and fetchChapter() for whole chapters.`
         );
       }
 
-      const [translation, book, chapter, verses] = ref;
-      const title = passageTitle(translation, book, chapter, verses);
-      const chapterJson = await fetchSimpleChapterJson(
-        apiBase,
-        translation,
-        book,
-        chapter
-      );
-      let text = extractVerses(chapterJson, verses);
+      const translation = parsed.translation ?? DEFAULT_TEXT_TRANSLATION;
+      if (isLinkOnly(translation)) return linkOnlyTranslation(translation);
+      const title = passageTitle(translation, passage);
+      let text: string;
+      try {
+        text = await fetchPassageText(apiBase, translation, passage);
+      } catch (err) {
+        if (err instanceof PassageTooLongError) return error(err.message);
+        throw err;
+      }
       if (!text) {
         return error(`${title} was not found.`);
       }
-      if (!verses.includes("-")) {
-        // Drop the "N. " prefix that extractVerses() adds; it's
-        // redundant for a single verse.
+      const single =
+        !spansChapters(passage) &&
+        passage.verses.length === 1 &&
+        passage.verses[0]![0] === passage.verses[0]![1];
+      if (single) {
+        // Drop the "N. " prefix; it's redundant for a single verse.
         text = text.replace(/^\d+\. /, "");
       }
 
       return json({
-        id: makeResultId(translation, book, chapter, verses),
+        id: makeResultId(translation, passage),
         title,
         text,
-        url: chapterUrl(apiBase, translation, book, chapter),
-        metadata: { translation, book, chapter, verses },
+        url: chapterUrl(apiBase, translation, passage.book, passage.chapter),
+        metadata: passageMetadata(translation, passage),
+        ...ignoredNote(parsed.ignored),
       });
     }
   );
@@ -251,36 +336,130 @@ export function createBibleMcpServer(
     "getSeedBibleLink",
     {
       description:
-        'Get a link to a Bible chapter on Seed Bible (https://seedbible.org/{translationId}/{bookId}/{chapter}), from a reference such as "John 3" or "Gen 1:1-3 WEB".',
+        "Get a link that opens Seed Bible (https://seedbible.org) at a passage, with its verses highlighted, in the documented ?book=…&chapter=…&verse=… form. " +
+        "Optional settings pick the translation, interface language, theme, text and interface size, a settings page, a shared reading session, extensions to install, and an embeddable layout (which also returns an <iframe> snippet). " +
+        'Several references separated by ";" give one link each. Without a translation, Seed Bible uses the default for the reader\'s language, as the app does.',
       inputSchema: {
         reference: z
           .string()
+          .optional()
           .describe(
-            'A chapter, verse, or verse range reference, optionally followed by a translation, e.g. "John 3", "John 3:16" or "Ps 23 WEB". Seed Bible links point to the whole chapter.'
+            'A book, chapter, verse, range or verse list, optionally followed by a translation, e.g. "Jude", "John 3", "John 3:16", "Romans 8:28, 31, 38" or "Ps 23 WEB". Separate several with ";". Leave out for a link with only the settings below.'
           ),
-        translation: translationParam,
+        translation: z
+          .string()
+          .optional()
+          .describe(
+            'A translation id from listTranslations() (e.g. "spa_onbv"), one of BSB, WEB, WLC, SBL, or a licensed one Seed Bible offers (NASB95, NASB2020, AMP). Overrides a translation named in the reference. Leave out to let Seed Bible pick the reader\'s default.'
+          ),
+        lang: z
+          .string()
+          .optional()
+          .describe(
+            'The interface language, e.g. "en", "es", "ar". Without a translation it also picks the default translation for that language.'
+          ),
+        theme: z.enum(THEMES).optional().describe("The color theme."),
+        fontSize: z
+          .enum(FONT_SIZES)
+          .optional()
+          .describe("The size of the Bible text."),
+        uiSize: z
+          .enum(UI_SIZES)
+          .optional()
+          .describe("The size of menus and buttons."),
+        keepScreenAwake: z
+          .boolean()
+          .optional()
+          .describe("Keep the phone's screen from dimming while reading."),
+        settingsView: z
+          .enum(SETTINGS_VIEWS)
+          .optional()
+          .describe("A settings page to open on arrival."),
+        sessionId: z
+          .string()
+          .optional()
+          .describe(
+            "A shared reading session to join: the session id, or the whole link from the session's share button. Never make one up."
+          ),
+        embed: z
+          .boolean()
+          .optional()
+          .describe(
+            "Use the compact layout for embedding in another site, and return an <iframe> snippet."
+          ),
+        extensions: z
+          .array(z.string().regex(/^[\w.-]+$/))
+          .optional()
+          .describe(
+            'Extension ids to install when the link opens, e.g. ["word-study-extension"].'
+          ),
+        extensionSet: z
+          .url()
+          .optional()
+          .describe(
+            "The URL of an extension set, for extensions published outside Seed Bible (seed-bible-extension-scripts publish prints it)."
+          ),
       },
     },
-    async ({ reference, translation: requestedTranslation }) => {
-      const translationId = requestedTranslation
-        ? await resolveTranslationId(apiBase, requestedTranslation)
-        : undefined;
-      if (translationId === null) {
-        return unknownTranslation(requestedTranslation!);
-      }
-      const ref = await parseQueryToRef(apiBase, reference, translationId);
-      if (!ref) {
-        return error(
-          `Could not interpret "${reference}" as a Bible reference.`
+    async ({ reference, translation: requestedTranslation, ...settings }) => {
+      let translation: string | undefined;
+      if (requestedTranslation) {
+        const linkOnly = LINK_ONLY_TRANSLATIONS.find(
+          (t) => t.toLowerCase() === requestedTranslation.trim().toLowerCase()
         );
+        translation =
+          linkOnly ??
+          (await resolveTranslationId(apiBase, requestedTranslation)) ??
+          undefined;
+        if (!translation) return unknownTranslation(requestedTranslation);
       }
 
-      const [translation, book, chapter, verses] = ref;
-      return json({
-        title: passageTitle(translation, book, chapter, verses),
-        url: seedBibleUrl(translation, book, chapter),
-        metadata: { translation, book, chapter, verses },
-      });
+      const references = reference ? splitReferences(reference) : [];
+      if (references.length === 0) {
+        const link = seedBibleLink(null, { ...settings, translation });
+        return json({
+          title: "Seed Bible",
+          ...link,
+          ...(settings.embed
+            ? { iframe: seedBibleIframe(link.url, "Seed Bible") }
+            : {}),
+        });
+      }
+
+      const english = await getTranslationBooks(apiBase, "BSB");
+      const links = await Promise.all(
+        references.map(async (typed) => {
+          const parsed = await parsePassageQuery(apiBase, typed, translation);
+          if (!parsed.ok) return { reference: typed, error: parsed.error };
+          const { passage } = parsed;
+          const linkTranslation = translation ?? parsed.translation;
+          const link = seedBibleLink(passage, {
+            ...settings,
+            translation: linkTranslation,
+          });
+          const name =
+            english.find((b) => b.id === passage.book)?.commonName ??
+            passage.book;
+          const title = `${name} ${formatLocation(passage)}`;
+          return {
+            reference: typed,
+            title,
+            ...link,
+            ...(settings.embed
+              ? { iframe: seedBibleIframe(link.url, `${title} on Seed Bible`) }
+              : {}),
+            ...ignoredNote(parsed.ignored),
+            metadata: passageMetadata(linkTranslation, passage),
+          };
+        })
+      );
+
+      if (links.length === 1) {
+        const [only] = links;
+        if (!only || "error" in only) return error(only?.error ?? "");
+        return json(only);
+      }
+      return json({ links });
     }
   );
 

@@ -1,0 +1,598 @@
+{
+  "books": [
+    {
+      "id": "GEN",
+      "name": "Genesis",
+      "commonName": "Genesis",
+      "title": "Genesis",
+      "order": 1,
+      "numberOfChapters": 50,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "EXO",
+      "name": "Exodus",
+      "commonName": "Exodus",
+      "title": "Exodus",
+      "order": 2,
+      "numberOfChapters": 40,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "LEV",
+      "name": "Leviticus",
+      "commonName": "Leviticus",
+      "title": "Leviticus",
+      "order": 3,
+      "numberOfChapters": 27,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "NUM",
+      "name": "Numbers",
+      "commonName": "Numbers",
+      "title": "Numbers",
+      "order": 4,
+      "numberOfChapters": 36,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "DEU",
+      "name": "Deuteronomy",
+      "commonName": "Deuteronomy",
+      "title": "Deuteronomy",
+      "order": 5,
+      "numberOfChapters": 34,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "JOS",
+      "name": "Joshua",
+      "commonName": "Joshua",
+      "title": "Joshua",
+      "order": 6,
+      "numberOfChapters": 24,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "JDG",
+      "name": "Judges",
+      "commonName": "Judges",
+      "title": "Judges",
+      "order": 7,
+      "numberOfChapters": 21,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "RUT",
+      "name": "Ruth",
+      "commonName": "Ruth",
+      "title": "Ruth",
+      "order": 8,
+      "numberOfChapters": 4,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "1SA",
+      "name": "1 Samuel",
+      "commonName": "1 Samuel",
+      "title": "1 Samuel",
+      "order": 9,
+      "numberOfChapters": 31,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "2SA",
+      "name": "2 Samuel",
+      "commonName": "2 Samuel",
+      "title": "2 Samuel",
+      "order": 10,
+      "numberOfChapters": 24,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "1KI",
+      "name": "1 Kings",
+      "commonName": "1 Kings",
+      "title": "1 Kings",
+      "order": 11,
+      "numberOfChapters": 22,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "2KI",
+      "name": "2 Kings",
+      "commonName": "2 Kings",
+      "title": "2 Kings",
+      "order": 12,
+      "numberOfChapters": 25,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "1CH",
+      "name": "1 Chronicles",
+      "commonName": "1 Chronicles",
+      "title": "1 Chronicles",
+      "order": 13,
+      "numberOfChapters": 29,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "2CH",
+      "name": "2 Chronicles",
+      "commonName": "2 Chronicles",
+      "title": "2 Chronicles",
+      "order": 14,
+      "numberOfChapters": 36,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "EZR",
+      "name": "Ezra",
+      "commonName": "Ezra",
+      "title": "Ezra",
+      "order": 15,
+      "numberOfChapters": 10,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "NEH",
+      "name": "Nehemiah",
+      "commonName": "Nehemiah",
+      "title": "Nehemiah",
+      "order": 16,
+      "numberOfChapters": 13,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "EST",
+      "name": "Esther",
+      "commonName": "Esther",
+      "title": "Esther",
+      "order": 17,
+      "numberOfChapters": 10,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "JOB",
+      "name": "Job",
+      "commonName": "Job",
+      "title": "Job",
+      "order": 18,
+      "numberOfChapters": 42,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "PSA",
+      "name": "Psalm",
+      "commonName": "Psalms",
+      "title": "Psalm",
+      "order": 19,
+      "numberOfChapters": 150,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "PRO",
+      "name": "Proverbs",
+      "commonName": "Proverbs",
+      "title": "Proverbs",
+      "order": 20,
+      "numberOfChapters": 31,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "ECC",
+      "name": "Ecclesiastes",
+      "commonName": "Ecclesiastes",
+      "title": "The Preacher, or Ecclesiastes",
+      "order": 21,
+      "numberOfChapters": 12,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "SNG",
+      "name": "Song of Solomon",
+      "commonName": "Song of Solomon",
+      "title": "The Song of Solomon, or Song of Songs",
+      "order": 22,
+      "numberOfChapters": 8,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "ISA",
+      "name": "Isaiah",
+      "commonName": "Isaiah",
+      "title": "Isaiah",
+      "order": 23,
+      "numberOfChapters": 66,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "JER",
+      "name": "Jeremiah",
+      "commonName": "Jeremiah",
+      "title": "Jeremiah",
+      "order": 24,
+      "numberOfChapters": 52,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "LAM",
+      "name": "Lamentations",
+      "commonName": "Lamentations",
+      "title": "Lamentations",
+      "order": 25,
+      "numberOfChapters": 5,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "EZK",
+      "name": "Ezekiel",
+      "commonName": "Ezekiel",
+      "title": "Ezekiel",
+      "order": 26,
+      "numberOfChapters": 48,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "DAN",
+      "name": "Daniel",
+      "commonName": "Daniel",
+      "title": "Daniel",
+      "order": 27,
+      "numberOfChapters": 12,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "HOS",
+      "name": "Hosea",
+      "commonName": "Hosea",
+      "title": "Hosea",
+      "order": 28,
+      "numberOfChapters": 14,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "JOL",
+      "name": "Joel",
+      "commonName": "Joel",
+      "title": "Joel",
+      "order": 29,
+      "numberOfChapters": 3,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "AMO",
+      "name": "Amos",
+      "commonName": "Amos",
+      "title": "Amos",
+      "order": 30,
+      "numberOfChapters": 9,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "OBA",
+      "name": "Obadiah",
+      "commonName": "Obadiah",
+      "title": "Obadiah",
+      "order": 31,
+      "numberOfChapters": 1,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "JON",
+      "name": "Jonah",
+      "commonName": "Jonah",
+      "title": "Jonah",
+      "order": 32,
+      "numberOfChapters": 4,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "MIC",
+      "name": "Micah",
+      "commonName": "Micah",
+      "title": "Micah",
+      "order": 33,
+      "numberOfChapters": 7,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "NAM",
+      "name": "Nahum",
+      "commonName": "Nahum",
+      "title": "Nahum",
+      "order": 34,
+      "numberOfChapters": 3,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "HAB",
+      "name": "Habakkuk",
+      "commonName": "Habakkuk",
+      "title": "Habakkuk",
+      "order": 35,
+      "numberOfChapters": 3,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "ZEP",
+      "name": "Zephaniah",
+      "commonName": "Zephaniah",
+      "title": "Zephaniah",
+      "order": 36,
+      "numberOfChapters": 3,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "HAG",
+      "name": "Haggai",
+      "commonName": "Haggai",
+      "title": "Haggai",
+      "order": 37,
+      "numberOfChapters": 2,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "ZEC",
+      "name": "Zechariah",
+      "commonName": "Zechariah",
+      "title": "Zechariah",
+      "order": 38,
+      "numberOfChapters": 14,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "MAL",
+      "name": "Malachi",
+      "commonName": "Malachi",
+      "title": "Malachi",
+      "order": 39,
+      "numberOfChapters": 4,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "MAT",
+      "name": "Matthew",
+      "commonName": "Matthew",
+      "title": "The Gospel According to Matthew",
+      "order": 40,
+      "numberOfChapters": 28,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "MRK",
+      "name": "Mark",
+      "commonName": "Mark",
+      "title": "The Gospel According to Mark",
+      "order": 41,
+      "numberOfChapters": 16,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "LUK",
+      "name": "Luke",
+      "commonName": "Luke",
+      "title": "The Gospel According to Luke",
+      "order": 42,
+      "numberOfChapters": 24,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "JHN",
+      "name": "John",
+      "commonName": "John",
+      "title": "The Gospel According to John",
+      "order": 43,
+      "numberOfChapters": 21,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "ACT",
+      "name": "Acts",
+      "commonName": "Acts",
+      "title": "The Acts of the Apostles Acts",
+      "order": 44,
+      "numberOfChapters": 28,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "ROM",
+      "name": "Romans",
+      "commonName": "Romans",
+      "title": "The Letter to the Romans",
+      "order": 45,
+      "numberOfChapters": 16,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "1CO",
+      "name": "1 Corinthians",
+      "commonName": "1 Corinthians",
+      "title": "The First Letter to the Corinthians",
+      "order": 46,
+      "numberOfChapters": 16,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "2CO",
+      "name": "2 Corinthians",
+      "commonName": "2 Corinthians",
+      "title": "The Second Letter to the Corinthians",
+      "order": 47,
+      "numberOfChapters": 13,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "GAL",
+      "name": "Galatians",
+      "commonName": "Galatians",
+      "title": "The Letter to the Galatians",
+      "order": 48,
+      "numberOfChapters": 6,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "EPH",
+      "name": "Ephesians",
+      "commonName": "Ephesians",
+      "title": "The Letter to the Ephesians",
+      "order": 49,
+      "numberOfChapters": 6,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "PHP",
+      "name": "Philippians",
+      "commonName": "Philippians",
+      "title": "The Letter to the Philippians",
+      "order": 50,
+      "numberOfChapters": 4,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "COL",
+      "name": "Colossians",
+      "commonName": "Colossians",
+      "title": "The Letter to the Colossians",
+      "order": 51,
+      "numberOfChapters": 4,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "1TH",
+      "name": "1 Thessalonians",
+      "commonName": "1 Thessalonians",
+      "title": "The First Letter to the Thessalonians",
+      "order": 52,
+      "numberOfChapters": 5,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "2TH",
+      "name": "2 Thessalonians",
+      "commonName": "2 Thessalonians",
+      "title": "The Second Letter to the Thessalonians",
+      "order": 53,
+      "numberOfChapters": 3,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "1TI",
+      "name": "1 Timothy",
+      "commonName": "1 Timothy",
+      "title": "The First Letter to Timothy",
+      "order": 54,
+      "numberOfChapters": 6,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "2TI",
+      "name": "2 Timothy",
+      "commonName": "2 Timothy",
+      "title": "The Second Letter to Timothy",
+      "order": 55,
+      "numberOfChapters": 4,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "TIT",
+      "name": "Titus",
+      "commonName": "Titus",
+      "title": "The Letter to Titus",
+      "order": 56,
+      "numberOfChapters": 3,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "PHM",
+      "name": "Philemon",
+      "commonName": "Philemon",
+      "title": "The Letter to Philemon",
+      "order": 57,
+      "numberOfChapters": 1,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "HEB",
+      "name": "Hebrews",
+      "commonName": "Hebrews",
+      "title": "The Letter to the Hebrews",
+      "order": 58,
+      "numberOfChapters": 13,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "JAS",
+      "name": "James",
+      "commonName": "James",
+      "title": "The Letter of James",
+      "order": 59,
+      "numberOfChapters": 5,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "1PE",
+      "name": "1 Peter",
+      "commonName": "1 Peter",
+      "title": "The First Letter of Peter",
+      "order": 60,
+      "numberOfChapters": 5,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "2PE",
+      "name": "2 Peter",
+      "commonName": "2 Peter",
+      "title": "The Second Letter of Peter",
+      "order": 61,
+      "numberOfChapters": 3,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "1JN",
+      "name": "1 John",
+      "commonName": "1 John",
+      "title": "The First Letter of John",
+      "order": 62,
+      "numberOfChapters": 5,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "2JN",
+      "name": "2 John",
+      "commonName": "2 John",
+      "title": "The Second Letter of John",
+      "order": 63,
+      "numberOfChapters": 1,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "3JN",
+      "name": "3 John",
+      "commonName": "3 John",
+      "title": "The Third Letter of John",
+      "order": 64,
+      "numberOfChapters": 1,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "JUD",
+      "name": "Jude",
+      "commonName": "Jude",
+      "title": "The Letter of Jude",
+      "order": 65,
+      "numberOfChapters": 1,
+      "firstChapterNumber": 1
+    },
+    {
+      "id": "REV",
+      "name": "Revelation",
+      "commonName": "Revelation",
+      "title": "The Revelation to John Revelation",
+      "order": 66,
+      "numberOfChapters": 22,
+      "firstChapterNumber": 1
+    }
+  ]
+}

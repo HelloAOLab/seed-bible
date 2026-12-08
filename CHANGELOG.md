@@ -4,9 +4,15 @@
 
 ### ✨ Added
 
+- The MCP server's `getSeedBibleLink` can set every option in the integration reference (language, theme, text and interface size, settings page, shared session, extensions to install) and returns an `<iframe>` snippet for embeds; several references separated by `;` get a link each.
+
 ### 🔧 Changed
 
+- MCP links use the documented `https://seedbible.org/?book=…&chapter=…&verse=…` form, highlight the verses asked for (the verse of the day's link too), and leave the translation to Seed Bible's default for the reader's language unless one is named.
+
 ### 🐛 Fixed
+
+- The MCP server reads references with the app's own parser: "Hebrews 11" no longer opens the Hebrew Old Testament, abbreviations such as "Ps 23" and "Matt 5" work, "Jude 3" is Jude 1:3, a book on its own works, "Romans 8:38-9:2" and verse lists such as "1 Cor 15:3-8, 20" are read whole, and a misspelled or unknown book gets an error instead of a broken link.
 
 ### 🗑️ Removed
 

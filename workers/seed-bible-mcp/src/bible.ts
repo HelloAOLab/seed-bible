@@ -1,5 +1,14 @@
 // Helpers for talking to the Free Use Bible API.
 import * as z from "zod/v4";
+import {
+  formatLocation,
+  getTranslationBooks,
+  parseLocation,
+  readPassage,
+  spansChapters,
+  type Passage,
+  type ReadPassage,
+} from "./passages";
 
 export const DEFAULT_BIBLE_API_BASE = "https://bible.helloao.org/api";
 
@@ -16,60 +25,7 @@ const TRANSLATION_ALIASES: Record<string, string> = {
   GREEK: "grc_sbl",
 };
 
-// Very simple reference parser:
-// Matches: "Genesis 1", "Genesis 1:1-3", "Gen 1:1", "JHN 3:16", "1 John 1:1", etc.
-const REF_RE =
-  /(?<book>(?:[1-3]\s*)?[A-Za-z]+)\s+(?<chapter>\d+)(?::(?<verses>\d+(?:-\d+)?))?/i;
-
-function norm(s: string): string {
-  return s.toUpperCase().replace(/[^A-Z0-9]/g, "");
-}
-
 const optionalString = z.string().optional().catch(undefined);
-
-const booksSchema = z.object({
-  books: z
-    .array(
-      z.object({
-        id: optionalString,
-        name: optionalString,
-        commonName: optionalString,
-        title: optionalString,
-      })
-    )
-    .catch([]),
-});
-
-// Module-level cache. On Workers this lives for the lifetime of the isolate.
-const booksCache = new Map<string, Record<string, string>>();
-
-/**
- * Build a map from various book name forms -> 3-letter book id (GEN, EXO, JHN, etc.).
- * Uses the API's books.json endpoint.
- */
-async function getBooksMap(
-  apiBase: string,
-  translation: string
-): Promise<Record<string, string>> {
-  const cacheKey = `${apiBase}|${translation}`;
-  const cached = booksCache.get(cacheKey);
-  if (cached) return cached;
-
-  const res = await fetch(`${apiBase}/${translation}/books.json`);
-  if (!res.ok) throw new Error(`books.json request failed: ${res.status}`);
-  const data = booksSchema.parse(await res.json());
-
-  const m: Record<string, string> = {};
-  for (const b of data.books) {
-    if (!b.id) continue;
-    for (const key of [b.id, b.name, b.commonName, b.title]) {
-      if (key) m[norm(key)] = b.id;
-    }
-  }
-
-  booksCache.set(cacheKey, m);
-  return m;
-}
 
 export interface TranslationSummary {
   id: string;
@@ -183,31 +139,91 @@ export function filterTranslations(
   ]);
 }
 
-function chooseTranslation(query: string): string {
-  const uq = query.toUpperCase();
-  for (const [alias, tid] of Object.entries(TRANSLATION_ALIASES)) {
-    if (uq.includes(alias)) return tid;
+/** Translations Seed Bible opens that aren't in the Free Use Bible API (licensed from the Lockman Foundation). */
+export const LINK_ONLY_TRANSLATIONS = ["NASB95", "NASB2020", "AMP"];
+
+/**
+ * Splits a translation named as the reference's last word off it ("Ps 23
+ * WEB", "John 3:16 (Hebrew)", "Juan 3:16 spa_onbv"). Only the last word is
+ * read, and only as a whole word, so "Hebrews 11" stays a reference.
+ */
+async function splitTranslation(
+  apiBase: string,
+  query: string
+): Promise<{ reference: string; translation?: string }> {
+  const m = /^(.*\S)\s+\(?([A-Za-z][\w-]*)\)?$/.exec(query.trim());
+  if (!m) return { reference: query };
+  const [, reference = "", word = ""] = m;
+  const alias = TRANSLATION_ALIASES[word.toUpperCase()];
+  if (alias) return { reference, translation: alias };
+  const linkOnly = LINK_ONLY_TRANSLATIONS.find(
+    (t) => t.toLowerCase() === word.toLowerCase()
+  );
+  if (linkOnly) return { reference, translation: linkOnly };
+  // Translation ids are written like "eng_kjv" or "NASB2020"; a book name
+  // ("Song of Songs", "1 John") never is, so those skip the catalog.
+  if (word.includes("_") || /^[A-Z0-9]{3,}$/.test(word)) {
+    const id = await resolveTranslationId(apiBase, word);
+    if (id) return { reference, translation: id };
   }
-  // Default for unspecified requests
-  return "BSB";
+  return { reference: query };
 }
 
-export type Ref = [string, string, number, string | null];
-
-export function makeResultId(
-  translation: string,
-  book: string,
-  chapter: number,
-  verses: string | null
-): string {
-  // Keep it simple and parseable
-  return `${translation}:${book}:${chapter}:${verses ?? ""}`;
+export interface PassageQuery extends ReadPassage {
+  /** The translation the reference named, if it named one. */
+  translation?: string;
 }
 
-export function parseResultId(resultId: string): Ref {
-  const parts = [...resultId.split(/:/, 4), "", "", "", ""].slice(0, 4);
-  const [t = "", b = "", c = "", v] = parts;
-  return [t, b, parseInt(c, 10), v || null];
+export type PassageQueryResult =
+  | ({ ok: true } & PassageQuery)
+  | { ok: false; error: string };
+
+/**
+ * Reads a passage reference such as "John 3:16", "Ps 23 WEB" or "1 Cor
+ * 15:3-8, 20".
+ *
+ * @param translation An API translation id that overrides one named in the
+ * query, and whose book names ("Juan") are understood.
+ */
+export async function parsePassageQuery(
+  apiBase: string,
+  query: string,
+  translation?: string
+): Promise<PassageQueryResult> {
+  const split = await splitTranslation(apiBase, query);
+  const named = translation ?? split.translation;
+  const english = await getTranslationBooks(apiBase, "BSB");
+  let result = readPassage(split.reference, [english]);
+  if (!result.ok && named && named !== "BSB") {
+    const local = await getTranslationBooks(apiBase, named).catch(() => null);
+    if (local) result = readPassage(split.reference, [english, local]);
+  }
+  return result.ok && named ? { ...result, translation: named } : result;
+}
+
+/** Splits several references ("John 3:16; Romans 8:28") into one each. */
+export function splitReferences(query: string): string[] {
+  return query
+    .split(/[;\n]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+export function makeResultId(translation: string, passage: Passage): string {
+  return `${translation}:${passage.book}:${formatLocation(passage)}`;
+}
+
+/**
+ * Reads a result id from {@link makeResultId}. Ids made before verse lists
+ * ("BSB:JHN:3:16", "BSB:JHN:3:") read the same way.
+ */
+export function parseResultId(
+  resultId: string
+): { translation: string; passage: Passage } | null {
+  const m = /^([^:]+):([^:]+):(.+?):?$/.exec(resultId.trim());
+  if (!m) return null;
+  const passage = parseLocation(m[2]!, m[3]!);
+  return passage ? { translation: m[1]!, passage } : null;
 }
 
 export function chapterUrl(
@@ -219,26 +235,12 @@ export function chapterUrl(
   return `${apiBase}/${translation}/${book}/${chapter}.json`;
 }
 
-export const SEED_BIBLE_BASE = "https://seedbible.org";
-
-/**
- * Builds a link to a chapter on Seed Bible, e.g. https://seedbible.org/BSB/JHN/3
- */
-export function seedBibleUrl(
-  translation: string,
-  book: string,
-  chapter: number
-): string {
-  return `${SEED_BIBLE_BASE}/${encodeURIComponent(translation)}/${encodeURIComponent(book)}/${chapter}`;
-}
-
 export function passageTitle(
-  translation: string,
-  book: string,
-  chapter: number,
-  verses: string | null
+  translation: string | undefined,
+  passage: Passage
 ): string {
-  return `${book} ${chapter}${verses ? ":" + verses : ""} (${translation})`;
+  const title = `${passage.book} ${formatLocation(passage)}`;
+  return translation ? `${title} (${translation})` : title;
 }
 
 /**
@@ -260,41 +262,6 @@ export async function resolveTranslationId(
     (x) => x.id.toLowerCase() === t.toLowerCase()
   );
   return match?.id ?? null;
-}
-
-/**
- * Parses a passage reference such as "John 3:16" or "Gen 1:1-3 WEB".
- *
- * @param translation An API translation id to use instead of picking one from the query.
- */
-export async function parseQueryToRef(
-  apiBase: string,
-  query: string,
-  translation?: string
-): Promise<Ref | null> {
-  const m = REF_RE.exec(query);
-  if (!m || !m.groups) return null;
-
-  translation ??= chooseTranslation(query);
-  const bookRaw = (m.groups.book ?? "").trim();
-  const chapter = parseInt(m.groups.chapter ?? "", 10);
-  const verses = m.groups.verses ?? null;
-
-  // If user already provided a 3-letter ID (GEN/JHN/etc.), accept it.
-  if (/^[A-Za-z]{3}$/.test(bookRaw)) {
-    return [translation, bookRaw.toUpperCase(), chapter, verses];
-  }
-
-  // Otherwise map from book name -> id using API book metadata.
-  // Using BSB book list is generally fine because IDs are standard across translations.
-  // Fall back to the translation's own book names (e.g. "Juan" in a Spanish translation).
-  let bookId = (await getBooksMap(apiBase, "BSB"))[norm(bookRaw)];
-  if (!bookId && translation !== "BSB") {
-    bookId = (await getBooksMap(apiBase, translation))[norm(bookRaw)];
-  }
-  if (!bookId) return null;
-
-  return [translation, bookId, chapter, verses];
 }
 
 export function simpleChapterUrl(
@@ -352,29 +319,80 @@ export function simpleChapterVerses(
     });
 }
 
-export function extractVerses(
-  simpleChapterJson: unknown,
-  verseRange: string | null
-): string {
-  let start: number | null = null;
-  let end: number | null = null;
-  if (verseRange) {
-    if (verseRange.includes("-")) {
-      const [a = "", b = ""] = verseRange.split("-", 2);
-      start = parseInt(a, 10);
-      end = parseInt(b, 10);
-    } else {
-      start = end = parseInt(verseRange, 10);
+/** The most chapters the text tools return at once. */
+export const MAX_TEXT_CHAPTERS = 5;
+
+/** The verses a passage covers, chapter by chapter (`to` is Infinity for "to the chapter's end"). */
+function passageChapters(
+  passage: Passage
+): { chapter: number; from: number; to: number }[] {
+  if (!spansChapters(passage)) {
+    if (passage.verses.length === 0) {
+      return [{ chapter: passage.chapter, from: 1, to: Infinity }];
     }
+    return passage.verses.map(([from, to]) => ({
+      chapter: passage.chapter,
+      from,
+      to,
+    }));
   }
+  const chapters = [];
+  for (let c = passage.chapter; c <= passage.endChapter; c++) {
+    chapters.push({
+      chapter: c,
+      from: c === passage.chapter ? (passage.verse ?? 1) : 1,
+      to: c === passage.endChapter ? (passage.endVerse ?? Infinity) : Infinity,
+    });
+  }
+  return chapters;
+}
+
+export class PassageTooLongError extends Error {}
+
+/**
+ * The passage's text, one verse per line ("16. For God so loved…"). Lines
+ * name the chapter too ("9:1. …") when the passage covers more than one.
+ * Missing verses are skipped.
+ */
+export async function fetchPassageText(
+  apiBase: string,
+  translation: string,
+  passage: Passage
+): Promise<string> {
+  const parts = passageChapters(passage);
+  const chapters = [...new Set(parts.map((p) => p.chapter))];
+  if (chapters.length > MAX_TEXT_CHAPTERS) {
+    throw new PassageTooLongError(
+      `${passageTitle(undefined, passage)} covers ${chapters.length} chapters; ask for at most ${MAX_TEXT_CHAPTERS} at a time.`
+    );
+  }
+  const verses = new Map(
+    await Promise.all(
+      chapters.map(
+        async (c) =>
+          [
+            c,
+            simpleChapterVerses(
+              await fetchSimpleChapterJson(
+                apiBase,
+                translation,
+                passage.book,
+                c
+              )
+            ),
+          ] as const
+      )
+    )
+  );
 
   const lines: string[] = [];
-  for (const item of simpleChapterVerses(simpleChapterJson)) {
-    const num = item.number;
-    if (start !== null && (num < start || num > (end as number))) continue;
-
-    lines.push(`${num}. ${item.text.trim()}`);
+  for (const { chapter, from, to } of parts) {
+    for (const item of verses.get(chapter) ?? []) {
+      if (item.number < from || item.number > to) continue;
+      const label =
+        chapters.length > 1 ? `${chapter}:${item.number}` : `${item.number}`;
+      lines.push(`${label}. ${item.text.trim()}`);
+    }
   }
-
   return lines.join("\n").trim();
 }

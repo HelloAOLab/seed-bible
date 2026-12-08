@@ -2,14 +2,16 @@
 
 An [MCP](https://modelcontextprotocol.io) server that exposes the [Free Use Bible API](https://bible.helloao.org) (1,500+ translations, defaulting to BSB, WEB, Hebrew WLC, or SBL Greek NT) through six tools, and lets people signed in with Seed Bible manage their Custom Brandings and their content libraries (see [below](#custom-brandings-signed-in)):
 
-- `getBibleReference`: turns a reference such as `John 3:16` or `Gen 1:1-3 WEB` into a passage result ID.
+- `getBibleReference`: turns a reference such as `John 3:16`, `Ps 23`, `Romans 8:38-9:2`, `1 Cor 15:3-8, 20` or `Gen 1:1-3 WEB` into a passage result ID.
 - `fetchChapter`: returns the passage text for a result ID from `getBibleReference`.
-- `fetchVerse`: returns the text of a verse or verse range within one chapter, for a reference such as `John 3:16` or `Gen 1:1-3 WEB`.
-- `getSeedBibleLink`: returns a link to the chapter on [Seed Bible](https://seedbible.org) (`https://seedbible.org/{translationId}/{bookId}/{chapter}`) for a reference such as `John 3:16` or `Ps 23 WEB`.
+- `fetchVerse`: returns the text of a verse, a verse range (which can run into the next chapter), or a list of verses, for a reference such as `John 3:16` or `Gen 1:1-3 WEB`.
+- `getSeedBibleLink`: returns a link that opens the passage on [Seed Bible](https://seedbible.org), with its verses highlighted, in the form the [integration reference](../../docs/integration-reference.md) documents (`https://seedbible.org/?book=JHN&chapter=3&verse=16`). It takes the reference page's options too: `translation`, `lang`, `theme`, `fontSize`, `uiSize`, `keepScreenAwake`, `settingsView`, `sessionId` (copied from a session's share link), `extensions` (ids to install) with `extensionSet`, and `embed`, which also returns an `<iframe>` snippet. Several references separated by `;` get a link each.
 - `getVerseOfTheDay`: returns the verse of the day for a date (`YYYY-MM-DD`, defaulting to today in UTC), with its text, categories, and a Seed Bible link. On Christian holidays (such as Christmas and Resurrection Sunday), the verse is one of the holiday's verses, and the result names the holiday. It follows the same [convention](https://bible.helloao.org/docs/reference/datasets/#picking-a-verse-of-the-day) as the SDKs, so it picks the same verse on the same day, and takes an optional `category` and `seed`.
 - `listTranslations`: lists the available translations, optionally filtered by language (for example, `spa` or `Spanish`) and by name.
 
-`getBibleReference`, `fetchVerse`, `getSeedBibleLink`, and `getVerseOfTheDay` take an optional `translation` parameter that accepts any translation ID from `listTranslations` (for example, `spa_rv1909` or `AAB`). Without it, the translation is picked from the reference (`BSB`, `WEB`, `WLC`, or `SBL`), defaulting to `BSB`.
+`getBibleReference`, `fetchVerse`, `getSeedBibleLink`, and `getVerseOfTheDay` take an optional `translation` parameter that accepts any translation ID from `listTranslations` (for example, `spa_onbv` or `AAB`). Without it, the translation is taken from the reference's last word (`BSB`, `WEB`, `WLC`, `Hebrew`, `SBL`, `Greek`, or a translation ID). After that, the text tools default to `BSB`, while links leave the translation out so Seed Bible picks the reader's default, as the app does. `getSeedBibleLink` also accepts the licensed translations Seed Bible offers but the API doesn't (`NASB95`, `NASB2020`, `AMP`).
+
+References are read by the app's own parser (`managers/parseVerseReference.ts`), so they mean the same thing here as in Seed Bible: abbreviations such as `Ps`, `Matt` and `Joh` work, a number after a one-chapter book is a verse (`Jude 3` is Jude 1:3), and a book on its own (`Jude`) is the whole book. A name that fits two books (`Phil 1`) or a misspelled one (`Genesys`) gets an error that says so, instead of a broken link, and any part of the reference that wasn't understood is named in the result's `note`.
 
 ## Custom Brandings (signed in)
 
@@ -60,7 +62,9 @@ The server speaks the Streamable HTTP transport at `/mcp` and runs statelessly o
 | `src/worker.ts`             | Cloudflare Workers entrypoint                                   |
 | `src/handler.ts`            | `handleRequest(Request): Response`: routing, CORS, transport    |
 | `src/mcp.ts`                | `createBibleMcpServer()`: registers the MCP tools               |
-| `src/bible.ts`              | Reference parsing and Free Use Bible API helpers                |
+| `src/bible.ts`              | Free Use Bible API helpers and passage text                     |
+| `src/passages.ts`           | Reads references with the app's parser                          |
+| `src/seed-bible-link.ts`    | Builds Seed Bible links and embed snippets                      |
 | `src/verse-of-the-day.ts`   | The verse of the day, picked by the app's `verseOfTheDay.ts`    |
 | `src/oauth.ts`              | OAuth for `/account/mcp`: metadata, registration, sign-in pages |
 | `src/sealed.ts`             | Encrypted, expiring tokens that carry the OAuth state           |

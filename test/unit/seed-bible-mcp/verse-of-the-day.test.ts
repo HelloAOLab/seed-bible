@@ -95,7 +95,7 @@ describe("getVerseOfTheDay()", () => {
       text: "A joyful heart is good medicine, but a broken spirit dries up the bones.",
       categories: ["joy"],
       url: `${apiBase}/BSB/PRO/17.json`,
-      seedBibleUrl: "https://seedbible.org/BSB/PRO/17",
+      seedBibleUrl: "https://seedbible.org/?book=PRO&chapter=17&verse=22",
       metadata: {
         translation: "BSB",
         book: "PRO",
@@ -166,6 +166,20 @@ describe("getVerseOfTheDay()", () => {
     expect(result.title).toBe("PRO 3:5-6 (BSB)");
     expect(result.text).toBe(
       "5. Trust in the LORD with all your heart,\n6. in all your ways acknowledge Him,"
+    );
+    expect(result.seedBibleUrl).toBe(
+      "https://seedbible.org/?book=PRO&chapter=3&verse=5-6"
+    );
+  });
+
+  it("should name the translation in the Seed Bible link only when one is asked for", async () => {
+    const result = await getVerseOfTheDay(apiBase, {
+      date: dateFor(verses[0]!),
+      translation: "BSB",
+    });
+
+    expect(result.seedBibleUrl).toBe(
+      "https://seedbible.org/?translation=BSB&book=PRO&chapter=17&verse=22"
     );
   });
 

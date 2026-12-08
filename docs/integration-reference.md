@@ -257,7 +257,7 @@ It takes about two minutes. You don't need to install anything or write any code
 - **Quote the Bible word for word.** Ask "What does John 3:16 say?" and the AI shows the exact verse, not a guess.
 - **Read whole chapters** with you, such as all of Psalm 23.
 - **Use your translation.** Over 1,500 translations in many languages are available. Ask for "Romans 8 in Spanish" or name a translation you like.
-- **Give you a Seed Bible link** so you can keep reading the chapter in the full app.
+- **Give you a Seed Bible link** to the passage, with its verses highlighted, so you can keep reading in the full app. It can set any of the [Part 1](#part-1-links-and-url-parameters) options, such as the language or a dark theme, or give you the [Part 2](#part-2-embedding-seed-bible-in-your-site) code to embed the passage in your website.
 - **Share the verse of the day** for today or any date you pick. On Christian holidays such as Christmas and Easter, it picks a verse for that holiday.
 
 You don't have to use special commands. Ask in your own words, and the AI uses Seed Bible when it helps.
@@ -271,6 +271,18 @@ https://mcp.seedbible.io/mcp
 ```
 
 It's free. You don't need a Seed Bible account, a password or a key. If an app asks how to sign in or "authenticate", choose **None** or **No authentication**.
+
+### For ministries: your Custom Branding and content library
+
+If you manage a [Custom Branding](https://bible.helloao.org/docs/seed-bible/use-cases.html#give-your-ministry-or-church-its-own-bible) (your ministry's own Seed Bible), use this address instead:
+
+```
+https://mcp.seedbible.io/account/mcp
+```
+
+It does everything above, and it also lets the AI work on your brandings and content libraries for you: change a branding's name, logo, icons, colors, fonts and default translation, and add sermons, videos and articles to your content library (one link, a list of links, or a whole YouTube playlist), tie each to the passages it's about, and publish them.
+
+This address needs your Seed Bible account. When you add it, your AI app opens a Seed Bible sign-in page: enter your email, then the code Seed Bible emails you. If the app asks how to authenticate, choose **OAuth**. The AI can only change brandings you made or that were shared with you, and changes show up for everyone using the branding right away, so check what it plans to do before you approve it.
 
 ### Claude
 

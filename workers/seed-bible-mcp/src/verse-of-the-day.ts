@@ -11,9 +11,10 @@ import {
   fetchSimpleChapterJson,
   makeResultId,
   passageTitle,
-  seedBibleUrl,
   simpleChapterVerses,
 } from "./bible";
+import type { Passage } from "./passages";
+import { seedBibleLink } from "./seed-bible-link";
 
 /**
  * A verse (or short passage) in the verse-of-the-day dataset.
@@ -149,6 +150,11 @@ export async function getVerseOfTheDay(
   const holiday = holidays.find((h) => entry.categories.includes(h.id));
   const { book, chapter, verse, endVerse } = entry;
   const verseRange = endVerse ? `${verse}-${endVerse}` : `${verse}`;
+  const passage: Passage = {
+    book,
+    chapter,
+    verses: [[verse, endVerse ?? verse]],
+  };
   const chapterJson = await fetchSimpleChapterJson(
     apiBase,
     translation,
@@ -183,8 +189,8 @@ export async function getVerseOfTheDay(
 
   return {
     date,
-    id: makeResultId(translation, book, chapter, verseRange),
-    title: passageTitle(translation, book, chapter, verseRange),
+    id: makeResultId(translation, passage),
+    title: passageTitle(translation, passage),
     text,
     ...(text === null
       ? {
@@ -194,7 +200,10 @@ export async function getVerseOfTheDay(
     categories: entry.categories,
     ...(holiday ? { holiday: holiday.name ?? holiday.id } : {}),
     url: chapterUrl(apiBase, translation, book, chapter),
-    seedBibleUrl: seedBibleUrl(translation, book, chapter),
+    // Without a translation asked for, Seed Bible picks the reader's own.
+    seedBibleUrl: seedBibleLink(passage, {
+      translation: options.translation,
+    }).url,
     metadata: {
       translation,
       book,
