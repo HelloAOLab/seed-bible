@@ -893,16 +893,17 @@ function BookmarkCapNote() {
 }
 
 /**
- * Opens the bookmark modal for a chapter. Signs the user in first if needed,
- * and waits for their stored bookmarks so the modal never offers the premade
- * "My bookmark" to someone whose bookmarks simply hadn't arrived yet.
+ * Opens the bookmark modal for a chapter. Signed out, bookmarks are kept on
+ * the device; where the browser can't keep them, the user signs in first.
+ * Waits for the stored bookmarks so the modal never offers the premade "My
+ * bookmark" to someone whose bookmarks simply hadn't arrived yet.
  */
 export async function openBookmarkModal(
   state: SeedBibleState,
   location: BookmarkLocation
 ): Promise<void> {
   const { login, bookmarks } = state;
-  if (!login.userId.value) {
+  if (!login.userId.value && !bookmarks.canKeepSignedOut()) {
     await login.login();
     if (!login.userId.value) return;
   }

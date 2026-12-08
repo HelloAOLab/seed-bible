@@ -11,6 +11,7 @@ import {
   type OfflineRecordStore,
 } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
+import type { AdoptionChoice } from "@packages/seed-bible/seed-bible/managers/RecordSyncManager";
 import { signal } from "@preact/signals";
 import type { Mock } from "vitest";
 
@@ -48,8 +49,10 @@ describe("BookmarksManager", () => {
   let records: Record<string, unknown>;
   let managers: BookmarksManager[];
 
-  const createManager = () => {
-    const manager = createBookmarksManager(os, login, { store });
+  const createManager = (
+    options: { confirmAdoption?: () => Promise<AdoptionChoice> } = {}
+  ) => {
+    const manager = createBookmarksManager(os, login, { store, ...options });
     managers.push(manager);
     return manager;
   };
@@ -120,12 +123,14 @@ describe("BookmarksManager", () => {
     warnSpy.mockRestore();
   });
 
-  it("starts empty and reads nothing when signed out", () => {
+  it("starts empty and reads nothing from the server when signed out", async () => {
     login.userId.value = null;
 
     const manager = createManager();
+    await flushPromises();
 
     expect(manager.bookmarks.value).toEqual([]);
+    expect(await manager.ensureLoaded()).toBe(true);
     expect(getDataMock).not.toHaveBeenCalled();
   });
 
@@ -1138,5 +1143,206 @@ describe("BookmarksManager", () => {
 
     expect(manager.bookmarks.value).toEqual([]);
     expect(manager.isPanelOpen.value).toBe(false);
+  });
+
+  describe("signed out", () => {
+    /** Creates, moves, renames, recolors and deletes, as a visitor would. */
+    const useEveryAction = async (manager: BookmarksManager) => {
+      const kept = await manager.createBookmark(
+        { name: "Plan", colorId: "orange" },
+        GEN_10
+      );
+      const gone = await manager.createBookmark(
+        { name: "Scratch", colorId: "red" },
+        PSA_23
+      );
+      expect(kept).not.toBeNull();
+      expect(gone).not.toBeNull();
+      await manager.moveBookmark(kept!.id, EXO_3);
+      await manager.updateBookmark(kept!.id, {
+        name: "Sermon prep",
+        colorId: "blue",
+      });
+      await manager.removeBookmark(gone!.id);
+    };
+
+    beforeEach(() => {
+      login.userId.value = null;
+    });
+
+    it.each([
+      ["online", () => undefined],
+      ["offline", goOffline],
+    ])(
+      "keeps every change on the device through a reopen (%s)",
+      async (_label, setUp) => {
+        setUp();
+        try {
+          const manager = createManager();
+          await flushPromises();
+
+          await useEveryAction(manager);
+          await settle(manager);
+
+          const expected = [
+            expect.objectContaining({
+              name: "Sermon prep",
+              colorId: "blue",
+              ...EXO_3,
+            }),
+          ];
+          expect(manager.bookmarks.value).toEqual(expected);
+
+          const reopened = createManager();
+          await flushPromises();
+          expect(reopened.bookmarks.value).toEqual(expected);
+          expect(recordDataMock).not.toHaveBeenCalled();
+        } finally {
+          window.dispatchEvent(new Event("online"));
+        }
+      }
+    );
+
+    it("refuses a change it can't keep on a browser with no device storage", async () => {
+      // No store passed, and the test environment has no IndexedDB, so the
+      // manager falls back to memory, which a reload would wipe.
+      expect(typeof indexedDB).toBe("undefined");
+      const manager = createBookmarksManager(os, login);
+      managers.push(manager);
+      await flushPromises();
+
+      await expect(
+        manager.createBookmark({ name: "Plan", colorId: "orange" }, GEN_10)
+      ).rejects.toThrow("can't be kept on this device");
+      expect(manager.bookmarks.value).toEqual([]);
+    });
+
+    it("counts its device changes as not yet on an account", async () => {
+      const manager = createManager();
+      await flushPromises();
+
+      await manager.createBookmark({ name: "Plan", colorId: "orange" }, GEN_10);
+      await vi.waitFor(() => expect(manager.sync.pendingCount.value).toBe(1));
+    });
+
+    /** A manager whose visitor has left `names` on the device. */
+    const signedOutWith = async (
+      names: string[],
+      choice: AdoptionChoice | (() => Promise<AdoptionChoice>)
+    ) => {
+      const confirmAdoption =
+        typeof choice === "function" ? choice : () => Promise.resolve(choice);
+      const manager = createManager({ confirmAdoption });
+      await flushPromises();
+      for (const name of names) {
+        await manager.createBookmark({ name, colorId: "orange" }, PSA_23);
+      }
+      return manager;
+    };
+
+    it("combines them with the account's when the user adds them, even past the limit", async () => {
+      const accountBookmarks = Array.from({ length: MAX_BOOKMARKS }, (_, i) =>
+        aBookmark({ id: `acct-${i}`, name: `Account ${i}` })
+      );
+      records = { readingBookmarks: { bookmarks: accountBookmarks } };
+      const confirmAdoption = vi.fn().mockResolvedValue("add");
+      const manager = await signedOutWith(["Device"], confirmAdoption);
+
+      login.userId.value = "user-1";
+      await settle(manager);
+
+      expect(confirmAdoption).toHaveBeenCalledTimes(1);
+      const names = manager.bookmarks.value.map((b) => b.name).sort();
+      expect(names).toEqual(
+        [...accountBookmarks.map((b) => b.name), "Device"].sort()
+      );
+      expect(
+        onServer()
+          .map((b) => b.name)
+          .sort()
+      ).toEqual(names);
+      expect(manager.canCreate.value).toBe(false);
+
+      // Adopted onto the account, so signing out leaves nothing to show.
+      login.userId.value = null;
+      await flushPromises();
+      expect(manager.bookmarks.value).toEqual([]);
+    });
+
+    it("shows added bookmarks straight away when signing in offline", async () => {
+      const manager = await signedOutWith(["Device"], "add");
+      goOffline();
+      try {
+        login.userId.value = "user-1";
+        await flushPromises();
+
+        expect(manager.bookmarks.value.map((b) => b.name)).toEqual(["Device"]);
+      } finally {
+        window.dispatchEvent(new Event("online"));
+      }
+    });
+
+    it("removes them from the device when the user doesn't add them", async () => {
+      records = { readingBookmarks: { bookmarks: [aBookmark()] } };
+      const manager = await signedOutWith(["Device"], "discard");
+
+      login.userId.value = "user-1";
+      await settle(manager);
+      expect(manager.bookmarks.value.map((b) => b.id)).toEqual(["bm-1"]);
+      expect(onServer().map((b) => b.id)).toEqual(["bm-1"]);
+
+      login.userId.value = null;
+      await flushPromises();
+      expect(manager.bookmarks.value).toEqual([]);
+      expect(await store.listPending("local")).toEqual([]);
+    });
+
+    it("leaves them on the device, apart from the account, when the user keeps them", async () => {
+      records = { readingBookmarks: { bookmarks: [aBookmark()] } };
+      const manager = await signedOutWith(["Device"], "keep");
+
+      login.userId.value = "user-1";
+      await settle(manager);
+      expect(manager.bookmarks.value.map((b) => b.id)).toEqual(["bm-1"]);
+      expect(onServer().map((b) => b.id)).toEqual(["bm-1"]);
+
+      login.userId.value = null;
+      await flushPromises();
+      expect(manager.bookmarks.value.map((b) => b.name)).toEqual(["Device"]);
+    });
+
+    it("doesn't ask about a signed-out list the visitor emptied", async () => {
+      const confirmAdoption = vi.fn().mockResolvedValue("add");
+      const manager = await signedOutWith(["Scratch"], confirmAdoption);
+      await manager.removeBookmark(manager.bookmarks.value[0]!.id);
+
+      login.userId.value = "user-1";
+      await flushPromises();
+
+      expect(confirmAdoption).not.toHaveBeenCalled();
+    });
+
+    it("never shows an account's bookmarks to a signed-out visitor or another account", async () => {
+      login.userId.value = "user-1";
+      records = { readingBookmarks: { bookmarks: [aBookmark()] } };
+      const manager = createManager();
+      await flushPromises();
+      expect(manager.bookmarks.value).toHaveLength(1);
+
+      login.userId.value = null;
+      expect(manager.bookmarks.value).toEqual([]);
+      await flushPromises();
+      expect(manager.bookmarks.value).toEqual([]);
+
+      getDataMock.mockImplementation(async (userId: string) =>
+        userId === "user-2"
+          ? NOT_FOUND
+          : { success: true, data: records.readingBookmarks }
+      );
+      login.userId.value = "user-2";
+      expect(manager.bookmarks.value).toEqual([]);
+      await flushPromises();
+      expect(manager.bookmarks.value).toEqual([]);
+    });
   });
 });
