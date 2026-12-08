@@ -21,6 +21,8 @@ export function openLinkShareModal(options: {
   copyFailedMessage: string;
   /** Runs once a session started from the sheet exists and is selected. */
   onSessionStarted?: (session: BibleReadingSession) => void;
+  /** Leaves out starting a reading session, for a link that isn't reading. */
+  hideSession?: boolean;
 }) {
   const { id, modals, app, url } = options;
   const close = () => modals.closeModal(id);
@@ -50,6 +52,7 @@ export function openLinkShareModal(options: {
         session={null}
         linkQRCode={{ url, kind: options.kind }}
         onSessionStarted={options.onSessionStarted}
+        hideSession={options.hideSession}
         onClose={close}
         onShareLink={() => {
           close();

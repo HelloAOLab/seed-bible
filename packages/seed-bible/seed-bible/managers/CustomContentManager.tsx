@@ -65,6 +65,7 @@ import {
   type ContentLibraryManifest,
   type ContentSiteSource,
   type ContentReference,
+  CONTENT_RECORD_PREFIX,
 } from "./customContent/schema";
 
 export { ContentLibraryError };
@@ -179,6 +180,25 @@ export interface CustomContentManager {
   ) => Promise<ContentItem>;
   setItemPublished: (id: string, published: boolean) => Promise<void>;
   deleteItem: (id: string) => Promise<void>;
+  /**
+   * Publishes or unpublishes the items with these ids, rebuilding their
+   * chapters together. Publishing leaves out items without passages, which
+   * Discover has nowhere to show. Resolves with how many items changed.
+   */
+  setItemsPublished: (
+    ids: readonly string[],
+    published: boolean
+  ) => Promise<number>;
+  /**
+   * Makes the category the main one of each item, keeping their others;
+   * `null` takes every category off them. Resolves with how many changed.
+   */
+  setItemsCategory: (
+    ids: readonly string[],
+    categoryId: string | null
+  ) => Promise<number>;
+  /** Deletes the items with these ids. Resolves with how many were deleted. */
+  deleteItems: (ids: readonly string[]) => Promise<number>;
   /** Rewrites every chapter record from the items, to repair a publish that stopped partway. */
   rebuildIndex: () => Promise<void>;
   /**
@@ -301,7 +321,6 @@ export interface AiSuggestionRun {
   stopping?: boolean;
 }
 
-const RECORD_NAME_PREFIX = "seedbible-content-";
 /**
  * Remembers, per user, the libraries where they've added a feed, so their
  * app knows to hand the import service each new session key (feeds are
@@ -827,7 +846,7 @@ export function createCustomContentManager(deps: {
           "Sign in and open a Custom Branding to create a content library."
         );
       }
-      const record = `${RECORD_NAME_PREFIX}${uuid()}`;
+      const record = `${CONTENT_RECORD_PREFIX}${uuid()}`;
       // A shared customization's library belongs to its studio too, which
       // only the studio's admins may add records to.
       const createdRecord = customization.studioId
@@ -1106,25 +1125,40 @@ export function createCustomContentManager(deps: {
   /** Items saved at once by a change to many of them. */
   const PARALLEL_ITEM_WRITES = 6;
 
-  const cleanupTitles = async (): Promise<number> => {
+  /**
+   * Changes many items: each shows the change at once, they're saved a few
+   * at a time, and their chapters are rebuilt together afterwards. `change`
+   * gives the item as it should be, or the same object to leave it alone.
+   * It runs again on the item as it is when its turn to save comes, so an
+   * edit made meanwhile isn't lost, which means it must give back the same
+   * object for an item it has already changed. An item that fails to save
+   * goes back to how it was, and the first failure is thrown once the rest
+   * are saved. Resolves with how many items changed.
+   */
+  const changeItems = async (
+    ids: readonly string[] | null,
+    change: (item: ContentItem, library: ContentLibraryManifest) => ContentItem,
+    options: {
+      /**
+       * Leave an item the owner changed after this change was shown, instead
+       * of applying the change on top. A one-item publish or category pick
+       * made while a group action waits its turn is the newer choice.
+       */
+      keepNewer?: boolean;
+    } = {}
+  ): Promise<number> => {
     const { record, keys, count, failure } = await queueWrite(async () => {
       const { record, current, all } = requireOpen();
-      const clean = (item: ContentItem): ContentItem => {
-        const title = trimSiteName(
-          item.title,
-          [current.defaultAuthor],
-          item.url
-        );
-        return title === item.title
-          ? item
-          : { ...item, title, updatedAt: Date.now() };
-      };
+      const wanted = ids ? new Set(ids) : null;
       const changed = all.flatMap((before) => {
-        const after = clean(before);
+        if (wanted && !wanted.has(before.id)) {
+          return [];
+        }
+        const after = change(before, current);
         return after === before ? [] : [{ before, after }];
       });
-      // Shown at once, so an item published meanwhile is published with its
-      // cleaned title rather than putting the old one back.
+      // Shown at once, so an item published meanwhile is published with
+      // this change rather than putting the old item back.
       for (const { after } of changed) {
         putItem(record, after.id, after);
       }
@@ -1136,16 +1170,21 @@ export function createCustomContentManager(deps: {
             inItemOrder(after.id, async () => {
               // The item as it is now, in case it changed since.
               const latest = items.value.find((it) => it.id === after.id);
-              if (!latest) {
+              if (
+                !latest ||
+                (options.keepNewer &&
+                  latest !== after &&
+                  latest.updatedAt >= after.updatedAt)
+              ) {
                 return;
               }
-              const cleaned = clean(latest);
+              const saved = change(latest, current);
               try {
                 assertStored(
                   await store.recordData(
                     record,
-                    contentItemAddress(cleaned.id),
-                    cleaned,
+                    contentItemAddress(saved.id),
+                    saved,
                     CONTENT_ITEM_MARKER
                   ),
                   "save the item"
@@ -1156,10 +1195,10 @@ export function createCustomContentManager(deps: {
                 }
                 throw error;
               }
-              if (cleaned !== latest) {
-                putItem(record, cleaned.id, cleaned);
+              if (saved !== latest) {
+                putItem(record, saved.id, saved);
               }
-              for (const key of publishedChapterKeys(cleaned)) {
+              for (const key of affectedChapterKeys(before, saved)) {
                 keys.add(key);
               }
             })
@@ -1172,6 +1211,106 @@ export function createCustomContentManager(deps: {
         }
       }
       return { record, keys, count: changed.length, failure };
+    });
+    if (keys.size > 0) {
+      await schedulePublish(record, { keys });
+    }
+    if (failure !== null) {
+      throw failure;
+    }
+    return count;
+  };
+
+  const cleanupTitles = (): Promise<number> =>
+    changeItems(null, (item, library) => {
+      const title = trimSiteName(item.title, [library.defaultAuthor], item.url);
+      return title === item.title
+        ? item
+        : { ...item, title, updatedAt: Date.now() };
+    });
+
+  const setItemsPublished = (
+    ids: readonly string[],
+    published: boolean
+  ): Promise<number> =>
+    changeItems(
+      ids,
+      (item) =>
+        (item.status === "published") === published ||
+        // Discover has nowhere to show an item without passages.
+        (published && item.references.length === 0)
+          ? item
+          : withDefaultAuthor({
+              ...item,
+              status: published ? "published" : "draft",
+              updatedAt: Date.now(),
+            }),
+      { keepNewer: true }
+    );
+
+  const setItemsCategory = async (
+    ids: readonly string[],
+    categoryId: string | null
+  ): Promise<number> => {
+    const { current } = requireOpen();
+    if (
+      categoryId !== null &&
+      !current.categories.some((category) => category.id === categoryId)
+    ) {
+      throw new ContentLibraryError(
+        "unknown_category",
+        "That category isn't in this library."
+      );
+    }
+    return changeItems(
+      ids,
+      (item) => {
+        const next = categoryId
+          ? [categoryId, ...item.categoryIds.filter((id) => id !== categoryId)]
+          : [];
+        return next.length === item.categoryIds.length &&
+          next.every((id, i) => id === item.categoryIds[i])
+          ? item
+          : { ...item, categoryIds: next, updatedAt: Date.now() };
+      },
+      { keepNewer: true }
+    );
+  };
+
+  const deleteItems = async (ids: readonly string[]): Promise<number> => {
+    const { record, keys, count, failure } = await queueWrite(async () => {
+      const { record, all } = requireOpen();
+      const wanted = new Set(ids);
+      const doomed = all.filter((item) => wanted.has(item.id));
+      const keys = new Set<string>();
+      let count = 0;
+      let failure: unknown = null;
+      for (let i = 0; i < doomed.length; i += PARALLEL_ITEM_WRITES) {
+        const results = await Promise.allSettled(
+          doomed.slice(i, i + PARALLEL_ITEM_WRITES).map((before) =>
+            inItemOrder(before.id, async () => {
+              const erased = await store.eraseData(
+                record,
+                contentItemAddress(before.id)
+              );
+              if (!erased.success && erased.errorCode !== "data_not_found") {
+                assertStored(erased, "delete the item");
+              }
+              putItem(record, before.id, null);
+              count++;
+              for (const key of affectedChapterKeys(before, undefined)) {
+                keys.add(key);
+              }
+            })
+          )
+        );
+        for (const result of results) {
+          if (result.status === "rejected" && failure === null) {
+            failure = result.reason;
+          }
+        }
+      }
+      return { record, keys, count, failure };
     });
     if (keys.size > 0) {
       await schedulePublish(record, { keys });
@@ -2196,6 +2335,9 @@ export function createCustomContentManager(deps: {
     saveItem,
     setItemPublished,
     deleteItem,
+    setItemsPublished,
+    setItemsCategory,
+    deleteItems,
     rebuildIndex,
     cleanupTitles,
     importEntries,

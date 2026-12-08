@@ -304,6 +304,51 @@ jobs:
         working-directory: workers/content-import
         run: $WRANGLER deploy --env "$WORKER_ENV"
 
+  # ─── Seed Bible MCP worker ─────────────────────────────────────────────────
+  # The MCP server (workers/seed-bible-mcp): `alpha` from develop and
+  # `production` from main, after the app's own quality gates pass. It talks
+  # to the same content import worker as that branch's app build. Skipped
+  # until the Cloudflare secrets exist (setup: workers/seed-bible-mcp/README.md).
+  deploy-seed-bible-mcp-worker:
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' ||
+       github.ref == 'refs/heads/develop')
+    needs: deploy
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WORKER_ENV: ${{ github.ref == 'refs/heads/main' && 'production' || 'alpha' }}
+      CONTENT_IMPORT_URL: ${{ github.ref == 'refs/heads/main' && vars.CONTENT_IMPORT_URL || vars.CONTENT_IMPORT_ALPHA_URL }}
+      WRANGLER: pnpm dlx wrangler@4.127.1
+    steps:
+      - uses: actions/checkout@v4
+        if: env.CLOUDFLARE_API_TOKEN != ''
+
+      - uses: actions/setup-node@v4
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        with:
+          node-version: 24.x
+
+      # The worker bundles the MCP SDK, zod and the app's code from the repo.
+      - name: Install
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: |
+          corepack enable
+          pnpm install
+
+      # Unset leaves publishing to the worker itself, and playlists off.
+      - name: Deploy worker
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        working-directory: workers/seed-bible-mcp
+        run: |
+          VARS=()
+          if [ -n "$CONTENT_IMPORT_URL" ]; then
+            VARS=(--var "CONTENT_IMPORT_URL:$CONTENT_IMPORT_URL")
+          fi
+          $WRANGLER deploy --env "$WORKER_ENV" "${VARS[@]}"
+
   # Covers the case where a branch was already deployed (via `push`) before
   # its PR was opened: the deploy job's comment step only finds PRs that
   # exist *at the time it runs*, so a later-opened PR gets no comment. This

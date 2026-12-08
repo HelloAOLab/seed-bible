@@ -41,6 +41,7 @@ describe("Header", () => {
       language?: string;
       username?: string | undefined;
       onClose?: () => void;
+      logo?: preact.ComponentChild;
     } = {}
   ) {
     mockI18nState.language = options.language ?? "en";
@@ -51,6 +52,7 @@ describe("Header", () => {
           <Header
             login={loginWithName(options.username)}
             onClose={options.onClose ?? vi.fn()}
+            logo={options.logo}
           />
         </TimeProvider>,
         container
@@ -69,6 +71,20 @@ describe("Header", () => {
   const heading = () => header().querySelector("h1")!.textContent;
   // The name gets its own element so it can carry the accent colour.
   const nameElement = () => header().querySelector("h1 > span");
+
+  it("shows a logo it's given before the date and greeting", () => {
+    setup({ username: "Sam", logo: <img className="test-logo" alt="" /> });
+
+    expect(header().classList).toContain("sb-today-header-with-logo");
+    expect(header().firstElementChild?.className).toBe("test-logo");
+  });
+
+  it("has no logo unless it's given one", () => {
+    setup({ username: "Sam" });
+
+    expect(header().classList).not.toContain("sb-today-header-with-logo");
+    expect(header().querySelector("img")).toBeNull();
+  });
 
   describe("date", () => {
     it("formats the date as 'day MONTH'", () => {

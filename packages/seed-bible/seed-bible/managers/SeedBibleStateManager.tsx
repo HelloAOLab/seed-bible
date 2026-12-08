@@ -147,7 +147,10 @@ import type {
 } from "../managers/TabsLayoutManager";
 import { createLoginManager } from "../managers/LoginManager";
 import type { LoginManager } from "../managers/LoginManager";
-import { createSidebar } from "../managers/SidebarManager";
+import {
+  clearEarlySidebarCollapsed,
+  createSidebar,
+} from "../managers/SidebarManager";
 import { createTabs, readInitialReadingParams } from "../managers/TabsManager";
 import type { ReaderTab, TabsManager } from "../managers/TabsManager";
 import {
@@ -690,6 +693,8 @@ export interface SeedBibleState {
   audioPlayback: AudioPlaybackManager;
   /** Saved photos the user has uploaded, for reuse as covers and later features. */
   gallery: UserGalleryManager;
+  /** Extensions the user has published to their account from the CLI. */
+  publishedExtensions: PublishedExtensionsManager;
   /** Aggregated computed app state and top-level UI actions. */
   app: AppState;
   /** Extension loading and runtime manager. */
@@ -848,6 +853,10 @@ import {
   type UserGalleryManager,
 } from "./UserGalleryManager";
 import {
+  createPublishedExtensionsManager,
+  type PublishedExtensionsManager,
+} from "./PublishedExtensionsManager";
+import {
   createTextToSpeechManager,
   type TextToSpeechManager,
 } from "./TextToSpeechManager";
@@ -971,8 +980,6 @@ function getSessionStartPosition(
 export function createSeedBibleState(
   options: CreateSeedBibleStateOptions = {}
 ): SeedBibleState {
-  console.log("Creating SeedBibleState with options:", options);
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const features = createFeaturesManager((globalThis as any).posthog ?? null);
 
@@ -1022,8 +1029,8 @@ export function createSeedBibleState(
   const os = CasualOSManager();
   const login = createLoginManager({ os });
   const modals = createModalManager();
-  // Both managers ask through the same prompt, so one sign-in raises one
-  // dialog even when the device holds highlights and notes.
+  // Every manager asks through the same prompt, so one sign-in raises one
+  // dialog even when the device holds highlights, notes and bookmarks.
   const askToAdopt = createAdoptionPrompt(modals);
   // One limit on reading friends' content, shared by every manager that does.
   const friendReads = createFriendReadLimiter();
@@ -1034,6 +1041,7 @@ export function createSeedBibleState(
   const saves = createSavesManager(os, login);
   const bookmarks = createBookmarksManager(os, login, {
     store: options.bookmarksStore,
+    confirmAdoption: (owner) => askToAdopt(owner, "bookmarks"),
   });
   // The saves and bookmarks panels occupy the same spot in the sidebar, so
   // opening either one closes the other.
@@ -1703,6 +1711,12 @@ export function createSeedBibleState(
     friendReads,
   });
   const gallery = createUserGalleryManager(os, login);
+  const publishedExtensions = createPublishedExtensionsManager({
+    os,
+    login,
+    navigation,
+    recordsEndpoint: os.client.endpoint,
+  });
   const textToSpeech = createTextToSpeechManager();
   const audioPlayback = createAudioPlaybackManager();
 
@@ -2121,6 +2135,10 @@ export function createSeedBibleState(
       if (isCompactDesktop.value || isMobileLandscape.value) {
         sidebar.isSidebarCollapsed.value = true;
       }
+
+      // The sidebar re-renders from the state settled above before the next
+      // paint, so the early rail hands over without a frame in between.
+      clearEarlySidebarCollapsed();
 
       if (!storedApplied && mobile) {
         return;
@@ -4283,6 +4301,7 @@ export function createSeedBibleState(
     readingPlans,
     playlists,
     gallery,
+    publishedExtensions,
     textToSpeech,
     audioPlayback,
     tutorial,
@@ -4514,6 +4533,7 @@ export function createSeedBibleState(
       theme={themeManager.currentTheme}
       isMobile={isMobile}
       bookmarks={bookmarks.bookmarks}
+      customization={customizations.activeCustomization}
       onOpenPassage={(target) => openTodayPassage(state, today, target)}
       onOpenBookSelector={openTodayBookSelector}
       onTakeTour={() => tutorial.acceptPrompt()}
@@ -4982,6 +5002,23 @@ export function createSeedBibleState(
     if (!paneOpen && customizationEditorIdSignal.peek()) {
       closeCustomizationEditor();
     }
+  });
+
+  // The full-screen editor covers the screen that normally loads the list,
+  // so a link or reload straight to the editor loads it here instead.
+  effect(() => {
+    const id = customizationEditorIdSignal.value;
+    if (!id || !login.userId.value) {
+      return;
+    }
+    untracked(() => {
+      const known = customizations.customizations
+        .peek()
+        .some((customization) => customization.id === id);
+      if (!known && !customizations.isLoading.peek()) {
+        void customizations.load();
+      }
+    });
   });
 
   // Seeds the draft once the Custom Branding is known, which on a link
