@@ -31,6 +31,62 @@
         root.setAttribute("data-sb-app-layout", mobile ? "mobile" : "desktop");
       })(document.documentElement, window);
     </script>
+    <script>
+      // The server always draws the desktop sidebar expanded, since it can't
+      // see this device's storage. When the app is going to collapse it to
+      // the rail once it starts (see `armSidebarCollapsed` in
+      // SeedBibleStateManager), mark <html> so Tabs.css draws the rail's width
+      // from the first paint; otherwise the reader beside it would jump left
+      // as the app loads. Same rule as the app: a saved choice, else new
+      // visitors start collapsed unless they came from a shared link or have
+      // seen or skipped the tour; the narrow desktop band always collapses.
+      // When in doubt it leaves the sidebar expanded, as the server drew it.
+      // The app removes the mark once it applies the real state (see
+      // EARLY_SIDEBAR_COLLAPSED_ATTR in SidebarManager).
+      (function (root, win) {
+        if (root.getAttribute("data-sb-app-layout") !== "desktop") return;
+        var collapsed = win.innerWidth <= 768;
+        try {
+          var storage = win.localStorage;
+          var stored = storage.getItem("sb-sidebar-collapsed");
+          if (stored === "true" || stored === "false") {
+            collapsed = collapsed || stored === "true";
+          } else if (!collapsed) {
+            var params = new URLSearchParams(win.location.search);
+            var contentLink =
+              params.get("sessionId") ||
+              params.get("playlist") ||
+              params.get("readingPlan") ||
+              /\/[^/]+\/(playlist|reading-plan)\/[^/]+/i.test(
+                win.location.pathname
+              );
+            var tourDone =
+              storage.getItem("sb-tutorial-seen") === "true" ||
+              storage.getItem("sb-tutorial-opted-out") === "true";
+            if (!tourDone) {
+              // A signed-in account may have finished the tour elsewhere;
+              // its cached profile says so (see readAccountThemeId below).
+              var sessionKey = storage.getItem("sessionKey");
+              if (sessionKey && sessionKey.indexOf("vSK1.") === 0) {
+                var userId = atob(sessionKey.split(".")[1] || "");
+                var cached =
+                  userId && storage.getItem("sb-profile-cache-" + userId);
+                var config = cached && JSON.parse(cached).config;
+                tourDone =
+                  !!config &&
+                  (String(config.tutorialSeen) === "true" ||
+                    String(config.tutorialOptedOut) === "true");
+              }
+            }
+            collapsed = !contentLink && !tourDone;
+          }
+        } catch (e) {
+          // Unreadable storage or a corrupt cached profile: leave the sidebar
+          // as the server drew it (the narrow band still collapses).
+        }
+        if (collapsed) root.setAttribute("data-sb-early-sidebar", "collapsed");
+      })(document.documentElement, window);
+    </script>
     <meta name="referrer" content="origin" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta
