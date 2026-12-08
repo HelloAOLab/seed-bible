@@ -105,6 +105,7 @@ function entryInput(
   );
   const description = clip(entry.description, MAX_CONTENT_DESCRIPTION_LENGTH);
   const author = clip(entry.author, 200);
+  const language = clip(entry.language, 40);
   const image =
     entry.image && entry.image.length <= MAX_CONTENT_URL_LENGTH
       ? entry.image
@@ -120,6 +121,7 @@ function entryInput(
     ...(description ? { description } : {}),
     ...(author ? { author } : {}),
     ...(image ? { image } : {}),
+    ...(language ? { language } : {}),
     ...(feed.category_id ? { categoryIds: [feed.category_id] } : {}),
     references,
     feed: {

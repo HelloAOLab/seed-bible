@@ -34,12 +34,13 @@ interface Episode {
   description?: string;
 }
 
-function rss(episodes: Episode[]): string {
+function rss(episodes: Episode[], language?: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
   <channel>
     <title>Grace Community Sermons</title>
     <link>https://church.web.test/</link>
+    ${language ? `<language>${language}</language>` : ""}
     ${episodes
       .map(
         (episode) => `<item>
@@ -84,6 +85,7 @@ function setup() {
     ] as Episode[],
     etag: '"v1"',
     hits: 0,
+    language: undefined as string | undefined,
   };
   worker.web.set(FEED_URL, (init) => {
     feed.hits++;
@@ -91,7 +93,7 @@ function setup() {
     if (ifNoneMatch && ifNoneMatch === feed.etag) {
       return new Response(null, { status: 304 });
     }
-    return new Response(rss(feed.episodes), {
+    return new Response(rss(feed.episodes, feed.language), {
       headers: { "Content-Type": "application/rss+xml", ETag: feed.etag },
     });
   });
@@ -266,6 +268,16 @@ describe("followed feeds", () => {
     expect(
       casualos.records.get(LIBRARY)!.has(CONTENT_IMPORT_STATUS_ADDRESS)
     ).toBe(false);
+  });
+
+  it("gives each entry the language its feed declares", async () => {
+    const { worker, key, casualos, feed } = setup();
+    feed.language = "es-MX";
+    await addFeed(worker, key);
+    await worker.drain();
+    expect(
+      libraryItems(casualos).map((item) => item.metadata?.language)
+    ).toEqual(["es", "es"]);
   });
 
   it("leaves everything for review when auto-publish is off", async () => {

@@ -97,6 +97,44 @@ describe("parseFeed", () => {
     ]);
   });
 
+  it("reads the language a feed declares, letting an entry's own win", () => {
+    const rssFeed = parseFeed(
+      `<rss><channel><title>T</title><language>es-MX</language>
+  <item><title>A</title><link>https://x.example/a</link></item>
+  <item><title>B</title><link>https://x.example/b</link><dc:language>en</dc:language></item>
+</channel></rss>`,
+      "https://x.example/rss"
+    );
+    expect(rssFeed.language).toBe("es-MX");
+    expect(rssFeed.entries.map((entry) => entry.language)).toEqual([
+      "es-MX",
+      "en",
+    ]);
+
+    const atomFeed = parseFeed(
+      `<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="pt-BR"><title>T</title>
+  <entry><title>A</title><link href="https://x.example/a"/></entry>
+  <entry xml:lang="fr"><title>B</title><link href="https://x.example/b"/></entry>
+</feed>`,
+      "https://x.example/atom"
+    );
+    expect(atomFeed.entries.map((entry) => entry.language)).toEqual([
+      "pt-BR",
+      "fr",
+    ]);
+  });
+
+  it("leaves the language out when a feed doesn't declare one", () => {
+    const feed = parseFeed(
+      `<rss><channel><title>T</title>
+  <item><title>A</title><link>https://x.example/a</link></item>
+</channel></rss>`,
+      "https://x.example/rss"
+    );
+    expect(feed.language).toBeUndefined();
+    expect(feed.entries[0]!.language).toBeUndefined();
+  });
+
   it("refuses a web page that isn't a feed", () => {
     expect(() =>
       parseFeed("<html><body>Hi</body></html>", "https://x.example/")
