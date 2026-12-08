@@ -170,6 +170,63 @@ describe("BibleSelector", () => {
     expect(container.querySelector(".sb-selector-overlay.open")).not.toBeNull();
   });
 
+  describe("keyboard focus", () => {
+    // jsdom can't tell a keyboard focus from a click, so each test says which
+    // one the opener had.
+    const openFrom = async (focusVisible: boolean) => {
+      const { selectorState, bibleDataManager, state } =
+        await createSelectorFixture();
+      const opener = document.createElement("button");
+      document.body.appendChild(opener);
+      const realMatches = opener.matches.bind(opener);
+      vi.spyOn(opener, "matches").mockImplementation(
+        (selector: string): boolean =>
+          selector === ":focus-visible" ? focusVisible : realMatches(selector)
+      );
+      opener.focus();
+      const renderSelector = (isOpen: boolean) =>
+        act(() => {
+          render(
+            <BibleSelector
+              isOpen={isOpen}
+              onClose={vi.fn()}
+              selectorState={selectorState}
+              bibleDataManager={bibleDataManager}
+              app={state.app}
+            />,
+            container
+          );
+        });
+      renderSelector(false);
+      opener.focus();
+      renderSelector(true);
+      return { opener, renderSelector };
+    };
+
+    it("puts focus in the search field when opened from the keyboard", async () => {
+      const { opener } = await openFrom(true);
+      expect(document.activeElement).toBe(
+        container.querySelector(".sb-selector-book-search input")
+      );
+      opener.remove();
+    });
+
+    it("keeps focus off the search field when opened by a tap", async () => {
+      const { opener } = await openFrom(false);
+      expect(document.activeElement).toBe(
+        container.querySelector(".sb-selector-panel")
+      );
+      opener.remove();
+    });
+
+    it("hands focus back to the opener when closed", async () => {
+      const { opener, renderSelector } = await openFrom(true);
+      renderSelector(false);
+      expect(document.activeElement).toBe(opener);
+      opener.remove();
+    });
+  });
+
   // On desktop the closed panel is only faded out, so without this its search
   // box and testament dropdown would still take Tab focus.
   it("keeps its controls out of reach only while it is closed", async () => {

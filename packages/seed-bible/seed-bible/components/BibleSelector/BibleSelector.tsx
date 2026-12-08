@@ -145,21 +145,29 @@ export function BibleSelector(props: BibleSelectorProps) {
 
   const panelRef = useRef<HTMLDivElement | null>(null);
 
-  // useModalLayer handles three things in one:
-  //   1. Records document.activeElement when the picker opens so it can be
-  //      restored (e.g. Books button) when it closes — fixes the Escape
-  //      focus-return bug (issue 1).
-  //   2. Traps Tab inside the panel using FOCUSABLE_SELECTOR which already
-  //      excludes tabindex="-1", so chapter/psalms buttons don't confuse the
-  //      last-stop detection (issue 4).
-  //   3. Calls onClose() on Escape from the panel (replaces the hand-written
-  //      Escape handler below).
-  useModalLayer(panelRef, { enabled: isOpen, onEscape: onClose });
-
-  // Focus the search field when the picker opens — runs after useModalLayer's
-  // layoutEffect (hooks fire in declaration order), so this wins.
+  // Read before useModalLayer moves focus: a keyboard open leaves the opener
+  // with a focus ring, a tap or click doesn't.
+  const openedByKeyboard = useRef(true);
   useLayoutEffect(() => {
     if (!isOpen) return;
+    const opener = document.activeElement;
+    try {
+      openedByKeyboard.current =
+        opener instanceof HTMLElement && opener.matches(":focus-visible");
+    } catch {
+      openedByKeyboard.current = true;
+    }
+  }, [isOpen]);
+
+  // Records the opener and gives focus back to it on close, keeps Tab inside
+  // the panel, and closes on Escape.
+  useModalLayer(panelRef, { enabled: isOpen, onEscape: onClose });
+
+  // Runs after useModalLayer's effect (hooks fire in declaration order). Only
+  // a keyboard open goes into the search field; a tap leaves focus on the
+  // panel so a tablet's on-screen keyboard doesn't cover the book grid.
+  useLayoutEffect(() => {
+    if (!isOpen || !openedByKeyboard.current) return;
     const panel = panelRef.current;
     if (!panel) return;
     const search = panel.querySelector<HTMLElement>(

@@ -1,7 +1,15 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 
-export const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+export const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "[tabindex]",
+]
+  .map((part) => `${part}:not([tabindex="-1"])`)
+  .join(", ");
 
 type ElementRef = { current: HTMLElement | null };
 
