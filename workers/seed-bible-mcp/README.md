@@ -99,13 +99,17 @@ openssl rand -base64 32 | wrangler secret put AUTH_SECRET --env production
 
 ## Running locally
 
+From the repo root:
+
 ```bash
-cd workers/seed-bible-mcp
-printf 'AUTH_SECRET=%s\n' "$(openssl rand -base64 32)" > .dev.vars
-pnpm dlx wrangler@4.127.1 dev --env alpha   # http://localhost:8787/mcp
+pnpm mcp:dev                # http://localhost:8787/mcp, and /account/mcp
+pnpm mcp:dev --no-account   # /account/mcp off for this run
+pnpm mcp:dev --new-secret   # replace AUTH_SECRET first, signing out every local client
 ```
 
-Add `CONTENT_IMPORT_URL=...` to `.dev.vars` to use an import worker.
+The first run writes an `AUTH_SECRET` to `.dev.vars`, which turns on `/account/mcp`; later runs keep it. Other arguments go to `wrangler dev` (for example, `--port 8788`).
+
+Add `CONTENT_IMPORT_URL=...` to `.dev.vars` to use an import worker. The local server reads the live Free Use Bible API and signs in to real Seed Bible accounts, so the account tools change real brandings and content libraries.
 
 ## Configuration
 
