@@ -282,7 +282,7 @@ describe("createInMemoryRecordStore<Annotation>()", () => {
     });
   });
 
-  describe("reconcileCollection(, annotationSyncDomain)", () => {
+  describe("reconcileCollection()", () => {
     it("stores the server's records as synced, with the base pointer set", async () => {
       const store = createInMemoryRecordStore<Annotation>();
       const annotation = makeAnnotation("ann-1");

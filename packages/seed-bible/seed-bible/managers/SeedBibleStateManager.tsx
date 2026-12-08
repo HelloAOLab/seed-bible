@@ -3941,6 +3941,34 @@ export function createSeedBibleState(
     });
   });
 
+  // Say something once when the server keeps failing, so a highlight or
+  // bookmark doesn't look saved to the account when it isn't yet. One message
+  // for all three features, shown when the first of them stalls: an outage
+  // hits them together, and the retry every 15 minutes would otherwise repeat
+  // it for as long as the outage lasts.
+  const anySyncStalled = computed(
+    () =>
+      annotations.sync.stalled.value ||
+      highlights.sync.stalled.value ||
+      bookmarks.sync.stalled.value
+  );
+  let reportedStall = anySyncStalled.peek();
+  effect(() => {
+    const stalledNow = anySyncStalled.value;
+    const isNew = stalledNow && !reportedStall;
+    reportedStall = stalledNow;
+    if (!isNew || typeof window === "undefined") {
+      return;
+    }
+    const { t } = i18n;
+    toast(
+      t("sync-stalled", {
+        defaultValue:
+          "Couldn't reach your account. Your changes are saved on this device and will be sent when it's back.",
+      })
+    );
+  });
+
   const handleOpenDiscover = () => {
     annotations.runAfterLeavingAnnotationEditor(() => {
       if (!playlists.view.peek()) {

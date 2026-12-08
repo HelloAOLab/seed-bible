@@ -63,7 +63,14 @@ const SESSION_ENDED_ERROR_CODES: ReadonlySet<string> = new Set(
 );
 
 /** How a sync pass ended. */
-type PassResult = "completed" | "network" | "stopped";
+type PassResult =
+  | "completed"
+  /** A request failed to reach the server. */
+  | "network"
+  /** The server answered with an error worth trying again. */
+  | "server_error"
+  /** The session ended, or the account changed mid-pass. */
+  | "stopped";
 
 /**
  * How long to wait before trying again after a pass failed to reach the
@@ -175,6 +182,14 @@ export interface RecordSyncManager<T> {
   refusals: ReadonlySignal<number>;
 
   /**
+   * True from when a change is paused after repeated server errors until
+   * every queued change has been sent (or the account changes). A pause
+   * repeated while the server is still failing doesn't turn it off and on
+   * again, so a screen can tell the user once per outage.
+   */
+  stalled: ReadonlySignal<boolean>;
+
+  /**
    * Runs a sync pass.
    *
    * Resolves when the pass finishes. Does nothing while offline, while signed
@@ -261,6 +276,7 @@ export function createRecordSyncManager<T>(
   const conflicts = signal<RecordConflict<T>[]>([]);
   const syncErrors = signal<Map<string, string>>(new Map());
   const refusals = signal(0);
+  const stalled = signal(false);
 
   const pendingCount = computed(() => pendingRows.value.length);
 
@@ -305,19 +321,24 @@ export function createRecordSyncManager<T>(
   };
 
   const scheduleResume = (): void => {
-    if (resumeTimer !== null || paused.size === 0) {
+    if (disposed || resumeTimer !== null || paused.size === 0) {
       return;
     }
     resumeTimer = setTimeout(() => {
       resumeTimer = null;
-      paused.clear();
       // A pass already running has skipped the paused rows, and may stop
       // early rather than go round again, so a fresh pass starts once it ends.
-      void (running ?? Promise.resolve()).then(() => sync());
+      // The rows are unpaused only then: a pass ending with nothing paused
+      // reads as the outage being over (see `stalled`).
+      void (running ?? Promise.resolve()).then(() => {
+        paused.clear();
+        return sync();
+      });
     }, PAUSE_RESUME_MS);
   };
 
   let running: Promise<void> | null = null;
+  let disposed = false;
   // Set only when *new* local work arrives mid-pass. One extra pass afterwards
   // is what lets this converge without a polling timer. Deliberately not set by
   // every `sync()` call: a second caller wanting "make sure a pass happens" is
@@ -335,7 +356,7 @@ export function createRecordSyncManager<T>(
     retryDelayMs = RETRY_BASE_MS;
   };
   const scheduleRetry = (): void => {
-    if (retryTimer !== null) {
+    if (disposed || retryTimer !== null) {
       return;
     }
     retryTimer = setTimeout(() => {
@@ -374,6 +395,11 @@ export function createRecordSyncManager<T>(
         return;
       }
       pendingRows.value = rows;
+      if (rows.length === 0) {
+        // Everything has been sent, so whatever outage stalled a change is
+        // over as far as this account is concerned.
+        stalled.value = false;
+      }
     } catch (error) {
       console.warn("Failed to read pending record changes.", error);
     }
@@ -673,19 +699,23 @@ export function createRecordSyncManager<T>(
       }
       if (outcome.status === "permanent") {
         refused = true;
-        return { ...current, pendingOp: null };
+        // Attempts reset so a refusal never looks like a change the old code
+        // gave up on after server errors (see `requeueGivenUp`).
+        return { ...current, pendingOp: null, attempts: 0 };
       }
-      const attempts = current.attempts + 1;
-      if (attempts < MAX_SYNC_ATTEMPTS) {
-        return { ...current, attempts };
+      const attempts = Math.min(current.attempts + 1, MAX_SYNC_ATTEMPTS);
+      if (attempts >= MAX_SYNC_ATTEMPTS) {
+        // Left at the cap until a push succeeds, so once resumed a change the
+        // server still fails on is paused again after one try rather than
+        // five, instead of holding up newer edits queued behind it.
+        toPause = current;
       }
-      // Counted afresh once resumed, so it gets its full set of tries then.
-      toPause = current;
-      return { ...current, attempts: 0 };
+      return { ...current, attempts };
     });
     const pausedRow = toPause as StoredRecord<T> | null;
     if (pausedRow) {
       paused.set(pausedRow.key, pausedRow);
+      stalled.value = true;
     }
     // Only when the refused edit was still the latest: a newer one saved
     // during the round trip stays queued and may well go through, so telling
@@ -693,6 +723,29 @@ export function createRecordSyncManager<T>(
     if (refused) {
       refusals.value += 1;
     }
+  };
+
+  /**
+   * Puts back in the queue changes that older versions of the app stopped
+   * sending after {@link MAX_SYNC_ATTEMPTS} server errors in a row. Those
+   * versions cleared `pendingOp`, so the rows look like refused changes and
+   * would never be sent again. They are told apart by their attempt count:
+   * this version resets it on a refusal and never leaves a row at the cap
+   * without `pendingOp`.
+   */
+  const requeueGivenUp = async (owner: string): Promise<void> => {
+    if (!store) {
+      return;
+    }
+    await store.requeue(
+      owner,
+      (row) =>
+        row.pendingOp === null &&
+        row.attempts >= MAX_SYNC_ATTEMPTS &&
+        // A deletion has no content to compare, but a tombstone left unsent
+        // is just as much an unsent change.
+        (row.deleted || holdsUnacceptedChange(row, domain.sameVersion))
+    );
   };
 
   /**
@@ -711,9 +764,9 @@ export function createRecordSyncManager<T>(
    * Pushes everything currently pending.
    *
    * Says whether it got through, or why it stopped: `network` when a request
-   * failed to reach the server, `stopped` when the server answered with an
-   * error or the session ended. Either way the caller shouldn't immediately
-   * try again.
+   * failed to reach the server, `server_error` when the server answered with
+   * an error worth trying again, `stopped` when the session ended. Either way
+   * the caller shouldn't immediately try again.
    */
   const runPass = async (): Promise<PassResult> => {
     if (!store) {
@@ -781,7 +834,7 @@ export function createRecordSyncManager<T>(
       if (outcome.status === "retry") {
         // Retryable means the server is unwell, not that this row is special,
         // so stop rather than marching the whole queue into the same wall.
-        return "stopped";
+        return "server_error";
       }
     }
 
@@ -793,7 +846,7 @@ export function createRecordSyncManager<T>(
     if (running) {
       return running;
     }
-    if (!store || !isOnline.peek() || !login.userId.peek()) {
+    if (disposed || !store || !isOnline.peek() || !login.userId.peek()) {
       return Promise.resolve();
     }
 
@@ -814,17 +867,24 @@ export function createRecordSyncManager<T>(
         running = null;
         isSyncing.value = false;
         await refreshPendingCount();
+        if (result === "completed" && paused.size === 0) {
+          // Got through with nothing held back, so the outage is over even if
+          // something else (an unanswered conflict) is still queued.
+          stalled.value = false;
+        }
         if (isOnline.peek() && login.userId.peek()) {
           scheduleResume();
         }
         if (result === "completed") {
           cancelRetry();
         } else if (
-          // Only a failure to reach the server. A server error counts as a
-          // failed try (see `recordFailure`), and a timer making the tries
-          // would pause a change after a few minutes of outage.
-          result === "network" &&
-          pendingRows.peek().length > 0 &&
+          // Not after the session ended: a new sign-in syncs anyway. A server
+          // error is retried too, so a change saved during an outage is tried
+          // on its own until it is sent or paused (and the user told), rather
+          // than waiting for the next edit. Rows already paused are left to
+          // their own timer.
+          (result === "network" || result === "server_error") &&
+          pendingRows.peek().some((row) => !isPaused(row)) &&
           isOnline.peek() &&
           login.userId.peek()
         ) {
@@ -1024,6 +1084,7 @@ export function createRecordSyncManager<T>(
     const previous = lastOwner;
     lastOwner = owner;
     resumePaused();
+    stalled.value = false;
     // On any change of account, signing out or straight to another, so one
     // account's errors are never shown as the next one's.
     if (syncErrors.peek().size > 0) {
@@ -1079,12 +1140,20 @@ export function createRecordSyncManager<T>(
       } catch (error) {
         console.warn("Failed to adopt locally-saved records.", error);
       }
+      try {
+        await requeueGivenUp(owner);
+      } catch (error) {
+        console.warn("Failed to re-queue unsent record changes.", error);
+      }
       await refreshPendingCount();
       void sync();
     })();
   });
 
   const dispose = () => {
+    // A resume timer that already fired may still be waiting on a pass, and
+    // would otherwise start another one after this.
+    disposed = true;
     cancelRetry();
     cancelResume();
     if (typeof window !== "undefined") {
@@ -1101,6 +1170,7 @@ export function createRecordSyncManager<T>(
     conflicts,
     syncErrors,
     refusals,
+    stalled,
     sync,
     resolveConflict,
     notifyLocalChange,

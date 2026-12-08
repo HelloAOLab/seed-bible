@@ -257,6 +257,16 @@ export interface OfflineRecordStore<T> {
     owner: string,
     keep?: (row: StoredRecord<T>) => boolean
   ): Promise<void>;
+
+  /**
+   * Queues every one of an owner's rows that `shouldRequeue` picks to be sent
+   * again, with a fresh attempt count. A tombstone is queued as a deletion,
+   * anything else as an upsert.
+   */
+  requeue(
+    owner: string,
+    shouldRequeue: (row: StoredRecord<T>) => boolean
+  ): Promise<void>;
 }
 
 /** What a chapter refresh needs to know about a feature's records. */
@@ -699,6 +709,24 @@ export function createIndexedDbRecordStore<T>(
     await transactionToPromise(transaction);
   };
 
+  const requeue: OfflineRecordStore<T>["requeue"] = async (
+    owner,
+    shouldRequeue
+  ) => {
+    const transaction = await connection.transaction(
+      RECORDS_STORE,
+      "readwrite"
+    );
+    const store = transaction.objectStore(RECORDS_STORE);
+    const rows = (await requestToPromise(store.getAll())) as StoredRecord<T>[];
+    for (const row of rows) {
+      if (row.owner === owner && shouldRequeue(row)) {
+        store.put(requeuedRow(row));
+      }
+    }
+    await transactionToPromise(transaction);
+  };
+
   return {
     listForCollection,
     get,
@@ -711,6 +739,7 @@ export function createIndexedDbRecordStore<T>(
     adoptLocalRows,
     discardLocalRows,
     clearSynced,
+    requeue,
   };
 }
 
@@ -761,6 +790,15 @@ function isClearable<T>(
   keep: ((row: StoredRecord<T>) => boolean) | undefined
 ): boolean {
   return row.owner === owner && row.pendingOp === null && !keep?.(row);
+}
+
+/** The row queued again with a fresh attempt count; see `requeue`. */
+function requeuedRow<T>(row: StoredRecord<T>): StoredRecord<T> {
+  return {
+    ...row,
+    pendingOp: row.deleted ? "delete" : "upsert",
+    attempts: 0,
+  };
 }
 
 /** Oldest local change first, so a burst of offline edits pushes in order. */
@@ -1035,6 +1073,14 @@ export function createInMemoryRecordStore<T>(): OfflineRecordStore<T> {
         }
       }
     },
+
+    async requeue(owner, shouldRequeue) {
+      for (const row of [...rows.values()]) {
+        if (row.owner === owner && shouldRequeue(row)) {
+          rows.set(row.key, requeuedRow(row));
+        }
+      }
+    },
   };
 }
 
@@ -1105,5 +1151,7 @@ export function withMemoryFallback<T>(
       run((s) => s.adoptLocalRows(owner, combine)),
     discardLocalRows: () => run((s) => s.discardLocalRows()),
     clearSynced: (owner, keep) => run((s) => s.clearSynced(owner, keep)),
+    requeue: (owner, shouldRequeue) =>
+      run((s) => s.requeue(owner, shouldRequeue)),
   };
 }

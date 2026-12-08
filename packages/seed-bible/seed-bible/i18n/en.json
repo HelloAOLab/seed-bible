@@ -1828,6 +1828,7 @@
   "playlist-step-compare-label": "Compare verses",
   "bookmark-sync-failed": "Couldn't save a bookmark to your account. It's still on this device.",
   "highlight-sync-failed": "Couldn't save a highlight to your account. It's still on this device.",
+  "sync-stalled": "Couldn't reach your account. Your changes are saved on this device and will be sent when it's back.",
   "customization-general": "General",
   "customization-sections": "Custom Branding sections",
   "customization-loading": "Loading your Custom Branding…",
