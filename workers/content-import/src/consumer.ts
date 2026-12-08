@@ -1,3 +1,4 @@
+import { publishedChapterKeys } from "../../../packages/seed-bible/seed-bible/managers/customContent/chapterIndex";
 import { importItemInputSchema } from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import {
   MAX_CONTENT_DESCRIPTION_LENGTH,
@@ -45,6 +46,8 @@ import type {
   MessageBatch,
 } from "./platform";
 import { processLookupDeadLetter, processLookupMessage } from "./siteImports";
+import { finishFeedImport, processFeedMessage } from "./feeds/feeds";
+import { pauseFeedForSignIn } from "./feeds/feedStore";
 import { decryptSessionKey } from "./sessionKeys";
 import type { WorkerDeps } from "./deps";
 
@@ -88,7 +91,9 @@ function safeImageUrl(value: string | undefined): string | undefined {
  * Fills in one link and saves it to the library as an item for the owner to
  * review. What the owner supplied (a CSV's title, categories, passages)
  * wins over the page's own details. An item that already exists, because an
- * earlier attempt saved it or the owner has since edited it, is left alone.
+ * earlier attempt saved it or the owner has since edited it, is left alone
+ * (and null is returned). A feed's entry that names a passage is saved
+ * published when its feed says to.
  */
 async function importOne(
   client: CasualOSClient,
@@ -96,14 +101,14 @@ async function importOne(
   job: JobRow,
   row: ItemRow,
   now: number
-): Promise<void> {
+): Promise<ContentItem | null> {
   const input = importItemInputSchema.parse(JSON.parse(row.input));
   const record = job.content_record_name;
   const address = contentItemAddress(row.item_id);
 
   const existing = await client.store.getData(record, address);
   if (existing.success) {
-    return;
+    return null;
   }
   if (existing.errorCode !== "data_not_found") {
     throw new CasualOSError(existing.errorCode, "Couldn't check the item.");
@@ -141,6 +146,16 @@ async function importOne(
       references = findPageReferences(page);
       classification = { status: "done", at: now };
     }
+  } else if (input.feed) {
+    details = {
+      title: input.title,
+      description: input.description,
+      image: input.image,
+      author: input.author,
+    };
+    // The passages were found in the entry's full text when the feed was
+    // read; the editor won't have that text later to redo them.
+    classification = { status: "done", at: now };
   } else if (input.playlist) {
     details = {
       title: input.title,
@@ -172,7 +187,10 @@ async function importOne(
   const item: ContentItem = contentItemSchema.parse({
     id: row.item_id,
     url: input.url,
-    status: "needs_review",
+    status:
+      input.feed?.publishWithPassage && references?.length
+        ? "published"
+        : "needs_review",
     // A title the owner gave is kept as it is; one found on the page loses
     // the site's name, which the author and link already show.
     title:
@@ -205,6 +223,9 @@ async function importOne(
           },
         }
       : {}),
+    ...(input.feed
+      ? { origin: { kind: "feed", feedId: input.feed.feedId } }
+      : {}),
     ...(input.site
       ? {
           origin: {
@@ -229,15 +250,23 @@ async function importOne(
   if (!saved.success) {
     throw new CasualOSError(saved.errorCode, "Couldn't save the item.");
   }
+  return item;
 }
 
 async function finishJob(
   env: Env,
   client: CasualOSClient,
+  sessionKey: string,
   job: JobRow,
   now: number
 ): Promise<void> {
   if (await finishIfComplete(env.DB, job.id, now)) {
+    if (job.feed_id) {
+      // A feed's imports aren't the owner's: they leave the library's
+      // import summary alone, and report on the feed instead.
+      await finishFeedImport(env, sessionKey, job.id, now);
+      return;
+    }
     const finished = await getJob(env.DB, job.id);
     if (finished) {
       await writeImportStatus(
@@ -290,8 +319,11 @@ export async function processImportMessage(
   const client = createCasualOSClient(env, sessionKey, deps.fetch);
 
   try {
-    await importOne(client, deps.fetch, job, row, now);
-    await settleItem(env.DB, job.id, row.item_id, { state: "done" });
+    const item = await importOne(client, deps.fetch, job, row, now);
+    await settleItem(env.DB, job.id, row.item_id, {
+      state: "done",
+      publishKeys: [...publishedChapterKeys(item ?? undefined)],
+    });
   } catch (error) {
     const code =
       error instanceof CasualOSError || error instanceof ArchiveError
@@ -305,6 +337,9 @@ export async function processImportMessage(
       await setJobStatus(env.DB, job.id, ["running"], "paused_signin", now, {
         clearKey: true,
       });
+      if (job.feed_id) {
+        await pauseFeedForSignIn(env.DB, job.feed_id, now);
+      }
       return ACK;
     }
     // An archive failure keeps what the archive answered, so the row says
@@ -326,7 +361,7 @@ export async function processImportMessage(
     }
   }
 
-  await finishJob(env, client, job, now);
+  await finishJob(env, client, sessionKey, job, now);
   return (await countQueued(env.DB, job.id)) > 0
     ? { kind: "later", delaySeconds: 0 }
     : ACK;
@@ -363,7 +398,9 @@ export async function handleQueueBatch(
                 body,
                 retryDelay(message.attempts)
               )
-            : await processImportMessage(env, deps, body);
+            : body.kind === "feed"
+              ? await processFeedMessage(env, deps, body)
+              : await processImportMessage(env, deps, body);
         if (outcome.kind === "retry") {
           message.retry({ delaySeconds: outcome.delaySeconds });
         } else if (outcome.kind === "later") {

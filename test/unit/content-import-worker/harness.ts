@@ -27,6 +27,7 @@ export function createTestD1(): D1Database & { sqlite: DatabaseSync } {
     "0002_site_imports.sql",
     "0003_index_blocks.sql",
     "0004_link_dispatch.sql",
+    "0005_feeds.sql",
   ]) {
     sqlite.exec(readFileSync(path.join(MIGRATIONS, file), "utf-8"));
   }
@@ -279,10 +280,22 @@ export function createTestWorker(
   const clock = { now: 1_800_000_000_000 };
   /** Every outside request the worker made, by host. */
   const requests: { host: string; url: string; at: number }[] = [];
+  /**
+   * Other websites (feeds), by address: each answers what its function
+   * returns for the request. Addresses not listed are unreachable.
+   */
+  const web = new Map<string, (init?: RequestInit) => Response>();
   const deps: WorkerDeps = {
     fetch: async (input, init) => {
       const url = new URL(String(input));
       requests.push({ host: url.hostname, url: url.toString(), at: clock.now });
+      if (url.hostname.endsWith(".web.test")) {
+        const page = web.get(url.toString());
+        if (!page) {
+          throw new TypeError("fetch failed");
+        }
+        return page(init);
+      }
       if (url.hostname === "www.googleapis.com") {
         return youtube.fetch(url);
       }
@@ -424,6 +437,7 @@ export function createTestWorker(
     requests,
     commonCrawl,
     youtube,
+    web,
   };
 }
 

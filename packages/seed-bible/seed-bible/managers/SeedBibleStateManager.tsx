@@ -147,7 +147,10 @@ import type {
 } from "../managers/TabsLayoutManager";
 import { createLoginManager } from "../managers/LoginManager";
 import type { LoginManager } from "../managers/LoginManager";
-import { createSidebar } from "../managers/SidebarManager";
+import {
+  clearEarlySidebarCollapsed,
+  createSidebar,
+} from "../managers/SidebarManager";
 import { createTabs, readInitialReadingParams } from "../managers/TabsManager";
 import type { ReaderTab, TabsManager } from "../managers/TabsManager";
 import {
@@ -977,8 +980,6 @@ function getSessionStartPosition(
 export function createSeedBibleState(
   options: CreateSeedBibleStateOptions = {}
 ): SeedBibleState {
-  console.log("Creating SeedBibleState with options:", options);
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const features = createFeaturesManager((globalThis as any).posthog ?? null);
 
@@ -1028,8 +1029,8 @@ export function createSeedBibleState(
   const os = CasualOSManager();
   const login = createLoginManager({ os });
   const modals = createModalManager();
-  // Both managers ask through the same prompt, so one sign-in raises one
-  // dialog even when the device holds highlights and notes.
+  // Every manager asks through the same prompt, so one sign-in raises one
+  // dialog even when the device holds highlights, notes and bookmarks.
   const askToAdopt = createAdoptionPrompt(modals);
   // One limit on reading friends' content, shared by every manager that does.
   const friendReads = createFriendReadLimiter();
@@ -1040,6 +1041,7 @@ export function createSeedBibleState(
   const saves = createSavesManager(os, login);
   const bookmarks = createBookmarksManager(os, login, {
     store: options.bookmarksStore,
+    confirmAdoption: (owner) => askToAdopt(owner, "bookmarks"),
   });
   // The saves and bookmarks panels occupy the same spot in the sidebar, so
   // opening either one closes the other.
@@ -2134,6 +2136,10 @@ export function createSeedBibleState(
       if (isCompactDesktop.value || isMobileLandscape.value) {
         sidebar.isSidebarCollapsed.value = true;
       }
+
+      // The sidebar re-renders from the state settled above before the next
+      // paint, so the early rail hands over without a frame in between.
+      clearEarlySidebarCollapsed();
 
       if (!storedApplied && mobile) {
         return;

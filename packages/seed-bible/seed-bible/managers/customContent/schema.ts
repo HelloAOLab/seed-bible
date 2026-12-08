@@ -183,6 +183,11 @@ export const contentItemOriginSchema = z.discriminatedUnion("kind", [
     playlistId: z.string(),
   }),
   z.object({
+    kind: z.literal("feed"),
+    /** The followed feed it came from. */
+    feedId: z.string(),
+  }),
+  z.object({
     kind: z.literal("site"),
     /** The `siteSources` entry it was imported through. */
     sourceId: z.string(),

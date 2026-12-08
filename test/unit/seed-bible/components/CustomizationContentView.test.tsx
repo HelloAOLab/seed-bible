@@ -12,6 +12,8 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
 import type { ContentImportService } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
 import type {
+  ContentFeed,
+  FeedLookup,
   ImportProgress,
   SiteImport,
 } from "@packages/seed-bible/seed-bible/managers/customContent/importApi";
@@ -24,6 +26,79 @@ import {
   waitForCondition,
   type FakeRecordsServer,
 } from "../managers/testUtils/customContentApp";
+
+/**
+ * The import service's feed calls, in memory: one feed can be looked up
+ * (`lookup`), and added feeds are kept in `feeds`.
+ */
+function stubFeedService(
+  lookup: FeedLookup = {
+    url: "https://church.example/feed.xml",
+    title: "Grace Sermons",
+    entries: [],
+  }
+) {
+  const feeds: ContentFeed[] = [];
+  const find = (id: string) => {
+    const feed = feeds.find((f) => f.id === id);
+    if (!feed) {
+      throw new ContentLibraryError("feed_not_found", "No such feed.");
+    }
+    return feed;
+  };
+  return {
+    feeds,
+    lookUpFeed: vi.fn(async (_key: string, url: string) => {
+      if (url !== lookup.url) {
+        throw new ContentLibraryError("not_a_feed", "Not a feed.");
+      }
+      return lookup;
+    }),
+    listFeeds: vi.fn(async () => feeds.map((feed) => ({ ...feed }))),
+    addFeed: vi.fn(
+      async (
+        _key: string,
+        request: Parameters<ContentImportService["addFeed"]>[1]
+      ) => {
+        const feed: ContentFeed = {
+          id: `feed_${feeds.length + 1}`,
+          contentRecordName: request.contentRecordName,
+          url: request.url,
+          title: lookup.title,
+          autoPublish: request.autoPublish,
+          categoryId: request.categoryId ?? null,
+          status: "active",
+          mine: true,
+          createdAt: 1,
+          lastCheckedAt: null,
+          nextCheckAt: 2,
+          lastError: null,
+          lastImport: null,
+          importing: false,
+        };
+        feeds.push(feed);
+        return { ...feed };
+      }
+    ),
+    updateFeed: vi.fn(
+      async (
+        _key: string,
+        id: string,
+        settings: Parameters<ContentImportService["updateFeed"]>[2]
+      ) => {
+        const feed = find(id);
+        feed.autoPublish = settings.autoPublish;
+        feed.categoryId = settings.categoryId ?? null;
+        return { ...feed };
+      }
+    ),
+    checkFeed: vi.fn(async (_key: string, id: string) => ({ ...find(id) })),
+    removeFeed: vi.fn(async (_key: string, id: string) => {
+      feeds.splice(feeds.indexOf(find(id)), 1);
+    }),
+    updateFeedSession: vi.fn(async () => undefined),
+  };
+}
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../testUtils/mockI18n");
@@ -1392,6 +1467,7 @@ describe("CustomizationContentView", () => {
             channelTitle: "LUMO",
           })),
         })),
+        ...stubFeedService(),
       } satisfies ContentImportService;
       /** The lookup finishes, having found these pages. */
       const listed = (urls: string[]) => {
@@ -1832,6 +1908,195 @@ describe("CustomizationContentView", () => {
     expect(container.querySelector("#sb-ccl-classifier")).toBeNull();
     expect(container.textContent).not.toContain("AI suggestions");
     expect(container.textContent).not.toContain("Suggest with");
+  });
+
+  describe("RSS feeds", () => {
+    const LOOKUP: FeedLookup = {
+      url: "https://church.example/feed.xml",
+      title: "Grace Sermons",
+      entries: [
+        { url: "https://church.example/a", title: "The Good Shepherd" },
+        { url: "https://church.example/b", title: "Welcome Sunday" },
+      ],
+    };
+
+    /** An import service that only answers the feed calls. */
+    function feedOnlyService() {
+      const feedCalls = stubFeedService(LOOKUP);
+      const service = {
+        ...feedCalls,
+        startImport: vi.fn(),
+        getImport: vi.fn(),
+        findActiveImport: vi.fn(async () => null),
+        cancelImport: vi.fn(),
+        resumeImport: vi.fn(),
+        publish: vi.fn(),
+        startSiteImport: vi.fn(),
+        getSiteImport: vi.fn(),
+        pickSitePages: vi.fn(),
+        getPlaylist: vi.fn(),
+      } as unknown as ContentImportService & typeof feedCalls;
+      return service;
+    }
+
+    async function select(id: string, value: string) {
+      const element = container.querySelector<HTMLSelectElement>(`#${id}`)!;
+      await act(() => {
+        element.value = value;
+        element.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    }
+
+    it("isn't offered when no import service is set up", async () => {
+      await renderEditor(fakeRecordsServer());
+      await createLibrary();
+      expect(container.textContent).not.toContain("RSS feeds");
+    });
+
+    it("looks a feed up, then follows it with the chosen settings", async () => {
+      const service = feedOnlyService();
+      await renderEditor(fakeRecordsServer(), { importService: service });
+      await createLibrary();
+
+      await type("Feed address", LOOKUP.url);
+      await click(button("Find feed"));
+      await waitForCondition(() =>
+        container.textContent!.includes(
+          "2 entries in the feed now · 0 already in your library"
+        )
+      );
+      expect(container.textContent).toContain("The Good Shepherd");
+
+      await select("sb-ccl-feed-new-auto", "off");
+      // Only what the feed publishes from now on.
+      await click(
+        container.querySelector<HTMLInputElement>(
+          ".sb-ccl-feed-preview input[type=checkbox]"
+        )!
+      );
+      await click(button("Follow feed"));
+      await waitForCondition(() => service.addFeed.mock.calls.length === 1);
+      expect(service.addFeed.mock.calls[0]![1]).toMatchObject({
+        url: LOOKUP.url,
+        autoPublish: "off",
+        categoryId: null,
+        skipUrls: LOOKUP.entries.map((entry) => entry.url),
+      });
+      await waitForCondition(() =>
+        container.textContent!.includes("Checking for the first time…")
+      );
+      expect(container.querySelector(".sb-ccl-feed-title")?.textContent).toBe(
+        "Grace Sermons"
+      );
+    });
+
+    it("explains a link that isn't a feed", async () => {
+      const service = feedOnlyService();
+      const { toast } = await renderEditor(fakeRecordsServer(), {
+        importService: service,
+      });
+      await createLibrary();
+      await type("Feed address", "https://church.example/");
+      await click(button("Find feed"));
+      await waitForCondition(() => toast.mock.calls.length === 1);
+      expect(toast.mock.calls[0]![0]).toMatch(/isn't an RSS or Atom feed/);
+    });
+
+    it("shows each feed's state, changes its settings, and stops following it", async () => {
+      const service = feedOnlyService();
+      service.feeds.push({
+        id: "feed_1",
+        contentRecordName: "x",
+        url: LOOKUP.url,
+        title: "Grace Sermons",
+        autoPublish: "with_passage",
+        categoryId: null,
+        status: "active",
+        mine: true,
+        createdAt: 1,
+        lastCheckedAt: 1,
+        nextCheckAt: 2,
+        lastError: "feed_not_found: The feed isn't there anymore.",
+        lastImport: { at: 1, added: 4, published: 3, failed: 0 },
+        importing: false,
+      });
+      const app = await renderEditor(fakeRecordsServer(), {
+        importService: service,
+      });
+      await createLibrary();
+      // Reopened, as when the owner comes back to a library with feeds.
+      await act(() =>
+        app.customContent.openLibrary(app.customContent.recordName.value!)
+      );
+      await waitForCondition(() =>
+        container.textContent!.includes(
+          "The last check didn't work: The feed isn't at this address anymore."
+        )
+      );
+      expect(container.textContent).toContain(
+        "added 4, of which 3 published automatically"
+      );
+
+      await select("sb-ccl-feed-auto-feed_1", "off");
+      await waitForCondition(() => service.updateFeed.mock.calls.length === 1);
+      expect(service.updateFeed.mock.calls[0]!.slice(1)).toEqual([
+        "feed_1",
+        { autoPublish: "off", categoryId: null },
+      ]);
+
+      await waitForCondition(() => !button("Check now").disabled);
+      await click(button("Check now"));
+      await waitForCondition(() => service.checkFeed.mock.calls.length === 1);
+      expect(service.checkFeed).toHaveBeenCalledWith(
+        expect.any(String),
+        "feed_1"
+      );
+
+      await waitForCondition(() => !button("Stop following").disabled);
+      await click(button("Stop following"));
+      expect(container.textContent).toContain(
+        "What it already added stays in your library."
+      );
+      await click(button("Stop following"));
+      await waitForCondition(
+        () => !container.querySelector(".sb-ccl-feed-title")
+      );
+      expect(service.feeds).toHaveLength(0);
+    });
+
+    it("says who must sign in when a feed is paused", async () => {
+      const service = feedOnlyService();
+      service.feeds.push({
+        id: "feed_1",
+        contentRecordName: "x",
+        url: LOOKUP.url,
+        title: "Grace Sermons",
+        autoPublish: "off",
+        categoryId: null,
+        status: "paused_signin",
+        mine: false,
+        createdAt: 1,
+        lastCheckedAt: null,
+        nextCheckAt: null,
+        lastError: null,
+        lastImport: null,
+        importing: false,
+      });
+      const app = await renderEditor(fakeRecordsServer(), {
+        importService: service,
+      });
+      await createLibrary();
+      // Reopened, as when the owner comes back to a library with feeds.
+      await act(() =>
+        app.customContent.openLibrary(app.customContent.recordName.value!)
+      );
+      await waitForCondition(() =>
+        container.textContent!.includes(
+          "Paused until the person who added it signs in to Seed Bible again."
+        )
+      );
+      expect(button("Check now").disabled).toBe(true);
+    });
   });
 
   describe("AI suggestions", () => {
