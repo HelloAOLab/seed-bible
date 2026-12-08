@@ -7,6 +7,7 @@ import {
   chapterUrl,
   closestBookHint,
   fetchPassageText,
+  unknownTranslationMessage,
   filterTranslations,
   getAvailableTranslations,
   makeResultId,
@@ -51,8 +52,8 @@ const BIBLE_INSTRUCTIONS =
   "Use getBibleReference() to interpret a user query into a Bible passage result. " +
   "Then use fetchChapter() to retrieve the full passage text. " +
   "To get the text of a verse, verse range or verse list directly, use fetchVerse(). " +
-  'For a whole book, ask for its chapters, e.g. "Romans 1-16". ' +
-  "A result can have a note, such as other references the query mentioned; pass it on when it matters to the user. " +
+  'A book on its own ("Romans") is the whole book. ' +
+  "A result can have a note, such as other references the query mentioned or verses left out; pass it on when it matters to the user. " +
   "To link a reader to a chapter on Seed Bible (seedbible.org), use getSeedBibleLink(). " +
   "For the verse of the day (or the verse for a given date), use getVerseOfTheDay(). " +
   "Use listTranslations() to find available translations by language or name, then pass a translation id as the translation parameter. " +
@@ -93,12 +94,6 @@ const translationParam = z
     'The translation to use: any translation id from listTranslations() (e.g. "spa_onbv"), or one of BSB, WEB, WLC, SBL. Overrides a translation named in the reference. Defaults to BSB.'
   );
 
-function unknownTranslation(translation: string) {
-  return error(
-    `Unknown translation "${translation}". Use listTranslations() to find available translation ids.`
-  );
-}
-
 /**
  * Create a new MCP server instance with the Bible tools registered.
  *
@@ -115,6 +110,8 @@ export function createBibleMcpServer(
   );
   const passageUrl = (passage: Passage) =>
     chapterUrl(apiBase, passage.translation, passage.book, passage.chapter);
+  const unknownTranslation = async (translation: string) =>
+    error(await unknownTranslationMessage(apiBase, translation));
 
   const server = new McpServer(
     {
@@ -141,7 +138,7 @@ export function createBibleMcpServer(
         query: z
           .string()
           .describe(
-            'A passage reference, e.g. "John 3:16" or "Gen 1:1-3 WEB".'
+            'A passage reference, e.g. "John 3:16", "Gen 1:1-3 WEB", "Romans 8:38-9:2" or "Jude" (a whole book).'
           ),
         translation: translationParam,
       },
@@ -176,12 +173,18 @@ export function createBibleMcpServer(
     },
     async ({ id }) => {
       const passage = parseResultId(id);
+      const title = passageTitle(passage);
+      const { text, note } = await fetchPassageText(apiBase, passage);
+      if (!text) {
+        return error(`${title} was not found.`);
+      }
       return json({
         id,
-        title: passageTitle(passage),
-        text: await fetchPassageText(apiBase, passage),
+        title,
+        text,
         url: passageUrl(passage),
         metadata: passage,
+        ...(note ? { note } : {}),
       });
     }
   );
@@ -219,9 +222,11 @@ export function createBibleMcpServer(
         );
       }
 
-      const { passage, note } = found;
+      const { passage } = found;
       const title = passageTitle(passage);
-      let text = await fetchPassageText(apiBase, passage);
+      const fetched = await fetchPassageText(apiBase, passage);
+      let text = fetched.text;
+      const note = [found.note, fetched.note].filter(Boolean).join(" ");
       if (!text) {
         return error(`${title} was not found.`);
       }

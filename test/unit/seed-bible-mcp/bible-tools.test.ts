@@ -29,6 +29,17 @@ const translations = [
     numberOfBooks: 66,
   },
   {
+    id: "eng_kjv",
+    name: "King James (Authorized) Version",
+    englishName: "King James Version",
+    shortName: "KJAV",
+    language: "eng",
+    languageName: "English",
+    languageEnglishName: "English",
+    textDirection: "ltr",
+    numberOfBooks: 66,
+  },
+  {
     id: "spa_r09",
     name: "Santa Biblia — Reina Valera 1909",
     englishName: "Reina Valera 1909",
@@ -331,7 +342,7 @@ describe("getBibleReference", () => {
         translation: "KJV",
       })
     ).toBe(
-      'Unknown translation "KJV". Use listTranslations() to find available translation ids.'
+      'Unknown translation "KJV". Did you mean eng_kjv? Use listTranslations() to find available translation ids.'
     );
   });
 });
@@ -507,7 +518,7 @@ describe("listTranslations", () => {
   it("lists every translation with the total", async () => {
     const result = await callJson("listTranslations", {});
 
-    expect(result.total).toBe(4);
+    expect(result.total).toBe(5);
     expect(result.translations).toEqual(translations);
   });
 
@@ -535,7 +546,7 @@ describe("listTranslations", () => {
       limit: 1,
     });
 
-    expect(result.total).toBe(2);
+    expect(result.total).toBe(3);
     expect(result.translations.map((t: { id: string }) => t.id)).toEqual([
       "BSB",
     ]);
@@ -616,11 +627,14 @@ describe("reading references", () => {
     );
   });
 
-  it("reads a book on its own as its first chapter", async () => {
+  it("reads a book on its own as the whole book", async () => {
     expect(await ids("Jude")).toEqual(["BSB:JUD:1:"]);
-    expect(await ids("Romans")).toEqual(["BSB:ROM:1:"]);
+    expect(await ids("Romans")).toEqual(["BSB:ROM:1-16:"]);
     // One of the app's listed abbreviations.
-    expect(await ids("Phil")).toEqual(["BSB:PHP:1:"]);
+    expect(await ids("Phil")).toEqual(["BSB:PHP:1-4:"]);
+    expect(
+      (await callJson("getSeedBibleLink", { reference: "Romans" })).url
+    ).toBe("https://seedbible.org/BSB/ROM/1");
   });
 
   it("doesn’t read a word on its own as the book it starts", async () => {
@@ -787,19 +801,55 @@ describe("reading references", () => {
     );
   });
 
-  it("tells a book on its own how to ask for the whole book", async () => {
-    const { results } = await callJson("getBibleReference", {
-      query: "Romans",
-    });
-    expect(results).toEqual([
-      expect.objectContaining({
-        id: "BSB:ROM:1:",
-        note: 'Romans has 16 chapters; this is chapter 1. For the whole book, ask for "Romans 1-16".',
-      }),
-    ]);
+  it("refuses a translation it doesn’t know at the end of a reference, rather than reading another", async () => {
+    for (const tool of ["fetchVerse", "getSeedBibleLink"]) {
+      expect(await callError(tool, { reference: "John 3:16 KJV" })).toBe(
+        'Unknown translation "KJV". Did you mean eng_kjv? Use listTranslations() to find available translation ids.'
+      );
+    }
+    expect(await callError("getBibleReference", { query: "Ps 23 (NIV)" })).toBe(
+      'Unknown translation "NIV". Use listTranslations() to find available translation ids.'
+    );
+    expect(chapterRequests()).toHaveLength(0);
+  });
 
-    const jude = await callJson("getBibleReference", { query: "Jude" });
-    expect(jude.results[0]).not.toHaveProperty("note");
+  it("uses a translation id written at the end of a reference", async () => {
+    expect(await ids("Juan 3:16 spa_r09")).toEqual(["spa_r09:JHN:3:16"]);
+    expect(await ids("John 3:16 (ENGWEBP)")).toEqual(["ENGWEBP:JHN:3:16"]);
+  });
+
+  it("doesn’t take a word in capitals after other text as a translation", async () => {
+    expect(await ids("Tell me about the NIV")).toEqual([]);
+    // The translation parameter wins over a word it doesn't know.
+    expect(await ids("John 3:16 KJV", "WEB")).toEqual(["ENGWEBP:JHN:3:16"]);
+  });
+
+  it("suggests ids for an unknown translation parameter", async () => {
+    expect(
+      await callError("fetchVerse", {
+        reference: "John 3:16",
+        translation: "KJV",
+      })
+    ).toBe(
+      'Unknown translation "KJV". Did you mean eng_kjv? Use listTranslations() to find available translation ids.'
+    );
+  });
+
+  it("leaves out listed verses past the end of the chapter, and says so", async () => {
+    const verse = await callJson("fetchVerse", {
+      reference: "John 3:16, 99, 120-130",
+    });
+    expect(verse.text).toBe(`16. ${JOHN_3_16}`);
+    expect(verse.note).toBe(
+      "John 3 has 18 verses, so 99 and 120-130 were left out."
+    );
+
+    const chapter = await callJson("fetchChapter", { id: "BSB:JHN:3:17,99" });
+    expect(chapter.note).toBe("John 3 has 18 verses, so 99 was left out.");
+
+    expect(await callError("fetchChapter", { id: "BSB:JHN:3:99" })).toBe(
+      "JHN 3:99 (BSB) was not found."
+    );
   });
 
   it("names the other references a sentence mentions", async () => {

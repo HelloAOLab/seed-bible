@@ -191,6 +191,46 @@ export function filterTranslations(
   ]);
 }
 
+/**
+ * A last word written like a translation id ("eng_kjv", "KJV", "(NIV)"), and
+ * the query before it. Book names never contain "_" and aren't all capitals
+ * with three or more characters, so "Song of Songs" or "1 John" don't count.
+ */
+function trailingTranslationId(
+  query: string
+): { word: string; before: string } | null {
+  const match = /^(.*\S)\s+\(?([A-Za-z][\w-]*)\)?\s*$/.exec(query);
+  if (!match) return null;
+  const [, before = "", word = ""] = match;
+  return word.includes("_") || /^[A-Z][A-Z0-9]{2,}$/.test(word)
+    ? { word, before }
+    : null;
+}
+
+/**
+ * "Unknown translation …", suggesting ids that end in the name ("KJV" →
+ * eng_kjv) or use it as their short name.
+ */
+export async function unknownTranslationMessage(
+  apiBase: string,
+  translation: string
+): Promise<string> {
+  const word = translation.trim().toLowerCase();
+  const suggestions = (await getAvailableTranslations(apiBase))
+    .filter(
+      (t) =>
+        t.id.toLowerCase().endsWith(`_${word}`) ||
+        t.shortName?.toLowerCase() === word
+    )
+    .map((t) => t.id)
+    .slice(0, 5);
+  const didYouMean =
+    suggestions.length > 0
+      ? ` Did you mean ${new Intl.ListFormat("en", { type: "disjunction" }).format(suggestions)}?`
+      : "";
+  return `Unknown translation "${translation}".${didYouMean} Use listTranslations() to find available translation ids.`;
+}
+
 /** The translation named in the query, if any, and the query without it. */
 function takeTranslationName(query: string): {
   translation?: string;
@@ -218,8 +258,6 @@ interface FoundPassages {
   candidates: PassageNumbers[][];
   /** Other references in the query, which aren't read. */
   others: PassageNumbers[];
-  /** Whether the query was a book on its own. */
-  bookOnly: boolean;
 }
 
 /**
@@ -235,7 +273,6 @@ function findPassages(query: string, books: TranslationBook[]): FoundPassages {
         parts.map(({ bookId, ...numbers }) => ({ book: bookId, ...numbers }))
       ),
       others: [],
-      bookOnly: false,
     };
   }
 
@@ -249,9 +286,9 @@ function findPassages(query: string, books: TranslationBook[]): FoundPassages {
       endVerse,
     })
   );
-  if (inText) return { candidates: [[inText]], others, bookOnly: false };
+  if (inText) return { candidates: [[inText]], others };
 
-  // A book on its own is its first chapter. Only a book's full name, id or
+  // A book on its own is the whole book. Only a book's full name, id or
   // listed abbreviation counts, since a word that starts a name is more likely
   // just a word ("Son" isn't Song of Solomon).
   const split = splitTypedVerseReference(query);
@@ -259,14 +296,21 @@ function findPassages(query: string, books: TranslationBook[]): FoundPassages {
     return {
       candidates: matchTypedBookName(split.bookQuery, books, {
         exact: true,
-      }).map(({ bookId, book }) => [
-        { book: bookId, chapter: book?.firstChapterNumber ?? 1 },
-      ]),
+      }).map(({ bookId, book }) => {
+        const first = book?.firstChapterNumber ?? 1;
+        const last = first + (book?.numberOfChapters ?? 1) - 1;
+        return [
+          {
+            book: bookId,
+            chapter: first,
+            ...(last > first ? { endChapter: last } : {}),
+          },
+        ];
+      }),
       others: [],
-      bookOnly: true,
     };
   }
-  return { candidates: [], others: [], bookOnly: false };
+  return { candidates: [], others: [] };
 }
 
 /** A passage of one translation, as a result id names it. */
@@ -485,10 +529,27 @@ export async function parseQueryToPassages(
   query: string,
   translation?: string
 ): Promise<ReadPassage[]> {
-  const named = takeTranslationName(query);
-  const translationId = translation ?? named.translation ?? DEFAULT_TRANSLATION;
+  let { translation: named, rest } = takeTranslationName(query);
+  const lastWord = named ? null : trailingTranslationId(rest);
+  if (lastWord) {
+    const id = await resolveTranslationId(apiBase, lastWord.word);
+    if (id) {
+      named = id;
+      rest = lastWord.before;
+    } else if (!translation) {
+      // "John 3:16 KJV": read in another translation, the reader would get
+      // the wrong text without knowing it.
+      const books = await getBooks(apiBase, DEFAULT_TRANSLATION);
+      if (findPassages(lastWord.before, books).candidates.length > 0) {
+        throw new Error(
+          await unknownTranslationMessage(apiBase, lastWord.word)
+        );
+      }
+    }
+  }
+  const translationId = translation ?? named ?? DEFAULT_TRANSLATION;
   const books = await getBooks(apiBase, translationId);
-  const found = findPassages(named.rest, books);
+  const found = findPassages(rest, books);
 
   const othersNote =
     found.others.length > 0
@@ -510,16 +571,7 @@ export async function parseQueryToPassages(
       firstError ??= err;
       continue;
     }
-    const book = books.find(({ id }) => id === passage.book)!;
-    if (found.bookOnly && book.numberOfChapters > 1) {
-      const name = contentBookName(book.id, books);
-      read.push({
-        passage,
-        note: `${name} has ${book.numberOfChapters} chapters; this is chapter ${passage.chapter}. For the whole book, ask for "${name} ${book.firstChapterNumber}-${book.firstChapterNumber + book.numberOfChapters - 1}".`,
-      });
-    } else {
-      read.push(othersNote ? { passage, note: othersNote } : { passage });
-    }
+    read.push(othersNote ? { passage, note: othersNote } : { passage });
   }
   if (read.length === 0 && firstError) throw firstError;
   return read;
@@ -620,14 +672,20 @@ export function simpleChapterVerses(
  * The passage's verses, numbered ("16. For God so loved…"), with the chapter
  * too when it covers more than one ("9:1. I speak the truth…"). Downloads
  * each chapter it covers.
+ *
+ * Listed verses past the end of the chapter ("John 3:16, 99") are left out,
+ * with a note saying so. They're checked against the downloaded chapter, not
+ * a table of verse counts, since translations number some chapters
+ * differently.
  */
 export async function fetchPassageText(
   apiBase: string,
   passage: Passage
-): Promise<string> {
+): Promise<{ text: string; note?: string }> {
   // An id can be typed by hand, so check it before downloading a chapter
   // for every number in it.
-  checkPassage(passage, await getBooks(apiBase, passage.translation));
+  const books = await getBooks(apiBase, passage.translation);
+  checkPassage(passage, books);
   const ranges = passageRanges(passage);
   const chapterNumbers = Array.from(
     { length: lastChapter(passage) - passage.chapter + 1 },
@@ -665,7 +723,7 @@ export async function fetchPassageText(
         (chapter < toChapter || (chapter === toChapter && verse <= toVerse))
     );
   const showChapter = chapterNumbers.length > 1;
-  return chapterNumbers
+  const text = chapterNumbers
     .flatMap((chapter, i) =>
       simpleChapterVerses(chapters[i])
         .filter(({ number }) => isWithin(chapter, number))
@@ -676,4 +734,18 @@ export async function fetchPassageText(
     )
     .join("\n")
     .trim();
+
+  const lastVerse = Math.max(
+    0,
+    ...simpleChapterVerses(chapters[0]).map(({ number }) => number)
+  );
+  const pastEnd = (passage.verses?.split(",") ?? []).filter(
+    (_, i) => ranges[i]![0][1] > lastVerse
+  );
+  if (!text || pastEnd.length === 0) return { text };
+  const name = contentBookName(passage.book, books);
+  return {
+    text,
+    note: `${name} ${passage.chapter} has ${lastVerse} verses, so ${new Intl.ListFormat("en").format(pastEnd)} ${pastEnd.length === 1 && !pastEnd[0]!.includes("-") ? "was" : "were"} left out.`,
+  };
 }
