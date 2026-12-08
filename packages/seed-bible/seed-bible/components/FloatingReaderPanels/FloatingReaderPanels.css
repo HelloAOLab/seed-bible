@@ -193,6 +193,54 @@
   font-size: var(--sb-font-size-14);
 }
 
+/* People, places, videos and other non-scripture results sit three to a row
+   in the floating panel; the sheet on phones and narrow windows keeps one
+   column. */
+.sb-floating-search-results-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.sb-floating-search-results-grid .sb-floating-search-result {
+  min-width: 0;
+  padding: 0.625rem;
+  overflow-wrap: anywhere;
+}
+
+.sb-floating-search-results-grid .sb-floating-search-result-header {
+  flex-wrap: wrap;
+  row-gap: 0.125rem;
+}
+
+/* Too narrow for "Title • Author" on one line: the author goes under the
+   title, after the open-in-new-tab button that ends the first row. */
+.sb-floating-search-results-grid .sb-floating-search-result-ref {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.sb-floating-search-results-grid .sb-floating-search-result-sep {
+  display: none;
+}
+
+.sb-floating-search-results-grid .sb-floating-search-result-translation {
+  flex-basis: 100%;
+  order: 1;
+}
+
+.sb-floating-search-results-grid .sb-floating-search-result-image {
+  max-height: none;
+  aspect-ratio: 16 / 9;
+}
+
+.sb-floating-search-results-grid .sb-floating-search-result-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
 /* Provider content often starts or ends with a paragraph, whose default
    margins would add to the card's own spacing. */
 .sb-floating-search-result-content > :first-child {

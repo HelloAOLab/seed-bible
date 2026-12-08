@@ -44,8 +44,21 @@ export interface SearchEntry {
 export interface SearchEntrySection {
   key: string;
   title: string;
+  /**
+   * Books, verses, cross references and study notes, as opposed to
+   * everything else (people, places, videos, websites and other content),
+   * which wide layouts can lay out as cards side by side.
+   */
+  scripture: boolean;
   entries: SearchEntry[];
 }
+
+const SCRIPTURE_SECTIONS = new Set([
+  "books",
+  "verses",
+  "cross-references",
+  "study-notes",
+]);
 
 export interface SearchEntryOptions {
   /** Registered providers, whose order the sections follow. */
@@ -115,7 +128,12 @@ export function buildSearchSections(
   const add = (sectionKey: string, title: string, entry: SearchEntry) => {
     let section = sections.get(sectionKey);
     if (!section) {
-      section = { key: sectionKey, title, entries: [] };
+      section = {
+        key: sectionKey,
+        title,
+        scripture: SCRIPTURE_SECTIONS.has(sectionKey),
+        entries: [],
+      };
       sections.set(sectionKey, section);
     }
     section.entries.push(entry);

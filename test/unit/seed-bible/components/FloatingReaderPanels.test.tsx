@@ -477,6 +477,77 @@ describe("FloatingReaderPanels search results", () => {
     expect(titles()).toEqual(["John 3", "John 3:16", "Born again"]);
   });
 
+  const mixedProviders = () => [
+    {
+      id: "verses",
+      title: "Verses",
+      description: "",
+      discover: () => [],
+      search: ({ translationId }: { translationId: string }) => [
+        {
+          type: "verse" as const,
+          translationId,
+          reference: { book: "JHN", chapter: 3, verse: 16 },
+          label: "John 3:16",
+          text: "For God so loved the world",
+        },
+      ],
+    },
+    {
+      id: "videos",
+      title: "Videos",
+      description: "",
+      discover: () => [],
+      search: () =>
+        ["One", "Two", "Three"].map((title) => ({
+          type: "content" as const,
+          title,
+          description: "",
+          reference: { book: "JHN", chapter: 3 },
+        })),
+    },
+  ];
+
+  /** Section heading -> whether its results are laid out as a grid. */
+  const sectionLayouts = () =>
+    Object.fromEntries(
+      Array.from(container.querySelectorAll(".sb-floating-search-section")).map(
+        (section) => [
+          section.querySelector(".sb-floating-search-section-title")!
+            .textContent,
+          section.querySelector(".sb-floating-search-results-grid") !== null,
+        ]
+      )
+    );
+
+  it("sets non-scripture results side by side on desktop, leaving verses as a list", async () => {
+    stubViewport({
+      width: 1280,
+      height: 800,
+      screen: { width: 1920, height: 1080 },
+    });
+    const state = await openSearch(mixedProviders());
+    act(() => state.app.applyViewport());
+
+    type("john");
+    await waitFor(() => titles().length === 4);
+
+    expect(sectionLayouts()).toEqual({ Verses: false, Videos: true });
+    restoreViewport();
+  });
+
+  it("keeps every result in one column in the sheet on a phone", async () => {
+    stubViewport(SIDEWAYS_PHONE);
+    const state = await openSearch(mixedProviders());
+    act(() => state.app.applyViewport());
+
+    type("john");
+    await waitFor(() => titles().length === 4);
+
+    expect(sectionLayouts()).toEqual({ Verses: false, Videos: false });
+    restoreViewport();
+  });
+
   it("runs a result's own action when it's chosen with the keyboard, and closes search", async () => {
     const onClick = vi.fn();
     const state = await openSearch([

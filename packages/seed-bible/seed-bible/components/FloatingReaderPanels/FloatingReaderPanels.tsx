@@ -390,7 +390,13 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
               <div className="sb-floating-search-section-title">
                 {section.title}
               </div>
-              <div className="sb-floating-search-results-list">
+              <div
+                className={`sb-floating-search-results-list${
+                  !asSheet && !section.scripture
+                    ? " sb-floating-search-results-grid"
+                    : ""
+                }`}
+              >
                 {section.entries.map((entry) => {
                   const entryIndex = index++;
                   return (
