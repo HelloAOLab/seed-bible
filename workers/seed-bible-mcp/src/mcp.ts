@@ -192,12 +192,12 @@ export function createBibleMcpServer(
     "fetchVerse",
     {
       description:
-        'Retrieve the text of a single Bible verse or a range of verses within one chapter, from a reference such as "John 3:16" or "John 3:16-18".',
+        'Retrieve the text of a Bible verse, a range of verses, or a list of verses within one chapter, from a reference such as "John 3:16", "John 3:16-18" or "1 Cor 15:3-8, 20".',
       inputSchema: {
         reference: z
           .string()
           .describe(
-            'A verse or verse range reference, optionally followed by a translation, e.g. "John 3:16", "Gen 1:1-3" or "Ps 23:1-6 WEB".'
+            'A verse, verse range or verse list reference, optionally followed by a translation, e.g. "John 3:16", "Gen 1:1-3", "Acts 2:28,31,38" or "Ps 23:1-6 WEB".'
           ),
         translation: translationParam,
       },
@@ -228,7 +228,7 @@ export function createBibleMcpServer(
       if (!text) {
         return error(`${title} was not found.`);
       }
-      if (!verses.includes("-")) {
+      if (/^\d+$/.test(verses)) {
         // Drop the "N. " prefix that extractVerses() adds; it's
         // redundant for a single verse.
         text = text.replace(/^\d+\. /, "");

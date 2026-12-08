@@ -7,7 +7,8 @@ import {
 import { contentBookName } from "../../../packages/seed-bible/seed-bible/managers/customContent/passages";
 import type { TranslationBook } from "../../../packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import {
-  parseVerseReferenceCandidates,
+  matchTypedBookName,
+  parseVerseListCandidates,
   splitTypedVerseReference,
 } from "../../../packages/seed-bible/seed-bible/managers/parseVerseReference";
 
@@ -208,21 +209,53 @@ interface PassageNumbers {
   endVerse?: number;
 }
 
-/** The passages a query could mean, read the way Seed Bible's search reads them. */
+/**
+ * The passages a query could mean, read the way the app reads a typed
+ * reference. Each is its parts in order: one, or several for a verse list
+ * ("1 Cor 15:3-8, 20").
+ */
 function findPassages(
   query: string,
   books: TranslationBook[]
-): PassageNumbers[] {
-  const typed = parseVerseReferenceCandidates(query, books);
+): PassageNumbers[][] {
+  const typed = parseVerseListCandidates(query, books);
   if (typed.length > 0) {
-    return typed.map(({ bookId, ...numbers }) => ({
-      book: bookId,
-      ...numbers,
-    }));
+    return typed.map((parts) =>
+      parts.map(({ bookId, ...numbers }) => ({ book: bookId, ...numbers }))
+    );
   }
+
   // A reference inside a sentence ("What does John 3:16 mean?").
   const inText = scanVerseReferencesInText(query, books)[0];
-  return inText ? [inText.ref] : [];
+  if (inText) return [[inText.ref]];
+
+  // A book on its own is its first chapter. Under three letters is more
+  // likely a word than a book ("a" would be Acts or Amos).
+  const split = splitTypedVerseReference(query);
+  if (
+    split &&
+    !split.chapterStr &&
+    split.bookQuery.replace(/\P{L}/gu, "").length >= 3
+  ) {
+    return matchTypedBookName(split.bookQuery, books).map(
+      ({ bookId, book }) => [
+        { book: bookId, chapter: book?.firstChapterNumber ?? 1 },
+      ]
+    );
+  }
+  return [];
+}
+
+/** A passage's verses as a result id writes them: "16", "16-18" or "3-8,20". */
+function versesText(parts: PassageNumbers[]): string | null {
+  if (parts[0]?.verse === undefined) return null;
+  return parts
+    .map(({ verse, endVerse }) =>
+      endVerse !== undefined && endVerse !== verse
+        ? `${verse}-${endVerse}`
+        : `${verse}`
+    )
+    .join(",");
 }
 
 export type Ref = [string, string, number, string | null];
@@ -316,28 +349,19 @@ export async function parseQueryToRefs(
   const translationId = translation ?? named.translation ?? DEFAULT_TRANSLATION;
   const books = await getBooks(apiBase, translationId);
 
-  return findPassages(named.rest, books).map((passage) => {
-    if (!books.some((book) => book.id === passage.book)) {
+  return findPassages(named.rest, books).map((parts) => {
+    const { book, chapter, endChapter } = parts[0]!;
+    if (!books.some(({ id }) => id === book)) {
       throw new Error(
-        `${translationId} does not include ${contentBookName(passage.book, books)}.`
+        `${translationId} does not include ${contentBookName(book, books)}.`
       );
     }
-    if (
-      passage.endChapter !== undefined &&
-      passage.endChapter !== passage.chapter
-    ) {
+    if (endChapter !== undefined && endChapter !== chapter) {
       throw new Error(
         `"${query.trim()}" spans more than one chapter. Ask for one chapter at a time.`
       );
     }
-    let verses: string | null = null;
-    if (passage.verse !== undefined) {
-      verses =
-        passage.endVerse !== undefined && passage.endVerse !== passage.verse
-          ? `${passage.verse}-${passage.endVerse}`
-          : `${passage.verse}`;
-    }
-    return [translationId, passage.book, passage.chapter, verses];
+    return [translationId, book, chapter, versesText(parts)];
   });
 }
 
@@ -430,27 +454,25 @@ export function simpleChapterVerses(
     });
 }
 
+/**
+ * The chapter's verses, numbered, limited to `verses` when given: a verse
+ * ("16"), a range ("16-18"), or a list of either ("3-8,20").
+ */
 export function extractVerses(
   simpleChapterJson: unknown,
-  verseRange: string | null
+  verses: string | null
 ): string {
-  let start: number | null = null;
-  let end: number | null = null;
-  if (verseRange) {
-    if (verseRange.includes("-")) {
-      const [a = "", b = ""] = verseRange.split("-", 2);
-      start = parseInt(a, 10);
-      end = parseInt(b, 10);
-    } else {
-      start = end = parseInt(verseRange, 10);
-    }
-  }
+  const ranges = verses?.split(",").map((part) => {
+    const [start = "", end = start] = part.split("-", 2);
+    return [parseInt(start, 10), parseInt(end, 10)] as const;
+  });
 
   const lines: string[] = [];
   for (const item of simpleChapterVerses(simpleChapterJson)) {
     const num = item.number;
-    if (start !== null && (num < start || num > (end as number))) continue;
-
+    if (ranges && !ranges.some(([start, end]) => num >= start && num <= end)) {
+      continue;
+    }
     lines.push(`${num}. ${item.text.trim()}`);
   }
 

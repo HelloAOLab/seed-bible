@@ -578,9 +578,15 @@ describe("reading references", () => {
     );
   });
 
-  // Known gap (#2336): the app's parser needs a chapter.
-  it.fails("reads a book on its own as its first chapter", async () => {
+  it("reads a book on its own as its first chapter", async () => {
     expect(await ids("Jude")).toEqual(["BSB:JUD:1:"]);
+    expect(await ids("Romans")).toEqual(["BSB:ROM:1:"]);
+    expect(await ids("Phil")).toEqual(["BSB:PHP:1:", "BSB:PHM:1:"]);
+  });
+
+  it("doesn’t read a short word on its own as a book", async () => {
+    expect(await ids("a")).toEqual([]);
+    expect(await ids("Ph")).toEqual([]);
   });
 
   it("reads accented book names in the translation’s language", async () => {
@@ -646,16 +652,19 @@ describe("reading references", () => {
     expect(text).not.toContain(ROMANS_9[3]);
   });
 
-  // Known gap (#2336): the app's parser doesn't read verse lists.
-  it.fails("reads every part of a verse list", async () => {
-    const { text } = await callJson("fetchVerse", {
+  it("reads every part of a verse list", async () => {
+    const { id, title, text } = await callJson("fetchVerse", {
       reference: "1 Corinthians 15:3-8, 20",
     });
 
-    for (const n of [3, 4, 5, 6, 7, 8, 20]) {
-      expect(text).toContain(FIRST_CORINTHIANS_15[n]);
-    }
-    expect(text).not.toContain(FIRST_CORINTHIANS_15[9]);
+    expect(id).toBe("BSB:1CO:15:3-8,20");
+    expect(title).toBe("1CO 15:3-8,20 (BSB)");
+    expect(text).toBe(
+      [3, 4, 5, 6, 7, 8, 20]
+        .map((n) => `${n}. ${FIRST_CORINTHIANS_15[n]}`)
+        .join("\n")
+    );
+    expect((await callJson("fetchChapter", { id })).text).toBe(text);
   });
 
   it("reads the examples the tool descriptions give", async () => {

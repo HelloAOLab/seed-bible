@@ -1,5 +1,7 @@
 import {
+  matchTypedBookName,
   parseSingleVerseReference,
+  parseVerseListCandidates,
   parseVerseReferenceCandidates,
 } from "@packages/seed-bible/seed-bible/managers/parseVerseReference";
 import type { TranslationBook } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
@@ -478,5 +480,83 @@ describe("parseSingleVerseReference with optional translation books", () => {
   it("returns null for a fully unknown localized name", () => {
     expect(parseSingleVerseReference("Nopeón 1", spaBooks)).toBeNull();
     expect(parseVerseReferenceCandidates("Nopeón 1", spaBooks)).toEqual([]);
+  });
+});
+
+describe("parseVerseListCandidates", () => {
+  it("reads more verses of the same chapter after a comma", () => {
+    expect(parseVerseListCandidates("John 3:16-18, 21", BOOKS)).toEqual([
+      [
+        { bookId: "JHN", chapter: 3, verse: 16, endVerse: 18 },
+        { bookId: "JHN", chapter: 3, verse: 21 },
+      ],
+    ]);
+    expect(parseVerseListCandidates("1 John 1:1,3,5 - 7", BOOKS)).toEqual([
+      [
+        { bookId: "1JN", chapter: 1, verse: 1 },
+        { bookId: "1JN", chapter: 1, verse: 3 },
+        { bookId: "1JN", chapter: 1, verse: 5, endVerse: 7 },
+      ],
+    ]);
+  });
+
+  it("reads a list after the one-chapter shorthand", () => {
+    expect(parseVerseListCandidates("Jude 3, 5", BOOKS)).toEqual([
+      [
+        { bookId: "JUD", chapter: 1, verse: 3 },
+        { bookId: "JUD", chapter: 1, verse: 5 },
+      ],
+    ]);
+  });
+
+  it("gives each book a shortened name could mean its own list", () => {
+    expect(parseVerseListCandidates("Phil 1:1, 3", BOOKS)).toEqual([
+      [
+        { bookId: "PHP", chapter: 1, verse: 1 },
+        { bookId: "PHP", chapter: 1, verse: 3 },
+      ],
+      [
+        { bookId: "PHM", chapter: 1, verse: 1 },
+        { bookId: "PHM", chapter: 1, verse: 3 },
+      ],
+    ]);
+  });
+
+  it("reads a reference without a list as one part", () => {
+    expect(parseVerseListCandidates("Genesis 1:1-2:3", BOOKS)).toEqual([
+      [{ bookId: "GEN", chapter: 1, verse: 1, endChapter: 2, endVerse: 3 }],
+    ]);
+    expect(parseVerseListCandidates("John 3", BOOKS)).toEqual([
+      [{ bookId: "JHN", chapter: 3 }],
+    ]);
+  });
+
+  it("reads no list after a chapter or a range across chapters", () => {
+    // The numbers after "John 3" could be chapters, and "3,16" is how some
+    // languages write 3:16.
+    expect(parseVerseListCandidates("John 3, 5", BOOKS)).toEqual([]);
+    expect(parseVerseListCandidates("John 3,16", BOOKS)).toEqual([]);
+    expect(parseVerseListCandidates("Genesis 1:1-2:3, 5", BOOKS)).toEqual([]);
+  });
+
+  it("returns nothing for an unknown book", () => {
+    expect(parseVerseListCandidates("Nope 1:1, 3", BOOKS)).toEqual([]);
+  });
+});
+
+describe("matchTypedBookName", () => {
+  it("prefers an exact name, then every prefix, then English names", () => {
+    expect(matchTypedBookName("jude", BOOKS)).toEqual([
+      { bookId: "JUD", book: BOOKS.find((b) => b.id === "JUD") },
+    ]);
+    expect(matchTypedBookName("Phil", BOOKS).map((m) => m.bookId)).toEqual([
+      "PHP",
+      "PHM",
+    ]);
+    // Not in BOOKS, but an English name.
+    expect(matchTypedBookName("Romans", BOOKS)).toEqual([
+      { bookId: "ROM", book: undefined },
+    ]);
+    expect(matchTypedBookName("Nope", BOOKS)).toEqual([]);
   });
 });
