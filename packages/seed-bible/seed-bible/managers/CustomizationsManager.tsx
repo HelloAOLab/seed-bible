@@ -55,6 +55,7 @@ import {
   withoutEmptyAboutParts,
   type BrandAbout,
 } from "./customizationModel";
+import type { TodayLayout } from "./todayLayout";
 
 export * from "./customizationModel";
 
@@ -549,6 +550,8 @@ export interface CustomizationsManager {
    * `parseWebsiteUrl` and an email from `parseEmailAddress`.
    */
   updateEditingAbout: (changes: Partial<BrandAbout>) => void;
+  /** Replaces the draft's Today screen layout; build it with the helpers in `todayLayout.ts`. */
+  updateEditingTodayLayout: (layout: TodayLayout) => void;
   /**
    * Points the open draft at a content library record (or at none), and
    * saves it right away: the library already exists by then, so the pointer
@@ -1729,6 +1732,19 @@ export function createCustomizationsManager(
     editingCustomization.value = {
       ...rest,
       ...(about ? { about } : {}),
+      updatedAt: Date.now(),
+    };
+    scheduleAutoSave();
+  };
+
+  const updateEditingTodayLayout = (layout: TodayLayout): void => {
+    const current = editingCustomization.value;
+    if (!current) {
+      return;
+    }
+    editingCustomization.value = {
+      ...current,
+      todayLayout: layout,
       updatedAt: Date.now(),
     };
     scheduleAutoSave();
@@ -2983,6 +2999,7 @@ export function createCustomizationsManager(
     updateEditingDefaultTranslationId,
     updateEditingWebsiteUrl,
     updateEditingAbout,
+    updateEditingTodayLayout,
     setEditingContentRecordName,
     removeEditingLogo,
     addEditingVariant,

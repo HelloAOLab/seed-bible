@@ -1,0 +1,404 @@
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
+import { TodayPane } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
+import type { ReadingHistoryState } from "@packages/seed-bible/seed-bible/managers/TodayReadingHistory";
+import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
+import type { ActiveContentLibrary } from "@packages/seed-bible/seed-bible/managers/CustomContentManager";
+import type {
+  ReadingPlan,
+  ReadingPlanProgress,
+} from "@packages/seed-bible/seed-bible/managers/ReadingPlansManager";
+import type { ContentRecentEntry } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
+import {
+  localDateKey,
+  type TodayLayout,
+} from "@packages/seed-bible/seed-bible/managers/todayLayout";
+import {
+  churchSourcesStub,
+  loginWithName,
+  todayScreenPropsStub,
+  todayStub,
+} from "../../testUtils/todayStubs";
+
+vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
+  const { mockI18nManager } = await import("../../testUtils/mockI18n");
+  return mockI18nManager();
+});
+
+// The built-in sections have tests of their own; here they only mark where
+// the layout put them.
+vi.mock("@packages/seed-bible/seed-bible/components/TodayPane/Welcome", () => ({
+  Welcome: () => <div data-testid="welcome" />,
+}));
+vi.mock("@packages/seed-bible/seed-bible/components/TodayPane/Header", () => ({
+  Header: () => <div data-testid="header" />,
+}));
+vi.mock(
+  "@packages/seed-bible/seed-bible/components/TodayPane/ResumeReadingSection",
+  () => ({ ResumeReadingSection: () => <div data-testid="section-resume" /> })
+);
+vi.mock(
+  "@packages/seed-bible/seed-bible/components/TodayPane/BookmarksSection",
+  () => ({ BookmarksSection: () => <div data-testid="section-bookmarks" /> })
+);
+vi.mock(
+  "@packages/seed-bible/seed-bible/components/TodayPane/SearchSection",
+  () => ({ SearchSection: () => <div data-testid="section-search" /> })
+);
+vi.mock(
+  "@packages/seed-bible/seed-bible/components/TodayPane/SocialSection",
+  () => ({ SocialSection: () => <div data-testid="section-social" /> })
+);
+vi.mock(
+  "@packages/seed-bible/seed-bible/components/TodayPane/VerseOfTheDaySection",
+  () => ({
+    VerseOfTheDaySection: () => <div data-testid="section-verse-of-the-day" />,
+  })
+);
+
+const TODAY = localDateKey(new Date());
+
+function branding(todayLayout?: TodayLayout): SeedBibleCustomization {
+  return {
+    id: "customization_cedar",
+    name: "Cedar Hill",
+    todayLayout,
+  } as SeedBibleCustomization;
+}
+
+function recent(
+  itemId: string,
+  categoryIds: string[],
+  reference?: ContentRecentEntry["reference"]
+): ContentRecentEntry {
+  return {
+    itemId,
+    url: `https://example.org/${itemId}`,
+    mediaKind: "video",
+    title: itemId,
+    categoryIds,
+    ...(reference ? { reference } : {}),
+    createdAt: 1,
+  };
+}
+
+const library: ActiveContentLibrary = {
+  recordName: "seedbible-content-1",
+  categories: [
+    { id: "sermons", name: "Sermons" },
+    { id: "articles", name: "Articles" },
+  ] as ActiveContentLibrary["categories"],
+  recent: [
+    recent("Living Water", ["sermons"], {
+      book: "JHN",
+      chapter: 4,
+      verse: 1,
+      endVerse: 26,
+    }),
+    recent("A blog post", ["articles"]),
+    recent("Come and See", ["sermons"], { book: "JHN", chapter: 1 }),
+    recent("The Word", ["sermons"], { book: "JHN", chapter: 1 }),
+  ],
+};
+
+const plan = {
+  recordName: "rec",
+  address: "plan1",
+  title: "Advent: The Coming King",
+  description: "Twenty-four short readings.",
+} as ReadingPlan;
+
+describe("Church sections on Today", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    localStorage.clear();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    act(() => render(null, container));
+    container.remove();
+  });
+
+  function setup(
+    layout: TodayLayout | undefined,
+    options: {
+      history?: ReadingHistoryState["status"];
+      progresses?: ReadingPlanProgress[];
+      library?: ActiveContentLibrary | null;
+    } = {}
+  ) {
+    const status = options.history ?? "ready";
+    const props = todayScreenPropsStub({
+      today: todayStub({
+        readingHistory: signal<ReadingHistoryState>(
+          status === "ready"
+            ? { status, lastReading: { bookId: "JHN", chapter: 3 } }
+            : { status }
+        ),
+        bookNames: signal(new Map([["JHN", "John"]])),
+      }),
+      login: loginWithName("Tester"),
+      customization: signal(branding(layout)),
+      church: churchSourcesStub({
+        contentLibrary: signal(
+          options.library === undefined ? library : options.library
+        ),
+        getReadingPlan: (locator) =>
+          signal(locator === "rec.plan1" ? plan : null),
+        readingPlanProgresses: signal(options.progresses ?? []),
+      }),
+    });
+    act(() => render(<TodayPane {...props} />, container));
+    return props;
+  }
+
+  const q = (sel: string) => container.querySelector(sel);
+  const text = () => container.textContent ?? "";
+  const order = () =>
+    [...container.querySelectorAll("[data-testid^='section-']")].map((el) =>
+      el.getAttribute("data-testid")
+    );
+
+  it("keeps Seed Bible's own layout for a branding without one", () => {
+    setup(undefined);
+    expect(order()).toEqual([
+      "section-resume",
+      "section-verse-of-the-day",
+      "section-search",
+      "section-social",
+    ]);
+    expect(q(".sb-today-church-group")).toBeNull();
+  });
+
+  it("puts the built-in sections in the branding's order and leaves out hidden ones", () => {
+    setup([
+      { type: "search" },
+      { type: "resume" },
+      { type: "churchGroup", collapsible: true, sections: [] },
+      { type: "verseOfTheDay", hidden: true },
+      { type: "bookmarks" },
+      { type: "friends" },
+    ]);
+    expect(order()).toEqual([
+      "section-search",
+      "section-resume",
+      "section-social",
+    ]);
+    // An empty group leaves no stray heading.
+    expect(q(".sb-today-church-group")).toBeNull();
+  });
+
+  it("shows the church group with its sections, and remembers when it's folded away", () => {
+    const layout: TodayLayout = [
+      { type: "resume" },
+      {
+        type: "churchGroup",
+        collapsible: true,
+        sections: [
+          {
+            id: "a",
+            type: "announcement",
+            title: "Christmas services",
+            body: "Dec 24 at 5 and 7 PM",
+            buttonLabel: "Get tickets",
+            buttonUrl: "https://example.org/christmas",
+          },
+        ],
+      },
+    ];
+    setup(layout);
+    expect(q(".sb-today-church-group-heading")!.textContent).toBe(
+      "From Cedar Hill"
+    );
+    expect(text()).toContain("Christmas services");
+    expect(
+      container
+        .querySelector<HTMLAnchorElement>(".sb-today-announcement a")!
+        .getAttribute("href")
+    ).toBe("https://example.org/christmas");
+
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          "[aria-label='Hide church sections']"
+        )!
+        .click()
+    );
+    expect(text()).not.toContain("Christmas services");
+
+    // Opening Today again keeps it folded.
+    act(() => render(null, container));
+    setup(layout);
+    expect(q(".sb-today-church-group-heading")).not.toBeNull();
+    expect(text()).not.toContain("Christmas services");
+  });
+
+  it("shows an announcement only within its dates, and not again once dismissed", () => {
+    const layout: TodayLayout = [
+      {
+        type: "churchGroup",
+        collapsible: false,
+        sections: [
+          {
+            id: "old",
+            type: "announcement",
+            title: "Easter",
+            endDate: "2000-01-01",
+          },
+          {
+            id: "now",
+            type: "announcement",
+            title: "Christmas",
+            startDate: TODAY,
+            endDate: TODAY,
+          },
+        ],
+      },
+    ];
+    setup(layout);
+    expect(text()).not.toContain("Easter");
+    expect(text()).toContain("Christmas");
+    // Not collapsible, so no fold button.
+    expect(q("[aria-label='Hide church sections']")).toBeNull();
+
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          "[aria-label='Dismiss announcement']"
+        )!
+        .click()
+    );
+    expect(q(".sb-today-church-group")).toBeNull();
+    act(() => render(null, container));
+    setup(layout);
+    expect(text()).not.toContain("Christmas");
+  });
+
+  it("lists the newest items of one category, opening each at its passage", () => {
+    const props = setup([
+      {
+        type: "churchGroup",
+        collapsible: true,
+        sections: [
+          { id: "r", type: "recentContent", categoryId: "sermons", count: 2 },
+        ],
+      },
+    ]);
+    // The category's name stands in for a heading the church didn't write.
+    expect(q(".sb-today-recent-content h5")!.textContent).toBe("Sermons");
+    const items = [
+      ...container.querySelectorAll(".sb-today-recent-content-text"),
+    ].map((item) => item.textContent);
+    expect(items).toEqual(["Living WaterJohn 4:1–26", "Come and SeeJohn 1"]);
+
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(".sb-today-recent-content-item")!
+        .click()
+    );
+    expect(props.onOpenPassage).toHaveBeenCalledWith({
+      bookId: "JHN",
+      chapter: 4,
+      verse: 1,
+    });
+  });
+
+  it("links an item about no passage to its own page", () => {
+    setup([
+      {
+        type: "churchGroup",
+        collapsible: true,
+        sections: [
+          { id: "r", type: "recentContent", categoryId: "articles", count: 3 },
+        ],
+      },
+    ]);
+    const link = container.querySelector<HTMLAnchorElement>(
+      "a.sb-today-recent-content-item"
+    )!;
+    expect(link.href).toBe("https://example.org/A%20blog%20post");
+    expect(link.target).toBe("_blank");
+  });
+
+  it("leaves out a recent section with nothing in it", () => {
+    setup(
+      [
+        {
+          type: "churchGroup",
+          collapsible: true,
+          sections: [{ id: "r", type: "recentContent", count: 3 }],
+        },
+      ],
+      { library: null }
+    );
+    expect(q(".sb-today-church-group")).toBeNull();
+  });
+
+  it("features the church's plan, offering to start it or carry on", () => {
+    const layout: TodayLayout = [
+      {
+        type: "churchGroup",
+        collapsible: true,
+        sections: [
+          { id: "p", type: "readingPlan", planLocator: "rec.plan1" },
+          { id: "missing", type: "readingPlan", planLocator: "rec.gone" },
+        ],
+      },
+    ];
+    const props = setup(layout);
+    expect(text()).toContain("Advent: The Coming King");
+    expect(container.querySelectorAll(".sb-today-reading-plan")).toHaveLength(
+      1
+    );
+    const start = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Start the plan"
+    )!;
+    act(() => start.click());
+    expect(props.church.onOpenReadingPlan).toHaveBeenCalledWith(plan);
+
+    act(() => render(null, container));
+    setup(layout, {
+      progresses: [
+        {
+          id: "progress",
+          planId: "rp_rec_plan1",
+          recordName: "me",
+          userId: "u1",
+          selfPaced: false,
+          startedAtMs: 1,
+          sessions: [],
+          percentComplete: 0.25,
+          totalSessions: 4,
+          totalReadings: 4,
+          createdAtMs: 1,
+          updatedAtMs: 1,
+        },
+      ],
+    });
+    expect(text()).toContain("Continue the plan");
+    expect(q("[role='progressbar']")!.getAttribute("aria-valuenow")).toBe("25");
+  });
+
+  it("shows the church's sections to a first-time visitor on the Welcome screen", () => {
+    setup(
+      [
+        { type: "resume" },
+        {
+          type: "churchGroup",
+          collapsible: true,
+          sections: [
+            { id: "a", type: "announcement", title: "Welcome, friend" },
+          ],
+        },
+      ],
+      { history: "empty" }
+    );
+    expect(q("[data-testid='welcome']")).not.toBeNull();
+    expect(text()).toContain("Welcome, friend");
+    expect(order()).toEqual([]);
+  });
+});
