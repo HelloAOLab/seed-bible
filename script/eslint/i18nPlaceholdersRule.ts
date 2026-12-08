@@ -28,21 +28,29 @@ function readPlaceholders(text: string): {
 }
 
 /**
- * Compares a translation's placeholders with the English string's. A plural
- * form may leave out `{{count}}` ("One note"), since i18next always passes it.
+ * Compares a translation's placeholders with the English string's.
+ * `pluralForm` is the key's plural suffix (`"one"`, `"few"`), or null.
  *
  * Exported for tests.
  */
 export function findPlaceholderProblems(
   english: string,
   translation: string,
-  isPluralForm: boolean
+  pluralForm: string | null
 ): PlaceholderProblem[] {
   const en = readPlaceholders(english);
   const tr = readPlaceholders(translation);
-  if (isPluralForm) {
-    en.names.delete("count");
-    tr.names.delete("count");
+  if (pluralForm !== null) {
+    // i18next passes `count` to every plural form, so any form may use it.
+    if (!en.names.has("count")) {
+      tr.names.delete("count");
+    }
+    // These forms can say their number in words ("One note", an Arabic
+    // dual). The rest cover many numbers, so they need the digit.
+    if (/^(zero|one|two)$/.test(pluralForm)) {
+      en.names.delete("count");
+      tr.names.delete("count");
+    }
   }
 
   const problems: PlaceholderProblem[] = [];
@@ -110,10 +118,14 @@ function readEnglishFile(filePath: string): Map<string, string> | null {
   if (cached?.mtimeMs === mtimeMs) {
     return cached.values;
   }
-  const json = JSON.parse(fs.readFileSync(filePath, "utf8")) as Record<
-    string,
-    unknown
-  >;
+  let json: Record<string, unknown>;
+  try {
+    json = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    // Mid-edit en.json: its own lint run reports the parse error once,
+    // rather than this rule throwing for every locale file.
+    return null;
+  }
   const values = new Map<string, string>();
   for (const [key, value] of Object.entries(json)) {
     if (typeof value === "string") {
@@ -169,7 +181,7 @@ const i18nPlaceholdersRule = createRule<Options, MessageIds>({
         for (const problem of findPlaceholderProblems(
           englishText,
           member.value.value,
-          PLURAL_SUFFIX.test(key)
+          key.match(PLURAL_SUFFIX)?.[1] ?? null
         )) {
           context.report({
             node: member.value,

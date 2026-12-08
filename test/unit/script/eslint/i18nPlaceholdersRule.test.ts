@@ -1,5 +1,8 @@
 import { RuleTester, type ESLint, type Rule } from "eslint";
 import json from "@eslint/json";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import i18nPlaceholdersRule, {
   findPlaceholderProblems,
 } from "../../../../script/eslint/i18nPlaceholdersRule";
@@ -10,7 +13,7 @@ describe("findPlaceholderProblems", () => {
       findPlaceholderProblems(
         "{{matched}} of {{count}} videos were matched to a passage.",
         "{{count}} में से {{matched}} वीडियो एक अंश से मेल खाते थे।",
-        false
+        null
       )
     ).toEqual([]);
   });
@@ -20,19 +23,18 @@ describe("findPlaceholderProblems", () => {
       findPlaceholderProblems(
         "Compare {{passages, list}} by {{- author}}",
         "Comparer {{passages, list}} de {{- author}}",
-        false
+        null
       )
     ).toEqual([]);
   });
 
-  // The 12 locales fixed in 36e605d41 had the right names but extra braces
-  // around them, so comparing names alone misses this.
+  // Every name is right here, so only counting braces catches it.
   it("flags placeholders wrapped in extra braces", () => {
     expect(
       findPlaceholderProblems(
         "{{matched}} of {{count}} videos were matched to a passage.",
         "{{ {{count}} {{matched}} }} वीडियो एक पैराग्राफ से मेल खाते थे।",
-        false
+        null
       )
     ).toEqual([{ messageId: "stray_brace" }]);
   });
@@ -42,7 +44,7 @@ describe("findPlaceholderProblems", () => {
       findPlaceholderProblems(
         "Day {{day}} of {{total}}",
         "{{total}} में से {{day}} }",
-        false
+        null
       )
     ).toEqual([{ messageId: "stray_brace" }]);
   });
@@ -52,7 +54,7 @@ describe("findPlaceholderProblems", () => {
       findPlaceholderProblems(
         'Type {"key": "value"} for {{name}}',
         'Tippe {"key": "value"} für {{name}}',
-        false
+        null
       )
     ).toEqual([]);
   });
@@ -62,7 +64,7 @@ describe("findPlaceholderProblems", () => {
       findPlaceholderProblems(
         "Add {{name}} as a friend on {{brand}}",
         "Ajouter {{name}} comme ami",
-        false
+        null
       )
     ).toEqual([{ messageId: "missing_placeholder", name: "brand" }]);
   });
@@ -72,7 +74,7 @@ describe("findPlaceholderProblems", () => {
       findPlaceholderProblems(
         "Recording: {{seconds}} of {{max}} seconds",
         "रिकॉर्डिंग: {{max}} सेकंड में से {{सेकंड}}",
-        false
+        null
       )
     ).toEqual([
       { messageId: "missing_placeholder", name: "seconds" },
@@ -80,9 +82,44 @@ describe("findPlaceholderProblems", () => {
     ]);
   });
 
-  it("lets a plural form leave out the count", () => {
+  it("lets a _one form say its number in words", () => {
     expect(
-      findPlaceholderProblems("{{count}} notes", "Одна заметка", true)
+      findPlaceholderProblems("{{count}} notes", "Одна заметка", "one")
+    ).toEqual([]);
+  });
+
+  it("lets a _two form say its number in words", () => {
+    expect(
+      findPlaceholderProblems("{{count}} notes", "ملاحظتان", "two")
+    ).toEqual([]);
+  });
+
+  it("flags an _other form that leaves out the count", () => {
+    expect(
+      findPlaceholderProblems("{{count}} themes", "Thèmes", "other")
+    ).toEqual([{ messageId: "missing_placeholder", name: "count" }]);
+  });
+
+  it("flags a _few form that leaves out the count", () => {
+    expect(
+      findPlaceholderProblems("{{count}} verses", "Несколько стихов", "few")
+    ).toEqual([{ messageId: "missing_placeholder", name: "count" }]);
+  });
+
+  it("lets a plural form show a count English words differently", () => {
+    expect(
+      findPlaceholderProblems(
+        "The save in another folder will stay there.",
+        "{{count}} сохранение в другой папке останется там.",
+        "one"
+      )
+    ).toEqual([]);
+    expect(
+      findPlaceholderProblems(
+        "Saves in other folders will stay there.",
+        "{{count}} сохранения в других папках останутся там.",
+        "few"
+      )
     ).toEqual([]);
   });
 
@@ -91,9 +128,19 @@ describe("findPlaceholderProblems", () => {
       findPlaceholderProblems(
         "Filed {{count}} items under {{category}}.",
         "Un élément classé.",
-        true
+        "one"
       )
     ).toEqual([{ messageId: "missing_placeholder", name: "category" }]);
+  });
+
+  it("checks a non-plural key's count like any other placeholder", () => {
+    expect(
+      findPlaceholderProblems(
+        "{{count}} of {{max}} characters",
+        "{{max}}",
+        null
+      )
+    ).toEqual([{ messageId: "missing_placeholder", name: "count" }]);
   });
 });
 
@@ -112,6 +159,22 @@ RuleTester.it = it;
 
 const manifest = (translations: Record<string, Record<string, string>>) =>
   JSON.stringify({ id: "verse-art", translations }, null, 2);
+
+// A locale file is checked against the en.json beside it on disk.
+const localeDir = (english: string): string => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "i18n-placeholders-"));
+  fs.writeFileSync(path.join(dir, "en.json"), english);
+  return dir;
+};
+const goodEnglishDir = localeDir(
+  JSON.stringify({ "plan-day-of": "Day {{day}} of {{total}}" })
+);
+const brokenEnglishDir = localeDir('{ "plan-day-of": "Day {{day}}", }');
+
+afterAll(() => {
+  fs.rmSync(goodEnglishDir, { recursive: true, force: true });
+  fs.rmSync(brokenEnglishDir, { recursive: true, force: true });
+});
 
 ruleTester.run("translation-placeholders", rule, {
   valid: [
@@ -134,11 +197,27 @@ ruleTester.run("translation-placeholders", rule, {
       }),
     },
     {
+      name: "a locale file whose en.json doesn't parse is skipped, not a crash",
+      filename: path.join(brokenEnglishDir, "hi.json"),
+      code: JSON.stringify({ "plan-day-of": "{ {{total}} }" }),
+    },
+    {
       name: "a key English doesn't have is left to the incomplete-translations rule",
       code: manifest({ en: {}, es: { old: "{ {{x}}" } }),
     },
   ],
   invalid: [
+    {
+      name: "stray braces in a locale file, checked against the en.json beside it",
+      filename: path.join(goodEnglishDir, "hi.json"),
+      code: JSON.stringify({ "plan-day-of": "{{total}} में से {{day}} }" }),
+      errors: [
+        {
+          messageId: "stray_brace",
+          data: { key: "plan-day-of", locale: "hi", name: "" },
+        },
+      ],
+    },
     {
       name: "stray braces in an extension's translation",
       code: manifest({

@@ -136,8 +136,8 @@ describe("getTranslationCallKey", () => {
     ]);
   });
 
-  // Keys only reached through i18n.t used to look unused, and the
-  // auto-fixable unused-keys rule would delete them from en.json.
+  // A key missed here looks unused, and the unused-keys rule's auto-fix
+  // deletes it from en.json.
   it("collects keys from i18n.t() calls on any i18n object", () => {
     expect(
       extractCallKeys(`

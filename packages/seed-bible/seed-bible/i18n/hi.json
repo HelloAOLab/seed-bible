@@ -1225,7 +1225,7 @@
   "friend-link-meta-description": "{{name}} {{brand}} पर आपका मित्र बनना चाहता है",
   "friend-link-title": "{{brand}} पर {{name}} को मित्र के रूप में जोड़ें",
   "testament": "नियम",
-  "text-field-count": "{{count}} में से {{max}} अक्षर",
+  "text-field-count": "{{max}} में से {{count}} अक्षर",
   "set-as-light-default-variant": "प्रकाश डिफ़ॉल्ट के रूप में सेट करें",
   "set-as-dark-default-variant": "डिफ़ॉल्ट रूप से गहरे रंग के रूप में सेट करें",
   "light-default-variant": "लाइट डिफ़ॉल्ट",
