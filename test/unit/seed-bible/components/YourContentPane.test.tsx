@@ -2635,6 +2635,64 @@ describe("YourContentPane", () => {
     });
   });
 
+  describe("a note's translation", () => {
+    const kjvNote = (): Annotation => ({
+      ...annotation("a", "<p>note</p>", 5),
+      translationId: "arb_vdv",
+    });
+
+    it("quotes the verse in the translation the note was written in, and names it", () => {
+      const { state } = createState({
+        annotations: [kjvNote()],
+        translations: [translation("arb_vdv", "VDV")],
+      });
+      renderPane(state);
+
+      expect(state.today.getVerseText).toHaveBeenCalledWith(
+        "arb_vdv",
+        "GEN",
+        1,
+        5
+      );
+      expect(
+        container.querySelector(".sb-content-quote-translation")?.textContent
+      ).toBe("VDV");
+    });
+
+    it("opens the passage in the note's translation", () => {
+      const { state } = createState({
+        annotations: [kjvNote()],
+        translations: [translation("arb_vdv", "VDV")],
+      });
+      renderPane(state);
+
+      act(() => {
+        (
+          container.querySelector(".sb-content-quote") as HTMLButtonElement
+        ).click();
+      });
+
+      expect(onOpenPassage).toHaveBeenCalledWith({
+        bookId: "GEN",
+        chapter: 1,
+        verse: 5,
+        translationId: "arb_vdv",
+      });
+    });
+
+    it("quotes an older note that names no translation in the default one, untagged", () => {
+      const { state } = createState({
+        annotations: [annotation("a", "<p>note</p>", 5)],
+      });
+      renderPane(state);
+
+      expect(state.today.getVerseText).toHaveBeenCalledWith("BSB", "GEN", 1, 5);
+      expect(
+        container.querySelector(".sb-content-quote-translation")
+      ).toBeNull();
+    });
+  });
+
   describe("replies", () => {
     function reply(replyToUserId: string): Annotation {
       const base = annotation("r", "<p>Agreed</p>", 5);

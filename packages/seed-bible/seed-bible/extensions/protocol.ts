@@ -398,6 +398,8 @@ export interface SandboxHighlight {
 /** A note on a chapter (`sb.notes.list`). */
 export interface SandboxNote {
   id: string;
+  /** The translation it was written in; null for notes that don't say. */
+  translationId: string | null;
   /** The verses it's attached to; null for the whole chapter. */
   verses: number[] | null;
   /** The note as plain text. */
@@ -934,6 +936,8 @@ export interface SandboxMethods {
   };
   "notes.create": {
     params: {
+      /** The translation the note is about. Left out, the note names none. */
+      translationId?: string;
       bookId: string;
       chapter: number;
       verses?: number[];

@@ -47,6 +47,10 @@
   - Everyone who can edit the Custom Branding can see them.
 - See the extensions you've published to your account under Extensions in Your content, where you can share a link that offers to install one, or unpublish it. ([#2306](https://github.com/HelloAOLab/seed-bible/pull/2306))
   - Unpublishing stops its link working, so anyone who installed it loses it the next time they open Seed Bible.
+- Show which translation a note was written in, beside the note in Discover, the verse sheet, the editor, Your content and the friends' feed. Notes still show in every translation.
+  - Your content quotes a note's verse in the note's own translation instead of your default one.
+  - A reply takes the translation of the note it answers; notes written before this show no translation.
+  - Extensions can say which translation a note they add is about.
 
 ### 🔧 Changed
 

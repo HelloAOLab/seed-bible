@@ -47,6 +47,7 @@ function note(id: string, time: number): CommunityFeedItem {
     userId: "me",
     bookId: "JHN",
     chapter: 1,
+    translationId: null,
     verses: [1],
     html: "<p>note</p>",
     isReply: false,

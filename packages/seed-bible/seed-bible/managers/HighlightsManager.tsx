@@ -906,7 +906,7 @@ export function createHighlightsManager(
 
     if (!store) {
       await os.recordData(entry.owner, address, payload, {
-        marker: highlightsSyncDomain.marker(address, payload),
+        markers: highlightsSyncDomain.markers(address, payload),
       });
       return;
     }
@@ -1223,7 +1223,8 @@ export const highlightsSyncDomain: SyncDomain<ChapterHighlights> = {
     canonicalize(normalizeHighlights(b.highlights)),
   // The chapter is the record, so it is its own collection.
   collection: (address) => address,
-  marker: (address) =>
+  markers: (address) => [
     `publicRead:highlights/${translationIdFromAddress(address)}`,
+  ],
   merge: mergeChapterHighlights,
 };

@@ -226,7 +226,7 @@ describe("bookmarks", () => {
         USER_ID,
         "readingBookmarks",
         { bookmarks: state.bookmarks.bookmarks.value },
-        { marker: "publicRead" }
+        { markers: ["publicRead"] }
       );
     });
 

@@ -676,6 +676,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
             modals={state.modals}
             toast={state.app.toast}
             login={state.login}
+            bibleData={state.bibleData}
             friends={state.friends}
             tabs={state.tabs}
             discover={state.discover}

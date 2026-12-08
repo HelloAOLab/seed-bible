@@ -607,17 +607,25 @@ export function CasualOSManager(
       recordKey: string,
       address: string,
       data: unknown,
-      options: { marker?: string }
+      options: { marker?: string; markers?: string[] }
     ) => {
+      // The server replaces a record's markers with whatever is sent, so an
+      // empty list would leave the record unreadable; send none instead.
+      const markers =
+        options.markers && options.markers.length > 0
+          ? options.markers
+          : options.marker
+            ? [options.marker]
+            : undefined;
       console.log(
-        `Recording data for record ${recordKey} at address ${address} with marker ${options.marker}:`,
+        `Recording data for record ${recordKey} at address ${address} with markers ${markers?.join(", ")}:`,
         data
       );
       return await client.recordData({
         recordKey,
         address,
         data,
-        markers: options.marker ? [options.marker] : undefined,
+        markers,
       });
     },
 

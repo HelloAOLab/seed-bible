@@ -76,6 +76,7 @@ export function DiscoverPane(props: DiscoverPaneProps) {
           annotations.runAfterLeavingAnnotationEditor(close);
         }}
         login={state.login}
+        bibleData={state.bibleData}
       />
     );
   }
