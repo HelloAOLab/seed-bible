@@ -37,7 +37,12 @@ SEED_BIBLE_ORIGIN = "https://alpha.seedbible.org"
 # ─── production (main) ──────────────────────────────────────────────────────
 
 # Keeps the name it had when it was deployed from HelloAOLab/bible-api, so
-# its URL doesn't change.
+# its old workers.dev URL keeps working.
+#
+# Served publicly at https://mcp.seedbible.io, a custom domain attached in
+# the Cloudflare dashboard rather than here: a `routes` entry would make
+# every CD deploy need permission over the seedbible.io zone. Recreating the
+# worker or moving it to another account means attaching the domain again.
 [env.production]
 name = "free-use-bible-mcp"
 

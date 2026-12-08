@@ -51,7 +51,7 @@ On the authorize page the person enters their email, Seed Bible emails them a co
 
 Seed Bible's records server checks that a sign-in code is entered from the same IP address that asked for it. Both steps run on this server, so that holds whenever the server's outgoing IP address stays the same between them.
 
-The server speaks the Streamable HTTP transport at `/mcp` and runs statelessly on Cloudflare Workers. The production deployment keeps the name it had in `HelloAOLab/bible-api`, `free-use-bible-mcp`, so it's still served at `https://free-use-bible-mcp.ao-lab.workers.dev/mcp` when deployed to the same Cloudflare account.
+The server speaks the Streamable HTTP transport at `/mcp` and runs statelessly on Cloudflare Workers. Its public address is `https://mcp.seedbible.io/mcp`. The production deployment also keeps the name it had in `HelloAOLab/bible-api`, `free-use-bible-mcp`, so links to its old address, `https://free-use-bible-mcp.ao-lab.workers.dev/mcp`, still work when it's deployed to the same Cloudflare account.
 
 ## Layout
 
@@ -78,10 +78,12 @@ Tests are in `test/unit/seed-bible-mcp/`, with in-memory stand-ins for the recor
 
 ## Environments
 
-| Environment  | Deployed from | Worker                     | Signs in as / imports through                              |
-| ------------ | ------------- | -------------------------- | ---------------------------------------------------------- |
-| `alpha`      | `develop`     | `free-use-bible-mcp-alpha` | `alpha.seedbible.org`, and the alpha content import worker |
-| `production` | `main`        | `free-use-bible-mcp`       | `seedbible.org`, and the production content import worker  |
+| Environment  | Deployed from | Worker                     | Served at                                     | Signs in as / imports through                              |
+| ------------ | ------------- | -------------------------- | --------------------------------------------- | ---------------------------------------------------------- |
+| `alpha`      | `develop`     | `free-use-bible-mcp-alpha` | `free-use-bible-mcp-alpha.ao-lab.workers.dev` | `alpha.seedbible.org`, and the alpha content import worker |
+| `production` | `main`        | `free-use-bible-mcp`       | `mcp.seedbible.io`                            | `seedbible.org`, and the production content import worker  |
+
+`mcp.seedbible.io` is a custom domain attached to the production worker in the Cloudflare dashboard, not in `wrangler.toml`, so deploys don't touch it and don't need permission over the `seedbible.io` zone. If the worker is ever recreated or moved to another Cloudflare account, attach the domain again there (the worker's Settings → Domains & Routes), or `mcp.seedbible.io` stops answering.
 
 The `deploy-seed-bible-mcp-worker` job in `.github/workflows/cd.yml` deploys it after the app's own checks pass, with the same Cloudflare secrets as the content import worker. It passes `CONTENT_IMPORT_URL` from the `CONTENT_IMPORT_URL` / `CONTENT_IMPORT_ALPHA_URL` variables the app's build uses, so the server and the app share one import worker. Every `wrangler` command takes `--env alpha` or `--env production`.
 
