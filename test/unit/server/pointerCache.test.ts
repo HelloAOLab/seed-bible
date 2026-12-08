@@ -16,7 +16,7 @@ function setup(ttlMs = 1000) {
   let now = 0;
   const reads: { key: string; result: ReturnType<typeof deferred<string>> }[] =
     [];
-  const lookups: boolean[] = [];
+  const lookups: string[] = [];
   const cache = new PointerCache<string>(
     (key) => {
       const result = deferred<string>();
@@ -24,7 +24,7 @@ function setup(ttlMs = 1000) {
       return result.promise;
     },
     ttlMs,
-    (hit) => lookups.push(hit),
+    (result) => lookups.push(result),
     () => now
   );
   return {
@@ -48,7 +48,7 @@ describe("PointerCache", () => {
 
     await expect(a).resolves.toBe("build-1");
     await expect(b).resolves.toBe("build-1");
-    expect(lookups).toEqual([false, false]);
+    expect(lookups).toEqual(["miss", "miss"]);
   });
 
   it("serves an expired pointer at once while one read refreshes it", async () => {
@@ -66,11 +66,11 @@ describe("PointerCache", () => {
     await flush();
     await expect(cache.get("main")).resolves.toBe("build-2");
     expect(reads).toHaveLength(2);
-    expect(lookups).toEqual([false, true, true, true]);
+    expect(lookups).toEqual(["miss", "stale", "stale", "hit"]);
   });
 
-  it("keeps the old pointer when a refresh fails, and retries on the next request", async () => {
-    const { cache, reads, advance } = setup();
+  it("keeps serving the old pointer while refreshes fail, reported as stale, and spaces out retries", async () => {
+    const { cache, reads, lookups, advance } = setup();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const first = cache.get("main");
     reads[0]!.result.resolve("build-1");
@@ -81,9 +81,21 @@ describe("PointerCache", () => {
     reads[1]!.result.reject(new Error("storage down"));
     await flush();
 
+    // Inside the retry delay: still answered, no new read.
+    advance(4000);
+    await expect(cache.get("main")).resolves.toBe("build-1");
+    expect(reads).toHaveLength(2);
+
+    // After it: one new read.
+    advance(1001);
     await expect(cache.get("main")).resolves.toBe("build-1");
     expect(reads).toHaveLength(3);
-    expect(errors).toHaveBeenCalled();
+    reads[2]!.result.resolve("build-2");
+    await flush();
+
+    await expect(cache.get("main")).resolves.toBe("build-2");
+    expect(lookups).toEqual(["miss", "stale", "stale", "stale", "hit"]);
+    expect(errors).toHaveBeenCalledTimes(1);
     errors.mockRestore();
   });
 

@@ -209,9 +209,8 @@ export function responseFinished(
     return Promise.resolve();
   }
   return new Promise((resolve) => {
-    // Removes every listener once any fires: a kept-alive socket serves many
-    // requests, and leaving one "close" listener behind per request leaked
-    // them (and their closures) until the connection finally closed.
+    // Removes every listener once any fires, because a kept-alive socket
+    // serves many requests and would otherwise collect one per request.
     const done = (): void => {
       res.off("finish", done);
       res.off("close", done);
@@ -320,7 +319,7 @@ let store!: ArtifactStore;
 const pointerCache = new PointerCache<BranchPointer | null>(
   (branch) => store.readPointer(branch),
   POINTER_TTL_MS,
-  (hit) => recordCacheLookup("pointer", hit)
+  (result) => recordCacheLookup("pointer", result)
 );
 
 function resolvePointer(branch: string): Promise<BranchPointer | null> {
@@ -384,7 +383,7 @@ async function loadBuild(
     };
     return loaded;
   });
-  recordCacheLookup("module", hit);
+  recordCacheLookup("module", hit ? "hit" : "miss");
   return entry;
 }
 
@@ -420,10 +419,10 @@ async function loadHtml(branch: string, buildId: string): Promise<string> {
     // Refresh LRU recency.
     htmlCache.delete(key);
     htmlCache.set(key, existing);
-    recordCacheLookup("html", true);
+    recordCacheLookup("html", "hit");
     return existing;
   }
-  recordCacheLookup("html", false);
+  recordCacheLookup("html", "miss");
 
   const html = await store.fetchHtml(branch, buildId);
   htmlCache.set(key, html);
