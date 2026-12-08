@@ -251,20 +251,17 @@ function findPassages(query: string, books: TranslationBook[]): FoundPassages {
   );
   if (inText) return { candidates: [[inText]], others, bookOnly: false };
 
-  // A book on its own is its first chapter. Under three letters is more
-  // likely a word than a book ("a" would be Acts or Amos).
+  // A book on its own is its first chapter. Only a book's full name, id or
+  // listed abbreviation counts, since a word that starts a name is more likely
+  // just a word ("Son" isn't Song of Solomon).
   const split = splitTypedVerseReference(query);
-  if (
-    split &&
-    !split.chapterStr &&
-    split.bookQuery.replace(/\P{L}/gu, "").length >= 3
-  ) {
+  if (split && !split.chapterStr) {
     return {
-      candidates: matchTypedBookName(split.bookQuery, books).map(
-        ({ bookId, book }) => [
-          { book: bookId, chapter: book?.firstChapterNumber ?? 1 },
-        ]
-      ),
+      candidates: matchTypedBookName(split.bookQuery, books, {
+        exact: true,
+      }).map(({ bookId, book }) => [
+        { book: bookId, chapter: book?.firstChapterNumber ?? 1 },
+      ]),
       others: [],
       bookOnly: true,
     };
@@ -329,44 +326,25 @@ function lastChapter(passage: Passage): number {
 }
 
 /**
- * The passage a query's parts name, checked against the translation's books.
  * Throws, with a message for the reader, when the translation doesn't have
- * the book or the chapters.
+ * the passage's book or chapters, or the passage ends before it starts.
  */
-function toPassage(
-  translation: string,
-  parts: PassageNumbers[],
-  books: TranslationBook[]
-): Passage {
-  const first = parts[0]!;
-  const book = books.find(({ id }) => id === first.book);
-  const name = contentBookName(first.book, books);
+function checkPassage(passage: Passage, books: TranslationBook[]): void {
+  const book = books.find(({ id }) => id === passage.book);
+  const name = contentBookName(passage.book, books);
   if (!book) {
-    throw new Error(`${translation} does not include ${name}.`);
+    throw new Error(`${passage.translation} does not include ${name}.`);
   }
-
-  const crossesChapters = (p: PassageNumbers) =>
-    p.endChapter !== undefined && p.endChapter !== p.chapter;
-  const passage: Passage = {
-    translation,
-    book: book.id,
-    chapter: first.chapter,
-    verses: null,
-  };
-  if (first.verse === undefined) {
-    if (crossesChapters(first)) passage.endChapter = first.endChapter;
-  } else {
-    passage.verses = parts
-      .map((p) => {
-        if (crossesChapters(p))
-          return `${p.verse}-${p.endChapter}:${p.endVerse}`;
-        return p.endVerse !== undefined && p.endVerse !== p.verse
-          ? `${p.verse}-${p.endVerse}`
-          : `${p.verse}`;
-      })
-      .join(",");
+  const backwards = passageRanges(passage).some(
+    ([[fromChapter, fromVerse], [toChapter, toVerse]]) =>
+      toChapter < fromChapter ||
+      (toChapter === fromChapter && toVerse < fromVerse)
+  );
+  if (backwards) {
+    throw new Error(
+      `${name} ${passageNumbers(passage)} ends before it starts.`
+    );
   }
-
   if (
     !bookHasChapter(book, passage.chapter) ||
     !bookHasChapter(book, lastChapter(passage))
@@ -374,6 +352,43 @@ function toPassage(
     const count = book.numberOfChapters;
     throw new Error(`${name} has ${count} chapter${count === 1 ? "" : "s"}.`);
   }
+}
+
+/**
+ * The passage a query's parts name, checked against the translation's books
+ * (see {@link checkPassage}). A verse list is put in order, without repeats.
+ */
+function toPassage(
+  translation: string,
+  parts: PassageNumbers[],
+  books: TranslationBook[]
+): Passage {
+  const first = parts[0]!;
+  const crossesChapters = (p: PassageNumbers) =>
+    p.endChapter !== undefined && p.endChapter !== p.chapter;
+  const passage: Passage = {
+    translation,
+    book: first.book,
+    chapter: first.chapter,
+    verses: null,
+  };
+  if (first.verse === undefined) {
+    if (crossesChapters(first)) passage.endChapter = first.endChapter;
+  } else {
+    const items = [...parts]
+      .sort((a, b) => (a.verse ?? 0) - (b.verse ?? 0))
+      .map((p) => {
+        if (crossesChapters(p)) {
+          return `${p.verse}-${p.endChapter}:${p.endVerse}`;
+        }
+        return p.endVerse !== undefined && p.endVerse !== p.verse
+          ? `${p.verse}-${p.endVerse}`
+          : `${p.verse}`;
+      });
+    passage.verses = [...new Set(items)].join(",");
+  }
+
+  checkPassage(passage, books);
   return passage;
 }
 
@@ -482,18 +497,32 @@ export async function parseQueryToPassages(
         )}; ask for ${found.others.length === 1 ? "it" : "them"} separately.`
       : undefined;
 
-  return found.candidates.map((parts) => {
-    const passage = toPassage(translationId, parts, books);
+  // A short name can fit a book that doesn't have the passage ("Phil 1-3"
+  // fits Philemon, which has one chapter), so keep the books it fits and only
+  // fail when none do.
+  const read: ReadPassage[] = [];
+  let firstError: unknown;
+  for (const parts of found.candidates) {
+    let passage: Passage;
+    try {
+      passage = toPassage(translationId, parts, books);
+    } catch (err) {
+      firstError ??= err;
+      continue;
+    }
     const book = books.find(({ id }) => id === passage.book)!;
     if (found.bookOnly && book.numberOfChapters > 1) {
       const name = contentBookName(book.id, books);
-      return {
+      read.push({
         passage,
         note: `${name} has ${book.numberOfChapters} chapters; this is chapter ${passage.chapter}. For the whole book, ask for "${name} ${book.firstChapterNumber}-${book.firstChapterNumber + book.numberOfChapters - 1}".`,
-      };
+      });
+    } else {
+      read.push(othersNote ? { passage, note: othersNote } : { passage });
     }
-    return othersNote ? { passage, note: othersNote } : { passage };
-  });
+  }
+  if (read.length === 0 && firstError) throw firstError;
+  return read;
 }
 
 /**
@@ -526,7 +555,9 @@ export function closestBookHint(query: string): string {
   const typedBook = splitTypedVerseReference(
     takeTranslationName(query).rest
   )?.bookQuery;
-  const bookId = typedBook ? findClosestBookId(typedBook) : null;
+  // A book that's already right ("John 1-2:3") needs no suggestion.
+  if (!typedBook || matchTypedBookName(typedBook).length > 0) return "";
+  const bookId = findClosestBookId(typedBook);
   return bookId ? ` Did you mean ${contentBookName(bookId, undefined)}?` : "";
 }
 
@@ -594,6 +625,9 @@ export async function fetchPassageText(
   apiBase: string,
   passage: Passage
 ): Promise<string> {
+  // An id can be typed by hand, so check it before downloading a chapter
+  // for every number in it.
+  checkPassage(passage, await getBooks(apiBase, passage.translation));
   const ranges = passageRanges(passage);
   const chapterNumbers = Array.from(
     { length: lastChapter(passage) - passage.chapter + 1 },

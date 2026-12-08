@@ -559,4 +559,17 @@ describe("matchTypedBookName", () => {
     ]);
     expect(matchTypedBookName("Nope", BOOKS)).toEqual([]);
   });
+
+  it("with exact, matches only a full name, id or listed abbreviation", () => {
+    const exact = (name: string) =>
+      matchTypedBookName(name, BOOKS, { exact: true }).map((m) => m.bookId);
+    expect(exact("Jude")).toEqual(["JUD"]);
+    expect(exact("phm")).toEqual(["PHM"]);
+    // "Phil" is an abbreviation the app lists for Philippians.
+    expect(exact("Phil")).toEqual(["PHP"]);
+    // The start of a name, in the translation or in English, isn't enough.
+    expect(exact("Philip")).toEqual([]);
+    expect(exact("Rom")).toEqual(["ROM"]);
+    expect(exact("Roma")).toEqual([]);
+  });
 });

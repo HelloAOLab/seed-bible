@@ -115,15 +115,23 @@ export type TypedBookMatch = { bookId: string; book?: TranslationBook };
  * `books`, else every book whose name starts with it, else the English name
  * or id via {@link getBookId}. Only an English match outside `books` comes
  * without `book`.
+ *
+ * @param options.exact Skip matching the start of a name, so only a book's
+ * name, id or listed abbreviation counts ("Phil", but not "Son").
  */
 export function matchTypedBookName(
   bookName: string,
-  books?: TranslationBook[]
+  books?: TranslationBook[],
+  options: { exact?: boolean } = {}
 ): TypedBookMatch[] {
   if (books?.length) {
     const target = normalizeBookName(bookName);
     const exact = exactTranslationBook(target, books);
-    const nameMatches = exact ? [exact] : prefixTranslationBooks(target, books);
+    const nameMatches = exact
+      ? [exact]
+      : options.exact
+        ? []
+        : prefixTranslationBooks(target, books);
     if (nameMatches.length > 0) {
       return nameMatches.map((book) => ({ bookId: book.id, book }));
     }
@@ -131,7 +139,7 @@ export function matchTypedBookName(
 
   // Fall back to English names / book ids. If the translation list is still
   // available, recover book metadata so single-chapter verse shorthand works.
-  const bookId = getBookId(bookName);
+  const bookId = getBookId(bookName, options);
   if (!bookId) {
     return [];
   }

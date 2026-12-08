@@ -367,9 +367,32 @@ describe("fetchChapter", () => {
   });
 
   it("fails when the API doesn’t have the chapter", async () => {
-    expect(await callError("fetchChapter", { id: "BSB:JHN:99:" })).toContain(
+    // John 4 is in the book list but not in the fake API's chapters.
+    expect(await callError("fetchChapter", { id: "BSB:JHN:4:" })).toContain(
       "chapter request failed: 404"
     );
+  });
+
+  it("refuses an id whose chapters the book doesn’t have, without downloading them", async () => {
+    for (const id of ["BSB:JHN:99:", "BSB:GEN:1-60:", "BSB:GEN:1-999999999:"]) {
+      expect(await callError("fetchChapter", { id })).toMatch(
+        /^(John has 21|Genesis has 50) chapters\.$/
+      );
+    }
+    expect(chapterRequests()).toHaveLength(0);
+  });
+
+  it("refuses a passage that ends before it starts", async () => {
+    expect(await callError("getBibleReference", { query: "Romans 9-8" })).toBe(
+      "Romans 9-8 ends before it starts."
+    );
+    expect(await callError("fetchChapter", { id: "BSB:ROM:9-8:" })).toBe(
+      "Romans 9-8 ends before it starts."
+    );
+    expect(await callError("fetchChapter", { id: "BSB:ROM:9:5-8:2" })).toBe(
+      "Romans 9:5-8:2 ends before it starts."
+    );
+    expect(chapterRequests()).toHaveLength(0);
   });
 
   it("reads an id without the trailing colon", async () => {
@@ -596,12 +619,14 @@ describe("reading references", () => {
   it("reads a book on its own as its first chapter", async () => {
     expect(await ids("Jude")).toEqual(["BSB:JUD:1:"]);
     expect(await ids("Romans")).toEqual(["BSB:ROM:1:"]);
-    expect(await ids("Phil")).toEqual(["BSB:PHP:1:", "BSB:PHM:1:"]);
+    // One of the app's listed abbreviations.
+    expect(await ids("Phil")).toEqual(["BSB:PHP:1:"]);
   });
 
-  it("doesn’t read a short word on its own as a book", async () => {
+  it("doesn’t read a word on its own as the book it starts", async () => {
     expect(await ids("a")).toEqual([]);
     expect(await ids("Ph")).toEqual([]);
+    expect(await ids("Son")).toEqual([]);
   });
 
   it("reads accented book names in the translation’s language", async () => {
@@ -620,6 +645,18 @@ describe("reading references", () => {
     expect(await ids("Phil 1")).toEqual(["BSB:PHP:1:", "BSB:PHM:1:"]);
     expect(await callError("fetchVerse", { reference: "Phil 1:1" })).toBe(
       '"Phil 1:1" could mean Philippians 1:1 or Philemon 1:1. Use the full book name.'
+    );
+  });
+
+  it("keeps only the books a shortened name fits", async () => {
+    // Philemon has chapter 1 but not 3, so only Philippians fits.
+    expect(await ids("Phil 1-3")).toEqual(["BSB:PHP:1-3:"]);
+    expect(await ids("Phil 1:1-2:3")).toEqual(["BSB:PHP:1:1-2:3"]);
+  });
+
+  it("doesn’t suggest a book when the book was right", async () => {
+    expect(await callError("fetchVerse", { reference: "John 1-2:3" })).toBe(
+      'Could not interpret "John 1-2:3" as a verse reference.'
     );
   });
 
@@ -795,6 +832,14 @@ describe("reading references", () => {
         .join("\n")
     );
     expect((await callJson("fetchChapter", { id })).text).toBe(text);
+  });
+
+  it("puts a verse list in order, without repeats, so the title matches the text", async () => {
+    const { id, title } = await callJson("fetchVerse", {
+      reference: "1 Cor 15:20, 3-8, 20",
+    });
+    expect(id).toBe("BSB:1CO:15:3-8,20");
+    expect(title).toBe("1CO 15:3-8,20 (BSB)");
   });
 
   it("reads the examples the tool descriptions give", async () => {
