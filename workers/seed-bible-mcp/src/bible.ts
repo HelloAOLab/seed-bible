@@ -292,6 +292,10 @@ interface FoundPassages {
   others: PassageNumbers[];
   /** Whether the passage was found inside a sentence, not as the whole query. */
   inSentence?: boolean;
+  /** Whether the query was a book on its own. */
+  bookOnly?: boolean;
+  /** Numbers right after the passage that couldn't be read (",16" in "John 3,16"). */
+  leftOut?: string;
 }
 
 /**
@@ -311,7 +315,8 @@ function findPassages(query: string, books: TranslationBook[]): FoundPassages {
   }
 
   // A reference inside a sentence ("What does John 3:16 mean?").
-  const [inText, ...others] = scanVerseReferencesInText(query, books).map(
+  const matches = scanVerseReferencesInText(query, books);
+  const [inText, ...others] = matches.map(
     ({ ref: { book, chapter, verse, endChapter, endVerse } }) => ({
       book,
       chapter,
@@ -320,13 +325,26 @@ function findPassages(query: string, books: TranslationBook[]): FoundPassages {
       endVerse,
     })
   );
-  if (inText) return { candidates: [[inText]], others, inSentence: true };
+  if (inText) {
+    // Numbers straight after it were meant as part of it, so say they
+    // weren't read rather than drop them.
+    const leftOut = /^\s*[,;]\s*\d[\d:.,\s–—-]*/
+      .exec(query.slice(matches[0]!.end))?.[0]
+      .trim();
+    return {
+      candidates: [[inText]],
+      others,
+      inSentence: true,
+      ...(leftOut ? { leftOut } : {}),
+    };
+  }
 
-  // A book on its own is the whole book. Only a book's full name, id or
-  // listed abbreviation counts, since a word that starts a name is more likely
-  // just a word ("Son" isn't Song of Solomon). Books outside the 66 that the
-  // translation doesn't have are skipped too, so "man" (the Prayer of
-  // Manasseh's abbreviation) isn't refused as a missing book.
+  // A book on its own is its first chapter; the caller adds a note saying how
+  // to ask for the rest. Only a book's full name, id or listed abbreviation
+  // counts, since a word that starts a name is more likely just a word ("Son"
+  // isn't Song of Solomon). Books outside the 66 that the translation doesn't
+  // have are skipped too, so "man" (the Prayer of Manasseh's abbreviation)
+  // isn't refused as a missing book.
   const split = splitTypedVerseReference(query);
   if (split && !split.chapterStr) {
     return {
@@ -334,27 +352,21 @@ function findPassages(query: string, books: TranslationBook[]): FoundPassages {
         exact: true,
       })
         .filter(({ bookId, book }) => book || getBookChapterCount(bookId))
-        .map(({ bookId, book }) => {
-          const first = book?.firstChapterNumber ?? 1;
-          const last = first + (book?.numberOfChapters ?? 1) - 1;
-          return [
-            {
-              book: bookId,
-              chapter: first,
-              ...(last > first ? { endChapter: last } : {}),
-            },
-          ];
-        }),
+        .map(({ bookId, book }) => [
+          { book: bookId, chapter: book?.firstChapterNumber ?? 1 },
+        ]),
       others: [],
+      bookOnly: true,
     };
   }
   return { candidates: [], others: [] };
 }
 
-/** A passage of one translation, as a result id names it. */
-export interface Passage {
-  translation: string;
-  book: string;
+/**
+ * One section of a passage: a run of whole chapters, or verses starting in
+ * one chapter.
+ */
+export interface PassageSection {
   chapter: number;
   /** The last chapter of a run of whole chapters ("Romans 1-16"). */
   endChapter?: number;
@@ -363,6 +375,17 @@ export interface Passage {
    * chapter ("38-9:2"). Null for whole chapters.
    */
   verses: string | null;
+}
+
+/**
+ * A passage of one translation, as a result id names it. Its first section is
+ * inline; a list that names other chapters ("John 3:16-18, 4:1") puts the
+ * rest in `more`, in chapter order.
+ */
+export interface Passage extends PassageSection {
+  translation: string;
+  book: string;
+  more?: PassageSection[];
 }
 
 /** A passage read from a query, with anything the reader should know. */
@@ -374,42 +397,63 @@ export interface ReadPassage {
 const VERSE_ITEM = /\d+(?:-(?:\d+:)?\d+)?/.source;
 const VERSES_RE = new RegExp(`^${VERSE_ITEM}(?:,${VERSE_ITEM})*$`);
 const VERSE_ITEM_RE = /^(\d+)(?:-(?:(\d+):)?(\d+))?$/;
+const SECTION_RE = /^(\d+)(?:-(\d+))?(?::(.*))?$/;
 
-/** The passage's parts as a reference writes them: "3:16", "1-16", "8:38-9:2". */
-function passageNumbers({ chapter, endChapter, verses }: Passage): string {
+function sectionsOf(passage: Passage): PassageSection[] {
+  const { chapter, endChapter, verses, more = [] } = passage;
+  return [{ chapter, ...(endChapter ? { endChapter } : {}), verses }, ...more];
+}
+
+/** A section as a reference writes it: "3:16", "1-16", "8:38-9:2". */
+function sectionNumbers({ chapter, endChapter, verses }: PassageSection) {
   return `${chapter}${endChapter ? "-" + endChapter : ""}${verses ? ":" + verses : ""}`;
 }
 
-/** Each part of the passage, as [chapter, verse] from and to (inclusive). */
-function passageRanges(
-  passage: Passage
-): [[number, number], [number, number]][] {
-  const { chapter, endChapter, verses } = passage;
-  if (verses === null) {
-    return [
-      [
-        [chapter, 0],
-        [endChapter ?? chapter, Infinity],
-      ],
-    ];
-  }
-  return verses.split(",").map((item) => {
-    const [, start = "", toChapter, end = start] =
-      VERSE_ITEM_RE.exec(item) ?? [];
-    return [
-      [chapter, Number(start)],
-      [toChapter ? Number(toChapter) : chapter, Number(end)],
-    ];
+/** The passage's numbers as a reference writes them: "3:16", "3:16-18; 4:1". */
+function passageNumbers(passage: Passage): string {
+  return sectionsOf(passage).map(sectionNumbers).join("; ");
+}
+
+/** A part of a passage, from and to [chapter, verse] (inclusive). */
+interface PassageRange {
+  from: [number, number];
+  to: [number, number];
+  /** The verses as written ("99", "120-130"), for notes; none for whole chapters. */
+  item?: string;
+}
+
+function passageRanges(passage: Passage): PassageRange[] {
+  return sectionsOf(passage).flatMap(({ chapter, endChapter, verses }) => {
+    if (verses === null) {
+      return [{ from: [chapter, 0], to: [endChapter ?? chapter, Infinity] }];
+    }
+    return verses.split(",").map((item) => {
+      const [, start = "", toChapter, end = start] =
+        VERSE_ITEM_RE.exec(item) ?? [];
+      return {
+        from: [chapter, Number(start)],
+        to: [toChapter ? Number(toChapter) : chapter, Number(end)],
+        item,
+      } satisfies PassageRange;
+    });
   });
 }
 
-function lastChapter(passage: Passage): number {
-  return Math.max(...passageRanges(passage).map(([, [to]]) => to));
+/** Every chapter the passage covers, in order. */
+function passageChapters(passage: Passage): number[] {
+  const chapters = new Set<number>();
+  for (const { from, to } of passageRanges(passage)) {
+    for (let chapter = from[0]; chapter <= to[0]; chapter++) {
+      chapters.add(chapter);
+    }
+  }
+  return [...chapters].sort((a, b) => a - b);
 }
 
 /**
  * Throws, with a message for the reader, when the translation doesn't have
- * the passage's book or chapters, or the passage ends before it starts.
+ * the passage's book or chapters, or part of the passage ends before it
+ * starts.
  */
 function checkPassage(passage: Passage, books: TranslationBook[]): void {
   const book = books.find(({ id }) => id === passage.book);
@@ -417,8 +461,9 @@ function checkPassage(passage: Passage, books: TranslationBook[]): void {
   if (!book) {
     throw new Error(`${passage.translation} does not include ${name}.`);
   }
-  const backwards = passageRanges(passage).some(
-    ([[fromChapter, fromVerse], [toChapter, toVerse]]) =>
+  const ranges = passageRanges(passage);
+  const backwards = ranges.some(
+    ({ from: [fromChapter, fromVerse], to: [toChapter, toVerse] }) =>
       toChapter < fromChapter ||
       (toChapter === fromChapter && toVerse < fromVerse)
   );
@@ -427,79 +472,120 @@ function checkPassage(passage: Passage, books: TranslationBook[]): void {
       `${name} ${passageNumbers(passage)} ends before it starts.`
     );
   }
-  if (
-    !bookHasChapter(book, passage.chapter) ||
-    !bookHasChapter(book, lastChapter(passage))
-  ) {
+  // Checked on the ends rather than every chapter, so a hand-typed id like
+  // "1-999999999" is refused before anything counts through it.
+  const outside = ranges.some(
+    ({ from, to }) =>
+      !bookHasChapter(book, from[0]) || !bookHasChapter(book, to[0])
+  );
+  if (outside) {
     const count = book.numberOfChapters;
     throw new Error(`${name} has ${count} chapter${count === 1 ? "" : "s"}.`);
   }
 }
 
+function verseItem(p: PassageNumbers): string {
+  if (p.endChapter !== undefined && p.endChapter !== p.chapter) {
+    return `${p.verse}-${p.endChapter}:${p.endVerse}`;
+  }
+  return p.endVerse !== undefined && p.endVerse !== p.verse
+    ? `${p.verse}-${p.endVerse}`
+    : `${p.verse}`;
+}
+
 /**
  * The passage a query's parts name, checked against the translation's books
- * (see {@link checkPassage}). A verse list is put in order, without repeats.
+ * (see {@link checkPassage}). Sections are put in chapter order, and each
+ * chapter's verses in order without repeats.
  */
 function toPassage(
   translation: string,
   parts: PassageNumbers[],
   books: TranslationBook[]
 ): Passage {
-  const first = parts[0]!;
-  const crossesChapters = (p: PassageNumbers) =>
-    p.endChapter !== undefined && p.endChapter !== p.chapter;
+  const wholeChapters: PassageSection[] = [];
+  const versesByChapter = new Map<number, PassageNumbers[]>();
+  for (const part of parts) {
+    if (part.verse === undefined) {
+      const crosses =
+        part.endChapter !== undefined && part.endChapter !== part.chapter;
+      wholeChapters.push({
+        chapter: part.chapter,
+        ...(crosses ? { endChapter: part.endChapter } : {}),
+        verses: null,
+      });
+    } else {
+      versesByChapter.set(part.chapter, [
+        ...(versesByChapter.get(part.chapter) ?? []),
+        part,
+      ]);
+    }
+  }
+  const verseSections = [...versesByChapter].map(([chapter, inChapter]) => ({
+    chapter,
+    verses: [
+      ...new Set(
+        [...inChapter]
+          .sort((a, b) => (a.verse ?? 0) - (b.verse ?? 0))
+          .map(verseItem)
+      ),
+    ].join(","),
+  }));
+  const [first, ...more] = [...wholeChapters, ...verseSections].sort(
+    (a, b) => a.chapter - b.chapter || (a.verses === null ? -1 : 1)
+  );
+
   const passage: Passage = {
     translation,
-    book: first.book,
-    chapter: first.chapter,
-    verses: null,
+    book: parts[0]!.book,
+    ...first!,
+    ...(more.length > 0 ? { more } : {}),
   };
-  if (first.verse === undefined) {
-    if (crossesChapters(first)) passage.endChapter = first.endChapter;
-  } else {
-    const items = [...parts]
-      .sort((a, b) => (a.verse ?? 0) - (b.verse ?? 0))
-      .map((p) => {
-        if (crossesChapters(p)) {
-          return `${p.verse}-${p.endChapter}:${p.endVerse}`;
-        }
-        return p.endVerse !== undefined && p.endVerse !== p.verse
-          ? `${p.verse}-${p.endVerse}`
-          : `${p.verse}`;
-      });
-    passage.verses = [...new Set(items)].join(",");
-  }
-
   checkPassage(passage, books);
   return passage;
 }
 
+/**
+ * A passage's result id: "BSB:JHN:3:16-18". A passage with several sections
+ * separates them with ";" ("BSB:JHN:3:16-18;4:1").
+ */
 export function makeResultId(passage: Passage): string {
-  const { translation, book, chapter, endChapter, verses } = passage;
+  const { translation, book, chapter, endChapter, verses, more } = passage;
+  if (more?.length) {
+    return `${translation}:${book}:${sectionsOf(passage).map(sectionNumbers).join(";")}`;
+  }
   return `${translation}:${book}:${chapter}${endChapter ? "-" + endChapter : ""}:${verses ?? ""}`;
 }
 
-const RESULT_ID_RE = /^([^:]+):([^:]+):(\d+)(?:-(\d+))?(?::(.*))?$/;
+const RESULT_ID_RE = /^([^:]+):([^:]+):(.+)$/;
 
 /**
  * Reads a result id from {@link makeResultId}, including the older forms
  * without a chapter range or a trailing colon ("BSB:JHN:3").
  */
 export function parseResultId(resultId: string): Passage {
+  const notAnId = () =>
+    new Error(`"${resultId}" is not a result id from getBibleReference().`);
   const match = RESULT_ID_RE.exec(resultId.trim());
-  const verses = match?.[5] || null;
-  if (!match || (verses && !VERSES_RE.test(verses))) {
-    throw new Error(
-      `"${resultId}" is not a result id from getBibleReference().`
-    );
-  }
-  const [, translation = "", book = "", chapter = "", endChapter] = match;
+  if (!match) throw notAnId();
+  const [, translation = "", book = "", location = ""] = match;
+  const sections = location.split(";").map((text) => {
+    const section = SECTION_RE.exec(text);
+    const verses = section?.[3] || null;
+    if (!section || (verses && !VERSES_RE.test(verses))) throw notAnId();
+    const [, chapter = "", endChapter] = section;
+    return {
+      chapter: Number(chapter),
+      ...(endChapter ? { endChapter: Number(endChapter) } : {}),
+      verses,
+    };
+  });
+  const [first, ...more] = sections;
   return {
     translation,
     book,
-    chapter: Number(chapter),
-    ...(endChapter ? { endChapter: Number(endChapter) } : {}),
-    verses,
+    ...first!,
+    ...(more.length > 0 ? { more } : {}),
   };
 }
 
@@ -588,11 +674,18 @@ export async function parseQueryToPassages(
   const found = findPassages(rest, books);
 
   const othersNote =
-    found.others.length > 0
-      ? `Also mentions ${new Intl.ListFormat("en").format(
-          found.others.map((other) => formatContentReference(other, books))
-        )}; ask for ${found.others.length === 1 ? "it" : "them"} separately.`
-      : undefined;
+    [
+      found.leftOut
+        ? `"${found.leftOut}" was not understood and was left out.`
+        : "",
+      found.others.length > 0
+        ? `Also mentions ${new Intl.ListFormat("en").format(
+            found.others.map((other) => formatContentReference(other, books))
+          )}; ask for ${found.others.length === 1 ? "it" : "them"} separately.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   // A short name can fit a book that doesn't have the passage ("Phil 1-3"
   // fits Philemon, which has one chapter), so keep the books it fits and only
@@ -607,7 +700,17 @@ export async function parseQueryToPassages(
       firstError ??= err;
       continue;
     }
-    read.push(othersNote ? { passage, note: othersNote } : { passage });
+    const book = books.find(({ id }) => id === passage.book)!;
+    if (found.bookOnly && book.numberOfChapters > 1) {
+      const name = contentBookName(book.id, books);
+      const last = book.firstChapterNumber + book.numberOfChapters - 1;
+      read.push({
+        passage,
+        note: `${name} has ${book.numberOfChapters} chapters; this is chapter ${passage.chapter}. For the whole book, ask for "${name} ${book.firstChapterNumber}-${last}".`,
+      });
+    } else {
+      read.push(othersNote ? { passage, note: othersNote } : { passage });
+    }
   }
   if (read.length === 0 && firstError) throw firstError;
   return read;
@@ -709,7 +812,7 @@ export function simpleChapterVerses(
  * too when it covers more than one ("9:1. I speak the truth…"). Downloads
  * each chapter it covers.
  *
- * Listed verses past the end of the chapter ("John 3:16, 99") are left out,
+ * Listed verses past the end of their chapter ("John 3:16, 99") are left out,
  * with a note saying so. They're checked against the downloaded chapter, not
  * a table of verse counts, since translations number some chapters
  * differently.
@@ -723,14 +826,11 @@ export async function fetchPassageText(
   const books = await getBooks(apiBase, passage.translation);
   checkPassage(passage, books);
   const ranges = passageRanges(passage);
-  const chapterNumbers = Array.from(
-    { length: lastChapter(passage) - passage.chapter + 1 },
-    (_, i) => passage.chapter + i
-  );
+  const chapterNumbers = passageChapters(passage);
 
-  let chapters: unknown[];
+  let chapterJson: unknown[];
   try {
-    chapters = await Promise.all(
+    chapterJson = await Promise.all(
       chapterNumbers.map((chapter) =>
         fetchSimpleChapterJson(
           apiBase,
@@ -750,18 +850,24 @@ export async function fetchPassageText(
     }
     throw err;
   }
+  const versesOf = new Map(
+    chapterNumbers.map((chapter, i) => [
+      chapter,
+      simpleChapterVerses(chapterJson[i]),
+    ])
+  );
 
   const isWithin = (chapter: number, verse: number) =>
     ranges.some(
-      ([[fromChapter, fromVerse], [toChapter, toVerse]]) =>
+      ({ from: [fromChapter, fromVerse], to: [toChapter, toVerse] }) =>
         (chapter > fromChapter ||
           (chapter === fromChapter && verse >= fromVerse)) &&
         (chapter < toChapter || (chapter === toChapter && verse <= toVerse))
     );
   const showChapter = chapterNumbers.length > 1;
   const text = chapterNumbers
-    .flatMap((chapter, i) =>
-      simpleChapterVerses(chapters[i])
+    .flatMap((chapter) =>
+      (versesOf.get(chapter) ?? [])
         .filter(({ number }) => isWithin(chapter, number))
         .map(
           ({ number, text }) =>
@@ -770,18 +876,24 @@ export async function fetchPassageText(
     )
     .join("\n")
     .trim();
+  if (!text) return { text };
 
-  const lastVerse = Math.max(
-    0,
-    ...simpleChapterVerses(chapters[0]).map(({ number }) => number)
-  );
-  const pastEnd = (passage.verses?.split(",") ?? []).filter(
-    (_, i) => ranges[i]![0][1] > lastVerse
-  );
-  if (!text || pastEnd.length === 0) return { text };
   const name = contentBookName(passage.book, books);
-  return {
-    text,
-    note: `${name} ${passage.chapter} has ${lastVerse} verses, so ${new Intl.ListFormat("en").format(pastEnd)} ${pastEnd.length === 1 && !pastEnd[0]!.includes("-") ? "was" : "were"} left out.`,
-  };
+  const notes = chapterNumbers.flatMap((chapter) => {
+    const lastVerse = Math.max(
+      0,
+      ...(versesOf.get(chapter) ?? []).map(({ number }) => number)
+    );
+    const pastEnd = ranges
+      .filter(
+        ({ from, item }) => item && from[0] === chapter && from[1] > lastVerse
+      )
+      .map(({ item }) => item!);
+    if (pastEnd.length === 0) return [];
+    const plural = pastEnd.length > 1 || pastEnd[0]!.includes("-");
+    return [
+      `${name} ${chapter} has ${lastVerse} verses, so ${new Intl.ListFormat("en").format(pastEnd)} ${plural ? "were" : "was"} left out.`,
+    ];
+  });
+  return notes.length > 0 ? { text, note: notes.join(" ") } : { text };
 }

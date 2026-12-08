@@ -531,12 +531,42 @@ describe("parseVerseListCandidates", () => {
     ]);
   });
 
-  it("reads no list after a chapter or a range across chapters", () => {
-    // The numbers after "John 3" could be chapters, and "3,16" is how some
-    // languages write 3:16.
-    expect(parseVerseListCandidates("John 3, 5", BOOKS)).toEqual([]);
+  it("reads a list item that names its own chapter, and the verses after it", () => {
+    expect(parseVerseListCandidates("John 3:16-18, 4:1, 5", BOOKS)).toEqual([
+      [
+        { bookId: "JHN", chapter: 3, verse: 16, endVerse: 18 },
+        { bookId: "JHN", chapter: 4, verse: 1 },
+        { bookId: "JHN", chapter: 4, verse: 5 },
+      ],
+    ]);
+    // After a range into the next chapter, more verses are in that chapter.
+    expect(parseVerseListCandidates("Genesis 1:1-2:3, 5", BOOKS)).toEqual([
+      [
+        { bookId: "GEN", chapter: 1, verse: 1, endChapter: 2, endVerse: 3 },
+        { bookId: "GEN", chapter: 2, verse: 5 },
+      ],
+    ]);
+  });
+
+  it("reads a list of chapters after a whole chapter", () => {
+    expect(parseVerseListCandidates("John 3, 5", BOOKS)).toEqual([
+      [
+        { bookId: "JHN", chapter: 3 },
+        { bookId: "JHN", chapter: 5 },
+      ],
+    ]);
+    expect(parseVerseListCandidates("Genesis 1, 3-5, 7:2", BOOKS)).toEqual([
+      [
+        { bookId: "GEN", chapter: 1 },
+        { bookId: "GEN", chapter: 3, endChapter: 5 },
+        { bookId: "GEN", chapter: 7, verse: 2 },
+      ],
+    ]);
+  });
+
+  it("doesn’t read “3,16” as a list of chapters", () => {
+    // Some languages write John 3:16 as "John 3,16".
     expect(parseVerseListCandidates("John 3,16", BOOKS)).toEqual([]);
-    expect(parseVerseListCandidates("Genesis 1:1-2:3, 5", BOOKS)).toEqual([]);
   });
 
   it("returns nothing for an unknown book", () => {

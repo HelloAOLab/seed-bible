@@ -135,6 +135,8 @@ const ROMANS_9: Record<number, string> = {
   2: "I have deep sorrow and unceasing anguish in my heart.",
   3: "For I could wish that I myself were cursed and cut off from Christ for the sake of my brothers, my own flesh and blood,",
 };
+const ROMANS_12_1 =
+  "Therefore I urge you, brothers, on account of God’s mercy, to offer your bodies as living sacrifices, holy and pleasing to God, which is your spiritual service of worship.";
 const FIRST_CORINTHIANS_15: Record<number, string> = {
   3: "For what I received I passed on to you as of first importance: that Christ died for our sins according to the Scriptures,",
   4: "that He was buried, that He was raised on the third day according to the Scriptures,",
@@ -205,6 +207,7 @@ const chapters: Record<string, unknown[]> = {
   "BSB/JUD/1": [verse(3, JUDE_3)],
   "BSB/ROM/8": versesOf(ROMANS_8),
   "BSB/ROM/9": versesOf(ROMANS_9),
+  "BSB/ROM/12": [verse(1, ROMANS_12_1)],
   "BSB/1CO/15": versesOf(FIRST_CORINTHIANS_15),
   "ENGWEBP/PSA/23": PSALM_23_WEB.map((text, i) => verse(i + 1, text)),
   "spa_r09/GEN/1": [
@@ -454,12 +457,26 @@ describe("fetchVerse", () => {
     expect(result.text).toMatch(/^Porque de tal manera amó Dios al mundo/);
   });
 
-  it("refuses a reference without a verse, without downloading the chapter", async () => {
-    expect(await callError("fetchVerse", { reference: "John 3" })).toBe(
-      'Could not interpret "John 3" as a verse reference.'
+  it("reads a whole chapter too", async () => {
+    const result = await callJson("fetchVerse", { reference: "John 3" });
+    expect(result.title).toBe("JHN 3 (BSB)");
+    expect(result.text).toBe(
+      `16. ${JOHN_3_16}
+17. ${JOHN_3_17}
+18. ${JOHN_3_18}`
     );
+  });
+
+  it("says when numbers after a reference couldn’t be read", async () => {
+    // Some languages write John 3:16 as "John 3,16".
+    const result = await callJson("fetchVerse", { reference: "John 3,16" });
+    expect(result.title).toBe("JHN 3 (BSB)");
+    expect(result.note).toBe('",16" was not understood and was left out.');
+  });
+
+  it("refuses text that isn’t a reference, without downloading anything", async () => {
     expect(await callError("fetchVerse", { reference: "the love verse" })).toBe(
-      'Could not interpret "the love verse" as a verse reference.'
+      'Could not interpret "the love verse" as a Bible reference.'
     );
     expect(chapterRequests()).toHaveLength(0);
   });
@@ -627,14 +644,24 @@ describe("reading references", () => {
     );
   });
 
-  it("reads a book on its own as the whole book", async () => {
-    expect(await ids("Jude")).toEqual(["BSB:JUD:1:"]);
-    expect(await ids("Romans")).toEqual(["BSB:ROM:1-16:"]);
+  it("reads a book on its own as its first chapter, saying how to ask for the rest", async () => {
+    const { results } = await callJson("getBibleReference", {
+      query: "Romans",
+    });
+    expect(results).toEqual([
+      expect.objectContaining({
+        id: "BSB:ROM:1:",
+        note: 'Romans has 16 chapters; this is chapter 1. For the whole book, ask for "Romans 1-16".',
+      }),
+    ]);
+    // A one-chapter book is already whole, so it needs no note.
+    const jude = await callJson("getBibleReference", { query: "Jude" });
+    expect(jude.results).toEqual([
+      expect.not.objectContaining({ note: expect.anything() }),
+    ]);
+    expect(jude.results[0].id).toBe("BSB:JUD:1:");
     // One of the app's listed abbreviations.
-    expect(await ids("Phil")).toEqual(["BSB:PHP:1-4:"]);
-    expect(
-      (await callJson("getSeedBibleLink", { reference: "Romans" })).url
-    ).toBe("https://seedbible.org/BSB/ROM/1");
+    expect(await ids("Phil")).toEqual(["BSB:PHP:1:"]);
   });
 
   it("doesn’t read a word on its own as the book it starts", async () => {
@@ -670,7 +697,7 @@ describe("reading references", () => {
 
   it("doesn’t suggest a book when the book was right", async () => {
     expect(await callError("fetchVerse", { reference: "John 1-2:3" })).toBe(
-      'Could not interpret "John 1-2:3" as a verse reference.'
+      'Could not interpret "John 1-2:3" as a Bible reference.'
     );
   });
 
@@ -684,7 +711,7 @@ describe("reading references", () => {
       'Could not interpret "Hebrws 11 WEB" as a Bible reference. Did you mean Hebrews?'
     );
     expect(await callError("fetchVerse", { reference: "Hebrws 11:1" })).toBe(
-      'Could not interpret "Hebrws 11:1" as a verse reference. Did you mean Hebrews?'
+      'Could not interpret "Hebrws 11:1" as a Bible reference. Did you mean Hebrews?'
     );
   });
 
@@ -913,6 +940,59 @@ describe("reading references", () => {
         .join("\n")
     );
     expect((await callJson("fetchChapter", { id })).text).toBe(text);
+  });
+
+  it("reads a list that names another chapter, downloading only the chapters named", async () => {
+    const result = await callJson("fetchVerse", {
+      reference: "Romans 8:38-39, 12:1",
+    });
+    expect(result).toMatchObject({
+      id: "BSB:ROM:8:38-39;12:1",
+      title: "ROM 8:38-39; 12:1 (BSB)",
+      metadata: {
+        chapter: 8,
+        verses: "38-39",
+        more: [{ chapter: 12, verses: "1" }],
+      },
+    });
+    expect(result.text).toBe(
+      [
+        `8:38. ${ROMANS_8[38]}`,
+        `8:39. ${ROMANS_8[39]}`,
+        `12:1. ${ROMANS_12_1}`,
+      ].join("\n")
+    );
+    expect(
+      chapterRequests().map(([url]) => url.split("/").slice(-2).join("/"))
+    ).toEqual(
+      expect.arrayContaining(["ROM/8.simple.json", "ROM/12.simple.json"])
+    );
+    expect(chapterRequests()).toHaveLength(2);
+    expect((await callJson("fetchChapter", { id: result.id })).text).toBe(
+      result.text
+    );
+  });
+
+  it("reads a list of whole chapters", async () => {
+    const [result] = (
+      await callJson("getBibleReference", { query: "Romans 9, 12" })
+    ).results;
+    expect(result.id).toBe("BSB:ROM:9;12");
+    expect(result.title).toBe("ROM 9; 12 (BSB)");
+    const { text } = await callJson("fetchChapter", { id: result.id });
+    expect(text.split("\n").map((line: string) => line.split(" ")[0])).toEqual([
+      "9:1.",
+      "9:2.",
+      "9:3.",
+      "12:1.",
+    ]);
+  });
+
+  it("says which listed verses past a chapter’s end were left out, chapter by chapter", async () => {
+    const { note } = await callJson("fetchVerse", {
+      reference: "Romans 8:38, 9:2, 99",
+    });
+    expect(note).toBe("Romans 9 has 3 verses, so 99 was left out.");
   });
 
   it("puts a verse list in order, without repeats, so the title matches the text", async () => {

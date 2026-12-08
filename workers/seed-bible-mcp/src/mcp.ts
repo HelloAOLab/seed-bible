@@ -51,8 +51,8 @@ export interface SignedInAccount {
 const BIBLE_INSTRUCTIONS =
   "Use getBibleReference() to interpret a user query into a Bible passage result. " +
   "Then use fetchChapter() to retrieve the full passage text. " +
-  "To get the text of a verse, verse range or verse list directly, use fetchVerse(). " +
-  'A book on its own ("Romans") is the whole book. ' +
+  "To get the text of a passage directly (verses, a verse list, or whole chapters), use fetchVerse(). " +
+  'A book on its own ("Romans") is its first chapter, with a note giving the range for the whole book ("Romans 1-16"). ' +
   "A result can have a note, such as other references the query mentioned or verses left out; pass it on when it matters to the user. " +
   "To link a reader to a chapter on Seed Bible (seedbible.org), use getSeedBibleLink(). " +
   "For the verse of the day (or the verse for a given date), use getVerseOfTheDay(). " +
@@ -199,12 +199,12 @@ export function createBibleMcpServer(
     "fetchVerse",
     {
       description:
-        'Retrieve the text of a Bible verse, a range of verses (even into the next chapter), or a list of verses, from a reference such as "John 3:16", "John 3:16-18", "Romans 8:38-9:2" or "1 Cor 15:3-8, 20". A passage across several chapters numbers each verse with its chapter ("9:1.").',
+        'Retrieve the text of a Bible passage: a verse, a range of verses (even into the next chapter), a list of verses, or whole chapters, from a reference such as "John 3:16", "John 3:16-18", "Romans 8:38-9:2", "1 Cor 15:3-8, 20" or "Psalm 23". A passage across several chapters numbers each verse with its chapter ("9:1.").',
       inputSchema: {
         reference: z
           .string()
           .describe(
-            'A verse, verse range or verse list reference, e.g. "John 3:16", "Gen 1:1-3", "Acts 2:28,31,38" or "Ps 23:1-6".'
+            'A passage reference, e.g. "John 3:16", "Gen 1:1-3", "Acts 2:28,31,38", "John 3:16-18, 4:1" or "Psalm 23".'
           ),
         translation: translationParam,
       },
@@ -221,10 +221,9 @@ export function createBibleMcpServer(
         reference,
         translationId
       );
-      const verses = found?.passage.verses;
-      if (!found || !verses) {
+      if (!found) {
         return error(
-          `Could not interpret "${reference}" as a verse reference.${found ? "" : closestBookHint(reference)}`
+          `Could not interpret "${reference}" as a Bible reference.${closestBookHint(reference)}`
         );
       }
 
@@ -236,7 +235,7 @@ export function createBibleMcpServer(
       if (!text) {
         return error(`${title} was not found.`);
       }
-      if (/^\d+$/.test(verses)) {
+      if (!passage.more && /^\d+$/.test(passage.verses ?? "")) {
         // Drop the "N. " prefix that fetchPassageText() adds; it's
         // redundant for a single verse.
         text = text.replace(/^\d+\. /, "");

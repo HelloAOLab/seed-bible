@@ -147,22 +147,30 @@ export function matchTypedBookName(
 }
 
 // A reference ending in a verse, then more verses of the same chapter:
-// "1 Cor 15:3-8, 20", "Acts 2:28,31,38". The first part may be the
-// one-chapter shorthand ("Jude 3, 5").
+// A reference, then a comma-separated list: "1 Cor 15:3-8, 20",
+// "Acts 2:28,31,38", "John 3:16-18, 4:1", "Genesis 1, 3-5". The first part
+// may be the one-chapter shorthand ("Jude 3, 5").
+const LIST_ITEM = `(?:\\d+[:.])?\\d+(?:${RANGE_MARK}\\d+)?`;
 const VERSE_LIST = new RegExp(
-  `^(.+?\\d+(?:[:.]\\d+)?(?:${RANGE_MARK}\\d+)?)((?:\\s*,\\s*\\d+(?:${RANGE_MARK}\\d+)?)+)\\s*$`,
+  `^(.+?\\d+(?:[:.]\\d+)?(?:${RANGE_MARK}(?:\\d+[:.])?\\d+)?)((?:\\s*,\\s*${LIST_ITEM})+)\\s*$`,
   "u"
 );
-const VERSE_LIST_ITEM = new RegExp(`(\\d+)(?:${RANGE_MARK}(\\d+))?`, "gu");
+const VERSE_LIST_ITEM = new RegExp(
+  `,(\\s*)(?:(\\d+)[:.])?(\\d+)(?:${RANGE_MARK}(\\d+))?`,
+  "gu"
+);
 
 /**
- * Like {@link parseVerseReferenceCandidates}, but also reads a list of verses
- * from the same chapter ("1 Cor 15:3-8, 20" → 1 Corinthians 15:3-8 and
- * 15:20). Each candidate is the reference's parts in the order typed; a
+ * Like {@link parseVerseReferenceCandidates}, but also reads a list after the
+ * reference. Each candidate is the reference's parts in the order typed; a
  * reference without a list has one part.
  *
- * A list only follows a verse: "John 3, 5" is not read, since the numbers
- * could be chapters.
+ * A list item can name its own chapter ("John 3:16-18, 4:1" → John 3:16-18
+ * and 4:1). Otherwise it continues what came before: after a verse, the
+ * numbers are verses of that chapter ("1 Cor 15:3-8, 20" → 15:3-8 and
+ * 15:20); after a whole chapter, they're chapters ("Genesis 1, 3-5" →
+ * Genesis 1 and 3-5). A list of chapters needs a space after each comma,
+ * since "John 3,16" is how some languages write John 3:16.
  */
 export function parseVerseListCandidates(
   input: string,
@@ -174,20 +182,42 @@ export function parseVerseListCandidates(
   }
 
   const [, first = "", rest = ""] = list;
-  const more = [...rest.matchAll(VERSE_LIST_ITEM)].map(([, verse, end]) => ({
-    verse: Number(verse),
-    ...(end ? { endVerse: Number(end) } : {}),
-  }));
-  return parseVerseReferenceCandidates(first, books)
-    .filter((ref) => ref.verse !== undefined && ref.endChapter === undefined)
-    .map((ref) => [
-      ref,
-      ...more.map((verses) => ({
-        bookId: ref.bookId,
-        chapter: ref.chapter,
-        ...verses,
-      })),
-    ]);
+  const items = [...rest.matchAll(VERSE_LIST_ITEM)].map(
+    ([, space = "", chapter, start = "", end]) => ({
+      spaced: space.length > 0,
+      chapter: chapter ? Number(chapter) : undefined,
+      start: Number(start),
+      end: end ? Number(end) : undefined,
+    })
+  );
+  return parseVerseReferenceCandidates(first, books).flatMap((ref) => {
+    const parts: VerseRef[] = [ref];
+    let chapter = ref.endChapter ?? ref.chapter;
+    let afterVerse = ref.verse !== undefined;
+    for (const item of items) {
+      if (item.chapter !== undefined) {
+        chapter = item.chapter;
+        afterVerse = true;
+      }
+      if (afterVerse) {
+        parts.push({
+          bookId: ref.bookId,
+          chapter,
+          verse: item.start,
+          ...(item.end !== undefined ? { endVerse: item.end } : {}),
+        });
+      } else {
+        if (!item.spaced) return [];
+        parts.push({
+          bookId: ref.bookId,
+          chapter: item.start,
+          ...(item.end !== undefined ? { endChapter: item.end } : {}),
+        });
+        chapter = item.end ?? item.start;
+      }
+    }
+    return [parts];
+  });
 }
 
 /**
