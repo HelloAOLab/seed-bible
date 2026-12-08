@@ -56,6 +56,17 @@ wrangler secret put YOUTUBE_API_KEY --env production
 
 Each page of 50 videos costs one unit of the key's free daily quota of 10,000, so even a 1,000-video playlist costs 21 units.
 
+**Studio service accounts (optional).** Without this, every import and feed runs with the session key of the person who started it. That key expires after two weeks, so a long import pauses and a feed stops until that person signs in again. With it, work in a studio's library runs as the studio's own account instead, whose key doesn't expire. The worker makes one account per studio the first time someone there imports, and adds it to the studio as a member when that person is a studio admin.
+
+CasualOS makes these accounts only for requests signed with a secret it shares with the worker (casual-simulation/casualos#940). Set the same random secret on the records server (`serviceAccounts.hmacSecrets`) and on each worker:
+
+```bash
+openssl rand -base64 32 | wrangler secret put SERVICE_ACCOUNT_SECRET --env alpha
+openssl rand -base64 32 | wrangler secret put SERVICE_ACCOUNT_SECRET --env production
+```
+
+Until both sides have it, the worker uses the starter's key as before, so the order doesn't matter. The accounts' keys are stored encrypted with `SESSION_KEY_SECRET`: changing that secret loses them, and the worker then makes new accounts, leaving the old ones in their studios (remove them from the studio's member list).
+
 Then in the GitHub repository settings:
 
 | Kind     | Name                                  | Value                                                                                        |

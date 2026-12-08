@@ -397,7 +397,7 @@ export class ContentService {
   }
 
   async startImport(
-    recordName: string,
+    library: OpenLibrary,
     items: ImportItemInput[]
   ): Promise<ImportProgress> {
     if (!this.importService) {
@@ -409,7 +409,10 @@ export class ContentService {
     const { client, sessionKey } = this.importService;
     try {
       return await client.startImport(sessionKey, {
-        contentRecordName: recordName,
+        contentRecordName: library.recordName,
+        // A shared branding's imports then run as its studio's own account,
+        // so they don't stop when this sign-in ends.
+        studioId: library.located.customization.studioId,
         items,
       });
     } catch (error) {

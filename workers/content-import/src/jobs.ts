@@ -5,6 +5,7 @@ import {
   type ImportProgress,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import type { D1Database, D1PreparedStatement } from "./platform";
+import type { ImportCredential } from "./serviceAccounts";
 
 /** How long a claimed link may run before its slot frees itself. */
 export const LEASE_MS = 10 * 60 * 1000;
@@ -33,6 +34,8 @@ export interface JobRow {
   content_record_name: string;
   status: ImportJobStatus;
   session_key_enc: string | null;
+  /** Set when the key is the studio's service account's (`serviceAccounts.ts`). */
+  studio_id: string | null;
   default_author: string | null;
   total: number;
   skipped: number;
@@ -108,15 +111,16 @@ export async function createJob(
     | "site"
     | "capped"
     | "feed_id"
-  > & { feed_id?: string },
+    | "studio_id"
+  > & { feed_id?: string; studio_id?: string | null },
   items: readonly NewImportItem[]
 ): Promise<void> {
   await db
     .prepare(
       `INSERT INTO import_jobs
          (id, user_id, content_record_name, status, session_key_enc, default_author,
-          total, skipped, created_at, updated_at, expires_at, kind, feed_id)
-       VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          total, skipped, created_at, updated_at, expires_at, kind, feed_id, studio_id)
+       VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       job.id,
@@ -130,7 +134,8 @@ export async function createJob(
       job.created_at,
       job.expires_at,
       job.feed_id ? "feed" : "links",
-      job.feed_id ?? null
+      job.feed_id ?? null,
+      job.studio_id ?? null
     )
     .run();
 
@@ -355,7 +360,7 @@ export function gaveUpReason(lastError: string | null | undefined): string {
 /**
  * Moves an import between statuses, but only from one of `from`, so two
  * callers racing to end it can't both think they did. `clearKey` erases the
- * stored session key in the same statement.
+ * stored session key in the same statement; `credential` replaces it.
  */
 export async function setJobStatus(
   db: D1Database,
@@ -363,11 +368,12 @@ export async function setJobStatus(
   from: readonly ImportJobStatus[],
   to: ImportJobStatus,
   now: number,
-  options: { clearKey?: boolean; sessionKeyEnc?: string } = {}
+  options: { clearKey?: boolean; credential?: ImportCredential } = {}
 ): Promise<boolean> {
   const ended = ACTIVE_IMPORT_STATUSES.includes(to) ? null : now;
-  const keySql = options.sessionKeyEnc
-    ? ", session_key_enc = ?"
+  const { credential } = options;
+  const keySql = credential
+    ? ", session_key_enc = ?, studio_id = ?"
     : options.clearKey
       ? ", session_key_enc = NULL"
       : "";
@@ -380,7 +386,7 @@ export async function setJobStatus(
       to,
       now,
       ended,
-      ...(options.sessionKeyEnc ? [options.sessionKeyEnc] : []),
+      ...(credential ? [credential.sessionKeyEnc, credential.studioId] : []),
       jobId,
       ...from
     )

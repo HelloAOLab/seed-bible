@@ -48,6 +48,7 @@ CASUALOS_ORIGIN = "https://alpha.seedbible.org"
 ALLOWED_ORIGINS = "https://alpha.seedbible.org"
 DEAD_LETTER_QUEUE = "seed-bible-content-import-alpha-dlq"
 # SESSION_KEY_SECRET is a secret: `wrangler secret put SESSION_KEY_SECRET --env alpha`.
+# Optional: SERVICE_ACCOUNT_SECRET (`wrangler secret put SERVICE_ACCOUNT_SECRET --env alpha`), see README.md.
 
 [[env.alpha.d1_databases]]
 binding = "DB"
@@ -89,6 +90,7 @@ CASUALOS_ORIGIN = "https://seedbible.org"
 ALLOWED_ORIGINS = "https://seedbible.org,https://prod.seedbible.org"
 DEAD_LETTER_QUEUE = "seed-bible-content-import-dlq"
 # SESSION_KEY_SECRET is a secret: `wrangler secret put SESSION_KEY_SECRET --env production`.
+# Optional: SERVICE_ACCOUNT_SECRET (`wrangler secret put SERVICE_ACCOUNT_SECRET --env production`), see README.md.
 
 [[env.production.d1_databases]]
 binding = "DB"

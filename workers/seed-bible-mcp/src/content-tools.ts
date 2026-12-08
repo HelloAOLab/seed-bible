@@ -1297,10 +1297,7 @@ export function registerContentTools(
               ? { references: e.references.slice(0, 50) }
               : {}),
           }));
-          const progress = await service.startImport(
-            library.recordName,
-            inputs
-          );
+          const progress = await service.startImport(library, inputs);
           return {
             importStarted: describeImport(progress),
             queued: inputs.length,
@@ -1545,7 +1542,7 @@ export function registerContentTools(
 
         if (toAdd.length > DIRECT_PLAYLIST_LIMIT && hasImportService) {
           const progress = await service.startImport(
-            library.recordName,
+            library,
             toAdd.map(toInput)
           );
           return {

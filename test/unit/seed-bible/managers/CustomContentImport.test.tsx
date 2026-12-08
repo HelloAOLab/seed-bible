@@ -27,10 +27,15 @@ import {
  * browser side talks to the worker's real request handler, and both sides
  * read and write one in-memory CasualOS.
  */
-async function setup() {
+async function setup(options: { serviceAccounts?: boolean } = {}) {
   const server = fakeRecordsServer();
-  const casualos = createFakeCasualOS({ records: server.records });
+  const secret = options.serviceAccounts ? "service-secret" : undefined;
+  const casualos = createFakeCasualOS({
+    records: server.records,
+    serviceAccountSecret: secret,
+  });
   const worker = createTestWorker(casualos);
+  worker.env.SERVICE_ACCOUNT_SECRET = secret;
   const importService = createContentImportClient(
     "https://import.test",
     (url, init) =>
@@ -56,8 +61,11 @@ async function setup() {
   owner.customizations.startEditing(created.id);
   await owner.customContent.createLibrary();
   const recordName = owner.customContent.recordName.value!;
-  // The browser-side fake made the record; the worker's side needs to know who owns it.
-  casualos.createRecord(recordName, OWNER);
+  // The browser-side fake made the record; the worker's side needs to know
+  // who owns it: the branding's studio, where the owner is the admin.
+  const studioId = owner.customizations.editingCustomization.value!.studioId!;
+  casualos.createStudio(studioId, { [OWNER]: "admin" });
+  casualos.createRecord(recordName, studioId);
   return {
     server,
     casualos,
@@ -179,6 +187,22 @@ describe("importing into a content library", () => {
     );
     await owner.customContent.resumeImport();
     await worker.drain();
+    await waitForCondition(
+      () => owner.customContent.importProgress.value?.status === "done"
+    );
+    await waitForCondition(() => owner.customContent.items.value.length === 2);
+  });
+
+  it("finishes without the owner when the worker can run it as the branding's studio account", async () => {
+    const { owner, worker, casualos } = await setup({ serviceAccounts: true });
+    await owner.customContent.importEntries([
+      { url: "https://example.org/a" },
+      { url: "https://example.org/b" },
+    ]);
+    casualos.endSession(owner.os.sessionKey.value!);
+    await worker.drain();
+
+    owner.os.sessionKey.value = casualos.signIn(OWNER, "again");
     await waitForCondition(
       () => owner.customContent.importProgress.value?.status === "done"
     );

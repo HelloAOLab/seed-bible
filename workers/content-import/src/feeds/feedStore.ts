@@ -24,6 +24,8 @@ export interface FeedRow {
   category_id: string | null;
   status: "active" | "paused_signin";
   session_key_enc: string | null;
+  /** Set when the key is the studio's service account's (`serviceAccounts.ts`). */
+  studio_id: string | null;
   etag: string | null;
   last_modified: string | null;
   created_at: number;
@@ -98,14 +100,15 @@ export async function insertFeed(
     | "auto_publish"
     | "category_id"
     | "session_key_enc"
+    | "studio_id"
     | "created_at"
   >
 ): Promise<void> {
   await db
     .prepare(
       `INSERT INTO feeds (id, user_id, content_record_name, url, title, auto_publish,
-         category_id, status, session_key_enc, created_at, updated_at, next_check_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`
+         category_id, status, session_key_enc, studio_id, created_at, updated_at, next_check_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)`
     )
     .bind(
       feed.id,
@@ -116,6 +119,7 @@ export async function insertFeed(
       feed.auto_publish,
       feed.category_id,
       feed.session_key_enc,
+      feed.studio_id,
       feed.created_at,
       feed.created_at,
       feed.created_at
@@ -286,7 +290,9 @@ export async function pauseFeedForSignIn(
 /**
  * Gives every feed a user added their newest session key, so the worker
  * keeps checking after their app replaces the old one. Paused feeds start
- * again, with a check straight away.
+ * again, with a check straight away. Feeds that run as their studio's
+ * service account keep it, unless it stopped working: then the user's key
+ * takes over.
  */
 export async function setUserFeedSession(
   db: D1Database,
@@ -296,10 +302,10 @@ export async function setUserFeedSession(
 ): Promise<FeedRow[]> {
   const { results } = await db
     .prepare(
-      `UPDATE feeds SET session_key_enc = ?, updated_at = ?,
+      `UPDATE feeds SET session_key_enc = ?, updated_at = ?, studio_id = NULL,
          next_check_at = CASE WHEN status = 'paused_signin' THEN ? ELSE next_check_at END,
          status = 'active'
-       WHERE user_id = ?
+       WHERE user_id = ? AND (studio_id IS NULL OR status = 'paused_signin')
        RETURNING *`
     )
     .bind(sessionKeyEnc, now, now, userId)
