@@ -450,3 +450,40 @@ describe("getVerseOfTheDay", () => {
     ).toContain("Invalid date");
   });
 });
+
+describe("book lists", () => {
+  it("skips a malformed book instead of losing the whole list", async () => {
+    const saved = books.BSB!;
+    // Reading "Jude 3" as Jude 1:3 needs Jude from the list: its chapter
+    // count comes from the app's table, since the fixture has none.
+    books.BSB = [
+      { name: "No id" } as ReturnType<typeof book>,
+      ...saved,
+      book("JUD", "Jude"),
+    ];
+    try {
+      const { results } = await callJson("getBibleReference", {
+        query: "Jude 3",
+      });
+      expect(results[0].id).toBe("BSB:JUD:1:3");
+    } finally {
+      books.BSB = saved;
+    }
+  });
+
+  it("asks again after a book list comes back empty", async () => {
+    const saved = books.BSB!;
+    books.BSB = [];
+    try {
+      await call("fetchVerse", { reference: "Jhn 3:16" });
+    } finally {
+      books.BSB = saved;
+    }
+    await callJson("fetchVerse", { reference: "John 3:16" });
+
+    const bookRequests = fetchMock.mock.calls.filter(([url]) =>
+      url.endsWith("/BSB/books.json")
+    );
+    expect(bookRequests).toHaveLength(2);
+  });
+});

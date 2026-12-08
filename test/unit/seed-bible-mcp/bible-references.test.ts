@@ -390,3 +390,108 @@ describe("getSeedBibleLink", () => {
     expect(result.isError).toBe(true);
   });
 });
+
+describe("result ids", () => {
+  async function textThroughId(query: string) {
+    const reference = await call("getBibleReference", { query });
+    const [result] = reference.json.results;
+    return call("fetchChapter", { id: result.id });
+  }
+
+  it("fetches a passage that crosses chapters from its getBibleReference id", async () => {
+    const result = await textThroughId("Romans 8:38-9:2");
+    expect(result.isError).toBe(false);
+    expect(result.json.text).toBe(
+      [
+        "8:38. BSB ROM 8:38",
+        "8:39. BSB ROM 8:39",
+        "9:1. BSB ROM 9:1",
+        "9:2. BSB ROM 9:2",
+      ].join("\n")
+    );
+  });
+
+  it("reads a range ending in a chapter as running to that chapter's end", async () => {
+    const result = await textThroughId("Romans 8:38-9");
+    expect(result.isError).toBe(false);
+    const lines = result.json.text.split("\n");
+    expect(lines[0]).toBe("8:38. BSB ROM 8:38");
+    expect(lines.at(-1)).toBe("9:33. BSB ROM 9:33");
+  });
+
+  it("fetches a range of whole chapters from its id", async () => {
+    const result = await textThroughId("John 1-3");
+    expect(result.isError).toBe(false);
+    expect(result.json.text.split("\n")[0]).toBe("1:1. BSB JHN 1:1");
+    expect(result.json.text.split("\n").at(-1)).toBe("3:36. BSB JHN 3:36");
+  });
+
+  it("explains a whole long book instead of rejecting its id", async () => {
+    const result = await textThroughId("Genesis");
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("covers 50 chapters");
+  });
+});
+
+describe("translations named after a reference", () => {
+  it("names a translation it doesn't know and suggests ids, rather than reading another", async () => {
+    const verse = await call("fetchVerse", { reference: "John 3:16 KJV" });
+    expect(verse.isError).toBe(true);
+    expect(verse.text).toContain(
+      'Unknown translation "KJV". Did you mean eng_kjv?'
+    );
+
+    const linked = await call("getSeedBibleLink", {
+      reference: "John 3:16 KJV",
+    });
+    expect(linked.isError).toBe(true);
+    expect(requests.some((url) => url.endsWith(".simple.json"))).toBe(false);
+  });
+
+  it("suggests ids for an unknown translation parameter too", async () => {
+    const result = await call("fetchVerse", {
+      reference: "John 3:16",
+      translation: "kjv",
+    });
+    expect(result.text).toContain("Did you mean eng_kjv?");
+  });
+});
+
+describe("verse lists", () => {
+  it("leaves out listed verses past the end of the chapter, and says so", async () => {
+    const result = await call("fetchVerse", { reference: "John 3:16, 99" });
+    expect(result.json.text).toBe("BSB JHN 3:16");
+    expect(result.json.note).toBe("John 3 has 36 verses, so 99 was left out.");
+    expect(await link("John 3:16, 18, 99-100")).toBe(
+      "https://seedbible.org/en/AAB/john/3?verse=16,18"
+    );
+  });
+});
+
+describe("link options", () => {
+  it("takes a language by its code, its own name or its English name", async () => {
+    for (const lang of ["es", "Español", "Spanish"]) {
+      expect(await link("John 3", { lang })).toBe(
+        "https://seedbible.org/es/spa_onbv/john/3"
+      );
+    }
+  });
+
+  it("rejects a language Seed Bible doesn't have", async () => {
+    const result = await call("getSeedBibleLink", {
+      reference: "John 3",
+      lang: "Klingon",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('Unknown language "Klingon"');
+  });
+
+  it("rejects a pasted link that isn't a shared session", async () => {
+    const result = await call("getSeedBibleLink", {
+      reference: "John 3",
+      sessionId: "https://seedbible.org/en/BSB/john/3",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("isn't a shared session");
+  });
+});

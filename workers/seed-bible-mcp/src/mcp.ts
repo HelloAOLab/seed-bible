@@ -17,6 +17,7 @@ import {
   passageTitle,
   splitReferences,
   translationLanguage,
+  unknownTranslationMessage,
 } from "./bible";
 import {
   formatLocation,
@@ -30,8 +31,11 @@ import {
   SETTINGS_VIEWS,
   THEMES,
   UI_SIZES,
+  UI_LANGUAGES,
   linkLanguageAndTranslation,
   seedBibleIframe,
+  sessionIdFrom,
+  uiLanguageFrom,
   seedBibleLink,
 } from "./seed-bible-link";
 import { getVerseOfTheDay } from "./verse-of-the-day";
@@ -110,12 +114,6 @@ const translationParam = z
     'The translation to use: any translation id from listTranslations() (e.g. "spa_onbv"), or one of BSB, WEB, WLC, SBL. Overrides a translation named in the reference. Defaults to BSB.'
   );
 
-function unknownTranslation(translation: string) {
-  return error(
-    `Unknown translation "${translation}". Use listTranslations() to find available translation ids.`
-  );
-}
-
 function isLinkOnly(translation: string): boolean {
   return LINK_ONLY_TRANSLATIONS.includes(translation);
 }
@@ -126,10 +124,8 @@ function linkOnlyTranslation(translation: string) {
   );
 }
 
-function ignoredNote(ignored: string | undefined) {
-  return ignored
-    ? { note: `"${ignored}" was not understood and was left out.` }
-    : {};
+function notesField(notes: string[] | undefined) {
+  return notes?.length ? { note: notes.join(" ") } : {};
 }
 
 function passageMetadata(translation: string | undefined, passage: Passage) {
@@ -183,6 +179,10 @@ export function createBibleMcpServer(
     }
   );
 
+  async function unknownTranslation(translation: string) {
+    return error(await unknownTranslationMessage(apiBase, translation));
+  }
+
   /** A translation the caller asked for, as an API id. */
   async function resolveRequested(
     requested: string | undefined
@@ -193,7 +193,7 @@ export function createBibleMcpServer(
     );
     if (linkOnly) return { error: linkOnlyTranslation(linkOnly) };
     const id = await resolveTranslationId(apiBase, requested);
-    return id ? { id } : { error: unknownTranslation(requested) };
+    return id ? { id } : { error: await unknownTranslation(requested) };
   }
 
   server.registerTool(
@@ -229,7 +229,7 @@ export function createBibleMcpServer(
               passage.book,
               passage.chapter
             ),
-            ...ignoredNote(parsed.ignored),
+            ...notesField(parsed.notes),
           },
         ],
       });
@@ -329,7 +329,7 @@ export function createBibleMcpServer(
         text,
         url: chapterUrl(apiBase, translation, passage.book, passage.chapter),
         metadata: passageMetadata(translation, passage),
-        ...ignoredNote(parsed.ignored),
+        ...notesField(parsed.notes),
       });
     }
   );
@@ -357,7 +357,7 @@ export function createBibleMcpServer(
           .string()
           .optional()
           .describe(
-            'The interface language, e.g. "en", "es", "ar". Defaults to the translation\'s own language, or English. Without a translation it also picks Seed Bible\'s default translation for that language.'
+            'The interface language: a code such as "en", "es" or "ar", or its name ("Spanish", "Español"). Defaults to the translation\'s own language, or English. Without a translation it also picks Seed Bible\'s default translation for that language.'
           ),
         theme: z.enum(THEMES).optional().describe("The color theme."),
         fontSize: z
@@ -415,6 +415,25 @@ export function createBibleMcpServer(
         if (!translation) return unknownTranslation(requestedTranslation);
       }
 
+      if (settings.lang !== undefined) {
+        const lang = uiLanguageFrom(settings.lang);
+        if (!lang) {
+          return error(
+            `Unknown language "${settings.lang}". Use one of Seed Bible's interface language codes: ${UI_LANGUAGES.join(", ")}.`
+          );
+        }
+        settings.lang = lang;
+      }
+      if (settings.sessionId !== undefined) {
+        const sessionId = sessionIdFrom(settings.sessionId);
+        if (!sessionId) {
+          return error(
+            "That isn't a shared session. Copy the link from the session's share button, or pass its session id."
+          );
+        }
+        settings.sessionId = sessionId;
+      }
+
       const references = splitReferences(reference);
       if (references.length === 0) {
         return error("Give a Bible reference to link to.");
@@ -447,7 +466,7 @@ export function createBibleMcpServer(
             ...(settings.embed
               ? { iframe: seedBibleIframe(link.url, `${title} on Seed Bible`) }
               : {}),
-            ...ignoredNote(parsed.ignored),
+            ...notesField(parsed.notes),
             metadata: {
               ...passageMetadata(opensIn.translation, passage),
               language: opensIn.language,

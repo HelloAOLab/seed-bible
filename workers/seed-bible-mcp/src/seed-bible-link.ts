@@ -6,6 +6,7 @@ import {
   getDefaultTranslationForLanguage,
   resolveTranslationUiLanguage,
 } from "../../../packages/seed-bible/seed-bible/managers/BibleReadingManager";
+import { LANG_META } from "../../../packages/seed-bible/seed-bible/i18n/languageMeta";
 import {
   DEFAULT_UI_LANGUAGE,
   buildReadingPath,
@@ -26,13 +27,14 @@ export const SETTINGS_VIEWS = [
 export interface SeedBibleLinkOptions {
   /** Left out, the app's default translation for `lang`. */
   translation?: string;
-  /** The interface language, the path's first segment. */
+  /** The interface language, the path's first segment (a code from {@link UI_LANGUAGES}). */
   lang?: string;
   theme?: (typeof THEMES)[number];
   fontSize?: (typeof FONT_SIZES)[number];
   uiSize?: (typeof UI_SIZES)[number];
   keepScreenAwake?: boolean;
   settingsView?: (typeof SETTINGS_VIEWS)[number];
+  /** A session id, not a link: see {@link sessionIdFrom}. */
   sessionId?: string;
   embed?: boolean;
   /** Extension ids to install on arrival (`autoinstall-<id>=true`). */
@@ -54,15 +56,42 @@ function encode(value: string): string {
 }
 
 /**
- * Takes a session id, or the whole link copied from a session's share button.
+ * Takes a session id, or the whole link copied from a session's share
+ * button. Null for a link that names no session.
  */
-export function sessionIdFrom(value: string): string {
+export function sessionIdFrom(value: string): string | null {
   const trimmed = value.trim();
+  if (!trimmed) return null;
+  let url: URL;
   try {
-    return new URL(trimmed).searchParams.get("sessionId") ?? trimmed;
+    url = new URL(trimmed);
   } catch {
     return trimmed;
   }
+  return url.searchParams.get("sessionId") || null;
+}
+
+/** Seed Bible's interface languages, by code. */
+export const UI_LANGUAGES = Object.keys(LANG_META);
+
+const englishLanguageNames = new Intl.DisplayNames(["en"], {
+  type: "language",
+});
+
+/**
+ * One of Seed Bible's interface languages, from its code ("es"), its own
+ * name ("Español") or its English name ("Spanish"). Null for any other.
+ */
+export function uiLanguageFrom(value: string): string | null {
+  const wanted = value.trim().toLowerCase();
+  return (
+    UI_LANGUAGES.find(
+      (code) =>
+        code === wanted ||
+        LANG_META[code]!.display.toLowerCase() === wanted ||
+        englishLanguageNames.of(code)?.toLowerCase() === wanted
+    ) ?? null
+  );
 }
 
 /** The language and translation a link opens in, as the app picks them. */
@@ -141,9 +170,7 @@ export function seedBibleLink(
   if (options.uiSize) params.push(["app.uiSize", options.uiSize]);
   if (options.keepScreenAwake) params.push(["app.keepScreenAwake", "true"]);
   if (options.settingsView) params.push(["settingsView", options.settingsView]);
-  if (options.sessionId) {
-    params.push(["sessionId", sessionIdFrom(options.sessionId)]);
-  }
+  if (options.sessionId) params.push(["sessionId", options.sessionId]);
   if (options.embed) params.push(["embed", "minimal"]);
   if (options.extensionSet) params.push(["extensionSet", options.extensionSet]);
   for (const id of options.extensions ?? []) {

@@ -1,5 +1,6 @@
 // Helpers for talking to the Free Use Bible API.
 import * as z from "zod/v4";
+import { getChapterVerseCount } from "../../../packages/seed-bible/seed-bible/managers/bookChapterVerseCounts";
 import {
   findPassageInText,
   formatLocation,
@@ -151,7 +152,12 @@ export const LINK_ONLY_TRANSLATIONS = ["NASB95", "NASB2020", "AMP"];
 async function splitTranslation(
   apiBase: string,
   query: string
-): Promise<{ reference: string; translation?: string }> {
+): Promise<{
+  reference: string;
+  translation?: string;
+  /** A last word written like a translation id that isn't one ("KJV"). */
+  unknown?: { word: string; reference: string };
+}> {
   const m = /^(.*\S)\s+\(?([A-Za-z][\w-]*)\)?$/.exec(query.trim());
   if (!m) return { reference: query };
   const [, reference = "", word = ""] = m;
@@ -166,8 +172,34 @@ async function splitTranslation(
   if (word.includes("_") || /^[A-Z0-9]{3,}$/.test(word)) {
     const id = await resolveTranslationId(apiBase, word);
     if (id) return { reference, translation: id };
+    return { reference: query, unknown: { word, reference } };
   }
   return { reference: query };
+}
+
+/**
+ * Explains that a translation isn't known, suggesting ids that end in it
+ * ("KJV" → eng_kjv) or use it as their short name.
+ */
+export async function unknownTranslationMessage(
+  apiBase: string,
+  translation: string
+): Promise<string> {
+  const word = translation.trim().toLowerCase();
+  const translations = await getAvailableTranslations(apiBase).catch(() => []);
+  const suggestions = translations
+    .filter(
+      (t) =>
+        t.id.toLowerCase().endsWith(`_${word}`) ||
+        t.shortName?.toLowerCase() === word
+    )
+    .map((t) => t.id)
+    .slice(0, 5);
+  const didYouMean =
+    suggestions.length > 0
+      ? ` Did you mean ${suggestions.slice(0, -1).join(", ")}${suggestions.length > 1 ? " or " : ""}${suggestions.at(-1)}?`
+      : "";
+  return `Unknown translation "${translation}".${didYouMean} Use listTranslations() to find available translation ids.`;
 }
 
 export interface PassageQuery extends ReadPassage {
@@ -199,6 +231,16 @@ export async function parsePassageQuery(
     const local = await getTranslationBooks(apiBase, named).catch(() => null);
     if (local) result = readPassage(split.reference, [english, local]);
   }
+  // "John 3:16 KJV": a reference followed by a translation that isn't
+  // known. Read in another translation, the reader would get the wrong text.
+  if (!result.ok && split.unknown && !translation) {
+    if (readPassage(split.unknown.reference, [english]).ok) {
+      return {
+        ok: false,
+        error: await unknownTranslationMessage(apiBase, split.unknown.word),
+      };
+    }
+  }
   if (!result.ok) {
     const found = findPassageInText(split.reference, english);
     if (found) result = { ok: true, ...found };
@@ -214,7 +256,24 @@ export function splitReferences(query: string): string[] {
     .filter(Boolean);
 }
 
+// A stand-in for a chapter's last verse when the static table doesn't know
+// the book. The text tools read verses up to it, so any number past the end
+// works.
+const UNKNOWN_LAST_VERSE = 999;
+
 export function makeResultId(translation: string, passage: Passage): string {
+  // A passage crossing chapters with a verse at either end is written with
+  // both ("8:38-9:39", not "8:38-9"), which parseLocation reads unambiguously.
+  if (
+    spansChapters(passage) &&
+    (passage.verse !== undefined || passage.endVerse !== undefined)
+  ) {
+    const endVerse =
+      passage.endVerse ??
+      getChapterVerseCount(passage.book, passage.endChapter) ??
+      UNKNOWN_LAST_VERSE;
+    return `${translation}:${passage.book}:${passage.chapter}:${passage.verse ?? 1}-${passage.endChapter}:${endVerse}`;
+  }
   const location = formatLocation(passage);
   // A whole chapter keeps the trailing colon ids had before ("BSB:JHN:3:").
   const tail = location.includes(":") ? "" : ":";

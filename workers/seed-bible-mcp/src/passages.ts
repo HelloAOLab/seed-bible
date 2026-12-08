@@ -8,7 +8,10 @@ import {
   findClosestBookId,
   scanVerseReferencesInText,
 } from "../../../packages/seed-bible/seed-bible/managers/BibleDataManager";
-import { getBookChapterCount } from "../../../packages/seed-bible/seed-bible/managers/bookChapterVerseCounts";
+import {
+  getBookChapterCount,
+  getChapterVerseCount,
+} from "../../../packages/seed-bible/seed-bible/managers/bookChapterVerseCounts";
 import type { TranslationBook } from "../../../packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 
 /** A run of verses in one chapter, inclusive. */
@@ -78,21 +81,13 @@ function parseRangeList(text: string): VerseRange[] | null {
   return ranges;
 }
 
-/** Reads a location written by {@link formatLocation}. */
+/**
+ * Reads a location in a result id: "3", "3:16-18,20", "1-3", or
+ * "8:38-9:2". A passage that crosses chapters with a verse at either end is
+ * always written with both verses (see `makeResultId`), because "8:38-9"
+ * would read the same as verses 38 to 9 of chapter 8.
+ */
 export function parseLocation(book: string, location: string): Passage | null {
-  const single = /^(\d+)(?::(.+))?$/.exec(location);
-  if (single) {
-    const verses = single[2] ? parseRangeList(single[2]) : [];
-    return verses ? { book, chapter: parseInt(single[1]!, 10), verses } : null;
-  }
-  const chapters = /^(\d+)-(\d+)$/.exec(location);
-  if (chapters) {
-    return {
-      book,
-      chapter: parseInt(chapters[1]!, 10),
-      endChapter: parseInt(chapters[2]!, 10),
-    };
-  }
   const across = /^(\d+):(\d+)-(\d+):(\d+)$/.exec(location);
   if (across) {
     return {
@@ -103,25 +98,38 @@ export function parseLocation(book: string, location: string): Passage | null {
       endVerse: parseInt(across[4]!, 10),
     };
   }
+  const chapters = /^(\d+)-(\d+)$/.exec(location);
+  if (chapters) {
+    return {
+      book,
+      chapter: parseInt(chapters[1]!, 10),
+      endChapter: parseInt(chapters[2]!, 10),
+    };
+  }
+  const single = /^(\d+)(?::(.+))?$/.exec(location);
+  if (single) {
+    const verses = single[2] ? parseRangeList(single[2]) : [];
+    return verses ? { book, chapter: parseInt(single[1]!, 10), verses } : null;
+  }
   return null;
 }
 
 const optionalString = z.string().optional().catch(undefined);
 
 const booksSchema = z.object({
-  books: z
-    .array(
-      z.object({
-        id: z.string(),
-        name: optionalString,
-        commonName: optionalString,
-        title: optionalString,
-        order: z.number().catch(0),
-        numberOfChapters: z.number().optional().catch(undefined),
-        firstChapterNumber: z.number().catch(1),
-      })
-    )
-    .catch([]),
+  books: z.array(z.unknown()).catch([]),
+});
+
+// Each book is checked on its own, so one malformed entry drops that book
+// rather than the whole translation.
+const bookSchema = z.object({
+  id: z.string(),
+  name: optionalString,
+  commonName: optionalString,
+  title: optionalString,
+  order: z.number().catch(0),
+  numberOfChapters: z.number().optional().catch(undefined),
+  firstChapterNumber: z.number().catch(1),
 });
 
 // Module-level cache. On Workers this lives for the lifetime of the isolate.
@@ -140,7 +148,10 @@ export async function getTranslationBooks(
   if (!res.ok) throw new Error(`books.json request failed: ${res.status}`);
   // The parser reads only the names, ids and chapter numbers. A book whose
   // chapter count is unknown is left out, since bounds checks would trust it.
-  const books = booksSchema.parse(await res.json()).books.flatMap((b) => {
+  const books = booksSchema.parse(await res.json()).books.flatMap((entry) => {
+    const parsed = bookSchema.safeParse(entry);
+    if (!parsed.success) return [];
+    const b = parsed.data;
     const numberOfChapters = b.numberOfChapters ?? getBookChapterCount(b.id);
     if (!numberOfChapters) return [];
     return [
@@ -160,14 +171,20 @@ export async function getTranslationBooks(
     ];
   });
 
-  booksCache.set(cacheKey, books);
+  // An empty list is a bad response, not a translation without books; it
+  // isn't kept, so the next call asks again.
+  if (books.length > 0) booksCache.set(cacheKey, books);
   return books;
 }
 
 export interface ReadPassage {
   passage: Passage;
-  /** Text after the passage that isn't part of it, e.g. ", 4:1". */
-  ignored?: string;
+  /** What was left out of the passage and why, for the reader. */
+  notes?: string[];
+}
+
+function notLeftOut(text: string): string {
+  return `"${text}" was not understood and was left out.`;
 }
 
 export type ReadPassageResult =
@@ -250,7 +267,18 @@ export function readPassage(
     };
   }
 
-  const ref = candidates[0];
+  let ref = candidates[0];
+  // "Romans 8:38-9" ends before it starts, so the end is a chapter: 8:38
+  // through the end of chapter 9.
+  if (
+    ref?.verse !== undefined &&
+    ref.endVerse !== undefined &&
+    ref.endChapter === undefined &&
+    ref.endVerse < ref.verse &&
+    ref.endVerse > ref.chapter
+  ) {
+    ref = { ...ref, endChapter: ref.endVerse, endVerse: undefined };
+  }
   if (!ref) {
     const bookQuery = splitTypedVerseReference(head)?.bookQuery ?? head;
     const closest = findClosestBookId(bookQuery);
@@ -272,7 +300,7 @@ export function readPassage(
         last > first
           ? { book: ref.bookId, chapter: first, endChapter: last }
           : { book: ref.bookId, chapter: first, verses: [] },
-      ...(tail ? { ignored: typed.slice(comma) } : {}),
+      ...(tail ? { notes: [notLeftOut(typed.slice(comma))] } : {}),
     };
   }
 
@@ -305,10 +333,25 @@ export function readPassage(
     (ref.endChapter ?? ref.chapter) === ref.chapter
       ? parseRangeList(tail)
       : null;
+  // Listed verses past the end of the chapter are dropped with a note, as
+  // the app's parser does for the first verse.
+  const lastVerse = getChapterVerseCount(ref.bookId, ref.chapter);
+  const inChapter = (listed ?? []).filter(
+    ([start]) => lastVerse === undefined || start <= lastVerse
+  );
+  const outside = (listed ?? []).filter((range) => !inChapter.includes(range));
+  const notes = [
+    ...(tail && !listed ? [notLeftOut(typed.slice(comma))] : []),
+    ...(outside.length > 0
+      ? [
+          `${bookName(ref.bookId, books)} ${ref.chapter} has ${lastVerse} verses, so ${formatVerses(outside)} ${outside.length === 1 && outside[0]![0] === outside[0]![1] ? "was" : "were"} left out.`,
+        ]
+      : []),
+  ];
   return {
     ok: true,
-    passage: toPassage(ref, listed ?? []),
-    ...(tail && !listed ? { ignored: typed.slice(comma) } : {}),
+    passage: toPassage(ref, inChapter),
+    ...(notes.length > 0 ? { notes } : {}),
   };
 }
 
