@@ -255,7 +255,7 @@ It takes about two minutes. You don't need to install anything or write any code
 ### What your AI can do once it's connected
 
 - **Quote the Bible word for word.** Ask "What does John 3:16 say?" and the AI shows the exact verse, not a guess.
-- **Read whole chapters** with you, such as all of Psalm 23.
+- **Read whole chapters or books** with you, such as all of Psalm 23 or the whole of Romans.
 - **Use your translation.** Over 1,500 translations in many languages are available. Ask for "Romans 8 in Spanish" or name a translation you like.
 - **Give you a Seed Bible link** so you can keep reading the chapter in the full app.
 - **Share the verse of the day** for today or any date you pick. On Christian holidays such as Christmas and Easter, it picks a verse for that holiday.
@@ -375,7 +375,7 @@ codex mcp add seed-bible --url https://mcp.seedbible.io/mcp
 
 The tools are `getBibleReference`, `fetchChapter`, `fetchVerse`, `getSeedBibleLink`, `getVerseOfTheDay` and `listTranslations`.
 
-<!-- Maintainers: the tool names and the abilities listed in "What your AI can do" come from the MCP server, whose code lives in the HelloAOLab/bible-api repository at packages/seed-bible-mcp (tools are registered in src/mcp.ts). Update this section when a tool is added, renamed or changes behavior. -->
+<!-- Maintainers: the tool names and the abilities listed in "What your AI can do" come from the MCP server, whose code lives in this repository at workers/seed-bible-mcp (tools are registered in src/mcp.ts). Update this section when a tool is added, renamed or changes behavior. -->
 
 </details>
 
