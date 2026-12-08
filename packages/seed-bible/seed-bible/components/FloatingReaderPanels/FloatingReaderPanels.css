@@ -193,6 +193,16 @@
   font-size: var(--sb-font-size-14);
 }
 
+/* Provider content often starts or ends with a paragraph, whose default
+   margins would add to the card's own spacing. */
+.sb-floating-search-result-content > :first-child {
+  margin-top: 0;
+}
+
+.sb-floating-search-result-content > :last-child {
+  margin-bottom: 0;
+}
+
 .sb-floating-search-section-title {
   font-size: var(--sb-font-size-11);
   font-weight: 600;
