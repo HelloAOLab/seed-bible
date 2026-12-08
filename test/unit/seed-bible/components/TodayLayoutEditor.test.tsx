@@ -139,12 +139,22 @@ describe("Today screen editor", () => {
       .join(" ");
   const canvas = () =>
     container.querySelector<HTMLElement>(".sb-today-editor-canvas")!;
-  const panel = () =>
-    container.querySelector<HTMLElement>(".sb-today-editor-panel")!;
-  const sectionLabel = (name: string) =>
+  /** A section on the Today screen, by the name screen readers hear. */
+  const section = (name: string) =>
     Array.from(
-      canvas().querySelectorAll<HTMLButtonElement>(".sb-today-editor-label")
-    ).find((button) => button.querySelector("span")?.textContent === name)!;
+      canvas().querySelectorAll<HTMLElement>(".sb-today-editor-pickable")
+    ).find((element) => element.getAttribute("aria-label") === name)!;
+  const bar = () =>
+    container.querySelector<HTMLElement>(".sb-today-editor-bar");
+  const barText = () =>
+    [".sb-today-editor-bar-name", ".sb-today-editor-bar-detail"]
+      .map((selector) => bar()?.querySelector(selector)?.textContent)
+      .join(" | ");
+  // Sheets are drawn into <body>, outside the editor.
+  const sheet = () =>
+    document.body.querySelector<HTMLElement>(".sb-today-editor-sheet");
+  const sheetTitle = () =>
+    sheet()?.querySelector(".sb-bottom-sheet-title")?.textContent;
   const button = (root: HTMLElement, text: string) =>
     Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find(
       (b) => b.getAttribute("aria-label") === text || visibleText(b) === text
@@ -162,7 +172,7 @@ describe("Today screen editor", () => {
       .trim();
   const galleryItem = (name: string) =>
     Array.from(
-      panel().querySelectorAll<HTMLButtonElement>(
+      sheet()!.querySelectorAll<HTMLButtonElement>(
         ".sb-today-editor-gallery-item"
       )
     ).find(
@@ -177,7 +187,7 @@ describe("Today screen editor", () => {
   const fieldByLabel = <T extends HTMLElement = HTMLInputElement>(
     text: string
   ) => {
-    const label = Array.from(panel().querySelectorAll("label")).find((l) =>
+    const label = Array.from(sheet()!.querySelectorAll("label")).find((l) =>
       l.textContent?.startsWith(text)
     )!;
     return document.getElementById(label.htmlFor) as T;
@@ -209,34 +219,52 @@ describe("Today screen editor", () => {
     });
   }
 
-  it("shows the real Today sections, each labelled with whose it is", () => {
+  /** Picks a section and opens its settings from the bar. */
+  function edit(name: string) {
+    press(section(name));
+    press(button(bar()!, "Edit"));
+  }
+
+  it("picks a section with a click anywhere on it, and says what it is along the bottom", () => {
     renderEditor();
 
-    const labels = Array.from(
-      canvas().querySelectorAll(".sb-today-editor-label")
-    ).map((label) =>
-      Array.from(label.querySelectorAll("span:not(.material-symbols-outlined)"))
-        .map((span) => span.textContent)
-        .join(" · ")
-    );
-    expect(labels).toEqual([
-      "Keep reading · Seed Bible",
-      "From Cedar Hill · Church group",
-      "Verse of the day · Seed Bible",
-      "Bookmarks · Seed Bible",
-      "Search · Seed Bible",
-      "Friends · Seed Bible",
+    // No labels drawn over the sections: each one is the button itself.
+    expect(
+      Array.from(
+        canvas().querySelectorAll(".sb-today-editor-pickable[aria-label]")
+      ).map((element) => element.getAttribute("aria-label"))
+    ).toEqual([
+      "Keep reading",
+      "Church group: From Cedar Hill",
+      "Verse of the day",
+      "Bookmarks",
+      "Search",
+      "Friends",
     ]);
-    expect(canvas().querySelector('[data-testid="section-resume"]')).not.toBe(
-      null
-    );
+    expect(bar()).toBe(null);
+
+    // A click on what the section shows, not on a header.
+    press(canvas().querySelector('[data-testid="section-search"]')!);
+
+    expect(section("Search").getAttribute("aria-pressed")).toBe("true");
+    expect(barText()).toBe("Search | Seed Bible · 4 of 5");
     // Nobody has bookmarks in the editor, so a placeholder holds its place.
     expect(canvas().textContent).toContain(
       "Each person's bookmarks show here, once they have some."
     );
   });
 
-  it("adds a section where its + was pressed", () => {
+  it("puts the bar away with Done", () => {
+    renderEditor();
+    press(section("Search"));
+
+    press(button(bar()!, "Done"));
+
+    expect(bar()).toBe(null);
+    expect(section("Search").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("adds a section from the sheet a + opens, where that + was", () => {
     renderEditor();
 
     // The + inside the church group, right under its heading.
@@ -244,18 +272,27 @@ describe("Today screen editor", () => {
       .querySelector(".sb-today-editor-group")!
       .querySelector<HTMLButtonElement>(".sb-today-editor-insert button")!;
     press(groupInsert);
-    expect(tab("Add").getAttribute("aria-selected")).toBe("true");
+    expect(sheetTitle()).toBe("Add a section");
+    expect(sheet()!.textContent).toContain(
+      "Added at the start of “From Cedar Hill”"
+    );
     press(galleryItem("Announcement"));
 
     expect(order()).toBe(
       "resume [ announcement ] verseOfTheDay bookmarks search friends"
     );
-    // The new section is picked, with its settings open.
-    expect(tab("Section").getAttribute("aria-selected")).toBe("true");
-    expect(panel().querySelector("h3")?.textContent).toBe("Announcement");
+    // The new section is picked, and its settings open to fill it in.
+    expect(barText()).toBe("Announcement | Yours · 2 of 6");
+    expect(sheetTitle()).toBe("Announcement");
 
+    act(() => {
+      button(sheet()!, "Close").click();
+    });
     // The first +, above everything, puts one outside the group at the top.
     press(insertButtons()[0]!);
+    expect(sheet()!.textContent).toContain(
+      "Added at the top of the Today screen"
+    );
     press(galleryItem("Recent content"));
     expect(order()).toBe(
       "recentContent resume [ announcement ] verseOfTheDay bookmarks search friends"
@@ -272,12 +309,15 @@ describe("Today screen editor", () => {
       },
     ]);
 
-    press(sectionLabel("Announcement"));
+    edit("Announcement");
+    expect(sheetTitle()).toBe("Announcement");
     type(fieldByLabel("Title"), "Baptism Sunday");
     type(fieldByLabel<HTMLTextAreaElement>("Message"), "Sign up by Friday.");
 
     expect(canvas().textContent).toContain("Baptism Sunday");
     expect(canvas().textContent).toContain("Sign up by Friday.");
+    // The bar names an announcement by its title.
+    expect(barText()).toBe("Baptism Sunday | Yours · 2 of 6");
     const saved = draftLayout().find((entry) => entry.type === "churchGroup");
     expect(saved).toMatchObject({
       sections: [
@@ -294,11 +334,11 @@ describe("Today screen editor", () => {
         sections: [{ id: "a1", type: "announcement", title: "Picnic" }],
       },
     ]);
-    press(sectionLabel("Announcement"));
+    edit("Announcement");
     const link = fieldByLabel("Button link");
 
     type(link, "not a link");
-    expect(panel().textContent).toContain(
+    expect(sheet()!.textContent).toContain(
       "Enter a web address, like https://example.org"
     );
     const announcement = () => {
@@ -313,7 +353,7 @@ describe("Today screen editor", () => {
 
     type(link, "example.org/picnic");
     expect(announcement()?.buttonUrl).toBe("https://example.org/picnic");
-    expect(panel().textContent).not.toContain("Enter a web address");
+    expect(sheet()!.textContent).not.toContain("Enter a web address");
 
     type(link, "");
     expect(announcement()?.buttonUrl).toBeUndefined();
@@ -330,28 +370,34 @@ describe("Today screen editor", () => {
         ],
       },
     ]);
-    const labels = () =>
+    const announcements = () =>
       Array.from(
-        canvas().querySelectorAll<HTMLButtonElement>(".sb-today-editor-label")
-      ).filter((label) => label.textContent?.startsWith("Announcement"));
+        canvas().querySelectorAll<HTMLElement>(
+          '.sb-today-editor-pickable[aria-label="Announcement"]'
+        )
+      );
 
-    press(labels()[0]!);
+    press(announcements()[0]!);
+    press(button(bar()!, "Edit"));
     type(fieldByLabel("Button link"), "half typed");
-    press(labels()[1]!);
+    press(announcements()[1]!);
 
     expect(fieldByLabel("Title").value).toBe("Retreat");
     expect(fieldByLabel("Button link").value).toBe("");
   });
 
-  it("moves, hides and shows a built-in section in place", () => {
+  it("moves, hides and shows a built-in section from the bar", () => {
     renderEditor();
 
-    press(sectionLabel("Verse of the day"));
+    press(section("Verse of the day"));
+    // Seed Bible's own sections have nothing to set up, so no Edit.
+    expect(button(bar()!, "Edit")).toBeUndefined();
     // Built-in sections can't go in the church group, so they jump over it.
-    press(button(canvas(), "Move up"));
+    press(button(bar()!, "Move up"));
     expect(order()).toBe("resume verseOfTheDay [ ] bookmarks search friends");
+    expect(barText()).toBe("Verse of the day | Seed Bible · 2 of 5");
 
-    press(button(canvas(), "Hide"));
+    press(button(bar()!, "Hide"));
     expect(
       draftLayout().find((entry) => entry.type === "verseOfTheDay")
     ).toMatchObject({ hidden: true });
@@ -360,7 +406,7 @@ describe("Today screen editor", () => {
       canvas().querySelector('[data-testid="section-verse-of-the-day"]')
     ).toBe(null);
 
-    press(button(canvas(), "Show"));
+    press(button(bar()!, "Show"));
     expect(
       draftLayout().find((entry) => entry.type === "verseOfTheDay")
     ).not.toHaveProperty("hidden");
@@ -375,13 +421,13 @@ describe("Today screen editor", () => {
       },
     ]);
 
-    press(sectionLabel("Search"));
-    expect(button(canvas(), "Remove")).toBeUndefined();
+    press(section("Search"));
+    expect(button(bar()!, "Remove")).toBeUndefined();
 
-    press(sectionLabel("Recent content"));
-    press(button(canvas(), "Remove"));
+    press(section("Recent content"));
+    press(button(bar()!, "Remove"));
     expect(order()).toBe("[ ] resume verseOfTheDay bookmarks search friends");
-    expect(tab("Outline").getAttribute("aria-selected")).toBe("true");
+    expect(bar()).toBe(null);
   });
 
   it("features one of the owner's published reading plans", () => {
@@ -398,7 +444,7 @@ describe("Today screen editor", () => {
         { ...plan("wip", "Draft"), status: "draft" } as ReadingPlanMetadata,
       ]
     );
-    press(sectionLabel("Featured reading plan"));
+    edit("Featured reading plan");
     const select = fieldByLabel<HTMLSelectElement>("Plan");
 
     expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
@@ -413,6 +459,30 @@ describe("Today screen editor", () => {
     );
   });
 
+  it("picks the church group by its heading and edits it", () => {
+    renderEditor([
+      {
+        type: "churchGroup",
+        collapsible: true,
+        sections: [{ id: "a1", type: "announcement", title: "Picnic" }],
+      },
+    ]);
+
+    press(section("Church group: From Cedar Hill"));
+    expect(barText()).toBe("From Cedar Hill | Church group · 1 sections");
+    // A section inside the group picks only itself.
+    press(section("Announcement"));
+    expect(barText()).toBe("Picnic | Yours · 1 of 6");
+
+    press(section("Church group: From Cedar Hill"));
+    press(button(bar()!, "Edit"));
+    type(fieldByLabel("Heading"), "From the pastor");
+    expect(
+      draftLayout().find((entry) => entry.type === "churchGroup")
+    ).toMatchObject({ heading: "From the pastor" });
+    expect(canvas().textContent).toContain("From the pastor");
+  });
+
   it("previews the screen as visitors see it, without the editing marks", () => {
     renderEditor([
       { type: "resume", hidden: true },
@@ -422,46 +492,16 @@ describe("Today screen editor", () => {
         sections: [{ id: "a1", type: "announcement", title: "Picnic" }],
       },
     ]);
+    press(section("Announcement"));
 
     press(tab("Preview"));
 
-    expect(canvas().querySelector(".sb-today-editor-label")).toBe(null);
+    expect(canvas().querySelector(".sb-today-editor-pickable")).toBe(null);
     expect(canvas().querySelector(".sb-today-editor-insert")).toBe(null);
+    expect(bar()).toBe(null);
     expect(canvas().querySelector('[data-testid="section-resume"]')).toBe(null);
     expect(canvas().textContent).toContain("From Cedar Hill");
     expect(canvas().textContent).toContain("Picnic");
-  });
-
-  it("outlines the layout and picks a section from it", () => {
-    renderEditor([
-      {
-        type: "churchGroup",
-        collapsible: true,
-        heading: "This week",
-        sections: [{ id: "a1", type: "announcement", title: "Picnic" }],
-      },
-    ]);
-
-    const items = Array.from(
-      panel().querySelectorAll(".sb-today-editor-outline li")
-    );
-    expect(items.map((item) => item.textContent)).toEqual([
-      "Church group",
-      "Picnic",
-      "Keep reading",
-      "Verse of the day",
-      "Bookmarks",
-      "Search",
-      "Friends",
-    ]);
-    expect(items[1]!.className).toContain("nested");
-    expect(items[2]!.className).not.toContain("nested");
-
-    press(items[0]!.querySelector("button")!);
-    type(fieldByLabel("Heading"), "From the pastor");
-    expect(
-      draftLayout().find((entry) => entry.type === "churchGroup")
-    ).toMatchObject({ heading: "From the pastor" });
   });
 
   it("stops offering to add sections once the layout is full", () => {
@@ -481,9 +521,5 @@ describe("Today screen editor", () => {
     ]);
 
     expect(insertButtons()).toHaveLength(0);
-    press(tab("Add"));
-    expect(panel().textContent).toContain(
-      `up to ${TODAY_LAYOUT_LIMITS.churchSections} of your sections`
-    );
   });
 });

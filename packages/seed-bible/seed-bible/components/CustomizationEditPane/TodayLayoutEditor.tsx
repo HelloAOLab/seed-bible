@@ -1,6 +1,6 @@
 import "./TodayLayoutEditor.css";
 import { useSignal } from "@preact/signals";
-import type { ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { v4 as uuid } from "uuid";
 import { useI18n, type I18nHook } from "../../i18n/I18nManager";
 import { parseWebsiteUrl } from "../../managers/customizationModel";
@@ -25,12 +25,14 @@ import {
   updateChurchTodayGroup,
   updateChurchTodaySection,
   type ChurchTodaySection,
+  type ChurchTodaySectionChanges,
   type ChurchTodaySectionType,
   type PersonalTodaySection,
   type PersonalTodaySectionType,
   type TodayLayout,
   type TodayLayoutSlot,
 } from "../../managers/todayLayout";
+import { BottomSheet } from "../BottomSheet/BottomSheet";
 import { Button } from "../Button/Button";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { IconButton } from "../IconButton/IconButton";
@@ -53,7 +55,6 @@ import type { TodayScreenProps } from "../TodayPane/TodayPane";
 import { TimeProvider } from "../TodayPane/TimeContext";
 
 type Translate = I18nHook["t"];
-type PanelTab = "section" | "add" | "outline";
 
 export function personalSectionName(
   t: Translate,
@@ -149,17 +150,20 @@ function newChurchSection(type: ChurchTodaySectionType): ChurchTodaySection {
 }
 
 /**
- * The Today screen editor: the real Today screen, where each section can be
- * picked, moved, hidden or removed in place, beside a panel with the picked
- * section's settings, the sections that can be added, and an outline.
+ * The Today screen editor, laid out like the playlist editor: the real Today
+ * screen, where a click anywhere on a section picks it; a bar along the
+ * bottom that says what's picked and moves, hides, removes or edits it; and
+ * sheets for adding a section (from a "+" between two) and for a section's
+ * settings.
  */
 export function TodayLayoutEditor(props: { state: SeedBibleState }) {
   const { state } = props;
   const { t } = useI18n();
   const mode = useSignal<"edit" | "preview">("edit");
   const selected = useSignal<string | null>(null);
-  const tab = useSignal<PanelTab>("outline");
-  const insertAt = useSignal<number | null>(null);
+  /** Where the add sheet will put a section, while it's open. */
+  const addAt = useSignal<number | null>(null);
+  const settingsOpen = useSignal(false);
 
   const record = state.customizations.editingCustomization.value;
   if (!record) {
@@ -169,40 +173,42 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
   const screen = state.getTodayScreenProps();
   const save = (next: TodayLayout) =>
     state.customizations.updateEditingTodayLayout(next);
+  const isFull =
+    flattenTodayLayout(layout).filter((slot) => slot.kind === "church")
+      .length >= TODAY_LAYOUT_LIMITS.churchSections;
 
   const select = (id: string | null) => {
     selected.value = id;
-    insertAt.value = null;
-    tab.value = id === null ? "outline" : "section";
-  };
-  const openAdd = (index: number | null) => {
-    insertAt.value = index;
-    tab.value = "add";
+    if (id === null) {
+      settingsOpen.value = false;
+    }
   };
   const add = (type: ChurchTodaySectionType) => {
     const section = newChurchSection(type);
-    save(
-      insertChurchTodaySection(layout, section, insertAt.value ?? undefined)
-    );
+    save(insertChurchTodaySection(layout, section, addAt.value ?? undefined));
+    addAt.value = null;
     select(section.id);
+    // A new section is empty until it's set up, so its settings open at once,
+    // as a new playlist step opens in the editor.
+    settingsOpen.value = true;
   };
-  const churchCount = flattenTodayLayout(layout).filter(
-    (slot) => slot.kind === "church"
-  ).length;
-  const isFull = churchCount >= TODAY_LAYOUT_LIMITS.churchSections;
 
   const actions: EditorActions = {
     selected: selected.value,
     select,
-    openAdd,
-    isFull,
-    move: (id, direction) => save(moveTodaySection(layout, id, direction)),
-    setHidden: (id, hidden) => save(setTodaySectionHidden(layout, id, hidden)),
-    remove: (id) => {
-      save(removeChurchTodaySection(layout, id));
-      select(null);
+    openAdd: (index) => {
+      addAt.value = index;
     },
+    isFull,
+    setHidden: (id, hidden) => save(setTodaySectionHidden(layout, id, hidden)),
   };
+  // A section removed or replaced by an undo is no longer there to show.
+  const picked =
+    selected.value === CHURCH_GROUP_ID
+      ? findChurchTodayGroup(layout)
+      : selected.value
+        ? findTodaySection(layout, selected.value)
+        : null;
 
   return (
     <div className="sb-settings-page sb-cz-page sb-today-editor">
@@ -233,77 +239,72 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
           }}
         />
       </div>
-      <div className="sb-today-editor-body">
-        <TimeProvider>
-          <div
-            className="sb-today-editor-canvas sb-today-pane"
-            aria-label={t("today-editor-canvas", {
-              defaultValue: "Today screen",
-            })}
-            role="region"
-          >
-            <div className="sb-today-container">
-              <div className="sb-today-content">
-                {mode.value === "preview" ? (
-                  <TodayLayoutSections props={screen} />
-                ) : (
-                  <EditableLayout
-                    layout={layout}
-                    screen={screen}
-                    customization={record}
-                    actions={actions}
-                  />
-                )}
-              </div>
+      <TimeProvider>
+        <div
+          className="sb-today-editor-canvas sb-today-pane"
+          aria-label={t("today-editor-canvas", {
+            defaultValue: "Today screen",
+          })}
+          role="region"
+        >
+          <div className="sb-today-container">
+            <div className="sb-today-content">
+              {mode.value === "preview" ? (
+                <TodayLayoutSections props={screen} />
+              ) : (
+                <EditableLayout
+                  layout={layout}
+                  screen={screen}
+                  customization={record}
+                  actions={actions}
+                />
+              )}
             </div>
           </div>
-        </TimeProvider>
-        <aside className="sb-today-editor-panel">
-          <FilterPills
-            aria-label={t("today-editor-panel", {
-              defaultValue: "Editor panel",
-            })}
-            options={[
-              {
-                value: "section",
-                label: t("today-editor-tab-section", {
-                  defaultValue: "Section",
-                }),
-              },
-              {
-                value: "add",
-                label: t("today-editor-tab-add", { defaultValue: "Add" }),
-              },
-              {
-                value: "outline",
-                label: t("today-editor-tab-outline", {
-                  defaultValue: "Outline",
-                }),
-              },
-            ]}
-            value={tab.value}
-            onChange={(value) => {
-              tab.value = value;
-            }}
-          />
-          {tab.value === "section" && (
-            <SectionSettings
-              state={state}
-              layout={layout}
-              customization={record}
-              selected={selected.value}
-              actions={actions}
-              onSave={save}
-            />
-          )}
-          {tab.value === "add" && (
-            <AddSectionGallery isFull={isFull} onAdd={add} />
-          )}
-          {tab.value === "outline" && (
-            <LayoutOutline layout={layout} actions={actions} />
-          )}
-        </aside>
-      </div>
+        </div>
+      </TimeProvider>
+      {mode.value === "edit" && picked && selected.value && (
+        <SelectionBar
+          id={selected.value}
+          layout={layout}
+          customization={record}
+          onMove={(direction) =>
+            save(moveTodaySection(layout, selected.value!, direction))
+          }
+          onSetHidden={(hidden) => actions.setHidden(selected.value!, hidden)}
+          onRemove={() => {
+            save(removeChurchTodaySection(layout, selected.value!));
+            select(null);
+          }}
+          onEdit={() => {
+            settingsOpen.value = true;
+          }}
+          onClose={() => select(null)}
+        />
+      )}
+      {addAt.value !== null && (
+        <AddSectionSheet
+          layout={layout}
+          index={addAt.value}
+          customization={record}
+          onAdd={add}
+          onClose={() => {
+            addAt.value = null;
+          }}
+        />
+      )}
+      {settingsOpen.value && picked && selected.value && (
+        <SectionSettingsSheet
+          state={state}
+          layout={layout}
+          customization={record}
+          id={selected.value}
+          onSave={save}
+          onClose={() => {
+            settingsOpen.value = false;
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -311,11 +312,9 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
 interface EditorActions {
   selected: string | null;
   select: (id: string | null) => void;
-  openAdd: (index: number | null) => void;
+  openAdd: (index: number) => void;
   isFull: boolean;
-  move: (id: string, direction: -1 | 1) => void;
   setHidden: (id: string, hidden: boolean) => void;
-  remove: (id: string) => void;
 }
 
 function EditableLayout(props: {
@@ -326,7 +325,6 @@ function EditableLayout(props: {
 }) {
   const { layout, screen, customization, actions } = props;
   const context = churchSectionContext(screen, customization, "edit");
-  const slots = flattenTodayLayout(layout);
   return (
     <>
       <InsertPoint index={0} actions={actions} />
@@ -343,16 +341,9 @@ function EditableLayout(props: {
           );
         }
         const id = todaySectionId(entry);
-        const index = findTodaySlot(layout, id);
         return (
-          <div key={id}>
-            <EditableItem
-              id={id}
-              section={entry}
-              isFirst={index === 0}
-              isLast={index === slots.length - 1}
-              actions={actions}
-            >
+          <Fragment key={id}>
+            <EditableItem id={id} section={entry} actions={actions}>
               {isChurchTodaySection(entry) ? (
                 <ChurchSection section={entry} context={context} />
               ) : (
@@ -363,12 +354,25 @@ function EditableLayout(props: {
                 />
               )}
             </EditableItem>
-            <InsertPoint index={index + 1} actions={actions} />
-          </div>
+            <InsertPoint
+              index={findTodaySlot(layout, id) + 1}
+              actions={actions}
+            />
+          </Fragment>
         );
       })}
     </>
   );
+}
+
+/** Enter and Space pick a section, as a click does. */
+function onPickKey(event: KeyboardEvent, pick: () => void) {
+  if (event.target === event.currentTarget) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      pick();
+    }
+  }
 }
 
 function EditableGroup(props: {
@@ -385,40 +389,41 @@ function EditableGroup(props: {
     (slot) => slot.kind === "groupStart"
   );
   const isSelected = actions.selected === CHURCH_GROUP_ID;
+  const pick = () => actions.select(CHURCH_GROUP_ID);
   return (
+    // A click on the group outside its sections picks the group; the
+    // sections inside pick themselves and stop there.
     <div
       className={`sb-today-editor-group${isSelected ? " sb-today-editor-selected" : ""}`}
+      onClick={pick}
     >
-      <button
-        type="button"
-        className="sb-today-editor-label"
+      <div
+        className="sb-today-church-group-header sb-today-editor-pickable"
+        role="button"
+        tabIndex={0}
         aria-pressed={isSelected}
-        onClick={() => actions.select(CHURCH_GROUP_ID)}
+        aria-label={t("today-editor-pick-group", {
+          heading,
+          defaultValue: "Church group: {{heading}}",
+        })}
+        onKeyDown={(event) => onPickKey(event, pick)}
       >
-        <MaterialIcon aria-hidden="true">folder_special</MaterialIcon>
-        <span dir="auto">{heading}</span>
-        <span className="sb-today-editor-label-owner">
-          {t("today-editor-church-group", { defaultValue: "Church group" })}
-        </span>
-      </button>
+        <h2 className="sb-today-church-group-heading" dir="auto">
+          {heading}
+        </h2>
+      </div>
       <InsertPoint index={startIndex + 1} actions={actions} />
-      {group.sections.map((section) => {
-        const index = findTodaySlot(layout, section.id);
-        return (
-          <div key={section.id}>
-            <EditableItem
-              id={section.id}
-              section={section}
-              isFirst={false}
-              isLast={false}
-              actions={actions}
-            >
-              <ChurchSection section={section} context={context} />
-            </EditableItem>
-            <InsertPoint index={index + 1} actions={actions} />
-          </div>
-        );
-      })}
+      {group.sections.map((section) => (
+        <Fragment key={section.id}>
+          <EditableItem id={section.id} section={section} actions={actions}>
+            <ChurchSection section={section} context={context} />
+          </EditableItem>
+          <InsertPoint
+            index={findTodaySlot(layout, section.id) + 1}
+            actions={actions}
+          />
+        </Fragment>
+      ))}
       {group.sections.length === 0 && (
         <p className="sb-today-church-editor-note">
           {t("today-editor-group-empty", {
@@ -431,7 +436,7 @@ function EditableGroup(props: {
   );
 }
 
-/** A "+" between two sections, which opens the Add tab to insert there. */
+/** A "+" between two sections, which opens the add sheet to insert there. */
 function InsertPoint(props: { index: number; actions: EditorActions }) {
   const { t } = useI18n();
   if (props.actions.isFull) {
@@ -445,34 +450,49 @@ function InsertPoint(props: { index: number; actions: EditorActions }) {
         label={t("today-editor-insert", {
           defaultValue: "Add a section here",
         })}
-        onClick={() => props.actions.openAdd(props.index)}
+        onClick={(event: MouseEvent) => {
+          event.stopPropagation();
+          props.actions.openAdd(props.index);
+        }}
       />
     </div>
   );
 }
 
+function sectionName(
+  t: Translate,
+  section: PersonalTodaySection | ChurchTodaySection
+): string {
+  return isChurchTodaySection(section)
+    ? churchSectionName(t, section.type)
+    : personalSectionName(t, section.type);
+}
+
 function EditableItem(props: {
   id: string;
   section: PersonalTodaySection | ChurchTodaySection;
-  isFirst: boolean;
-  isLast: boolean;
   actions: EditorActions;
   children: ComponentChildren;
 }) {
   const { id, section, actions } = props;
   const { t } = useI18n();
-  const isChurch = isChurchTodaySection(section);
-  const name = isChurch
-    ? churchSectionName(t, section.type)
-    : personalSectionName(t, section.type);
-  const owner = isChurch
-    ? t("today-editor-owner-church", { defaultValue: "Yours" })
-    : t("today-editor-owner-seed-bible", { defaultValue: "Seed Bible" });
+  const name = sectionName(t, section);
   const isSelected = actions.selected === id;
+  const pick = (event?: Event) => {
+    event?.stopPropagation();
+    actions.select(id);
+  };
 
   if (section.hidden) {
     return (
-      <div className="sb-today-editor-hidden">
+      <div
+        className={`sb-today-editor-hidden sb-today-editor-pickable${isSelected ? " sb-today-editor-selected" : ""}`}
+        role="button"
+        tabIndex={0}
+        aria-pressed={isSelected}
+        onClick={pick}
+        onKeyDown={(event) => onPickKey(event, () => pick())}
+      >
         <span>
           {t("today-editor-hidden-section", {
             name,
@@ -483,7 +503,10 @@ function EditableItem(props: {
           size="sm"
           variant="ghost"
           icon="visibility"
-          onClick={() => actions.setHidden(id, false)}
+          onClick={(event: MouseEvent) => {
+            event.stopPropagation();
+            actions.setHidden(id, false);
+          }}
         >
           {t("today-editor-show", { defaultValue: "Show" })}
         </Button>
@@ -493,30 +516,124 @@ function EditableItem(props: {
 
   return (
     <div
-      className={`sb-today-editor-item${isSelected ? " sb-today-editor-selected" : ""}`}
+      className={`sb-today-editor-item sb-today-editor-pickable${isSelected ? " sb-today-editor-selected" : ""}`}
+      role="button"
+      tabIndex={0}
+      aria-pressed={isSelected}
+      aria-label={name}
+      onClick={pick}
+      onKeyDown={(event) => onPickKey(event, () => pick())}
     >
-      <div className="sb-today-editor-item-bar">
-        <button
-          type="button"
-          className="sb-today-editor-label"
-          aria-pressed={isSelected}
-          onClick={() => actions.select(id)}
-        >
-          <span>{name}</span>
-          <span className="sb-today-editor-label-owner">{owner}</span>
-        </button>
-        {isSelected && (
-          <div
-            className="sb-today-editor-item-actions"
-            role="group"
-            aria-label={name}
-          >
+      {/* Shown as it really looks, but its own buttons and links do nothing
+          here: a click anywhere on it picks it. */}
+      <div className="sb-today-editor-item-content" inert>
+        {props.children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What's picked, along the bottom of the editor, as the playlist editor's
+ * bars sit along the bottom of the reader: its name, whose it is and where
+ * it is, and what can be done with it.
+ */
+function SelectionBar(props: {
+  id: string;
+  layout: TodayLayout;
+  customization: SeedBibleCustomization;
+  onMove: (direction: -1 | 1) => void;
+  onSetHidden: (hidden: boolean) => void;
+  onRemove: () => void;
+  onEdit: () => void;
+  onClose: () => void;
+}) {
+  const { id, layout } = props;
+  const { t } = useI18n();
+  const slots = flattenTodayLayout(layout);
+  const sectionSlots = slots.filter(
+    (slot) => slot.kind === "personal" || slot.kind === "church"
+  );
+
+  let icon: string;
+  let name: string;
+  let detail: string;
+  let canMove = false;
+  let isFirst = false;
+  let isLast = false;
+  let hidden: boolean | null = null;
+  let removable = false;
+  let editable = true;
+
+  if (id === CHURCH_GROUP_ID) {
+    const group = findChurchTodayGroup(layout)!;
+    icon = "folder_special";
+    name =
+      group.heading ||
+      t("today-church-group-heading", {
+        name: props.customization.name,
+        defaultValue: "From {{name}}",
+      });
+    detail = t("today-editor-group-detail", {
+      count: group.sections.length,
+      defaultValue: "Church group · {{count}} sections",
+    });
+  } else {
+    const section = findTodaySection(layout, id)!;
+    const isChurch = isChurchTodaySection(section);
+    icon = isChurch ? CHURCH_SECTION_ICONS[section.type] : "auto_awesome";
+    name =
+      section.type === "announcement" && section.title
+        ? section.title
+        : sectionName(t, section);
+    const position = sectionSlots.findIndex(
+      (slot) =>
+        (slot.kind === "personal" || slot.kind === "church") &&
+        todaySectionId(slot.section) === id
+    );
+    detail = t("today-editor-section-detail", {
+      owner: isChurch
+        ? t("today-editor-owner-church", { defaultValue: "Yours" })
+        : t("today-editor-owner-seed-bible", { defaultValue: "Seed Bible" }),
+      position: position + 1,
+      total: sectionSlots.length,
+      defaultValue: "{{owner}} · {{position}} of {{total}}",
+    });
+    const index = findTodaySlot(layout, id);
+    canMove = true;
+    isFirst = index === 0;
+    isLast = index === slots.length - 1;
+    hidden = !!section.hidden;
+    removable = isChurch;
+    editable = isChurch;
+  }
+
+  return (
+    <div
+      className="sb-today-editor-bar"
+      role="group"
+      aria-label={t("today-editor-selected-section", {
+        defaultValue: "Selected section",
+      })}
+    >
+      <span className="sb-today-editor-bar-icon" aria-hidden="true">
+        <MaterialIcon>{icon}</MaterialIcon>
+      </span>
+      <span className="sb-today-editor-bar-text" role="status">
+        <span className="sb-today-editor-bar-name" dir="auto">
+          {name}
+        </span>
+        <span className="sb-today-editor-bar-detail">{detail}</span>
+      </span>
+      <span className="sb-today-editor-bar-actions">
+        {canMove && (
+          <>
             <IconButton
               icon="arrow_upward"
               size="sm"
               label={t("today-editor-move-up", { defaultValue: "Move up" })}
-              disabled={props.isFirst}
-              onClick={() => actions.move(id, -1)}
+              disabled={isFirst}
+              onClick={() => props.onMove(-1)}
             />
             <IconButton
               icon="arrow_downward"
@@ -524,137 +641,157 @@ function EditableItem(props: {
               label={t("today-editor-move-down", {
                 defaultValue: "Move down",
               })}
-              disabled={props.isLast}
-              onClick={() => actions.move(id, 1)}
+              disabled={isLast}
+              onClick={() => props.onMove(1)}
             />
-            <IconButton
-              icon="visibility_off"
-              size="sm"
-              label={t("today-editor-hide", { defaultValue: "Hide" })}
-              onClick={() => actions.setHidden(id, true)}
-            />
-            {isChurch && (
-              <IconButton
-                icon="delete"
-                size="sm"
-                label={t("today-editor-remove", { defaultValue: "Remove" })}
-                onClick={() => actions.remove(id)}
-              />
-            )}
-          </div>
+          </>
         )}
-      </div>
-      {/* The section is shown as it really looks, but its own buttons and
-          links do nothing here: picking it is the only thing a click does. */}
-      <div
-        className="sb-today-editor-item-content"
-        inert
-        onClick={() => actions.select(id)}
-      >
-        {props.children}
-      </div>
+        {hidden !== null && (
+          <IconButton
+            icon={hidden ? "visibility" : "visibility_off"}
+            size="sm"
+            label={
+              hidden
+                ? t("today-editor-show", { defaultValue: "Show" })
+                : t("today-editor-hide", { defaultValue: "Hide" })
+            }
+            onClick={() => props.onSetHidden(!hidden)}
+          />
+        )}
+        {removable && (
+          <IconButton
+            icon="delete"
+            size="sm"
+            label={t("today-editor-remove", { defaultValue: "Remove" })}
+            onClick={props.onRemove}
+          />
+        )}
+        {editable && (
+          <Button
+            variant="primary"
+            size="sm"
+            shape="pill"
+            icon="edit"
+            onClick={props.onEdit}
+          >
+            {t("today-editor-edit", { defaultValue: "Edit" })}
+          </Button>
+        )}
+        <IconButton
+          icon="close"
+          size="sm"
+          label={t("today-editor-deselect", { defaultValue: "Done" })}
+          onClick={props.onClose}
+        />
+      </span>
     </div>
   );
 }
 
-function AddSectionGallery(props: {
-  isFull: boolean;
+/** Where a section added at `index` (in the flattened layout) will go, in words. */
+function insertPlace(
+  t: Translate,
+  layout: TodayLayout,
+  index: number,
+  customization: SeedBibleCustomization
+): string {
+  const before = flattenTodayLayout(layout)[index - 1];
+  if (!before) {
+    return t("today-editor-added-first", {
+      defaultValue: "Added at the top of the Today screen",
+    });
+  }
+  if (before.kind === "groupStart") {
+    return t("today-editor-added-group-start", {
+      heading:
+        before.group.heading ||
+        t("today-church-group-heading", {
+          name: customization.name,
+          defaultValue: "From {{name}}",
+        }),
+      defaultValue: "Added at the start of “{{heading}}”",
+    });
+  }
+  return t("today-editor-added-after", {
+    name: slotName(t, before),
+    defaultValue: "Added after {{name}}",
+  });
+}
+
+/** The "Add a section" sheet, opened from a "+", like the playlist editor's "Add a step". */
+function AddSectionSheet(props: {
+  layout: TodayLayout;
+  index: number;
+  customization: SeedBibleCustomization;
   onAdd: (type: ChurchTodaySectionType) => void;
+  onClose: () => void;
 }) {
   const { t } = useI18n();
-  if (props.isFull) {
-    return (
-      <p className="sb-today-editor-panel-note">
-        {t("today-editor-full", {
-          count: TODAY_LAYOUT_LIMITS.churchSections,
-          defaultValue:
-            "The Today screen can have up to {{count}} of your sections. Remove one to add another.",
-        })}
-      </p>
-    );
-  }
+  const heading = t("today-editor-add-section", {
+    defaultValue: "Add a section",
+  });
   return (
-    <ul className="sb-today-editor-gallery">
-      {CHURCH_TODAY_SECTION_TYPES.map((type) => (
-        <li key={type}>
-          <button
-            type="button"
-            className="sb-today-editor-gallery-item"
-            onClick={() => props.onAdd(type)}
-          >
-            <MaterialIcon aria-hidden="true">
-              {CHURCH_SECTION_ICONS[type]}
-            </MaterialIcon>
-            <span className="sb-today-editor-gallery-text">
-              <span className="sb-today-editor-gallery-name">
-                {churchSectionName(t, type)}
-              </span>
-              <span className="sb-today-editor-gallery-description">
-                {churchSectionDescription(t, type)}
-              </span>
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function LayoutOutline(props: { layout: TodayLayout; actions: EditorActions }) {
-  const { t } = useI18n();
-  const slots = flattenTodayLayout(props.layout).filter(
-    (slot) => slot.kind !== "groupEnd"
-  );
-  return (
-    <ol className="sb-today-editor-outline">
-      {slots.map((slot) => {
-        const id =
-          slot.kind === "groupStart"
-            ? CHURCH_GROUP_ID
-            : todaySectionId(slot.section);
-        const hidden = slot.kind !== "groupStart" && slot.section.hidden;
-        return (
-          <li
-            key={id}
-            className={slot.inGroup ? "sb-today-editor-outline-nested" : ""}
-          >
-            <button
-              type="button"
-              className="sb-today-editor-outline-item"
-              aria-current={props.actions.selected === id || undefined}
-              onClick={() => props.actions.select(id)}
-            >
-              <span dir="auto">{slotName(t, slot)}</span>
-              {hidden && (
-                <span className="sb-today-editor-label-owner">
-                  {t("today-editor-hidden", { defaultValue: "Hidden" })}
+    <BottomSheet
+      className="sb-today-editor-sheet"
+      label={heading}
+      title={heading}
+      portal
+      onClose={props.onClose}
+    >
+      <div className="sb-today-editor-sheet-body">
+        <p className="sb-today-editor-add-where">
+          {insertPlace(t, props.layout, props.index, props.customization)}
+        </p>
+        <ul className="sb-today-editor-gallery">
+          {CHURCH_TODAY_SECTION_TYPES.map((type) => (
+            <li key={type}>
+              <button
+                type="button"
+                className="sb-today-editor-gallery-item"
+                onClick={() => props.onAdd(type)}
+              >
+                <span
+                  className="sb-today-editor-gallery-icon"
+                  aria-hidden="true"
+                >
+                  <MaterialIcon>{CHURCH_SECTION_ICONS[type]}</MaterialIcon>
                 </span>
-              )}
-            </button>
-          </li>
-        );
-      })}
-    </ol>
+                <span className="sb-today-editor-gallery-text">
+                  <span className="sb-today-editor-gallery-name">
+                    {churchSectionName(t, type)}
+                  </span>
+                  <span className="sb-today-editor-gallery-description">
+                    {churchSectionDescription(t, type)}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </BottomSheet>
   );
 }
 
-function SectionSettings(props: {
+/** The picked section's settings, in a sheet, like a playlist step's "Item settings". */
+function SectionSettingsSheet(props: {
   state: SeedBibleState;
   layout: TodayLayout;
   customization: SeedBibleCustomization;
-  selected: string | null;
-  actions: EditorActions;
+  id: string;
   onSave: (layout: TodayLayout) => void;
+  onClose: () => void;
 }) {
-  const { layout, selected, onSave } = props;
+  const { layout, id, onSave } = props;
   const { t } = useI18n();
-  if (selected === CHURCH_GROUP_ID) {
-    const group = findChurchTodayGroup(layout);
-    if (!group) {
-      return null;
-    }
-    return (
-      <div className="sb-today-editor-settings">
+  let heading: string;
+  let body: ComponentChildren = null;
+
+  if (id === CHURCH_GROUP_ID) {
+    const group = findChurchTodayGroup(layout)!;
+    heading = t("today-editor-church-group", { defaultValue: "Church group" });
+    body = (
+      <>
         <TextField
           label={t("today-editor-group-heading", { defaultValue: "Heading" })}
           placeholder={t("today-church-group-heading", {
@@ -663,8 +800,8 @@ function SectionSettings(props: {
           })}
           maxLength={TODAY_LAYOUT_LIMITS.heading}
           value={group.heading ?? ""}
-          onValueInput={(heading) =>
-            onSave(updateChurchTodayGroup(layout, { heading }))
+          onValueInput={(value) =>
+            onSave(updateChurchTodayGroup(layout, { heading: value }))
           }
         />
         <SettingRow
@@ -679,78 +816,54 @@ function SectionSettings(props: {
             }
           />
         </SettingRow>
-      </div>
+      </>
     );
-  }
-  const section = selected ? findTodaySection(layout, selected) : null;
-  if (!section) {
-    return (
-      <p className="sb-today-editor-panel-note">
-        {t("today-editor-nothing-selected", {
-          defaultValue: "Pick a section on the Today screen to change it.",
-        })}
-      </p>
-    );
-  }
-  if (!isChurchTodaySection(section)) {
-    return (
-      <div className="sb-today-editor-settings">
-        <h3 className="sb-today-editor-settings-title">
-          {personalSectionName(t, section.type)}
-        </h3>
-        <p className="sb-today-editor-panel-note">
-          {t("today-editor-built-in-note", {
-            defaultValue:
-              "A Seed Bible section, filled in for each person. You can move it or hide it.",
-          })}
-        </p>
-        <SettingRow
-          label={t("today-editor-show-section", {
-            defaultValue: "Show this section",
-          })}
-        >
-          <Switch
-            checked={!section.hidden}
-            onToggled={(shown) =>
-              props.actions.setHidden(todaySectionId(section), !shown)
-            }
-          />
-        </SettingRow>
-      </div>
-    );
-  }
-  const update = (changes: Parameters<typeof updateChurchTodaySection>[2]) =>
-    onSave(updateChurchTodaySection(layout, section.id, changes));
-  return (
-    // Keyed so a draft kept while typing (the button link) belongs to one section.
-    <div className="sb-today-editor-settings" key={section.id}>
-      <h3 className="sb-today-editor-settings-title">
-        {churchSectionName(t, section.type)}
-      </h3>
-      {section.type === "announcement" && (
+  } else {
+    const section = findTodaySection(layout, id);
+    if (!section || !isChurchTodaySection(section)) {
+      return null;
+    }
+    heading = churchSectionName(t, section.type);
+    const update = (changes: ChurchTodaySectionChanges) =>
+      onSave(updateChurchTodaySection(layout, section.id, changes));
+    body =
+      section.type === "announcement" ? (
         <AnnouncementSettings section={section} update={update} />
-      )}
-      {section.type === "recentContent" && (
+      ) : section.type === "recentContent" ? (
         <RecentContentSettings
           state={props.state}
           section={section}
           update={update}
         />
-      )}
-      {section.type === "readingPlan" && (
+      ) : (
         <ReadingPlanSettings
           state={props.state}
           section={section}
           update={update}
         />
-      )}
-    </div>
+      );
+  }
+
+  return (
+    <BottomSheet
+      className="sb-today-editor-sheet"
+      label={heading}
+      title={heading}
+      portal
+      onClose={props.onClose}
+    >
+      {/* Keyed so a draft kept while typing (the button link) belongs to one section. */}
+      <div
+        className="sb-today-editor-sheet-body sb-today-editor-settings"
+        key={id}
+      >
+        {body}
+      </div>
+    </BottomSheet>
   );
 }
 
-type UpdateSection = (
-  changes: Parameters<typeof updateChurchTodaySection>[2]
-) => void;
+type UpdateSection = (changes: ChurchTodaySectionChanges) => void;
 
 function AnnouncementSettings(props: {
   section: Extract<ChurchTodaySection, { type: "announcement" }>;
@@ -865,7 +978,7 @@ function RecentContentSettings(props: {
   return (
     <>
       {!library && (
-        <p className="sb-today-editor-panel-note">
+        <p className="sb-today-editor-note">
           {t("today-recent-content-no-library", {
             defaultValue:
               "This branding has no content library yet. Make one under Content library.",
@@ -969,7 +1082,7 @@ function ReadingPlanSettings(props: {
         ))}
       </SelectField>
       {options.length === 0 && (
-        <p className="sb-today-editor-panel-note">
+        <p className="sb-today-editor-note">
           {t("today-editor-plan-empty", {
             defaultValue:
               "You haven't published a reading plan yet. Make one in Reading plans, then pick it here.",
