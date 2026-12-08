@@ -227,6 +227,59 @@ describe("BibleSelector", () => {
     });
   });
 
+  describe("testament dropdown", () => {
+    async function openPicker() {
+      const { selectorState, bibleDataManager, state } =
+        await createSelectorFixture();
+      act(() => {
+        render(
+          <BibleSelector
+            isOpen={true}
+            onClose={vi.fn()}
+            selectorState={selectorState}
+            bibleDataManager={bibleDataManager}
+            app={state.app}
+          />,
+          container
+        );
+      });
+      const select =
+        container.querySelector<HTMLSelectElement>(".dropdown select")!;
+      expect(select).not.toBeNull();
+      return select;
+    }
+    const keydown = (target: HTMLElement, key: string) => {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    it("leaves the arrow keys to the dropdown so it can open and change", async () => {
+      const select = await openPicker();
+      select.focus();
+      expect(keydown(select, "ArrowDown").defaultPrevented).toBe(false);
+      expect(keydown(select, "ArrowUp").defaultPrevented).toBe(false);
+    });
+
+    it("opens the dropdown list on Enter", async () => {
+      const select = await openPicker();
+      const showPicker = vi.fn();
+      Object.defineProperty(select, "showPicker", { value: showPicker });
+      select.focus();
+
+      const event = keydown(select, "Enter");
+
+      expect(showPicker).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented).toBe(true);
+    });
+  });
+
   // On desktop the closed panel is only faded out, so without this its search
   // box and testament dropdown would still take Tab focus.
   it("keeps its controls out of reach only while it is closed", async () => {
@@ -1477,6 +1530,166 @@ describe("BibleSelector translation selector", () => {
     const labels = items.map((el) => el.textContent?.trim().toLowerCase());
     expect(labels.some((l) => l?.includes("english"))).toBe(true);
     expect(labels.some((l) => l?.includes("spanish"))).toBe(true);
+  });
+
+  it("keeps Tab inside the translation list and returns focus to the chip on Escape", async () => {
+    const { selectorState, bibleDataManager, state } =
+      await createSelectorFixture();
+    act(() => {
+      render(
+        <BibleSelector
+          isOpen={true}
+          onClose={vi.fn()}
+          selectorState={selectorState}
+          bibleDataManager={bibleDataManager}
+          app={state.app}
+        />,
+        container
+      );
+    });
+    const chip = container.querySelector<HTMLElement>(
+      ".sidebar-translation-selector"
+    );
+    expect(chip).not.toBeNull();
+    act(() => chip!.focus());
+    act(() => {
+      setAvailableTranslations(
+        [makeTranslation("AAB", "English")],
+        bibleDataManager
+      );
+      selectorState.selectingTranslation.value = true;
+    });
+    await waitFor(() =>
+      Boolean(container.querySelector(".sb-translation-list"))
+    );
+
+    const modal = container.querySelector<HTMLElement>(".modal")!;
+    expect(modal.contains(document.activeElement)).toBe(true);
+
+    const press = (key: string, shiftKey = false) =>
+      act(() => {
+        (document.activeElement ?? document.body).dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key,
+            shiftKey,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+    // Shift+Tab off the first stop wraps to the last one inside the list,
+    // never out to the search bar or book grid behind it.
+    const stops = Array.from(
+      modal.querySelectorAll<HTMLElement>("button:not([tabindex='-1']), input")
+    );
+    act(() => stops[0]!.focus());
+    press("Tab", true);
+    expect(modal.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(stops[stops.length - 1]);
+
+    press("Escape");
+    expect(selectorState.selectingTranslation.value).toBe(false);
+    expect(document.activeElement).toBe(chip);
+  });
+
+  describe("filters menu and custom translations shortcut", () => {
+    async function openList() {
+      const { selectorState, bibleDataManager, state } =
+        await createSelectorFixture();
+      act(() => {
+        render(
+          <BibleSelector
+            isOpen={true}
+            onClose={vi.fn()}
+            selectorState={selectorState}
+            bibleDataManager={bibleDataManager}
+            app={state.app}
+          />,
+          container
+        );
+      });
+      act(() => {
+        setAvailableTranslations(
+          [makeTranslation("AAB", "English")],
+          bibleDataManager
+        );
+        selectorState.selectingTranslation.value = true;
+      });
+      await waitFor(() =>
+        Boolean(container.querySelector(".sb-translation-list"))
+      );
+      const press = (key: string, shiftKey = false) =>
+        act(() => {
+          (document.activeElement ?? document.body).dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key,
+              shiftKey,
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+        });
+      return { selectorState, press };
+    }
+
+    it("moves focus into the filters menu, keeps Tab there, and Escape returns to the Filters button", async () => {
+      const { selectorState, press } = await openList();
+      const filters = container.querySelector<HTMLElement>(".filters-icon")!;
+      act(() => filters.focus());
+      act(() => filters.click());
+
+      const menu = container.querySelector<HTMLElement>(
+        ".translationSettingsModal"
+      )!;
+      expect(menu.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement?.getAttribute("aria-checked")).toBe("true");
+
+      // Tab off the last option wraps to the first, not out to the buttons
+      // behind the menu.
+      const options = Array.from(menu.querySelectorAll<HTMLElement>("button"));
+      act(() => options[options.length - 1]!.focus());
+      press("Tab");
+      expect(document.activeElement).toBe(options[0]);
+
+      press("Escape");
+      expect(selectorState.showTranslationSettings.value).toBe(false);
+      expect(document.activeElement).toBe(filters);
+      // The list itself is still open.
+      expect(selectorState.selectingTranslation.value).toBe(true);
+    });
+
+    it("closes only the translation list from the X, leaving the picker open with focus on the chip", async () => {
+      const { selectorState } = await openList();
+      const closeX = container.querySelector<HTMLElement>(
+        ".sb-selector-panel .modal .close-icon"
+      )!;
+      act(() => closeX.focus());
+
+      act(() => closeX.click());
+
+      expect(selectorState.selectingTranslation.value).toBe(false);
+      expect(selectorState.isOpen.value).toBe(true);
+      expect(container.querySelector(".sb-translation-list")).toBeNull();
+      expect(document.activeElement).toBe(
+        container.querySelector(".sidebar-translation-selector")
+      );
+    });
+
+    it("jumps from the skip button to the custom translations header and opens it", async () => {
+      const { selectorState } = await openList();
+      const skip = container.querySelector<HTMLElement>(
+        ".sb-translation-skip"
+      )!;
+      expect(skip).not.toBeNull();
+      expect(selectorState.showCustomTranslation.value).toBe(false);
+
+      act(() => skip.click());
+
+      expect(document.activeElement).toBe(
+        container.querySelector(".custom-translation-header")
+      );
+      expect(selectorState.showCustomTranslation.value).toBe(true);
+    });
   });
 
   it("defaults to opening the language group that matches the language of the currently selected translation", async () => {

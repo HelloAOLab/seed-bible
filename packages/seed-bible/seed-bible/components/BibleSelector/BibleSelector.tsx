@@ -265,6 +265,9 @@ export function BibleSelector(props: BibleSelectorProps) {
               if (
                 target.tagName !== "INPUT" &&
                 target.tagName !== "TEXTAREA" &&
+                // A dropdown needs its own arrow keys to open and to move
+                // between options.
+                target.tagName !== "SELECT" &&
                 !target.isContentEditable
               ) {
                 event.preventDefault();
@@ -439,6 +442,24 @@ const SearchBar = (props: {
               </div>
               <div
                 class="dropdown"
+                // Browsers open a dropdown on Space or Alt+Down but mostly not
+                // on Enter, which is what people expect on a picker like this.
+                onKeyDown={(event: KeyboardEvent) => {
+                  const target = event.target;
+                  if (
+                    event.key === "Enter" &&
+                    target instanceof HTMLSelectElement &&
+                    typeof target.showPicker === "function"
+                  ) {
+                    event.preventDefault();
+                    try {
+                      target.showPicker();
+                    } catch {
+                      // Not allowed right now (e.g. already open): the
+                      // browser's own keys still work.
+                    }
+                  }
+                }}
                 style={
                   tourStepId === "selector-testament"
                     ? SPOTLIGHT_STYLE
@@ -1741,6 +1762,48 @@ const TranslationModal = (props: {
   } = bibleSelectorState;
 
   const { t } = useI18n();
+  const layerRef = useRef<HTMLDivElement | null>(null);
+  const filtersButtonRef = useRef<HTMLButtonElement | null>(null);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const initialFocusRef = useRef<HTMLElement | null>(null);
+
+  // Chosen before useModalLayer moves focus. Opened from the keyboard, focus
+  // goes straight into the search field; opened by a tap, it goes to the
+  // window itself so a tablet's on-screen keyboard stays down.
+  useLayoutEffect(() => {
+    let byKeyboard = true;
+    try {
+      const opener = document.activeElement;
+      byKeyboard =
+        opener instanceof HTMLElement && opener.matches(":focus-visible");
+    } catch {
+      // :focus-visible unsupported: treat it as a keyboard open.
+    }
+    initialFocusRef.current =
+      (byKeyboard
+        ? modalRef.current?.querySelector<HTMLElement>("input")
+        : null) ?? modalRef.current;
+  }, []);
+
+  // While the list is open Tab stays inside it, not on the search bar or book
+  // grid behind it, and Escape closes just the list.
+  useModalLayer(layerRef, {
+    initialFocusRef,
+    onEscape: () => {
+      selectingTranslation.value = false;
+      showTranslationSettings.value = false;
+      showTranslationInfo.value = null;
+      props.onEscape?.();
+    },
+  });
+
+  // However the list closes (Escape, X, picking a translation), focus ends on
+  // the chip. A passive-effect cleanup runs after useModalLayer's own hand-back,
+  // which would otherwise win and send focus to wherever it was at open.
+  const onClosedRef = useRef(props.onEscape);
+  onClosedRef.current = props.onEscape;
+  useEffect(() => () => onClosedRef.current?.(), []);
+
   const overlayDismiss = useOverlayDismiss(() => {
     selectingTranslation.value = false;
     showTranslationSettings.value = false;
@@ -1826,25 +1889,43 @@ const TranslationModal = (props: {
   ));
 
   return (
-    <>
+    // display: contents keeps the layout as it was while still giving the
+    // layer one element that holds the list and its popups (view menu,
+    // license info, delete confirmation), so Tab can reach them.
+    <div ref={layerRef} style={{ display: "contents" }}>
       <div className="modal-overlay flex-center" {...overlayDismiss}>
         <div
+          ref={modalRef}
+          tabIndex={-1}
           className="modal"
+          // A newly focused row scrolls into view even where the browser
+          // would have left it under the header or footer.
+          onKeyDown={(e: KeyboardEvent) => {
+            // From the search field, Down goes to the first heading.
+            if (
+              e.key === "ArrowDown" &&
+              !e.defaultPrevented &&
+              (e.target as HTMLElement).closest(
+                ".sb-selector-translation-search"
+              )
+            ) {
+              const first = modalRef.current?.querySelector<HTMLElement>(
+                ".sb-translation-list-language, .sb-translation-pick"
+              );
+              if (first) {
+                e.preventDefault();
+                first.focus();
+              }
+            }
+          }}
+          onFocusCapture={(e: FocusEvent) =>
+            (e.target as HTMLElement).scrollIntoView?.({ block: "nearest" })
+          }
           onClick={(e) => {
             e.stopPropagation();
             showTranslationSettings.value = false;
             showTranslationInfo.value = null;
             pendingOfflineDelete.value = null;
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && !e.defaultPrevented) {
-              e.preventDefault();
-              e.stopPropagation();
-              selectingTranslation.value = false;
-              showTranslationSettings.value = false;
-              showTranslationInfo.value = null;
-              props.onEscape?.();
-            }
           }}
         >
           <div
@@ -1878,6 +1959,7 @@ const TranslationModal = (props: {
               })}
             />
             <button
+              ref={filtersButtonRef}
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
@@ -1895,17 +1977,34 @@ const TranslationModal = (props: {
                 type="button"
                 class="close-icon material-symbols-outlined"
                 aria-label={t("close", { defaultValue: "Close" })}
+                // Closes the list only, like Escape; the picker stays open.
                 onClick={() => {
                   selectingTranslation.value = false;
                   showTranslationSettings.value = false;
                   showTranslationInfo.value = null;
-                  setOpen(false);
+                  props.onEscape?.();
                 }}
               >
                 close
               </button>
             )}
           </div>
+          {/* Hidden until it has focus: the language list is long, so this is
+              the one-press way to the custom translations at the bottom. */}
+          <button
+            type="button"
+            className="sb-translation-skip"
+            onClick={() => {
+              showCustomTranslation.value = true;
+              modalRef.current
+                ?.querySelector<HTMLElement>(".custom-translation-header")
+                ?.focus();
+            }}
+          >
+            {t("skip-to-custom-translations", {
+              defaultValue: "Skip to custom translations",
+            })}
+          </button>
           {downloadedOnly.value && (
             <div className="sb-translation-downloaded-filter">
               <span className="sb-translation-downloaded-filter-label">
@@ -1960,7 +2059,10 @@ const TranslationModal = (props: {
         </div>
       </div>
       {showTranslationSettings.value && (
-        <TranslationSettings bibleSelectorState={bibleSelectorState} />
+        <TranslationSettings
+          bibleSelectorState={bibleSelectorState}
+          returnFocusRef={filtersButtonRef}
+        />
       )}
       {showTranslationInfo.value && (
         <TranslationInfo
@@ -1977,7 +2079,7 @@ const TranslationModal = (props: {
           translation={pendingOfflineDelete.value}
         />
       )}
-    </>
+    </div>
   );
 };
 
@@ -2091,16 +2193,38 @@ const CustomTranslation = (props: {
 
 const TranslationSettings = (props: {
   bibleSelectorState: BibleSelectorState;
+  /** The Filters button, where focus goes back to when this closes. */
+  returnFocusRef: { current: HTMLElement | null };
 }) => {
-  const { bibleSelectorState } = props;
+  const { bibleSelectorState, returnFocusRef } = props;
   const { showAllLanguages, showTranslationSettings } = bibleSelectorState;
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const initialFocusRef = useRef<HTMLElement | null>(null);
+
+  // The current filter gets focus first, so Enter keeps it and arrows move away.
+  useLayoutEffect(() => {
+    initialFocusRef.current =
+      menuRef.current?.querySelector<HTMLElement>('[aria-checked="true"]') ??
+      menuRef.current?.querySelector<HTMLElement>("button") ??
+      null;
+  }, []);
+
+  useModalLayer(menuRef, {
+    initialFocusRef,
+    onEscape: () => {
+      showTranslationSettings.value = false;
+      returnFocusRef.current?.focus();
+    },
+  });
+
   return (
-    <div className="modal translationSettingsModal">
+    <div ref={menuRef} tabIndex={-1} className="modal translationSettingsModal">
       <TranslationViewModeMenu
         viewMode={showAllLanguages.value}
         onChange={(mode) => {
           showAllLanguages.value = mode;
           showTranslationSettings.value = false;
+          returnFocusRef.current?.focus();
         }}
       />
     </div>
