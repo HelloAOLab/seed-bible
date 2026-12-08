@@ -1936,8 +1936,6 @@
   "today-editor-mode-edit": "Edit",
   "today-editor-mode-preview": "Preview",
   "today-editor-canvas": "Today screen",
-  "today-editor-group-empty": "Sections you put here show together under the group's heading.",
-  "today-editor-insert": "Add a section here",
   "today-editor-owner-church": "Yours",
   "today-editor-owner-seed-bible": "Seed Bible",
   "today-editor-hidden-section": "{{name}} (hidden)",
@@ -1994,10 +1992,10 @@
   "today-editor-selected-section": "Selected section",
   "today-editor-edit": "Edit",
   "today-editor-deselect": "Done",
-  "today-editor-added-first": "Added at the top of the Today screen",
-  "today-editor-added-group-start": "Added at the start of “{{heading}}”",
-  "today-editor-added-after": "Added after {{name}}",
   "today-editor-add-section": "Add a section",
   "today-editor-group-detail_one": "Church group · {{count}} section",
-  "today-editor-group-detail_other": "Church group · {{count}} sections"
+  "today-editor-group-detail_other": "Church group · {{count}} sections",
+  "today-editor-add-church-section": "Add a section for your church",
+  "today-editor-added-group-end": "Added at the end of “{{heading}}”",
+  "today-editor-full": "The Today screen can have up to {{count}} of your sections. Remove one to add another."
 }

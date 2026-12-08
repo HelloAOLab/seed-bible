@@ -192,11 +192,9 @@ describe("Today screen editor", () => {
     )!;
     return document.getElementById(label.htmlFor) as T;
   };
-  const insertButtons = () =>
-    Array.from(
-      canvas().querySelectorAll<HTMLButtonElement>(
-        '.sb-today-editor-insert button[aria-label="Add a section here"]'
-      )
+  const addButtons = () =>
+    Array.from(canvas().querySelectorAll<HTMLButtonElement>("button")).filter(
+      (b) => visibleText(b) === "Add a section for your church"
     );
 
   function press(element: Element) {
@@ -264,17 +262,21 @@ describe("Today screen editor", () => {
     expect(section("Search").getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("adds a section from the sheet a + opens, where that + was", () => {
+  it("adds sections from one button at the end of the church group", () => {
     renderEditor();
 
-    // The + inside the church group, right under its heading.
-    const groupInsert = canvas()
-      .querySelector(".sb-today-editor-group")!
-      .querySelector<HTMLButtonElement>(".sb-today-editor-insert button")!;
-    press(groupInsert);
+    // One button, inside the group, instead of a + between every section.
+    expect(addButtons()).toHaveLength(1);
+    expect(
+      canvas()
+        .querySelector(".sb-today-editor-group")!
+        .contains(addButtons()[0]!)
+    ).toBe(true);
+
+    press(addButtons()[0]!);
     expect(sheetTitle()).toBe("Add a section");
     expect(sheet()!.textContent).toContain(
-      "Added at the start of “From Cedar Hill”"
+      "Added at the end of “From Cedar Hill”"
     );
     press(galleryItem("Announcement"));
 
@@ -288,14 +290,11 @@ describe("Today screen editor", () => {
     act(() => {
       button(sheet()!, "Close").click();
     });
-    // The first +, above everything, puts one outside the group at the top.
-    press(insertButtons()[0]!);
-    expect(sheet()!.textContent).toContain(
-      "Added at the top of the Today screen"
-    );
+    // The next one goes after it, still at the group's end.
+    press(addButtons()[0]!);
     press(galleryItem("Recent content"));
     expect(order()).toBe(
-      "recentContent resume [ announcement ] verseOfTheDay bookmarks search friends"
+      "resume [ announcement recentContent ] verseOfTheDay bookmarks search friends"
     );
   });
 
@@ -497,7 +496,7 @@ describe("Today screen editor", () => {
     press(tab("Preview"));
 
     expect(canvas().querySelector(".sb-today-editor-pickable")).toBe(null);
-    expect(canvas().querySelector(".sb-today-editor-insert")).toBe(null);
+    expect(addButtons()).toHaveLength(0);
     expect(bar()).toBe(null);
     expect(canvas().querySelector('[data-testid="section-resume"]')).toBe(null);
     expect(canvas().textContent).toContain("From Cedar Hill");
@@ -520,6 +519,9 @@ describe("Today screen editor", () => {
       },
     ]);
 
-    expect(insertButtons()).toHaveLength(0);
+    expect(addButtons()).toHaveLength(0);
+    expect(canvas().textContent).toContain(
+      `up to ${TODAY_LAYOUT_LIMITS.churchSections} of your sections`
+    );
   });
 });

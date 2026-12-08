@@ -33,7 +33,7 @@
 }
 
 .sb-today-editor .sb-today-content {
-  gap: 0.25rem;
+  gap: 0.5rem;
 }
 
 .sb-today-editor-item,
@@ -62,7 +62,7 @@
 }
 
 .sb-today-editor-group {
-  gap: 0.25rem;
+  gap: 0.5rem;
   border-color: color-mix(in srgb, var(--sb-font-color), transparent 80%);
 }
 
@@ -89,17 +89,49 @@
   width: 100%;
 }
 
-.sb-today-editor-insert {
+/* The one way to add a section: a full-width dashed button at the end of
+   the church group, standing in for the sections still to come. */
+.sb-today-editor-add {
   width: 100%;
+  box-sizing: border-box;
   display: flex;
+  align-items: center;
   justify-content: center;
-  opacity: 0.45;
-  transition: opacity var(--sb-duration-fast);
+  gap: 0.5rem;
+  padding: 0.875rem 1rem;
+  border: 1px dashed color-mix(in srgb, var(--sb-font-color), transparent 65%);
+  border-radius: var(--sb-radius-lg);
+  background: none;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 20%);
+  font: inherit;
+  font-size: var(--sb-font-size-14);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color var(--sb-duration-fast),
+    color var(--sb-duration-fast),
+    background-color var(--sb-duration-fast);
 }
 
-.sb-today-editor-insert:hover,
-.sb-today-editor-insert:focus-within {
-  opacity: 1;
+.sb-today-editor-add:hover,
+.sb-today-editor-add:focus-visible {
+  border-color: var(--sb-primary-color);
+  background-color: color-mix(
+    in srgb,
+    var(--sb-primary-color),
+    transparent 94%
+  );
+  color: var(--sb-font-color);
+}
+
+.sb-today-editor-add:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+}
+
+.sb-today-editor-add .material-symbols-outlined {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 1.25rem;
 }
 
 .sb-today-editor-hidden {
