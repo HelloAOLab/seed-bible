@@ -1,0 +1,448 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { RefObject } from "preact";
+import {
+  CHURCH_GROUP_ID,
+  flattenTodayLayout,
+  isInsideGroup,
+  todaySectionId,
+  type TodayLayout,
+  type TodayLayoutSlot,
+} from "../../managers/todayLayout";
+
+/** The element of each slot carries this, so a drag can measure the screen. */
+export const DRAG_ID_ATTRIBUTE = "data-today-drag-id";
+export const GROUP_START_DRAG_ID = `${CHURCH_GROUP_ID}:start`;
+export const GROUP_END_DRAG_ID = `${CHURCH_GROUP_ID}:end`;
+
+/** How far a mouse moves with its button down before it's a drag, not a click. */
+const DRAG_THRESHOLD_PX = 5;
+/** How long a finger rests on a section before it picks it up, so a swipe still scrolls. */
+const LONG_PRESS_MS = 300;
+/** How far a finger can wander during that wait before it counts as a scroll. */
+const LONG_PRESS_SLOP_PX = 8;
+/** Near this close to the top or bottom of the scrolling pane, a drag scrolls it. */
+const AUTO_SCROLL_EDGE_PX = 56;
+const AUTO_SCROLL_MAX_STEP_PX = 14;
+
+export interface TodaySectionDrag {
+  id: string;
+  /** Where it would land: an index into the layout without it. */
+  target: number;
+  /** The grabbed section's size and where it started, for the copy that follows the pointer. */
+  height: number;
+  width: number;
+  left: number;
+  top: number;
+}
+
+interface Pending {
+  id: string;
+  pointerId: number;
+  pointerType: string;
+  startX: number;
+  startY: number;
+  element: HTMLElement;
+  timer: number;
+}
+
+interface Active {
+  id: string;
+  pointerId: number;
+  /** From the pointer to the top of the section, so it stays where it was grabbed. */
+  grabOffset: number;
+  height: number;
+  width: number;
+  left: number;
+  /**
+   * Each other slot's middle, measured from the top of the canvas as the
+   * screen would be with the grabbed section taken out. Measured once, so
+   * the landing spot opening up doesn't move what's being aimed at.
+   */
+  middles: number[];
+  slots: TodayLayoutSlot[];
+  movesBuiltIn: boolean;
+  target: number;
+  lastClientY: number;
+}
+
+function slotDragId(slot: TodayLayoutSlot): string {
+  switch (slot.kind) {
+    case "groupStart":
+      return GROUP_START_DRAG_ID;
+    case "groupEnd":
+      return GROUP_END_DRAG_ID;
+    default:
+      return todaySectionId(slot.section);
+  }
+}
+
+function findDragElement(
+  root: HTMLElement | null,
+  id: string
+): HTMLElement | undefined {
+  return Array.from(
+    root?.querySelectorAll<HTMLElement>(`[${DRAG_ID_ATTRIBUTE}]`) ?? []
+  ).find((element) => element.getAttribute(DRAG_ID_ATTRIBUTE) === id);
+}
+
+function findScrollParent(element: HTMLElement): HTMLElement | null {
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node);
+    if (
+      (overflowY === "auto" || overflowY === "scroll") &&
+      node.scrollHeight > node.clientHeight
+    ) {
+      return node;
+    }
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? null;
+}
+
+/**
+ * The click that ends a drag lands on whatever is under the pointer, which
+ * isn't what was dragged; it's swallowed so it picks nothing.
+ */
+function swallowClick(event: MouseEvent) {
+  event.stopPropagation();
+  event.preventDefault();
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof matchMedia === "function" &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+/**
+ * Drag-to-reorder for the Today editor's sections, which differ in height and
+ * sit around (and inside) the church group, so the shared `useDragReorder`'s
+ * equal rows don't fit. A section is grabbed anywhere on it: with a mouse
+ * once it moves a little (a click still picks it), with a finger after a
+ * short hold (a swipe still scrolls). While it's held, a copy follows the
+ * pointer, the layout is drawn as it would be with the section dropped where
+ * it's aimed, and the sections it passes slide out of its way.
+ *
+ * Like `useDragReorder`, the drag's own state is in refs and its listeners
+ * are on `window`, as the pointer leaves the section it grabbed.
+ */
+export function useTodaySectionDrag(options: {
+  layout: TodayLayout;
+  canvasRef: RefObject<HTMLElement>;
+  onDrop: (id: string, index: number) => void;
+}) {
+  const { canvasRef } = options;
+  const layoutRef = useRef(options.layout);
+  layoutRef.current = options.layout;
+  const onDropRef = useRef(options.onDrop);
+  onDropRef.current = options.onDrop;
+
+  const pending = useRef<Pending | null>(null);
+  const active = useRef<Active | null>(null);
+  const [drag, setDrag] = useState<TodaySectionDrag | null>(null);
+  /** The copy that follows the pointer, moved directly rather than re-rendered. */
+  const floatingRef = useRef<HTMLDivElement>(null);
+  /** Where each slot was last drawn, to slide it from there to its new place. */
+  const lastTops = useRef<Map<string, number> | null>(null);
+
+  const canvasTop = () => canvasRef.current?.getBoundingClientRect().top ?? 0;
+
+  const measureTops = (): Map<string, number> => {
+    const tops = new Map<string, number>();
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      return tops;
+    }
+    const origin = canvas.getBoundingClientRect().top;
+    for (const element of canvas.querySelectorAll<HTMLElement>(
+      `[${DRAG_ID_ATTRIBUTE}]`
+    )) {
+      // Where it sits, not where a slide still running has it.
+      element.style.transition = "";
+      element.style.transform = "";
+      tops.set(
+        element.getAttribute(DRAG_ID_ATTRIBUTE)!,
+        element.getBoundingClientRect().top - origin
+      );
+    }
+    return tops;
+  };
+
+  const aim = (clientY: number) => {
+    const state = active.current;
+    if (!state) {
+      return;
+    }
+    state.lastClientY = clientY;
+    const top = clientY - canvasTop() - state.grabOffset;
+    const middle = top + state.height / 2;
+    let target = state.middles.filter((m) => m < middle).length;
+    if (state.movesBuiltIn && isInsideGroup(state.slots, target)) {
+      // Built-in sections pass over the church group whole.
+      const start = state.slots.findIndex((s) => s.kind === "groupStart");
+      const end = state.slots.findIndex((s) => s.kind === "groupEnd");
+      target =
+        middle < (state.middles[start]! + state.middles[end]!) / 2
+          ? start
+          : end + 1;
+    }
+    if (floatingRef.current) {
+      floatingRef.current.style.top = `${top}px`;
+    }
+    if (target !== state.target) {
+      state.target = target;
+      setDrag((previous) => (previous ? { ...previous, target } : previous));
+    }
+  };
+
+  const begin = (state: Pending) => {
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      return;
+    }
+    const all = flattenTodayLayout(layoutRef.current);
+    const from = all.findIndex((slot) => slotDragId(slot) === state.id);
+    if (from < 0) {
+      return;
+    }
+    const origin = canvas.getBoundingClientRect();
+    const box = state.element.getBoundingClientRect();
+    const tops = measureTops();
+    const slots = all.filter((_, i) => i !== from);
+    // How much everything below closes up when the section is taken out:
+    // its height and the gap after it.
+    const after = all[from + 1];
+    const afterTop = after ? tops.get(slotDragId(after)) : undefined;
+    const ownTop = box.top - origin.top;
+    const collapse = afterTop !== undefined ? afterTop - ownTop : box.height;
+    const middles = slots.map((slot) => {
+      const element = findDragElement(canvas, slotDragId(slot));
+      const rect = element?.getBoundingClientRect();
+      const top = (rect?.top ?? 0) - origin.top;
+      const middle = top + (rect?.height ?? 0) / 2;
+      return top > ownTop ? middle - collapse : middle;
+    });
+    active.current = {
+      id: state.id,
+      pointerId: state.pointerId,
+      grabOffset: state.startY - box.top,
+      height: box.height,
+      width: box.width,
+      left: box.left - origin.left,
+      middles,
+      slots,
+      movesBuiltIn: all[from]!.kind === "personal",
+      target: from,
+      lastClientY: state.startY,
+    };
+    lastTops.current = tops;
+    document.body.classList.add("sb-today-editor-dragging");
+    setDrag({
+      id: state.id,
+      target: from,
+      height: box.height,
+      width: box.width,
+      left: box.left - origin.left,
+      top: ownTop,
+    });
+  };
+
+  const cancelPending = () => {
+    if (pending.current) {
+      clearTimeout(pending.current.timer);
+      pending.current = null;
+    }
+  };
+
+  useEffect(() => {
+    let frame = 0;
+    let scroller: HTMLElement | null = null;
+
+    // Scrolls the pane while a held section is near its top or bottom edge.
+    const autoScroll = () => {
+      frame = 0;
+      const state = active.current;
+      if (!state || !scroller) {
+        return;
+      }
+      const box =
+        scroller === document.scrollingElement
+          ? { top: 0, bottom: window.innerHeight }
+          : scroller.getBoundingClientRect();
+      const y = state.lastClientY;
+      let step = 0;
+      if (y < box.top + AUTO_SCROLL_EDGE_PX) {
+        step = -Math.ceil(
+          ((box.top + AUTO_SCROLL_EDGE_PX - y) / AUTO_SCROLL_EDGE_PX) *
+            AUTO_SCROLL_MAX_STEP_PX
+        );
+      } else if (y > box.bottom - AUTO_SCROLL_EDGE_PX) {
+        step = Math.ceil(
+          ((y - (box.bottom - AUTO_SCROLL_EDGE_PX)) / AUTO_SCROLL_EDGE_PX) *
+            AUTO_SCROLL_MAX_STEP_PX
+        );
+      }
+      if (step !== 0) {
+        const before = scroller.scrollTop;
+        scroller.scrollTop += step;
+        if (scroller.scrollTop !== before) {
+          aim(y);
+          frame = requestAnimationFrame(autoScroll);
+        }
+      }
+    };
+
+    const onPointerMove = (event: PointerEvent) => {
+      const waiting = pending.current;
+      if (waiting && waiting.pointerId === event.pointerId) {
+        const distance = Math.hypot(
+          event.clientX - waiting.startX,
+          event.clientY - waiting.startY
+        );
+        if (waiting.pointerType === "touch") {
+          if (distance > LONG_PRESS_SLOP_PX) {
+            cancelPending();
+          }
+        } else if (distance > DRAG_THRESHOLD_PX) {
+          cancelPending();
+          scroller = findScrollParent(waiting.element);
+          begin(waiting);
+        }
+      }
+      const state = active.current;
+      if (!state || state.pointerId !== event.pointerId) {
+        return;
+      }
+      event.preventDefault();
+      aim(event.clientY);
+      if (!frame) {
+        frame = requestAnimationFrame(autoScroll);
+      }
+    };
+
+    // Once a finger has picked a section up, the page mustn't scroll under it.
+    const onTouchMove = (event: TouchEvent) => {
+      if (active.current) {
+        event.preventDefault();
+      }
+    };
+
+    const end = (event: PointerEvent) => {
+      if (pending.current?.pointerId === event.pointerId) {
+        cancelPending();
+      }
+      const state = active.current;
+      if (!state || state.pointerId !== event.pointerId) {
+        return;
+      }
+      active.current = null;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      document.body.classList.remove("sb-today-editor-dragging");
+      setDrag(null);
+      if (event.type === "pointerup") {
+        window.addEventListener("click", swallowClick, {
+          capture: true,
+          once: true,
+        });
+        // Not every drag ends in a click (the pointer left the window); the
+        // next press clears it too, should this not have run by then.
+        setTimeout(
+          () => window.removeEventListener("click", swallowClick, true),
+          0
+        );
+        onDropRef.current(state.id, state.target);
+      }
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && active.current) {
+        // Puts the section back where it was.
+        active.current = null;
+        document.body.classList.remove("sb-today-editor-dragging");
+        setDrag(null);
+      }
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      cancelPending();
+      cancelAnimationFrame(frame);
+      document.body.classList.remove("sb-today-editor-dragging");
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
+  // Slides each section from where it was drawn to where it's drawn now, so
+  // the others visibly move out of the held section's way.
+  useLayoutEffect(() => {
+    const previous = lastTops.current;
+    if (!previous) {
+      return;
+    }
+    const now = measureTops();
+    if (drag) {
+      const canvas = canvasRef.current;
+      const animate = !prefersReducedMotion();
+      for (const [id, top] of now) {
+        const before = previous.get(id);
+        if (!animate || before === undefined || before === top) {
+          continue;
+        }
+        const element = findDragElement(canvas, id);
+        if (!element) {
+          continue;
+        }
+        element.style.transform = `translateY(${before - top}px)`;
+        // Lays it out where it was before letting it slide.
+        void element.offsetHeight;
+        element.style.transition = "transform var(--sb-duration-fast) ease";
+        element.style.transform = "";
+      }
+      lastTops.current = now;
+    } else {
+      lastTops.current = null;
+    }
+  });
+
+  const onPointerDown = (id: string, event: PointerEvent) => {
+    if (event.button !== 0 || active.current) {
+      return;
+    }
+    window.removeEventListener("click", swallowClick, true);
+    // A button inside (a hidden section's Show) keeps its own click.
+    if ((event.target as Element | null)?.closest("button")) {
+      return;
+    }
+    cancelPending();
+    const element = event.currentTarget as HTMLElement;
+    const waiting: Pending = {
+      id,
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
+      startX: event.clientX,
+      startY: event.clientY,
+      element,
+      timer: 0,
+    };
+    if (event.pointerType === "touch") {
+      waiting.timer = window.setTimeout(() => {
+        if (pending.current === waiting) {
+          pending.current = null;
+          begin(waiting);
+        }
+      }, LONG_PRESS_MS);
+    }
+    pending.current = waiting;
+  };
+
+  return { drag, floatingRef, onPointerDown };
+}

@@ -524,4 +524,199 @@ describe("Today screen editor", () => {
       `up to ${TODAY_LAYOUT_LIMITS.churchSections} of your sections`
     );
   });
+
+  describe("dragging a section", () => {
+    const ROW = 100;
+    const HEIGHT = 80;
+
+    /**
+     * jsdom lays nothing out, so each section (and the church group's
+     * heading and add button) is given a place: stacked in page order, 80px
+     * tall with 20px between, the canvas at the top of the window.
+     */
+    beforeEach(() => {
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect"
+      ).mockImplementation(function (this: HTMLElement) {
+        const placed = Array.from(
+          document.querySelectorAll<HTMLElement>("[data-today-drag-id]")
+        );
+        const index = placed.indexOf(this);
+        const top = index < 0 ? 0 : index * ROW;
+        const height = index < 0 ? 0 : HEIGHT;
+        return {
+          top,
+          bottom: top + height,
+          left: 0,
+          right: 400,
+          width: 400,
+          height,
+          x: 0,
+          y: top,
+          toJSON: () => ({}),
+        } as DOMRect;
+      });
+    });
+
+    /** The page order of the sections, with the landing spot as "_". */
+    const shownOrder = () =>
+      Array.from(
+        canvas().querySelectorAll<HTMLElement>("[data-today-drag-id]")
+      ).map((element) =>
+        element.classList.contains("sb-today-editor-drop")
+          ? "_"
+          : element.getAttribute("data-today-drag-id")
+      );
+
+    function pointer(type: string, target: EventTarget, clientY: number) {
+      const event = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        clientX: 10,
+        clientY,
+      });
+      Object.defineProperties(event, {
+        pointerId: { value: 1 },
+        pointerType: { value: "mouse" },
+      });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+    }
+
+    /** Grabs a section by its middle and moves the pointer to `clientY`. */
+    function grab(name: string, clientY: number) {
+      const element = section(name);
+      const middle = element.getBoundingClientRect().top + HEIGHT / 2;
+      pointer("pointerdown", element, middle);
+      pointer("pointermove", window, clientY);
+    }
+
+    it("opens a landing spot where the held section is aimed, and drops it there", () => {
+      renderEditor();
+      expect(shownOrder()).toEqual([
+        "resume",
+        "churchGroup:start",
+        "churchGroup:end",
+        "verseOfTheDay",
+        "bookmarks",
+        "search",
+        "friends",
+      ]);
+
+      // Search held up at the very top: the others move down to make room.
+      grab("Search", 30);
+      expect(shownOrder()).toEqual([
+        "_",
+        "resume",
+        "churchGroup:start",
+        "churchGroup:end",
+        "verseOfTheDay",
+        "bookmarks",
+        "friends",
+      ]);
+      // A copy of it follows the pointer.
+      expect(
+        canvas().querySelector(
+          ".sb-today-editor-floating [data-testid='section-search']"
+        )
+      ).not.toBe(null);
+      expect(order()).toBe("resume [ ] verseOfTheDay bookmarks search friends");
+
+      pointer("pointerup", window, 30);
+
+      expect(order()).toBe("search resume [ ] verseOfTheDay bookmarks friends");
+      expect(canvas().querySelector(".sb-today-editor-floating")).toBe(null);
+      // What was dropped is picked.
+      expect(barText()).toBe("Search | Seed Bible · 1 of 5");
+    });
+
+    it("carries a built-in section past the church group, never into it", () => {
+      renderEditor();
+
+      // Friends aimed just below the middle of the (empty) group.
+      grab("Friends", 200);
+      expect(shownOrder().slice(0, 4)).toEqual([
+        "resume",
+        "churchGroup:start",
+        "churchGroup:end",
+        "_",
+      ]);
+      // Just above it.
+      pointer("pointermove", window, 170);
+      expect(shownOrder().slice(0, 4)).toEqual([
+        "resume",
+        "_",
+        "churchGroup:start",
+        "churchGroup:end",
+      ]);
+      pointer("pointerup", window, 170);
+      expect(order()).toBe("resume friends [ ] verseOfTheDay bookmarks search");
+    });
+
+    it("moves a church section into and out of the group", () => {
+      renderEditor([
+        { type: "resume" },
+        { id: "a1", type: "announcement", title: "Picnic" },
+        { type: "churchGroup", collapsible: true, sections: [] },
+      ]);
+      expect(order()).toBe(
+        "resume announcement [ ] verseOfTheDay bookmarks search friends"
+      );
+
+      // Between the group's heading and its add button.
+      grab("Announcement", 240);
+      pointer("pointerup", window, 240);
+      expect(order()).toBe(
+        "resume [ announcement ] verseOfTheDay bookmarks search friends"
+      );
+
+      // And out again, below the last section.
+      grab("Announcement", 900);
+      pointer("pointerup", window, 900);
+      expect(order()).toBe(
+        "resume [ ] verseOfTheDay bookmarks search friends announcement"
+      );
+    });
+
+    it("treats a press that barely moves as a click, not a drag", () => {
+      renderEditor();
+      const search = section("Search");
+
+      pointer("pointerdown", search, 540);
+      pointer("pointermove", window, 542);
+      expect(shownOrder()).not.toContain("_");
+      pointer("pointerup", window, 542);
+      press(search);
+
+      expect(order()).toBe("resume [ ] verseOfTheDay bookmarks search friends");
+      expect(barText()).toBe("Search | Seed Bible · 4 of 5");
+    });
+
+    it("doesn't let the click that ends a drag pick what it landed on", () => {
+      renderEditor();
+
+      grab("Search", 30);
+      pointer("pointerup", window, 30);
+      // The browser's click lands on whatever is under the pointer.
+      press(section("Keep reading"));
+
+      expect(barText()).toBe("Search | Seed Bible · 1 of 5");
+    });
+
+    it("puts a section back with Escape", () => {
+      renderEditor();
+
+      grab("Search", 30);
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      });
+      expect(shownOrder()).not.toContain("_");
+      pointer("pointerup", window, 30);
+
+      expect(order()).toBe("resume [ ] verseOfTheDay bookmarks search friends");
+    });
+  });
 });

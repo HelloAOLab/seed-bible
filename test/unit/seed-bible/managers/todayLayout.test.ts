@@ -6,6 +6,7 @@ import {
   insertChurchTodaySection,
   isAnnouncementCurrent,
   moveTodaySection,
+  moveTodaySectionTo,
   removeChurchTodaySection,
   resolveTodayLayout,
   setTodaySectionHidden,
@@ -87,6 +88,40 @@ describe("todayLayout", () => {
     expect(shape(moveTodaySection(moved, "resume", -1))).toEqual(
       shape(withTwo())
     );
+  });
+
+  it("drops a dragged section anywhere it can go, in one move", () => {
+    // withTwo(): resume [ a b ] verseOfTheDay bookmarks search friends
+    // Without "b", index 5 is before bookmarks.
+    expect(shape(moveTodaySectionTo(withTwo(), "b", 5))).toEqual([
+      "resume",
+      "[",
+      "a",
+      "]",
+      "verseOfTheDay",
+      "b",
+      "bookmarks",
+      "search",
+      "friends",
+    ]);
+    // Within the group: without "a", index 3 is the group's end.
+    expect(shape(moveTodaySectionTo(withTwo(), "a", 3)).slice(0, 5)).toEqual([
+      "resume",
+      "[",
+      "b",
+      "a",
+      "]",
+    ]);
+    // A built-in section to the very top.
+    expect(shape(moveTodaySectionTo(withTwo(), "search", 0))[0]).toBe("search");
+  });
+
+  it("won't drop a built-in section inside the church group", () => {
+    const layout = withTwo();
+    // Without "search", index 2 is between "[" and "a".
+    expect(moveTodaySectionTo(layout, "search", 2)).toBe(layout);
+    expect(moveTodaySectionTo(layout, "friends", 4)).toBe(layout);
+    expect(moveTodaySectionTo(layout, "missing", 0)).toBe(layout);
   });
 
   it("leaves the layout alone when a section is already at an end", () => {

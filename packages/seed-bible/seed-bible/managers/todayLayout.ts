@@ -380,6 +380,42 @@ export function moveTodaySection(
 }
 
 /**
+ * Moves a section to before `index` in the flattened list as it is without
+ * that section (so `index` counts the others only): where a dragged section
+ * is dropped. A built-in section dropped inside the church group, where it
+ * can't go, stays put. Unchanged when the section isn't there.
+ */
+export function moveTodaySectionTo(
+  layout: TodayLayout,
+  id: string,
+  index: number
+): TodayLayout {
+  const slots = flattenTodayLayout(layout);
+  const from = slots.findIndex((slot) => slotId(slot) === id);
+  if (from < 0) {
+    return layout;
+  }
+  const moving = slots[from]!;
+  const others = slots.filter((_, i) => i !== from);
+  const to = Math.max(0, Math.min(index, others.length));
+  if (moving.kind === "personal" && isInsideGroup(others, to)) {
+    return layout;
+  }
+  others.splice(to, 0, moving);
+  return unflattenTodayLayout(others);
+}
+
+/** Whether a slot put before `index` would land inside the church group. */
+export function isInsideGroup(
+  slots: TodayLayoutSlot[],
+  index: number
+): boolean {
+  const start = slots.findIndex((slot) => slot.kind === "groupStart");
+  const end = slots.findIndex((slot) => slot.kind === "groupEnd");
+  return start >= 0 && index > start && index <= end;
+}
+
+/**
  * Adds a church section before the given place in the flattened list (an
  * index from {@link flattenTodayLayout}), or at the end of the church group
  * when `index` is undefined. Unchanged when the layout is full.

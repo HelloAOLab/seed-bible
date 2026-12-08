@@ -1,6 +1,7 @@
 import "./TodayLayoutEditor.css";
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
+import { useRef } from "preact/hooks";
 import { v4 as uuid } from "uuid";
 import { useI18n, type I18nHook } from "../../i18n/I18nManager";
 import { parseWebsiteUrl } from "../../managers/customizationModel";
@@ -18,6 +19,7 @@ import {
   insertChurchTodaySection,
   isChurchTodaySection,
   moveTodaySection,
+  moveTodaySectionTo,
   removeChurchTodaySection,
   resolveTodayLayout,
   setTodaySectionHidden,
@@ -52,6 +54,13 @@ import {
 } from "../TodayPane/TodayPane";
 import type { TodayScreenProps } from "../TodayPane/TodayPane";
 import { TimeProvider } from "../TodayPane/TimeContext";
+import {
+  DRAG_ID_ATTRIBUTE,
+  GROUP_END_DRAG_ID,
+  GROUP_START_DRAG_ID,
+  useTodaySectionDrag,
+  type TodaySectionDrag,
+} from "./useTodaySectionDrag";
 
 type Translate = I18nHook["t"];
 
@@ -148,15 +157,26 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
   const selected = useSignal<string | null>(null);
   const addOpen = useSignal(false);
   const settingsOpen = useSignal(false);
+  const canvasRef = useRef<HTMLDivElement>(null);
 
   const record = state.customizations.editingCustomization.value;
+  const layout = resolveTodayLayout(record?.todayLayout);
+  const save = (next: TodayLayout) =>
+    state.customizations.updateEditingTodayLayout(next);
+  const { drag, floatingRef, onPointerDown } = useTodaySectionDrag({
+    layout,
+    canvasRef,
+    onDrop: (id, index) => {
+      if (findTodaySlot(layout, id) !== index) {
+        save(moveTodaySectionTo(layout, id, index));
+      }
+      selected.value = id;
+    },
+  });
   if (!record) {
     return null;
   }
-  const layout = resolveTodayLayout(record.todayLayout);
   const screen = state.getTodayScreenProps();
-  const save = (next: TodayLayout) =>
-    state.customizations.updateEditingTodayLayout(next);
   const isFull =
     flattenTodayLayout(layout).filter((slot) => slot.kind === "church")
       .length >= TODAY_LAYOUT_LIMITS.churchSections;
@@ -186,7 +206,14 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
     },
     isFull,
     setHidden: (id, hidden) => save(setTodaySectionHidden(layout, id, hidden)),
+    dragging: drag,
+    startDrag: onPointerDown,
   };
+  // While a section is held, the screen shows where it would land.
+  const shownLayout = drag
+    ? moveTodaySectionTo(layout, drag.id, drag.target)
+    : layout;
+  const held = drag ? findTodaySection(layout, drag.id) : null;
   // A section removed or replaced by an undo is no longer there to show.
   const picked =
     selected.value === CHURCH_GROUP_ID
@@ -201,7 +228,7 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
         <p className="sb-today-editor-intro">
           {t("today-editor-intro", {
             defaultValue:
-              "Pick a section on the Today screen to change it, or use + to add one. People who open your link see this layout.",
+              "Pick a section on the Today screen to change it, or drag it somewhere else. People who open your link see this layout.",
           })}
         </p>
         <FilterPills
@@ -226,6 +253,7 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
       </div>
       <TimeProvider>
         <div
+          ref={canvasRef}
           className="sb-today-editor-canvas sb-today-pane"
           aria-label={t("today-editor-canvas", {
             defaultValue: "Today screen",
@@ -238,7 +266,7 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
                 <TodayLayoutSections props={screen} />
               ) : (
                 <EditableLayout
-                  layout={layout}
+                  layout={shownLayout}
                   screen={screen}
                   customization={record}
                   actions={actions}
@@ -246,6 +274,26 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
               )}
             </div>
           </div>
+          {drag && held && (
+            <div
+              ref={floatingRef}
+              className="sb-today-editor-floating"
+              aria-hidden="true"
+              style={{
+                top: `${drag.top}px`,
+                left: `${drag.left}px`,
+                width: `${drag.width}px`,
+              }}
+            >
+              <div className="sb-today-editor-item-content" inert>
+                <SectionContent
+                  section={held}
+                  screen={screen}
+                  context={churchSectionContext(screen, record, "edit")}
+                />
+              </div>
+            </div>
+          )}
         </div>
       </TimeProvider>
       {mode.value === "edit" && picked && selected.value && (
@@ -299,6 +347,26 @@ interface EditorActions {
   openAdd: () => void;
   isFull: boolean;
   setHidden: (id: string, hidden: boolean) => void;
+  dragging: TodaySectionDrag | null;
+  startDrag: (id: string, event: PointerEvent) => void;
+}
+
+/** A section's content, as the Today screen draws it. */
+function SectionContent(props: {
+  section: PersonalTodaySection | ChurchTodaySection;
+  screen: TodayScreenProps;
+  context: ChurchSectionContext;
+}) {
+  const { section } = props;
+  return isChurchTodaySection(section) ? (
+    <ChurchSection section={section} context={props.context} />
+  ) : (
+    <PersonalTodaySectionView
+      type={section.type}
+      props={props.screen}
+      mode="edit"
+    />
+  );
 }
 
 function EditableLayout(props: {
@@ -326,15 +394,7 @@ function EditableLayout(props: {
         const id = todaySectionId(entry);
         return (
           <EditableItem key={id} id={id} section={entry} actions={actions}>
-            {isChurchTodaySection(entry) ? (
-              <ChurchSection section={entry} context={context} />
-            ) : (
-              <PersonalTodaySectionView
-                type={entry.type}
-                props={screen}
-                mode="edit"
-              />
-            )}
+            <SectionContent section={entry} screen={screen} context={context} />
           </EditableItem>
         );
       })}
@@ -373,6 +433,7 @@ function EditableGroup(props: {
     >
       <div
         className="sb-today-church-group-header sb-today-editor-pickable"
+        {...{ [DRAG_ID_ATTRIBUTE]: GROUP_START_DRAG_ID }}
         role="button"
         tabIndex={0}
         aria-pressed={isSelected}
@@ -397,7 +458,10 @@ function EditableGroup(props: {
         </EditableItem>
       ))}
       {actions.isFull ? (
-        <p className="sb-today-church-editor-note">
+        <p
+          className="sb-today-church-editor-note"
+          {...{ [DRAG_ID_ATTRIBUTE]: GROUP_END_DRAG_ID }}
+        >
           {t("today-editor-full", {
             count: TODAY_LAYOUT_LIMITS.churchSections,
             defaultValue:
@@ -408,6 +472,7 @@ function EditableGroup(props: {
         <button
           type="button"
           className="sb-today-editor-add"
+          {...{ [DRAG_ID_ATTRIBUTE]: GROUP_END_DRAG_ID }}
           onClick={(event) => {
             event.stopPropagation();
             actions.openAdd();
@@ -446,6 +511,21 @@ function EditableItem(props: {
     event?.stopPropagation();
     actions.select(id);
   };
+  const dragProps = {
+    [DRAG_ID_ATTRIBUTE]: id,
+    onPointerDown: (event: PointerEvent) => actions.startDrag(id, event),
+  };
+
+  if (actions.dragging?.id === id) {
+    // The landing spot: where the held section would go if let go now.
+    return (
+      <div
+        className="sb-today-editor-drop"
+        style={{ height: `${actions.dragging.height}px` }}
+        {...{ [DRAG_ID_ATTRIBUTE]: id }}
+      />
+    );
+  }
 
   if (section.hidden) {
     return (
@@ -456,6 +536,7 @@ function EditableItem(props: {
         aria-pressed={isSelected}
         onClick={pick}
         onKeyDown={(event) => onPickKey(event, () => pick())}
+        {...dragProps}
       >
         <span>
           {t("today-editor-hidden-section", {
@@ -487,6 +568,7 @@ function EditableItem(props: {
       aria-label={name}
       onClick={pick}
       onKeyDown={(event) => onPickKey(event, () => pick())}
+      {...dragProps}
     >
       {/* Shown as it really looks, but its own buttons and links do nothing
           here: a click anywhere on it picks it. */}
