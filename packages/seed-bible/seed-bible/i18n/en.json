@@ -1937,5 +1937,6 @@
   "published-extension-options": "Options for {{title}}",
   "your-content-empty-extensions": "Extensions you publish to your account will show up here.",
   "published-extensions-load-failed": "Couldn't load your published extensions. Please try again.",
-  "unpublish": "Unpublish"
+  "unpublish": "Unpublish",
+  "app-version-native": "v{{version}} · build {{build}} · {{commit}}"
 }
