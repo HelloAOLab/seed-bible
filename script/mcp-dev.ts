@@ -33,15 +33,17 @@ if (noAccount && newSecret) {
 }
 
 function ensureSecret(): void {
-  const lines = existsSync(DEV_VARS)
-    ? readFileSync(DEV_VARS, "utf8").split(/\r?\n/).filter(Boolean)
-    : [];
-  const hasSecret = lines.some((line) => line.startsWith("AUTH_SECRET="));
+  const text = existsSync(DEV_VARS) ? readFileSync(DEV_VARS, "utf8") : "";
+  const lines = text ? text.replace(/\r?\n$/, "").split(/\r?\n/) : [];
+  // A blank `AUTH_SECRET=` counts as unset to the worker, so it does here too.
+  const hasSecret = lines.some((line) => /^AUTH_SECRET=\S/.test(line));
   if (hasSecret && !newSecret) return;
 
-  const secret = randomBytes(32).toString("base64");
-  const kept = lines.filter((line) => !line.startsWith("AUTH_SECRET="));
-  writeFileSync(DEV_VARS, [`AUTH_SECRET=${secret}`, ...kept].join("\n") + "\n");
+  const secretLine = `AUTH_SECRET=${randomBytes(32).toString("base64")}`;
+  const index = lines.findIndex((line) => line.startsWith("AUTH_SECRET="));
+  if (index === -1) lines.unshift(secretLine);
+  else lines[index] = secretLine;
+  writeFileSync(DEV_VARS, lines.join("\n") + "\n");
   console.log(
     hasSecret
       ? "Made a new AUTH_SECRET; clients signed in to the local server must sign in again."
@@ -58,16 +60,31 @@ if (noAccount) {
   ensureSecret();
 }
 
-// pnpm sets npm_execpath to its own script. Running that with node avoids
-// a shell, which Windows would otherwise need to find pnpm.cmd.
+// pnpm sets npm_execpath to itself: its JavaScript file when installed
+// through corepack or npm, which runs with node, or its own program when
+// installed standalone, which runs directly. Either way there's no shell,
+// which Windows would otherwise need to find pnpm.cmd.
 const pnpm = process.env.npm_execpath;
 if (!pnpm) {
   console.error("Run this with `pnpm mcp:dev`.");
   process.exit(1);
 }
+const isScript = /\.[cm]?js$/.test(pnpm);
 const child = spawn(
-  process.execPath,
-  [pnpm, "dlx", WRANGLER, "dev", "--env", "alpha", ...wranglerArgs],
+  isScript ? process.execPath : pnpm,
+  [
+    ...(isScript ? [pnpm] : []),
+    "dlx",
+    WRANGLER,
+    "dev",
+    "--env",
+    "alpha",
+    ...wranglerArgs,
+  ],
   { cwd: WORKER_DIR, stdio: "inherit" }
 );
-child.on("exit", (code) => process.exit(code ?? 0));
+child.on("error", (err) => {
+  console.error(`Couldn't start wrangler: ${err.message}`);
+  process.exit(1);
+});
+child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
