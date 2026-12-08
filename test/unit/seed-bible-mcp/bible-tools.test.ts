@@ -29,30 +29,30 @@ const translations = [
     numberOfBooks: 66,
   },
   {
-    id: "spa_rv1909",
-    name: "Reina Valera 1909",
+    id: "spa_r09",
+    name: "Santa Biblia — Reina Valera 1909",
     englishName: "Reina Valera 1909",
-    shortName: "RV1909",
+    shortName: "R09",
     language: "spa",
-    languageName: "Español",
+    languageName: "español",
     languageEnglishName: "Spanish",
     textDirection: "ltr",
     numberOfBooks: 66,
   },
 ];
 
-function book(id: string, name: string, title = name) {
-  return { id, name, commonName: name, title };
+function book(id: string, name: string, title = name, commonName = name) {
+  return { id, name, commonName, title };
 }
 
 const books: Record<string, ReturnType<typeof book>[]> = {
   BSB: [
     book("GEN", "Genesis"),
-    book("PSA", "Psalm", "Psalm"),
+    book("PSA", "Psalm", "Psalm", "Psalms"),
     book("JHN", "John", "The Gospel According to John"),
     book("1JN", "1 John", "The First Letter of John"),
   ],
-  spa_rv1909: [book("GEN", "Génesis"), book("JHN", "Juan")],
+  spa_r09: [book("GEN", "Génesis"), book("JHN", "Juan")],
 };
 
 const JOHN_3_16 =
@@ -99,7 +99,7 @@ const chapters: Record<string, unknown[]> = {
       text: "God saw the light, and saw that it was good.",
     },
   ],
-  "spa_rv1909/JHN/3": [
+  "spa_r09/JHN/3": [
     {
       type: "verse",
       number: 16,
@@ -118,8 +118,8 @@ function notFound() {
 }
 
 beforeEach(async () => {
-  // The server keeps the translation and book lists for as long as it runs,
-  // so each test gets its own API address to start with nothing kept.
+  // The translation and book lists are cached per API address for the whole
+  // module, across servers, so each test gets its own address to start empty.
   apiBase = `https://bible.test/api${testNumber++}`;
   fetchMock = vi.fn(async (url: string) => {
     if (!url.startsWith(`${apiBase}/`)) return notFound();
@@ -211,16 +211,12 @@ describe("getBibleReference", () => {
   });
 
   it("lets the translation parameter win, matching its id in any case", async () => {
-    expect(await ids("John 3:16 WEB", "SPA_RV1909")).toEqual([
-      "spa_rv1909:JHN:3:16",
-    ]);
+    expect(await ids("John 3:16 WEB", "SPA_R09")).toEqual(["spa_r09:JHN:3:16"]);
     expect(await ids("John 3:16", "web")).toEqual(["ENGWEBP:JHN:3:16"]);
   });
 
   it("reads book names in the chosen translation’s language", async () => {
-    expect(await ids("Juan 3:16", "spa_rv1909")).toEqual([
-      "spa_rv1909:JHN:3:16",
-    ]);
+    expect(await ids("Juan 3:16", "spa_r09")).toEqual(["spa_r09:JHN:3:16"]);
   });
 
   it("returns no results for text that isn’t a reference", async () => {
@@ -302,14 +298,14 @@ describe("fetchVerse", () => {
   it("reads the verse from the chosen translation", async () => {
     const result = await callJson("fetchVerse", {
       reference: "John 3:16",
-      translation: "spa_rv1909",
+      translation: "spa_r09",
     });
 
-    expect(result.title).toBe("JHN 3:16 (spa_rv1909)");
+    expect(result.title).toBe("JHN 3:16 (spa_r09)");
     expect(result.text).toMatch(/^Porque de tal manera amó Dios al mundo/);
   });
 
-  it("refuses a reference without a verse, without downloading anything", async () => {
+  it("refuses a reference without a verse, without downloading the chapter", async () => {
     expect(await callError("fetchVerse", { reference: "John 3" })).toBe(
       'Could not interpret "John 3" as a verse reference.'
     );
@@ -357,9 +353,9 @@ describe("getSeedBibleLink", () => {
 
     const chosen = await callJson("getSeedBibleLink", {
       reference: "Juan 3",
-      translation: "spa_rv1909",
+      translation: "spa_r09",
     });
-    expect(chosen.url).toBe("https://seedbible.org/spa_rv1909/JHN/3");
+    expect(chosen.url).toBe("https://seedbible.org/spa_r09/JHN/3");
   });
 
   it("explains text that isn’t a reference", async () => {
@@ -382,7 +378,7 @@ describe("listTranslations", () => {
       language: "Spanish",
     });
     expect(spanish.translations.map((t: { id: string }) => t.id)).toEqual([
-      "spa_rv1909",
+      "spa_r09",
     ]);
 
     const web = await callJson("listTranslations", {
@@ -411,7 +407,7 @@ describe("listTranslations", () => {
     await callJson("listTranslations", { language: "spa" });
     await callJson("fetchVerse", {
       reference: "John 3:16",
-      translation: "spa_rv1909",
+      translation: "spa_r09",
     });
 
     const listRequests = fetchMock.mock.calls.filter(([url]) =>
@@ -433,7 +429,7 @@ describe("getVerseOfTheDay", () => {
     );
   });
 
-  it("returns a failure as a message instead of crashing", async () => {
+  it("refuses a date that doesn’t exist", async () => {
     expect(
       await callError("getVerseOfTheDay", { date: "2026-02-30" })
     ).toContain("Invalid date");
