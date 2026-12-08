@@ -1851,7 +1851,7 @@
   "custom-content-feed-find": "Find feed",
   "custom-content-feed-preview-count": "{{count}} entries in the feed now · {{already}} already in your library",
   "custom-content-feed-import-existing": "Also import the {{count}} entries in the feed now (otherwise only entries published from now on)",
-  "custom-content-feed-signin-note": "The feed is checked about once a day using your sign-in. If you don't open Seed Bible for about two weeks, your sign-in ends and the feed pauses until you're back.",
+  "custom-content-feed-signin-note": "The feed is checked about every hour using your sign-in. If you don't open Seed Bible for about two weeks, your sign-in ends and the feed pauses until you're back.",
   "custom-content-feed-follow": "Follow feed",
   "custom-content-feeds": "RSS feeds",
   "custom-content-feeds-hint": "Follow the feed of a podcast, blog or video channel, and new entries are added to your library by themselves.",

@@ -218,7 +218,7 @@ export type PlaylistLookup = z.infer<typeof playlistLookupSchema>;
 
 /**
  * RSS and Atom feeds a library follows (design doc §5.7.2). The worker
- * checks each one about once a day and imports entries it hasn't seen.
+ * checks each one about every hour and imports entries it hasn't seen.
  */
 
 /** Most feeds one library may follow. */

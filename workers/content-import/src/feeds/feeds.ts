@@ -65,7 +65,7 @@ import type { FeedEntry } from "./parse";
 
 /**
  * Feeds a library follows (design doc §5.7.2). A feed is checked about
- * daily by the scheduled job; entries it hasn't handed over before go
+ * hourly by the scheduled job; entries it hasn't handed over before go
  * through the usual link import as a "feed import", which runs beside the
  * owner's own imports. Entries come with their details, so nothing is
  * previewed; the passages their text names are found here, which is what
@@ -177,7 +177,7 @@ async function lookUpFeed(
 /** Sends a feed to be checked; a refused send leaves it to the scheduled job. */
 async function sendCheck(env: Env, feedId: string): Promise<void> {
   try {
-    await env.IMPORT_QUEUE.send({ kind: "feed", feedId });
+    await env.IMPORT_QUEUE.send({ kind: "feed", feedIds: [feedId] });
   } catch (error) {
     console.warn(`Couldn't send feed ${feedId} to be checked:`, error);
   }
@@ -490,14 +490,24 @@ export async function routeFeeds(
   return { body: { removed: true }, status: 200 };
 }
 
-/** Sends every feed that's due a check. Run by the scheduled job. */
+/** Feeds one queue message checks. */
+export const FEEDS_PER_MESSAGE = 10;
+
+/**
+ * Sends every feed that's due a check, {@link FEEDS_PER_MESSAGE} to a
+ * message. Run by the scheduled job.
+ */
 export async function scheduleDueFeeds(env: Env, now: number): Promise<void> {
   const due = await takeDueFeeds(env.DB, now);
+  const batches: ImportMessage[] = [];
+  for (let i = 0; i < due.length; i += FEEDS_PER_MESSAGE) {
+    batches.push({
+      kind: "feed",
+      feedIds: due.slice(i, i + FEEDS_PER_MESSAGE),
+    });
+  }
   try {
-    await sendAll<ImportMessage>(
-      env.IMPORT_QUEUE,
-      due.map((feedId) => ({ kind: "feed", feedId }))
-    );
+    await sendAll<ImportMessage>(env.IMPORT_QUEUE, batches);
   } catch (error) {
     // They're due again at the next check time.
     console.warn("Couldn't send feeds to be checked:", error);
@@ -507,22 +517,23 @@ export async function scheduleDueFeeds(env: Env, now: number): Promise<void> {
 /**
  * Checks one feed: downloads it (or learns it hasn't changed), and starts
  * an import of the entries it hasn't handed over before. A feed whose
- * previous import is still going waits for the next check.
+ * previous import is still going waits for the next check. Returns whether
+ * it started an import.
  */
-export async function processFeedMessage(
+async function checkFeed(
   env: Env,
   deps: WorkerDeps,
-  message: FeedCheckMessage
-): Promise<MessageOutcome> {
+  feedId: string
+): Promise<boolean> {
   const now = deps.now();
-  const feed = await getFeed(env.DB, message.feedId);
+  const feed = await getFeed(env.DB, feedId);
   if (
     !feed ||
     feed.status !== "active" ||
     !feed.session_key_enc ||
     (await hasActiveFeedImport(env.DB, feed.id))
   ) {
-    return ACK;
+    return false;
   }
 
   let result;
@@ -539,7 +550,7 @@ export async function processFeedMessage(
         `${error.code}: ${error.message}`,
         now
       );
-      return ACK;
+      return false;
     }
     throw error;
   }
@@ -549,7 +560,7 @@ export async function processFeedMessage(
       lastModified: feed.last_modified,
       now,
     });
-    return ACK;
+    return false;
   }
 
   const seen = await seenEntryKeys(env.DB, feed.id);
@@ -574,7 +585,7 @@ export async function processFeedMessage(
     });
   if (taken.length === 0) {
     await recordSuccess();
-    return ACK;
+    return false;
   }
 
   const sessionKey = await decryptSessionKey(
@@ -591,7 +602,7 @@ export async function processFeedMessage(
     const code = error instanceof ContentLibraryError ? error.code : "";
     if (isFatalSessionError(code)) {
       await pauseFeedForSignIn(env.DB, feed.id, now);
-      return ACK;
+      return false;
     }
     await recordCheckFailure(
       env.DB,
@@ -601,7 +612,7 @@ export async function processFeedMessage(
         : `casualos_unavailable: ${String(error)}`,
       now
     );
-    return ACK;
+    return false;
   }
 
   const items = taken.flatMap(({ key, entry }) => {
@@ -610,7 +621,7 @@ export async function processFeedMessage(
   });
   await recordSuccess();
   if (items.length === 0) {
-    return ACK;
+    return false;
   }
 
   const jobId = `import_${crypto.randomUUID()}`;
@@ -634,7 +645,7 @@ export async function processFeedMessage(
   } catch (error) {
     if (isActiveImportConflict(error)) {
       // Another check of this feed got there first.
-      return ACK;
+      return false;
     }
     throw error;
   }
@@ -654,6 +665,42 @@ export async function processFeedMessage(
     });
     await forgetUnimportedEntries(env.DB, feed.id, jobId);
     throw error;
+  }
+  return true;
+}
+
+/**
+ * Checks a batch of feeds, one after another. Most checks are a single
+ * small request that finds nothing new, so batching them keeps a feed's
+ * hourly check to a fraction of a queue message. Starting an import is the
+ * heavy part (dozens of database writes), so after a feed starts one, the
+ * feeds left are handed to a fresh message, keeping each run well inside
+ * the worker's per-run limits. One feed's failure never stops the others:
+ * it's logged, and that feed is checked again at its next check time.
+ */
+export async function processFeedMessage(
+  env: Env,
+  deps: WorkerDeps,
+  message: FeedCheckMessage
+): Promise<MessageOutcome> {
+  const ids = message.feedIds ?? (message.feedId ? [message.feedId] : []);
+  for (let i = 0; i < ids.length; i++) {
+    let imported = false;
+    try {
+      imported = await checkFeed(env, deps, ids[i]!);
+    } catch (error) {
+      console.error(`Checking feed ${ids[i]} failed:`, error);
+    }
+    const rest = ids.slice(i + 1);
+    if (imported && rest.length > 0) {
+      try {
+        await env.IMPORT_QUEUE.send({ kind: "feed", feedIds: rest });
+      } catch (error) {
+        // They're due again at their next check time.
+        console.warn("Couldn't hand on the rest of a batch of feeds:", error);
+      }
+      break;
+    }
   }
   return ACK;
 }

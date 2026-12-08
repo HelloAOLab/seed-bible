@@ -240,7 +240,7 @@ export interface CustomContentManager {
 
   /**
    * The RSS and Atom feeds the open library follows. The import service
-   * checks each about once a day and imports entries it hasn't seen. Empty
+   * checks each about hourly and imports entries it hasn't seen. Empty
    * without an import service.
    */
   feeds: ReadonlySignal<readonly ContentFeed[]>;

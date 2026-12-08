@@ -75,7 +75,10 @@ export interface SiteLookupMessage {
 /** Check a followed feed for entries it hasn't handed over yet. */
 export interface FeedCheckMessage {
   kind: "feed";
-  feedId: string;
+  /** The feeds to check, in turn. */
+  feedIds?: string[];
+  /** One feed, as messages sent before checks were batched name it. */
+  feedId?: string;
 }
 
 export type ImportMessage =

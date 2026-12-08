@@ -2,6 +2,7 @@
 import { handleRequest } from "../../../workers/content-import/src/api";
 import { runCleanup } from "../../../workers/content-import/src/cleanup";
 import { FEED_CHECK_INTERVAL_MS } from "../../../workers/content-import/src/feeds/feedStore";
+import type { FeedCheckMessage } from "../../../workers/content-import/src/platform";
 import {
   CONTENT_CHAPTER_INDEX_ADDRESS,
   CONTENT_IMPORT_STATUS_ADDRESS,
@@ -288,7 +289,7 @@ describe("followed feeds", () => {
     ]);
   });
 
-  it("checks again every day, importing only entries it hasn't seen", async () => {
+  it("checks again every hour, importing only entries it hasn't seen", async () => {
     const { worker, key, casualos, feed } = setup();
     await addFeed(worker, key);
     await worker.drain();
@@ -305,7 +306,7 @@ describe("followed feeds", () => {
       ...feed.episodes,
     ];
     feed.etag = '"v2"';
-    // Not due yet: a run before the day is up leaves the feed alone.
+    // Not due yet: a run before the hour is up leaves the feed alone.
     const hits = feed.hits;
     await runCleanup(worker.env, worker.deps);
     await worker.drain();
@@ -495,5 +496,119 @@ describe("followed feeds", () => {
     await runCleanup(worker.env, worker.deps);
     await worker.drain();
     expect(feed.hits).toBe(hits);
+  });
+
+  describe("checking many feeds", () => {
+    /** Follows `count` more feeds, each with one episode of its own. */
+    async function followMany(worker: TestWorker, key: string, count: number) {
+      const urls: string[] = [];
+      for (let i = 0; i < count; i++) {
+        const url = `https://church.web.test/feed-${i}.xml`;
+        urls.push(url);
+        let episodes: Episode[] = [{ slug: `ep-${i}`, title: `Episode ${i}` }];
+        const etag = { value: `"${i}-1"` };
+        worker.web.set(url, (init) => {
+          if (new Headers(init?.headers).get("If-None-Match") === etag.value) {
+            return new Response(null, { status: 304 });
+          }
+          return new Response(rss(episodes), { headers: { ETag: etag.value } });
+        });
+        await addFeed(worker, key, { url, autoPublish: "off" });
+        // Lets a test give this feed something new.
+        Object.assign(worker.web.get(url)!, {
+          publish: (episode: Episode) => {
+            episodes = [episode, ...episodes];
+            etag.value = `"${i}-2"`;
+          },
+        });
+      }
+      return urls;
+    }
+
+    const feedMessages = (worker: TestWorker) =>
+      worker.sent.filter(
+        (message): message is FeedCheckMessage => message.kind === "feed"
+      );
+
+    it("checks feeds ten to a queue message", async () => {
+      const { worker, key, casualos } = setup();
+      await followMany(worker, key, 12);
+      await worker.drain();
+      expect(libraryItems(casualos)).toHaveLength(12);
+
+      const before = feedMessages(worker).length;
+      worker.clock.now += FEED_CHECK_INTERVAL_MS;
+      await runCleanup(worker.env, worker.deps);
+      await worker.drain();
+      // Nothing new anywhere: two messages checked all twelve.
+      expect(
+        feedMessages(worker)
+          .slice(before)
+          .map((message) => message.feedIds?.length)
+      ).toEqual([10, 2]);
+    });
+
+    it("hands the rest of a batch to a fresh message once a feed starts an import, and still checks them all", async () => {
+      const { worker, key, casualos } = setup();
+      const urls = await followMany(worker, key, 3);
+      await worker.drain();
+      for (const [i, url] of urls.entries()) {
+        (
+          worker.web.get(url) as unknown as {
+            publish: (episode: Episode) => void;
+          }
+        ).publish({ slug: `new-${i}`, title: `New ${i}` });
+      }
+
+      const before = feedMessages(worker).length;
+      worker.clock.now += FEED_CHECK_INTERVAL_MS;
+      await runCleanup(worker.env, worker.deps);
+      await worker.drain();
+      expect(
+        feedMessages(worker)
+          .slice(before)
+          .map((message) => message.feedIds?.length)
+      ).toEqual([3, 2, 1]);
+      expect(
+        libraryItems(casualos)
+          .map((item) => item.title)
+          .filter((title) => title.startsWith("New"))
+          .sort()
+      ).toEqual(["New 0", "New 1", "New 2"]);
+    });
+
+    it("keeps checking the rest of a batch when one feed fails unexpectedly", async () => {
+      const { worker, key, casualos } = setup();
+      const urls = await followMany(worker, key, 3);
+      await worker.drain();
+      // The first feed's answer breaks off partway.
+      worker.web.set(
+        urls[0]!,
+        () =>
+          new Response(
+            new ReadableStream({
+              start: (controller) => controller.error(new Error("reset")),
+            })
+          )
+      );
+      (
+        worker.web.get(urls[2]!) as unknown as {
+          publish: (episode: Episode) => void;
+        }
+      ).publish({ slug: "late", title: "Late arrival" });
+
+      worker.clock.now += FEED_CHECK_INTERVAL_MS;
+      await runCleanup(worker.env, worker.deps);
+      await worker.drain();
+      expect(itemTitled(casualos, "Late arrival")).toBeDefined();
+      // Handled within the batch, not by retrying it: the broken feed was
+      // asked once, and is left for its next check.
+      expect(
+        worker.requests.filter(
+          (request) =>
+            request.url === urls[0] && request.at === worker.clock.now
+        )
+      ).toHaveLength(1);
+    });
   });
 });

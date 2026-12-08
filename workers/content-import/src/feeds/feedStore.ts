@@ -5,11 +5,14 @@ import type {
 import type { D1Database, D1PreparedStatement } from "../platform";
 
 /** How often a feed is checked when its checks work. */
-export const FEED_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+export const FEED_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 /** The longest a failing feed waits between checks. */
-export const MAX_FEED_CHECK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
-/** Feeds the scheduled job sends to be checked per run. */
-export const FEEDS_PER_RUN = 100;
+export const MAX_FEED_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+/**
+ * Feeds the scheduled job sends to be checked per run (every 15 minutes),
+ * so up to 2,000 feeds an hour.
+ */
+export const FEEDS_PER_RUN = 500;
 
 export interface FeedRow {
   id: string;
