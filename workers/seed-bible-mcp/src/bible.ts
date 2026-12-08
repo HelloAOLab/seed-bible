@@ -8,6 +8,7 @@ import {
   contentBookName,
   formatContentReference,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/passages";
+import { getBookChapterCount } from "../../../packages/seed-bible/seed-bible/managers/bookChapterVerseCounts";
 import type { TranslationBook } from "../../../packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import {
   bookHasChapter,
@@ -192,31 +193,32 @@ export function filterTranslations(
 }
 
 /**
- * A last word written like a translation id ("eng_kjv", "KJV", "(NIV)"), and
- * the query before it. Book names never contain "_" and aren't all capitals
- * with three or more characters, so "Song of Songs" or "1 John" don't count.
+ * The query's last word, which may be a translation ("John 3:16 KJV", "… in
+ * KJV?", "(NIV)"), and the query before it.
  */
-function trailingTranslationId(
-  query: string
-): { word: string; before: string } | null {
-  const match = /^(.*\S)\s+\(?([A-Za-z][\w-]*)\)?\s*$/.exec(query);
+function trailingWord(query: string): { word: string; before: string } | null {
+  const match = /^(.*\S)\s+\(?([A-Za-z][\w-]*)\)?[?.!]*\s*$/.exec(query);
   if (!match) return null;
   const [, before = "", word = ""] = match;
-  return word.includes("_") || /^[A-Z][A-Z0-9]{2,}$/.test(word)
-    ? { word, before }
-    : null;
+  return { word, before };
 }
 
 /**
- * "Unknown translation …", suggesting ids that end in the name ("KJV" →
- * eng_kjv) or use it as their short name.
+ * Whether a word is written like a translation id ("eng_kjv", "KJV"). Book
+ * names never contain "_" and aren't all capitals with three or more
+ * characters.
  */
-export async function unknownTranslationMessage(
+function looksLikeTranslationId(word: string): boolean {
+  return word.includes("_") || /^[A-Z][A-Z0-9]{2,}$/.test(word);
+}
+
+/** Ids that end in the name ("KJV" → eng_kjv) or use it as their short name. */
+async function translationSuggestions(
   apiBase: string,
-  translation: string
-): Promise<string> {
-  const word = translation.trim().toLowerCase();
-  const suggestions = (await getAvailableTranslations(apiBase))
+  name: string
+): Promise<string[]> {
+  const word = name.trim().toLowerCase();
+  return (await getAvailableTranslations(apiBase))
     .filter(
       (t) =>
         t.id.toLowerCase().endsWith(`_${word}`) ||
@@ -224,6 +226,36 @@ export async function unknownTranslationMessage(
     )
     .map((t) => t.id)
     .slice(0, 5);
+}
+
+/**
+ * Whether a query's last word, which isn't a translation, was still meant as
+ * one. Right after a reference it was when it's written like an id or matches
+ * a translation's name ("John 3:16 KJV", "John 3:16 kjv"). At the end of a
+ * sentence it must be both ("… say in KJV?"), since words like "LORD" or
+ * "Bible" end ordinary questions.
+ */
+async function namesUnknownTranslation(
+  apiBase: string,
+  last: { word: string; before: string }
+): Promise<boolean> {
+  const before = findPassages(
+    last.before,
+    await getBooks(apiBase, DEFAULT_TRANSLATION)
+  );
+  if (before.candidates.length === 0) return false;
+  const idLike = looksLikeTranslationId(last.word);
+  if (before.inSentence && !idLike) return false;
+  if (!before.inSentence && idLike) return true;
+  return (await translationSuggestions(apiBase, last.word)).length > 0;
+}
+
+/** "Unknown translation …", with {@link translationSuggestions}. */
+export async function unknownTranslationMessage(
+  apiBase: string,
+  translation: string
+): Promise<string> {
+  const suggestions = await translationSuggestions(apiBase, translation);
   const didYouMean =
     suggestions.length > 0
       ? ` Did you mean ${new Intl.ListFormat("en", { type: "disjunction" }).format(suggestions)}?`
@@ -258,6 +290,8 @@ interface FoundPassages {
   candidates: PassageNumbers[][];
   /** Other references in the query, which aren't read. */
   others: PassageNumbers[];
+  /** Whether the passage was found inside a sentence, not as the whole query. */
+  inSentence?: boolean;
 }
 
 /**
@@ -286,27 +320,31 @@ function findPassages(query: string, books: TranslationBook[]): FoundPassages {
       endVerse,
     })
   );
-  if (inText) return { candidates: [[inText]], others };
+  if (inText) return { candidates: [[inText]], others, inSentence: true };
 
   // A book on its own is the whole book. Only a book's full name, id or
   // listed abbreviation counts, since a word that starts a name is more likely
-  // just a word ("Son" isn't Song of Solomon).
+  // just a word ("Son" isn't Song of Solomon). Books outside the 66 that the
+  // translation doesn't have are skipped too, so "man" (the Prayer of
+  // Manasseh's abbreviation) isn't refused as a missing book.
   const split = splitTypedVerseReference(query);
   if (split && !split.chapterStr) {
     return {
       candidates: matchTypedBookName(split.bookQuery, books, {
         exact: true,
-      }).map(({ bookId, book }) => {
-        const first = book?.firstChapterNumber ?? 1;
-        const last = first + (book?.numberOfChapters ?? 1) - 1;
-        return [
-          {
-            book: bookId,
-            chapter: first,
-            ...(last > first ? { endChapter: last } : {}),
-          },
-        ];
-      }),
+      })
+        .filter(({ bookId, book }) => book || getBookChapterCount(bookId))
+        .map(({ bookId, book }) => {
+          const first = book?.firstChapterNumber ?? 1;
+          const last = first + (book?.numberOfChapters ?? 1) - 1;
+          return [
+            {
+              book: bookId,
+              chapter: first,
+              ...(last > first ? { endChapter: last } : {}),
+            },
+          ];
+        }),
       others: [],
     };
   }
@@ -530,21 +568,19 @@ export async function parseQueryToPassages(
   translation?: string
 ): Promise<ReadPassage[]> {
   let { translation: named, rest } = takeTranslationName(query);
-  const lastWord = named ? null : trailingTranslationId(rest);
+  const lastWord = named ? null : trailingWord(rest);
   if (lastWord) {
     const id = await resolveTranslationId(apiBase, lastWord.word);
     if (id) {
       named = id;
       rest = lastWord.before;
-    } else if (!translation) {
+    } else if (
+      !translation &&
+      (await namesUnknownTranslation(apiBase, lastWord))
+    ) {
       // "John 3:16 KJV": read in another translation, the reader would get
       // the wrong text without knowing it.
-      const books = await getBooks(apiBase, DEFAULT_TRANSLATION);
-      if (findPassages(lastWord.before, books).candidates.length > 0) {
-        throw new Error(
-          await unknownTranslationMessage(apiBase, lastWord.word)
-        );
-      }
+      throw new Error(await unknownTranslationMessage(apiBase, lastWord.word));
     }
   }
   const translationId = translation ?? named ?? DEFAULT_TRANSLATION;

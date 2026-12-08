@@ -824,15 +824,46 @@ describe("reading references", () => {
     expect(await ids("John 3:16 KJV", "WEB")).toEqual(["ENGWEBP:JHN:3:16"]);
   });
 
-  it("suggests ids for an unknown translation parameter", async () => {
+  it("reads a question that ends in a word printed in capitals, like LORD", async () => {
+    expect(await ids("What does Psalm 23 say about the LORD")).toEqual([
+      "BSB:PSA:23:",
+    ]);
+    expect(
+      (await callJson("fetchVerse", { reference: "Is John 3:16 about GOD?" }))
+        .text
+    ).toBe(JOHN_3_16);
+    expect(await ids("John 3:16 please")).toEqual(["BSB:JHN:3:16"]);
+  });
+
+  it("refuses an unknown translation asked for in a question or in lower case", async () => {
+    const kjv =
+      'Unknown translation "KJV". Did you mean eng_kjv? Use listTranslations() to find available translation ids.';
+    expect(
+      await callError("fetchVerse", {
+        reference: "What does John 3:16 say in KJV?",
+      })
+    ).toBe(kjv);
+    expect(await callError("fetchVerse", { reference: "John 3:16 kjv" })).toBe(
+      kjv.replace('"KJV"', '"kjv"')
+    );
+    expect(chapterRequests()).toHaveLength(0);
+  });
+
+  it("suggests ids for an unknown translation parameter or result id", async () => {
+    const kjv =
+      'Unknown translation "KJV". Did you mean eng_kjv? Use listTranslations() to find available translation ids.';
     expect(
       await callError("fetchVerse", {
         reference: "John 3:16",
         translation: "KJV",
       })
-    ).toBe(
-      'Unknown translation "KJV". Did you mean eng_kjv? Use listTranslations() to find available translation ids.'
-    );
+    ).toBe(kjv);
+    expect(await callError("fetchChapter", { id: "KJV:JHN:3:16" })).toBe(kjv);
+  });
+
+  it("doesn’t read the abbreviation of a book the translation lacks as a book", async () => {
+    // "man" is the Prayer of Manasseh's abbreviation, which the BSB doesn't have.
+    expect(await ids("man")).toEqual([]);
   });
 
   it("leaves out listed verses past the end of the chapter, and says so", async () => {
@@ -892,7 +923,7 @@ describe("reading references", () => {
     expect(title).toBe("1CO 15:3-8,20 (BSB)");
   });
 
-  it("reads the examples the tool descriptions give", async () => {
+  it("still reads a translation written after the reference", async () => {
     const { text } = await callJson("fetchVerse", {
       reference: "Ps 23:1-6 WEB",
     });
