@@ -4,7 +4,11 @@ import * as z from "zod/v4";
 import { parseVerseReferenceCandidates } from "../../../packages/seed-bible/seed-bible/managers/parseVerseReference";
 import { splitTypedVerseReference } from "../../../packages/seed-bible/seed-bible/managers/verseReferenceSyntax";
 import { isVerseReferenceInBounds } from "../../../packages/seed-bible/seed-bible/managers/verseReferenceBounds";
-import { findClosestBookId } from "../../../packages/seed-bible/seed-bible/managers/BibleDataManager";
+import {
+  findClosestBookId,
+  scanVerseReferencesInText,
+} from "../../../packages/seed-bible/seed-bible/managers/BibleDataManager";
+import { getBookChapterCount } from "../../../packages/seed-bible/seed-bible/managers/bookChapterVerseCounts";
 import type { TranslationBook } from "../../../packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 
 /** A run of verses in one chapter, inclusive. */
@@ -113,7 +117,7 @@ const booksSchema = z.object({
         commonName: optionalString,
         title: optionalString,
         order: z.number().catch(0),
-        numberOfChapters: z.number(),
+        numberOfChapters: z.number().optional().catch(undefined),
         firstChapterNumber: z.number().catch(1),
       })
     )
@@ -134,20 +138,27 @@ export async function getTranslationBooks(
 
   const res = await fetch(`${apiBase}/${translation}/books.json`);
   if (!res.ok) throw new Error(`books.json request failed: ${res.status}`);
-  // The parser reads only the names, ids and chapter numbers.
-  const books = booksSchema.parse(await res.json()).books.map((b) => ({
-    id: b.id,
-    name: b.name ?? b.commonName ?? b.id,
-    commonName: b.commonName ?? b.name ?? b.id,
-    title: b.title ?? null,
-    order: b.order,
-    numberOfChapters: b.numberOfChapters,
-    firstChapterNumber: b.firstChapterNumber,
-    firstChapterApiLink: "",
-    lastChapterNumber: b.firstChapterNumber + b.numberOfChapters - 1,
-    lastChapterApiLink: "",
-    totalNumberOfVerses: 0,
-  }));
+  // The parser reads only the names, ids and chapter numbers. A book whose
+  // chapter count is unknown is left out, since bounds checks would trust it.
+  const books = booksSchema.parse(await res.json()).books.flatMap((b) => {
+    const numberOfChapters = b.numberOfChapters ?? getBookChapterCount(b.id);
+    if (!numberOfChapters) return [];
+    return [
+      {
+        id: b.id,
+        name: b.name ?? b.commonName ?? b.id,
+        commonName: b.commonName ?? b.name ?? b.id,
+        title: b.title ?? null,
+        order: b.order,
+        numberOfChapters,
+        firstChapterNumber: b.firstChapterNumber,
+        firstChapterApiLink: "",
+        lastChapterNumber: b.firstChapterNumber + numberOfChapters - 1,
+        lastChapterApiLink: "",
+        totalNumberOfVerses: 0,
+      },
+    ];
+  });
 
   booksCache.set(cacheKey, books);
   return books;
@@ -298,5 +309,31 @@ export function readPassage(
     ok: true,
     passage: toPassage(ref, listed ?? []),
     ...(tail && !listed ? { ignored: typed.slice(comma) } : {}),
+  };
+}
+
+/**
+ * The first passage named inside a sentence ("What does John 3:16 mean?"),
+ * for text that isn't a reference on its own. Null when it names none.
+ */
+export function findPassageInText(
+  text: string,
+  books: TranslationBook[]
+): ReadPassage | null {
+  if (splitTypedVerseReference(text)) return null;
+  const [match] = scanVerseReferencesInText(text, books);
+  if (!match) return null;
+  const { ref } = match;
+  return {
+    passage: toPassage(
+      {
+        bookId: ref.book,
+        chapter: ref.chapter,
+        ...(ref.verse !== undefined ? { verse: ref.verse } : {}),
+        ...(ref.endChapter !== undefined ? { endChapter: ref.endChapter } : {}),
+        ...(ref.endVerse !== undefined ? { endVerse: ref.endVerse } : {}),
+      },
+      []
+    ),
   };
 }

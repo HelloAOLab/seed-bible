@@ -1,6 +1,7 @@
 // Helpers for talking to the Free Use Bible API.
 import * as z from "zod/v4";
 import {
+  findPassageInText,
   formatLocation,
   getTranslationBooks,
   parseLocation,
@@ -198,6 +199,10 @@ export async function parsePassageQuery(
     const local = await getTranslationBooks(apiBase, named).catch(() => null);
     if (local) result = readPassage(split.reference, [english, local]);
   }
+  if (!result.ok) {
+    const found = findPassageInText(split.reference, english);
+    if (found) result = { ok: true, ...found };
+  }
   return result.ok && named ? { ...result, translation: named } : result;
 }
 
@@ -210,7 +215,10 @@ export function splitReferences(query: string): string[] {
 }
 
 export function makeResultId(translation: string, passage: Passage): string {
-  return `${translation}:${passage.book}:${formatLocation(passage)}`;
+  const location = formatLocation(passage);
+  // A whole chapter keeps the trailing colon ids had before ("BSB:JHN:3:").
+  const tail = location.includes(":") ? "" : ":";
+  return `${translation}:${passage.book}:${location}${tail}`;
 }
 
 /**

@@ -1,87 +1,144 @@
 // @vitest-environment node
+import type { Mock } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createBibleMcpServer } from "../../../workers/seed-bible-mcp/src/mcp";
-import { getChapterVerseCount } from "../../../packages/seed-bible/seed-bible/managers/bookChapterVerseCounts";
-import bsbBooks from "./fixtures/bsb-books.json";
 
-// The Free Use Bible API, in memory. Each verse's text names itself
-// ("BSB ROM 8:38"), so a test can see exactly which verses came back.
-const OLD_TESTAMENT = new Set(bsbBooks.books.slice(0, 39).map((b) => b.id));
+// A small copy of the Free Use Bible API, shaped like the real responses.
+const translations = [
+  {
+    id: "BSB",
+    name: "Berean Standard Bible",
+    englishName: "Berean Standard Bible",
+    shortName: "BSB",
+    language: "eng",
+    languageName: "English",
+    languageEnglishName: "English",
+    textDirection: "ltr",
+    numberOfBooks: 66,
+  },
+  {
+    id: "ENGWEBP",
+    name: "World English Bible",
+    englishName: "World English Bible",
+    shortName: "WEB",
+    language: "eng",
+    languageName: "English",
+    languageEnglishName: "English",
+    textDirection: "ltr",
+    numberOfBooks: 66,
+  },
+  {
+    id: "spa_r09",
+    name: "Santa Biblia — Reina Valera 1909",
+    englishName: "Reina Valera 1909",
+    shortName: "R09",
+    language: "spa",
+    languageName: "español",
+    languageEnglishName: "Spanish",
+    textDirection: "ltr",
+    numberOfBooks: 66,
+  },
+];
 
-const books: Record<string, unknown> = {
-  BSB: bsbBooks,
-  ENGWEBP: bsbBooks,
-  heb_wlc: {
-    books: bsbBooks.books.filter((b) => OLD_TESTAMENT.has(b.id)),
-  },
-  spa_onbv: {
-    books: bsbBooks.books.map((b) =>
-      b.id === "JHN" ? { ...b, name: "Juan", commonName: "Juan" } : b
-    ),
-  },
+function book(id: string, name: string, title = name, commonName = name) {
+  return { id, name, commonName, title };
+}
+
+const books: Record<string, ReturnType<typeof book>[]> = {
+  BSB: [
+    book("GEN", "Genesis"),
+    book("PSA", "Psalm", "Psalm", "Psalms"),
+    book("JHN", "John", "The Gospel According to John"),
+    book("1JN", "1 John", "The First Letter of John"),
+  ],
+  spa_r09: [book("GEN", "Génesis"), book("JHN", "Juan")],
 };
 
-const translations = [
-  "BSB",
-  "ENGWEBP",
-  "heb_wlc",
-  "grc_sbl",
-  "spa_onbv",
-  "eng_kjv",
-].map((id) => ({
-  id,
-  name: id,
-  englishName: id,
-  language: id.startsWith("spa_") ? "spa" : "eng",
-  textDirection: "ltr",
-  numberOfBooks: 66,
-}));
+const JOHN_3_16 =
+  "For God so loved the world that He gave His one and only Son, that everyone who believes in Him shall not perish but have eternal life.";
+const JOHN_3_17 =
+  "For God did not send His Son into the world to condemn the world, but to save the world through Him.";
+const JOHN_3_18 =
+  "Whoever believes in Him is not condemned, but whoever does not believe has already been condemned, because he has not believed in the name of God’s one and only Son.";
 
-const API = "https://api.test";
-let requests: string[];
+const chapters: Record<string, unknown[]> = {
+  "BSB/JHN/3": [
+    { type: "heading", content: ["For God So Loved the World"] },
+    { type: "verse", number: 16, text: JOHN_3_16 },
+    { type: "verse", number: 17, text: JOHN_3_17 },
+    { type: "line_break" },
+    { type: "verse", number: 18, text: JOHN_3_18 },
+  ],
+  "BSB/1JN/1": [
+    {
+      type: "verse",
+      number: 9,
+      text: "If we confess our sins, He is faithful and just to forgive us our sins and to cleanse us from all unrighteousness.",
+    },
+  ],
+  "ENGWEBP/GEN/1": [
+    {
+      type: "verse",
+      number: 1,
+      text: "In the beginning, God created the heavens and the earth.",
+    },
+    {
+      type: "verse",
+      number: 2,
+      text: "The earth was formless and empty. Darkness was on the surface of the deep and God’s Spirit was hovering over the surface of the waters.",
+    },
+    {
+      type: "verse",
+      number: 3,
+      text: "God said, “Let there be light,” and there was light.",
+    },
+    {
+      type: "verse",
+      number: 4,
+      text: "God saw the light, and saw that it was good.",
+    },
+  ],
+  "spa_r09/JHN/3": [
+    {
+      type: "verse",
+      number: 16,
+      text: "Porque de tal manera amó Dios al mundo, que ha dado á su Hijo unigénito, para que todo aquel que en él cree, no se pierda, mas tenga vida eterna.",
+    },
+  ],
+};
+
+let apiBase: string;
+let testNumber = 0;
+let fetchMock: Mock<(url: string) => Promise<Response>>;
 let client: Client;
 
-function fakeApi(url: string): Response {
-  if (url === `${API}/available_translations.json`) {
-    return Response.json({ translations });
-  }
-  const booksMatch = /^https:\/\/api\.test\/([^/]+)\/books\.json$/.exec(url);
-  if (booksMatch) {
-    const list = books[booksMatch[1]!];
-    return list ? Response.json(list) : new Response("", { status: 404 });
-  }
-  const chapterMatch =
-    /^https:\/\/api\.test\/([^/]+)\/([^/]+)\/(\d+)\.simple\.json$/.exec(url);
-  if (chapterMatch) {
-    const [, translation = "", book = "", chapter = ""] = chapterMatch;
-    const translationBooks = books[translation] as typeof bsbBooks | undefined;
-    const count = getChapterVerseCount(book, Number(chapter));
-    if (!translationBooks?.books.some((b) => b.id === book) || !count) {
-      return new Response("", { status: 404 });
-    }
-    return Response.json({
-      chapter: {
-        content: Array.from({ length: count }, (_, i) => ({
-          type: "verse",
-          number: i + 1,
-          text: `${translation} ${book} ${chapter}:${i + 1}`,
-        })),
-      },
-    });
-  }
-  return new Response("", { status: 404 });
+function notFound() {
+  return new Response("Not found", { status: 404 });
 }
 
 beforeEach(async () => {
-  requests = [];
-  globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    requests.push(url);
-    return fakeApi(url);
-  }) as typeof fetch;
+  // The translation and book lists are cached per API address for the whole
+  // module, across servers, so each test gets its own address to start empty.
+  apiBase = `https://bible.test/api${testNumber++}`;
+  fetchMock = vi.fn(async (url: string) => {
+    if (!url.startsWith(`${apiBase}/`)) return notFound();
+    const path = url.slice(apiBase.length + 1);
+    if (path === "available_translations.json") {
+      return Response.json({ translations });
+    }
+    const booksMatch = /^([^/]+)\/books\.json$/.exec(path);
+    if (booksMatch) {
+      const list = books[booksMatch[1]!];
+      return list ? Response.json({ books: list }) : notFound();
+    }
+    const chapterMatch = /^([^/]+\/[^/]+\/\d+)\.simple\.json$/.exec(path);
+    const content = chapterMatch && chapters[chapterMatch[1]!];
+    return content ? Response.json({ chapter: { content } }) : notFound();
+  });
+  vi.stubGlobal("fetch", fetchMock);
 
-  const server = createBibleMcpServer({ apiBase: API });
+  const server = createBibleMcpServer({ apiBase });
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
@@ -91,302 +148,305 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await client.close();
+  vi.unstubAllGlobals();
 });
 
-async function call(
-  name: string,
-  args: Record<string, unknown>
-): Promise<{ isError: boolean; text: string; json: any }> {
+async function call(name: string, args: Record<string, unknown>) {
   const result = await client.callTool({ name, arguments: args });
-  const text = (result.content as { text: string }[])[0]!.text;
-  let json: unknown;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    json = undefined;
+  const content = result.content as { type: string; text: string }[];
+  return { isError: result.isError === true, text: content[0]!.text };
+}
+
+/** Calls a tool that should succeed, and returns its JSON result. */
+async function callJson(name: string, args: Record<string, unknown>) {
+  const result = await call(name, args);
+  expect(result.isError, result.text).toBe(false);
+  return JSON.parse(result.text);
+}
+
+/** Calls a tool that should fail, and returns its message. */
+async function callError(name: string, args: Record<string, unknown>) {
+  const result = await call(name, args);
+  expect(result.isError, result.text).toBe(true);
+  return result.text;
+}
+
+function chapterRequests() {
+  return fetchMock.mock.calls.filter(([url]) => url.endsWith(".simple.json"));
+}
+
+describe("getBibleReference", () => {
+  async function ids(query: string, translation?: string) {
+    const { results } = await callJson("getBibleReference", {
+      query,
+      translation,
+    });
+    return results.map((r: { id: string }) => r.id);
   }
-  return { isError: !!result.isError, text, json };
-}
 
-async function link(reference: string, args: Record<string, unknown> = {}) {
-  return (await call("getSeedBibleLink", { reference, ...args })).json?.url;
-}
-
-async function verseText(
-  reference: string,
-  args: Record<string, unknown> = {}
-) {
-  const result = await call("fetchVerse", { reference, ...args });
-  return result.isError ? `error: ${result.text}` : result.json.text;
-}
-
-describe("reading references", () => {
-  it("reads a spelled-out Hebrews as the book, not the Hebrew translation", async () => {
-    expect(await verseText("Hebrews 1:1")).toBe("BSB HEB 1:1");
-    expect(await link("Hebrews 11")).toBe(
-      "https://seedbible.org/en/AAB/hebrews/11"
+  it("turns a reference into a passage result", async () => {
+    expect(await callJson("getBibleReference", { query: "John 3:16" })).toEqual(
+      {
+        results: [
+          {
+            id: "BSB:JHN:3:16",
+            title: "JHN 3:16 (BSB)",
+            url: `${apiBase}/BSB/JHN/3.json`,
+          },
+        ],
+      }
     );
   });
 
-  it("still takes Hebrew as a translation when it's the last word", async () => {
-    expect(await verseText("Genesis 1:1 Hebrew")).toBe("heb_wlc GEN 1:1");
-    expect(await verseText("Ps 23:1 (WEB)")).toBe("ENGWEBP PSA 23:1");
+  it("reads book ids, numbered books, verse ranges and whole chapters", async () => {
+    expect(await ids("JHN 3")).toEqual(["BSB:JHN:3:"]);
+    expect(await ids("1 John 1:9")).toEqual(["BSB:1JN:1:9"]);
+    expect(await ids("Genesis 1:1-3")).toEqual(["BSB:GEN:1:1-3"]);
+    expect(await ids("What does john 3:16 mean?")).toEqual(["BSB:JHN:3:16"]);
   });
 
-  it("reads common abbreviations", async () => {
-    expect(await link("Ps 23")).toBe("https://seedbible.org/en/AAB/psalms/23");
-    expect(await link("Matt 5")).toBe("https://seedbible.org/en/AAB/matthew/5");
-    expect(await link("Phil 4")).toBe(
-      "https://seedbible.org/en/AAB/philippians/4"
-    );
-    expect(await verseText("Ps 23:1-6 WEB")).toBe(
-      [1, 2, 3, 4, 5, 6].map((v) => `${v}. ENGWEBP PSA 23:${v}`).join("\n")
-    );
+  it("uses a translation named in the reference", async () => {
+    expect(await ids("Gen 1:1-3 WEB")).toEqual(["ENGWEBP:GEN:1:1-3"]);
+    expect(await ids("John 1:1 in Greek")).toEqual(["grc_sbl:JHN:1:1"]);
   });
 
-  it("never links to a book that doesn't exist", async () => {
-    expect(await link("Joh 3")).toBe("https://seedbible.org/en/AAB/john/3");
-
-    const typo = await call("getSeedBibleLink", { reference: "Genesys 3" });
-    expect(typo.isError).toBe(true);
-    expect(typo.text).toContain("Did you mean Genesis (GEN)?");
-
-    const nonsense = await call("getSeedBibleLink", { reference: "Xyzzy 3" });
-    expect(nonsense.isError).toBe(true);
+  it("lets the translation parameter win, matching its id in any case", async () => {
+    expect(await ids("John 3:16 WEB", "SPA_R09")).toEqual(["spa_r09:JHN:3:16"]);
+    expect(await ids("John 3:16", "web")).toEqual(["ENGWEBP:JHN:3:16"]);
   });
 
-  it("asks for more of a name that fits two books", async () => {
-    const result = await call("getSeedBibleLink", { reference: "Phil 1" });
-    expect(result.isError).toBe(true);
-    expect(result.text).toContain("Philippians (PHP) or Philemon (PHM)");
+  it("reads book names in the chosen translation’s language", async () => {
+    expect(await ids("Juan 3:16", "spa_r09")).toEqual(["spa_r09:JHN:3:16"]);
   });
 
-  it("rejects a chapter past the end of the book", async () => {
-    const result = await call("fetchVerse", { reference: "John 22:1" });
-    expect(result.isError).toBe(true);
-    expect(result.text).toBe("John has 21 chapters.");
-    expect(requests.some((url) => url.endsWith(".simple.json"))).toBe(false);
+  it("returns no results for text that isn’t a reference", async () => {
+    expect(await ids("Tell me about grace")).toEqual([]);
+    expect(await ids("Hezekiah 3:1")).toEqual([]);
   });
 
-  it("reads a number after a one-chapter book as a verse", async () => {
-    expect(await verseText("Jude 3")).toBe("BSB JUD 1:3");
-    expect(await link("Jude 3")).toBe(
-      "https://seedbible.org/en/AAB/jude/1?verse=3"
+  it("explains an unknown translation", async () => {
+    expect(
+      await callError("getBibleReference", {
+        query: "John 3:16",
+        translation: "KJV",
+      })
+    ).toBe(
+      'Unknown translation "KJV". Use listTranslations() to find available translation ids.'
     );
   });
+});
 
-  it("reads a book on its own", async () => {
-    expect(await link("Jude")).toBe("https://seedbible.org/en/AAB/jude/1");
+describe("fetchChapter", () => {
+  it("returns the verses a result names, numbered", async () => {
+    const {
+      results: [result],
+    } = await callJson("getBibleReference", { query: "John 3:16-17" });
 
-    const genesis = await call("getSeedBibleLink", { reference: "Genesis" });
-    expect(genesis.json.url).toBe("https://seedbible.org/en/AAB/genesis/1");
-    expect(genesis.json.note).toContain("continues to GEN 50");
-  });
-
-  it("reads a range that crosses into the next chapter", async () => {
-    expect(await verseText("Romans 8:38-9:2")).toBe(
-      [
-        "8:38. BSB ROM 8:38",
-        "8:39. BSB ROM 8:39",
-        "9:1. BSB ROM 9:1",
-        "9:2. BSB ROM 9:2",
-      ].join("\n")
-    );
-
-    const result = await call("getSeedBibleLink", {
-      reference: "Romans 8:38-9:2",
+    expect(await callJson("fetchChapter", { id: result.id })).toEqual({
+      id: "BSB:JHN:3:16-17",
+      title: "JHN 3:16-17 (BSB)",
+      text: `16. ${JOHN_3_16}\n17. ${JOHN_3_17}`,
+      url: `${apiBase}/BSB/JHN/3.json`,
+      metadata: {
+        translation: "BSB",
+        book: "JHN",
+        chapter: 3,
+        verses: "16-17",
+        location: "3:16-17",
+      },
     });
-    expect(result.json.url).toBe(
-      "https://seedbible.org/en/AAB/romans/8?verse=38-39"
-    );
-    expect(result.json.note).toContain("continues to ROM 9:2");
   });
 
-  it("reads a list of verses", async () => {
-    expect(await verseText("1 Corinthians 15:3-8, 20")).toBe(
-      [3, 4, 5, 6, 7, 8, 20].map((v) => `${v}. BSB 1CO 15:${v}`).join("\n")
+  it("returns the whole chapter for a chapter result, without headings", async () => {
+    const result = await callJson("fetchChapter", { id: "BSB:JHN:3:" });
+
+    expect(result.title).toBe("JHN 3 (BSB)");
+    expect(result.text).toBe(
+      `16. ${JOHN_3_16}\n17. ${JOHN_3_17}\n18. ${JOHN_3_18}`
     );
-    expect(await link("Romans 8:28, 31, 38")).toBe(
-      "https://seedbible.org/en/AAB/romans/8?verse=28,31,38"
+    expect(result.metadata.verses).toBeNull();
+  });
+
+  it("fails when the API doesn’t have the chapter", async () => {
+    expect(await callError("fetchChapter", { id: "BSB:JHN:99:" })).toContain(
+      "chapter request failed: 404"
+    );
+  });
+});
+
+describe("fetchVerse", () => {
+  it("returns one verse’s text, without its number", async () => {
+    expect(await callJson("fetchVerse", { reference: "John 3:16" })).toEqual({
+      id: "BSB:JHN:3:16",
+      title: "JHN 3:16 (BSB)",
+      text: JOHN_3_16,
+      url: `${apiBase}/BSB/JHN/3.json`,
+      metadata: {
+        translation: "BSB",
+        book: "JHN",
+        chapter: 3,
+        verses: "16",
+        location: "3:16",
+      },
+    });
+  });
+
+  it("numbers each verse of a range", async () => {
+    const result = await callJson("fetchVerse", {
+      reference: "Gen 1:2-3 WEB",
+    });
+
+    expect(result.title).toBe("GEN 1:2-3 (ENGWEBP)");
+    expect(result.text).toBe(
+      "2. The earth was formless and empty. Darkness was on the surface of the deep and God’s Spirit was hovering over the surface of the waters.\n3. God said, “Let there be light,” and there was light."
     );
   });
 
-  it("says when part of the reference was left out", async () => {
-    const result = await call("fetchVerse", { reference: "John 3:16, 4:1" });
-    expect(result.json.text).toBe("BSB JHN 3:16");
-    expect(result.json.note).toBe(
-      '", 4:1" was not understood and was left out.'
-    );
-  });
-
-  it("rejects an unknown translation and accepts a real Spanish one", async () => {
-    const unknown = await call("fetchVerse", {
+  it("reads the verse from the chosen translation", async () => {
+    const result = await callJson("fetchVerse", {
       reference: "John 3:16",
-      translation: "spa_rv1909",
+      translation: "spa_r09",
     });
-    expect(unknown.isError).toBe(true);
-    expect(unknown.text).toContain('Unknown translation "spa_rv1909"');
 
-    expect(await verseText("Juan 3:16", { translation: "spa_onbv" })).toBe(
-      "spa_onbv JHN 3:16"
+    expect(result.title).toBe("JHN 3:16 (spa_r09)");
+    expect(result.text).toMatch(/^Porque de tal manera amó Dios al mundo/);
+  });
+
+  it("refuses a reference without a verse, without downloading the chapter", async () => {
+    expect(await callError("fetchVerse", { reference: "John 3" })).toBe(
+      '"John 3" names no verse. Use getBibleReference() and fetchChapter() for whole chapters.'
     );
-    expect(await verseText("Juan 3:16 spa_onbv")).toBe("spa_onbv JHN 3:16");
+    expect(await callError("fetchVerse", { reference: "the love verse" })).toBe(
+      'Could not interpret "the love verse" as a Bible reference.'
+    );
+    expect(chapterRequests()).toHaveLength(0);
   });
 
-  it("fetches the text of a result from getBibleReference", async () => {
-    const reference = await call("getBibleReference", {
-      query: "1 Cor 15:3-5, 20",
-    });
-    const [result] = reference.json.results;
-    expect(result.title).toBe("1CO 15:3-5,20 (BSB)");
-
-    const chapter = await call("fetchChapter", { id: result.id });
-    expect(chapter.json.text).toBe(
-      [3, 4, 5, 20].map((v) => `${v}. BSB 1CO 15:${v}`).join("\n")
+  it("says when the chapter has no such verse", async () => {
+    expect(await callError("fetchVerse", { reference: "John 3:99" })).toBe(
+      "JHN 3:99 (BSB) was not found."
     );
   });
 
-  it("still reads result ids in the earlier format", async () => {
-    const whole = await call("fetchChapter", { id: "BSB:JUD:1:" });
-    expect(whole.json.text.split("\n")).toHaveLength(25);
-
-    const verse = await call("fetchChapter", { id: "BSB:JHN:3:16" });
-    expect(verse.json.text).toBe("16. BSB JHN 3:16");
-  });
-
-  it("won't fetch more than a few chapters at once", async () => {
-    const reference = await call("getBibleReference", { query: "Genesis" });
-    const chapter = await call("fetchChapter", {
-      id: reference.json.results[0].id,
-    });
-    expect(chapter.isError).toBe(true);
-    expect(chapter.text).toContain("covers 50 chapters");
-    expect(requests.some((url) => url.endsWith(".simple.json"))).toBe(false);
+  it("explains an unknown translation, without downloading the chapter", async () => {
+    expect(
+      await callError("fetchVerse", {
+        reference: "John 3:16",
+        translation: "NIV",
+      })
+    ).toBe(
+      'Unknown translation "NIV". Use listTranslations() to find available translation ids.'
+    );
+    expect(chapterRequests()).toHaveLength(0);
   });
 });
 
 describe("getSeedBibleLink", () => {
-  it("uses Seed Bible's default translation unless one is named", async () => {
-    expect(await link("John 3:16")).toBe(
-      "https://seedbible.org/en/AAB/john/3?verse=16"
-    );
-    expect(await link("John 3:16 WEB")).toBe(
-      "https://seedbible.org/en/ENGWEBP/john/3?verse=16"
-    );
-    expect(await link("John 3:16", { translation: "spa_onbv" })).toBe(
-      "https://seedbible.org/es/spa_onbv/john/3?verse=16"
-    );
-  });
-
-  it("opens licensed translations that only Seed Bible has", async () => {
-    expect(await link("John 3", { translation: "nasb2020" })).toBe(
-      "https://seedbible.org/en/NASB2020/john/3"
-    );
-
-    expect(await link("John 3 NASB2020")).toBe(
-      "https://seedbible.org/en/NASB2020/john/3"
-    );
-
-    const text = await call("fetchVerse", {
+  it("links to the chapter on Seed Bible, with the verse highlighted", async () => {
+    expect(
+      await callJson("getSeedBibleLink", { reference: "John 3:16" })
+    ).toEqual({
       reference: "John 3:16",
-      translation: "NASB2020",
+      title: "John 3:16",
+      url: "https://seedbible.org/en/AAB/john/3?verse=16",
+      metadata: {
+        translation: "AAB",
+        book: "JHN",
+        chapter: 3,
+        verses: "16",
+        location: "3:16",
+        language: "en",
+      },
     });
-    expect(text.isError).toBe(true);
-    expect(text.text).toContain("licensed");
   });
 
-  it("sets every documented parameter", async () => {
-    expect(
-      await link("Psalm 23:1-6", {
-        lang: "es",
-        theme: "dark",
-        fontSize: "L",
-        uiSize: "M",
-        keepScreenAwake: true,
-        settingsView: "display-and-theme",
-        sessionId: "session-6ace2ad9",
-        extensions: ["word-study-extension", "ext_references"],
-      })
-    ).toBe(
-      "https://seedbible.org/es/spa_onbv/psalms/23?verse=1-6" +
-        "&app.themeId=dark&app.fontSize=L&app.uiSize=M&app.keepScreenAwake=true" +
-        "&settingsView=display-and-theme&sessionId=session-6ace2ad9" +
-        "&autoinstall-word-study-extension=true&autoinstall-ext_references=true"
-    );
-  });
-
-  it("takes a whole session link and keeps only its session id", async () => {
-    expect(
-      await link("John 3", {
-        sessionId:
-          "https://seedbible.org/?sessionId=session-6ace2ad9&book=GEN&chapter=1",
-      })
-    ).toBe("https://seedbible.org/en/AAB/john/3?sessionId=session-6ace2ad9");
-  });
-
-  it("installs extensions from an extension set", async () => {
-    expect(
-      await link("John 3", {
-        extensionSet: "https://example.org/set.json",
-        extensions: ["my-ext"],
-      })
-    ).toBe(
-      "https://seedbible.org/en/AAB/john/3" +
-        "?extensionSet=https%3A%2F%2Fexample.org%2Fset.json&autoinstall-my-ext=true"
-    );
-  });
-
-  it("returns an iframe snippet for an embed", async () => {
-    const result = await call("getSeedBibleLink", {
-      reference: "John 3",
-      embed: true,
-      theme: "light",
+  it("links in the translation the reference or parameter names", async () => {
+    const named = await callJson("getSeedBibleLink", {
+      reference: "Genesis 1 WEB",
     });
-    expect(result.json.url).toBe(
-      "https://seedbible.org/en/AAB/john/3?app.themeId=light&embed=minimal"
-    );
-    expect(result.json.iframe).toBe(
-      [
-        "<iframe",
-        '  src="https://seedbible.org/en/AAB/john/3?app.themeId=light&amp;embed=minimal"',
-        '  title="John 3 on Seed Bible"',
-        '  width="100%"',
-        '  height="600"',
-        '  style="border: 0"',
-        "></iframe>",
-      ].join("\n")
-    );
+    expect(named.url).toBe("https://seedbible.org/en/ENGWEBP/genesis/1");
+
+    const chosen = await callJson("getSeedBibleLink", {
+      reference: "Juan 3",
+      translation: "spa_r09",
+    });
+    expect(chosen.url).toBe("https://seedbible.org/es/spa_r09/john/3");
   });
 
-  it("links each of several references", async () => {
-    const result = await call("getSeedBibleLink", {
-      reference: "John 3:16; Romans 8:28; Xyzzy 1",
+  it("explains text that isn’t a reference", async () => {
+    expect(
+      await callError("getSeedBibleLink", { reference: "the Gospels" })
+    ).toBe('Could not interpret "the Gospels" as a Bible reference.');
+  });
+});
+
+describe("listTranslations", () => {
+  it("lists every translation with the total", async () => {
+    const result = await callJson("listTranslations", {});
+
+    expect(result.total).toBe(3);
+    expect(result.translations).toEqual(translations);
+  });
+
+  it("filters by language and name", async () => {
+    const spanish = await callJson("listTranslations", {
+      language: "Spanish",
     });
-    expect(result.json.links.map((l: any) => l.url ?? l.error)).toEqual([
-      "https://seedbible.org/en/AAB/john/3?verse=16",
-      "https://seedbible.org/en/AAB/romans/8?verse=28",
-      'Could not interpret "Xyzzy 1" as a Bible reference.',
+    expect(spanish.translations.map((t: { id: string }) => t.id)).toEqual([
+      "spa_r09",
+    ]);
+
+    const web = await callJson("listTranslations", {
+      language: "eng",
+      name: "World English",
+    });
+    expect(web.translations.map((t: { id: string }) => t.id)).toEqual([
+      "ENGWEBP",
     ]);
   });
 
-  it("puts the language and translation in the path", async () => {
-    // A translation's own language comes first, then the default for lang.
-    expect(await link("Juan 3:16 spa_onbv")).toBe(
-      "https://seedbible.org/es/spa_onbv/john/3?verse=16"
+  it("returns up to the limit, still counting every match", async () => {
+    const result = await callJson("listTranslations", {
+      language: "English",
+      limit: 1,
+    });
+
+    expect(result.total).toBe(2);
+    expect(result.translations.map((t: { id: string }) => t.id)).toEqual([
+      "BSB",
+    ]);
+  });
+
+  it("downloads the translation list once", async () => {
+    await callJson("listTranslations", {});
+    await callJson("listTranslations", { language: "spa" });
+    await callJson("fetchVerse", {
+      reference: "John 3:16",
+      translation: "spa_r09",
+    });
+
+    const listRequests = fetchMock.mock.calls.filter(([url]) =>
+      url.endsWith("/available_translations.json")
     );
-    expect(await link("John 3", { lang: "ar" })).toBe(
-      "https://seedbible.org/ar/ARBNAV/john/3"
-    );
-    expect(await link("John 3", { lang: "es", translation: "BSB" })).toBe(
-      "https://seedbible.org/es/BSB/john/3"
-    );
-    expect(await link("1 Cor 13")).toBe(
-      "https://seedbible.org/en/AAB/1-corinthians/13"
+    expect(listRequests).toHaveLength(1);
+  });
+});
+
+describe("getVerseOfTheDay", () => {
+  it("explains an unknown translation", async () => {
+    expect(
+      await callError("getVerseOfTheDay", {
+        date: "2026-01-01",
+        translation: "ESV",
+      })
+    ).toBe(
+      'Unknown translation "ESV". Use listTranslations() to find available translation ids.'
     );
   });
 
-  it("needs a reference", async () => {
-    const result = await call("getSeedBibleLink", { reference: " ; " });
-    expect(result.isError).toBe(true);
+  it("refuses a date that doesn’t exist", async () => {
+    expect(
+      await callError("getVerseOfTheDay", { date: "2026-02-30" })
+    ).toContain("Invalid date");
   });
 });
