@@ -16,6 +16,7 @@ import {
   resolveTranslationId,
   passageTitle,
   splitReferences,
+  translationLanguage,
 } from "./bible";
 import {
   formatLocation,
@@ -29,6 +30,7 @@ import {
   SETTINGS_VIEWS,
   THEMES,
   UI_SIZES,
+  linkLanguageAndTranslation,
   seedBibleIframe,
   seedBibleLink,
 } from "./seed-bible-link";
@@ -336,27 +338,26 @@ export function createBibleMcpServer(
     "getSeedBibleLink",
     {
       description:
-        "Get a link that opens Seed Bible (https://seedbible.org) at a passage, with its verses highlighted, in the documented ?book=…&chapter=…&verse=… form. " +
+        "Get a link that opens Seed Bible (https://seedbible.org) at a passage, with its verses highlighted, in the app's own form: https://seedbible.org/{language}/{translation}/{book}/{chapter}?verse=… " +
         "Optional settings pick the translation, interface language, theme, text and interface size, a settings page, a shared reading session, extensions to install, and an embeddable layout (which also returns an <iframe> snippet). " +
-        'Several references separated by ";" give one link each. Without a translation, Seed Bible uses the default for the reader\'s language, as the app does.',
+        'Several references separated by ";" give one link each. Without a translation, the link uses Seed Bible\'s default for the language (AAB for English).',
       inputSchema: {
         reference: z
           .string()
-          .optional()
           .describe(
-            'A book, chapter, verse, range or verse list, optionally followed by a translation, e.g. "Jude", "John 3", "John 3:16", "Romans 8:28, 31, 38" or "Ps 23 WEB". Separate several with ";". Leave out for a link with only the settings below.'
+            'A book, chapter, verse, range or verse list, optionally followed by a translation, e.g. "Jude", "John 3", "John 3:16", "Romans 8:28, 31, 38" or "Ps 23 WEB". Separate several with ";".'
           ),
         translation: z
           .string()
           .optional()
           .describe(
-            'A translation id from listTranslations() (e.g. "spa_onbv"), one of BSB, WEB, WLC, SBL, or a licensed one Seed Bible offers (NASB95, NASB2020, AMP). Overrides a translation named in the reference. Leave out to let Seed Bible pick the reader\'s default.'
+            'A translation id from listTranslations() (e.g. "spa_onbv"), one of BSB, WEB, WLC, SBL, or a licensed one Seed Bible offers (NASB95, NASB2020, AMP). Overrides a translation named in the reference. Leave out for Seed Bible\'s default for the language.'
           ),
         lang: z
           .string()
           .optional()
           .describe(
-            'The interface language, e.g. "en", "es", "ar". Without a translation it also picks the default translation for that language.'
+            'The interface language, e.g. "en", "es", "ar". Defaults to the translation\'s own language, or English. Without a translation it also picks Seed Bible\'s default translation for that language.'
           ),
         theme: z.enum(THEMES).optional().describe("The color theme."),
         fontSize: z
@@ -414,16 +415,9 @@ export function createBibleMcpServer(
         if (!translation) return unknownTranslation(requestedTranslation);
       }
 
-      const references = reference ? splitReferences(reference) : [];
+      const references = splitReferences(reference);
       if (references.length === 0) {
-        const link = seedBibleLink(null, { ...settings, translation });
-        return json({
-          title: "Seed Bible",
-          ...link,
-          ...(settings.embed
-            ? { iframe: seedBibleIframe(link.url, "Seed Bible") }
-            : {}),
-        });
+        return error("Give a Bible reference to link to.");
       }
 
       const english = await getTranslationBooks(apiBase, "BSB");
@@ -432,11 +426,16 @@ export function createBibleMcpServer(
           const parsed = await parsePassageQuery(apiBase, typed, translation);
           if (!parsed.ok) return { reference: typed, error: parsed.error };
           const { passage } = parsed;
-          const linkTranslation = translation ?? parsed.translation;
-          const link = seedBibleLink(passage, {
+          const linkOptions = {
             ...settings,
-            translation: linkTranslation,
-          });
+            translation: translation ?? parsed.translation,
+            translationLanguage: await translationLanguage(
+              apiBase,
+              translation ?? parsed.translation
+            ),
+          };
+          const link = seedBibleLink(passage, linkOptions);
+          const opensIn = linkLanguageAndTranslation(linkOptions);
           const name =
             english.find((b) => b.id === passage.book)?.commonName ??
             passage.book;
@@ -449,7 +448,10 @@ export function createBibleMcpServer(
               ? { iframe: seedBibleIframe(link.url, `${title} on Seed Bible`) }
               : {}),
             ...ignoredNote(parsed.ignored),
-            metadata: passageMetadata(linkTranslation, passage),
+            metadata: {
+              ...passageMetadata(opensIn.translation, passage),
+              language: opensIn.language,
+            },
           };
         })
       );

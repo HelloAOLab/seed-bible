@@ -244,6 +244,19 @@ export function passageTitle(
 }
 
 /**
+ * A translation's language code in the catalog ("spa"), or undefined when
+ * it isn't there (or the catalog can't be reached).
+ */
+export async function translationLanguage(
+  apiBase: string,
+  translation: string | undefined
+): Promise<string | undefined> {
+  if (!translation) return undefined;
+  const translations = await getAvailableTranslations(apiBase).catch(() => []);
+  return translations.find((t) => t.id === translation)?.language;
+}
+
+/**
  * Resolves a user-supplied translation to an API translation id.
  * Accepts the short aliases (e.g. "WEB", "Hebrew") or any id from
  * available_translations.json, ignoring case.

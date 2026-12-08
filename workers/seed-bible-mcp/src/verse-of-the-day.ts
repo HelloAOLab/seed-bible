@@ -12,6 +12,7 @@ import {
   makeResultId,
   passageTitle,
   simpleChapterVerses,
+  translationLanguage,
 } from "./bible";
 import type { Passage } from "./passages";
 import { seedBibleLink } from "./seed-bible-link";
@@ -200,9 +201,13 @@ export async function getVerseOfTheDay(
     categories: entry.categories,
     ...(holiday ? { holiday: holiday.name ?? holiday.id } : {}),
     url: chapterUrl(apiBase, translation, book, chapter),
-    // Without a translation asked for, Seed Bible picks the reader's own.
+    // Without a translation asked for, the link uses Seed Bible's default.
     seedBibleUrl: seedBibleLink(passage, {
       translation: options.translation,
+      translationLanguage: await translationLanguage(
+        apiBase,
+        options.translation
+      ),
     }).url,
     metadata: {
       translation,

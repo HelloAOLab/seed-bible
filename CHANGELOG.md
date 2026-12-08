@@ -8,7 +8,7 @@
 
 ### 🔧 Changed
 
-- MCP links use the documented `https://seedbible.org/?book=…&chapter=…&verse=…` form, highlight the verses asked for (the verse of the day's link too), and leave the translation to Seed Bible's default for the reader's language unless one is named.
+- MCP links are path links like the ones the app shares (`https://seedbible.org/en/AAB/john/3?verse=16`), with the other options in the query. They highlight the verses asked for (the verse of the day's link too), and without a translation they use Seed Bible's default for the language instead of BSB.
 
 ### 🐛 Fixed
 

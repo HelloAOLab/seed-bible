@@ -33,7 +33,7 @@ const translations = [
   id,
   name: id,
   englishName: id,
-  language: "eng",
+  language: id.startsWith("spa_") ? "spa" : "eng",
   textDirection: "ltr",
   numberOfBooks: 66,
 }));
@@ -124,7 +124,7 @@ describe("reading references", () => {
   it("reads a spelled-out Hebrews as the book, not the Hebrew translation", async () => {
     expect(await verseText("Hebrews 1:1")).toBe("BSB HEB 1:1");
     expect(await link("Hebrews 11")).toBe(
-      "https://seedbible.org/?book=HEB&chapter=11"
+      "https://seedbible.org/en/AAB/hebrews/11"
     );
   });
 
@@ -134,14 +134,10 @@ describe("reading references", () => {
   });
 
   it("reads common abbreviations", async () => {
-    expect(await link("Ps 23")).toBe(
-      "https://seedbible.org/?book=PSA&chapter=23"
-    );
-    expect(await link("Matt 5")).toBe(
-      "https://seedbible.org/?book=MAT&chapter=5"
-    );
+    expect(await link("Ps 23")).toBe("https://seedbible.org/en/AAB/psalms/23");
+    expect(await link("Matt 5")).toBe("https://seedbible.org/en/AAB/matthew/5");
     expect(await link("Phil 4")).toBe(
-      "https://seedbible.org/?book=PHP&chapter=4"
+      "https://seedbible.org/en/AAB/philippians/4"
     );
     expect(await verseText("Ps 23:1-6 WEB")).toBe(
       [1, 2, 3, 4, 5, 6].map((v) => `${v}. ENGWEBP PSA 23:${v}`).join("\n")
@@ -149,9 +145,7 @@ describe("reading references", () => {
   });
 
   it("never links to a book that doesn't exist", async () => {
-    expect(await link("Joh 3")).toBe(
-      "https://seedbible.org/?book=JHN&chapter=3"
-    );
+    expect(await link("Joh 3")).toBe("https://seedbible.org/en/AAB/john/3");
 
     const typo = await call("getSeedBibleLink", { reference: "Genesys 3" });
     expect(typo.isError).toBe(true);
@@ -177,17 +171,15 @@ describe("reading references", () => {
   it("reads a number after a one-chapter book as a verse", async () => {
     expect(await verseText("Jude 3")).toBe("BSB JUD 1:3");
     expect(await link("Jude 3")).toBe(
-      "https://seedbible.org/?book=JUD&chapter=1&verse=3"
+      "https://seedbible.org/en/AAB/jude/1?verse=3"
     );
   });
 
   it("reads a book on its own", async () => {
-    expect(await link("Jude")).toBe(
-      "https://seedbible.org/?book=JUD&chapter=1"
-    );
+    expect(await link("Jude")).toBe("https://seedbible.org/en/AAB/jude/1");
 
     const genesis = await call("getSeedBibleLink", { reference: "Genesis" });
-    expect(genesis.json.url).toBe("https://seedbible.org/?book=GEN&chapter=1");
+    expect(genesis.json.url).toBe("https://seedbible.org/en/AAB/genesis/1");
     expect(genesis.json.note).toContain("continues to GEN 50");
   });
 
@@ -205,7 +197,7 @@ describe("reading references", () => {
       reference: "Romans 8:38-9:2",
     });
     expect(result.json.url).toBe(
-      "https://seedbible.org/?book=ROM&chapter=8&verse=38-39"
+      "https://seedbible.org/en/AAB/romans/8?verse=38-39"
     );
     expect(result.json.note).toContain("continues to ROM 9:2");
   });
@@ -215,7 +207,7 @@ describe("reading references", () => {
       [3, 4, 5, 6, 7, 8, 20].map((v) => `${v}. BSB 1CO 15:${v}`).join("\n")
     );
     expect(await link("Romans 8:28, 31, 38")).toBe(
-      "https://seedbible.org/?book=ROM&chapter=8&verse=28,31,38"
+      "https://seedbible.org/en/AAB/romans/8?verse=28,31,38"
     );
   });
 
@@ -274,25 +266,25 @@ describe("reading references", () => {
 });
 
 describe("getSeedBibleLink", () => {
-  it("leaves the translation to Seed Bible unless one is named", async () => {
+  it("uses Seed Bible's default translation unless one is named", async () => {
     expect(await link("John 3:16")).toBe(
-      "https://seedbible.org/?book=JHN&chapter=3&verse=16"
+      "https://seedbible.org/en/AAB/john/3?verse=16"
     );
     expect(await link("John 3:16 WEB")).toBe(
-      "https://seedbible.org/?translation=ENGWEBP&book=JHN&chapter=3&verse=16"
+      "https://seedbible.org/en/ENGWEBP/john/3?verse=16"
     );
     expect(await link("John 3:16", { translation: "spa_onbv" })).toBe(
-      "https://seedbible.org/?translation=spa_onbv&book=JHN&chapter=3&verse=16"
+      "https://seedbible.org/es/spa_onbv/john/3?verse=16"
     );
   });
 
   it("opens licensed translations that only Seed Bible has", async () => {
     expect(await link("John 3", { translation: "nasb2020" })).toBe(
-      "https://seedbible.org/?translation=NASB2020&book=JHN&chapter=3"
+      "https://seedbible.org/en/NASB2020/john/3"
     );
 
     expect(await link("John 3 NASB2020")).toBe(
-      "https://seedbible.org/?translation=NASB2020&book=JHN&chapter=3"
+      "https://seedbible.org/en/NASB2020/john/3"
     );
 
     const text = await call("fetchVerse", {
@@ -316,7 +308,7 @@ describe("getSeedBibleLink", () => {
         extensions: ["word-study-extension", "ext_references"],
       })
     ).toBe(
-      "https://seedbible.org/?book=PSA&chapter=23&verse=1-6&lang=es" +
+      "https://seedbible.org/es/spa_onbv/psalms/23?verse=1-6" +
         "&app.themeId=dark&app.fontSize=L&app.uiSize=M&app.keepScreenAwake=true" +
         "&settingsView=display-and-theme&sessionId=session-6ace2ad9" +
         "&autoinstall-word-study-extension=true&autoinstall-ext_references=true"
@@ -329,9 +321,7 @@ describe("getSeedBibleLink", () => {
         sessionId:
           "https://seedbible.org/?sessionId=session-6ace2ad9&book=GEN&chapter=1",
       })
-    ).toBe(
-      "https://seedbible.org/?book=JHN&chapter=3&sessionId=session-6ace2ad9"
-    );
+    ).toBe("https://seedbible.org/en/AAB/john/3?sessionId=session-6ace2ad9");
   });
 
   it("installs extensions from an extension set", async () => {
@@ -341,8 +331,8 @@ describe("getSeedBibleLink", () => {
         extensions: ["my-ext"],
       })
     ).toBe(
-      "https://seedbible.org/?book=JHN&chapter=3" +
-        "&extensionSet=https%3A%2F%2Fexample.org%2Fset.json&autoinstall-my-ext=true"
+      "https://seedbible.org/en/AAB/john/3" +
+        "?extensionSet=https%3A%2F%2Fexample.org%2Fset.json&autoinstall-my-ext=true"
     );
   });
 
@@ -353,12 +343,12 @@ describe("getSeedBibleLink", () => {
       theme: "light",
     });
     expect(result.json.url).toBe(
-      "https://seedbible.org/?book=JHN&chapter=3&app.themeId=light&embed=minimal"
+      "https://seedbible.org/en/AAB/john/3?app.themeId=light&embed=minimal"
     );
     expect(result.json.iframe).toBe(
       [
         "<iframe",
-        '  src="https://seedbible.org/?book=JHN&amp;chapter=3&amp;app.themeId=light&amp;embed=minimal"',
+        '  src="https://seedbible.org/en/AAB/john/3?app.themeId=light&amp;embed=minimal"',
         '  title="John 3 on Seed Bible"',
         '  width="100%"',
         '  height="600"',
@@ -373,15 +363,30 @@ describe("getSeedBibleLink", () => {
       reference: "John 3:16; Romans 8:28; Xyzzy 1",
     });
     expect(result.json.links.map((l: any) => l.url ?? l.error)).toEqual([
-      "https://seedbible.org/?book=JHN&chapter=3&verse=16",
-      "https://seedbible.org/?book=ROM&chapter=8&verse=28",
+      "https://seedbible.org/en/AAB/john/3?verse=16",
+      "https://seedbible.org/en/AAB/romans/8?verse=28",
       'Could not interpret "Xyzzy 1" as a Bible reference.',
     ]);
   });
 
-  it("links to Seed Bible with only settings", async () => {
-    expect(
-      (await call("getSeedBibleLink", { settingsView: "extensions" })).json.url
-    ).toBe("https://seedbible.org/?settingsView=extensions");
+  it("puts the language and translation in the path", async () => {
+    // A translation's own language comes first, then the default for lang.
+    expect(await link("Juan 3:16 spa_onbv")).toBe(
+      "https://seedbible.org/es/spa_onbv/john/3?verse=16"
+    );
+    expect(await link("John 3", { lang: "ar" })).toBe(
+      "https://seedbible.org/ar/ARBNAV/john/3"
+    );
+    expect(await link("John 3", { lang: "es", translation: "BSB" })).toBe(
+      "https://seedbible.org/es/BSB/john/3"
+    );
+    expect(await link("1 Cor 13")).toBe(
+      "https://seedbible.org/en/AAB/1-corinthians/13"
+    );
+  });
+
+  it("needs a reference", async () => {
+    const result = await call("getSeedBibleLink", { reference: " ; " });
+    expect(result.isError).toBe(true);
   });
 });
