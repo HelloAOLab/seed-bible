@@ -205,8 +205,13 @@ export async function getVerseOfTheDay(
       : {}),
     categories: entry.categories,
     ...(holiday ? { holiday: holiday.name ?? holiday.id } : {}),
-    url: chapterUrl(apiBase, translation, book, chapter),
-    seedBibleUrl: seedBibleUrl(translation, book, chapter),
+    // A translation without the book would make both links dead ends.
+    ...(missingBook
+      ? {}
+      : {
+          url: chapterUrl(apiBase, translation, book, chapter),
+          seedBibleUrl: seedBibleUrl(translation, book, chapter),
+        }),
     metadata: {
       translation,
       book,

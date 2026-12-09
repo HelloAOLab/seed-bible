@@ -247,11 +247,14 @@ async function translationSuggestions(
  */
 async function namesUnknownTranslation(
   apiBase: string,
-  last: { word: string; before: string }
+  last: { word: string; before: string },
+  translation: string
 ): Promise<boolean> {
+  // The books of the translation the query would otherwise be read in, so
+  // "Juan 3:16 RVR" is caught when the default is Spanish.
   const before = findPassages(
     last.before,
-    await getBooks(apiBase, DEFAULT_TRANSLATION)
+    await getBooks(apiBase, translation)
   );
   if (before.candidates.length === 0) return false;
   const idLike = looksLikeTranslationId(last.word);
@@ -702,31 +705,40 @@ export async function defaultTranslationFor(
   apiBase: string,
   language?: string
 ): Promise<LanguageDefault | null> {
-  const catalog = await getAvailableTranslations(apiBase);
-  if (!language) {
-    return {
-      translation: getNearestBibleTranslationForUiLanguage("en", catalog)
-        .translation.id,
-    };
+  if (!language) return { translation: DEFAULT_TRANSLATION };
+  // "pt-BR" → "pt", as the app reads a locale.
+  const code =
+    language.trim().toLowerCase().replace(/_/g, "-").split("-")[0] ?? "";
+  // The catalog only refines the choice (as in the app, which picks before
+  // it loads), so a failed download doesn't fail the request.
+  let catalog: TranslationSummary[] | null = null;
+  let catalogError: unknown;
+  try {
+    catalog = await getAvailableTranslations(apiBase);
+  } catch (err) {
+    catalogError = err;
   }
-  const code = language.trim().toLowerCase();
   const knownLocale =
-    code in LANG_META ||
-    code in UI_TO_BIBLE_LANGUAGE_CODES ||
+    Object.hasOwn(LANG_META, code) ||
+    Object.hasOwn(UI_TO_BIBLE_LANGUAGE_CODES, code) ||
     DEFAULT_TRANSLATIONS_BY_LANGUAGE.has(code);
   const locale = knownLocale ? code : bibleLanguageToUiLocale(code);
   if (!locale) {
     // A language the API has but Seed Bible has no locale for.
+    if (!catalog) throw catalogError;
     const inLanguage = catalog.find((t) => t.language.toLowerCase() === code);
     return inLanguage ? { translation: inLanguage.id } : null;
   }
   const nearest = getNearestBibleTranslationForUiLanguage(locale, catalog);
   const { id } = nearest.translation;
   if (!nearest.usedFallback) return { translation: id };
-  const used = catalog.find((t) => t.id === id);
+  const used = catalog?.find((t) => t.id === id);
+  const name = englishLanguageName(locale);
+  // Seed Bible may have no default for a language the API still has
+  // translations in, so this doesn't say there are none.
   return {
     translation: id,
-    note: `There is no ${englishLanguageName(locale)} translation, so this is the ${used?.englishName ?? id} (${id}).`,
+    note: `Seed Bible has no default translation for ${name}, so this is the ${used?.englishName ?? id} (${id}). To look for a ${name} one, use listTranslations(language: "${name}").`,
   };
 }
 
@@ -781,7 +793,7 @@ export async function parseQueryToPassages(
       rest = lastWord.before;
     } else if (
       !translation &&
-      (await namesUnknownTranslation(apiBase, lastWord))
+      (await namesUnknownTranslation(apiBase, lastWord, fallback))
     ) {
       // "John 3:16 KJV": read in another translation, the reader would get
       // the wrong text without knowing it.

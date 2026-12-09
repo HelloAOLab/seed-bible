@@ -228,6 +228,8 @@ describe("getVerseOfTheDay()", () => {
     expect(result.note).toBe(
       'jpn_loc does not include Proverbs. To read it, find another Japanese translation with listTranslations(language: "jpn") and pass its id as translation.'
     );
+    expect(result).not.toHaveProperty("url");
+    expect(result).not.toHaveProperty("seedBibleUrl");
   });
 
   it("should only pick verses from the given category", async () => {

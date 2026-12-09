@@ -94,6 +94,17 @@ const translations = [
     textDirection: "ltr",
     numberOfBooks: 66,
   },
+  {
+    id: "hrv_bib",
+    name: "Biblica® Open Knjiga O Kristu",
+    englishName: "Croatian NT (Biblica)",
+    shortName: "BIB",
+    language: "hrv",
+    languageName: "hrvatski",
+    languageEnglishName: "Croatian",
+    textDirection: "ltr",
+    numberOfBooks: 27,
+  },
 ];
 
 // Each translation's books.json, cut down: [id, name, commonName, chapters].
@@ -149,6 +160,7 @@ const books: Record<string, ReturnType<typeof bookList>> = {
   rus_syn: bookList([
     ["JHN", "Евангелие от Иоанна", "Евангелие от Иоанна", 21],
   ]),
+  hrv_bib: bookList([["JHN", "Ivan", "Ivan", 21]]),
   // The Hebrew Old Testament and the Greek New Testament.
   heb_wlc: bookList([
     ["GEN", "Genesis", "Genesis", 50],
@@ -292,6 +304,14 @@ beforeEach(async () => {
     const path = url.slice(apiBase.length + 1);
     if (path === "available_translations.json") {
       return Response.json({ translations });
+    }
+    if (path === "d/verse-of-the-day/verses.json") {
+      return Response.json({
+        verses: [
+          { book: "JHN", chapter: 3, verse: 16, categories: ["love"] },
+          { book: "PRO", chapter: 17, verse: 22, categories: ["joy"] },
+        ],
+      });
     }
     const booksMatch = /^([^/]+)\/books\.json$/.exec(path);
     if (booksMatch) {
@@ -606,7 +626,7 @@ describe("listTranslations", () => {
   it("lists every translation with the total", async () => {
     const result = await callJson("listTranslations", {});
 
-    expect(result.total).toBe(8);
+    expect(result.total).toBe(9);
     expect(result.translations).toEqual(translations);
   });
 
@@ -696,9 +716,94 @@ describe("choosing the translation", () => {
     expect(results).toEqual([
       expect.objectContaining({
         id: "rus_syn:JHN:3:16",
-        note: "There is no Mongolian translation, so this is the Russian Synodal Bible (rus_syn).",
+        note: 'Seed Bible has no default translation for Mongolian, so this is the Russian Synodal Bible (rus_syn). To look for a Mongolian one, use listTranslations(language: "Mongolian").',
       }),
     ]);
+  });
+
+  it("reads a regional language tag as its language", async () => {
+    for (const language of ["es-MX", "es_419"]) {
+      expect(await ids({ query: "Juan 3:16", language }), language).toEqual([
+        "spa_onbv:JHN:3:16",
+      ]);
+    }
+  });
+
+  it("uses a translation in a language Seed Bible has no default for, from its API code", async () => {
+    const { results } = await callJson("getBibleReference", {
+      query: "Ivan 3:16",
+      language: "hrv",
+    });
+    expect(results).toEqual([
+      expect.not.objectContaining({ note: expect.anything() }),
+    ]);
+    expect(results[0].id).toBe("hrv_bib:JHN:3:16");
+  });
+
+  it("refuses an unknown translation after a reference in the language’s own book names", async () => {
+    expect(
+      await callError("fetchVerse", {
+        reference: "Juan 3:16 RVR",
+        language: "es",
+      })
+    ).toBe(
+      'Unknown translation "RVR". Use listTranslations() to find available translation ids.'
+    );
+  });
+
+  it("doesn’t download the translation list for the English default", async () => {
+    await callJson("fetchVerse", { reference: "Jude 3" });
+    expect(
+      fetchMock.mock.calls.filter(([url]) =>
+        url.endsWith("/available_translations.json")
+      )
+    ).toHaveLength(0);
+  });
+
+  it("still picks a language’s default when the translation list can’t be downloaded", async () => {
+    const serve = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url) =>
+      url.endsWith("/available_translations.json")
+        ? new Response("Unavailable", { status: 503 })
+        : serve(url)
+    );
+    expect(await ids({ query: "Juan 3:16", language: "es" })).toEqual([
+      "spa_onbv:JHN:3:16",
+    ]);
+  });
+
+  it("refuses a language code that only looks like one to JavaScript", async () => {
+    for (const language of ["constructor", "__proto__"]) {
+      expect(
+        await callError("fetchVerse", { reference: "John 3:16", language }),
+        language
+      ).toBe(
+        `Unknown language "${language}". Use a language code such as "es" or "spa"; listTranslations() shows each translation’s language.`
+      );
+    }
+  });
+
+  it("uses the language for the verse of the day", async () => {
+    const verse = await callJson("getVerseOfTheDay", {
+      date: "2026-12-09",
+      category: "love",
+      language: "es",
+    });
+    expect(verse).toMatchObject({ id: "spa_onbv:JHN:3:16" });
+    expect(verse.text).toMatch(/^»Dios amó tanto al mundo/);
+
+    const missing = await callJson("getVerseOfTheDay", {
+      date: "2026-12-09",
+      category: "joy",
+      language: "ja",
+    });
+    expect(missing).toMatchObject({
+      id: "jpn_loc:PRO:17:22",
+      text: null,
+      note: 'jpn_loc does not include Proverbs. To read it, find another Japanese translation with listTranslations(language: "jpn") and pass its id as translation.',
+    });
+    expect(missing).not.toHaveProperty("url");
+    expect(missing).not.toHaveProperty("seedBibleUrl");
   });
 
   it("says where to look when the language’s default doesn’t have the book", async () => {

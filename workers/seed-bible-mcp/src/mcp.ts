@@ -93,12 +93,20 @@ function error(message: string) {
 // matching slows down sharply on long text. No real reference comes close.
 const MAX_REFERENCE_LENGTH = 1000;
 
+const TRANSLATION_DESCRIPTION =
+  'The translation to use: any translation id from listTranslations() (e.g. "spa_onbv"), or one of BSB, WEB, WLC, SBL. Pass it here rather than in the reference.';
+
 const translationParam = z
   .string()
   .optional()
   .describe(
-    'The translation to use: any translation id from listTranslations() (e.g. "spa_onbv"), or one of BSB, WEB, WLC, SBL. Pass it here rather than in the reference. Without it, Seed Bible’s default for the language is used.'
+    `${TRANSLATION_DESCRIPTION} Without it, Seed Bible’s default for the language is used.`
   );
+
+const linkTranslationParam = z
+  .string()
+  .optional()
+  .describe(`${TRANSLATION_DESCRIPTION} Without it, the link is to the AAB.`);
 
 const languageParam = z
   .string()
@@ -320,7 +328,7 @@ export function createBibleMcpServer(
           .describe(
             'A chapter, verse, or verse range reference, e.g. "John 3", "John 3:16" or "Ps 23". Seed Bible links point to the whole chapter; for a passage across chapters, its first chapter.'
           ),
-        translation: translationParam,
+        translation: linkTranslationParam,
       },
     },
     async ({ reference, translation: requestedTranslation }) => {
