@@ -877,12 +877,12 @@ describe("getSeedBibleLink", () => {
   it("reads a list's later chapters with the book before them", async () => {
     expect(await links("John 3:16-18; 4:1")).toEqual([
       {
-        reference: "John 3:16-18; 4:1",
+        reference: "John 3:16-18",
         title: "JHN 3:16-18",
         url: "https://seedbible.org/?book=JHN&chapter=3&verse=16-18",
       },
       {
-        reference: "John 3:16-18; 4:1",
+        reference: "4:1",
         title: "JHN 4:1",
         url: "https://seedbible.org/?book=JHN&chapter=4&verse=1",
       },
@@ -894,6 +894,42 @@ describe("getSeedBibleLink", () => {
     ).toEqual([
       ["John 3:16", "https://seedbible.org/?book=JHN&chapter=3&verse=16"],
       ["1 John 4:8", "https://seedbible.org/?book=1JN&chapter=4&verse=8"],
+    ]);
+  });
+
+  it("reads a number after a verse as a new chapter, not another verse", async () => {
+    const urls = async (reference: string) =>
+      (await links(reference)).map((link: { url: string }) => link.url);
+    expect(await urls("Romans 8:28; 12")).toEqual([
+      "https://seedbible.org/?book=ROM&chapter=8&verse=28",
+      "https://seedbible.org/?book=ROM&chapter=12",
+    ]);
+    expect(await urls("Genesis 1 WEB; 3")).toEqual([
+      "https://seedbible.org/?translation=ENGWEBP&book=GEN&chapter=1",
+      "https://seedbible.org/?translation=ENGWEBP&book=GEN&chapter=3",
+    ]);
+    expect(await urls("John 3:16; 4:1-5:2")).toEqual([
+      "https://seedbible.org/?book=JHN&chapter=3&verse=16",
+      "https://seedbible.org/?book=JHN&chapter=4&verse=1-54",
+    ]);
+  });
+
+  it("can’t continue a reference it couldn’t read", async () => {
+    expect(await links("John 3:16; Phil 1; 2")).toEqual([
+      {
+        reference: "John 3:16",
+        title: "JHN 3:16",
+        url: "https://seedbible.org/?book=JHN&chapter=3&verse=16",
+      },
+      {
+        reference: "Phil 1",
+        error:
+          '"Phil 1" could mean Philippians 1 or Philemon 1. Use the full book name.',
+      },
+      {
+        reference: "2",
+        error: 'Could not interpret "2" as a Bible reference.',
+      },
     ]);
   });
 
@@ -1507,6 +1543,7 @@ describe("reading references", () => {
 
   it("doesn’t take a word in capitals after other text as a translation", async () => {
     expect(await ids("Tell me about the NIV")).toEqual([]);
+    expect(await ids("Tell me about an amp")).toEqual([]);
     // The translation parameter wins over a word it doesn't know.
     expect(await ids("John 3:16 KJV", "WEB")).toEqual(["ENGWEBP:JHN:3:16"]);
   });

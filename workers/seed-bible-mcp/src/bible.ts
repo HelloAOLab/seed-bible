@@ -866,11 +866,16 @@ export async function parseQueryToPassages(
     }
   }
   const translationId = translation ?? named ?? fallback.translation;
-  if (!options.forLink && linkOnlyTranslation(translationId)) {
-    throw new Error(licensedMessage(translationId));
-  }
   const books = await getBooks(apiBase, translationId);
   const found = findPassages(rest, books);
+  // Only once there's a passage, so "Tell me about an amp" names none.
+  if (
+    !options.forLink &&
+    linkOnlyTranslation(translationId) &&
+    found.candidates.length > 0
+  ) {
+    throw new Error(licensedMessage(translationId));
+  }
   const fallbackNote = translation || named ? undefined : fallback.note;
   const namedTranslation =
     !translation && named ? { namedTranslation: true as const } : {};

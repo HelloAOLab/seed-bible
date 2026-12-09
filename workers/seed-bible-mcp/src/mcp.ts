@@ -433,60 +433,71 @@ export function createBibleMcpServer(
         }
       }
 
-      // Split on ";" and new lines, keeping pieces that are only numbers
-      // with the book before them: "John 3:16-18; 4:1" (how titles write a
-      // list) is one reference, "John 3:16-18, 4:1".
-      const references: { typed: string; read: string }[] = [];
-      for (const part of reference.split(/[;\n]/)) {
-        const typed = part.trim();
-        if (!typed) continue;
-        const previous = references.at(-1);
-        if (previous && /^\d[\d\s:,–-]*$/.test(typed)) {
-          previous.typed += `; ${typed}`;
-          previous.read += `, ${typed}`;
-        } else {
-          references.push({ typed, read: typed });
-        }
-      }
-      if (references.length === 0) {
+      const pieces = reference
+        .split(/[;\n]/)
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (pieces.length === 0) {
         return error("Give a Bible reference to link to.");
       }
 
-      const results = await Promise.all(
-        references.map(async ({ typed, read }) => {
-          try {
-            const found = await parseQueryToPassage(
-              apiBase,
-              read,
-              translation,
-              { translation: readIn },
-              { forLink: true }
+      type LinkEntry =
+        | {
+            reference: string;
+            title: string;
+            url: string;
+            iframe?: string;
+            note?: string;
+          }
+        | { reference: string; error: string };
+      interface ReadPiece {
+        entries: LinkEntry[];
+        /** What a following piece of only numbers continues. */
+        context?: { bookName: string; translation?: string };
+      }
+
+      const readPiece = async (
+        typed: string,
+        after?: ReadPiece
+      ): Promise<ReadPiece> => {
+        const failed = (message: string): ReadPiece => ({
+          entries: [{ reference: typed, error: message }],
+        });
+        const notUnderstood = `Could not interpret "${typed}" as a Bible reference.`;
+        if (after && !after.context) return failed(notUnderstood);
+        // A piece after ";" that's only numbers is a new chapter of the book
+        // before it ("Romans 8:28; 12" is Romans 12), in its translation.
+        const inherited = after?.context?.translation;
+        try {
+          const found = await parseQueryToPassage(
+            apiBase,
+            after ? `${after.context!.bookName} ${typed}` : typed,
+            translation ?? inherited,
+            { translation: readIn },
+            { forLink: true }
+          );
+          if (!found) {
+            return failed(
+              after ? notUnderstood : notUnderstood + closestBookHint(typed)
             );
-            if (!found) {
-              return [
-                {
-                  reference: typed,
-                  error: `Could not interpret "${typed}" as a Bible reference.${closestBookHint(typed)}`,
-                },
-              ];
-            }
-            const { passage, note, namedTranslation } = found;
-            const books = await getBooks(apiBase, passage.translation);
-            const links = seedBibleLinks(
-              passage,
-              {
-                ...settings,
-                translation:
-                  translation ??
-                  (namedTranslation
-                    ? passage.translation
-                    : languageTranslation),
-                lang,
-                sessionId,
-              },
-              contentBookName(passage.book, books)
-            );
-            return links.map((link) => {
+          }
+          const { passage, note, namedTranslation } = found;
+          const named =
+            inherited ?? (namedTranslation ? passage.translation : undefined);
+          const books = await getBooks(apiBase, passage.translation);
+          const bookName = contentBookName(passage.book, books);
+          const links = seedBibleLinks(
+            passage,
+            {
+              ...settings,
+              translation: translation ?? named ?? languageTranslation,
+              lang,
+              sessionId,
+            },
+            bookName
+          );
+          return {
+            entries: links.map((link) => {
               const linkNote = joinNotes(note, link.note);
               return {
                 reference: typed,
@@ -502,17 +513,25 @@ export function createBibleMcpServer(
                   : {}),
                 ...(linkNote ? { note: linkNote } : {}),
               };
-            });
-          } catch (err) {
-            return [
-              {
-                reference: typed,
-                error: err instanceof Error ? err.message : String(err),
-              },
-            ];
-          }
-        })
-      );
+            }),
+            context: { bookName, ...(named ? { translation: named } : {}) },
+          };
+        } catch (err) {
+          return failed(err instanceof Error ? err.message : String(err));
+        }
+      };
+
+      // Pieces are read together, except one of only numbers, which waits
+      // for the piece before it.
+      const reads: Promise<ReadPiece>[] = [];
+      for (const [i, typed] of pieces.entries()) {
+        reads.push(
+          i > 0 && /^\d[\d\s:,–-]*$/.test(typed)
+            ? reads[i - 1]!.then((before) => readPiece(typed, before))
+            : readPiece(typed)
+        );
+      }
+      const results = (await Promise.all(reads)).map((read) => read.entries);
 
       const links = results.flat();
       if (links.every((link) => "error" in link)) {
