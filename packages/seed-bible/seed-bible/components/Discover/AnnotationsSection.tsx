@@ -415,9 +415,10 @@ function AnnotationItem(props: {
 }
 
 /**
- * Centers `element` in the list that scrolls it. When that alone would leave
- * the note not fully on screen (the panel stacked below the scripture, or on
- * a phone), centers it in the reader too.
+ * Centers `element` in the list that scrolls it, or lines its top up with the
+ * list's when it's taller than the list. When that alone would leave it off
+ * screen (the panel stacked below the scripture, or on a phone), centers it
+ * in the reader too. A tall element counts as on screen when its top is.
  *
  * Centering in the reader isn't done otherwise: the compact panel beside the
  * scripture is sticky inside the reader, so scrolling the reader doesn't move
@@ -429,23 +430,24 @@ function scrollToAnnotationElement(
 ) {
   const list = findScrollContainer(element);
   const rect = element.getBoundingClientRect();
+  const tallerThanList = !!list && rect.height > list.clientHeight;
   let next: number | null = null;
   let shift = 0;
   if (list) {
     const listRect = list.getBoundingClientRect();
-    const centered =
-      list.scrollTop +
-      rect.top +
-      rect.height / 2 -
-      (listRect.top + listRect.height / 2);
+    const offset = tallerThanList
+      ? rect.top - listRect.top
+      : rect.top + rect.height / 2 - (listRect.top + listRect.height / 2);
     const maxScroll = Math.max(list.scrollHeight - list.clientHeight, 0);
-    next = Math.min(Math.max(centered, 0), maxScroll);
+    next = Math.min(Math.max(list.scrollTop + offset, 0), maxScroll);
     shift = next - list.scrollTop;
   }
 
   const outer = list ? findScrollContainer(list) : null;
   const { top, bottom } = measureVisibleReaderBounds(element, outer);
-  if (rect.top - shift < top || rect.bottom - shift > bottom) {
+  const landedTop = rect.top - shift;
+  const landedBottom = tallerThanList ? landedTop : rect.bottom - shift;
+  if (landedTop < top || landedBottom > bottom) {
     element.scrollIntoView({ block: "center", behavior });
     return;
   }

@@ -3642,6 +3642,21 @@ describe("DiscoverContentPanel", () => {
       }
     );
 
+    it("lines up the top of a verse's notes taller than the screen with the list's, keeping the reader still", () => {
+      const state = renderPanel(notesOn([7]), { listContentHeight: 2000 });
+      const group = groupAt(0);
+      placed.set(group, { offset: 600, height: 900 });
+      reader.scrollTop = 500;
+
+      jumpToVerse(state, 7);
+      jumpToVerse(state, 7);
+      jumpToVerse(state, 7);
+
+      expect(reader.scrollTop).toBe(500);
+      expect(pageScroll).not.toHaveBeenCalled();
+      expect(rectOf(group).top).toBe(rectOf(list!).top);
+    });
+
     it("centers on screen a note in a panel below the text, scrolling the reader only once", () => {
       const state = renderPanel(notesOn([7]));
       listTop = (readerScrollTop) => 1000 - readerScrollTop;
