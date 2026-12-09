@@ -20,6 +20,7 @@ import {
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import { CloseButton } from "../CloseButton/CloseButton";
+import { isContentLibraryRecord } from "../../managers/customContent/schema";
 
 const UNSAVED_CHANGES_CONFIRM_MODAL_ID = "playlist-unsaved-changes-confirm";
 
@@ -108,6 +109,24 @@ export function requestCancelPlaylistEditor(
     playlists.cancelEditingPlaylist();
     return;
   }
+  const editing = playlists.editingPlaylist.peek();
+  // A library playlist not yet published keeps its draft in the library; a
+  // published one isn't taken back to a draft by leaving its editor.
+  const libraryDraft =
+    isContentLibraryRecord(editing?.recordName ?? "") &&
+    editing?.draft === true;
+  const save = (draft: boolean) => {
+    // A playlist with an unfinished step can't be saved: stay, on the first
+    // such step, to finish it.
+    const [unfinished] = playlists.editingPlaylistInvalidSteps();
+    if (unfinished !== undefined) {
+      playlists.selectEditorStep(unfinished);
+      return;
+    }
+    playlists.saveEditingPlaylist({ draft }).catch((error: unknown) => {
+      console.error("Failed to save playlist:", error);
+    });
+  };
   modals.openModal({
     id: UNSAVED_CHANGES_CONFIRM_MODAL_ID,
     title: {
@@ -122,20 +141,18 @@ export function requestCancelPlaylistEditor(
         }}
         onSaveDraft={() => {
           modals.closeModal(UNSAVED_CHANGES_CONFIRM_MODAL_ID);
-          playlists.leaveEditorKeepingDraft();
+          // A Custom Branding's draft playlist is saved to the branding's
+          // library, where its owner can pick it up from any device. Other
+          // unsaved changes are kept in this browser.
+          if (libraryDraft) {
+            save(true);
+          } else {
+            playlists.leaveEditorKeepingDraft();
+          }
         }}
         onPublish={() => {
           modals.closeModal(UNSAVED_CHANGES_CONFIRM_MODAL_ID);
-          // A playlist with an unfinished step can't be saved: stay, on the
-          // first such step, to finish it.
-          const [unfinished] = playlists.editingPlaylistInvalidSteps();
-          if (unfinished !== undefined) {
-            playlists.selectEditorStep(unfinished);
-            return;
-          }
-          playlists.saveEditingPlaylist().catch((error: unknown) => {
-            console.error("Failed to save playlist:", error);
-          });
+          save(false);
         }}
       />
     ),
@@ -164,6 +181,26 @@ export function usePlaylistDraftStatus(playlists: PlaylistManager): {
   const { t } = useI18n();
   const editing = playlists.editingPlaylist.value;
   const dirty = playlists.isEditingPlaylistDirty();
+  if (
+    editing &&
+    isContentLibraryRecord(editing.recordName) &&
+    playlists.editingPlaylistSaved.value &&
+    !dirty
+  ) {
+    return editing.draft
+      ? {
+          saved: true,
+          label: t("playlist-editor-draft-saved", {
+            defaultValue: "Draft saved",
+          }),
+        }
+      : {
+          saved: true,
+          label: t("playlist-editor-published-status", {
+            defaultValue: "Published",
+          }),
+        };
+  }
   const stored =
     !!editing && playlists.userPlaylists.value.some((p) => p.id === editing.id);
   if (stored && !dirty) {

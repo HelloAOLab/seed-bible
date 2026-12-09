@@ -250,10 +250,21 @@ export async function openReadingPlanEditor(
  */
 export function openPlanCreate(
   readingPlans: ReadingPlansManager,
-  options: OpenPlanOptions = {}
+  options: OpenPlanOptions & {
+    /** A Custom Branding's content library to save the plan to. */
+    recordName?: string;
+  } = {}
 ) {
-  if (!readingPlans.editingReadingPlan.peek()?.isNew) {
-    readingPlans.startEditingReadingPlan();
+  const current = readingPlans.editingReadingPlan.peek();
+  // The new plan in flight is only picked back up for the same place: one
+  // started for a library isn't the user's own, and the other way around.
+  const sameRecord =
+    current?.plan.recordName ===
+    (options.recordName ?? current?.plan.authorUserId);
+  if (!current?.isNew || !sameRecord) {
+    readingPlans.startEditingReadingPlan(
+      options.recordName ? { recordName: options.recordName } : undefined
+    );
   }
   showPlan("edit", options);
 }

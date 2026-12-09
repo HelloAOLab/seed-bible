@@ -50,6 +50,8 @@ import {
   type ItemFilters,
 } from "./itemFilterRules";
 import { FeedsSection } from "./FeedsSection";
+import { LibraryCollectionsSection } from "./LibraryCollectionsSection";
+import { formatUpdated } from "./formatUpdated";
 import {
   ACTIVE_IMPORT_STATUSES,
   type SiteCandidate,
@@ -261,6 +263,11 @@ function errorMessage(t: TFunction, error: unknown): string {
       return t("custom-content-error-common-crawl", {
         defaultValue:
           "Common Crawl couldn't be reached. Please try again later.",
+      });
+    case "reading_plan_incomplete":
+      return t("custom-content-error-plan-incomplete", {
+        defaultValue:
+          "Give the plan a title and at least one reading before publishing it. Open it to finish it.",
       });
     case "network_error":
     case "casualos_unavailable":
@@ -611,6 +618,8 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
         )}
 
         {customContent.canImport && <FeedsSection state={state} run={run} />}
+
+        <LibraryCollectionsSection state={state} run={run} />
 
         <div className="sb-cz-group">
           <div className="sb-ccl-heading-row">
@@ -1355,22 +1364,6 @@ type ItemSortKey = "title" | "status" | "updated";
  * year only when it isn't this one. A date rather than "5 minutes ago",
  * which would go stale while the table sits open.
  */
-function formatUpdated(timeMs: number, language: string, nowMs: number) {
-  const date = new Date(timeMs);
-  const now = new Date(nowMs);
-  if (date.toDateString() === now.toDateString()) {
-    return date.toLocaleTimeString(language, {
-      hour: "numeric",
-      minute: "2-digit",
-    });
-  }
-  return date.toLocaleDateString(language, {
-    month: "short",
-    day: "numeric",
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  });
-}
-
 /** Items that need the owner come first when sorting by status. */
 const STATUS_ORDER: ContentItem["status"][] = [
   "failed",

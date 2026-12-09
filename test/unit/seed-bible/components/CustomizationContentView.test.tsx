@@ -7,6 +7,7 @@ import { contentChapterAddress } from "@packages/seed-bible/seed-bible/managers/
 import type { ChatProvider } from "@packages/seed-bible/seed-bible/managers/ChatsManager";
 import {
   CONTENT_ITEM_MARKER,
+  CONTENT_PLAYLIST_DRAFT_MARKER,
   contentItemAddress,
   type ContentItem,
 } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
@@ -138,15 +139,19 @@ async function renderEditor(
   const created = await app.customizations.create();
   app.customizations.startEditing(created.id);
   const toast = vi.fn();
+  const createLibraryPlaylist = vi.fn();
+  const createLibraryReadingPlan = vi.fn();
   const state = {
     customizations: app.customizations,
     customContent: app.customContent,
     app: { toast, selectedTab: signal(null) },
+    createLibraryPlaylist,
+    createLibraryReadingPlan,
   } as unknown as SeedBibleState;
   await act(() => {
     render(<CustomizationContentView state={state} />, container);
   });
-  return { ...app, toast };
+  return { ...app, toast, createLibraryPlaylist, createLibraryReadingPlan };
 }
 
 /** A button's visible label, without its icon's ligature name ("add"). */
@@ -377,6 +382,61 @@ describe("CustomizationContentView", () => {
         }
       ).entries
     ).toHaveLength(2);
+  });
+
+  describe("playlists and reading plans", () => {
+    it("starts a new playlist or reading plan for the library", async () => {
+      const server = fakeRecordsServer();
+      const { createLibraryPlaylist, createLibraryReadingPlan } =
+        await renderEditor(server);
+      await createLibrary();
+
+      expect(container.textContent).toContain(
+        "No playlists or reading plans yet."
+      );
+      await click(button("New playlist"));
+      await click(button("New reading plan"));
+
+      expect(createLibraryPlaylist).toHaveBeenCalledTimes(1);
+      expect(createLibraryReadingPlan).toHaveBeenCalledTimes(1);
+    });
+
+    it("lists a draft playlist and publishes it from the list", async () => {
+      const server = fakeRecordsServer();
+      const { customContent, os } = await renderEditor(server);
+      await createLibrary();
+      const library = customContent.recordName.value!;
+      await os.recordData(
+        library,
+        "playlist_easter",
+        {
+          id: "playlist_easter",
+          recordName: library,
+          authorUserId: OWNER,
+          title: "Holy Week",
+          description: null,
+          items: [],
+          draft: true,
+          createdAtMs: 1,
+          updatedAtMs: 1,
+        },
+        { marker: CONTENT_PLAYLIST_DRAFT_MARKER }
+      );
+      await act(() => customContent.reloadCollections());
+
+      const row = () =>
+        [...container.querySelectorAll("li")].find((li) =>
+          li.textContent!.includes("Holy Week")
+        )!;
+      expect(row().textContent).toContain("Draft");
+      await click(button("Publish"));
+      await waitForCondition(() => row().textContent!.includes("Share"));
+
+      expect(row().textContent).toContain("Published");
+      expect(
+        server.records.get(library)!.get("playlist_easter")!.markers
+      ).toEqual(["publicRead:playlists"]);
+    });
   });
 
   describe("items table", () => {

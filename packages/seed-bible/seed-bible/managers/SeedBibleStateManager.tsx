@@ -783,6 +783,16 @@ export interface SeedBibleState {
   showCustomizationEditorSection: (
     section: CustomizationEditorSection | null
   ) => void;
+  /**
+   * A content library's playlists and reading plans are made and edited in
+   * the same editors as a person's own. These leave the Custom Branding
+   * editor for them, saving to its library, and come back to the library
+   * once the editor is left.
+   */
+  createLibraryPlaylist: () => void;
+  editLibraryPlaylist: (playlist: Playlist) => void;
+  createLibraryReadingPlan: () => void;
+  editLibraryReadingPlan: (plan: ReadingPlanMetadata) => void;
 
   /** True when the Profile screen is showing. */
   isProfileOpen: ReadonlySignal<boolean>;
@@ -4258,6 +4268,83 @@ export function createSeedBibleState(
 
   const noIndex = computed(() => friendLinkPageUrl.value !== null);
 
+  /**
+   * The open Custom Branding's content library, and how to come back to it
+   * from an editor; null when no library is open in the editor.
+   */
+  const libraryReturn = (): {
+    recordName: string;
+    reopen: () => void;
+  } | null => {
+    const id = customizationEditorIdSignal.peek();
+    const recordName =
+      customizations.editingCustomization.peek()?.contentRecordName;
+    if (!id || !recordName) {
+      return null;
+    }
+    const back = customizationEditorBackSignal.peek();
+    return {
+      recordName,
+      reopen: () => {
+        openCustomizationEditor(id, back ? { onBack: back } : undefined);
+        showCustomizationEditorSection("content");
+      },
+    };
+  };
+  // The Custom Branding editor fills the screen, and the playlist editor
+  // opens in the Discover pane beside the reader, so it closes first.
+  const createLibraryPlaylist = () => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      closeCustomizationEditor();
+      void playlists.createNewPlaylist(undefined, {
+        onBack: library.reopen,
+        recordName: library.recordName,
+      });
+    });
+  };
+  const editLibraryPlaylist = (playlist: Playlist) => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      closeCustomizationEditor();
+      playlists.editPlaylist(playlist, { onBack: library.reopen });
+    });
+  };
+  /** Swaps the Custom Branding editor for the reading plans pane. */
+  const openReadingPlansForLibrary = (library: {
+    reopen: () => void;
+  }): boolean => {
+    closeCustomizationEditor();
+    if (!openReadingPlansFromScreen(library.reopen)) {
+      library.reopen();
+      return false;
+    }
+    return true;
+  };
+  const createLibraryReadingPlan = () => {
+    const library = libraryReturn();
+    if (library && openReadingPlansForLibrary(library)) {
+      openPlanCreate(readingPlans, {
+        fromAnotherScreen: true,
+        recordName: library.recordName,
+      });
+    }
+  };
+  const editLibraryReadingPlan = (plan: ReadingPlanMetadata) => {
+    const library = libraryReturn();
+    if (library && openReadingPlansForLibrary(library)) {
+      void openReadingPlanEditor(readingPlans, plan, {
+        fromAnotherScreen: true,
+      });
+    }
+  };
+
   const state: SeedBibleState = {
     os,
     bibleData: data,
@@ -4328,6 +4415,10 @@ export function createSeedBibleState(
     customizationEditorBack,
     openCustomizationEditor,
     showCustomizationEditorSection,
+    createLibraryPlaylist,
+    editLibraryPlaylist,
+    createLibraryReadingPlan,
+    editLibraryReadingPlan,
     isProfileOpen,
     openProfile,
     closeProfile,

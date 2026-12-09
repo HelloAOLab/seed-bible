@@ -28,6 +28,61 @@ export const CONTENT_IMPORT_STATUS_MARKER = "seedBibleContentImport";
 export const CONTENT_RECORD_PREFIX = "seedbible-content-";
 
 export const CONTENT_ITEM_MARKER = "seedBibleContentItem";
+
+/** Whether a record is a content library's, rather than a person's own. */
+export function isContentLibraryRecord(recordName: string): boolean {
+  return recordName.startsWith(CONTENT_RECORD_PREFIX);
+}
+
+/**
+ * A library's playlists and reading plans are stored in its record the way a
+ * person's are stored in theirs, so their pages and share links work the
+ * same. Published ones carry the same public markers a person's do; drafts
+ * carry these instead, which only the library's owner can read.
+ */
+export const CONTENT_PLAYLIST_DRAFT_MARKER = "seedBibleContentPlaylistDraft";
+export const CONTENT_READING_PLAN_DRAFT_MARKER =
+  "seedBibleContentReadingPlanDraft";
+export const CONTENT_READING_PLAN_DRAFT_METADATA_MARKER =
+  "seedBibleContentReadingPlanDraftMetadata";
+
+export const PUBLIC_PLAYLIST_MARKER = "publicRead:playlists";
+export const PUBLIC_READING_PLAN_MARKER = "publicRead:readingPlan";
+export const PUBLIC_READING_PLAN_METADATA_MARKER =
+  "publicRead:readingPlanMetadata";
+
+/**
+ * The marker a playlist is saved with. Only a library's playlist can be a
+ * draft; a person's own are public as soon as they're saved.
+ */
+export function playlistMarker(playlist: {
+  recordName: string;
+  draft?: boolean;
+}): string {
+  return playlist.draft && isContentLibraryRecord(playlist.recordName)
+    ? CONTENT_PLAYLIST_DRAFT_MARKER
+    : PUBLIC_PLAYLIST_MARKER;
+}
+
+/**
+ * The markers a reading plan and its metadata are saved with. A person's
+ * drafts keep the public markers they always had (only their own lists show
+ * them); a library's stay private until the owner publishes them.
+ */
+export function readingPlanMarkers(plan: {
+  recordName: string;
+  status: "draft" | "complete";
+}): { plan: string; metadata: string } {
+  return plan.status === "draft" && isContentLibraryRecord(plan.recordName)
+    ? {
+        plan: CONTENT_READING_PLAN_DRAFT_MARKER,
+        metadata: CONTENT_READING_PLAN_DRAFT_METADATA_MARKER,
+      }
+    : {
+        plan: PUBLIC_READING_PLAN_MARKER,
+        metadata: PUBLIC_READING_PLAN_METADATA_MARKER,
+      };
+}
 export const CONTENT_CHAPTER_MARKER = "publicRead:seedBibleContentChapter";
 
 export function contentItemAddress(itemId: string): string {
