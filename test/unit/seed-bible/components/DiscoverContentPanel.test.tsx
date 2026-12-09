@@ -272,18 +272,36 @@ function createMockState(
 describe("DiscoverContentPanel", () => {
   let container: HTMLDivElement;
   const scrollTo = vi.fn();
+  let ownScrollTo: PropertyDescriptor | undefined;
+  let listScrollStyle: HTMLStyleElement;
 
-  Object.defineProperty(HTMLElement.prototype, "scrollTo", {
-    configurable: true,
-    value: scrollTo,
+  beforeAll(() => {
+    ownScrollTo = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "scrollTo"
+    );
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", {
+      configurable: true,
+      writable: true,
+      value: scrollTo,
+    });
+
+    // jsdom loads no stylesheets, so without this the note list wouldn't be a
+    // scroll container and nothing would scroll it.
+    listScrollStyle = document.createElement("style");
+    listScrollStyle.textContent =
+      ".sb-discover-content-panel-scroll { overflow-y: auto; }";
+    document.head.appendChild(listScrollStyle);
   });
 
-  // jsdom loads no stylesheets, so without this the note list wouldn't be a
-  // scroll container and nothing would scroll it.
-  const listScrollStyle = document.createElement("style");
-  listScrollStyle.textContent =
-    ".sb-discover-content-panel-scroll { overflow-y: auto; }";
-  document.head.appendChild(listScrollStyle);
+  afterAll(() => {
+    listScrollStyle.remove();
+    if (ownScrollTo) {
+      Object.defineProperty(HTMLElement.prototype, "scrollTo", ownScrollTo);
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
+    }
+  });
 
   const expectListScrolledOnce = () => {
     const list = container.querySelector(".sb-discover-content-panel-scroll");
