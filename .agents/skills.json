@@ -1,7 +1,8 @@
 {
   "entries": [
     {
-      "path": ".claude/skills"
+      "path": ".claude/skills",
+      "exclude": ["routine-.*"]
     }
   ]
 }
