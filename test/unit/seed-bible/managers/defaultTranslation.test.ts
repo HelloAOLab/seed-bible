@@ -2,24 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   getDefaultTranslationForLanguage,
   getNearestBibleTranslationForUiLanguage,
+  type CatalogTranslation,
 } from "@packages/seed-bible/seed-bible/managers/defaultTranslation";
-import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 
-function translation(id: string, language: string): Translation {
-  return {
-    id,
-    name: id,
-    englishName: id,
-    website: "",
-    licenseUrl: "",
-    shortName: id,
-    language,
-    textDirection: "ltr",
-    availableFormats: ["json"],
-    listOfBooksApiLink: `/api/${id}/books.json`,
-    numberOfBooks: 66,
-    totalNumberOfChapters: 1189,
-  };
+function translation(id: string, language: string): CatalogTranslation {
+  return { id, language };
 }
 
 describe("getDefaultTranslationForLanguage", () => {

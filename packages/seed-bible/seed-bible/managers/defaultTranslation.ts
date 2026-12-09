@@ -4,6 +4,9 @@
 import type { Translation } from "./FreeUseBibleAPI";
 import { LANG_META } from "../i18n/languageMeta";
 
+/** The fields of a catalog translation that picking a default reads. */
+export type CatalogTranslation = Pick<Translation, "id" | "language">;
+
 export interface TranslationWithLanguage {
   id: string;
   language: string;
@@ -216,7 +219,7 @@ export function bibleLanguageCodesForUi(uiLanguage: string): string[] {
 
 function findAvailableTranslationForUiLanguage(
   uiLanguage: string,
-  availableTranslations: readonly Translation[] | null | undefined
+  availableTranslations: readonly CatalogTranslation[] | null | undefined
 ): TranslationWithLanguage | null {
   if (!availableTranslations?.length) {
     return null;
@@ -259,7 +262,7 @@ function findAvailableTranslationForUiLanguage(
 export function getDefaultTranslationForLanguage(
   language: string,
   visited: Set<string> = new Set(),
-  availableTranslations?: readonly Translation[] | null
+  availableTranslations?: readonly CatalogTranslation[] | null
 ): TranslationWithLanguage {
   return resolveNearestBibleTranslation(
     language,
@@ -279,7 +282,7 @@ export type NearestBibleTranslation = {
 function resolveNearestBibleTranslation(
   language: string,
   visited: Set<string> = new Set(),
-  availableTranslations?: readonly Translation[] | null
+  availableTranslations?: readonly CatalogTranslation[] | null
 ): NearestBibleTranslation {
   if (visited.has(language)) {
     return {
@@ -347,7 +350,7 @@ function resolveNearestBibleTranslation(
 /** Resolves nearest Bible text and whether a warning modal should be shown. */
 export function getNearestBibleTranslationForUiLanguage(
   language: string,
-  availableTranslations?: readonly Translation[] | null
+  availableTranslations?: readonly CatalogTranslation[] | null
 ): NearestBibleTranslation {
   return resolveNearestBibleTranslation(
     language,

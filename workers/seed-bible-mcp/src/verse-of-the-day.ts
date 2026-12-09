@@ -10,6 +10,7 @@ import {
   chapterUrl,
   fetchSimpleChapterJson,
   makeResultId,
+  missingBookMessage,
   passageTitle,
   seedBibleUrl,
   simpleChapterVerses,
@@ -112,8 +113,8 @@ export function fetchVerseOfTheDayList(
 export interface GetVerseOfTheDayOptions {
   /** The date, as a `YYYY-MM-DD` string. Defaults to today in UTC. */
   date?: string;
-  /** The API translation id to get the text from. Defaults to BSB. */
-  translation?: string;
+  /** The API translation id to get the text from. */
+  translation: string;
   /** The seed that the order is derived from. Defaults to "" (the standard order). */
   seed?: string;
   /** Only pick from the verses in this category. */
@@ -126,10 +127,10 @@ export interface GetVerseOfTheDayOptions {
  */
 export async function getVerseOfTheDay(
   apiBase: string,
-  options: GetVerseOfTheDayOptions = {}
+  options: GetVerseOfTheDayOptions
 ) {
   const date = options.date ?? todayUtc();
-  const translation = options.translation ?? "BSB";
+  const { translation } = options;
   getDayNumber(date); // Validates the date before anything is downloaded.
 
   const { verses, holidays } = await fetchVerseOfTheDayList(apiBase);
@@ -149,17 +150,25 @@ export async function getVerseOfTheDay(
   const holiday = holidays.find((h) => entry.categories.includes(h.id));
   const { book, chapter, verse, endVerse } = entry;
   const verseRange = endVerse ? `${verse}-${endVerse}` : `${verse}`;
-  const chapterJson = await fetchSimpleChapterJson(
-    apiBase,
-    translation,
-    book,
-    chapter
-  );
+  let chapterJson: unknown;
+  let missingBook: string | null = null;
+  try {
+    chapterJson = await fetchSimpleChapterJson(
+      apiBase,
+      translation,
+      book,
+      chapter
+    );
+  } catch (err) {
+    // Some translations are partial (a New Testament has no Proverbs).
+    missingBook = await missingBookMessage(apiBase, translation, book);
+    if (!missingBook) throw err;
+  }
 
   // Join the text of each verse, keeping the order of the chapter.
   // A verse can be split into several items (e.g. around a heading).
   const texts = new Map<number, string[]>();
-  for (const item of simpleChapterVerses(chapterJson)) {
+  for (const item of missingBook ? [] : simpleChapterVerses(chapterJson)) {
     if (item.number >= verse && item.number <= (endVerse ?? verse)) {
       const parts = texts.get(item.number) ?? [];
       parts.push(item.text.trim());
@@ -189,7 +198,9 @@ export async function getVerseOfTheDay(
     text,
     ...(text === null
       ? {
-          note: `${book} ${chapter}:${missing.join(", ")} is missing from the ${translation} translation, so the text isn't available. Try another translation.`,
+          note:
+            missingBook ??
+            `${book} ${chapter}:${missing.join(", ")} is missing from the ${translation} translation, so the text isn't available. Try another translation.`,
         }
       : {}),
     categories: entry.categories,

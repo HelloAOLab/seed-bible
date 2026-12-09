@@ -6,6 +6,7 @@ import {
   DEFAULT_BIBLE_API_BASE,
   chapterUrl,
   closestBookHint,
+  defaultTranslationFor,
   fetchPassageText,
   unknownTranslationMessage,
   filterTranslations,
@@ -57,7 +58,8 @@ const BIBLE_INSTRUCTIONS =
   "To link a reader to a chapter on Seed Bible (seedbible.org), use getSeedBibleLink(). " +
   "For the verse of the day (or the verse for a given date), use getVerseOfTheDay(). " +
   "Use listTranslations() to find available translations by language or name, then pass a translation id as the translation parameter. " +
-  "Choose a translation with the translation parameter rather than writing it in the reference.";
+  "Choose a translation with the translation parameter rather than writing it in the reference. " +
+  'Without one, the text is in Seed Bible’s default translation for the language parameter (the AAB for English); pass the user’s language (e.g. "es") when it isn’t English.';
 
 const ACCOUNT_INSTRUCTIONS =
   " This connection is signed in to the user’s Seed Bible account. " +
@@ -95,8 +97,19 @@ const translationParam = z
   .string()
   .optional()
   .describe(
-    'The translation to use: any translation id from listTranslations() (e.g. "spa_onbv"), or one of BSB, WEB, WLC, SBL. Pass it here rather than in the reference. Defaults to BSB.'
+    'The translation to use: any translation id from listTranslations() (e.g. "spa_onbv"), or one of BSB, WEB, WLC, SBL. Pass it here rather than in the reference. Without it, Seed Bible’s default for the language is used.'
   );
+
+const languageParam = z
+  .string()
+  .optional()
+  .describe(
+    'The reader’s language, as a code such as "es" or "spa". When no translation is chosen, the text is in Seed Bible’s default translation for that language (e.g. spa_onbv for Spanish). Defaults to English (the AAB).'
+  );
+
+function joinNotes(...notes: (string | undefined)[]): string | undefined {
+  return notes.filter(Boolean).join(" ") || undefined;
+}
 
 /**
  * Create a new MCP server instance with the Bible tools registered.
@@ -116,6 +129,33 @@ export function createBibleMcpServer(
     chapterUrl(apiBase, passage.translation, passage.book, passage.chapter);
   const unknownTranslation = async (translation: string) =>
     error(await unknownTranslationMessage(apiBase, translation));
+
+  // The translation a request reads from: the translation parameter, else
+  // one named in the reference, else Seed Bible's default for the language
+  // (`fallback`, with `note` when the language has no translation of its own).
+  const chooseTranslation = async (
+    requested: string | undefined,
+    language: string | undefined
+  ): Promise<
+    | { translation?: string; fallback?: string; note?: string }
+    | { error: ReturnType<typeof error> }
+  > => {
+    if (requested) {
+      const translation = await resolveTranslationId(apiBase, requested);
+      return translation
+        ? { translation }
+        : { error: await unknownTranslation(requested) };
+    }
+    const fallback = await defaultTranslationFor(apiBase, language);
+    if (!fallback) {
+      return {
+        error: error(
+          `Unknown language "${language}". Use a language code such as "es" or "spa"; listTranslations() shows each translation’s language.`
+        ),
+      };
+    }
+    return { fallback: fallback.translation, note: fallback.note };
+  };
 
   const server = new McpServer(
     {
@@ -146,23 +186,31 @@ export function createBibleMcpServer(
             'A passage reference, e.g. "John 3:16", "Gen 1:1-3", "Romans 8:38-9:2" or "Jude" (a whole book).'
           ),
         translation: translationParam,
+        language: languageParam,
       },
     },
-    async ({ query, translation: requestedTranslation }) => {
-      const translationId = requestedTranslation
-        ? await resolveTranslationId(apiBase, requestedTranslation)
-        : undefined;
-      if (translationId === null) {
-        return unknownTranslation(requestedTranslation!);
-      }
-      const found = await parseQueryToPassages(apiBase, query, translationId);
+    async ({ query, translation: requestedTranslation, language }) => {
+      const choice = await chooseTranslation(requestedTranslation, language);
+      if ("error" in choice) return choice.error;
+      const found = await parseQueryToPassages(
+        apiBase,
+        query,
+        choice.translation,
+        choice.fallback
+      );
       return json({
-        results: found.map(({ passage, note }) => ({
-          id: makeResultId(passage),
-          title: passageTitle(passage),
-          url: passageUrl(passage),
-          ...(note ? { note } : {}),
-        })),
+        results: found.map(({ passage, note: passageNote }) => {
+          const note = joinNotes(
+            passage.translation === choice.fallback ? choice.note : undefined,
+            passageNote
+          );
+          return {
+            id: makeResultId(passage),
+            title: passageTitle(passage),
+            url: passageUrl(passage),
+            ...(note ? { note } : {}),
+          };
+        }),
       });
     }
   );
@@ -213,19 +261,17 @@ export function createBibleMcpServer(
             'A passage reference, e.g. "John 3:16", "Gen 1:1-3", "Acts 2:28,31,38", "John 3:16-18, 4:1" or "Psalm 23".'
           ),
         translation: translationParam,
+        language: languageParam,
       },
     },
-    async ({ reference, translation: requestedTranslation }) => {
-      const translationId = requestedTranslation
-        ? await resolveTranslationId(apiBase, requestedTranslation)
-        : undefined;
-      if (translationId === null) {
-        return unknownTranslation(requestedTranslation!);
-      }
+    async ({ reference, translation: requestedTranslation, language }) => {
+      const choice = await chooseTranslation(requestedTranslation, language);
+      if ("error" in choice) return choice.error;
       const found = await parseQueryToPassage(
         apiBase,
         reference,
-        translationId
+        choice.translation,
+        choice.fallback
       );
       if (!found) {
         return error(
@@ -237,7 +283,11 @@ export function createBibleMcpServer(
       const title = passageTitle(passage);
       const fetched = await fetchPassageText(apiBase, passage);
       let text = fetched.text;
-      const note = [found.note, fetched.note].filter(Boolean).join(" ");
+      const note = joinNotes(
+        passage.translation === choice.fallback ? choice.note : undefined,
+        found.note,
+        fetched.note
+      );
       if (!text) {
         return error(`${title} was not found.`);
       }
@@ -315,6 +365,7 @@ export function createBibleMcpServer(
             'The date as YYYY-MM-DD, e.g. "2026-01-01". Defaults to today in UTC; pass the user\'s local date when you know it.'
           ),
         translation: translationParam,
+        language: languageParam,
         category: z
           .string()
           .optional()
@@ -329,22 +380,24 @@ export function createBibleMcpServer(
           ),
       },
     },
-    async ({ date, translation: requestedTranslation, category, seed }) => {
-      const translationId = requestedTranslation
-        ? await resolveTranslationId(apiBase, requestedTranslation)
-        : undefined;
-      if (translationId === null) {
-        return unknownTranslation(requestedTranslation!);
-      }
+    async ({
+      date,
+      translation: requestedTranslation,
+      language,
+      category,
+      seed,
+    }) => {
+      const choice = await chooseTranslation(requestedTranslation, language);
+      if ("error" in choice) return choice.error;
       try {
-        return json(
-          await getVerseOfTheDay(apiBase, {
-            date,
-            translation: translationId,
-            category,
-            seed,
-          })
-        );
+        const verse = await getVerseOfTheDay(apiBase, {
+          date,
+          translation: (choice.translation ?? choice.fallback)!,
+          category,
+          seed,
+        });
+        const note = joinNotes(choice.note, verse.note);
+        return json({ ...verse, ...(note ? { note } : {}) });
       } catch (err) {
         return error(err instanceof Error ? err.message : String(err));
       }
