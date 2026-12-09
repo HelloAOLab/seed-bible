@@ -15,7 +15,7 @@
   margin: 0;
   font-size: var(--sb-font-size-14);
   line-height: 1.45;
-  color: var(--sb-secondary-font-color);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
 }
 
 .sb-today-editor-canvas {
@@ -149,7 +149,7 @@
   border: 1px dashed color-mix(in srgb, var(--sb-font-color), transparent 70%);
   border-radius: var(--sb-radius-lg);
   font-size: var(--sb-font-size-13);
-  color: var(--sb-secondary-font-color);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
 }
 
 /* The bar for what's picked: a solid pill floating at the bottom of the
@@ -210,7 +210,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--sb-font-size-12);
-  color: var(--sb-secondary-font-color);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
 }
 
 .sb-today-editor-bar-actions {
@@ -246,14 +246,14 @@
 .sb-today-editor-add-where {
   margin: 0 0 0.625rem;
   font-size: var(--sb-font-size-12);
-  color: var(--sb-secondary-font-color);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
 }
 
 .sb-today-editor-note {
   margin: 0;
   font-size: var(--sb-font-size-13);
   line-height: 1.45;
-  color: var(--sb-secondary-font-color);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
 }
 
 .sb-today-editor-dates {
@@ -302,7 +302,7 @@
 .sb-today-editor-gallery-description {
   font-size: var(--sb-font-size-13);
   line-height: 1.4;
-  color: var(--sb-secondary-font-color);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
 }
 
 @media (max-width: 30rem) {
