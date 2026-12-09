@@ -439,7 +439,6 @@ export function ReadingPlanSection(props: {
           <Button
             variant="primary"
             size="sm"
-            disabled={editing}
             onClick={() => context.sources.onOpenReadingPlan(plan)}
           >
             {progress
