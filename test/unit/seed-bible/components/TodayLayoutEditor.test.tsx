@@ -659,6 +659,28 @@ describe("Today screen editor", () => {
       expect(barText()).toBe("Search | Seed Bible · 1 of 5");
     });
 
+    // A wide screen draws the canvas zoomed out, so its own pixels are bigger
+    // than the screen's: here the canvas is 800px wide, drawn 400px wide.
+    it("keeps the held copy under the pointer when the canvas is drawn smaller", () => {
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
+        function (this: HTMLElement) {
+          return this.classList.contains("sb-today-editor-canvas") ? 800 : 0;
+        }
+      );
+      renderEditor();
+
+      // Grabbed 40px from its top on screen, then the pointer moves to 300.
+      grab("Search", 320);
+      pointer("pointermove", window, 300);
+      const floating = canvas().querySelector<HTMLElement>(
+        ".sb-today-editor-floating"
+      )!;
+      // 260px down the screen is 520 of the canvas's own pixels.
+      expect(floating.style.top).toBe("520px");
+      expect(floating.style.width).toBe("800px");
+      pointer("pointerup", window, 300);
+    });
+
     it("carries a built-in section past the church group, never into it", () => {
       renderEditor();
 

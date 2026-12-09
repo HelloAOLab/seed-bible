@@ -26,6 +26,14 @@
   overflow: hidden;
 }
 
+/* On a wide screen the Today screen is drawn smaller, so more of it fits at
+   once. Dragging accounts for the scale (`useTodaySectionDrag`). */
+@media (min-width: 48rem) {
+  .sb-today-editor-canvas {
+    zoom: 0.75;
+  }
+}
+
 .sb-today-editor .sb-today-container {
   height: auto;
   overflow: visible;

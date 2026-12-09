@@ -168,7 +168,24 @@ export function useTodaySectionDrag(options: {
   /** Where each slot was last drawn, to slide it from there to its new place. */
   const lastTops = useRef<Map<string, number> | null>(null);
 
-  const canvasTop = () => canvasRef.current?.getBoundingClientRect().top ?? 0;
+  /**
+   * Where the canvas is on screen, and how much it's scaled there (the
+   * editor zooms it out on a wide screen). Positions written back into the
+   * canvas are in its own unscaled pixels, so screen distances are divided
+   * by `scale` first.
+   */
+  const canvasBox = (): { top: number; left: number; scale: number } => {
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      return { top: 0, left: 0, scale: 1 };
+    }
+    const rect = canvas.getBoundingClientRect();
+    return {
+      top: rect.top,
+      left: rect.left,
+      scale: canvas.offsetWidth > 0 ? rect.width / canvas.offsetWidth : 1,
+    };
+  };
 
   const measureTops = (): Map<string, number> => {
     const tops = new Map<string, number>();
@@ -176,7 +193,7 @@ export function useTodaySectionDrag(options: {
     if (!canvas) {
       return tops;
     }
-    const origin = canvas.getBoundingClientRect().top;
+    const { top: origin, scale } = canvasBox();
     for (const element of canvas.querySelectorAll<HTMLElement>(
       `[${DRAG_ID_ATTRIBUTE}]`
     )) {
@@ -185,7 +202,7 @@ export function useTodaySectionDrag(options: {
       element.style.transform = "";
       tops.set(
         element.getAttribute(DRAG_ID_ATTRIBUTE)!,
-        element.getBoundingClientRect().top - origin
+        (element.getBoundingClientRect().top - origin) / scale
       );
     }
     return tops;
@@ -197,7 +214,8 @@ export function useTodaySectionDrag(options: {
       return;
     }
     state.lastClientY = clientY;
-    const top = clientY - canvasTop() - state.grabOffset;
+    const { top: origin, scale } = canvasBox();
+    const top = (clientY - origin) / scale - state.grabOffset;
     const middle = top + state.height / 2;
     let target = state.middles.filter((m) => m < middle).length;
     if (state.movesBuiltIn && isInsideGroup(state.slots, target)) {
@@ -228,30 +246,37 @@ export function useTodaySectionDrag(options: {
     if (from < 0) {
       return;
     }
-    const origin = canvas.getBoundingClientRect();
-    const box = state.element.getBoundingClientRect();
+    const origin = canvasBox();
+    const { scale } = origin;
+    const rect = state.element.getBoundingClientRect();
+    const box = {
+      top: (rect.top - origin.top) / scale,
+      left: (rect.left - origin.left) / scale,
+      width: rect.width / scale,
+      height: rect.height / scale,
+    };
     const tops = measureTops();
     const slots = all.filter((_, i) => i !== from);
     // How much everything below closes up when the section is taken out:
     // its height and the gap after it.
     const after = all[from + 1];
     const afterTop = after ? tops.get(slotDragId(after)) : undefined;
-    const ownTop = box.top - origin.top;
+    const ownTop = box.top;
     const collapse = afterTop !== undefined ? afterTop - ownTop : box.height;
     const middles = slots.map((slot) => {
       const element = findDragElement(canvas, slotDragId(slot));
-      const rect = element?.getBoundingClientRect();
-      const top = (rect?.top ?? 0) - origin.top;
-      const middle = top + (rect?.height ?? 0) / 2;
+      const slotRect = element?.getBoundingClientRect();
+      const top = ((slotRect?.top ?? origin.top) - origin.top) / scale;
+      const middle = top + (slotRect?.height ?? 0) / scale / 2;
       return top > ownTop ? middle - collapse : middle;
     });
     active.current = {
       id: state.id,
       pointerId: state.pointerId,
-      grabOffset: state.startY - box.top,
+      grabOffset: (state.startY - origin.top) / scale - box.top,
       height: box.height,
       width: box.width,
-      left: box.left - origin.left,
+      left: box.left,
       middles,
       slots,
       movesBuiltIn: all[from]!.kind === "personal",
@@ -270,7 +295,7 @@ export function useTodaySectionDrag(options: {
       target: from,
       height: box.height,
       width: box.width,
-      left: box.left - origin.left,
+      left: box.left,
       top: ownTop,
     });
   };
