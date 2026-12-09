@@ -54,11 +54,13 @@ export function createReferencesDiscoverProvider(deps: {
       // Independent loads, and Discover waits on every provider before it
       // settles, so they run side by side rather than back to back.
       const [chapterReferences] = await Promise.all([
-        GetReferences({ bookId: book, chapter }).catch((error: unknown) => {
-          // Failing here would take the other providers' results down too.
-          console.warn("Could not load cross-references for Discover", error);
-          return null;
-        }),
+        GetReferences(context.bibleData, { bookId: book, chapter }).catch(
+          (error: unknown) => {
+            // Failing here would take the other providers' results down too.
+            console.warn("Could not load cross-references for Discover", error);
+            return null;
+          }
+        ),
         context.bibleData
           .getTranslationBooks(translationId)
           .catch((error: unknown) => {

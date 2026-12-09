@@ -3,17 +3,10 @@ import { act } from "preact/test-utils";
 import type { Pane } from "@packages/seed-bible/seed-bible/managers/PanesManager";
 import type { CrossReference } from "@packages/references-extension/references/manager/interfaces";
 
-vi.mock("axios", () => ({
-  default: { get: vi.fn() },
-}));
-
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../seed-bible/testUtils/mockI18n");
   return mockI18nManager();
 });
-
-const axios = (await import("axios")).default;
-const get = vi.mocked(axios.get);
 
 const { openReferencePane } =
   await import("@packages/references-extension/references/manager/referenceApp");
@@ -21,11 +14,14 @@ const {
   buttonNamed,
   click,
   createFakeState,
+  network,
   ref,
   renderInto,
+  stubNetwork,
   verseChapter,
   waitForCondition,
 } = await import("./referencesTestState");
+const get = network;
 
 type FakeState = ReturnType<typeof createFakeState>;
 
@@ -97,7 +93,7 @@ function openRow(container: HTMLElement): string | null {
 }
 
 beforeEach(() => {
-  get.mockReset();
+  stubNetwork();
   document.body.innerHTML = "";
   FakeResizeObserver.instances = [];
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
@@ -140,14 +136,9 @@ describe("openReferencePane()", () => {
 
   it("shows a verse's own references in the same pane, where it was left", async () => {
     get.mockResolvedValue({
-      data: {
-        chapter: {
-          content: [
-            { verse: 1, references: [ref({ book: "ROM", chapter: 4 })] },
-          ],
-        },
+      chapter: {
+        content: [{ verse: 1, references: [ref({ book: "ROM", chapter: 4 })] }],
       },
-      status: 200,
     });
     const fake = createFakeState();
     const { container } = openPane(fake, [
@@ -277,10 +268,7 @@ describe("the narrow references layout", () => {
   });
 
   it("goes to the chapter in a new tab with the verse highlighted", () => {
-    get.mockResolvedValue({
-      data: { chapter: { content: [] } },
-      status: 200,
-    });
+    get.mockResolvedValue({ chapter: { content: [] } });
     const fake = createFakeState();
     const { container } = openPane(fake, [
       ref({ book: "GEN", chapter: 15, verse: 4, endVerse: 5 }),

@@ -232,6 +232,12 @@ export interface BibleDataManager {
     id: string,
     options?: ApiRequestOptions
   ) => Promise<DatasetLexiconEntry>;
+  /**
+   * Any other JSON file of a dataset, by its path as the dataset's own links
+   * give it ("/api/d/theographic/people/aaron_1.json"), or by full URL for a
+   * file it points to on another site (a place's GeoJSON outline).
+   */
+  getDatasetFile: <T>(path: string, options?: ApiRequestOptions) => Promise<T>;
 
   /**
    * Gets the API endpoint associated with a given translation. If the translation is not associated with a specific endpoint, it returns the default endpoint.
@@ -1508,6 +1514,13 @@ export function createBibleDataManager(
       options
     );
 
+  const getDatasetFile = <T,>(path: string, options?: ApiRequestOptions) =>
+    datasetCache.read(
+      datasetKey("file", new URL(path, defaultEndpoint).href),
+      () => api.getDatasetFile<T>(path, defaultEndpoint, options),
+      options
+    );
+
   const buildTranslationId = (translationId: string) => {
     const endpoint = getTranslationEndpointInfo(translationId);
     if (endpoint.isDefault) {
@@ -1611,6 +1624,7 @@ export function createBibleDataManager(
     getDatasetBooks,
     getDatasetBookChapter,
     getDatasetLexiconEntry,
+    getDatasetFile,
     getTranslationEndpointInfo,
     buildTranslationId,
     hydrateCachedCatalog,

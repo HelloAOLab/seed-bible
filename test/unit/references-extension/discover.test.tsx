@@ -3,17 +3,10 @@ import type { DiscoverContentResult } from "@packages/seed-bible/seed-bible/mana
 import type { Pane } from "@packages/seed-bible/seed-bible/managers/PanesManager";
 import type { CrossReference } from "@packages/references-extension/references/manager/interfaces";
 
-vi.mock("axios", () => ({
-  default: { get: vi.fn() },
-}));
-
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../seed-bible/testUtils/mockI18n");
   return mockI18nManager();
 });
-
-const axios = (await import("axios")).default;
-const get = vi.mocked(axios.get);
 
 const { REFERENCES_CONTENT_TYPE, createReferencesDiscoverProvider } =
   await import("@packages/references-extension/references/manager/discover");
@@ -21,11 +14,14 @@ const {
   buttonNamed,
   click,
   createFakeState,
+  network,
   ref,
   renderInto,
+  stubNetwork,
   verseChapter,
   waitForCondition,
 } = await import("./referencesTestState");
+const get = network;
 
 const CONTEXT = {
   translationId: "WEB",
@@ -38,10 +34,7 @@ const CONTEXT = {
 function serveChapter(
   verses: Array<{ verse: number; references: CrossReference[] }>
 ) {
-  get.mockResolvedValue({
-    data: { chapter: { content: verses } },
-    status: 200,
-  });
+  get.mockResolvedValue({ chapter: { content: verses } });
 }
 
 async function discover(fake: ReturnType<typeof createFakeState>) {
@@ -64,8 +57,12 @@ function DiscoverList(props: { results: DiscoverContentResult[] }) {
 }
 
 beforeEach(() => {
-  get.mockReset();
+  stubNetwork();
   document.body.innerHTML = "";
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("the references Discover provider", () => {

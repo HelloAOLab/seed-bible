@@ -6,6 +6,39 @@ import { createPanes } from "@packages/seed-bible/seed-bible/managers/PanesManag
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { VerseRef } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
 import type { CrossReference } from "@packages/references-extension/references/manager/interfaces";
+import { createBibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
+import { FreeUseBibleAPI } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
+import { createResponse } from "../seed-bible/managers/testUtils/mockBibleApiData";
+
+export const API_ENDPOINT = "https://bible.example/";
+
+/**
+ * The network under the app's dataset reads: called with each URL requested,
+ * it returns the JSON to answer with, or rejects for a request that fails.
+ */
+export const network = vi.fn<(url: string) => Promise<unknown>>();
+
+/** Sends every `fetch` through {@link network}. */
+export function stubNetwork(): void {
+  network.mockReset();
+  vi.stubGlobal("fetch", async (url: string) =>
+    createResponse(await network(url))
+  );
+}
+
+/**
+ * The app's real dataset reads over {@link network}, with nothing kept
+ * between tests.
+ */
+export function createDatasetReads() {
+  const data = createBibleDataManager(new FreeUseBibleAPI(API_ENDPOINT), {
+    datasetStore: null,
+  });
+  return {
+    getDatasetBooks: data.getDatasetBooks,
+    getDatasetBookChapter: data.getDatasetBookChapter,
+  };
+}
 
 export function ref(overrides: Partial<CrossReference> = {}): CrossReference {
   return { book: "GEN", chapter: 1, verse: 1, score: 1, ...overrides };
@@ -36,8 +69,9 @@ export interface FakeState {
 }
 
 /**
- * The app as far as the extension reaches into it: the real pane manager, and
- * stand-ins for the reader's tabs, navigation and Bible data.
+ * The app as far as the extension reaches into it: the real pane manager and
+ * dataset reads (over {@link network}), and stand-ins for the reader's tabs,
+ * navigation and translations.
  *
  * `chapters` holds the text each `BOOK.chapter` returns; a chapter missing
  * from it fails to load, the way one missing from a translation does.
@@ -89,6 +123,7 @@ export function createFakeState(options?: {
       },
     },
     bibleData: {
+      ...createDatasetReads(),
       getCachedTranslationBooks: () => books,
       getTranslationBooks: async () => {
         if (!books) {

@@ -11,7 +11,15 @@
 
 ### 🔧 Changed
 
+- Keep cross-references and Theographic people, places and events in the same on-device storage as other study data.
+  - Theographic people, places and events show an older saved copy when you're offline, instead of an error.
+  - Data saved by earlier versions is cleared once, so cross-references downloaded for offline use need downloading again.
+  - The offer to download every cross-reference now estimates about 19 MB instead of 18 MB.
+
 ### 🐛 Fixed
+
+- Fix cross-references never picking up corrections to the dataset once a chapter was saved on the device.
+- Fix cross-reference and Theographic cards loading forever on some iOS Safari versions when the device's storage doesn't open.
 
 ### 🗑️ Removed
 

@@ -35,6 +35,19 @@ export function transactionToPromise(
   });
 }
 
+/**
+ * Deletes a database nothing uses any more, so it doesn't stay on readers'
+ * devices. Resolves at once where there is no IndexedDB, and also when there
+ * is no such database. While a tab still running older code holds it open,
+ * the browser waits for that tab to let go.
+ */
+export function deleteDatabase(name: string): Promise<void> {
+  if (typeof indexedDB === "undefined") {
+    return Promise.resolve();
+  }
+  return requestToPromise(indexedDB.deleteDatabase(name)).then(() => undefined);
+}
+
 /** A cached connection to one database that reconnects when the browser drops it. */
 export interface DatabaseConnection {
   /**

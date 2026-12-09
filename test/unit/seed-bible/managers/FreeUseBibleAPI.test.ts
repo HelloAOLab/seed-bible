@@ -552,6 +552,45 @@ describe("FreeUseBibleAPI", () => {
       expect(second).toEqual(first);
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
+
+    it("reads any dataset file by its path, or another site's by URL", async () => {
+      fetchMock.mockResolvedValue(createResponse({ id: "aaron_1" }));
+      const api = new FreeUseBibleAPI("https://example.com/");
+
+      await api.getDatasetFile("/api/d/theographic/people/aaron_1.json");
+      await api.getDatasetFile("https://other.example/Erech.geojson");
+
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        "https://example.com/api/d/theographic/people/aaron_1.json",
+        "https://other.example/Erech.geojson",
+      ]);
+    });
+
+    it("doesn't hold a response in memory when asked not to", async () => {
+      fetchMock.mockResolvedValue(createResponse(JHN_1));
+      const api = new FreeUseBibleAPI("https://example.com/");
+
+      await api.getDatasetBookChapter("open-cross-ref", "JHN", 1, undefined, {
+        keepInMemory: false,
+      });
+      await api.getDatasetBookChapter("open-cross-ref", "JHN", 1);
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(api.snapshotResponseCache()).toEqual({
+        "https://example.com/api/d/open-cross-ref/JHN/1.json": JHN_1,
+      });
+    });
+
+    it("reports a failed request asked not to be held in memory like any other", async () => {
+      fetchMock.mockResolvedValue(createResponse(null, 500, "Server Error"));
+      const api = new FreeUseBibleAPI("https://example.com/");
+
+      await expect(
+        api.getDatasetBookChapter("open-cross-ref", "JHN", 1, undefined, {
+          keepInMemory: false,
+        })
+      ).rejects.toMatchObject({ status: 500 });
+    });
   });
 
   describe("shared response cache", () => {

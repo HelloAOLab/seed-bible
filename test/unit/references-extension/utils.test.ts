@@ -1,14 +1,18 @@
-import type { BibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
+import type { Mock } from "vitest";
+import {
+  createBibleDataManager,
+  type BibleDataManager,
+} from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
+import { FreeUseBibleAPI } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
+import {
+  DATASET_CACHE_TTL_MS,
+  DATASET_DB_OPEN_TIMEOUT_MS,
+  DATASET_NOT_FOUND_TTL_MS,
+  createInMemoryDatasetStore,
+  type OfflineDatasetStore,
+} from "@packages/seed-bible/seed-bible/managers/OfflineDatasetStore";
 import type { CrossReference } from "@packages/references-extension/references/manager/interfaces";
-
-vi.mock("axios", () => ({
-  default: { get: vi.fn() },
-}));
-
-const axios = (await import("axios")).default;
-const get = vi.mocked(axios.get);
-
-const {
+import {
   GetReferences,
   createRefsWithText,
   downloadReferences,
@@ -20,9 +24,28 @@ const {
   loadReferencePassage,
   referenceSectionOf,
   selectTopReferences,
-} = await import("@packages/references-extension/references/manager/utils");
+} from "@packages/references-extension/references/manager/utils";
+import { createResponse } from "../seed-bible/managers/testUtils/mockBibleApiData";
 
-const BASE_URL = "https://vmfnri.helloao.org/api/d/open-cross-ref";
+const ENDPOINT = "https://bible.example/";
+const DATASET_URL = `${ENDPOINT}api/d/open-cross-ref`;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+let fetchMock: Mock;
+const originalFetch = globalThis.fetch;
+
+beforeEach(() => {
+  fetchMock = vi.fn(() => Promise.reject(new Error("No network in tests")));
+  globalThis.fetch = fetchMock;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-01T00:00:00Z"));
+});
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function ref(overrides: Partial<CrossReference> = {}): CrossReference {
   return { book: "GEN", chapter: 1, verse: 1, ...overrides };
@@ -32,7 +55,7 @@ function ref(overrides: Partial<CrossReference> = {}): CrossReference {
 function chapterPayload(
   verses: Array<{ verse: number; references: CrossReference[] }>
 ) {
-  return { data: { chapter: { content: verses } }, status: 200 };
+  return { chapter: { content: verses } };
 }
 
 /** A `books.json` payload, listing books the way the dataset does. */
@@ -44,38 +67,52 @@ function booksPayload(
   }>
 ) {
   return {
-    data: {
-      books: books.map((book) => ({
-        totalNumberOfReferences: 0,
-        ...book,
-      })),
-    },
-    status: 200,
+    books: books.map((book) => ({ totalNumberOfReferences: 0, ...book })),
   };
 }
 
 /**
- * Routes the mocked `axios.get` by URL, so a test states what the API holds
- * rather than what order the code asks for it in.
+ * Routes `fetch` by URL, so a test states what the API holds rather than what
+ * order the code asks for it in. `chapter` returning undefined is a 404, and
+ * throwing is a request that never reaches the server.
  */
 function serveApi(options: {
   // Loose, so a test can serve a malformed payload as well as a well-formed one.
-  books?: { data: unknown; status: number };
+  books?: unknown;
   chapter?: (bookId: string, chapter: number) => unknown;
 }) {
-  get.mockImplementation(async (url: string) => {
-    if (url.endsWith("/books.json")) {
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url === `${DATASET_URL}/books.json`) {
       if (!options.books) {
         throw new Error(`Unexpected books request: ${url}`);
       }
-      return options.books;
+      return createResponse(options.books);
     }
 
     const match = /\/([A-Z0-9]+)\/(\d+)\.json$/.exec(url);
     if (!match || !options.chapter) {
       throw new Error(`Unexpected request: ${url}`);
     }
-    return options.chapter(match[1]!, Number(match[2]!));
+    const payload = await options.chapter(match[1]!, Number(match[2]!));
+    return payload === undefined
+      ? createResponse(null, 404, "Not Found")
+      : createResponse(payload);
+  });
+}
+
+function goOffline() {
+  fetchMock.mockImplementation(() =>
+    Promise.reject(new TypeError("Failed to fetch"))
+  );
+}
+
+/**
+ * The app's dataset reads as one page load sees them: a fresh data manager, so
+ * nothing is remembered in memory from an earlier "visit", over `store`.
+ */
+function visit(store: OfflineDatasetStore | null = null) {
+  return createBibleDataManager(new FreeUseBibleAPI(ENDPOINT), {
+    datasetStore: store,
   });
 }
 
@@ -100,10 +137,6 @@ function dataManagerWith(
     },
   } as unknown as BibleDataManager;
 }
-
-beforeEach(() => {
-  get.mockReset();
-});
 
 describe("selectTopReferences()", () => {
   it("puts the strongest references first and caps the list", () => {
@@ -141,47 +174,125 @@ describe("selectTopReferences()", () => {
 });
 
 describe("GetReferences()", () => {
-  it("returns the chapter's cross-references", async () => {
+  it("reads the chapter's cross-references from the app's configured endpoint", async () => {
     serveApi({
       chapter: () =>
         chapterPayload([{ verse: 3, references: [ref({ book: "EXO" })] }]),
     });
 
-    expect(await GetReferences({ bookId: "GEN", chapter: 2 })).toEqual({
-      book: "GEN",
-      chapter: 2,
-      references: [{ verse: 3, references: [ref({ book: "EXO" })] }],
-    });
-    expect(get).toHaveBeenCalledWith(`${BASE_URL}/GEN/2.json`);
+    expect(await GetReferences(visit(), { bookId: "GEN", chapter: 2 })).toEqual(
+      {
+        book: "GEN",
+        chapter: 2,
+        references: [{ verse: 3, references: [ref({ book: "EXO" })] }],
+      }
+    );
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${DATASET_URL}/GEN/2.json`);
   });
 
   it("reports an empty chapter rather than failing on it", async () => {
-    serveApi({ chapter: () => ({ data: {}, status: 200 }) });
+    serveApi({ chapter: () => ({}) });
 
-    expect(await GetReferences({ bookId: "GEN", chapter: 1 })).toEqual({
-      book: "GEN",
-      chapter: 1,
-      references: [],
-    });
+    expect(await GetReferences(visit(), { bookId: "GEN", chapter: 1 })).toEqual(
+      { book: "GEN", chapter: 1, references: [] }
+    );
   });
 
-  it("works where IndexedDB is unavailable, as in SSR or blocked storage", async () => {
-    // jsdom provides no IndexedDB, so this exercises the uncached path end to
-    // end: the cache read and write both no-op and the fetch still resolves.
-    expect(typeof indexedDB).toBe("undefined");
-    serveApi({ chapter: () => chapterPayload([]) });
+  it("surfaces a network failure when nothing is saved", async () => {
+    goOffline();
 
     await expect(
-      GetReferences({ bookId: "PSA", chapter: 23 })
-    ).resolves.toMatchObject({ book: "PSA", chapter: 23 });
+      GetReferences(visit(createInMemoryDatasetStore()), {
+        bookId: "GEN",
+        chapter: 1,
+      })
+    ).rejects.toThrow("Failed to fetch");
   });
 
-  it("surfaces a network failure to the caller", async () => {
-    get.mockRejectedValue(new Error("offline"));
+  describe("kept on the device", () => {
+    const GENESIS_1 = { bookId: "GEN", chapter: 1 };
 
-    await expect(GetReferences({ bookId: "GEN", chapter: 1 })).rejects.toThrow(
-      "offline"
-    );
+    function serveGenesis1(book: string) {
+      serveApi({
+        chapter: () =>
+          chapterPayload([{ verse: 1, references: [ref({ book })] }]),
+      });
+    }
+
+    it("opens a saved chapter without the network while it is fresh", async () => {
+      serveGenesis1("JHN");
+      const store = createInMemoryDatasetStore();
+      await GetReferences(visit(store), GENESIS_1);
+      goOffline();
+      fetchMock.mockClear();
+
+      const result = await GetReferences(visit(store), GENESIS_1);
+
+      expect(result.references[0]?.references).toEqual([ref({ book: "JHN" })]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("fetches a chapter again once the saved copy is past 30 days, so corrections arrive", async () => {
+      serveGenesis1("JHN");
+      const store = createInMemoryDatasetStore();
+      await GetReferences(visit(store), GENESIS_1);
+
+      vi.setSystemTime(Date.now() + DATASET_CACHE_TTL_MS + DAY_MS);
+      serveGenesis1("ROM");
+
+      const result = await GetReferences(visit(store), GENESIS_1);
+
+      expect(result.references[0]?.references).toEqual([ref({ book: "ROM" })]);
+    });
+
+    it("shows an out-of-date chapter instead of an error when offline", async () => {
+      serveGenesis1("JHN");
+      const store = createInMemoryDatasetStore();
+      await GetReferences(visit(store), GENESIS_1);
+
+      vi.setSystemTime(Date.now() + DATASET_CACHE_TTL_MS + DAY_MS);
+      goOffline();
+
+      const result = await GetReferences(visit(store), GENESIS_1);
+
+      expect(result.references[0]?.references).toEqual([ref({ book: "JHN" })]);
+    });
+
+    it("remembers a missing chapter for a day, so one added to the dataset appears by the next", async () => {
+      serveApi({ chapter: () => undefined });
+      const store = createInMemoryDatasetStore();
+      await expect(
+        GetReferences(visit(store), GENESIS_1)
+      ).rejects.toMatchObject({ status: 404 });
+      fetchMock.mockClear();
+
+      await expect(
+        GetReferences(visit(store), GENESIS_1)
+      ).rejects.toMatchObject({ status: 404 });
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      vi.setSystemTime(Date.now() + DATASET_NOT_FOUND_TTL_MS + 1000);
+      serveGenesis1("JHN");
+
+      const added = await GetReferences(visit(store), GENESIS_1);
+      expect(added.references[0]?.references).toEqual([ref({ book: "JHN" })]);
+    });
+
+    it("uses the network, without hanging, when the database never opens", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      // An open request whose success or error never fires, as some iOS
+      // Safari versions leave it.
+      vi.stubGlobal("indexedDB", { open: () => ({}) });
+      serveGenesis1("JHN");
+      const data = createBibleDataManager(new FreeUseBibleAPI(ENDPOINT));
+
+      const read = GetReferences(data, GENESIS_1);
+      await vi.advanceTimersByTimeAsync(DATASET_DB_OPEN_TIMEOUT_MS);
+
+      expect((await read).references[0]?.references).toEqual([
+        ref({ book: "JHN" }),
+      ]);
+    });
   });
 });
 
@@ -197,7 +308,11 @@ describe("getVerseReferences()", () => {
     });
 
     expect(
-      await getVerseReferences({ bookId: "JHN", chapter: 3, verse: 16 })
+      await getVerseReferences(visit(), {
+        bookId: "JHN",
+        chapter: 3,
+        verse: 16,
+      })
     ).toEqual([wanted]);
   });
 
@@ -207,7 +322,11 @@ describe("getVerseReferences()", () => {
     });
 
     expect(
-      await getVerseReferences({ bookId: "JHN", chapter: 3, verse: 16 })
+      await getVerseReferences(visit(), {
+        bookId: "JHN",
+        chapter: 3,
+        verse: 16,
+      })
     ).toEqual([]);
   });
 });
@@ -490,7 +609,7 @@ describe("loadReferenceDatasetIndex()", () => {
       ]),
     });
 
-    const { chapters } = await loadReferenceDatasetIndex();
+    const { chapters } = await loadReferenceDatasetIndex(visit());
 
     expect(chapters).toEqual([
       { bookId: "GEN", chapter: 1 },
@@ -507,13 +626,15 @@ describe("loadReferenceDatasetIndex()", () => {
       ]),
     });
 
-    expect((await loadReferenceDatasetIndex()).referenceCount).toBe(19999);
+    expect((await loadReferenceDatasetIndex(visit())).referenceCount).toBe(
+      19999
+    );
   });
 
   it("copes with a payload that lists no books", async () => {
-    serveApi({ books: { data: {}, status: 200 } });
+    serveApi({ books: {} });
 
-    expect(await loadReferenceDatasetIndex()).toEqual({
+    expect(await loadReferenceDatasetIndex(visit())).toEqual({
       chapters: [],
       referenceCount: 0,
     });
@@ -529,7 +650,7 @@ describe("estimateReferencesSizeBytes()", () => {
   });
 
   it("puts the real dataset in the range the offer promises", () => {
-    // ~345,000 references, measured at roughly 18 MB on disk. A constant that
+    // ~345,000 references, measured at roughly 19 MB on disk. A constant that
     // drifts far from that would quote users a misleading size.
     const megabytes = estimateReferencesSizeBytes(344_799) / 1024 / 1024;
 
@@ -548,12 +669,51 @@ describe("downloadReferences()", () => {
       chapter: () => chapterPayload([]),
     });
 
-    expect(await downloadReferences()).toEqual({
+    expect(await downloadReferences(visit())).toEqual({
       total: 3,
       downloaded: 3,
       failed: 0,
     });
-    expect(get).toHaveBeenCalledWith(`${BASE_URL}/GEN/2.json`);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toContain(
+      `${DATASET_URL}/GEN/2.json`
+    );
+  });
+
+  it("saves into the app's dataset store, so the chapters open offline", async () => {
+    serveApi({
+      books: booksPayload([{ id: "GEN", numberOfChapters: 2 }]),
+      chapter: (_book, chapter) =>
+        chapterPayload([{ verse: 1, references: [ref({ chapter })] }]),
+    });
+    const store = createInMemoryDatasetStore();
+    await downloadReferences(visit(store));
+    // The store is written in the background, after each chapter is handed over.
+    await vi.waitFor(() => expect(store.records.size).toBe(3));
+    goOffline();
+
+    const result = await GetReferences(visit(store), {
+      bookId: "GEN",
+      chapter: 2,
+    });
+
+    expect(result.references[0]?.references).toEqual([ref({ chapter: 2 })]);
+  });
+
+  it("doesn't fetch again a chapter that is already saved and fresh", async () => {
+    serveApi({
+      books: booksPayload([{ id: "GEN", numberOfChapters: 2 }]),
+      chapter: () => chapterPayload([]),
+    });
+    const store = createInMemoryDatasetStore();
+    await GetReferences(visit(store), { bookId: "GEN", chapter: 1 });
+    await vi.waitFor(() => expect(store.records.size).toBe(1));
+    fetchMock.mockClear();
+
+    await downloadReferences(visit(store));
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain(
+      `${DATASET_URL}/GEN/1.json`
+    );
   });
 
   it("keeps going past a chapter that fails, and counts it", async () => {
@@ -567,7 +727,7 @@ describe("downloadReferences()", () => {
       },
     });
 
-    expect(await downloadReferences()).toEqual({
+    expect(await downloadReferences(visit())).toEqual({
       total: 3,
       downloaded: 2,
       failed: 1,
@@ -577,22 +737,20 @@ describe("downloadReferences()", () => {
   it("keeps at most twenty requests in flight", async () => {
     let inFlight = 0;
     let peak = 0;
-
-    get.mockImplementation(async (url: string) => {
-      if (url.endsWith("/books.json")) {
-        return booksPayload([{ id: "PSA", numberOfChapters: 60 }]);
-      }
-
-      inFlight += 1;
-      peak = Math.max(peak, inFlight);
-      // A request that doesn't settle immediately, so the pool has to hold
-      // chapters back rather than every one overlapping.
-      await new Promise((resolve) => setTimeout(resolve, 1));
-      inFlight -= 1;
-      return chapterPayload([]);
+    serveApi({
+      books: booksPayload([{ id: "PSA", numberOfChapters: 60 }]),
+      chapter: async () => {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        // A request that doesn't settle immediately, so the pool has to hold
+        // chapters back rather than every one overlapping.
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        inFlight -= 1;
+        return chapterPayload([]);
+      },
     });
 
-    expect(await downloadReferences()).toMatchObject({
+    expect(await downloadReferences(visit())).toMatchObject({
       total: 60,
       failed: 0,
     });
@@ -602,27 +760,27 @@ describe("downloadReferences()", () => {
   it("never opens more requests than there are chapters", async () => {
     let inFlight = 0;
     let peak = 0;
-
-    get.mockImplementation(async (url: string) => {
-      if (url.endsWith("/books.json")) {
-        return booksPayload([{ id: "JUD", numberOfChapters: 3 }]);
-      }
-
-      inFlight += 1;
-      peak = Math.max(peak, inFlight);
-      await new Promise((resolve) => setTimeout(resolve, 1));
-      inFlight -= 1;
-      return chapterPayload([]);
+    serveApi({
+      books: booksPayload([{ id: "JUD", numberOfChapters: 3 }]),
+      chapter: async () => {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        inFlight -= 1;
+        return chapterPayload([]);
+      },
     });
 
-    await downloadReferences();
+    await downloadReferences(visit());
 
     expect(peak).toBe(3);
   });
 
   it("fails outright when the chapter list can't be read", async () => {
-    get.mockRejectedValue(new Error("no network"));
+    goOffline();
 
-    await expect(downloadReferences()).rejects.toThrow("no network");
+    await expect(downloadReferences(visit())).rejects.toThrow(
+      "Failed to fetch"
+    );
   });
 });
