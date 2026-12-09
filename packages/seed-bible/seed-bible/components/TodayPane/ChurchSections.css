@@ -187,6 +187,7 @@
   padding: 1rem;
   border-radius: var(--sb-radius-xl);
   background-color: var(--sb-today-surface-light);
+  color: var(--sb-font-color);
 }
 
 .sb-today-reading-plan-image {
