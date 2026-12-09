@@ -714,6 +714,7 @@ function SelectionBar(props: {
         )}
         {editable && (
           <Button
+            className="sb-today-editor-bar-edit"
             variant="primary"
             size="sm"
             shape="pill"
