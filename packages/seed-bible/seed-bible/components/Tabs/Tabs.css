@@ -111,6 +111,25 @@
   }
 }
 
+/* Until the app starts, the sidebar the server drew expanded takes the rail's
+   place when index.html's early script knows the app will collapse it, so
+   the reader beside it starts where it will stay. Its expanded contents are
+   hidden rather than squeezed; the rail's own appear once the app renders. */
+:where(html[data-sb-early-sidebar="collapsed"])
+  .sb-tabs-sidebar:not(.sb-tabs-sidebar-collapsed) {
+  position: relative;
+  width: 4.1rem;
+  height: auto;
+  padding: 0.625rem 0.5rem 1rem;
+  overflow: hidden;
+  box-shadow: none;
+  background: var(--sb-sidebar-background);
+
+  > * {
+    visibility: hidden;
+  }
+}
+
 .sb-sidebar-scrim {
   position: fixed;
   inset: 0;

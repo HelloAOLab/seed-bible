@@ -147,7 +147,10 @@ import type {
 } from "../managers/TabsLayoutManager";
 import { createLoginManager } from "../managers/LoginManager";
 import type { LoginManager } from "../managers/LoginManager";
-import { createSidebar } from "../managers/SidebarManager";
+import {
+  clearEarlySidebarCollapsed,
+  createSidebar,
+} from "../managers/SidebarManager";
 import { createTabs, readInitialReadingParams } from "../managers/TabsManager";
 import type { ReaderTab, TabsManager } from "../managers/TabsManager";
 import {
@@ -977,8 +980,6 @@ function getSessionStartPosition(
 export function createSeedBibleState(
   options: CreateSeedBibleStateOptions = {}
 ): SeedBibleState {
-  console.log("Creating SeedBibleState with options:", options);
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const features = createFeaturesManager((globalThis as any).posthog ?? null);
 
@@ -2134,6 +2135,10 @@ export function createSeedBibleState(
       if (isCompactDesktop.value || isMobileLandscape.value) {
         sidebar.isSidebarCollapsed.value = true;
       }
+
+      // The sidebar re-renders from the state settled above before the next
+      // paint, so the early rail hands over without a frame in between.
+      clearEarlySidebarCollapsed();
 
       if (!storedApplied && mobile) {
         return;
