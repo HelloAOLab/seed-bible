@@ -4571,6 +4571,7 @@ export function createSeedBibleState(
     isMobile,
     bookmarks: bookmarks.bookmarks,
     customization: customizations.activeCustomization,
+    customizationPending: customizations.activeCustomizationPending,
     onOpenPassage: (target) => openTodayPassage(state, today, target),
     onOpenBookSelector: openTodayBookSelector,
     onTakeTour: () => tutorial.acceptPrompt(),

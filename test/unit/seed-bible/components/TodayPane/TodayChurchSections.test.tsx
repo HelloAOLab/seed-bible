@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { signal } from "@preact/signals";
+import { signal, type Signal } from "@preact/signals";
 import { TodayPane } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
 import type { ReadingHistoryState } from "@packages/seed-bible/seed-bible/managers/TodayReadingHistory";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
@@ -129,6 +129,8 @@ describe("Church sections on Today", () => {
       history?: ReadingHistoryState["status"];
       progresses?: ReadingPlanProgress[];
       library?: ActiveContentLibrary | null;
+      pending?: Signal<boolean>;
+      customization?: Signal<SeedBibleCustomization | null>;
     } = {}
   ) {
     const status = options.history ?? "ready";
@@ -142,7 +144,8 @@ describe("Church sections on Today", () => {
         bookNames: signal(new Map([["JHN", "John"]])),
       }),
       login: loginWithName("Tester"),
-      customization: signal(branding(layout)),
+      customization: options.customization ?? signal(branding(layout)),
+      customizationPending: options.pending ?? signal(false),
       church: churchSourcesStub({
         contentLibrary: signal(
           options.library === undefined ? library : options.library
@@ -190,6 +193,27 @@ describe("Church sections on Today", () => {
     ]);
     // An empty group leaves no stray heading.
     expect(q(".sb-today-church-group")).toBeNull();
+  });
+
+  // A page rendered by another build can carry a copy of the branding
+  // without its layout; the real one only arrives with the record.
+  it("waits for a branding that's still loading before showing any sections", () => {
+    const pending = signal(true);
+    const customization = signal<SeedBibleCustomization | null>(
+      branding(undefined)
+    );
+    setup(undefined, { pending, customization });
+    expect(order()).toEqual([]);
+
+    act(() => {
+      customization.value = branding([
+        { type: "verseOfTheDay", hidden: true },
+        { type: "search" },
+      ]);
+      pending.value = false;
+    });
+    expect(order()[0]).toBe("section-search");
+    expect(order()).not.toContain("section-verse-of-the-day");
   });
 
   it("shows the church group with its sections, and remembers when it's folded away", () => {

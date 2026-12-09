@@ -52,6 +52,11 @@ export interface TodayScreenProps {
   bookmarks: ReadonlySignal<BookmarkStripItem[]>;
   /** The active Custom Branding, if any. */
   customization: ReadonlySignal<SeedBibleCustomization | null>;
+  /**
+   * True while the branding's link is still loading, so `customization` may
+   * not be the one that should decide which sections show yet.
+   */
+  customizationPending: ReadonlySignal<boolean>;
   /** Opens a passage in the reader and leaves Today. */
   onOpenPassage: (target: TodayPassageTarget) => void;
   /** Opens the book selector over the reader. */
@@ -156,6 +161,11 @@ function TodayContent(props: TodayScreenProps) {
  */
 export function TodayLayoutSections(props: { props: TodayScreenProps }) {
   const screen = props.props;
+  // Drawing the default sections now would show ones the branding hides
+  // until its layout arrives.
+  if (screen.customizationPending.value) {
+    return null;
+  }
   const customization = screen.customization.value;
   const layout = resolveTodayLayout(customization?.todayLayout);
   const context = customization

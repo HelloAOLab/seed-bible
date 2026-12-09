@@ -469,6 +469,14 @@ export interface CustomizationsManager {
   /** True once the initial `?customization=` load has settled — see above. */
   initialCustomizationLoadSettled: ReadonlySignal<boolean>;
   /**
+   * True while `activeCustomization` may still change into the link's real
+   * branding: the `?customization=` record is being fetched, or a copy that
+   * another build put in the page (which may lack newer fields) is being
+   * checked against the record. False while an editor draft is open, since
+   * the draft is what's shown then.
+   */
+  activeCustomizationPending: ReadonlySignal<boolean>;
+  /**
    * Builds a seed of the initial `?customization=...` load for the client to
    * reuse instead of re-fetching — see `InitialCustomizationSeed`. Called by
    * `entry-ssr.tsx` after rendering settles; null when there was no
@@ -775,6 +783,13 @@ export function createCustomizationsManager(
   const linkedCustomizationLocator = signal<string | null>(null);
 
   const initialCustomizationLoadSettled = signal<boolean>(false);
+  const linkedCustomizationLoading = signal<boolean>(false);
+  const loadLinkedCustomization = (locator: string): Promise<void> => {
+    linkedCustomizationLoading.value = true;
+    return loadByLocator(locator).finally(() => {
+      linkedCustomizationLoading.value = false;
+    });
+  };
   let resolveInitialCustomizationLoadPromise: () => void = () => {};
   const initialCustomizationLoadPromise = new Promise<void>((resolve) => {
     resolveInitialCustomizationLoadPromise = resolve;
@@ -927,7 +942,7 @@ export function createCustomizationsManager(
       initialCustomizationLoadCompleted = true;
       settleInitialCustomizationLoad();
       if (revalidateInitialCustomizationSeed) {
-        void loadByLocator(initialLocator);
+        void loadLinkedCustomization(initialLocator);
       }
     } else {
       if (seedForLocator) {
@@ -936,7 +951,7 @@ export function createCustomizationsManager(
           initialLocator
         );
       }
-      void loadByLocator(initialLocator).then(() => {
+      void loadLinkedCustomization(initialLocator).then(() => {
         initialCustomizationLoadCompleted = true;
         settleInitialCustomizationLoad();
       });
@@ -996,6 +1011,10 @@ export function createCustomizationsManager(
   // blocked by whatever happened to be loaded from the URL.
   const activeCustomization = computed<SeedBibleCustomization | null>(
     () => editingCustomization.value ?? linkedCustomization.value
+  );
+  const activeCustomizationPending = computed(
+    () =>
+      editingCustomization.value === null && linkedCustomizationLoading.value
   );
 
   const activeCustomizationLocator = computed<string | null>(() => {
@@ -2977,6 +2996,7 @@ export function createCustomizationsManager(
     linkedCustomization,
     initialCustomizationLoadPromise,
     initialCustomizationLoadSettled,
+    activeCustomizationPending,
     getInitialCustomizationSeed,
     editingCustomization,
     editingVariantId,
