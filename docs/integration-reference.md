@@ -257,7 +257,7 @@ It takes about two minutes. You don't need to install anything or write any code
 - **Quote the Bible word for word.** Ask "What does John 3:16 say?" and the AI shows the exact verse, not a guess.
 - **Read whole chapters or books** with you, such as all of Psalm 23 or the whole of Romans.
 - **Use your translation.** The AI starts with the translation Seed Bible shows in your language. Over 1,500 translations in many languages are available. Ask for "Romans 8 in Spanish" or name a translation you like.
-- **Give you a Seed Bible link** so you can keep reading the chapter in the full app.
+- **Give you a Seed Bible link** to the passage, with its verses highlighted, so you can keep reading in the full app. It can set any of the [Part 1](#part-1-links-and-url-parameters) options, such as your language or a dark theme, or give you the [Part 2](#part-2-embedding-seed-bible-in-your-site) code to embed the passage in your website.
 - **Share the verse of the day** for today or any date you pick. On Christian holidays such as Christmas and Easter, it picks a verse for that holiday.
 
 You don't have to use special commands. Ask in your own words, and the AI uses Seed Bible when it helps.
@@ -271,6 +271,8 @@ https://mcp.seedbible.io/mcp
 ```
 
 It's free. You don't need a Seed Bible account, a password or a key. If an app asks how to sign in or "authenticate", choose **None** or **No authentication**.
+
+If you manage a Custom Branding (your ministry's own Seed Bible), use `https://mcp.seedbible.io/account/mcp` instead. It does everything above, and the AI can also change your branding and add sermons, videos and articles to its content library for you. It signs in to your Seed Bible account; [Build a custom Bible with AI](https://bible.helloao.org/docs/seed-bible/ai/custom-bible.html) shows how to connect it.
 
 ### Claude
 

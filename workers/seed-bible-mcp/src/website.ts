@@ -30,7 +30,7 @@ const TOOLS: { name: string; description: string }[] = [
   {
     name: "getSeedBibleLink",
     description:
-      "Gives a link that opens the chapter in the Seed Bible reader.",
+      "Gives a link that opens the passage in the Seed Bible reader, or the code to embed it in your website.",
   },
   {
     name: "getVerseOfTheDay",
