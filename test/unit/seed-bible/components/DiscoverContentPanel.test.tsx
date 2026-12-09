@@ -3412,6 +3412,7 @@ describe("DiscoverContentPanel", () => {
     let readerRoot: HTMLDivElement;
     let reader: HTMLDivElement;
     let listTop: (readerScrollTop: number) => number;
+    let listHeight: number;
     let list: HTMLElement | null;
     let placed: Map<Element, { offset: number; height: number }>;
     let headerBox: { element: Element; height: number } | null;
@@ -3447,7 +3448,7 @@ describe("DiscoverContentPanel", () => {
       }
       if (!list) return { top: 0, height: 0 };
       const top = listTop(reader.scrollTop);
-      if (element === list) return { top, height: LIST_HEIGHT };
+      if (element === list) return { top, height: listHeight };
       const item = placed.get(element);
       return item
         ? { top: top + item.offset - list.scrollTop, height: item.height }
@@ -3545,9 +3546,11 @@ describe("DiscoverContentPanel", () => {
     function renderPanel(
       annotations: Annotation[],
       {
+        listVisibleHeight = LIST_HEIGHT,
         listContentHeight = 1200,
         ...stateOverrides
       }: {
+        listVisibleHeight?: number;
         listContentHeight?: number;
       } & Parameters<typeof createMockState>[0] = {}
     ) {
@@ -3566,7 +3569,8 @@ describe("DiscoverContentPanel", () => {
       list = container.querySelector<HTMLElement>(
         ".sb-discover-content-panel-scroll"
       )!;
-      makeScrollable(list, LIST_HEIGHT, listContentHeight);
+      listHeight = listVisibleHeight;
+      makeScrollable(list, listHeight, listContentHeight);
       return state;
     }
 
@@ -3674,6 +3678,9 @@ describe("DiscoverContentPanel", () => {
     describe("on a phone", () => {
       const HEADER_HEIGHT = 60;
       const TOOLBAR_INSET = 100;
+      /** Halfway between the header and the bottom toolbar. */
+      const VISIBLE_CENTER =
+        (HEADER_HEIGHT + SCREEN_HEIGHT - TOOLBAR_INSET) / 2;
 
       beforeEach(() => {
         const header = document.createElement("div");
@@ -3686,7 +3693,7 @@ describe("DiscoverContentPanel", () => {
         );
       });
 
-      it("centers on screen a note under the bottom toolbar", () => {
+      it("centers between the header and the toolbar a note under the toolbar", () => {
         const state = renderPanel(notesOn([7]), {
           listContentHeight: LIST_HEIGHT,
         });
@@ -3696,10 +3703,10 @@ describe("DiscoverContentPanel", () => {
 
         jumpToVerse(state, 7);
 
-        expect(centerOf(group)).toBe(SCREEN_HEIGHT / 2);
+        expect(centerOf(group)).toBe(VISIBLE_CENTER);
       });
 
-      it("centers on screen a note under the header", () => {
+      it("centers between the header and the toolbar a note under the header", () => {
         const state = renderPanel(notesOn([7]), {
           listContentHeight: LIST_HEIGHT,
         });
@@ -3710,7 +3717,24 @@ describe("DiscoverContentPanel", () => {
 
         jumpToVerse(state, 7);
 
-        expect(centerOf(group)).toBe(SCREEN_HEIGHT / 2);
+        expect(centerOf(group)).toBe(VISIBLE_CENTER);
+      });
+
+      it("shows whole a note nearly as tall as the space between the header and the toolbar", () => {
+        const state = renderPanel(notesOn([7]), {
+          listVisibleHeight: 700,
+          listContentHeight: 700,
+        });
+        listTop = (readerScrollTop) => 900 - readerScrollTop;
+        const group = groupAt(0);
+        placed.set(group, { offset: 0, height: 620 });
+
+        jumpToVerse(state, 7);
+
+        expect(rectOf(group).top).toBeGreaterThanOrEqual(HEADER_HEIGHT);
+        expect(rectOf(group).bottom).toBeLessThanOrEqual(
+          SCREEN_HEIGHT - TOOLBAR_INSET
+        );
       });
     });
 

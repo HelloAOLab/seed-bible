@@ -417,12 +417,16 @@ function AnnotationItem(props: {
 /**
  * Centers `element` in the list that scrolls it, or lines its top up with the
  * list's when it's taller than the list. When that alone would leave it off
- * screen (the panel stacked below the scripture, or on a phone), centers it
- * in the reader too. A tall element counts as on screen when its top is.
+ * screen (the panel stacked below the scripture, or on a phone), also scrolls
+ * the reader to center it in the part of the reader that can be seen, between
+ * the phone header and the bottom toolbar. A tall element counts as on screen
+ * when its top is.
  *
  * Centering in the reader isn't done otherwise: the compact panel beside the
  * scripture is sticky inside the reader, so scrolling the reader doesn't move
  * the note, and every jump would scroll the reader again by the same amount.
+ * `scrollIntoView` isn't used for it either, since it would center the note
+ * on the whole reader, under the header and toolbar too.
  */
 function scrollToAnnotationElement(
   element: HTMLElement,
@@ -447,11 +451,13 @@ function scrollToAnnotationElement(
   const { top, bottom } = measureVisibleReaderBounds(element, outer);
   const landedTop = rect.top - shift;
   const landedBottom = tallerThanList ? landedTop : rect.bottom - shift;
-  if (landedTop < top || landedBottom > bottom) {
-    element.scrollIntoView({ block: "center", behavior });
-    return;
-  }
   if (list && next !== null) list.scrollTo({ top: next, behavior });
+  if (landedTop >= top && landedBottom <= bottom) return;
+  const landedCenter = landedTop + rect.height / 2;
+  (outer ?? window).scrollBy({
+    top: landedCenter - (top + bottom) / 2,
+    behavior,
+  });
 }
 
 const FLASHED_CLASS = "sb-annotation-item--highlighted";
