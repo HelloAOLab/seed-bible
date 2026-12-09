@@ -256,7 +256,7 @@ It takes about two minutes. You don't need to install anything or write any code
 
 - **Quote the Bible word for word.** Ask "What does John 3:16 say?" and the AI shows the exact verse, not a guess.
 - **Read whole chapters or books** with you, such as all of Psalm 23 or the whole of Romans.
-- **Use your translation.** Over 1,500 translations in many languages are available. Ask for "Romans 8 in Spanish" or name a translation you like.
+- **Use your translation.** The AI starts with the translation Seed Bible shows in your language. Over 1,500 translations in many languages are available. Ask for "Romans 8 in Spanish" or name a translation you like.
 - **Give you a Seed Bible link** so you can keep reading the chapter in the full app.
 - **Share the verse of the day** for today or any date you pick. On Christian holidays such as Christmas and Easter, it picks a verse for that holiday.
 
