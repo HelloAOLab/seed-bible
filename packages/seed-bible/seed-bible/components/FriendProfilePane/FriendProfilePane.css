@@ -1,0 +1,33 @@
+/*
+ * A friend's profile page (issue #2004): the Profile screen's header and
+ * reading-plans card above the Your content screen's list. The page scrolls
+ * as one, so the header here is a block in the list's scroll container rather
+ * than a screen of its own.
+ */
+.sb-profile-screen.sb-friend-profile-top {
+  height: auto;
+  overflow: visible;
+  padding-bottom: 0;
+  background: none;
+}
+
+.sb-friend-profile-friendship {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.sb-friend-profile-friendship .sb-confirm-delete-message {
+  margin: 0;
+  font-size: var(--sb-font-size-14);
+  line-height: 1.5;
+}
+
+.sb-friend-profile-friendship .sb-confirm-delete-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}

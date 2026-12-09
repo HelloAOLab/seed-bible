@@ -129,9 +129,14 @@ export interface PersonProfileDeps {
   modals: Pick<ModalManager, "openModal" | "closeModal">;
   navigation: Pick<NavigationManager, "linkToBareRoot">;
   app: { toast: (message: string) => void };
+  /**
+   * Opens a friend's full profile page. Without it, the card has no way
+   * there and offers none.
+   */
+  openFriendProfile?: (userId: string) => void;
 }
 
-type ProfileLookup = "loading" | "found" | "no_account" | "failed";
+export type ProfileLookup = "loading" | "found" | "no_account" | "failed";
 type FriendAction = "send" | "accept" | "decline" | "cancel" | "remove";
 
 /**
@@ -139,7 +144,7 @@ type FriendAction = "send" | "accept" | "decline" | "cancel" | "remove";
  * live from the friends lists, so it follows along as a request is answered,
  * whether from here or anywhere else.
  */
-function FriendshipActions(props: {
+export function FriendshipActions(props: {
   person: Friend;
   lookup: ProfileLookup;
   deps: PersonProfileDeps;
@@ -191,22 +196,40 @@ function FriendshipActions(props: {
     // card has already moved on by the time it would spin. Tracking it keeps
     // Add friend disabled until it's done: a request sent meanwhile would be
     // ended along with the friendship.
+    const openFriendProfile = deps.openFriendProfile;
     actions = (
-      <Button
-        aria-label={t("remove-friend-user", {
-          name,
-          defaultValue: "Remove {{name}} as a friend",
-        })}
-        onClick={() =>
-          openRemoveFriendConfirm(
-            { friends, modals, toast },
-            person,
-            (remove) => run("remove", remove)
-          )
-        }
-      >
-        {t("remove", { defaultValue: "Remove" })}
-      </Button>
+      <>
+        {openFriendProfile ? (
+          <Button
+            variant="primary"
+            aria-label={t("view-full-profile-of", {
+              name,
+              defaultValue: "View {{name}}'s full profile",
+            })}
+            onClick={() => {
+              modals.closeModal(PERSON_PROFILE_MODAL_ID);
+              openFriendProfile(userId);
+            }}
+          >
+            {t("view-full-profile", { defaultValue: "View full profile" })}
+          </Button>
+        ) : null}
+        <Button
+          aria-label={t("remove-friend-user", {
+            name,
+            defaultValue: "Remove {{name}} as a friend",
+          })}
+          onClick={() =>
+            openRemoveFriendConfirm(
+              { friends, modals, toast },
+              person,
+              (remove) => run("remove", remove)
+            )
+          }
+        >
+          {t("remove", { defaultValue: "Remove" })}
+        </Button>
+      </>
     );
   } else if (incoming) {
     message = t("friend-request-link-confirm", {

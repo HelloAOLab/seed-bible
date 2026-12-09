@@ -13,6 +13,7 @@ import {
   SkippedFriendRead,
   type FriendReadLimiter,
 } from "./friendContentFreshness";
+import { ALL_HIGHLIGHTS_MARKER } from "./friendContentMarkers";
 import {
   canonicalize,
   createIndexedDbRecordStore,
@@ -1111,22 +1112,7 @@ export function createHighlightsManager(
     }
 
     const result = await os.listAllData(userId);
-    const stored: StoredHighlight[] = [];
-    for (const item of result.items) {
-      const location = parseChapterHighlightsAddress(item.address);
-      if (!location) {
-        continue;
-      }
-      const parsed = chapterHighlightsSchema.safeParse(item.data);
-      if (!parsed.success) {
-        console.warn("Skipping invalid highlights record:", parsed.error);
-        continue;
-      }
-      for (const highlight of parsed.data.highlights) {
-        stored.push({ ...location, highlight });
-      }
-    }
-    return stored;
+    return storedHighlightsOf(result.items);
   };
 
   return {
@@ -1141,6 +1127,32 @@ export function createHighlightsManager(
     sync,
     listAllHighlights,
   };
+}
+
+/**
+ * Every highlight in a listing of someone's record, with the chapter it is
+ * in. Items that aren't a chapter's highlights are skipped, so a listing of
+ * the whole record works as well as one of the highlights markers.
+ */
+export function storedHighlightsOf(
+  items: readonly { address: string; data: unknown }[]
+): StoredHighlight[] {
+  const stored: StoredHighlight[] = [];
+  for (const item of items) {
+    const location = parseChapterHighlightsAddress(item.address);
+    if (!location) {
+      continue;
+    }
+    const parsed = chapterHighlightsSchema.safeParse(item.data);
+    if (!parsed.success) {
+      console.warn("Skipping invalid highlights record:", parsed.error);
+      continue;
+    }
+    for (const highlight of parsed.data.highlights) {
+      stored.push({ ...location, highlight });
+    }
+  }
+  return stored;
 }
 
 type HighlightStyle = Omit<ChapterHighlight, "verse">;
@@ -1223,7 +1235,11 @@ export const highlightsSyncDomain: SyncDomain<ChapterHighlights> = {
     canonicalize(normalizeHighlights(b.highlights)),
   // The chapter is the record, so it is its own collection.
   collection: (address) => address,
-  marker: (address) =>
+  // Only the user's own highlights are written, so every chapter gets the
+  // marker that lists them all together.
+  marker: (address) => [
     `publicRead:highlights/${translationIdFromAddress(address)}`,
+    ALL_HIGHLIGHTS_MARKER,
+  ],
   merge: mergeChapterHighlights,
 };

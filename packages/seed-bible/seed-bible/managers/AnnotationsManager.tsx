@@ -19,6 +19,7 @@ import {
   type FriendReadLimiter,
   isFriendContentStale,
 } from "./friendContentFreshness";
+import { ALL_ANNOTATIONS_MARKER } from "./friendContentMarkers";
 import {
   createRecordSyncManager,
   type CreateRecordSyncManagerOptions,
@@ -336,7 +337,12 @@ export const annotationSyncDomain: SyncDomain<Annotation> = {
       : annotationFingerprint(a) === annotationFingerprint(b);
   },
   collection: (_address, a) => annotationCollection(a.bookId, a.chapterNumber),
-  marker: (_address, a) => getAnnotationMarker(a.bookId, a.chapterNumber),
+  // Only the user's own notes sync, so every one gets the marker that lists
+  // them all together.
+  marker: (_address, a) => [
+    getAnnotationMarker(a.bookId, a.chapterNumber),
+    ALL_ANNOTATIONS_MARKER,
+  ],
   duplicate: (a) => {
     const copy: Annotation = { ...a, id: `annotation_${uuid()}` };
     return { address: copy.id, payload: copy };
@@ -560,6 +566,23 @@ export function getAnnotationMarker(
   group: string = "annotations"
 ): string {
   return `publicRead:${group}/${bookId}/${chapterNumber}`;
+}
+
+/**
+ * The notes in a listing of someone's record. Anything else stored there
+ * (highlights, bookmarks, playlists) fails the schema and is skipped.
+ */
+export function annotationsOf(
+  items: readonly { data: unknown }[]
+): Annotation[] {
+  const annotations: Annotation[] = [];
+  for (const item of items) {
+    const parsed = annotationSchema.safeParse(item.data);
+    if (parsed.success) {
+      annotations.push(parsed.data);
+    }
+  }
+  return annotations;
 }
 
 export function sortAnnotations(annotations: Annotation[]): Annotation[] {
@@ -805,12 +828,17 @@ export function createAnnotationsManager(
     parsed: Annotation,
     query?: AnnotationQuery
   ): Promise<void> => {
+    const chapterMarker = getAnnotationMarker(
+      parsed.bookId,
+      parsed.chapterNumber,
+      query?.group
+    );
+    // A team record's notes keep their one marker: the whole-Bible one is
+    // for listing a person's own notes.
+    const ownNote =
+      !isForeignQuery(query) && recordName === login.userId.peek();
     const result = await os.recordData(recordName, parsed.id, parsed, {
-      marker: getAnnotationMarker(
-        parsed.bookId,
-        parsed.chapterNumber,
-        query?.group
-      ),
+      marker: ownNote ? [chapterMarker, ALL_ANNOTATIONS_MARKER] : chapterMarker,
     });
 
     if (!result.success) {
@@ -1018,14 +1046,7 @@ export function createAnnotationsManager(
     userId: string
   ): Promise<Annotation[]> => {
     const result = await os.listAllData(userId);
-    const annotations: Annotation[] = [];
-    for (const item of result.items) {
-      const parsed = annotationSchema.safeParse(item.data);
-      if (parsed.success) {
-        annotations.push(parsed.data);
-      }
-    }
-    return annotations;
+    return annotationsOf(result.items);
   };
 
   /** The annotations a chapter's local rows represent, tombstones removed. */
