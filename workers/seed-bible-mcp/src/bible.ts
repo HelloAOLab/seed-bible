@@ -1,7 +1,25 @@
 // Helpers for talking to the Free Use Bible API.
 import * as z from "zod/v4";
+import {
+  findClosestBookId,
+  scanVerseReferencesInText,
+} from "../../../packages/seed-bible/seed-bible/managers/BibleDataManager";
+import {
+  contentBookName,
+  formatContentReference,
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/passages";
+import { getBookChapterCount } from "../../../packages/seed-bible/seed-bible/managers/bookChapterVerseCounts";
+import type { TranslationBook } from "../../../packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
+import {
+  bookHasChapter,
+  matchTypedBookName,
+  parseVerseListCandidates,
+  splitTypedVerseReference,
+} from "../../../packages/seed-bible/seed-bible/managers/parseVerseReference";
 
 export const DEFAULT_BIBLE_API_BASE = "https://bible.helloao.org/api";
+
+const DEFAULT_TRANSLATION = "BSB";
 
 // Map user-friendly mentions to API translation IDs
 const TRANSLATION_ALIASES: Record<string, string> = {
@@ -16,59 +34,51 @@ const TRANSLATION_ALIASES: Record<string, string> = {
   GREEK: "grc_sbl",
 };
 
-// Very simple reference parser:
-// Matches: "Genesis 1", "Genesis 1:1-3", "Gen 1:1", "JHN 3:16", "1 John 1:1", etc.
-const REF_RE =
-  /(?<book>(?:[1-3]\s*)?[A-Za-z]+)\s+(?<chapter>\d+)(?::(?<verses>\d+(?:-\d+)?))?/i;
-
-function norm(s: string): string {
-  return s.toUpperCase().replace(/[^A-Z0-9]/g, "");
-}
+// A translation named as a word of its own, so "Hebrews" isn't the Hebrew
+// Old Testament and "website" isn't the WEB. A leading "in" goes with it
+// ("John 1:1 in Greek"), and so do brackets around it ("Jude 3 (WEB)").
+const TRANSLATION_NAMES = Object.keys(TRANSLATION_ALIASES).join("|");
+const TRANSLATION_NAME_RE = new RegExp(
+  `[([]\\s*(?:in\\s+)?(${TRANSLATION_NAMES})\\s*[)\\]]|(?:\\bin\\s+)?\\b(${TRANSLATION_NAMES})\\b`,
+  "i"
+);
 
 const optionalString = z.string().optional().catch(undefined);
 
-const booksSchema = z.object({
-  books: z
-    .array(
-      z.object({
-        id: optionalString,
-        name: optionalString,
-        commonName: optionalString,
-        title: optionalString,
-      })
-    )
-    .catch([]),
+// The fields of books.json that the reference parser reads.
+const bookSchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  commonName: z.string(),
+  numberOfChapters: z.number(),
+  firstChapterNumber: z.number(),
 });
 
-// Module-level cache. On Workers this lives for the lifetime of the isolate.
-const booksCache = new Map<string, Record<string, string>>();
+const booksSchema = z.object({ books: z.array(z.unknown()).catch([]) });
 
-/**
- * Build a map from various book name forms -> 3-letter book id (GEN, EXO, JHN, etc.).
- * Uses the API's books.json endpoint.
- */
-async function getBooksMap(
+// Module-level cache. On Workers this lives for the lifetime of the isolate.
+const booksCache = new Map<string, TranslationBook[]>();
+
+/** The translation's books, from the API's books.json endpoint. */
+async function getBooks(
   apiBase: string,
   translation: string
-): Promise<Record<string, string>> {
+): Promise<TranslationBook[]> {
   const cacheKey = `${apiBase}|${translation}`;
   const cached = booksCache.get(cacheKey);
   if (cached) return cached;
 
   const res = await fetch(`${apiBase}/${translation}/books.json`);
   if (!res.ok) throw new Error(`books.json request failed: ${res.status}`);
-  const data = booksSchema.parse(await res.json());
+  const books = booksSchema.parse(await res.json()).books.flatMap((book) => {
+    const parsed = bookSchema.safeParse(book);
+    // Checked for the fields the parser reads; the rest is the API's
+    // TranslationBook as sent.
+    return parsed.success ? [parsed.data as unknown as TranslationBook] : [];
+  });
 
-  const m: Record<string, string> = {};
-  for (const b of data.books) {
-    if (!b.id) continue;
-    for (const key of [b.id, b.name, b.commonName, b.title]) {
-      if (key) m[norm(key)] = b.id;
-    }
-  }
-
-  booksCache.set(cacheKey, m);
-  return m;
+  booksCache.set(cacheKey, books);
+  return books;
 }
 
 export interface TranslationSummary {
@@ -183,31 +193,431 @@ export function filterTranslations(
   ]);
 }
 
-function chooseTranslation(query: string): string {
-  const uq = query.toUpperCase();
-  for (const [alias, tid] of Object.entries(TRANSLATION_ALIASES)) {
-    if (uq.includes(alias)) return tid;
+/**
+ * The query's last word, which may be a translation ("John 3:16 KJV", "… in
+ * KJV?", "(NIV)"), and the query before it.
+ */
+function trailingWord(query: string): { word: string; before: string } | null {
+  const match = /^(.*\S)\s+\(?([A-Za-z][\w-]*)\)?[?.!]*\s*$/.exec(query);
+  if (!match) return null;
+  const [, before = "", word = ""] = match;
+  return { word, before };
+}
+
+/**
+ * Whether a word is written like a translation id ("eng_kjv", "KJV"). Book
+ * names never contain "_" and aren't all capitals with three or more
+ * characters.
+ */
+function looksLikeTranslationId(word: string): boolean {
+  return word.includes("_") || /^[A-Z][A-Z0-9]{2,}$/.test(word);
+}
+
+/** Ids that end in the name ("KJV" → eng_kjv) or use it as their short name. */
+async function translationSuggestions(
+  apiBase: string,
+  name: string
+): Promise<string[]> {
+  const word = name.trim().toLowerCase();
+  return (await getAvailableTranslations(apiBase))
+    .filter(
+      (t) =>
+        t.id.toLowerCase().endsWith(`_${word}`) ||
+        t.shortName?.toLowerCase() === word
+    )
+    .map((t) => t.id)
+    .slice(0, 5);
+}
+
+/**
+ * Whether a query's last word, which isn't a translation, was still meant as
+ * one. Right after a reference it was when it's written like an id or matches
+ * a translation's name ("John 3:16 KJV", "John 3:16 kjv"). At the end of a
+ * sentence it must be both ("… say in KJV?"), since words like "LORD" or
+ * "Bible" end ordinary questions.
+ */
+async function namesUnknownTranslation(
+  apiBase: string,
+  last: { word: string; before: string }
+): Promise<boolean> {
+  const before = findPassages(
+    last.before,
+    await getBooks(apiBase, DEFAULT_TRANSLATION)
+  );
+  if (before.candidates.length === 0) return false;
+  const idLike = looksLikeTranslationId(last.word);
+  if (before.inSentence && !idLike) return false;
+  if (!before.inSentence && idLike) return true;
+  return (await translationSuggestions(apiBase, last.word)).length > 0;
+}
+
+/** "Unknown translation …", with {@link translationSuggestions}. */
+export async function unknownTranslationMessage(
+  apiBase: string,
+  translation: string
+): Promise<string> {
+  const suggestions = await translationSuggestions(apiBase, translation);
+  const didYouMean =
+    suggestions.length > 0
+      ? ` Did you mean ${new Intl.ListFormat("en", { type: "disjunction" }).format(suggestions)}?`
+      : "";
+  return `Unknown translation "${translation}".${didYouMean} Use listTranslations() to find available translation ids.`;
+}
+
+/** The translation named in the query, if any, and the query without it. */
+function takeTranslationName(query: string): {
+  translation?: string;
+  rest: string;
+} {
+  const match = TRANSLATION_NAME_RE.exec(query);
+  if (!match) return { rest: query };
+  return {
+    translation: TRANSLATION_ALIASES[(match[1] ?? match[2])!.toUpperCase()],
+    rest:
+      query.slice(0, match.index) + query.slice(match.index + match[0].length),
+  };
+}
+
+interface PassageNumbers {
+  book: string;
+  chapter: number;
+  verse?: number;
+  endChapter?: number;
+  endVerse?: number;
+}
+
+interface FoundPassages {
+  /** The passages the query could mean, each as its parts in order. */
+  candidates: PassageNumbers[][];
+  /** Other references in the query, which aren't read. */
+  others: PassageNumbers[];
+  /** Whether the passage was found inside a sentence, not as the whole query. */
+  inSentence?: boolean;
+  /** Whether the query was a book on its own. */
+  bookOnly?: boolean;
+  /** Numbers right after the passage that couldn't be read (",16" in "John 3,16"). */
+  leftOut?: string;
+}
+
+/**
+ * The passages a query could mean, read the way the app reads a typed
+ * reference. Each is its parts in order: one, or several for a verse list
+ * ("1 Cor 15:3-8, 20").
+ */
+function findPassages(query: string, books: TranslationBook[]): FoundPassages {
+  const typed = parseVerseListCandidates(query, books);
+  if (typed.length > 0) {
+    return {
+      candidates: typed.map((parts) =>
+        parts.map(({ bookId, ...numbers }) => ({ book: bookId, ...numbers }))
+      ),
+      others: [],
+    };
   }
-  // Default for unspecified requests
-  return "BSB";
+
+  // A reference inside a sentence ("What does John 3:16 mean?").
+  const matches = scanVerseReferencesInText(query, books);
+  const [inText, ...others] = matches.map(
+    ({ ref: { book, chapter, verse, endChapter, endVerse } }) => ({
+      book,
+      chapter,
+      verse,
+      endChapter,
+      endVerse,
+    })
+  );
+  if (inText) {
+    // Numbers straight after it were meant as part of it, so say they
+    // weren't read rather than drop them.
+    const leftOut = /^\s*[,;]\s*\d[\d:.,\s–—-]*/
+      .exec(query.slice(matches[0]!.end))?.[0]
+      .trim();
+    return {
+      candidates: [[inText]],
+      others,
+      inSentence: true,
+      ...(leftOut ? { leftOut } : {}),
+    };
+  }
+
+  // A book on its own is its first chapter; the caller adds a note saying how
+  // to ask for the rest. Only a book's full name, id or listed abbreviation
+  // counts, since a word that starts a name is more likely just a word ("Son"
+  // isn't Song of Solomon). Books outside the 66 that the translation doesn't
+  // have are skipped too, so "man" (the Prayer of Manasseh's abbreviation)
+  // isn't refused as a missing book.
+  const split = splitTypedVerseReference(query);
+  if (split && !split.chapterStr) {
+    return {
+      candidates: matchTypedBookName(split.bookQuery, books, {
+        exact: true,
+      })
+        .filter(({ bookId, book }) => book || getBookChapterCount(bookId))
+        .map(({ bookId, book }) => [
+          { book: bookId, chapter: book?.firstChapterNumber ?? 1 },
+        ]),
+      others: [],
+      bookOnly: true,
+    };
+  }
+  return { candidates: [], others: [] };
 }
 
-export type Ref = [string, string, number, string | null];
+/**
+ * One section of a passage: a run of whole chapters, or verses starting in
+ * one chapter.
+ */
+export interface PassageSection {
+  chapter: number;
+  /** The last chapter of a run of whole chapters ("Romans 1-16"). */
+  endChapter?: number;
+  /**
+   * The verses: "16", "16-18", a list ("3-8,20"), or a range into a later
+   * chapter ("38-9:2"). Null for whole chapters.
+   */
+  verses: string | null;
+}
 
-export function makeResultId(
+/**
+ * A passage of one translation, as a result id names it. Its first section is
+ * inline; a list that names other chapters ("John 3:16-18, 4:1") puts the
+ * rest in `more`, in chapter order.
+ */
+export interface Passage extends PassageSection {
+  translation: string;
+  book: string;
+  more?: PassageSection[];
+}
+
+/** A passage read from a query, with anything the reader should know. */
+export interface ReadPassage {
+  passage: Passage;
+  note?: string;
+}
+
+const VERSE_ITEM = /\d+(?:-(?:\d+:)?\d+)?/.source;
+const VERSES_RE = new RegExp(`^${VERSE_ITEM}(?:,${VERSE_ITEM})*$`);
+const VERSE_ITEM_RE = /^(\d+)(?:-(?:(\d+):)?(\d+))?$/;
+const SECTION_RE = /^(\d+)(?:-(\d+))?(?::(.*))?$/;
+
+function sectionsOf(passage: Passage): PassageSection[] {
+  const { chapter, endChapter, verses, more = [] } = passage;
+  return [{ chapter, ...(endChapter ? { endChapter } : {}), verses }, ...more];
+}
+
+/** A section as a reference writes it: "3:16", "1-16", "8:38-9:2". */
+function sectionNumbers({ chapter, endChapter, verses }: PassageSection) {
+  return `${chapter}${endChapter ? "-" + endChapter : ""}${verses ? ":" + verses : ""}`;
+}
+
+/** The passage's numbers as a reference writes them: "3:16", "3:16-18; 4:1". */
+function passageNumbers(passage: Passage): string {
+  return sectionsOf(passage).map(sectionNumbers).join("; ");
+}
+
+/** A part of a passage, from and to [chapter, verse] (inclusive). */
+interface PassageRange {
+  from: [number, number];
+  to: [number, number];
+  /** The verses as written ("99", "120-130"), for notes; none for whole chapters. */
+  item?: string;
+}
+
+function passageRanges(passage: Passage): PassageRange[] {
+  return sectionsOf(passage).flatMap(({ chapter, endChapter, verses }) => {
+    if (verses === null) {
+      return [{ from: [chapter, 0], to: [endChapter ?? chapter, Infinity] }];
+    }
+    return verses.split(",").map((item) => {
+      const [, start = "", toChapter, end = start] =
+        VERSE_ITEM_RE.exec(item) ?? [];
+      return {
+        from: [chapter, Number(start)],
+        to: [toChapter ? Number(toChapter) : chapter, Number(end)],
+        item,
+      } satisfies PassageRange;
+    });
+  });
+}
+
+/** Every chapter the passage covers, in order. */
+function passageChapters(passage: Passage): number[] {
+  const chapters = new Set<number>();
+  for (const { from, to } of passageRanges(passage)) {
+    for (let chapter = from[0]; chapter <= to[0]; chapter++) {
+      chapters.add(chapter);
+    }
+  }
+  return [...chapters].sort((a, b) => a - b);
+}
+
+/**
+ * Throws, with a message for the reader, when the translation doesn't have
+ * the passage's book or chapters, or part of the passage ends before it
+ * starts.
+ */
+function checkPassage(passage: Passage, books: TranslationBook[]): void {
+  const book = books.find(({ id }) => id === passage.book);
+  const name = contentBookName(passage.book, books);
+  if (!book) {
+    throw new Error(`${passage.translation} does not include ${name}.`);
+  }
+  const ranges = passageRanges(passage);
+  const backwards = ranges.some(
+    ({ from: [fromChapter, fromVerse], to: [toChapter, toVerse] }) =>
+      toChapter < fromChapter ||
+      (toChapter === fromChapter && toVerse < fromVerse)
+  );
+  if (backwards) {
+    throw new Error(
+      `${name} ${passageNumbers(passage)} ends before it starts.`
+    );
+  }
+  // Checked on the ends rather than every chapter, so a hand-typed id like
+  // "1-999999999" is refused before anything counts through it.
+  const outside = ranges.some(
+    ({ from, to }) =>
+      !bookHasChapter(book, from[0]) || !bookHasChapter(book, to[0])
+  );
+  if (outside) {
+    const count = book.numberOfChapters;
+    throw new Error(`${name} has ${count} chapter${count === 1 ? "" : "s"}.`);
+  }
+}
+
+function verseItem(p: PassageNumbers): string {
+  if (p.endChapter !== undefined && p.endChapter !== p.chapter) {
+    return `${p.verse}-${p.endChapter}:${p.endVerse}`;
+  }
+  return p.endVerse !== undefined && p.endVerse !== p.verse
+    ? `${p.verse}-${p.endVerse}`
+    : `${p.verse}`;
+}
+
+/**
+ * Whether verses `a` include all of `b` and more, both starting in the same
+ * chapter ("16-18" covers "16"). Equal items don't cover each other, so a
+ * repeat is kept once.
+ */
+function covers(a: PassageNumbers, b: PassageNumbers): boolean {
+  const end = (p: PassageNumbers) =>
+    p.endChapter !== undefined && p.endChapter !== p.chapter
+      ? [p.endChapter, p.endVerse ?? 0]
+      : [p.chapter, p.endVerse ?? p.verse ?? 0];
+  const [aEndChapter = 0, aEndVerse = 0] = end(a);
+  const [bEndChapter = 0, bEndVerse = 0] = end(b);
+  const reachesEnd =
+    aEndChapter > bEndChapter ||
+    (aEndChapter === bEndChapter && aEndVerse >= bEndVerse);
+  const sameItem =
+    a.verse === b.verse &&
+    aEndChapter === bEndChapter &&
+    aEndVerse === bEndVerse;
+  return (a.verse ?? 0) <= (b.verse ?? 0) && reachesEnd && !sameItem;
+}
+
+/**
+ * The passage a query's parts name, checked against the translation's books
+ * (see {@link checkPassage}). Sections are put in chapter order, and each
+ * chapter's verses in order without repeats.
+ */
+function toPassage(
   translation: string,
-  book: string,
-  chapter: number,
-  verses: string | null
-): string {
-  // Keep it simple and parseable
-  return `${translation}:${book}:${chapter}:${verses ?? ""}`;
+  parts: PassageNumbers[],
+  books: TranslationBook[]
+): Passage {
+  const wholeChapters: PassageSection[] = [];
+  const versesByChapter = new Map<number, PassageNumbers[]>();
+  for (const part of parts) {
+    if (part.verse === undefined) {
+      const crosses =
+        part.endChapter !== undefined && part.endChapter !== part.chapter;
+      const repeated = wholeChapters.some(
+        (s) =>
+          s.chapter === part.chapter &&
+          (s.endChapter ?? s.chapter) === (part.endChapter ?? part.chapter)
+      );
+      if (repeated) continue;
+      wholeChapters.push({
+        chapter: part.chapter,
+        ...(crosses ? { endChapter: part.endChapter } : {}),
+        verses: null,
+      });
+    } else {
+      versesByChapter.set(part.chapter, [
+        ...(versesByChapter.get(part.chapter) ?? []),
+        part,
+      ]);
+    }
+  }
+  const verseSections = [...versesByChapter].map(([chapter, inChapter]) => ({
+    chapter,
+    verses: [
+      ...new Set(
+        inChapter
+          .filter((p) => !inChapter.some((other) => covers(other, p)))
+          .sort((a, b) => (a.verse ?? 0) - (b.verse ?? 0))
+          .map(verseItem)
+      ),
+    ].join(","),
+  }));
+  const wholeFirst = (s: PassageSection) => (s.verses === null ? 0 : 1);
+  const [first, ...more] = [...wholeChapters, ...verseSections].sort(
+    (a, b) => a.chapter - b.chapter || wholeFirst(a) - wholeFirst(b)
+  );
+
+  const passage: Passage = {
+    translation,
+    book: parts[0]!.book,
+    ...first!,
+    ...(more.length > 0 ? { more } : {}),
+  };
+  checkPassage(passage, books);
+  return passage;
 }
 
-export function parseResultId(resultId: string): Ref {
-  const parts = [...resultId.split(/:/, 4), "", "", "", ""].slice(0, 4);
-  const [t = "", b = "", c = "", v] = parts;
-  return [t, b, parseInt(c, 10), v || null];
+/**
+ * A passage's result id: "BSB:JHN:3:16-18". A passage with several sections
+ * separates them with ";" ("BSB:JHN:3:16-18;4:1").
+ */
+export function makeResultId(passage: Passage): string {
+  const { translation, book, chapter, endChapter, verses, more } = passage;
+  if (more?.length) {
+    return `${translation}:${book}:${sectionsOf(passage).map(sectionNumbers).join(";")}`;
+  }
+  return `${translation}:${book}:${chapter}${endChapter ? "-" + endChapter : ""}:${verses ?? ""}`;
+}
+
+const RESULT_ID_RE = /^([^:]+):([^:]+):(.+)$/;
+
+/**
+ * Reads a result id from {@link makeResultId}, including the older forms
+ * without a chapter range or a trailing colon ("BSB:JHN:3").
+ */
+export function parseResultId(resultId: string): Passage {
+  const notAnId = () =>
+    new Error(`"${resultId}" is not a result id from getBibleReference().`);
+  const match = RESULT_ID_RE.exec(resultId.trim());
+  if (!match) throw notAnId();
+  const [, translation = "", book = "", location = ""] = match;
+  const sections = location.split(";").map((text) => {
+    const section = SECTION_RE.exec(text);
+    const verses = section?.[3] || null;
+    if (!section || (verses && !VERSES_RE.test(verses))) throw notAnId();
+    const [, chapter = "", endChapter] = section;
+    return {
+      chapter: Number(chapter),
+      ...(endChapter ? { endChapter: Number(endChapter) } : {}),
+      verses,
+    };
+  });
+  const [first, ...more] = sections;
+  return {
+    translation,
+    book,
+    ...first!,
+    ...(more.length > 0 ? { more } : {}),
+  };
 }
 
 export function chapterUrl(
@@ -232,13 +642,8 @@ export function seedBibleUrl(
   return `${SEED_BIBLE_BASE}/${encodeURIComponent(translation)}/${encodeURIComponent(book)}/${chapter}`;
 }
 
-export function passageTitle(
-  translation: string,
-  book: string,
-  chapter: number,
-  verses: string | null
-): string {
-  return `${book} ${chapter}${verses ? ":" + verses : ""} (${translation})`;
+export function passageTitle(passage: Passage): string {
+  return `${passage.book} ${passageNumbers(passage)} (${passage.translation})`;
 }
 
 /**
@@ -263,38 +668,119 @@ export async function resolveTranslationId(
 }
 
 /**
- * Parses a passage reference such as "John 3:16" or "Gen 1:1-3 WEB".
+ * Reads the passages a query names, such as "John 3:16", "Ps 23 WEB" or
+ * "What does Jude 3 mean?", using the app's reference parser with the
+ * translation's own book names. Gives every book a shortened name could mean
+ * ("Phil 1" is Philippians 1 or Philemon 1), and none when the query names no
+ * passage.
+ *
+ * Throws, with a message for the reader, when the translation doesn't have
+ * the book or the chapters.
  *
  * @param translation An API translation id to use instead of picking one from the query.
  */
-export async function parseQueryToRef(
+export async function parseQueryToPassages(
   apiBase: string,
   query: string,
   translation?: string
-): Promise<Ref | null> {
-  const m = REF_RE.exec(query);
-  if (!m || !m.groups) return null;
-
-  translation ??= chooseTranslation(query);
-  const bookRaw = (m.groups.book ?? "").trim();
-  const chapter = parseInt(m.groups.chapter ?? "", 10);
-  const verses = m.groups.verses ?? null;
-
-  // If user already provided a 3-letter ID (GEN/JHN/etc.), accept it.
-  if (/^[A-Za-z]{3}$/.test(bookRaw)) {
-    return [translation, bookRaw.toUpperCase(), chapter, verses];
+): Promise<ReadPassage[]> {
+  let { translation: named, rest } = takeTranslationName(query);
+  const lastWord = named ? null : trailingWord(rest);
+  if (lastWord) {
+    const id = await resolveTranslationId(apiBase, lastWord.word);
+    if (id) {
+      named = id;
+      rest = lastWord.before;
+    } else if (
+      !translation &&
+      (await namesUnknownTranslation(apiBase, lastWord))
+    ) {
+      // "John 3:16 KJV": read in another translation, the reader would get
+      // the wrong text without knowing it.
+      throw new Error(await unknownTranslationMessage(apiBase, lastWord.word));
+    }
   }
+  const translationId = translation ?? named ?? DEFAULT_TRANSLATION;
+  const books = await getBooks(apiBase, translationId);
+  const found = findPassages(rest, books);
 
-  // Otherwise map from book name -> id using API book metadata.
-  // Using BSB book list is generally fine because IDs are standard across translations.
-  // Fall back to the translation's own book names (e.g. "Juan" in a Spanish translation).
-  let bookId = (await getBooksMap(apiBase, "BSB"))[norm(bookRaw)];
-  if (!bookId && translation !== "BSB") {
-    bookId = (await getBooksMap(apiBase, translation))[norm(bookRaw)];
+  const othersNote =
+    [
+      found.leftOut
+        ? `"${found.leftOut}" was not understood and was left out.`
+        : "",
+      found.others.length > 0
+        ? `Also mentions ${new Intl.ListFormat("en").format(
+            found.others.map((other) => formatContentReference(other, books))
+          )}; ask for ${found.others.length === 1 ? "it" : "them"} separately.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
+
+  // A short name can fit a book that doesn't have the passage ("Phil 1-3"
+  // fits Philemon, which has one chapter), so keep the books it fits and only
+  // fail when none do.
+  const read: ReadPassage[] = [];
+  let firstError: unknown;
+  for (const parts of found.candidates) {
+    let passage: Passage;
+    try {
+      passage = toPassage(translationId, parts, books);
+    } catch (err) {
+      firstError ??= err;
+      continue;
+    }
+    const book = books.find(({ id }) => id === passage.book)!;
+    if (found.bookOnly && book.numberOfChapters > 1) {
+      const name = contentBookName(book.id, books);
+      const last = book.firstChapterNumber + book.numberOfChapters - 1;
+      read.push({
+        passage,
+        note: `${name} has ${book.numberOfChapters} chapters; this is chapter ${passage.chapter}. For the whole book, ask for "${name} ${book.firstChapterNumber}-${last}".`,
+      });
+    } else {
+      read.push(othersNote ? { passage, note: othersNote } : { passage });
+    }
   }
-  if (!bookId) return null;
+  if (read.length === 0 && firstError) throw firstError;
+  return read;
+}
 
-  return [translation, bookId, chapter, verses];
+/**
+ * Reads the one passage a query names, or null when it names none. Throws,
+ * with a message for the reader, when it could mean more than one book.
+ */
+export async function parseQueryToPassage(
+  apiBase: string,
+  query: string,
+  translation?: string
+): Promise<ReadPassage | null> {
+  const found = await parseQueryToPassages(apiBase, query, translation);
+  if (found.length <= 1) return found[0] ?? null;
+
+  const books = await getBooks(apiBase, found[0]!.passage.translation);
+  const options = found.map(
+    ({ passage }) =>
+      `${contentBookName(passage.book, books)} ${passageNumbers(passage)}`
+  );
+  throw new Error(
+    `"${query.trim()}" could mean ${new Intl.ListFormat("en", { type: "disjunction" }).format(options)}. Use the full book name.`
+  );
+}
+
+/**
+ * " Did you mean John?" when the query's book looks like a typo of a real
+ * book ("JHM 3"), for adding to a "could not interpret" message.
+ */
+export function closestBookHint(query: string): string {
+  const typedBook = splitTypedVerseReference(
+    takeTranslationName(query).rest
+  )?.bookQuery;
+  // A book that's already right ("John 1-2:3") needs no suggestion.
+  if (!typedBook || matchTypedBookName(typedBook).length > 0) return "";
+  const bookId = findClosestBookId(typedBook);
+  return bookId ? ` Did you mean ${contentBookName(bookId, undefined)}?` : "";
 }
 
 export function simpleChapterUrl(
@@ -352,29 +838,93 @@ export function simpleChapterVerses(
     });
 }
 
-export function extractVerses(
-  simpleChapterJson: unknown,
-  verseRange: string | null
-): string {
-  let start: number | null = null;
-  let end: number | null = null;
-  if (verseRange) {
-    if (verseRange.includes("-")) {
-      const [a = "", b = ""] = verseRange.split("-", 2);
-      start = parseInt(a, 10);
-      end = parseInt(b, 10);
-    } else {
-      start = end = parseInt(verseRange, 10);
+/**
+ * The passage's verses, numbered ("16. For God so loved…"), with the chapter
+ * too when it covers more than one ("9:1. I speak the truth…"). Downloads
+ * each chapter it covers.
+ *
+ * Listed verses past the end of their chapter ("John 3:16, 99") are left out,
+ * with a note saying so. They're checked against the downloaded chapter, not
+ * a table of verse counts, since translations number some chapters
+ * differently.
+ */
+export async function fetchPassageText(
+  apiBase: string,
+  passage: Passage
+): Promise<{ text: string; note?: string }> {
+  // An id can be typed by hand, so check it before downloading a chapter
+  // for every number in it.
+  const books = await getBooks(apiBase, passage.translation);
+  checkPassage(passage, books);
+  const ranges = passageRanges(passage);
+  const chapterNumbers = passageChapters(passage);
+
+  let chapterJson: unknown[];
+  try {
+    chapterJson = await Promise.all(
+      chapterNumbers.map((chapter) =>
+        fetchSimpleChapterJson(
+          apiBase,
+          passage.translation,
+          passage.book,
+          chapter
+        )
+      )
+    );
+  } catch (err) {
+    // Cloudflare limits how many requests the worker can make while
+    // answering one, and each chapter is one.
+    if (err instanceof Error && /too many subrequests/i.test(err.message)) {
+      throw new Error(
+        `${passageTitle(passage)} covers ${chapterNumbers.length} chapters, more than can be downloaded at once. Ask for fewer chapters.`
+      );
     }
+    throw err;
   }
+  const versesOf = new Map(
+    chapterNumbers.map((chapter, i) => [
+      chapter,
+      simpleChapterVerses(chapterJson[i]),
+    ])
+  );
 
-  const lines: string[] = [];
-  for (const item of simpleChapterVerses(simpleChapterJson)) {
-    const num = item.number;
-    if (start !== null && (num < start || num > (end as number))) continue;
+  const isWithin = (chapter: number, verse: number) =>
+    ranges.some(
+      ({ from: [fromChapter, fromVerse], to: [toChapter, toVerse] }) =>
+        (chapter > fromChapter ||
+          (chapter === fromChapter && verse >= fromVerse)) &&
+        (chapter < toChapter || (chapter === toChapter && verse <= toVerse))
+    );
+  const showChapter = chapterNumbers.length > 1;
+  const text = chapterNumbers
+    .flatMap((chapter) =>
+      (versesOf.get(chapter) ?? [])
+        .filter(({ number }) => isWithin(chapter, number))
+        .map(
+          ({ number, text }) =>
+            `${showChapter ? `${chapter}:` : ""}${number}. ${text.trim()}`
+        )
+    )
+    .join("\n")
+    .trim();
+  if (!text) return { text };
 
-    lines.push(`${num}. ${item.text.trim()}`);
-  }
-
-  return lines.join("\n").trim();
+  const name = contentBookName(passage.book, books);
+  const notes = chapterNumbers.flatMap((chapter) => {
+    const lastVerse = Math.max(
+      0,
+      ...(versesOf.get(chapter) ?? []).map(({ number }) => number)
+    );
+    const pastEnd = ranges
+      .filter(
+        ({ from, item }) => item && from[0] === chapter && from[1] > lastVerse
+      )
+      .map(({ item }) => item!);
+    if (pastEnd.length === 0) return [];
+    const plural = pastEnd.length > 1 || pastEnd[0]!.includes("-");
+    return [
+      `${name} ${chapter} has ${lastVerse} verses, so ${new Intl.ListFormat("en").format(pastEnd)} ${plural ? "were" : "was"} left out.`,
+    ];
+  });
+  return notes.length > 0 ? { text, note: notes.join(" ") } : { text };
 }

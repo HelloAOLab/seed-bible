@@ -181,10 +181,11 @@ export async function getVerseOfTheDay(
           })
           .join("\n");
 
+  const passage = { translation, book, chapter, verses: verseRange };
   return {
     date,
-    id: makeResultId(translation, book, chapter, verseRange),
-    title: passageTitle(translation, book, chapter, verseRange),
+    id: makeResultId(passage),
+    title: passageTitle(passage),
     text,
     ...(text === null
       ? {
