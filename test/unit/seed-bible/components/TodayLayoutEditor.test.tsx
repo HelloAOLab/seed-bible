@@ -528,6 +528,14 @@ describe("Today screen editor", () => {
   describe("dragging a section", () => {
     const ROW = 100;
     const HEIGHT = 80;
+    const PANE_HEIGHT = 600;
+    /** Set by a test that needs the editor in a pane that scrolls. */
+    let scrollPane: HTMLElement | null = null;
+
+    afterEach(() => {
+      scrollPane = null;
+      vi.useRealTimers();
+    });
 
     /**
      * jsdom lays nothing out, so each section (and the church group's
@@ -539,6 +547,19 @@ describe("Today screen editor", () => {
         HTMLElement.prototype,
         "getBoundingClientRect"
       ).mockImplementation(function (this: HTMLElement) {
+        if (this === scrollPane) {
+          return {
+            top: 0,
+            bottom: PANE_HEIGHT,
+            left: 0,
+            right: 400,
+            width: 400,
+            height: PANE_HEIGHT,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          } as DOMRect;
+        }
         const placed = Array.from(
           document.querySelectorAll<HTMLElement>("[data-today-drag-id]")
         );
@@ -569,7 +590,12 @@ describe("Today screen editor", () => {
           : element.getAttribute("data-today-drag-id")
       );
 
-    function pointer(type: string, target: EventTarget, clientY: number) {
+    function pointer(
+      type: string,
+      target: EventTarget,
+      clientY: number,
+      pointerType = "mouse"
+    ) {
       const event = new MouseEvent(type, {
         bubbles: true,
         cancelable: true,
@@ -579,7 +605,7 @@ describe("Today screen editor", () => {
       });
       Object.defineProperties(event, {
         pointerId: { value: 1 },
-        pointerType: { value: "mouse" },
+        pointerType: { value: pointerType },
       });
       act(() => {
         target.dispatchEvent(event);
@@ -704,6 +730,113 @@ describe("Today screen editor", () => {
       press(section("Keep reading"));
 
       expect(barText()).toBe("Search | Seed Bible · 1 of 5");
+    });
+
+    describe("near the top or bottom of the screen", () => {
+      let frames: FrameRequestCallback[] = [];
+
+      /** Puts the editor in a 600px pane holding 2000px, scrolled to `scrollTop`. */
+      function scrollingPane(scrollTop: number): HTMLElement {
+        const pane = container;
+        let top = scrollTop;
+        pane.style.overflowY = "auto";
+        Object.defineProperties(pane, {
+          scrollHeight: { configurable: true, value: 2000 },
+          clientHeight: { configurable: true, value: PANE_HEIGHT },
+          scrollTop: {
+            configurable: true,
+            get: () => top,
+            set: (value: number) => {
+              top = Math.max(0, Math.min(value, 2000 - PANE_HEIGHT));
+            },
+          },
+        });
+        scrollPane = pane;
+        return pane;
+      }
+
+      beforeEach(() => {
+        frames = [];
+        vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+          frames.push(cb);
+          return frames.length;
+        });
+        vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      });
+
+      function runFrames(count: number) {
+        for (let i = 0; i < count; i++) {
+          const pendingFrames = frames;
+          frames = [];
+          act(() => {
+            for (const frame of pendingFrames) {
+              frame(0);
+            }
+          });
+        }
+      }
+
+      /** Picks a section up with a finger: a press held still for a moment. */
+      function holdWithFinger(name: string) {
+        const element = section(name);
+        const middle = element.getBoundingClientRect().top + HEIGHT / 2;
+        pointer("pointerdown", element, middle, "touch");
+        act(() => {
+          vi.advanceTimersByTime(300);
+        });
+        expect(shownOrder()).toContain("_");
+      }
+
+      it("scrolls down while a finger holds a section at the bottom", () => {
+        renderEditor();
+        const pane = scrollingPane(0);
+        holdWithFinger("Search");
+
+        pointer("pointermove", window, PANE_HEIGHT - 10, "touch");
+        runFrames(5);
+        const afterFive = pane.scrollTop;
+        expect(afterFive).toBeGreaterThan(0);
+
+        // It keeps going while the finger stays put.
+        runFrames(5);
+        expect(pane.scrollTop).toBeGreaterThan(afterFive);
+
+        // And stops once the finger moves back toward the middle.
+        pointer("pointermove", window, PANE_HEIGHT / 2, "touch");
+        runFrames(5);
+        const stopped = pane.scrollTop;
+        runFrames(5);
+        expect(pane.scrollTop).toBe(stopped);
+      });
+
+      it("scrolls up while a finger holds a section at the top", () => {
+        renderEditor();
+        const pane = scrollingPane(500);
+        holdWithFinger("Search");
+
+        pointer("pointermove", window, 10, "touch");
+        runFrames(5);
+
+        expect(pane.scrollTop).toBeLessThan(500);
+      });
+
+      it("starts scrolling sooner for a finger than for a mouse", () => {
+        renderEditor();
+        const pane = scrollingPane(0);
+        // 80px from the bottom: inside a finger's edge but not a mouse's.
+        const y = PANE_HEIGHT - 80;
+
+        grab("Search", y);
+        runFrames(3);
+        expect(pane.scrollTop).toBe(0);
+        pointer("pointerup", window, y);
+
+        holdWithFinger("Search");
+        pointer("pointermove", window, y, "touch");
+        runFrames(3);
+        expect(pane.scrollTop).toBeGreaterThan(0);
+      });
     });
 
     it("puts a section back with Escape", () => {

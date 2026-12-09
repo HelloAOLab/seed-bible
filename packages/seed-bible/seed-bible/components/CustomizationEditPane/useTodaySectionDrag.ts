@@ -22,6 +22,8 @@ const LONG_PRESS_MS = 300;
 const LONG_PRESS_SLOP_PX = 8;
 /** Near this close to the top or bottom of the scrolling pane, a drag scrolls it. */
 const AUTO_SCROLL_EDGE_PX = 56;
+/** Wider for a finger, which can't reach the screen's very edge and covers what's under it. */
+const AUTO_SCROLL_EDGE_TOUCH_PX = 96;
 const AUTO_SCROLL_MAX_STEP_PX = 14;
 
 export interface TodaySectionDrag {
@@ -63,6 +65,9 @@ interface Active {
   movesBuiltIn: boolean;
   target: number;
   lastClientY: number;
+  /** What scrolls when the section is held near its top or bottom. */
+  scroller: HTMLElement | null;
+  edge: number;
 }
 
 function slotDragId(slot: TodayLayoutSlot): string {
@@ -105,6 +110,24 @@ function findScrollParent(element: HTMLElement): HTMLElement | null {
 function swallowClick(event: MouseEvent) {
   event.stopPropagation();
   event.preventDefault();
+}
+
+/**
+ * The part of `scroller` that's on screen: on a phone the browser's own bars
+ * and the keyboard can cover its ends, which then can't be reached.
+ */
+function visibleBox(scroller: HTMLElement): { top: number; bottom: number } {
+  const viewport = window.visualViewport;
+  const screenTop = viewport?.offsetTop ?? 0;
+  const screenBottom = screenTop + (viewport?.height ?? window.innerHeight);
+  if (scroller === document.scrollingElement) {
+    return { top: screenTop, bottom: screenBottom };
+  }
+  const box = scroller.getBoundingClientRect();
+  return {
+    top: Math.max(box.top, screenTop),
+    bottom: Math.min(box.bottom, screenBottom),
+  };
 }
 
 function prefersReducedMotion(): boolean {
@@ -234,6 +257,11 @@ export function useTodaySectionDrag(options: {
       movesBuiltIn: all[from]!.kind === "personal",
       target: from,
       lastClientY: state.startY,
+      scroller: findScrollParent(state.element),
+      edge:
+        state.pointerType === "touch"
+          ? AUTO_SCROLL_EDGE_TOUCH_PX
+          : AUTO_SCROLL_EDGE_PX,
     };
     lastTops.current = tops;
     document.body.classList.add("sb-today-editor-dragging");
@@ -256,29 +284,27 @@ export function useTodaySectionDrag(options: {
 
   useEffect(() => {
     let frame = 0;
-    let scroller: HTMLElement | null = null;
 
-    // Scrolls the pane while a held section is near its top or bottom edge.
+    // Scrolls the pane while a held section is near its top or bottom edge,
+    // faster the closer it gets, for as long as it's held there.
     const autoScroll = () => {
       frame = 0;
       const state = active.current;
+      const scroller = state?.scroller;
       if (!state || !scroller) {
         return;
       }
-      const box =
-        scroller === document.scrollingElement
-          ? { top: 0, bottom: window.innerHeight }
-          : scroller.getBoundingClientRect();
+      const box = visibleBox(scroller);
       const y = state.lastClientY;
+      const { edge } = state;
       let step = 0;
-      if (y < box.top + AUTO_SCROLL_EDGE_PX) {
+      if (y < box.top + edge) {
         step = -Math.ceil(
-          ((box.top + AUTO_SCROLL_EDGE_PX - y) / AUTO_SCROLL_EDGE_PX) *
-            AUTO_SCROLL_MAX_STEP_PX
+          Math.min(1, (box.top + edge - y) / edge) * AUTO_SCROLL_MAX_STEP_PX
         );
-      } else if (y > box.bottom - AUTO_SCROLL_EDGE_PX) {
+      } else if (y > box.bottom - edge) {
         step = Math.ceil(
-          ((y - (box.bottom - AUTO_SCROLL_EDGE_PX)) / AUTO_SCROLL_EDGE_PX) *
+          Math.min(1, (y - (box.bottom - edge)) / edge) *
             AUTO_SCROLL_MAX_STEP_PX
         );
       }
@@ -305,7 +331,6 @@ export function useTodaySectionDrag(options: {
           }
         } else if (distance > DRAG_THRESHOLD_PX) {
           cancelPending();
-          scroller = findScrollParent(waiting.element);
           begin(waiting);
         }
       }
