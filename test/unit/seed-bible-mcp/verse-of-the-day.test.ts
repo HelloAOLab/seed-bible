@@ -127,7 +127,8 @@ describe("getVerseOfTheDay()", () => {
       text: "A joyful heart is good medicine, but a broken spirit dries up the bones.",
       categories: ["joy"],
       url: `${apiBase}/BSB/PRO/17.json`,
-      seedBibleUrl: "https://seedbible.org/BSB/PRO/17",
+      seedBibleUrl:
+        "https://seedbible.org/?translation=BSB&book=PRO&chapter=17&verse=22",
       metadata: {
         translation: "BSB",
         book: "PRO",

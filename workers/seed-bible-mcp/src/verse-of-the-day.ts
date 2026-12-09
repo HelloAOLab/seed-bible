@@ -12,9 +12,9 @@ import {
   makeResultId,
   missingBookMessage,
   passageTitle,
-  seedBibleUrl,
   simpleChapterVerses,
 } from "./bible";
+import { seedBibleLinks } from "./seed-bible-link";
 
 /**
  * A verse (or short passage) in the verse-of-the-day dataset.
@@ -213,7 +213,7 @@ export async function getVerseOfTheDay(
       ? {}
       : {
           url: chapterUrl(apiBase, translation, book, chapter),
-          seedBibleUrl: seedBibleUrl(translation, book, chapter),
+          seedBibleUrl: seedBibleLinks(passage, { translation })[0]!.url,
         }),
     metadata: {
       translation,

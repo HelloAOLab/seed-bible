@@ -610,33 +610,230 @@ describe("fetchVerse", () => {
 });
 
 describe("getSeedBibleLink", () => {
-  it("links to the whole chapter on Seed Bible", async () => {
-    expect(
-      await callJson("getSeedBibleLink", { reference: "John 3:16" })
-    ).toEqual({
-      title: "JHN 3:16 (AAB)",
-      url: "https://seedbible.org/AAB/JHN/3",
-      metadata: { translation: "AAB", book: "JHN", chapter: 3, verses: "16" },
-    });
+  /** The links for a reference, with any other settings. */
+  async function links(reference: string, settings: object = {}) {
+    return (await callJson("getSeedBibleLink", { reference, ...settings }))
+      .links;
+  }
+
+  async function url(reference: string, settings: object = {}) {
+    const [only, ...rest] = await links(reference, settings);
+    expect(rest).toEqual([]);
+    return only.url;
+  }
+
+  it("links to the verse in the integration reference’s form, leaving the translation to the app", async () => {
+    expect(await links("John 3:16")).toEqual([
+      {
+        reference: "John 3:16",
+        title: "JHN 3:16",
+        url: "https://seedbible.org/?book=JHN&chapter=3&verse=16",
+      },
+    ]);
+  });
+
+  it("highlights a range or a list of verses", async () => {
+    expect(await url("John 3:16-18")).toBe(
+      "https://seedbible.org/?book=JHN&chapter=3&verse=16-18"
+    );
+    expect(await url("1 Cor 15:3-8, 20")).toBe(
+      "https://seedbible.org/?book=1CO&chapter=15&verse=3-8,20"
+    );
+    expect(await url("Psalm 23")).toBe(
+      "https://seedbible.org/?book=PSA&chapter=23"
+    );
   });
 
   it("links in the translation the reference or parameter names", async () => {
-    const named = await callJson("getSeedBibleLink", {
-      reference: "Genesis 1 WEB",
-    });
-    expect(named.url).toBe("https://seedbible.org/ENGWEBP/GEN/1");
+    expect(await url("Genesis 1 WEB")).toBe(
+      "https://seedbible.org/?translation=ENGWEBP&book=GEN&chapter=1"
+    );
+    expect(await url("Juan 3", { translation: "spa_r09" })).toBe(
+      "https://seedbible.org/?translation=spa_r09&book=JHN&chapter=3"
+    );
+  });
 
-    const chosen = await callJson("getSeedBibleLink", {
-      reference: "Juan 3",
-      translation: "spa_r09",
-    });
-    expect(chosen.url).toBe("https://seedbible.org/spa_r09/JHN/3");
+  it("links to the licensed translations Seed Bible offers", async () => {
+    expect(await url("Romans 8:28", { translation: "nasb2020" })).toBe(
+      "https://seedbible.org/?translation=NASB2020&book=ROM&chapter=8&verse=28"
+    );
+    expect(await url("Ps 23 AMP")).toBe(
+      "https://seedbible.org/?translation=AMP&book=PSA&chapter=23"
+    );
+    expect(
+      await callError("fetchVerse", {
+        reference: "Romans 8:28",
+        translation: "NASB95",
+      })
+    ).toBe(
+      "NASB95 is licensed, so its text isn't in the Free Use Bible API. getSeedBibleLink() can still open it on Seed Bible."
+    );
+  });
+
+  it("sets the reader’s language, reading the reference in it", async () => {
+    expect(await url("Juan 3:16", { language: "es" })).toBe(
+      "https://seedbible.org/?book=JHN&chapter=3&verse=16&lang=es"
+    );
+    expect(await url("John 3:16", { language: "spa" })).toBe(
+      "https://seedbible.org/?book=JHN&chapter=3&verse=16&lang=es"
+    );
+    expect(await url("John 3:16", { language: "id" })).toBe(
+      "https://seedbible.org/?book=JHN&chapter=3&verse=16&lang=ind"
+    );
+  });
+
+  it("names the translation for a language Seed Bible’s menus aren’t in", async () => {
+    expect(await url("Ivan 3:16", { language: "hrv" })).toBe(
+      "https://seedbible.org/?translation=hrv_bib&book=JHN&chapter=3&verse=16"
+    );
+  });
+
+  it("refuses a language it doesn’t know", async () => {
+    expect(
+      await callError("getSeedBibleLink", {
+        reference: "John 3:16",
+        language: "Spanish",
+      })
+    ).toBe(
+      'Unknown language "Spanish". Use a language code such as "es" or "spa"; listTranslations() shows each translation’s language.'
+    );
+  });
+
+  it("puts each setting in its parameter", async () => {
+    expect(
+      await url("John 3", {
+        theme: "dark",
+        fontSize: "XL",
+        uiSize: "L",
+        keepScreenAwake: true,
+        settingsView: "display-and-theme",
+      })
+    ).toBe(
+      "https://seedbible.org/?book=JHN&chapter=3&app.themeId=dark&app.fontSize=XL&app.uiSize=L&app.keepScreenAwake=true&settingsView=display-and-theme"
+    );
+  });
+
+  it("joins a shared session from its id or its share link", async () => {
+    const expected =
+      "https://seedbible.org/?book=JHN&chapter=3&sessionId=session-6ace2ad9";
+    expect(await url("John 3", { sessionId: "session-6ace2ad9" })).toBe(
+      expected
+    );
+    expect(
+      await url("John 3", {
+        sessionId:
+          "https://seedbible.org/en/AAB/john/3?sessionId=session-6ace2ad9",
+      })
+    ).toBe(expected);
+    expect(
+      await callError("getSeedBibleLink", {
+        reference: "John 3",
+        sessionId: "https://seedbible.org/en/AAB/john/3",
+      })
+    ).toBe(
+      "That isn’t a shared reading session. Copy the link from the session’s share button, or pass its session id."
+    );
+  });
+
+  it("gives an iframe to embed the passage", async () => {
+    expect(await links("John 3", { embed: true, theme: "light" })).toEqual([
+      {
+        reference: "John 3",
+        title: "JHN 3",
+        url: "https://seedbible.org/?book=JHN&chapter=3&app.themeId=light&embed=minimal",
+        iframe: [
+          "<iframe",
+          '  src="https://seedbible.org/?book=JHN&amp;chapter=3&amp;app.themeId=light&amp;embed=minimal"',
+          '  title="JHN 3 on Seed Bible"',
+          '  width="100%"',
+          '  height="600"',
+          '  style="border: 0"',
+          "></iframe>",
+        ].join("\n"),
+      },
+    ]);
+  });
+
+  it("installs extensions, from Seed Bible or an extension set", async () => {
+    expect(
+      await url("John 3", { extensions: ["compare-extension", "word-study"] })
+    ).toBe(
+      "https://seedbible.org/?book=JHN&chapter=3&autoinstall-compare-extension=true&autoinstall-word-study=true"
+    );
+    expect(
+      await url("John 3", {
+        extensions: ["my-extension"],
+        extensionSet: "https://example.org/extensions/set.json",
+      })
+    ).toBe(
+      "https://seedbible.org/?book=JHN&chapter=3&extensionSet=https%3A%2F%2Fexample.org%2Fextensions%2Fset.json&autoinstall-my-extension=true"
+    );
+    expect(
+      (
+        await call("getSeedBibleLink", {
+          reference: "John 3",
+          extensionSet: "http://example.org/set.json",
+        })
+      ).isError
+    ).toBe(true);
+  });
+
+  it("gives one link for each reference", async () => {
+    expect(await links("John 3:16; Romans 8:28\nJude 3")).toEqual([
+      {
+        reference: "John 3:16",
+        title: "JHN 3:16",
+        url: "https://seedbible.org/?book=JHN&chapter=3&verse=16",
+      },
+      {
+        reference: "Romans 8:28",
+        title: "ROM 8:28",
+        url: "https://seedbible.org/?book=ROM&chapter=8&verse=28",
+      },
+      {
+        reference: "Jude 3",
+        title: "JUD 1:3",
+        url: "https://seedbible.org/?book=JUD&chapter=1&verse=3",
+      },
+    ]);
+  });
+
+  it("gives one link for each chapter a verse list names", async () => {
+    expect(await links("John 3:16-18, 4:1")).toEqual([
+      {
+        reference: "John 3:16-18, 4:1",
+        title: "JHN 3:16-18",
+        url: "https://seedbible.org/?book=JHN&chapter=3&verse=16-18",
+      },
+      {
+        reference: "John 3:16-18, 4:1",
+        title: "JHN 4:1",
+        url: "https://seedbible.org/?book=JHN&chapter=4&verse=1",
+      },
+    ]);
+  });
+
+  it("explains a reference it can’t read alongside the links it could make", async () => {
+    expect(await links("John 3:16; the Gospels")).toEqual([
+      {
+        reference: "John 3:16",
+        title: "JHN 3:16",
+        url: "https://seedbible.org/?book=JHN&chapter=3&verse=16",
+      },
+      {
+        reference: "the Gospels",
+        error: 'Could not interpret "the Gospels" as a Bible reference.',
+      },
+    ]);
   });
 
   it("explains text that isn’t a reference", async () => {
     expect(
       await callError("getSeedBibleLink", { reference: "the Gospels" })
     ).toBe('Could not interpret "the Gospels" as a Bible reference.');
+    expect(await callError("getSeedBibleLink", { reference: " ; " })).toBe(
+      "Give a Bible reference to link to."
+    );
   });
 });
 
@@ -951,8 +1148,9 @@ describe("reading references", () => {
       (await callJson("fetchVerse", { reference: "Hebrews 11:1" })).text
     ).toBe(HEBREWS_11_1);
     expect(
-      (await callJson("getSeedBibleLink", { reference: "Hebrews 11:1" })).url
-    ).toBe("https://seedbible.org/AAB/HEB/11");
+      (await callJson("getSeedBibleLink", { reference: "Hebrews 11:1" }))
+        .links[0].url
+    ).toBe("https://seedbible.org/?book=HEB&chapter=11&verse=1");
   });
 
   it("only takes a translation name written as a word of its own", async () => {
@@ -1108,18 +1306,26 @@ describe("reading references", () => {
     ]);
   });
 
-  it("links to the first chapter of a passage across chapters", async () => {
+  it("links to the first chapter of a passage across chapters, saying where it ends", async () => {
+    const note = (end: string) =>
+      `Seed Bible shows one chapter at a time, so this link opens Romans 8. The passage continues to Romans ${end}.`;
     expect(
       await callJson("getSeedBibleLink", { reference: "Romans 8:38-9:2" })
     ).toEqual({
-      title: "ROM 8:38-9:2 (AAB)",
-      url: "https://seedbible.org/AAB/ROM/8",
-      metadata: {
-        translation: "AAB",
-        book: "ROM",
-        chapter: 8,
-        verses: "38-9:2",
-      },
+      links: [
+        {
+          reference: "Romans 8:38-9:2",
+          title: "ROM 8:38-9:2",
+          url: "https://seedbible.org/?book=ROM&chapter=8&verse=38-39",
+          note: note("9:2"),
+        },
+      ],
+    });
+    expect(
+      (await callJson("getSeedBibleLink", { reference: "Romans 8-9" })).links[0]
+    ).toMatchObject({
+      url: "https://seedbible.org/?book=ROM&chapter=8",
+      note: note("9"),
     });
   });
 
@@ -1345,8 +1551,9 @@ describe("reading references", () => {
     expect(text.split("\n")[0]).toBe("1. The LORD is my shepherd;");
 
     expect(
-      (await callJson("getSeedBibleLink", { reference: "Ps 23 WEB" })).url
-    ).toBe("https://seedbible.org/ENGWEBP/PSA/23");
+      (await callJson("getSeedBibleLink", { reference: "Ps 23 WEB" })).links[0]
+        .url
+    ).toBe("https://seedbible.org/?translation=ENGWEBP&book=PSA&chapter=23");
   });
 
   it("gives real translation ids as examples", async () => {

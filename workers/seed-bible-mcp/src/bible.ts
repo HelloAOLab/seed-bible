@@ -44,6 +44,16 @@ const TRANSLATION_ALIASES: Record<string, string> = {
   GREEK: "grc_sbl",
 };
 
+// Licensed translations Seed Bible offers that aren't in the Free Use Bible
+// API, so their text can't be read here, but links can open them.
+const LINK_ONLY_TRANSLATIONS = ["NASB95", "NASB2020", "AMP"];
+
+/** The id of a licensed translation, if the name is one, as Seed Bible writes it. */
+export function linkOnlyTranslation(name: string): string | undefined {
+  const wanted = name.trim().toUpperCase();
+  return LINK_ONLY_TRANSLATIONS.find((id) => id === wanted);
+}
+
 // A translation named as a word of its own, so "Hebrews" isn't the Hebrew
 // Old Testament and "website" isn't the WEB. A leading "in" goes with it
 // ("John 1:1 in Greek"), and so do brackets around it ("Jude 3 (WEB)").
@@ -70,7 +80,7 @@ const booksSchema = z.object({ books: z.array(z.unknown()).catch([]) });
 const booksCache = new Map<string, TranslationBook[]>();
 
 /** The translation's books, from the API's books.json endpoint. */
-async function getBooks(
+export async function getBooks(
   apiBase: string,
   translation: string
 ): Promise<TranslationBook[]> {
@@ -269,6 +279,10 @@ export async function unknownTranslationMessage(
   apiBase: string,
   translation: string
 ): Promise<string> {
+  const linkOnly = linkOnlyTranslation(translation);
+  if (linkOnly) {
+    return `${linkOnly} is licensed, so its text isn't in the Free Use Bible API. getSeedBibleLink() can still open it on Seed Bible.`;
+  }
   const suggestions = await translationSuggestions(apiBase, translation);
   const didYouMean =
     suggestions.length > 0
@@ -289,6 +303,18 @@ function takeTranslationName(query: string): {
     rest:
       query.slice(0, match.index) + query.slice(match.index + match[0].length),
   };
+}
+
+/**
+ * A licensed translation (see {@link LINK_ONLY_TRANSLATIONS}) written at the
+ * end of a reference ("Ps 23 NASB2020"), and the reference without it.
+ */
+export function takeLinkOnlyTranslation(
+  query: string
+): { translation: string; rest: string } | null {
+  const last = trailingWord(query);
+  const translation = last && linkOnlyTranslation(last.word);
+  return translation ? { translation, rest: last.before } : null;
 }
 
 interface PassageNumbers {
@@ -406,6 +432,8 @@ export interface Passage extends PassageSection {
 export interface ReadPassage {
   passage: Passage;
   note?: string;
+  /** Set when the query itself named the translation ("Ps 23 WEB"). */
+  namedTranslation?: true;
 }
 
 const VERSE_ITEM = /\d+(?:-(?:\d+:)?\d+)?/.source;
@@ -413,13 +441,17 @@ const VERSES_RE = new RegExp(`^${VERSE_ITEM}(?:,${VERSE_ITEM})*$`);
 const VERSE_ITEM_RE = /^(\d+)(?:-(?:(\d+):)?(\d+))?$/;
 const SECTION_RE = /^(\d+)(?:-(\d+))?(?::(.*))?$/;
 
-function sectionsOf(passage: Passage): PassageSection[] {
+export function sectionsOf(passage: Passage): PassageSection[] {
   const { chapter, endChapter, verses, more = [] } = passage;
   return [{ chapter, ...(endChapter ? { endChapter } : {}), verses }, ...more];
 }
 
 /** A section as a reference writes it: "3:16", "1-16", "8:38-9:2". */
-function sectionNumbers({ chapter, endChapter, verses }: PassageSection) {
+export function sectionNumbers({
+  chapter,
+  endChapter,
+  verses,
+}: PassageSection) {
   return `${chapter}${endChapter ? "-" + endChapter : ""}${verses ? ":" + verses : ""}`;
 }
 
@@ -642,19 +674,6 @@ export function chapterUrl(
   return `${apiBase}/${translation}/${book}/${chapter}.json`;
 }
 
-export const SEED_BIBLE_BASE = "https://seedbible.org";
-
-/**
- * Builds a link to a chapter on Seed Bible, e.g. https://seedbible.org/BSB/JHN/3
- */
-export function seedBibleUrl(
-  translation: string,
-  book: string,
-  chapter: number
-): string {
-  return `${SEED_BIBLE_BASE}/${encodeURIComponent(translation)}/${encodeURIComponent(book)}/${chapter}`;
-}
-
 export function passageTitle(passage: Passage): string {
   return `${passage.book} ${passageNumbers(passage)} (${passage.translation})`;
 }
@@ -698,6 +717,26 @@ function englishLanguageName(code: string): string {
 // own tables, which its sitemap and page addresses also read.
 const STANDARD_TO_APP_LOCALE: Record<string, string> = { id: "ind" };
 
+/** A language code as the app writes it: "pt-BR" → "pt", "ID" → "ind". */
+function appLanguageCode(language: string): string {
+  const base =
+    language.trim().toLowerCase().replace(/_/g, "-").split("-")[0] ?? "";
+  return Object.hasOwn(STANDARD_TO_APP_LOCALE, base)
+    ? STANDARD_TO_APP_LOCALE[base]!
+    : base;
+}
+
+/**
+ * The language Seed Bible's menus show for a language code, the app's ("es")
+ * or the API's ("spa"). Null when the menus aren't in that language.
+ */
+export function uiLanguageFor(language: string): string | null {
+  const code = appLanguageCode(language);
+  if (Object.hasOwn(LANG_META, code)) return code;
+  const locale = bibleLanguageToUiLocale(code);
+  return locale && Object.hasOwn(LANG_META, locale) ? locale : null;
+}
+
 /**
  * Seed Bible's default translation for a language, picked the way the app
  * picks it (see `getDefaultTranslationForLanguage`): the language's preferred
@@ -711,12 +750,7 @@ export async function defaultTranslationFor(
   language?: string
 ): Promise<LanguageDefault | null> {
   if (!language) return { translation: DEFAULT_TRANSLATION };
-  // "pt-BR" → "pt", as the app reads a locale.
-  const base =
-    language.trim().toLowerCase().replace(/_/g, "-").split("-")[0] ?? "";
-  const code = Object.hasOwn(STANDARD_TO_APP_LOCALE, base)
-    ? STANDARD_TO_APP_LOCALE[base]!
-    : base;
+  const code = appLanguageCode(language);
   // The catalog only refines the choice (as in the app, which picks before
   // it loads), so a failed download doesn't fail the request.
   let catalog: TranslationSummary[] | null = null;
@@ -815,6 +849,8 @@ export async function parseQueryToPassages(
   const books = await getBooks(apiBase, translationId);
   const found = findPassages(rest, books);
   const fallbackNote = translation || named ? undefined : fallback.note;
+  const namedTranslation =
+    !translation && named ? { namedTranslation: true as const } : {};
 
   const sharedNote =
     [
@@ -850,6 +886,7 @@ export async function parseQueryToPassages(
       const last = book.firstChapterNumber + book.numberOfChapters - 1;
       read.push({
         passage,
+        ...namedTranslation,
         note: [
           fallbackNote,
           `${name} has ${book.numberOfChapters} chapters; this is chapter ${passage.chapter}. For the whole book, ask for "${name} ${book.firstChapterNumber}-${last}".`,
@@ -858,7 +895,11 @@ export async function parseQueryToPassages(
           .join(" "),
       });
     } else {
-      read.push(sharedNote ? { passage, note: sharedNote } : { passage });
+      read.push({
+        passage,
+        ...namedTranslation,
+        ...(sharedNote ? { note: sharedNote } : {}),
+      });
     }
   }
   if (read.length === 0 && firstError) {
