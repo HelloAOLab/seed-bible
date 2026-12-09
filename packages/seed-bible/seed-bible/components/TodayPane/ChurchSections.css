@@ -99,6 +99,7 @@
 }
 
 .sb-today-announcement .sb-today-announcement-button {
+  --sb-button-color: var(--sb-primary-font-color);
   margin-top: 0.25rem;
 }
 
