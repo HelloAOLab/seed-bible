@@ -106,7 +106,7 @@ When a link has no `translation`, Seed Bible uses the default for the reader's i
 
 For any other language, Seed Bible picks a translation in that language if one exists. Otherwise it uses the default of a related language, and `AAB` as a last resort.
 
-<!-- Maintainers: this table mirrors DEFAULT_TRANSLATIONS_BY_LANGUAGE in packages/seed-bible/seed-bible/managers/BibleReadingManager.tsx. Update both together. -->
+<!-- Maintainers: this table mirrors DEFAULT_TRANSLATIONS_BY_LANGUAGE in packages/seed-bible/seed-bible/managers/defaultTranslation.ts. Update both together. -->
 
 ### Example links
 

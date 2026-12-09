@@ -18,6 +18,7 @@ import {
   resolveTranslationId,
   passageTitle,
   seedBibleUrl,
+  type LanguageDefault,
   type Passage,
 } from "./bible";
 import { getVerseOfTheDay } from "./verse-of-the-day";
@@ -145,7 +146,7 @@ export function createBibleMcpServer(
     requested: string | undefined,
     language: string | undefined
   ): Promise<
-    | { translation?: string; fallback?: string; note?: string }
+    | { translation?: string; fallback?: LanguageDefault }
     | { error: ReturnType<typeof error> }
   > => {
     if (requested) {
@@ -162,7 +163,7 @@ export function createBibleMcpServer(
         ),
       };
     }
-    return { fallback: fallback.translation, note: fallback.note };
+    return { fallback };
   };
 
   const server = new McpServer(
@@ -207,18 +208,12 @@ export function createBibleMcpServer(
         choice.fallback
       );
       return json({
-        results: found.map(({ passage, note: passageNote }) => {
-          const note = joinNotes(
-            passage.translation === choice.fallback ? choice.note : undefined,
-            passageNote
-          );
-          return {
-            id: makeResultId(passage),
-            title: passageTitle(passage),
-            url: passageUrl(passage),
-            ...(note ? { note } : {}),
-          };
-        }),
+        results: found.map(({ passage, note }) => ({
+          id: makeResultId(passage),
+          title: passageTitle(passage),
+          url: passageUrl(passage),
+          ...(note ? { note } : {}),
+        })),
       });
     }
   );
@@ -291,11 +286,7 @@ export function createBibleMcpServer(
       const title = passageTitle(passage);
       const fetched = await fetchPassageText(apiBase, passage);
       let text = fetched.text;
-      const note = joinNotes(
-        passage.translation === choice.fallback ? choice.note : undefined,
-        found.note,
-        fetched.note
-      );
+      const note = joinNotes(found.note, fetched.note);
       if (!text) {
         return error(`${title} was not found.`);
       }
@@ -400,11 +391,11 @@ export function createBibleMcpServer(
       try {
         const verse = await getVerseOfTheDay(apiBase, {
           date,
-          translation: (choice.translation ?? choice.fallback)!,
+          translation: (choice.translation ?? choice.fallback?.translation)!,
           category,
           seed,
         });
-        const note = joinNotes(choice.note, verse.note);
+        const note = joinNotes(choice.fallback?.note, verse.note);
         return json({ ...verse, ...(note ? { note } : {}) });
       } catch (err) {
         return error(err instanceof Error ? err.message : String(err));

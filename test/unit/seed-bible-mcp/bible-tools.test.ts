@@ -296,6 +296,12 @@ const chapters: Record<string, unknown[]> = {
       text: "Porque de tal manera amó Dios al mundo, que ha dado á su Hijo unigénito, para que todo aquel que en él cree, no se pierda, mas tenga vida eterna.",
     },
   ],
+  "rus_syn/JHN/3": [
+    verse(
+      16,
+      "Ибо так возлюбил Бог мир, что отдал Сына Своего Единородного, дабы всякий, верующий в Него, не погиб, но имел жизнь вечную."
+    ),
+  ],
 };
 
 let apiBase: string;
@@ -731,6 +737,24 @@ describe("choosing the translation", () => {
         note: 'Seed Bible has no default translation for Mongolian, so this is the Russian Synodal Bible (rus_syn). To look for a Mongolian one, use listTranslations(language: "Mongolian").',
       }),
     ]);
+  });
+
+  it("doesn’t say it picked a translation the reference named", async () => {
+    const { results } = await callJson("getBibleReference", {
+      query: "John 3:16 rus_syn",
+      language: "mn",
+    });
+    expect(results).toHaveLength(1);
+    expect(results[0].id).toBe("rus_syn:JHN:3:16");
+    expect(results[0]).not.toHaveProperty("note");
+
+    const verse = await callJson("fetchVerse", {
+      reference: "John 3:16 rus_syn",
+      language: "mn",
+    });
+    expect(verse.id).toBe("rus_syn:JHN:3:16");
+    expect(verse.text).toMatch(/^Ибо так возлюбил Бог мир/);
+    expect(verse).not.toHaveProperty("note");
   });
 
   it('reads Indonesian’s standard code, which the app writes "ind"', async () => {

@@ -783,13 +783,14 @@ export async function missingBookMessage(
  * the book or the chapters.
  *
  * @param translation An API translation id to use instead of picking one from the query.
- * @param fallback The translation for a query that names none.
+ * @param fallback The translation for a query that names none, and a note to
+ * give only when it's used.
  */
 export async function parseQueryToPassages(
   apiBase: string,
   query: string,
   translation?: string,
-  fallback: string = DEFAULT_TRANSLATION
+  fallback: LanguageDefault = { translation: DEFAULT_TRANSLATION }
 ): Promise<ReadPassage[]> {
   let { translation: named, rest } = takeTranslationName(query);
   const lastWord = named ? null : trailingWord(rest);
@@ -800,19 +801,21 @@ export async function parseQueryToPassages(
       rest = lastWord.before;
     } else if (
       !translation &&
-      (await namesUnknownTranslation(apiBase, lastWord, fallback))
+      (await namesUnknownTranslation(apiBase, lastWord, fallback.translation))
     ) {
       // "John 3:16 KJV": read in another translation, the reader would get
       // the wrong text without knowing it.
       throw new Error(await unknownTranslationMessage(apiBase, lastWord.word));
     }
   }
-  const translationId = translation ?? named ?? fallback;
+  const translationId = translation ?? named ?? fallback.translation;
   const books = await getBooks(apiBase, translationId);
   const found = findPassages(rest, books);
+  const fallbackNote = translation || named ? undefined : fallback.note;
 
-  const othersNote =
+  const sharedNote =
     [
+      fallbackNote,
       found.leftOut
         ? `"${found.leftOut}" was not understood and was left out.`
         : "",
@@ -844,10 +847,15 @@ export async function parseQueryToPassages(
       const last = book.firstChapterNumber + book.numberOfChapters - 1;
       read.push({
         passage,
-        note: `${name} has ${book.numberOfChapters} chapters; this is chapter ${passage.chapter}. For the whole book, ask for "${name} ${book.firstChapterNumber}-${last}".`,
+        note: [
+          fallbackNote,
+          `${name} has ${book.numberOfChapters} chapters; this is chapter ${passage.chapter}. For the whole book, ask for "${name} ${book.firstChapterNumber}-${last}".`,
+        ]
+          .filter(Boolean)
+          .join(" "),
       });
     } else {
-      read.push(othersNote ? { passage, note: othersNote } : { passage });
+      read.push(sharedNote ? { passage, note: sharedNote } : { passage });
     }
   }
   if (read.length === 0 && firstError) {
@@ -870,7 +878,7 @@ export async function parseQueryToPassage(
   apiBase: string,
   query: string,
   translation?: string,
-  fallback?: string
+  fallback?: LanguageDefault
 ): Promise<ReadPassage | null> {
   const found = await parseQueryToPassages(
     apiBase,
