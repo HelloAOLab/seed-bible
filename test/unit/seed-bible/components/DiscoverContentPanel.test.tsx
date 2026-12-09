@@ -3398,8 +3398,6 @@ describe("DiscoverContentPanel", () => {
     const LIST_HEIGHT = 400;
     /** The panel's header and filters sit above its list. */
     const STUCK_LIST_TOP = 250;
-    /** Room the app leaves between a revealed note and the screen's edge. */
-    const REVEAL_GAP = 16;
 
     const genesis1 = {
       book: { id: "GEN", name: "Genesis" },
@@ -3589,6 +3587,10 @@ describe("DiscoverContentPanel", () => {
     };
 
     const rectOf = (element: Element) => element.getBoundingClientRect();
+    const centerOf = (element: Element) => {
+      const rect = rectOf(element);
+      return rect.top + rect.height / 2;
+    };
 
     it("keeps the reader still while the same verse's note is jumped to again and again", () => {
       const state = renderPanel(notesOn([3, 7, 12]));
@@ -3606,9 +3608,7 @@ describe("DiscoverContentPanel", () => {
 
       expect(reader.scrollTop).toBe(500);
       expect(pageScroll).not.toHaveBeenCalled();
-      const note = rectOf(middle);
-      const shown = rectOf(list!);
-      expect(note.top + note.height / 2).toBe(shown.top + shown.height / 2);
+      expect(centerOf(middle)).toBe(centerOf(list!));
     });
 
     it.each([
@@ -3642,7 +3642,7 @@ describe("DiscoverContentPanel", () => {
       }
     );
 
-    it("scrolls the reader just enough to show a note in a panel below the text, and only once", () => {
+    it("centers on screen a note in a panel below the text, scrolling the reader only once", () => {
       const state = renderPanel(notesOn([7]));
       listTop = (readerScrollTop) => 1000 - readerScrollTop;
       const group = groupAt(0);
@@ -3652,19 +3652,8 @@ describe("DiscoverContentPanel", () => {
       const afterFirst = reader.scrollTop;
       jumpToVerse(state, 7);
 
-      expect(rectOf(group).bottom).toBe(SCREEN_HEIGHT - REVEAL_GAP);
+      expect(centerOf(group)).toBe(SCREEN_HEIGHT / 2);
       expect(reader.scrollTop).toBe(afterFirst);
-    });
-
-    it("lines up the top of a note taller than the screen", () => {
-      const state = renderPanel(notesOn([7]), { listContentHeight: 2000 });
-      listTop = (readerScrollTop) => 1000 - readerScrollTop;
-      const group = groupAt(0);
-      placed.set(group, { offset: 600, height: 1000 });
-
-      jumpToVerse(state, 7);
-
-      expect(rectOf(group).top).toBe(REVEAL_GAP);
     });
 
     describe("on a phone", () => {
@@ -3682,7 +3671,7 @@ describe("DiscoverContentPanel", () => {
         );
       });
 
-      it("brings a note out from under the bottom toolbar", () => {
+      it("centers on screen a note under the bottom toolbar", () => {
         const state = renderPanel(notesOn([7]), {
           listContentHeight: LIST_HEIGHT,
         });
@@ -3692,12 +3681,10 @@ describe("DiscoverContentPanel", () => {
 
         jumpToVerse(state, 7);
 
-        expect(rectOf(group).bottom).toBe(
-          SCREEN_HEIGHT - TOOLBAR_INSET - REVEAL_GAP
-        );
+        expect(centerOf(group)).toBe(SCREEN_HEIGHT / 2);
       });
 
-      it("brings a note out from under the header", () => {
+      it("centers on screen a note under the header", () => {
         const state = renderPanel(notesOn([7]), {
           listContentHeight: LIST_HEIGHT,
         });
@@ -3708,7 +3695,7 @@ describe("DiscoverContentPanel", () => {
 
         jumpToVerse(state, 7);
 
-        expect(rectOf(group).top).toBe(HEADER_HEIGHT + REVEAL_GAP);
+        expect(centerOf(group)).toBe(SCREEN_HEIGHT / 2);
       });
     });
 
@@ -3768,9 +3755,7 @@ describe("DiscoverContentPanel", () => {
       expect(scrollTo).toHaveBeenCalledWith(
         expect.objectContaining({ behavior: "smooth" })
       );
-      const reply = rectOf(target);
-      const shown = rectOf(list!);
-      expect(reply.top + reply.height / 2).toBe(shown.top + shown.height / 2);
+      expect(centerOf(target)).toBe(centerOf(list!));
     });
   });
 });

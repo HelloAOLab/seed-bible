@@ -414,18 +414,14 @@ function AnnotationItem(props: {
   );
 }
 
-/** Room left between a note scrolled into view and the edge of the screen. */
-const REVEAL_GAP_PX = 16;
-
 /**
- * Centers `element` in the list that scrolls it, and moves whatever scrolls
- * that list only when the note would still not be fully on screen (the panel
- * stacked below the scripture, or on a phone), and then only as far as needed.
+ * Centers `element` in the list that scrolls it. When that alone would leave
+ * the note not fully on screen (the panel stacked below the scripture, or on
+ * a phone), centers it in the reader too.
  *
- * `scrollIntoView` can't be used: it centers the note in every scrolling
- * ancestor, the reader included. The compact panel is sticky inside the
- * reader, so scrolling the reader doesn't move the note, and every call
- * scrolls the reader again by the same amount.
+ * Centering in the reader isn't done otherwise: the compact panel beside the
+ * scripture is sticky inside the reader, so scrolling the reader doesn't move
+ * the note, and every jump would scroll the reader again by the same amount.
  */
 function scrollToAnnotationElement(
   element: HTMLElement,
@@ -433,6 +429,7 @@ function scrollToAnnotationElement(
 ) {
   const list = findScrollContainer(element);
   const rect = element.getBoundingClientRect();
+  let next: number | null = null;
   let shift = 0;
   if (list) {
     const listRect = list.getBoundingClientRect();
@@ -442,23 +439,17 @@ function scrollToAnnotationElement(
       rect.height / 2 -
       (listRect.top + listRect.height / 2);
     const maxScroll = Math.max(list.scrollHeight - list.clientHeight, 0);
-    const next = Math.min(Math.max(centered, 0), maxScroll);
+    next = Math.min(Math.max(centered, 0), maxScroll);
     shift = next - list.scrollTop;
-    list.scrollTo({ top: next, behavior });
   }
 
-  // Measured from where the note lands once the list has scrolled, since a
-  // smooth scroll hasn't moved it yet.
   const outer = list ? findScrollContainer(list) : null;
   const { top, bottom } = measureVisibleReaderBounds(element, outer);
-  const landedTop = rect.top - shift;
-  const landedBottom = rect.bottom - shift;
-  if (landedTop >= top && landedBottom <= bottom) return;
-  const delta =
-    landedTop < top || rect.height > bottom - top
-      ? landedTop - top - REVEAL_GAP_PX
-      : landedBottom - bottom + REVEAL_GAP_PX;
-  (outer ?? window).scrollBy({ top: delta, behavior });
+  if (rect.top - shift < top || rect.bottom - shift > bottom) {
+    element.scrollIntoView({ block: "center", behavior });
+    return;
+  }
+  if (list && next !== null) list.scrollTo({ top: next, behavior });
 }
 
 const FLASHED_CLASS = "sb-annotation-item--highlighted";
