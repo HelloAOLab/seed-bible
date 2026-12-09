@@ -49,6 +49,7 @@ import {
   parsePassageQuery,
   type ItemFilters,
 } from "./itemFilterRules";
+import { FeedsSection } from "./FeedsSection";
 import {
   ACTIVE_IMPORT_STATUSES,
   type SiteCandidate,
@@ -220,6 +221,41 @@ function errorMessage(t: TFunction, error: unknown): string {
     case "youtube_unavailable":
       return t("custom-content-error-youtube", {
         defaultValue: "YouTube couldn't be reached. Please try again later.",
+      });
+    case "invalid_feed_url":
+      return t("custom-content-error-invalid-feed-url", {
+        defaultValue: "Enter the feed's full address, starting with https://.",
+      });
+    case "not_a_feed":
+      return t("custom-content-error-not-a-feed", {
+        defaultValue:
+          "That address isn't an RSS or Atom feed. Look for a link marked RSS, Feed or Podcast on the site.",
+      });
+    case "feed_not_found":
+      return t("custom-content-error-feed-not-found", {
+        defaultValue: "Nothing was found at that address.",
+      });
+    case "feed_unreachable":
+      return t("custom-content-error-feed-unreachable", {
+        defaultValue:
+          "The feed couldn't be reached. Check the address and try again.",
+      });
+    case "feed_too_large":
+      return t("custom-content-error-feed-too-large", {
+        defaultValue: "That feed is too large to read.",
+      });
+    case "feed_exists":
+      return t("custom-content-error-feed-exists", {
+        defaultValue: "This library already follows that feed.",
+      });
+    case "too_many_feeds":
+      return t("custom-content-error-too-many-feeds", {
+        defaultValue: "A library can follow up to 20 feeds.",
+      });
+    case "feed_paused":
+      return t("custom-content-error-feed-paused", {
+        defaultValue:
+          "This feed is paused until the person who added it signs in again.",
       });
     case "common_crawl_unavailable":
       return t("custom-content-error-common-crawl", {
@@ -573,6 +609,8 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
         {contentFeatures.aiSuggestions && (
           <AiSuggestionsSettings state={state} run={run} />
         )}
+
+        {customContent.canImport && <FeedsSection state={state} run={run} />}
 
         <div className="sb-cz-group">
           <div className="sb-ccl-heading-row">
