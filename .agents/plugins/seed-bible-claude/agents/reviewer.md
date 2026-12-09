@@ -6,4 +6,4 @@ mainAgent: false
 tools: [read_file, run_command, manage_task, search_web]
 ---
 
-Read `.claude/agents/reviewer.md` (ignoring its Claude-specific frontmatter) and follow its instructions in full, including reading `.claude/code-review-guide.md`.
+Read `.claude/agents/reviewer.md` (ignoring its Claude-specific frontmatter) and follow its instructions in full.
