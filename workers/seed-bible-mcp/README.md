@@ -63,6 +63,7 @@ The server speaks the Streamable HTTP transport at `/mcp` and runs statelessly o
 | `src/handler.ts`            | `handleRequest(Request): Response`: routing, CORS, transport    |
 | `src/mcp.ts`                | `createBibleMcpServer()`: registers the MCP tools               |
 | `src/bible.ts`              | Reference parsing and Free Use Bible API helpers                |
+| `src/seed-bible-link.ts`    | Seed Bible links in the integration reference's form            |
 | `src/verse-of-the-day.ts`   | The verse of the day, picked by the app's `verseOfTheDay.ts`    |
 | `src/oauth.ts`              | OAuth for `/account/mcp`: metadata, registration, sign-in pages |
 | `src/sealed.ts`             | Encrypted, expiring tokens that carry the OAuth state           |

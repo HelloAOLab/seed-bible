@@ -52,25 +52,35 @@ function encode(value: string): string {
   return encodeURIComponent(value).replace(/%2C/g, ",");
 }
 
+// Seed Bible's session ids are "session-<uuid>"; this only keeps out text
+// that can't be one.
+const SESSION_ID = /^[\w-]+$/;
+
 /**
  * Takes a session id, or the whole link copied from a session's share
- * button. Null for a link that names no session.
+ * button (with or without "https://"). Null for a link that names no
+ * session, or text that isn't an id.
  */
 export function sessionIdFrom(value: string): string | null {
   const trimmed = value.trim();
-  if (!trimmed) return null;
-  let url: URL;
-  try {
-    url = new URL(trimmed);
-  } catch {
-    return trimmed;
+  if (/[/?]/.test(trimmed)) {
+    let url: URL;
+    try {
+      url = new URL(
+        /^[a-z][\w+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`
+      );
+    } catch {
+      return null;
+    }
+    const id = url.searchParams.get("sessionId")?.trim();
+    return id && SESSION_ID.test(id) ? id : null;
   }
-  return url.searchParams.get("sessionId") || null;
+  return SESSION_ID.test(trimmed) ? trimmed : null;
 }
 
 /**
  * Links that open Seed Bible at a passage with its verses highlighted, one
- * for each section of it ("John 3:16-18; 4:1" gives two).
+ * for each section of it ("John 3:16-18, 4:1" gives two).
  *
  * Seed Bible shows one chapter at a time, so a section that runs into a
  * later chapter opens at its start, highlighted to the end of that chapter,

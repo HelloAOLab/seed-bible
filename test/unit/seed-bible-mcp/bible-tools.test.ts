@@ -172,6 +172,7 @@ const books: Record<string, ReturnType<typeof bookList>> = {
     ["JHN", "Евангелие от Иоанна", "Евангелие от Иоанна", 21],
   ]),
   hrv_bib: bookList([["JHN", "Ivan", "Ivan", 21]]),
+  por_onbv: bookList([["JHN", "João", "João", 21]]),
   ind_ayt: bookList([["JHN", "YOHANES", "YOHANES", 21]]),
   // The Hebrew Old Testament and the Greek New Testament.
   heb_wlc: bookList([
@@ -653,6 +654,42 @@ describe("getSeedBibleLink", () => {
     );
   });
 
+  it("reads a licensed translation however the reference writes it", async () => {
+    expect(await url("1 Cor 15:3-8, 20 in NASB2020")).toBe(
+      "https://seedbible.org/?translation=NASB2020&book=1CO&chapter=15&verse=3-8,20"
+    );
+    expect(await url("Ps 23 [nasb2020]")).toBe(
+      "https://seedbible.org/?translation=NASB2020&book=PSA&chapter=23"
+    );
+    expect(await url("Romans in AMP")).toBe(
+      "https://seedbible.org/?translation=AMP&book=ROM&chapter=1"
+    );
+    expect(await url("Jude 3 AMP", { translation: "BSB" })).toBe(
+      "https://seedbible.org/?translation=BSB&book=JUD&chapter=1&verse=3"
+    );
+    expect(
+      await callError("getSeedBibleLink", { reference: "Hebrws 11 AMP" })
+    ).toBe(
+      'Could not interpret "Hebrws 11 AMP" as a Bible reference. Did you mean Hebrews?'
+    );
+  });
+
+  it("says a licensed translation’s text isn’t available, wherever the reference names it", async () => {
+    const licensed =
+      "NASB2020 is licensed, so its text isn't in the Free Use Bible API. getSeedBibleLink() can still open it on Seed Bible.";
+    for (const reference of [
+      "What does John 3:16 say in NASB2020?",
+      "John 3:16 nasb2020",
+      "John 3:16 (NASB2020)",
+    ]) {
+      expect(await callError("fetchVerse", { reference })).toBe(licensed);
+    }
+    expect(
+      await callError("getBibleReference", { query: "Ps 23 NASB2020" })
+    ).toBe(licensed);
+    expect(chapterRequests()).toHaveLength(0);
+  });
+
   it("links to the licensed translations Seed Bible offers", async () => {
     expect(await url("Romans 8:28", { translation: "nasb2020" })).toBe(
       "https://seedbible.org/?translation=NASB2020&book=ROM&chapter=8&verse=28"
@@ -670,6 +707,26 @@ describe("getSeedBibleLink", () => {
     );
   });
 
+  it("prefers the translation parameter to one the reference names", async () => {
+    expect(await url("John 3:16 WEB", { translation: "BSB" })).toBe(
+      "https://seedbible.org/?translation=BSB&book=JHN&chapter=3&verse=16"
+    );
+    expect(await url("John 3:16", { translation: "BSB", language: "es" })).toBe(
+      "https://seedbible.org/?translation=BSB&book=JHN&chapter=3&verse=16&lang=es"
+    );
+  });
+
+  it("names a translation only in the link whose reference names it", async () => {
+    expect(
+      (await links("John 3:16; Genesis 1 WEB")).map(
+        (link: { url: string }) => link.url
+      )
+    ).toEqual([
+      "https://seedbible.org/?book=JHN&chapter=3&verse=16",
+      "https://seedbible.org/?translation=ENGWEBP&book=GEN&chapter=1",
+    ]);
+  });
+
   it("sets the reader’s language, reading the reference in it", async () => {
     expect(await url("Juan 3:16", { language: "es" })).toBe(
       "https://seedbible.org/?book=JHN&chapter=3&verse=16&lang=es"
@@ -679,6 +736,9 @@ describe("getSeedBibleLink", () => {
     );
     expect(await url("John 3:16", { language: "id" })).toBe(
       "https://seedbible.org/?book=JHN&chapter=3&verse=16&lang=ind"
+    );
+    expect(await url("John 3:16", { language: "pt-BR" })).toBe(
+      "https://seedbible.org/?book=JHN&chapter=3&verse=16&lang=pt"
     );
   });
 
@@ -726,13 +786,22 @@ describe("getSeedBibleLink", () => {
       })
     ).toBe(expected);
     expect(
-      await callError("getSeedBibleLink", {
-        reference: "John 3",
-        sessionId: "https://seedbible.org/en/AAB/john/3",
+      await url("John 3", {
+        sessionId: "seedbible.org/en/AAB/john/3?sessionId=session-6ace2ad9",
       })
-    ).toBe(
-      "That isn’t a shared reading session. Copy the link from the session’s share button, or pass its session id."
-    );
+    ).toBe(expected);
+    for (const sessionId of [
+      "https://seedbible.org/en/AAB/john/3",
+      "seedbible.org/en/AAB/john/3",
+      "https://seedbible.org/?sessionId=%20",
+      "Wednesday Bible study",
+    ]) {
+      expect(
+        await callError("getSeedBibleLink", { reference: "John 3", sessionId })
+      ).toBe(
+        "That isn’t a shared reading session. Copy the link from the session’s share button, or pass its session id."
+      );
+    }
   });
 
   it("gives an iframe to embed the passage", async () => {
@@ -798,6 +867,47 @@ describe("getSeedBibleLink", () => {
     ]);
   });
 
+  it("downloads each book list once for all the references", async () => {
+    await links("John 3:16; Romans 8:28\nJude 3");
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url.endsWith("/AAB/books.json"))
+    ).toHaveLength(1);
+  });
+
+  it("reads a list's later chapters with the book before them", async () => {
+    expect(await links("John 3:16-18; 4:1")).toEqual([
+      {
+        reference: "John 3:16-18; 4:1",
+        title: "JHN 3:16-18",
+        url: "https://seedbible.org/?book=JHN&chapter=3&verse=16-18",
+      },
+      {
+        reference: "John 3:16-18; 4:1",
+        title: "JHN 4:1",
+        url: "https://seedbible.org/?book=JHN&chapter=4&verse=1",
+      },
+    ]);
+    expect(
+      (await links("John 3:16; 1 John 4:8")).map(
+        (link: { reference: string; url: string }) => [link.reference, link.url]
+      )
+    ).toEqual([
+      ["John 3:16", "https://seedbible.org/?book=JHN&chapter=3&verse=16"],
+      ["1 John 4:8", "https://seedbible.org/?book=1JN&chapter=4&verse=8"],
+    ]);
+  });
+
+  it("says which chapter a book on its own opens", async () => {
+    expect(await links("Romans")).toEqual([
+      {
+        reference: "Romans",
+        title: "ROM 1",
+        url: "https://seedbible.org/?book=ROM&chapter=1",
+        note: "Romans has 16 chapters; this link opens chapter 1.",
+      },
+    ]);
+  });
+
   it("gives one link for each chapter a verse list names", async () => {
     expect(await links("John 3:16-18, 4:1")).toEqual([
       {
@@ -827,10 +937,32 @@ describe("getSeedBibleLink", () => {
     ]);
   });
 
+  it("asks for the full name of a short one beside the links it could make", async () => {
+    expect(await links("John 3:16; Phil 1")).toEqual([
+      {
+        reference: "John 3:16",
+        title: "JHN 3:16",
+        url: "https://seedbible.org/?book=JHN&chapter=3&verse=16",
+      },
+      {
+        reference: "Phil 1",
+        error:
+          '"Phil 1" could mean Philippians 1 or Philemon 1. Use the full book name.',
+      },
+    ]);
+  });
+
   it("explains text that isn’t a reference", async () => {
     expect(
       await callError("getSeedBibleLink", { reference: "the Gospels" })
     ).toBe('Could not interpret "the Gospels" as a Bible reference.');
+    expect(
+      await callError("getSeedBibleLink", {
+        reference: "the Gospels; Hebrws 11",
+      })
+    ).toBe(
+      'Could not interpret "the Gospels" as a Bible reference. Could not interpret "Hebrws 11" as a Bible reference. Did you mean Hebrews?'
+    );
     expect(await callError("getSeedBibleLink", { reference: " ; " })).toBe(
       "Give a Bible reference to link to."
     );

@@ -7,6 +7,7 @@ import {
   type VerseOfTheDayHoliday,
 } from "../../../packages/seed-bible/seed-bible/managers/verseOfTheDay";
 import {
+  cachedDownload,
   chapterUrl,
   fetchSimpleChapterJson,
   makeResultId,
@@ -87,24 +88,17 @@ const versesCache = new Map<string, Promise<VerseOfTheDayList>>();
 export function fetchVerseOfTheDayList(
   apiBase: string
 ): Promise<VerseOfTheDayList> {
-  let cached = versesCache.get(apiBase);
-  if (!cached) {
-    cached = (async () => {
-      const res = await fetch(
-        `${apiBase}/d/${VERSE_OF_THE_DAY_DATASET}/verses.json`
+  return cachedDownload(versesCache, apiBase, async () => {
+    const res = await fetch(
+      `${apiBase}/d/${VERSE_OF_THE_DAY_DATASET}/verses.json`
+    );
+    if (!res.ok) {
+      throw new Error(
+        `The verse of the day list is not available (verses.json request failed: ${res.status}).`
       );
-      if (!res.ok) {
-        throw new Error(
-          `The verse of the day list is not available (verses.json request failed: ${res.status}).`
-        );
-      }
-      return verseOfTheDayListSchema.parse(await res.json());
-    })();
-    // Don't keep failed requests, so a later call can try again.
-    cached.catch(() => versesCache.delete(apiBase));
-    versesCache.set(apiBase, cached);
-  }
-  return cached;
+    }
+    return verseOfTheDayListSchema.parse(await res.json());
+  });
 }
 
 /**

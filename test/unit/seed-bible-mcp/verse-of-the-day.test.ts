@@ -203,6 +203,9 @@ describe("getVerseOfTheDay()", () => {
     expect(result.text).toBe(
       "5. Trust in the LORD with all your heart,\n6. in all your ways acknowledge Him,"
     );
+    expect(result.seedBibleUrl).toBe(
+      "https://seedbible.org/?translation=BSB&book=PRO&chapter=3&verse=5-6"
+    );
   });
 
   it("should explain when the verse is missing from the translation", async () => {

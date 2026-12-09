@@ -57,7 +57,10 @@ export function linkOnlyTranslation(name: string): string | undefined {
 // A translation named as a word of its own, so "Hebrews" isn't the Hebrew
 // Old Testament and "website" isn't the WEB. A leading "in" goes with it
 // ("John 1:1 in Greek"), and so do brackets around it ("Jude 3 (WEB)").
-const TRANSLATION_NAMES = Object.keys(TRANSLATION_ALIASES).join("|");
+const TRANSLATION_NAMES = [
+  ...Object.keys(TRANSLATION_ALIASES),
+  ...LINK_ONLY_TRANSLATIONS,
+].join("|");
 const TRANSLATION_NAME_RE = new RegExp(
   `[([]\\s*(?:in\\s+)?(${TRANSLATION_NAMES})\\s*[)\\]]|(?:\\bin\\s+)?\\b(${TRANSLATION_NAMES})\\b`,
   "i"
@@ -76,29 +79,48 @@ const bookSchema = z.looseObject({
 
 const booksSchema = z.object({ books: z.array(z.unknown()).catch([]) });
 
+/**
+ * `load()`'s result, downloaded once per key. The download itself is kept,
+ * so requests made while it's under way share it instead of each starting
+ * their own (a Worker request may only make so many). A failed download is
+ * dropped, so a later call can try again.
+ */
+export function cachedDownload<T>(
+  cache: Map<string, Promise<T>>,
+  key: string,
+  load: () => Promise<T>
+): Promise<T> {
+  let cached = cache.get(key);
+  if (!cached) {
+    cached = load();
+    cached.catch(() => cache.delete(key));
+    cache.set(key, cached);
+  }
+  return cached;
+}
+
 // Module-level cache. On Workers this lives for the lifetime of the isolate.
-const booksCache = new Map<string, TranslationBook[]>();
+const booksCache = new Map<string, Promise<TranslationBook[]>>();
 
-/** The translation's books, from the API's books.json endpoint. */
-export async function getBooks(
+/**
+ * The translation's books, from the API's books.json endpoint. A licensed
+ * translation, which the API doesn't have, gets the English default's.
+ */
+export function getBooks(
   apiBase: string,
-  translation: string
+  name: string
 ): Promise<TranslationBook[]> {
-  const cacheKey = `${apiBase}|${translation}`;
-  const cached = booksCache.get(cacheKey);
-  if (cached) return cached;
-
-  const res = await fetch(`${apiBase}/${translation}/books.json`);
-  if (!res.ok) throw new Error(`books.json request failed: ${res.status}`);
-  const books = booksSchema.parse(await res.json()).books.flatMap((book) => {
-    const parsed = bookSchema.safeParse(book);
-    // Checked for the fields the parser reads; the rest is the API's
-    // TranslationBook as sent.
-    return parsed.success ? [parsed.data as unknown as TranslationBook] : [];
+  const translation = linkOnlyTranslation(name) ? DEFAULT_TRANSLATION : name;
+  return cachedDownload(booksCache, `${apiBase}|${translation}`, async () => {
+    const res = await fetch(`${apiBase}/${translation}/books.json`);
+    if (!res.ok) throw new Error(`books.json request failed: ${res.status}`);
+    return booksSchema.parse(await res.json()).books.flatMap((book) => {
+      const parsed = bookSchema.safeParse(book);
+      // Checked for the fields the parser reads; the rest is the API's
+      // TranslationBook as sent.
+      return parsed.success ? [parsed.data as unknown as TranslationBook] : [];
+    });
   });
-
-  booksCache.set(cacheKey, books);
-  return books;
 }
 
 export interface TranslationSummary {
@@ -131,27 +153,23 @@ const translationsSchema = z.object({
     .catch([]),
 });
 
-const translationsCache = new Map<string, TranslationSummary[]>();
+const translationsCache = new Map<string, Promise<TranslationSummary[]>>();
 
 /**
  * Fetches the list of translations from the API's available_translations.json endpoint.
  */
-export async function getAvailableTranslations(
+export function getAvailableTranslations(
   apiBase: string
 ): Promise<TranslationSummary[]> {
-  const cached = translationsCache.get(apiBase);
-  if (cached) return cached;
-
-  const res = await fetch(`${apiBase}/available_translations.json`);
-  if (!res.ok) {
-    throw new Error(
-      `available_translations.json request failed: ${res.status}`
-    );
-  }
-  const translations = translationsSchema.parse(await res.json()).translations;
-
-  translationsCache.set(apiBase, translations);
-  return translations;
+  return cachedDownload(translationsCache, apiBase, async () => {
+    const res = await fetch(`${apiBase}/available_translations.json`);
+    if (!res.ok) {
+      throw new Error(
+        `available_translations.json request failed: ${res.status}`
+      );
+    }
+    return translationsSchema.parse(await res.json()).translations;
+  });
 }
 
 function includesIgnoreCase(
@@ -274,15 +292,17 @@ async function namesUnknownTranslation(
   return (await translationSuggestions(apiBase, last.word)).length > 0;
 }
 
+function licensedMessage(translation: string): string {
+  return `${translation} is licensed, so its text isn't in the Free Use Bible API. getSeedBibleLink() can still open it on Seed Bible.`;
+}
+
 /** "Unknown translation …", with {@link translationSuggestions}. */
 export async function unknownTranslationMessage(
   apiBase: string,
   translation: string
 ): Promise<string> {
   const linkOnly = linkOnlyTranslation(translation);
-  if (linkOnly) {
-    return `${linkOnly} is licensed, so its text isn't in the Free Use Bible API. getSeedBibleLink() can still open it on Seed Bible.`;
-  }
+  if (linkOnly) return licensedMessage(linkOnly);
   const suggestions = await translationSuggestions(apiBase, translation);
   const didYouMean =
     suggestions.length > 0
@@ -299,22 +319,12 @@ function takeTranslationName(query: string): {
   const match = TRANSLATION_NAME_RE.exec(query);
   if (!match) return { rest: query };
   return {
-    translation: TRANSLATION_ALIASES[(match[1] ?? match[2])!.toUpperCase()],
+    translation:
+      TRANSLATION_ALIASES[(match[1] ?? match[2])!.toUpperCase()] ??
+      linkOnlyTranslation((match[1] ?? match[2])!),
     rest:
       query.slice(0, match.index) + query.slice(match.index + match[0].length),
   };
-}
-
-/**
- * A licensed translation (see {@link LINK_ONLY_TRANSLATIONS}) written at the
- * end of a reference ("Ps 23 NASB2020"), and the reference without it.
- */
-export function takeLinkOnlyTranslation(
-  query: string
-): { translation: string; rest: string } | null {
-  const last = trailingWord(query);
-  const translation = last && linkOnlyTranslation(last.word);
-  return translation ? { translation, rest: last.before } : null;
 }
 
 interface PassageNumbers {
@@ -809,6 +819,15 @@ export async function missingBookMessage(
   return `${translation} does not include ${contentBookName(book, books)}.${hint}`;
 }
 
+export interface ParseOptions {
+  /**
+   * Reading the reference for a link: licensed translations (NASB2020) are
+   * allowed, and a book on its own isn't told to ask for the whole book,
+   * which links can't open at once.
+   */
+  forLink?: boolean;
+}
+
 /**
  * Reads the passages a query names, such as "John 3:16", "Ps 23 WEB" or
  * "What does Jude 3 mean?", using the app's reference parser with the
@@ -827,7 +846,8 @@ export async function parseQueryToPassages(
   apiBase: string,
   query: string,
   translation?: string,
-  fallback: LanguageDefault = { translation: DEFAULT_TRANSLATION }
+  fallback: LanguageDefault = { translation: DEFAULT_TRANSLATION },
+  options: ParseOptions = {}
 ): Promise<ReadPassage[]> {
   let { translation: named, rest } = takeTranslationName(query);
   const lastWord = named ? null : trailingWord(rest);
@@ -846,6 +866,9 @@ export async function parseQueryToPassages(
     }
   }
   const translationId = translation ?? named ?? fallback.translation;
+  if (!options.forLink && linkOnlyTranslation(translationId)) {
+    throw new Error(licensedMessage(translationId));
+  }
   const books = await getBooks(apiBase, translationId);
   const found = findPassages(rest, books);
   const fallbackNote = translation || named ? undefined : fallback.note;
@@ -889,7 +912,9 @@ export async function parseQueryToPassages(
         ...namedTranslation,
         note: [
           fallbackNote,
-          `${name} has ${book.numberOfChapters} chapters; this is chapter ${passage.chapter}. For the whole book, ask for "${name} ${book.firstChapterNumber}-${last}".`,
+          options.forLink
+            ? `${name} has ${book.numberOfChapters} chapters; this link opens chapter ${passage.chapter}.`
+            : `${name} has ${book.numberOfChapters} chapters; this is chapter ${passage.chapter}. For the whole book, ask for "${name} ${book.firstChapterNumber}-${last}".`,
         ]
           .filter(Boolean)
           .join(" "),
@@ -922,13 +947,15 @@ export async function parseQueryToPassage(
   apiBase: string,
   query: string,
   translation?: string,
-  fallback?: LanguageDefault
+  fallback?: LanguageDefault,
+  parseOptions?: ParseOptions
 ): Promise<ReadPassage | null> {
   const found = await parseQueryToPassages(
     apiBase,
     query,
     translation,
-    fallback
+    fallback,
+    parseOptions
   );
   if (found.length <= 1) return found[0] ?? null;
 

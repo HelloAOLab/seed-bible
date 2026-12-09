@@ -20,7 +20,6 @@ import {
   parseResultId,
   resolveTranslationId,
   passageTitle,
-  takeLinkOnlyTranslation,
   uiLanguageFor,
   type LanguageDefault,
   type Passage,
@@ -379,7 +378,7 @@ export function createBibleMcpServer(
           .array(z.string().regex(/^[\w.-]+$/))
           .optional()
           .describe(
-            'Ids of extensions to install when the link opens, e.g. ["compare-extension"]. The reader is asked before each is installed.'
+            'Ids of extensions to install when the link opens, e.g. ["compare-extension"]. Seed Bible’s own extensions install right away; the reader is asked before installing one published outside Seed Bible.'
           ),
         extensionSet: z
           .url({ protocol: /^https$/ })
@@ -434,31 +433,34 @@ export function createBibleMcpServer(
         }
       }
 
-      const references = reference
-        .split(/[;\n]/)
-        .map((part) => part.trim())
-        .filter(Boolean);
+      // Split on ";" and new lines, keeping pieces that are only numbers
+      // with the book before them: "John 3:16-18; 4:1" (how titles write a
+      // list) is one reference, "John 3:16-18, 4:1".
+      const references: { typed: string; read: string }[] = [];
+      for (const part of reference.split(/[;\n]/)) {
+        const typed = part.trim();
+        if (!typed) continue;
+        const previous = references.at(-1);
+        if (previous && /^\d[\d\s:,–-]*$/.test(typed)) {
+          previous.typed += `; ${typed}`;
+          previous.read += `, ${typed}`;
+        } else {
+          references.push({ typed, read: typed });
+        }
+      }
       if (references.length === 0) {
         return error("Give a Bible reference to link to.");
       }
 
       const results = await Promise.all(
-        references.map(async (typed) => {
+        references.map(async ({ typed, read }) => {
           try {
-            const licensed = translation
-              ? null
-              : takeLinkOnlyTranslation(typed);
-            const linkTranslation = translation ?? licensed?.translation;
-            // A licensed translation's books are read in English.
-            const parseIn =
-              linkTranslation && linkOnlyTranslation(linkTranslation)
-                ? DEFAULT_TRANSLATION
-                : linkTranslation;
             const found = await parseQueryToPassage(
               apiBase,
-              licensed?.rest ?? typed,
-              parseIn,
-              { translation: readIn }
+              read,
+              translation,
+              { translation: readIn },
+              { forLink: true }
             );
             if (!found) {
               return [
@@ -475,7 +477,7 @@ export function createBibleMcpServer(
               {
                 ...settings,
                 translation:
-                  linkTranslation ??
+                  translation ??
                   (namedTranslation
                     ? passage.translation
                     : languageTranslation),
