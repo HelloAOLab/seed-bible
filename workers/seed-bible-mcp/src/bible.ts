@@ -701,14 +701,21 @@ function englishLanguageName(code: string): string {
  * or the API's ("spa"); without one, gives the English default. Null when
  * neither Seed Bible nor the API knows the code.
  */
+// Standard language codes the app names differently. Kept out of the app's
+// own tables, which its sitemap and page addresses also read.
+const STANDARD_TO_APP_LOCALE: Record<string, string> = { id: "ind" };
+
 export async function defaultTranslationFor(
   apiBase: string,
   language?: string
 ): Promise<LanguageDefault | null> {
   if (!language) return { translation: DEFAULT_TRANSLATION };
   // "pt-BR" → "pt", as the app reads a locale.
-  const code =
+  const base =
     language.trim().toLowerCase().replace(/_/g, "-").split("-")[0] ?? "";
+  const code = Object.hasOwn(STANDARD_TO_APP_LOCALE, base)
+    ? STANDARD_TO_APP_LOCALE[base]!
+    : base;
   // The catalog only refines the choice (as in the app, which picks before
   // it loads), so a failed download doesn't fail the request.
   let catalog: TranslationSummary[] | null = null;
@@ -847,7 +854,9 @@ export async function parseQueryToPassages(
     const [only] = found.candidates;
     const missing =
       found.candidates.length === 1 &&
-      (await missingBookMessage(apiBase, translationId, only![0]!.book));
+      (await missingBookMessage(apiBase, translationId, only![0]!.book).catch(
+        () => null
+      ));
     throw missing ? new Error(missing) : firstError;
   }
   return read;

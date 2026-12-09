@@ -105,6 +105,17 @@ const translations = [
     textDirection: "ltr",
     numberOfBooks: 27,
   },
+  {
+    id: "ind_ayt",
+    name: "Alkitab Yang Terbuka",
+    englishName: "Indonesian AYT Bible",
+    shortName: "AYT",
+    language: "ind",
+    languageName: "Indonesia",
+    languageEnglishName: "Indonesian",
+    textDirection: "ltr",
+    numberOfBooks: 66,
+  },
 ];
 
 // Each translation's books.json, cut down: [id, name, commonName, chapters].
@@ -161,6 +172,7 @@ const books: Record<string, ReturnType<typeof bookList>> = {
     ["JHN", "Евангелие от Иоанна", "Евангелие от Иоанна", 21],
   ]),
   hrv_bib: bookList([["JHN", "Ivan", "Ivan", 21]]),
+  ind_ayt: bookList([["JHN", "YOHANES", "YOHANES", 21]]),
   // The Hebrew Old Testament and the Greek New Testament.
   heb_wlc: bookList([
     ["GEN", "Genesis", "Genesis", 50],
@@ -626,7 +638,7 @@ describe("listTranslations", () => {
   it("lists every translation with the total", async () => {
     const result = await callJson("listTranslations", {});
 
-    expect(result.total).toBe(9);
+    expect(result.total).toBe(10);
     expect(result.translations).toEqual(translations);
   });
 
@@ -719,6 +731,33 @@ describe("choosing the translation", () => {
         note: 'Seed Bible has no default translation for Mongolian, so this is the Russian Synodal Bible (rus_syn). To look for a Mongolian one, use listTranslations(language: "Mongolian").',
       }),
     ]);
+  });
+
+  it('reads Indonesian’s standard code, which the app writes "ind"', async () => {
+    for (const language of ["id", "ind", "id-ID"]) {
+      expect(await ids({ query: "John 3:16", language }), language).toEqual([
+        "ind_ayt:JHN:3:16",
+      ]);
+    }
+  });
+
+  it("reports the real problem when the translation list can’t be downloaded either", async () => {
+    const serve = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url) =>
+      url.endsWith("/available_translations.json")
+        ? new Response("Unavailable", { status: 503 })
+        : serve(url)
+    );
+    expect(
+      await callError("fetchVerse", {
+        reference: "Genesis 1:1",
+        language: "ja",
+      })
+    ).toBe("jpn_loc does not include Genesis.");
+  });
+
+  it("calls itself Seed Bible", () => {
+    expect(client.getServerVersion()?.name).toBe("Seed Bible");
   });
 
   it("reads a regional language tag as its language", async () => {

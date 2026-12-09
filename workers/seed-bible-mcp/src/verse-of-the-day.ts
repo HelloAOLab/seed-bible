@@ -161,7 +161,10 @@ export async function getVerseOfTheDay(
     );
   } catch (err) {
     // Some translations are partial (a New Testament has no Proverbs).
-    missingBook = await missingBookMessage(apiBase, translation, book);
+    // If the check fails too, the chapter's own error is the one to report.
+    missingBook = await missingBookMessage(apiBase, translation, book).catch(
+      () => null
+    );
     if (!missingBook) throw err;
   }
 

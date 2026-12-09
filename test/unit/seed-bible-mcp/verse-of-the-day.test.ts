@@ -232,6 +232,15 @@ describe("getVerseOfTheDay()", () => {
     expect(result).not.toHaveProperty("seedBibleUrl");
   });
 
+  it("reports the chapter's error when the book list can't be read either", async () => {
+    await expect(
+      getVerseOfTheDay(apiBase, {
+        translation: "XYZ",
+        date: dateFor(verses[0]!),
+      })
+    ).rejects.toThrow("chapter request failed: 404");
+  });
+
   it("should only pick verses from the given category", async () => {
     const result = await getVerseOfTheDay(apiBase, {
       translation: "BSB",

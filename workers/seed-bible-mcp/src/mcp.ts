@@ -167,7 +167,7 @@ export function createBibleMcpServer(
 
   const server = new McpServer(
     {
-      name: "Free Use Bible (BSB/WEB/WLC/SBL)",
+      name: "Seed Bible",
       version: "1.0.0",
     },
     {
