@@ -1,11 +1,14 @@
+import fs from "node:fs";
 import path from "node:path";
 import {
   Project,
   SyntaxKind,
+  VariableDeclarationKind,
   type CallExpression,
   type Identifier,
   type Node,
   type ObjectLiteralExpression,
+  type SourceFile,
 } from "ts-morph";
 
 export interface TranslationKeyUsage {
@@ -41,6 +44,28 @@ function getStaticString(node: Node | undefined): string | null {
   return null;
 }
 
+/**
+ * The value of a `const` string an identifier refers to, like `NS` in
+ * `const NS = "find-the-verse-extension"`.
+ */
+function resolveConstString(identifier: Identifier): string | null {
+  for (const definition of identifier.getDefinitions()) {
+    const declaration = definition.getDeclarationNode();
+    if (
+      declaration?.isKind(SyntaxKind.VariableDeclaration) &&
+      declaration.getVariableStatement()?.getDeclarationKind() ===
+        VariableDeclarationKind.Const
+    ) {
+      return getStaticString(declaration.getInitializer());
+    }
+  }
+  return null;
+}
+
+/**
+ * `hasNsProperty` with a null `namespace` means the call names a namespace the
+ * scanner can't work out (a parameter, say).
+ */
 function getNsFromOptions(callExpression: CallExpression): {
   hasNsProperty: boolean;
   namespace: string | null;
@@ -60,8 +85,9 @@ function getNsFromOptions(callExpression: CallExpression): {
       const initializer = property.getInitializer();
       return {
         hasNsProperty: true,
-        namespace:
-          getStaticString(initializer) ?? initializer?.getText() ?? null,
+        namespace: initializer?.isKind(SyntaxKind.Identifier)
+          ? resolveConstString(initializer)
+          : getStaticString(initializer),
       };
     }
 
@@ -72,7 +98,7 @@ function getNsFromOptions(callExpression: CallExpression): {
 
       return {
         hasNsProperty: true,
-        namespace: "ns",
+        namespace: resolveConstString(property.getNameNode()),
       };
     }
   }
@@ -125,13 +151,17 @@ function getNsFromLocalUseI18n(identifier: Identifier): string | null {
   return null;
 }
 
+/** The namespace en.json is loaded under; naming it reads the app's strings. */
+const APP_NAMESPACE = "seed-bible";
+
 function recordTranslationUsage(
   usage: Map<string, { count: number; files: Set<string> }>,
   translationKeysByNamespace: Map<string, Set<string>>,
   key: string,
-  namespace: string | null,
+  rawNamespace: string | null,
   filePath: string
 ): void {
+  const namespace = rawNamespace === APP_NAMESPACE ? null : rawNamespace;
   if (namespace) {
     const namespacedKeys =
       translationKeysByNamespace.get(namespace) ?? new Set<string>();
@@ -200,19 +230,33 @@ function hasObjectProperty(
  * A bare `t("...")`, or `i18n.t("...")` on any `i18n` object (`sb.i18n.t`,
  * `state.i18n.t`), which code outside components uses since it has no hook.
  *
+ * `sandboxExtensionId` is the id of the sandboxed extension the call is in, if
+ * any: there `sb.i18n.t` without an `ns` reads the extension's own strings.
+ * Everywhere else, and for a `t` from `useI18n()`, it reads the app's.
+ *
+ * A key whose namespace can't be worked out is counted as the app's: counting
+ * an extension's key as the app's only keeps a dead app key around, but
+ * missing a use of an app key gets it deleted from en.json.
+ *
  * Exported for tests.
  */
-export function getTranslationCallKey(callExpression: CallExpression): {
+export function getTranslationCallKey(
+  callExpression: CallExpression,
+  sandboxExtensionId: string | null = null
+): {
   key: string;
   namespace: string | null;
 } | null {
   const expression = callExpression.getExpression();
   const isBareT =
     expression.isKind(SyntaxKind.Identifier) && expression.getText() === "t";
+  const receiver = expression.isKind(SyntaxKind.PropertyAccessExpression)
+    ? expression.getExpression()
+    : null;
   const isI18nT =
     expression.isKind(SyntaxKind.PropertyAccessExpression) &&
     expression.getName() === "t" &&
-    /(^|\.)i18n$/.test(expression.getExpression().getText());
+    /(^|\.)i18n$/.test(receiver?.getText() ?? "");
   if (!isBareT && !isI18nT) {
     return null;
   }
@@ -223,12 +267,22 @@ export function getTranslationCallKey(callExpression: CallExpression): {
   }
 
   const optionsNs = getNsFromOptions(callExpression);
-  const namespace = optionsNs.hasNsProperty
-    ? optionsNs.namespace
-    : isBareT
-      ? getNsFromLocalUseI18n(expression as Identifier)
-      : null;
-  return { key, namespace };
+  if (optionsNs.hasNsProperty) {
+    return { key, namespace: optionsNs.namespace };
+  }
+  if (isBareT) {
+    return {
+      key,
+      namespace: getNsFromLocalUseI18n(expression as Identifier),
+    };
+  }
+  // Only `sb.i18n`, not a lone `i18n` that could be i18next's own.
+  const isSandboxClientI18n =
+    receiver?.isKind(SyntaxKind.PropertyAccessExpression) ?? false;
+  return {
+    key,
+    namespace: isSandboxClientI18n ? sandboxExtensionId : null,
+  };
 }
 
 /**
@@ -322,6 +376,97 @@ export function getTutorialStepTranslationKeys(node: Node): string[] {
   return keys;
 }
 
+function importsSandboxSdk(sourceFile: SourceFile): boolean {
+  return [
+    ...sourceFile.getImportDeclarations(),
+    ...sourceFile.getExportDeclarations(),
+  ].some(
+    (declaration) =>
+      declaration.getModuleSpecifierValue() === "seed-bible/extensions"
+  );
+}
+
+/**
+ * Returns a lookup from a source file to the id of the sandboxed extension it
+ * belongs to: the `id` in the nearest `extension.json` above it, when that
+ * extension is written against `seed-bible/extensions` (the same test
+ * `isSandboxedExtensionDir` in `script/lib/vite-plugin-extensions.ts` makes).
+ * Built-in extensions get the app's own i18next, so their calls read the
+ * app's strings and aren't given a namespace here.
+ */
+/**
+ * A manifest that won't parse gives no id, so its extension's calls count as
+ * the app's, rather than stopping every i18n lint rule.
+ */
+function readExtensionId(manifestPath: string): string | null {
+  let meta: unknown;
+  try {
+    meta = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
+  } catch (error) {
+    console.warn(`[i18n] Could not read ${manifestPath}:`, error);
+    return null;
+  }
+  const id =
+    typeof meta === "object" && meta !== null && "id" in meta ? meta.id : null;
+  return typeof id === "string" ? id : null;
+}
+
+/**
+ * The pattern for every source file under `projectRoot/packages`. Globs read
+ * a backslash as an escape, so a Windows root has to be written with `/`.
+ *
+ * Exported for tests.
+ */
+export function getSourceFileGlob(
+  projectRoot: string,
+  pathApi: Pick<typeof path, "sep"> = path
+): string {
+  return `${projectRoot.split(pathApi.sep).join("/")}/packages/**/*.ts{,x}`;
+}
+
+function createSandboxExtensionIdFinder(
+  projectRoot: string,
+  sourceFiles: SourceFile[]
+): (sourceFile: SourceFile) => string | null {
+  const extensionDirs = new Map<string, string | null>();
+  const findExtensionDir = (dir: string): string | null => {
+    const cached = extensionDirs.get(dir);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const parent = path.dirname(dir);
+    const found = fs.existsSync(path.join(dir, "extension.json"))
+      ? dir
+      : dir === projectRoot || parent === dir
+        ? null
+        : findExtensionDir(parent);
+    extensionDirs.set(dir, found);
+    return found;
+  };
+  const extensionDirOf = (sourceFile: SourceFile) =>
+    findExtensionDir(path.dirname(sourceFile.getFilePath()));
+
+  const sandboxedDirs = new Set<string>();
+  for (const sourceFile of sourceFiles) {
+    const dir = extensionDirOf(sourceFile);
+    if (dir && importsSandboxSdk(sourceFile)) {
+      sandboxedDirs.add(dir);
+    }
+  }
+
+  const ids = new Map<string, string | null>();
+  return (sourceFile) => {
+    const dir = extensionDirOf(sourceFile);
+    if (!dir || !sandboxedDirs.has(dir)) {
+      return null;
+    }
+    if (!ids.has(dir)) {
+      ids.set(dir, readExtensionId(path.join(dir, "extension.json")));
+    }
+    return ids.get(dir) ?? null;
+  };
+}
+
 /**
  * Parses the TypeScript project and returns usage stats for t("...") and i18n.t("...") translation calls.
  * Keys are formatted as "ns:key" when a namespace can be determined.
@@ -331,19 +476,24 @@ export function getTranslationUsageStats(
 ): TranslationUsageStats {
   const tsconfigPath = path.resolve(projectRoot, "tsconfig.json");
   const project = new Project({ tsConfigFilePath: tsconfigPath });
-  const sourceFiles = project.getSourceFiles("packages/**/*.ts{,x}");
+  const sourceFiles = project.getSourceFiles(getSourceFileGlob(projectRoot));
 
   const usage = new Map<string, { count: number; files: Set<string> }>();
   const translationKeysByNamespace = new Map<string, Set<string>>();
   let totalTranslationCalls = 0;
+  const findSandboxExtensionId = createSandboxExtensionIdFinder(
+    projectRoot,
+    sourceFiles
+  );
 
   for (const sourceFile of sourceFiles) {
     const filePath = path.relative(projectRoot, sourceFile.getFilePath());
+    const sandboxExtensionId = findSandboxExtensionId(sourceFile);
 
     for (const node of sourceFile.getDescendantsOfKind(
       SyntaxKind.CallExpression
     )) {
-      const translation = getTranslationCallKey(node);
+      const translation = getTranslationCallKey(node, sandboxExtensionId);
       if (!translation) {
         continue;
       }
