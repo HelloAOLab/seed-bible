@@ -63,8 +63,25 @@ const TRANSLATION_NAMES = [
 ].join("|");
 const TRANSLATION_NAME_RE = new RegExp(
   `[([]\\s*(?:in\\s+)?(${TRANSLATION_NAMES})\\s*[)\\]]|(?:\\bin\\s+)?\\b(${TRANSLATION_NAMES})\\b`,
-  "i"
+  "gi"
 );
+
+/**
+ * Whether a name the regex found is a translation's. "amp" is an English
+ * word (and "&amp;" an escaped "&"), so it's the AMP only in capitals or
+ * where a translation name goes: in brackets, after "in", or last
+ * ("Ps 23 amp").
+ */
+function namesTranslation(match: RegExpMatchArray, query: string): boolean {
+  const name = (match[1] ?? match[2])!;
+  if (name === "AMP" || name.toUpperCase() !== "AMP") return true;
+  const after = query.slice(match.index! + match[0].length);
+  return (
+    match[1] !== undefined ||
+    /^in\s/i.test(match[0]) ||
+    /^[\s?.!]*$/.test(after)
+  );
+}
 
 const optionalString = z.string().optional().catch(undefined);
 
@@ -316,14 +333,16 @@ function takeTranslationName(query: string): {
   translation?: string;
   rest: string;
 } {
-  const match = TRANSLATION_NAME_RE.exec(query);
+  const match = [...query.matchAll(TRANSLATION_NAME_RE)].find((found) =>
+    namesTranslation(found, query)
+  );
   if (!match) return { rest: query };
   return {
     translation:
       TRANSLATION_ALIASES[(match[1] ?? match[2])!.toUpperCase()] ??
       linkOnlyTranslation((match[1] ?? match[2])!),
     rest:
-      query.slice(0, match.index) + query.slice(match.index + match[0].length),
+      query.slice(0, match.index) + query.slice(match.index! + match[0].length),
   };
 }
 

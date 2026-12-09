@@ -690,6 +690,22 @@ describe("getSeedBibleLink", () => {
     expect(chapterRequests()).toHaveLength(0);
   });
 
+  it("only takes a lowercase “amp” for the AMP where a translation name goes", async () => {
+    expect(
+      (
+        await callJson("fetchVerse", {
+          reference: "John 3:16 &amp; Romans 8:28",
+        })
+      ).text
+    ).toBe(JOHN_3_16);
+    expect(await url("Ps 23 amp")).toBe(
+      "https://seedbible.org/?translation=AMP&book=PSA&chapter=23"
+    );
+    expect(await url("Ps 23 (in amp)")).toBe(
+      "https://seedbible.org/?translation=AMP&book=PSA&chapter=23"
+    );
+  });
+
   it("links to the licensed translations Seed Bible offers", async () => {
     expect(await url("Romans 8:28", { translation: "nasb2020" })).toBe(
       "https://seedbible.org/?translation=NASB2020&book=ROM&chapter=8&verse=28"
@@ -745,6 +761,19 @@ describe("getSeedBibleLink", () => {
   it("names the translation for a language Seed Bible’s menus aren’t in", async () => {
     expect(await url("Ivan 3:16", { language: "hrv" })).toBe(
       "https://seedbible.org/?translation=hrv_bib&book=JHN&chapter=3&verse=16"
+    );
+  });
+
+  it("won’t link a reader to a book their language’s translation doesn’t have", async () => {
+    // The app would open the language's default, which lacks the book, so
+    // the error says how to pick a translation that has it.
+    expect(
+      await callError("getSeedBibleLink", {
+        reference: "Genesis 1",
+        language: "ja",
+      })
+    ).toBe(
+      'jpn_loc does not include Genesis. To read it, find another Japanese translation with listTranslations(language: "jpn") and pass its id as translation.'
     );
   });
 
