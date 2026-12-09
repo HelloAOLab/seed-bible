@@ -1,3 +1,4 @@
+import { realReaderChapters } from "./fixtures/realReaderChapters";
 import {
   createAttachedReadingStates,
   type ReaderTab,
@@ -3352,6 +3353,7 @@ describe("BibleReader", () => {
     decorations.value = [
       {
         id: "long",
+        translationId: null,
         bookId: "GEN",
         chapterNumber: 1,
         verses: [1],
@@ -3362,6 +3364,7 @@ describe("BibleReader", () => {
       },
       {
         id: "short",
+        translationId: null,
         bookId: "GEN",
         chapterNumber: 1,
         verses: [1],
@@ -3429,6 +3432,208 @@ describe("BibleReader", () => {
     expect(
       firstVerseDecorator?.classList.contains("sb-index-range-decoration")
     ).toBe(false);
+  });
+
+  it.each(Object.entries(realReaderChapters))(
+    "renders real chapter %s with its direction and all source verse fragments",
+    (_name, source) => {
+      const fixture = createFixture();
+      const chapter = structuredClone(source);
+      fixture.chapterData.value = chapter;
+      Object.assign(fixture.readingState, {
+        translationId: signal(chapter.translation.id),
+        bookId: signal(chapter.book.id),
+        chapterNumber: signal(chapter.chapter.number),
+        translationBooks: signal({
+          translation: chapter.translation,
+          books: [chapter.book],
+        }),
+      });
+      act(() =>
+        render(
+          <BibleReader
+            currentSlot={fixture.slot}
+            selectorState={fixture.selectorState}
+            readingState={fixture.readingState}
+          />,
+          container
+        )
+      );
+      expect(
+        container.querySelector(".sb-bible-reader")?.getAttribute("dir")
+      ).toBe(chapter.translation.textDirection);
+      for (const verse of chapter.chapter.content) {
+        if (verse.type !== "verse") continue;
+        const shown = container.querySelector(
+          `.sb-verse[data-verse-number="${verse.number}"]`
+        );
+        expect(shown).not.toBeNull();
+        for (const part of verse.content) {
+          const text =
+            typeof part === "string" ? part : "text" in part ? part.text : "";
+          if (text.trim()) expect(shown?.textContent).toContain(text.trim());
+        }
+      }
+    }
+  );
+
+  it("keeps Unicode decoration offsets across notes and formatted fragments", () => {
+    const fixture = createFixture();
+    const chapter = fixture.chapterData.value!;
+    chapter.chapter.content = [
+      {
+        type: "verse",
+        number: 1,
+        content: ["A😀", { noteId: 7 }, { text: "é Z", wordsOfJesus: true }],
+      },
+    ];
+    fixture.decorations.value = [
+      {
+        id: "first",
+        translationId: null,
+        bookId: "GEN",
+        chapterNumber: 1,
+        verses: [1],
+        startIndex: 1,
+        endIndex: 5,
+        className: "unicode-first",
+        style: { color: "red" },
+      },
+      {
+        id: "second",
+        translationId: null,
+        bookId: "GEN",
+        chapterNumber: 1,
+        verses: [1],
+        startIndex: 3,
+        endIndex: 5,
+        className: "unicode-second",
+        style: { color: "blue" },
+      },
+    ];
+    act(() =>
+      render(
+        <BibleReader
+          currentSlot={fixture.slot}
+          selectorState={fixture.selectorState}
+          readingState={fixture.readingState}
+        />,
+        container
+      )
+    );
+    expect(
+      Array.from(container.querySelectorAll(".unicode-first"))
+        .map((part) => part.textContent)
+        .join("")
+    ).toBe("😀 é");
+    const overlap = container.querySelector(
+      ".unicode-first.unicode-second"
+    ) as HTMLElement;
+    expect(overlap.textContent).toBe(" é");
+    expect(overlap.style.color).toBe("blue");
+    expect(overlap.closest(".sb-words-of-jesus")).not.toBeNull();
+    expect(
+      container.querySelectorAll(".sb-inline-footnote-button")
+    ).toHaveLength(1);
+  });
+
+  it("keeps one selectable source verse across prose and poetry blocks in RTL", () => {
+    const fixture = createFixture();
+    const chapter = fixture.chapterData.value!;
+    chapter.translation = { ...chapter.translation, textDirection: "rtl" };
+    chapter.chapter.content = [
+      {
+        type: "verse",
+        number: 1,
+        content: [
+          "פתיחה",
+          { text: "שירה", poem: 2 },
+          { lineBreak: true },
+          { text: "סוף", poem: 1 },
+          "סיום",
+        ],
+      },
+    ];
+    act(() =>
+      render(
+        <BibleReader
+          currentSlot={fixture.slot}
+          selectorState={fixture.selectorState}
+          readingState={fixture.readingState}
+        />,
+        container
+      )
+    );
+    expect(
+      container.querySelector(".sb-bible-reader")?.getAttribute("dir")
+    ).toBe("rtl");
+    expect(
+      container.querySelectorAll('.sb-verse[data-verse-number="1"]')
+    ).toHaveLength(1);
+    expect(container.querySelectorAll(".sb-verse-number")).toHaveLength(1);
+    expect(container.querySelectorAll(".sb-verse-line")).toHaveLength(2);
+    const verse = container.querySelector(".sb-verse") as HTMLElement;
+    expect(verse.textContent).toContain("שירה");
+    expect(verse.textContent).toContain("סיום");
+    act(() =>
+      (verse.querySelector(".sb-verse-decorator") as HTMLElement).click()
+    );
+    expect(fixture.selectVerse.mock.calls[0]![0].verse).toBe(
+      chapter.chapter.content[0]
+    );
+  });
+
+  it("retains readable text and interactions when the core adapter rejects extra source fields", () => {
+    const fixture = createFixture();
+    fixture.chapterData.value!.chapter.content = [
+      {
+        type: "verse",
+        number: 1,
+        content: [
+          Object.assign(
+            { text: "Preserved source text", wordsOfJesus: true },
+            { providerMetadata: "unsupported-by-core" }
+          ),
+        ],
+      },
+    ];
+    act(() =>
+      render(
+        <BibleReader
+          currentSlot={fixture.slot}
+          selectorState={fixture.selectorState}
+          readingState={fixture.readingState}
+        />,
+        container
+      )
+    );
+    expect(
+      container.querySelector(".sb-words-of-jesus")?.textContent
+    ).toContain("Preserved source text");
+    act(() => (container.querySelector(".sb-verse") as HTMLElement).click());
+    expect(fixture.selectVerse).toHaveBeenCalled();
+  });
+
+  it("shows the chapter error state for unrenderable source structures", () => {
+    const fixture = createFixture();
+    Object.assign(fixture.chapterData.value!.chapter.content[0]!, {
+      type: "table",
+      content: ["Unrepresentable source text"],
+    });
+    act(() =>
+      render(
+        <BibleReader
+          currentSlot={fixture.slot}
+          selectorState={fixture.selectorState}
+          readingState={fixture.readingState}
+        />,
+        container
+      )
+    );
+    expect(
+      container.querySelector('.sb-reader-error[role="alert"]')?.textContent
+    ).toContain("Chapter unavailable");
+    expect(container.querySelectorAll(".sb-verse")).toHaveLength(0);
   });
 
   it("renders chapter content parts and inline markers", () => {
