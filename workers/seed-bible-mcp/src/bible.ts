@@ -761,7 +761,9 @@ export async function missingBookMessage(
 ): Promise<string | null> {
   const books = await getBooks(apiBase, translation);
   if (books.some(({ id }) => id === book)) return null;
-  const entry = (await getAvailableTranslations(apiBase)).find(
+  // The catalog only adds the listTranslations hint; if it can't be
+  // downloaded, still report that the translation lacks the book.
+  const entry = (await getAvailableTranslations(apiBase).catch(() => [])).find(
     (t) => t.id === translation
   );
   const language = entry?.languageEnglishName ?? entry?.language;

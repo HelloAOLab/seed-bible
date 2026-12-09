@@ -232,6 +232,26 @@ describe("getVerseOfTheDay()", () => {
     expect(result).not.toHaveProperty("seedBibleUrl");
   });
 
+  it("still says the translation lacks the book when the translation list can’t be downloaded", async () => {
+    const serve = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith("/available_translations.json")
+        ? new Response("Unavailable", { status: 503 })
+        : serve(url)
+    );
+
+    const result = await getVerseOfTheDay(apiBase, {
+      translation: "jpn_loc",
+      date: dateFor(verses[0]!),
+    });
+
+    expect(result.title).toBe("PRO 17:22 (jpn_loc)");
+    expect(result.text).toBeNull();
+    expect(result.note).toBe("jpn_loc does not include Proverbs.");
+    expect(result).not.toHaveProperty("url");
+    expect(result).not.toHaveProperty("seedBibleUrl");
+  });
+
   it("reports the chapter's error when the book list can't be read either", async () => {
     await expect(
       getVerseOfTheDay(apiBase, {
