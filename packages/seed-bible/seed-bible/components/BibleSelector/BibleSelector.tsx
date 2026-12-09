@@ -113,6 +113,106 @@ interface BibleSelectorProps {
   tutorial?: TutorialManager;
 }
 
+/**
+ * Down from a book tile goes into the open book's chapters when they sit
+ * directly below it, instead of jumping over them to the next book. Returns
+ * whether it moved focus.
+ */
+function enterChaptersBelow(grid: HTMLElement): boolean {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !active.matches("button.sidebar-itm"))
+    return false;
+  const panel = grid.querySelector<HTMLElement>(".show-sidebar-chapter");
+  if (!panel) return false;
+  const a = active.getBoundingClientRect();
+  const p = panel.getBoundingClientRect();
+  if (p.top < a.bottom - 1) return false;
+  // Another book in the same column between the tile and the chapters means
+  // the chapters aren't what's below.
+  const blocked = Array.from(
+    grid.querySelectorAll<HTMLElement>("button.sidebar-itm")
+  ).some((tile) => {
+    if (tile === active || tile.offsetParent === null) return false;
+    const t = tile.getBoundingClientRect();
+    return (
+      t.top >= a.bottom - 1 &&
+      t.top < p.top - 1 &&
+      t.left < a.right &&
+      t.right > a.left
+    );
+  });
+  if (blocked) return false;
+  const buttons = Array.from(
+    panel.querySelectorAll<HTMLElement>("button.chapter-btn:not([disabled])")
+  ).filter((button) => button.offsetParent !== null);
+  const target =
+    buttons.find((button) => button.querySelector(".highlight")) ?? buttons[0];
+  if (!target) return false;
+  target.focus({ preventScroll: true });
+  return true;
+}
+
+/**
+ * Scrolls every scrolling ancestor (inside the picker panel) just enough that
+ * `target` has about a row of room above and below it, so the neighbours stay
+ * in view. The browser's own focus scroll stops at the edge and leaves the
+ * focused item flush against it.
+ */
+function scrollIntoViewWithMargin(target: HTMLElement): void {
+  let node = target.parentElement;
+  while (node) {
+    const { overflowY } = window.getComputedStyle(node);
+    if (
+      (overflowY === "auto" || overflowY === "scroll") &&
+      node.scrollHeight > node.clientHeight + 1
+    ) {
+      const scroller = node.getBoundingClientRect();
+      const item = target.getBoundingClientRect();
+      const margin = Math.min(item.height, scroller.height / 4);
+      let delta = 0;
+      if (item.top - margin < scroller.top) {
+        delta = item.top - margin - scroller.top;
+      } else if (item.bottom + margin > scroller.bottom) {
+        delta = item.bottom + margin - scroller.bottom;
+      }
+      if (Math.abs(delta) > 1) {
+        // "auto" overrides the list's smooth scrolling, so the ancestors
+        // measured next are already settled.
+        node.scrollTo?.({ top: node.scrollTop + delta, behavior: "auto" });
+      }
+    }
+    if (node.classList.contains("sb-selector-panel")) break;
+    node = node.parentElement;
+  }
+}
+
+/**
+ * The book tile `offset` places from book `bookId` in book order (not page
+ * order: in a multi-column grid the open book's chapters sit in the page after
+ * the last book of its row).
+ */
+function bookTileFrom(
+  from: HTMLElement,
+  bookId: string,
+  offset: number
+): HTMLElement | undefined {
+  const tiles = Array.from(
+    from
+      .closest(".sb-selector-panel")
+      ?.querySelectorAll<HTMLElement>('button.sidebar-itm[id^="booktab-"]') ??
+      []
+  ).filter((tile) => tile.offsetParent !== null);
+  const index = tiles.findIndex((tile) => tile.id === `booktab-${bookId}`);
+  return index === -1 ? undefined : tiles[index + offset];
+}
+
+/** Focuses `target` and scrolls it into view with a row of room around it. */
+function focusWithMargin(target: HTMLElement | null | undefined): void {
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  scrollIntoViewWithMargin(target);
+}
+
 export function BibleSelector(props: BibleSelectorProps) {
   const {
     isOpen,
@@ -145,39 +245,9 @@ export function BibleSelector(props: BibleSelectorProps) {
 
   const panelRef = useRef<HTMLDivElement | null>(null);
 
-  // Read before useModalLayer moves focus: a keyboard open leaves the opener
-  // with a focus ring, a tap or click doesn't.
-  const openedByKeyboard = useRef(true);
-  useLayoutEffect(() => {
-    if (!isOpen) return;
-    const opener = document.activeElement;
-    try {
-      openedByKeyboard.current =
-        opener instanceof HTMLElement && opener.matches(":focus-visible");
-    } catch {
-      openedByKeyboard.current = true;
-    }
-  }, [isOpen]);
-
   // Records the opener and gives focus back to it on close, keeps Tab inside
   // the panel, and closes on Escape.
   useModalLayer(panelRef, { enabled: isOpen, onEscape: onClose });
-
-  // Runs after useModalLayer's effect (hooks fire in declaration order). Only
-  // a keyboard open goes into the search field; a tap leaves focus on the
-  // panel so a tablet's on-screen keyboard doesn't cover the book grid.
-  useLayoutEffect(() => {
-    if (!isOpen || !openedByKeyboard.current) return;
-    const panel = panelRef.current;
-    if (!panel) return;
-    const search = panel.querySelector<HTMLElement>(
-      ".sb-selector-book-search input"
-    );
-    const first = panel.querySelector<HTMLElement>(
-      "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"
-    );
-    (search ?? first)?.focus({ preventScroll: true });
-  }, [isOpen]);
 
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const [popoverSize, setPopoverSize] = useState<{
@@ -885,6 +955,15 @@ const SideBarBooks = (props: {
             (chapterHint === undefined || cht === chapterHint) && (
               <div
                 class="sidebar-chapters show-sidebar-chapter"
+                onFocusCapture={(event: FocusEvent) => {
+                  const target = event.target;
+                  if (
+                    target instanceof HTMLElement &&
+                    target.matches("button.chapter-btn, button.psalms-btn")
+                  ) {
+                    scrollIntoViewWithMargin(target);
+                  }
+                }}
                 style={{
                   ...chapterGridStyle,
                   justifyContent: mobile
@@ -911,22 +990,58 @@ const SideBarBooks = (props: {
                     // chapter button is not a .sidebar-itm.
                     event.stopPropagation();
                     event.preventDefault();
-                    handleGridKeyNav(
-                      event,
-                      event.currentTarget as HTMLElement,
-                      {
-                        itemSelector:
-                          "button.chapter-btn:not([disabled]), button.psalms-btn",
+                    const panel = event.currentTarget as HTMLElement;
+                    const items = Array.from(
+                      panel.querySelectorAll<HTMLElement>(
+                        "button.chapter-btn:not([disabled]), button.psalms-btn"
+                      )
+                    ).filter((item) => item.offsetParent !== null);
+                    const active = document.activeElement as HTMLElement | null;
+                    const moved = handleGridKeyNav(event, panel, {
+                      itemSelector:
+                        "button.chapter-btn:not([disabled]), button.psalms-btn",
+                    });
+                    if (!moved) {
+                      // Nowhere further to go inside the chapters: Down from
+                      // the last row, or Right from the last chapter, goes on
+                      // to the next book; Up from the first row, or Left from
+                      // the first chapter, goes back to this book.
+                      const forward =
+                        event.key === "ArrowDown" ||
+                        (event.key === "ArrowRight" &&
+                          active === items[items.length - 1]);
+                      const backward =
+                        event.key === "ArrowUp" ||
+                        (event.key === "ArrowLeft" && active === items[0]);
+                      if (forward) {
+                        focusWithMargin(bookTileFrom(panel, bd.id, 1));
+                      } else if (backward) {
+                        focusWithMargin(
+                          document.getElementById(`booktab-${bd.id}`)
+                        );
                       }
+                    }
+                  } else if (event.key === "Tab" && !event.defaultPrevented) {
+                    // In a multi-column grid the chapters sit in the page after
+                    // the last book of the row, so the browser's own Tab would
+                    // skip ahead past the books in between. Go by book order.
+                    const target = bookTileFrom(
+                      event.currentTarget as HTMLElement,
+                      bd.id,
+                      event.shiftKey ? 0 : 1
                     );
+                    if (target) {
+                      event.preventDefault();
+                      focusWithMargin(target);
+                    }
                   } else if (event.key === "Escape") {
                     // Return focus to the book tile so the user can collapse
                     // it or move to another book with arrow keys.
                     event.stopPropagation();
                     event.preventDefault();
-                    document
-                      .getElementById(`booktab-${bd.id}`)
-                      ?.focus({ preventScroll: true });
+                    focusWithMargin(
+                      document.getElementById(`booktab-${bd.id}`)
+                    );
                   }
                 }}
               >
@@ -985,9 +1100,24 @@ const SideBarBooks = (props: {
               // global TabsLayout handler (ArrowUp → open search, ArrowLeft/Right
               // → chapter navigation) while focus is inside the book grid.
               event.preventDefault();
-              handleGridKeyNav(event, event.currentTarget as HTMLElement, {
+              const grid = event.currentTarget as HTMLElement;
+              if (event.key === "ArrowDown" && enterChaptersBelow(grid)) return;
+              const moved = handleGridKeyNav(event, grid, {
                 itemSelector: "button.sidebar-itm",
               });
+              // At the edge of one testament, Left/Right carry on into the
+              // next one (All Books shows them as separate grids side by side).
+              if (
+                !moved &&
+                (event.key === "ArrowLeft" || event.key === "ArrowRight")
+              ) {
+                const all = grid.closest<HTMLElement>(".books-container");
+                if (all && all !== grid) {
+                  handleGridKeyNav(event, all, {
+                    itemSelector: "button.sidebar-itm",
+                  });
+                }
+              }
             }
           }}
         >
@@ -1253,7 +1383,10 @@ const SideBarChapters = (props: {
           preventScroll: true,
         });
       } else {
-        bookTab.focus({ preventScroll: true });
+        // Opened (by keyboard or otherwise) with focus on the panel or an
+        // opener: land on the current chapter of the open book, so Enter keeps
+        // the place and arrows move from it. The book tile is the fallback.
+        (visibleChapterButton ?? bookTab).focus({ preventScroll: true });
       }
 
       // Scroll every overflow-y ancestor through the selector panel.
@@ -1802,7 +1935,15 @@ const TranslationModal = (props: {
   // which would otherwise win and send focus to wherever it was at open.
   const onClosedRef = useRef(props.onEscape);
   onClosedRef.current = props.onEscape;
-  useEffect(() => () => onClosedRef.current?.(), []);
+  useEffect(
+    () => () => {
+      // Not when the whole picker is closing with it: focus is on its way
+      // back to the button that opened the picker, and the chip is about to
+      // be hidden.
+      if (bibleSelectorState.isOpen.value) onClosedRef.current?.();
+    },
+    []
+  );
 
   const overlayDismiss = useOverlayDismiss(() => {
     selectingTranslation.value = false;

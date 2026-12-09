@@ -203,21 +203,54 @@ describe("BibleSelector", () => {
       return { opener, renderSelector };
     };
 
-    it("puts focus in the search field when opened from the keyboard", async () => {
-      const { opener } = await openFrom(true);
-      expect(document.activeElement).toBe(
-        container.querySelector(".sb-selector-book-search input")
-      );
-      opener.remove();
-    });
+    // Where the reader is: Exodus 2. The picker should open on that chapter,
+    // not on the search field, whichever way it was opened.
+    it.each([
+      ["the keyboard", true],
+      ["a tap", false],
+    ])(
+      "lands on the current chapter when opened from %s",
+      async (_name, focusVisible) => {
+        const { selectorState, bibleDataManager, state, slot } =
+          await createSelectorFixture({ open: false });
+        await slot.tab!.readingState.selectChapter("EXO", 2);
+        const opener = document.createElement("button");
+        document.body.appendChild(opener);
+        const realMatches = opener.matches.bind(opener);
+        vi.spyOn(opener, "matches").mockImplementation(
+          (selector: string): boolean =>
+            selector === ":focus-visible" ? focusVisible : realMatches(selector)
+        );
+        opener.focus();
+        // No layout in jsdom, so nothing counts as visible unless told.
+        vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(
+          document.body
+        );
 
-    it("keeps focus off the search field when opened by a tap", async () => {
-      const { opener } = await openFrom(false);
-      expect(document.activeElement).toBe(
-        container.querySelector(".sb-selector-panel")
-      );
-      opener.remove();
-    });
+        await selectorState.setOpen(true, slot);
+        act(() => {
+          render(
+            <BibleSelector
+              isOpen={true}
+              onClose={vi.fn()}
+              selectorState={selectorState}
+              bibleDataManager={bibleDataManager}
+              app={state.app}
+            />,
+            container
+          );
+        });
+
+        await waitFor(() => document.activeElement?.id === "chapter-btn-2");
+        expect(
+          container
+            .querySelector(".sb-selector-book-search")
+            ?.contains(document.activeElement)
+        ).toBe(false);
+        opener.remove();
+        vi.restoreAllMocks();
+      }
+    );
 
     it("hands focus back to the opener when closed", async () => {
       const { opener, renderSelector } = await openFrom(true);
@@ -403,6 +436,290 @@ describe("BibleSelector", () => {
     expect(
       container.querySelector("#chapter-btn-2 .sidebar-chapter-itm.highlight")
     ).not.toBeNull();
+  });
+
+  describe("arrow keys between testaments", () => {
+    it("carries Left and Right across from the Old Testament to the New and back", async () => {
+      const { selectorState, bibleDataManager, state } =
+        await createSelectorFixture();
+      act(() => {
+        render(
+          <BibleSelector
+            isOpen={true}
+            onClose={vi.fn()}
+            selectorState={selectorState}
+            bibleDataManager={bibleDataManager}
+            app={state.app}
+          />,
+          container
+        );
+      });
+      await waitFor(() => Boolean(container.querySelector("#booktab-MAT")));
+      // No layout in jsdom: Old Testament books are stacked on the left,
+      // New Testament books on the right, level with each other.
+      vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(
+        document.body
+      );
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect"
+      ).mockImplementation(function (this: HTMLElement) {
+        const inNew = this.closest("#booktab-MAT") !== null;
+        const row = ["booktab-GEN", "booktab-MAT"].includes(this.id) ? 0 : 1;
+        const left = inNew ? 300 : 0;
+        return {
+          top: row * 30,
+          bottom: row * 30 + 30,
+          left,
+          right: left + 100,
+          width: 100,
+          height: 30,
+        } as DOMRect;
+      });
+      const press = (key: string) =>
+        act(() => {
+          document.activeElement!.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key,
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+        });
+      const genesis = container.querySelector<HTMLElement>("#booktab-GEN")!;
+      const matthew = container.querySelector<HTMLElement>("#booktab-MAT")!;
+
+      // Genesis is the open book here (Right would go into its chapters), so
+      // start from Exodus.
+      const exodus = container.querySelector<HTMLElement>("#booktab-EXO")!;
+      act(() => exodus.focus());
+      press("ArrowRight");
+      expect(document.activeElement).toBe(matthew);
+
+      press("ArrowLeft");
+      expect(document.activeElement).toBe(genesis);
+
+      vi.restoreAllMocks();
+    });
+  });
+
+  describe("arrow keys between a book and its chapters", () => {
+    async function openExodus() {
+      const { selectorState, bibleDataManager, state, slot } =
+        await createSelectorFixture({ open: false });
+      await slot.tab!.readingState.selectChapter("EXO", 2);
+      await selectorState.setOpen(true, slot);
+      act(() => {
+        render(
+          <BibleSelector
+            isOpen={true}
+            onClose={vi.fn()}
+            selectorState={selectorState}
+            bibleDataManager={bibleDataManager}
+            app={state.app}
+          />,
+          container
+        );
+      });
+      await waitFor(() =>
+        Boolean(container.querySelector("#chapter-btn-2.chapter-btn-current"))
+      );
+      // jsdom has no layout: the open book sits at the top, its chapters
+      // just below it, and every other book further down.
+      vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(
+        document.body
+      );
+      const box = (top: number, bottom: number) =>
+        ({
+          top,
+          bottom,
+          left: 0,
+          right: 100,
+          width: 100,
+          height: bottom - top,
+        }) as DOMRect;
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect"
+      ).mockImplementation(function (this: HTMLElement) {
+        if (this.id === "booktab-EXO") return box(0, 40);
+        if (this.classList.contains("show-sidebar-chapter"))
+          return box(50, 150);
+        if (this.classList.contains("chapter-btn")) return box(60, 90);
+        return box(200, 240);
+      });
+      const exodus = container.querySelector<HTMLElement>("#booktab-EXO")!;
+      act(() => exodus.focus());
+      return exodus;
+    }
+    const press = (key: string) =>
+      act(() => {
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("goes from an open book into its current chapter on Down, not to the next book", async () => {
+      await openExodus();
+
+      press("ArrowDown");
+
+      expect(document.activeElement?.id).toBe("chapter-btn-2");
+    });
+
+    it("tabs from the chapters to the next book, and Shift+Tab back to the open book", async () => {
+      const exodus = await openExodus();
+      press("ArrowDown");
+      const tiles = Array.from(
+        container.querySelectorAll<HTMLElement>("button.sidebar-itm")
+      );
+      const nextBook = tiles[tiles.indexOf(exodus) + 1]!;
+      const pressTab = (shiftKey: boolean) =>
+        act(() => {
+          document.activeElement!.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Tab",
+              shiftKey,
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+        });
+
+      pressTab(false);
+      expect(document.activeElement).toBe(nextBook);
+
+      act(() =>
+        container.querySelector<HTMLElement>("#chapter-btn-2")!.focus()
+      );
+      pressTab(true);
+      expect(document.activeElement).toBe(exodus);
+    });
+
+    it("scrolls a focused chapter into view with a row of room, not flush against the edge", async () => {
+      await openExodus();
+      const scroller = container.querySelector<HTMLElement>(".books-item")!;
+      const scrollTo = vi.fn();
+      scroller.style.overflowY = "auto";
+      Object.defineProperty(scroller, "scrollTo", { value: scrollTo });
+      Object.defineProperty(scroller, "scrollHeight", { value: 1000 });
+      Object.defineProperty(scroller, "clientHeight", { value: 200 });
+      // The scroller shows 0-200 and the chapter is 30 tall, sitting at 190-220:
+      // it needs to move up by its own bottom plus one row of room (30).
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect"
+      ).mockImplementation(function (this: HTMLElement) {
+        const box = (top: number, bottom: number) =>
+          ({
+            top,
+            bottom,
+            left: 0,
+            right: 100,
+            width: 100,
+            height: bottom - top,
+          }) as DOMRect;
+        if (this === scroller) return box(0, 200);
+        if (this.id === "chapter-btn-5") return box(190, 220);
+        return box(500, 530);
+      });
+
+      act(() =>
+        container.querySelector<HTMLElement>("#chapter-btn-5")!.focus()
+      );
+
+      expect(scrollTo).toHaveBeenCalledWith({ top: 50, behavior: "auto" });
+    });
+
+    it("moves on to the next book from the end of the chapters, but not from the middle", async () => {
+      const exodus = await openExodus();
+      const tiles = Array.from(
+        container.querySelectorAll<HTMLElement>("button.sidebar-itm")
+      );
+      const nextBook = tiles[tiles.indexOf(exodus) + 1]!;
+      const chapter = (n: number) =>
+        container.querySelector<HTMLElement>(`#chapter-btn-${n}`)!;
+
+      // Right from a chapter that isn't the last one stays put.
+      act(() => chapter(2).focus());
+      press("ArrowRight");
+      expect(document.activeElement).toBe(chapter(2));
+
+      // Right from the last chapter, or Down from the last row, goes on.
+      act(() => chapter(40).focus());
+      press("ArrowRight");
+      expect(document.activeElement).toBe(nextBook);
+      act(() => chapter(40).focus());
+      press("ArrowDown");
+      expect(document.activeElement).toBe(nextBook);
+
+      // Left from the first chapter goes back to the open book.
+      act(() => chapter(1).focus());
+      press("ArrowLeft");
+      expect(document.activeElement).toBe(exodus);
+    });
+
+    it("scrolls the next book into view when Tab moves to it from the chapters", async () => {
+      const exodus = await openExodus();
+      press("ArrowDown");
+      const tiles = Array.from(
+        container.querySelectorAll<HTMLElement>("button.sidebar-itm")
+      );
+      const nextBook = tiles[tiles.indexOf(exodus) + 1]!;
+      const scroller = nextBook.closest<HTMLElement>(".books-item")!;
+      const scrollTo = vi.fn();
+      scroller.style.overflowY = "auto";
+      Object.defineProperty(scroller, "scrollTo", { value: scrollTo });
+      Object.defineProperty(scroller, "scrollHeight", { value: 1000 });
+      Object.defineProperty(scroller, "clientHeight", { value: 200 });
+      // The scroller shows 0-200 and the next book sits at 190-220, half out
+      // of view.
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect"
+      ).mockImplementation(function (this: HTMLElement) {
+        const box = (top: number, bottom: number) =>
+          ({
+            top,
+            bottom,
+            left: 0,
+            right: 100,
+            width: 100,
+            height: bottom - top,
+          }) as DOMRect;
+        if (this === scroller) return box(0, 200);
+        if (this === nextBook) return box(190, 220);
+        return box(60, 90);
+      });
+
+      act(() => {
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Tab",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+
+      expect(document.activeElement).toBe(nextBook);
+      expect(scrollTo).toHaveBeenCalledWith({ top: 50, behavior: "auto" });
+    });
+
+    it("goes back from the top row of chapters to the book on Up", async () => {
+      const exodus = await openExodus();
+      press("ArrowDown");
+      expect(document.activeElement?.id).toBe("chapter-btn-2");
+
+      press("ArrowUp");
+
+      expect(document.activeElement).toBe(exodus);
+    });
   });
 
   it("sets dir to match selected translation text direction", async () => {
@@ -1673,6 +1990,24 @@ describe("BibleSelector translation selector", () => {
       expect(document.activeElement).toBe(
         container.querySelector(".sidebar-translation-selector")
       );
+    });
+
+    it("leaves focus on the Books button when the whole picker closes with the list open", async () => {
+      const { selectorState } = await openList();
+      const opener = document.createElement("button");
+      document.body.appendChild(opener);
+      // Close the picker the way picking a translation can: the list goes
+      // with it.
+      act(() => {
+        selectorState.isOpen.value = false;
+        selectorState.selectingTranslation.value = false;
+      });
+      expect(
+        container
+          .querySelector(".sidebar-translation-selector")
+          ?.contains(document.activeElement)
+      ).toBe(false);
+      opener.remove();
     });
 
     it("jumps from the skip button to the custom translations header and opens it", async () => {
