@@ -704,6 +704,15 @@ describe("getSeedBibleLink", () => {
     expect(await url("Ps 23 (in amp)")).toBe(
       "https://seedbible.org/?translation=AMP&book=PSA&chapter=23"
     );
+    // An escaped "&" between references, which also splits them.
+    expect(
+      (await links("John 3:16 &amp; Romans 8:28")).map(
+        (link: { reference: string; url: string }) => [link.reference, link.url]
+      )
+    ).toEqual([
+      ["John 3:16", "https://seedbible.org/?book=JHN&chapter=3&verse=16"],
+      ["Romans 8:28", "https://seedbible.org/?book=ROM&chapter=8&verse=28"],
+    ]);
   });
 
   it("links to the licensed translations Seed Bible offers", async () => {
@@ -930,6 +939,10 @@ describe("getSeedBibleLink", () => {
     const urls = async (reference: string) =>
       (await links(reference)).map((link: { url: string }) => link.url);
     expect(await urls("Romans 8:28; 12")).toEqual([
+      "https://seedbible.org/?book=ROM&chapter=8&verse=28",
+      "https://seedbible.org/?book=ROM&chapter=12",
+    ]);
+    expect(await urls("Romans 8:28; 12.")).toEqual([
       "https://seedbible.org/?book=ROM&chapter=8&verse=28",
       "https://seedbible.org/?book=ROM&chapter=12",
     ]);

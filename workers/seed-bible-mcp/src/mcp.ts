@@ -433,8 +433,11 @@ export function createBibleMcpServer(
         }
       }
 
+      // "&" separates references too, and an escaped one ("&amp;") would
+      // otherwise be split at its ";".
       const pieces = reference
-        .split(/[;\n]/)
+        .replace(/&amp;/gi, "&")
+        .split(/[;&\n]/)
         .map((part) => part.trim())
         .filter(Boolean);
       if (pieces.length === 0) {
@@ -526,7 +529,7 @@ export function createBibleMcpServer(
       const reads: Promise<ReadPiece>[] = [];
       for (const [i, typed] of pieces.entries()) {
         reads.push(
-          i > 0 && /^\d[\d\s:,–-]*$/.test(typed)
+          i > 0 && /^\d[\d\s:,–-]*[.?!]?$/.test(typed)
             ? reads[i - 1]!.then((before) => readPiece(typed, before))
             : readPiece(typed)
         );
