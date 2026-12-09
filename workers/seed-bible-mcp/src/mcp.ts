@@ -140,7 +140,7 @@ export function createBibleMcpServer(
 
   // The translation a request reads from: the translation parameter, else
   // one named in the reference, else Seed Bible's default for the language
-  // (`fallback`, with `note` when the language has no translation of its own).
+  // (`fallback`, with `note` when Seed Bible has no default for the language).
   const chooseTranslation = async (
     requested: string | undefined,
     language: string | undefined

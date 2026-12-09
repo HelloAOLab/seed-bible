@@ -681,7 +681,7 @@ export async function resolveTranslationId(
 
 export interface LanguageDefault {
   translation: string;
-  /** Set when the language has no translation of its own, saying which one was used instead. */
+  /** Set when Seed Bible has no default for the language, saying which translation was used instead. */
   note?: string;
 }
 
@@ -693,6 +693,10 @@ function englishLanguageName(code: string): string {
   }
 }
 
+// Standard language codes the app names differently. Kept out of the app's
+// own tables, which its sitemap and page addresses also read.
+const STANDARD_TO_APP_LOCALE: Record<string, string> = { id: "ind" };
+
 /**
  * Seed Bible's default translation for a language, picked the way the app
  * picks it (see `getDefaultTranslationForLanguage`): the language's preferred
@@ -701,10 +705,6 @@ function englishLanguageName(code: string): string {
  * or the API's ("spa"); without one, gives the English default. Null when
  * neither Seed Bible nor the API knows the code.
  */
-// Standard language codes the app names differently. Kept out of the app's
-// own tables, which its sitemap and page addresses also read.
-const STANDARD_TO_APP_LOCALE: Record<string, string> = { id: "ind" };
-
 export async function defaultTranslationFor(
   apiBase: string,
   language?: string

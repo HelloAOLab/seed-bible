@@ -210,6 +210,12 @@ export interface VerseDecorationInput {
   translationId?: string | null;
 }
 
+/** A span of verses on screen, lowest to highest. */
+export interface VisibleVerseRange {
+  first: number;
+  last: number;
+}
+
 /**
  * Reactive API for Bible reading navigation, selection, highlighting, and decorations.
  *
@@ -217,12 +223,6 @@ export interface VerseDecorationInput {
  * Consumers should observe `loading`/`error` and read `chapterData`/`translationBooks`
  * signals to know when content is ready.
  */
-/** A span of verses on screen, lowest to highest. */
-export interface VisibleVerseRange {
-  first: number;
-  last: number;
-}
-
 export interface BibleReadingState {
   /** The default translation for the current language. */
   defaultTranslation: TranslationWithLanguage;
@@ -2472,15 +2472,6 @@ export function createBibleReadingState(
   let lastLoadAttempt: (() => Promise<void>) | null = null;
 
   /**
-   * Moves one chapter forward or back.
-   *
-   * The position write is synchronous — no `await` runs before it in the common
-   * case — so pressing next repeatedly advances a chapter per press instead of
-   * recomputing the same target while a request is in flight. The target comes
-   * from the book catalog rather than the loaded chapter's next/previous link,
-   * which is what used to tie navigation to the download.
-   */
-  /**
    * Degraded-path navigation for when this translation's book catalog hasn't
    * downloaded: follows the loaded chapter's own next/previous link instead of
    * computing the target from metadata.
@@ -2539,6 +2530,15 @@ export function createBibleReadingState(
     }
   };
 
+  /**
+   * Moves one chapter forward or back.
+   *
+   * The position write is synchronous — no `await` runs before it in the common
+   * case — so pressing next repeatedly advances a chapter per press instead of
+   * recomputing the same target while a request is in flight. The target comes
+   * from the book catalog rather than the loaded chapter's next/previous link,
+   * which is what used to tie navigation to the download.
+   */
   const navigateAdjacent = async (direction: "next" | "previous") => {
     const hookOutcome = runNavigationHooks(direction);
     const outcome =
