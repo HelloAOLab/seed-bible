@@ -801,9 +801,17 @@ export interface SandboxDiscoverWebsite {
   author?: string;
 }
 
-/** A verse a Discover provider's `search` found. Selecting it opens the verse. */
-export interface SandboxDiscoverVerse extends SandboxSearchResult {
+/**
+ * A verse a Discover provider's `search` found. Selecting it opens the verse.
+ * Only the reference: Seed Bible shows the verse's words and reference as the
+ * translation has them, so a provider can't put its own words under Verses.
+ */
+export interface SandboxDiscoverVerse {
   type: "verse";
+  translationId: string;
+  bookId: string;
+  chapter: number;
+  verse: number;
 }
 
 /**

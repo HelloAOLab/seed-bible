@@ -3,6 +3,8 @@ import type { ReadonlySignal } from "@preact/signals";
 import hash from "hash.js";
 import { useEffect, useRef } from "preact/hooks";
 import { v4 as uuid } from "uuid";
+import { extractContentText } from "./ChapterText";
+import type { ChapterVerse } from "./FreeUseBibleAPI";
 import { useI18n } from "../i18n";
 import type { HighlightsManager } from "./HighlightsManager";
 import type { Annotation, AnnotationsManager } from "./AnnotationsManager";
@@ -15,6 +17,7 @@ import type {
   DiscoverResult,
   DiscoverSearchContext,
   DiscoverSearchResult,
+  DiscoverVerseResult,
 } from "./DiscoverManager";
 import type { ChatParticipant, ChatsManager } from "./ChatsManager";
 import type { ModalManager } from "./ModalManager";
@@ -49,6 +52,7 @@ import {
 import type {
   SandboxDiscoverResult,
   SandboxDiscoverSearchResult,
+  SandboxDiscoverVerse,
   SandboxHostEvent,
   SandboxHostRequestKind,
   SandboxHostRequests,
@@ -271,8 +275,6 @@ const searchResultsSchema = z
         bookId: bookIdSchema,
         chapter: chapterSchema,
         verse: verseSchema,
-        text: z.string().min(1).max(5000),
-        reference: z.string().min(1).max(200),
       }),
       z.object({
         type: z.literal("book"),
@@ -872,25 +874,56 @@ export function createSandboxServices(
     }
   };
 
+  /**
+   * A verse the extension named, with its words and reference as the
+   * translation has them. Never the extension's own text: what's listed under
+   * Verses has to be what the Bible says. Null when the translation doesn't
+   * have the verse.
+   */
+  const lookUpVerse = async ({
+    translationId,
+    bookId,
+    chapter,
+    verse,
+  }: SandboxDiscoverVerse): Promise<DiscoverVerseResult | null> => {
+    const [{ chapter: chapterData }, { books }] = await Promise.all([
+      context.bibleData.getTranslationBookChapter(
+        translationId,
+        bookId,
+        chapter
+      ),
+      context.bibleData.getTranslationBooks(translationId),
+    ]);
+    const found = chapterData.content.find(
+      (item): item is ChapterVerse =>
+        item.type === "verse" && item.number === verse
+    );
+    const text = found ? extractContentText(found.content) : "";
+    if (!text) {
+      return null;
+    }
+    const bookName =
+      books.find((book) => book.id === bookId)?.commonName ?? bookId;
+    return {
+      type: "verse",
+      translationId,
+      reference: { book: bookId, chapter, verse },
+      label: `${bookName} ${chapter}:${verse}`,
+      text,
+    };
+  };
+
   /** Null when the result can't be shown; see {@link toDiscoverResult}. */
-  const toSearchResult = (
+  const toSearchResult = async (
     providerId: string,
     result: SandboxDiscoverSearchResult,
     translationId: string
-  ): DiscoverSearchResult | null => {
+  ): Promise<DiscoverSearchResult | null> => {
     switch (result.type) {
       case "verse":
-        return {
-          type: "verse",
-          translationId: result.translationId,
-          reference: {
-            book: result.bookId,
-            chapter: result.chapter,
-            verse: result.verse,
-          },
-          label: result.reference,
-          text: result.text,
-        };
+        // One verse the translation can't supply drops that verse, not the
+        // provider's other results.
+        return lookUpVerse(result).catch(() => null);
       case "book":
         return {
           type: "book",
@@ -1153,10 +1186,13 @@ export function createSandboxServices(
                       DISCOVER_TIMEOUT_MS
                     )
                   );
-                  return results.flatMap(
-                    (result) =>
-                      toSearchResult(id, result, searchContext.translationId) ??
-                      []
+                  const shown = await Promise.all(
+                    results.map((result) =>
+                      toSearchResult(id, result, searchContext.translationId)
+                    )
+                  );
+                  return shown.filter(
+                    (result): result is DiscoverSearchResult => result !== null
                   );
                 } catch (err) {
                   console.warn(

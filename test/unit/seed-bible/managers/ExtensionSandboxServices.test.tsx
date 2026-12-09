@@ -508,6 +508,13 @@ describe("sandboxed extension services", () => {
     }
 
     it("answers searches with verses, books and content, as data", async () => {
+      const bible = h.host.context.bibleData as Record<string, unknown>;
+      h.host.context.bibleData = {
+        ...bible,
+        getTranslationBooks: async () => ({
+          books: [{ id: "JHN", commonName: "John" }],
+        }),
+      };
       const selected: string[] = [];
       const asked: unknown[] = [];
       const { sb } = await install({
@@ -527,9 +534,20 @@ describe("sandboxed extension services", () => {
               translationId: "BSB",
               bookId: "JHN",
               chapter: 3,
-              verse: 16,
-              reference: "John 3:16",
-              text: "For God so loved the world",
+              verse: 2,
+              // Its own wording, which must never be shown as the verse's.
+              ...({
+                reference: "Altered 3:2",
+                text: "Altered wording",
+              } as object),
+            },
+            // A verse the translation doesn't have.
+            {
+              type: "verse",
+              translationId: "BSB",
+              bookId: "JHN",
+              chapter: 3,
+              verse: 99,
             },
             { type: "book", bookId: "JHN", name: "John", chapter: 3 },
             {
@@ -558,9 +576,9 @@ describe("sandboxed extension services", () => {
         {
           type: "verse",
           translationId: "BSB",
-          reference: { book: "JHN", chapter: 3, verse: 16 },
-          label: "John 3:16",
-          text: "For God so loved the world",
+          reference: { book: "JHN", chapter: 3, verse: 2 },
+          label: "John 3:2",
+          text: "was the Word.",
         },
         {
           type: "book",

@@ -23,6 +23,7 @@ import {
   searchFailure,
   useProviderSearch,
 } from "../SearchResults/useProviderSearch";
+import { fromInnerControl } from "../SearchResults/fromInnerControl";
 import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import {
   chatHasOtherPeople,
@@ -165,7 +166,10 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
   const isOpen = sidebar.isSearchPanelOpen.value;
 
   const translationBooks = useSignal<TranslationBook[]>([]);
-  const highlightedResultIndex = useSignal(-1);
+  // The highlighted result, by identity rather than position: answers arrive
+  // one provider at a time and can land above it, and the previous search's
+  // results stay up until the new search's first answer replaces them.
+  const highlighted = useSignal<{ search: number; key: string } | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const resultRefs = useRef<Array<HTMLElement | null>>([]);
@@ -196,7 +200,7 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
       return () => window.clearTimeout(id);
     }
     search.setQuery("");
-    highlightedResultIndex.value = -1;
+    highlighted.value = null;
     return undefined;
   }, [isOpen]);
 
@@ -240,13 +244,6 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
     };
   }, [isOpen]);
 
-  useEffect(() => {
-    if (highlightedResultIndex.value < 0) return;
-    resultRefs.current[highlightedResultIndex.value]?.scrollIntoView({
-      block: "nearest",
-    });
-  }, [highlightedResultIndex.value]);
-
   const bookName = (bookId: string) =>
     translationBooks.value.find((book) => book.id === bookId)?.commonName ??
     bookId;
@@ -258,10 +255,28 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
     t,
   });
   const entries = flattenSearchSections(sections);
+  const answersSearch = search.answersSearch.value;
+  const highlightedIndex =
+    highlighted.value?.search === answersSearch
+      ? entries.findIndex((entry) => entry.key === highlighted.value?.key)
+      : -1;
+  const highlight = (index: number) => {
+    const entry = entries[index];
+    highlighted.value = entry
+      ? { search: answersSearch, key: entry.key }
+      : null;
+  };
+
+  useEffect(() => {
+    if (highlightedIndex < 0) return;
+    resultRefs.current[highlightedIndex]?.scrollIntoView({
+      block: "nearest",
+    });
+  }, [highlighted.value]);
 
   const runSearch = (nextQuery: string) => {
     search.setQuery(nextQuery);
-    highlightedResultIndex.value = -1;
+    highlighted.value = null;
   };
 
   const resolveChapter = (passage: SearchPassage): number => {
@@ -327,16 +342,16 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
   const moveHighlightedResult = (direction: 1 | -1) => {
     const total = entries.length;
     if (total === 0) return;
-    const nextIndex = highlightedResultIndex.value + direction;
+    const nextIndex = highlightedIndex + direction;
     if (nextIndex < 0) {
-      highlightedResultIndex.value = total - 1;
+      highlight(total - 1);
       return;
     }
     if (nextIndex >= total) {
-      highlightedResultIndex.value = 0;
+      highlight(0);
       return;
     }
-    highlightedResultIndex.value = nextIndex;
+    highlight(nextIndex);
   };
 
   const handleInputKeyDown = (event: KeyboardEvent) => {
@@ -351,7 +366,7 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
       return;
     }
     if (event.key === "Enter") {
-      const entry = entries[highlightedResultIndex.value];
+      const entry = entries[highlightedIndex];
       if (!entry) return;
       event.preventDefault();
       void openEntry(entry);
@@ -403,14 +418,14 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
                     <FloatingSearchResult
                       key={entry.key}
                       entry={entry}
-                      highlighted={highlightedResultIndex.value === entryIndex}
+                      highlighted={highlightedIndex === entryIndex}
                       elementRef={(element) => {
                         resultRefs.current[entryIndex] = element;
                       }}
                       onOpen={() => void openEntry(entry)}
                       onOpenInNewTab={() => void openEntry(entry, true)}
                       onHover={() => {
-                        highlightedResultIndex.value = entryIndex;
+                        highlight(entryIndex);
                       }}
                     />
                   );
@@ -482,7 +497,10 @@ function FloatingSearchResult(props: {
     className,
     role: "option" as const,
     "aria-selected": highlighted,
-    onClick: props.onOpen,
+    onClick: (event: MouseEvent) => {
+      if (fromInnerControl(event)) return;
+      props.onOpen();
+    },
     onMouseEnter: props.onHover,
   };
 

@@ -597,6 +597,154 @@ describe("FloatingReaderPanels search results", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
     expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
   });
+
+  const press = (input: HTMLInputElement, key: string) =>
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+
+  it("lets a button inside a result's card do its own job without opening the result", async () => {
+    const onClick = vi.fn();
+    const onSave = vi.fn();
+    const state = await openSearch([
+      {
+        id: "sermons",
+        title: "Sermons",
+        description: "",
+        discover: () => [],
+        search: () => [
+          {
+            type: "content",
+            title: "Born again",
+            description: "",
+            reference: { book: "JHN", chapter: 3 },
+            layout: "custom",
+            content: (
+              <div>
+                <span className="card-title">Born again</span>
+                <button type="button" onClick={onSave}>
+                  <span className="save-label">Save</span>
+                </button>
+              </div>
+            ),
+            onClick,
+          },
+        ],
+      },
+    ]);
+
+    type("john");
+    await waitFor(() => container.querySelector(".save-label") !== null);
+    act(() => {
+      container.querySelector<HTMLElement>(".save-label")!.click();
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(state.sidebar.isSearchPanelOpen.value).toBe(true);
+
+    // Anywhere else on the card still opens it.
+    act(() => {
+      container.querySelector<HTMLElement>(".card-title")!.click();
+    });
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the highlight on the chosen result when another provider's answer lands above it", async () => {
+    const onClick = vi.fn();
+    let answerVerses!: () => void;
+    await openSearch([
+      {
+        id: "verses",
+        title: "Verses",
+        description: "",
+        discover: () => [],
+        search: ({ translationId }) =>
+          new Promise((resolve) => {
+            answerVerses = () =>
+              resolve([
+                {
+                  type: "verse",
+                  translationId,
+                  reference: { book: "JHN", chapter: 3, verse: 16 },
+                  label: "John 3:16",
+                  text: "For God so loved the world",
+                },
+              ]);
+          }),
+      },
+      {
+        id: "sermons",
+        title: "Sermons",
+        description: "",
+        discover: () => [],
+        search: () => [
+          {
+            type: "content",
+            title: "Born again",
+            description: "",
+            reference: { book: "JHN", chapter: 3 },
+            onClick,
+          },
+        ],
+      },
+    ]);
+
+    const input = type("john");
+    await waitFor(() => titles().length === 1);
+    press(input, "ArrowDown");
+
+    answerVerses();
+    await waitFor(() => titles().length === 2);
+    expect(titles()).toEqual(["John 3:16", "Born again"]);
+    expect(
+      container.querySelector(".sb-floating-search-result-highlighted")
+        ?.textContent
+    ).toContain("Born again");
+
+    press(input, "Enter");
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a highlight made on the previous search's results once the new results replace them", async () => {
+    const opened: string[] = [];
+    let answerSecond!: () => void;
+    await openSearch([
+      {
+        id: "sermons",
+        title: "Sermons",
+        description: "",
+        discover: () => [],
+        search: ({ query }) => {
+          const result = (title: string) => ({
+            type: "content" as const,
+            title,
+            description: "",
+            reference: { book: "JHN", chapter: 3 },
+            onClick: () => opened.push(title),
+          });
+          if (query === "john") return [result("Old")];
+          return new Promise((resolve) => {
+            answerSecond = () => resolve([result("New")]);
+          });
+        },
+      },
+    ]);
+
+    const input = type("john");
+    await waitFor(() => titles().length === 1);
+    type("born");
+    // The previous search's result is still on screen; highlight it.
+    press(input, "ArrowDown");
+    expect(titles()).toEqual(["Old"]);
+    await waitFor(() => answerSecond !== undefined);
+
+    answerSecond();
+    await waitFor(() => titles()[0] === "New");
+    press(input, "Enter");
+
+    expect(opened).toEqual([]);
+  });
 });
 
 describe("ChatList", () => {

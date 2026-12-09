@@ -10,6 +10,11 @@ import {
   type DiscoverSearchResult,
   type DiscoverVerseResult,
 } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import type { TodayManager } from "@packages/seed-bible/seed-bible/managers/TodayManager";
+import type {
+  TranslationBook,
+  TranslationBooks,
+} from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { todayStub } from "../../testUtils/todayStubs";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
@@ -52,6 +57,7 @@ describe("SearchSection", () => {
   let onOpenBookSelector: Mock;
   let onOpenPassage: Mock;
   let isMobile: Signal<boolean>;
+  let getTranslationBooks: Mock<TodayManager["getTranslationBooks"]>;
 
   beforeEach(() => {
     container = document.createElement("div");
@@ -69,6 +75,10 @@ describe("SearchSection", () => {
     onOpenBookSelector = vi.fn();
     onOpenPassage = vi.fn();
     isMobile = signal(false);
+    getTranslationBooks = vi.fn(async () => ({
+      translation: {} as TranslationBooks["translation"],
+      books: [] as TranslationBook[],
+    }));
   });
 
   afterEach(() => {
@@ -91,6 +101,8 @@ describe("SearchSection", () => {
                 signal: abort,
               }),
             bookNames: signal(new Map([["GEN", "Genesis"]])),
+            getTranslationBooks,
+            getDefaultTranslation: () => "AAB",
           })}
           discover={discover}
           isMobile={isMobile}
@@ -299,6 +311,68 @@ describe("SearchSection", () => {
         rows[0]!.querySelector(".sb-today-searchbar-result-text")!.textContent
       ).toBe("For God...");
       expect(status()).toBeNull();
+    });
+
+    it("shows a study note's own content", async () => {
+      searchVerses.mockResolvedValue([
+        {
+          type: "study-note",
+          reference: { book: "JHN", chapter: 3, verse: 16 },
+          content: <p className="note-body">God's love for the world.</p>,
+        },
+      ]);
+      setup();
+
+      await search("love");
+
+      expect(q(".sb-today-searchbar-result .note-body")?.textContent).toBe(
+        "God's love for the world."
+      );
+    });
+
+    it("shows a content result's picture, description and content", async () => {
+      searchVerses.mockResolvedValue([
+        {
+          type: "content",
+          title: "The Gospel of John",
+          description: "An overview video",
+          image: "https://example.com/john.jpg",
+          reference: { book: "JHN", chapter: 1 },
+          content: <span className="extra">12 minutes</span>,
+        },
+      ]);
+      setup();
+
+      await search("john");
+
+      const row = q(".sb-today-searchbar-result")!;
+      expect(row.querySelector("img")?.getAttribute("src")).toBe(
+        "https://example.com/john.jpg"
+      );
+      expect(
+        row.querySelector(".sb-today-searchbar-result-text")?.textContent
+      ).toBe("An overview video");
+      expect(row.querySelector(".extra")?.textContent).toBe("12 minutes");
+    });
+
+    it("shows an extension's custom card as it drew it", async () => {
+      searchVerses.mockResolvedValue([
+        {
+          type: "content",
+          title: "Born again",
+          description: "",
+          reference: { book: "JHN", chapter: 3 },
+          layout: "custom",
+          content: <div className="custom-card">Drawn by the extension</div>,
+        },
+      ]);
+      setup();
+
+      await search("john");
+
+      expect(q(".sb-today-searchbar-result .custom-card")?.textContent).toBe(
+        "Drawn by the extension"
+      );
     });
 
     it("shows the empty status when nothing matches", async () => {
@@ -526,7 +600,37 @@ describe("SearchSection", () => {
       expect(dropdown()).toBeNull();
     });
 
-    it("opens a book found without a chapter at its first chapter", async () => {
+    // Some translations number a book from somewhere other than 1, like an
+    // Esther whose Greek additions come first.
+    it("opens a book found without a chapter at the translation's first chapter for it", async () => {
+      getTranslationBooks.mockImplementation(async () => ({
+        translation: {} as TranslationBooks["translation"],
+        books: [
+          { id: "EST", firstChapterNumber: 10 } as TranslationBook,
+          { id: "PSA", firstChapterNumber: 1 } as TranslationBook,
+        ],
+      }));
+      searchVerses.mockResolvedValue([
+        { type: "book", translationId: "AAB", book: "EST", name: "Esther" },
+      ]);
+      setup();
+      await search("est");
+
+      act(() => q<HTMLButtonElement>(".sb-today-searchbar-result")!.click());
+      await flush();
+
+      expect(getTranslationBooks).toHaveBeenCalledWith("AAB");
+      expect(onOpenPassage).toHaveBeenCalledWith({
+        bookId: "EST",
+        chapter: 10,
+        verse: undefined,
+        translationId: "AAB",
+      });
+    });
+
+    it("falls back to chapter 1 when the translation's books can't be loaded", async () => {
+      getTranslationBooks.mockRejectedValue(new Error("offline"));
+      vi.spyOn(console, "error").mockImplementation(() => {});
       searchVerses.mockResolvedValue([
         { type: "book", translationId: "AAB", book: "PSA", name: "Psalms" },
       ]);
@@ -534,6 +638,7 @@ describe("SearchSection", () => {
       await search("psa");
 
       act(() => q<HTMLButtonElement>(".sb-today-searchbar-result")!.click());
+      await flush();
 
       expect(onOpenPassage).toHaveBeenCalledWith({
         bookId: "PSA",
@@ -541,6 +646,41 @@ describe("SearchSection", () => {
         verse: undefined,
         translationId: "AAB",
       });
+    });
+
+    it("lets a button inside a result's card do its own job without opening the result", async () => {
+      const onClick = vi.fn();
+      const onSave = vi.fn();
+      searchVerses.mockResolvedValue([
+        {
+          type: "content",
+          title: "Born again",
+          description: "",
+          reference: { book: "JHN", chapter: 3 },
+          layout: "custom",
+          content: (
+            <div>
+              <span className="card-title">Born again</span>
+              <button type="button" onClick={onSave}>
+                Save
+              </button>
+            </div>
+          ),
+          onClick,
+        },
+      ]);
+      setup();
+      await search("john");
+
+      act(() =>
+        q<HTMLButtonElement>(".sb-today-searchbar-result button")!.click()
+      );
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onClick).not.toHaveBeenCalled();
+      expect(dropdown()).not.toBeNull();
+
+      act(() => q<HTMLElement>(".card-title")!.click());
+      expect(onClick).toHaveBeenCalledTimes(1);
     });
 
     it("runs a content result's own action instead of opening its passage", async () => {

@@ -1,4 +1,4 @@
-import { useSignal, type ReadonlySignal } from "@preact/signals";
+import { batch, useSignal, type ReadonlySignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { DiscoverProviderSearchResults } from "../../managers/DiscoverManager";
 
@@ -9,6 +9,11 @@ export interface ProviderSearch {
   query: ReadonlySignal<string>;
   /** The answers for `query` so far, in the order they arrived. */
   answers: ReadonlySignal<DiscoverProviderSearchResults[]>;
+  /**
+   * Which search `answers` belong to. Goes up whenever a new search's first
+   * answer replaces the previous one's, which stay on screen until then.
+   */
+  answersSearch: ReadonlySignal<number>;
   /** True until every provider has answered `query`. */
   loading: ReadonlySignal<boolean>;
   /** Starts a search for `query`, replacing the one under way. */
@@ -31,6 +36,8 @@ export function useProviderSearch(
   const query = useSignal("");
   const answers = useSignal<DiscoverProviderSearchResults[]>([]);
   const loading = useSignal(false);
+  const answersSearch = useSignal(0);
+  const searchCount = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
   const timerRef = useRef<number | null>(null);
 
@@ -51,12 +58,16 @@ export function useProviderSearch(
 
     const trimmed = next.trim();
     if (!trimmed) {
-      answers.value = [];
-      loading.value = false;
+      batch(() => {
+        answers.value = [];
+        answersSearch.value = ++searchCount.current;
+        loading.value = false;
+      });
       return;
     }
 
     loading.value = true;
+    const thisSearch = ++searchCount.current;
     const controller = new AbortController();
     controllerRef.current = controller;
     timerRef.current = window.setTimeout(() => {
@@ -66,14 +77,22 @@ export function useProviderSearch(
         try {
           for await (const answer of search(trimmed, controller.signal)) {
             if (controller.signal.aborted) return;
-            answers.value = first ? [answer] : [...answers.value, answer];
+            batch(() => {
+              answers.value = first ? [answer] : [...answers.value, answer];
+              answersSearch.value = thisSearch;
+            });
             first = false;
           }
         } catch (error) {
           console.error(`Search for "${trimmed}" failed`, error);
         } finally {
           if (!controller.signal.aborted) {
-            if (first) answers.value = [];
+            if (first) {
+              batch(() => {
+                answers.value = [];
+                answersSearch.value = thisSearch;
+              });
+            }
             loading.value = false;
           }
         }
@@ -81,7 +100,7 @@ export function useProviderSearch(
     }, debounceMs);
   };
 
-  return { query, answers, loading, setQuery };
+  return { query, answers, answersSearch, loading, setQuery };
 }
 
 /**
