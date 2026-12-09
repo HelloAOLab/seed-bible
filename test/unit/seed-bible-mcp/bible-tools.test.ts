@@ -823,6 +823,19 @@ describe("choosing the translation", () => {
     ).toHaveLength(0);
   });
 
+  it("recognizes AAB as a short translation name without downloading the translation list", async () => {
+    expect(
+      await callJson("fetchVerse", { reference: "Jude 3", translation: "AAB" })
+    ).toMatchObject({ id: "AAB:JUD:1:3", text: JUDE_3 });
+    expect(await ids({ query: "Jude 3 [AAB]" })).toEqual(["AAB:JUD:1:3"]);
+    expect(await ids({ query: "John 3:16 in AAB" })).toEqual(["AAB:JHN:3:16"]);
+    expect(
+      fetchMock.mock.calls.filter(([url]) =>
+        url.endsWith("/available_translations.json")
+      )
+    ).toHaveLength(0);
+  });
+
   it("still picks a language’s default when the translation list can’t be downloaded", async () => {
     const serve = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url) =>

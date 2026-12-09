@@ -32,6 +32,7 @@ export const DEFAULT_TRANSLATION = FALLBACK_TRANSLATION.id;
 
 // Map user-friendly mentions to API translation IDs
 const TRANSLATION_ALIASES: Record<string, string> = {
+  AAB: "AAB",
   BSB: "BSB",
   WEB: "ENGWEBP",
   ENGWEBP: "ENGWEBP",

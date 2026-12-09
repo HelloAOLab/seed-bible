@@ -95,7 +95,7 @@ function error(message: string) {
 const MAX_REFERENCE_LENGTH = 1000;
 
 const TRANSLATION_DESCRIPTION =
-  'The translation to use: any translation id from listTranslations() (e.g. "spa_onbv"), or one of BSB, WEB, WLC, SBL. Pass it here rather than in the reference.';
+  'The translation to use: any translation id from listTranslations() (e.g. "spa_onbv"), or one of AAB, BSB, WEB, WLC, SBL. Pass it here rather than in the reference.';
 
 const translationParam = z
   .string()
