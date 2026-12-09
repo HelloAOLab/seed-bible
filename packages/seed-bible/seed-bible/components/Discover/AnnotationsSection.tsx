@@ -44,6 +44,10 @@ import {
   type PanesManager,
 } from "../../managers";
 import {
+  findScrollContainer,
+  measureVisibleReaderBounds,
+} from "../BibleReader/readerViewport";
+import {
   parseVerseReference,
   type BookId,
   type VerseRef,
@@ -410,6 +414,53 @@ function AnnotationItem(props: {
   );
 }
 
+/** Room left between a note scrolled into view and the edge of the screen. */
+const REVEAL_GAP_PX = 16;
+
+/**
+ * Centers `element` in the list that scrolls it, and moves whatever scrolls
+ * that list only when the note would still not be fully on screen (the panel
+ * stacked below the scripture, or on a phone), and then only as far as needed.
+ *
+ * `scrollIntoView` can't be used: it centers the note in every scrolling
+ * ancestor, the reader included. The compact panel is sticky inside the
+ * reader, so scrolling the reader doesn't move the note, and every call
+ * scrolls the reader again by the same amount.
+ */
+function scrollToAnnotationElement(
+  element: HTMLElement,
+  behavior: ScrollBehavior = "auto"
+) {
+  const list = findScrollContainer(element);
+  const rect = element.getBoundingClientRect();
+  let shift = 0;
+  if (list) {
+    const listRect = list.getBoundingClientRect();
+    const centered =
+      list.scrollTop +
+      rect.top +
+      rect.height / 2 -
+      (listRect.top + listRect.height / 2);
+    const maxScroll = Math.max(list.scrollHeight - list.clientHeight, 0);
+    const next = Math.min(Math.max(centered, 0), maxScroll);
+    shift = next - list.scrollTop;
+    list.scrollTo({ top: next, behavior });
+  }
+
+  // Measured from where the note lands once the list has scrolled, since a
+  // smooth scroll hasn't moved it yet.
+  const outer = list ? findScrollContainer(list) : null;
+  const { top, bottom } = measureVisibleReaderBounds(element, outer);
+  const landedTop = rect.top - shift;
+  const landedBottom = rect.bottom - shift;
+  if (landedTop >= top && landedBottom <= bottom) return;
+  const delta =
+    landedTop < top || rect.height > bottom - top
+      ? landedTop - top - REVEAL_GAP_PX
+      : landedBottom - bottom + REVEAL_GAP_PX;
+  (outer ?? window).scrollBy({ top: delta, behavior });
+}
+
 const FLASHED_CLASS = "sb-annotation-item--highlighted";
 const flashTimers = new WeakMap<HTMLElement, number>();
 
@@ -432,7 +483,7 @@ function jumpToAnnotation(from: HTMLElement, annotationId: string) {
   if (!element) {
     return;
   }
-  element.scrollIntoView({ block: "center", behavior: "smooth" });
+  scrollToAnnotationElement(element, "smooth");
   element.focus({ preventScroll: true });
   // Removed and re-added with a reflow between, so a second jump to the same
   // note restarts the flash. Set on the element directly so it doesn't wait
@@ -874,9 +925,8 @@ export function AnnotationsSection(props: {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         frame = 0;
-        document
-          .getElementById(groupElementId(groupKey))
-          ?.scrollIntoView({ block: "center" });
+        const element = document.getElementById(groupElementId(groupKey));
+        if (element) scrollToAnnotationElement(element);
       });
 
       window.clearTimeout(highlightTimer);
