@@ -50,7 +50,7 @@ import {
   type ItemFilters,
 } from "./itemFilterRules";
 import { FeedsSection } from "./FeedsSection";
-import { LibraryCollectionsSection } from "./LibraryCollectionsSection";
+import { LibraryCollectionsList } from "./LibraryCollectionsList";
 import { formatUpdated } from "./formatUpdated";
 import {
   ACTIVE_IMPORT_STATUSES,
@@ -430,6 +430,12 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
   const { customContent } = state;
   const { t } = useI18n();
   const draft = useSignal<ItemDraft | null>(null);
+  /** The "Add content" page, at its list of choices or on an import. */
+  const adding = useSignal<"choices" | ImportKind | null>(null);
+  /** The item form was opened from "Add content", so Cancel goes back there. */
+  const draftFromAdding = useRef(false);
+  /** What the last import started from "Add content" is doing. */
+  const importNote = useSignal<string | null>(null);
   const newCategory = useSignal("");
   const confirmingDeleteLibrary = useSignal(false);
   const filter = useSignal<ItemFilter>("all");
@@ -501,6 +507,9 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
         busy={busy}
         onCancel={() => {
           draft.value = null;
+          if (draftFromAdding.current) {
+            adding.value = "choices";
+          }
         }}
         onSave={async (input, publish) => {
           if (await run(() => customContent.saveItem(input, { publish }))) {
@@ -510,6 +519,37 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
       />
     );
   }
+
+  if (adding.value) {
+    return (
+      <AddContentPage
+        state={state}
+        page={adding.value}
+        books={books}
+        run={run}
+        onPage={(page) => {
+          adding.value = page;
+        }}
+        onAddLink={() => {
+          adding.value = null;
+          draftFromAdding.current = true;
+          draft.value = {
+            ...EMPTY_DRAFT,
+            author: manifest.defaultAuthor ?? "",
+          };
+        }}
+        onDone={(note) => {
+          adding.value = null;
+          importNote.value = note;
+        }}
+      />
+    );
+  }
+
+  const hasCollections =
+    customContent.playlists.value.length +
+      customContent.readingPlans.value.length >
+    0;
 
   return (
     <div className="sb-settings-page sb-cz-page sb-ccl-page">
@@ -619,8 +659,6 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
 
         {customContent.canImport && <FeedsSection state={state} run={run} />}
 
-        <LibraryCollectionsSection state={state} run={run} />
-
         <div className="sb-cz-group">
           <div className="sb-ccl-heading-row">
             <h3 className="sb-settings-subheading">
@@ -630,17 +668,18 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
               variant="primary"
               icon="add"
               onClick={() => {
-                draft.value = {
-                  ...EMPTY_DRAFT,
-                  author: manifest.defaultAuthor ?? "",
-                };
+                adding.value = "choices";
+                importNote.value = null;
               }}
             >
               {t("custom-content-add-item", { defaultValue: "Add content" })}
             </Button>
           </div>
-          {customContent.canImport && (
-            <ImportPanel state={state} books={books} run={run} />
+          {customContent.canImport && <ImportStatus state={state} run={run} />}
+          {importNote.value && (
+            <p className="sb-cz-hint" role="status">
+              {importNote.value}
+            </p>
           )}
           {customContent.classifyQueue.value > 0 && (
             <p className="sb-cz-hint" role="status">
@@ -657,14 +696,24 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
               <SuggestedCategories state={state} run={run} />
             </>
           )}
+          <LibraryCollectionsList state={state} run={run} />
           <div className="sb-ccl-items">
-            {items.length === 0 ? (
-              <p className="sb-cz-hint">
-                {t("custom-content-no-items", {
-                  defaultValue:
-                    "Nothing here yet. Add a link and the passages it covers.",
+            {items.length > 0 && hasCollections && (
+              <h4 className="sb-ccl-list-heading">
+                {t("custom-content-links-heading", {
+                  defaultValue: "Links shown beside passages",
                 })}
-              </p>
+              </h4>
+            )}
+            {items.length === 0 ? (
+              hasCollections ? null : (
+                <p className="sb-cz-hint">
+                  {t("custom-content-no-items", {
+                    defaultValue:
+                      "Nothing here yet. Use Add content to add links, import them, or make a playlist or reading plan.",
+                  })}
+                </p>
+              )
             ) : (
               <>
                 <div
@@ -1034,22 +1083,236 @@ function ItemForm(props: {
  * in each link's details in the background and adds it for review, so this
  * keeps going after the editor closes.
  */
-function ImportPanel(props: {
+/**
+ * Everything that can be added to a library, on a page of its own: links
+ * shown beside the passages they cover (one by hand, or imported many at
+ * once), and playlists and reading plans, which have pages of their own.
+ * An import opens its form here; once it's under way, `onDone` goes back to
+ * the library with what to tell the owner.
+ */
+function AddContentPage(props: {
   state: SeedBibleState;
+  page: "choices" | ImportKind;
   books: TranslationBook[] | undefined;
   run: (action: () => Promise<unknown>) => Promise<boolean>;
+  onPage: (page: "choices" | ImportKind | null) => void;
+  onAddLink: () => void;
+  onDone: (note: string | null) => void;
 }) {
-  const { state, books, run } = props;
+  const { state, page, books, run, onPage, onAddLink, onDone } = props;
+  const { t } = useI18n();
+  const canImport = state.customContent.canImport;
+  const importing = useImportActive(state);
+  const titles: Record<ImportKind, string> = {
+    links: t("custom-content-import-tab-links", {
+      defaultValue: "Paste links",
+    }),
+    playlist: t("custom-content-import-tab-playlist", {
+      defaultValue: "YouTube playlist",
+    }),
+    site: t("custom-content-import-tab-site", {
+      defaultValue: "Import a website",
+    }),
+  };
+
+  const header = (title: string, back: "choices" | null) => (
+    <div className="sb-ccl-add-header">
+      <IconButton
+        icon="arrow_back"
+        label={t("back", { defaultValue: "Back" })}
+        onClick={() => onPage(back)}
+      />
+      <h3 className="sb-settings-subheading">{title}</h3>
+    </div>
+  );
+
+  if (page !== "choices") {
+    return (
+      <div className="sb-settings-page sb-cz-page">
+        <section className="sb-settings-section sb-cz-body">
+          {header(titles[page], "choices")}
+          <ImportForm
+            state={state}
+            kind={page}
+            books={books}
+            run={run}
+            onStarted={onDone}
+          />
+        </section>
+      </div>
+    );
+  }
+
+  const option = (props: {
+    icon: string;
+    title: string;
+    hint: string;
+    disabled?: boolean;
+    onClick: () => void;
+  }) => (
+    <li>
+      <button
+        type="button"
+        className="sb-ccl-add-option"
+        disabled={props.disabled}
+        onClick={props.onClick}
+      >
+        <MaterialIcon className="sb-ccl-add-option-icon" aria-hidden="true">
+          {props.icon}
+        </MaterialIcon>
+        <span className="sb-ccl-add-option-text">
+          <span className="sb-ccl-add-option-title">{props.title}</span>
+          <span className="sb-ccl-add-option-hint">{props.hint}</span>
+        </span>
+      </button>
+    </li>
+  );
+
+  return (
+    <div className="sb-settings-page sb-cz-page">
+      <section className="sb-settings-section sb-cz-body">
+        {header(
+          t("custom-content-add-item", { defaultValue: "Add content" }),
+          null
+        )}
+        <div className="sb-cz-group">
+          <h4 className="sb-ccl-list-heading">
+            {t("custom-content-links-heading", {
+              defaultValue: "Links shown beside passages",
+            })}
+          </h4>
+          {canImport && importing && (
+            <p className="sb-cz-hint" role="status">
+              {t("custom-content-add-import-running", {
+                defaultValue:
+                  "An import is running. You can start another once it's done.",
+              })}
+            </p>
+          )}
+          <ul className="sb-ccl-add-options">
+            {option({
+              icon: "add_link",
+              title: t("custom-content-add-link", {
+                defaultValue: "Add a link",
+              }),
+              hint: t("custom-content-add-link-hint", {
+                defaultValue:
+                  "One sermon, video or article, and the passages it covers.",
+              }),
+              onClick: onAddLink,
+            })}
+            {canImport && (
+              <>
+                {option({
+                  icon: "content_paste",
+                  title: titles.links,
+                  hint: t("custom-content-add-paste-hint", {
+                    defaultValue:
+                      "Many links at once, one per line or from a CSV file.",
+                  }),
+                  disabled: importing,
+                  onClick: () => onPage("links"),
+                })}
+                {option({
+                  icon: "smart_display",
+                  title: titles.playlist,
+                  hint: t("custom-content-add-youtube-hint", {
+                    defaultValue: "Every video in a YouTube playlist.",
+                  }),
+                  disabled: importing,
+                  onClick: () => onPage("playlist"),
+                })}
+                {option({
+                  icon: "language",
+                  title: titles.site,
+                  hint: t("custom-content-add-site-hint", {
+                    defaultValue:
+                      "Pick pages from your website, like its sermon archive.",
+                  }),
+                  disabled: importing,
+                  onClick: () => onPage("site"),
+                })}
+              </>
+            )}
+          </ul>
+        </div>
+        <div className="sb-cz-group">
+          <h4 className="sb-ccl-list-heading">
+            {t("custom-content-collections", {
+              defaultValue: "Playlists & reading plans",
+            })}
+          </h4>
+          <ul className="sb-ccl-add-options">
+            {option({
+              icon: "queue_music",
+              title: t("custom-content-new-playlist", {
+                defaultValue: "New playlist",
+              }),
+              hint: t("custom-content-add-playlist-hint", {
+                defaultValue:
+                  "Passages, notes and videos to go through in order, with a link to share.",
+              }),
+              onClick: state.createLibraryPlaylist,
+            })}
+            {option({
+              icon: "menu_book",
+              title: t("custom-content-new-reading-plan", {
+                defaultValue: "New reading plan",
+              }),
+              hint: t("custom-content-add-reading-plan-hint", {
+                defaultValue:
+                  "Readings spread over days, at a pace each reader picks.",
+              }),
+              onClick: state.createLibraryReadingPlan,
+            })}
+          </ul>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** The ways to import many links at once, each a page of its own. */
+type ImportKind = "links" | "playlist" | "site";
+
+/** The import running or just finished, or the website pages to pick from. */
+function ImportStatus(props: {
+  state: SeedBibleState;
+  run: (action: () => Promise<unknown>) => Promise<boolean>;
+}) {
+  const { state, run } = props;
+  if (state.customContent.siteImport.value) {
+    return <SiteLookup state={state} run={run} />;
+  }
+  return state.customContent.importProgress.value ? (
+    <ImportProgressBanner state={state} run={run} />
+  ) : null;
+}
+
+/** Whether an import is running, which keeps another from starting. */
+function useImportActive(state: SeedBibleState): boolean {
+  const progress = state.customContent.importProgress.value;
+  return !!progress && ACTIVE_IMPORT_STATUSES.includes(progress.status);
+}
+
+/**
+ * One way of importing links. `onStarted` runs once an import is under way,
+ * with what to tell the owner about it.
+ */
+function ImportForm(props: {
+  state: SeedBibleState;
+  kind: ImportKind;
+  books: TranslationBook[] | undefined;
+  run: (action: () => Promise<unknown>) => Promise<boolean>;
+  onStarted: (note: string | null) => void;
+}) {
+  const { state, kind, books, run, onStarted } = props;
   const { customContent } = state;
   const { t } = useI18n();
   const links = useSignal("");
   const message = useSignal<string | null>(null);
   const isStarting = useSignal(false);
   const csvInput = useRef<HTMLInputElement>(null);
-  const tab = useSignal<"links" | "playlist" | "site">("links");
-  const progress = customContent.importProgress.value;
-  const lookup = customContent.siteImport.value;
-  const active = !!progress && ACTIVE_IMPORT_STATUSES.includes(progress.status);
 
   const start = async (parsed: ParsedImport) => {
     if (parsed.entries.length === 0) {
@@ -1106,8 +1369,8 @@ function ImportPanel(props: {
             })
           );
         }
-        message.value = notes.join(" ");
         links.value = "";
+        onStarted(notes.join(" "));
       });
     } finally {
       isStarting.value = false;
@@ -1116,53 +1379,18 @@ function ImportPanel(props: {
 
   return (
     <div className="sb-ccl-import">
-      {lookup ? (
-        <SiteLookup state={state} run={run} />
-      ) : progress ? (
-        <ImportProgressBanner state={state} run={run} />
-      ) : null}
-      {!active && (
-        <div className="sb-ccl-filters" role="group">
-          {(["links", "playlist", "site"] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              className="sb-ccl-filter"
-              aria-pressed={tab.value === option}
-              onClick={() => {
-                tab.value = option;
-                message.value = null;
-              }}
-            >
-              {option === "links"
-                ? t("custom-content-import-tab-links", {
-                    defaultValue: "Paste links",
-                  })
-                : option === "playlist"
-                  ? t("custom-content-import-tab-playlist", {
-                      defaultValue: "YouTube playlist",
-                    })
-                  : t("custom-content-import-tab-site", {
-                      defaultValue: "Import a website",
-                    })}
-            </button>
-          ))}
-        </div>
+      {kind === "site" && (
+        <SiteImportForm state={state} run={run} onStarted={onStarted} />
       )}
-      {!active && tab.value === "site" && (
-        <SiteImportForm state={state} run={run} />
-      )}
-      {!active && tab.value === "playlist" && (
+      {kind === "playlist" && (
         <PlaylistImportForm
           state={state}
           books={books}
           run={run}
-          onImported={(note) => {
-            message.value = note;
-          }}
+          onImported={onStarted}
         />
       )}
-      {!active && tab.value === "links" && (
+      {kind === "links" && (
         <>
           <TextField
             id="sb-ccl-import-links"
@@ -1200,9 +1428,7 @@ function ImportPanel(props: {
               ref={csvInput}
               type="file"
               accept=".csv,text/csv"
-              className="sr-only"
-              tabIndex={-1}
-              aria-hidden="true"
+              hidden
               disabled={isStarting.value}
               onChange={async (event) => {
                 const input = event.currentTarget as HTMLInputElement;
@@ -2191,7 +2417,7 @@ function ReferenceChip(props: {
     >
       {formatReference(reference, books)}
       {unsure ? " ?" : ""}
-      <span className="sr-only"> ({origin})</span>
+      <span className="sb-visually-hidden"> ({origin})</span>
     </span>
   );
 }
@@ -2548,8 +2774,10 @@ function splitPatterns(text: string): string[] {
 function SiteImportForm(props: {
   state: SeedBibleState;
   run: (action: () => Promise<unknown>) => Promise<boolean>;
+  /** Runs once the site is being looked up, for the pages to be picked. */
+  onStarted: (note: null) => void;
 }) {
-  const { state, run } = props;
+  const { state, run, onStarted } = props;
   const { customContent } = state;
   const { t, language } = useI18n();
   const site = useSignal("");
@@ -2568,13 +2796,16 @@ function SiteImportForm(props: {
     invalid.value = false;
     isStarting.value = true;
     try {
-      await run(() =>
+      const started = await run(() =>
         customContent.startSiteImport({
           site: site.value,
           include: splitPatterns(include.value),
           exclude: splitPatterns(exclude.value),
         })
       );
+      if (started) {
+        onStarted(null);
+      }
     } finally {
       isStarting.value = false;
     }
@@ -2686,7 +2917,11 @@ function SiteImportForm(props: {
                   onClick={() =>
                     void run(() =>
                       customContent.checkSiteForNewPages(source.id)
-                    )
+                    ).then((started) => {
+                      if (started) {
+                        onStarted(null);
+                      }
+                    })
                   }
                 >
                   {t("custom-content-site-check", {

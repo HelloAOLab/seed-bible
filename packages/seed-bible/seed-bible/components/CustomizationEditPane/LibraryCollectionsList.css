@@ -1,9 +1,3 @@
-.sb-ccl-collections-create {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
 .sb-ccl-collections-error {
   display: flex;
   align-items: center;
@@ -62,4 +56,9 @@
   flex: none;
   align-items: center;
   gap: 0.25rem;
+}
+
+.sb-ccl-collections-group {
+  display: flex;
+  flex-direction: column;
 }

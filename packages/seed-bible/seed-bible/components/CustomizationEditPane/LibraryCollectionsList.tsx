@@ -1,4 +1,4 @@
-import "./LibraryCollectionsSection.css";
+import "./LibraryCollectionsList.css";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { Playlist } from "../../managers/PlaylistManager";
 import type { ReadingPlanMetadata } from "../../managers/ReadingPlansManager";
@@ -44,12 +44,13 @@ function entryUpdatedAt(entry: Entry): number {
 }
 
 /**
- * The content library's playlists and reading plans. They're made in the
- * same editors as a person's own, saved to the library as drafts only its
- * owner can open, then published, which gives each a page anyone with its
- * link can open.
+ * The content library's playlists and reading plans, listed with its links.
+ * They're made in the same editors as a person's own (started from "Add
+ * content"), saved to the library as drafts only its owner can open, then
+ * published, which gives each a page anyone with its link can open. Lists
+ * nothing until there's one.
  */
-export function LibraryCollectionsSection(props: {
+export function LibraryCollectionsList(props: {
   state: SeedBibleState;
   run: Run;
 }) {
@@ -67,70 +68,43 @@ export function LibraryCollectionsSection(props: {
   ].sort((a, b) => entryUpdatedAt(b) - entryUpdatedAt(a));
   const now = Date.now();
 
-  return (
-    <div className="sb-cz-group">
-      <div className="sb-ccl-heading-row">
-        <h3 className="sb-settings-subheading">
-          {t("custom-content-collections", {
-            defaultValue: "Playlists & reading plans",
-          })}
-        </h3>
-        <div className="sb-ccl-collections-create">
-          <Button icon="queue_music" onClick={state.createLibraryPlaylist}>
-            {t("custom-content-new-playlist", {
-              defaultValue: "New playlist",
-            })}
-          </Button>
-          <Button icon="menu_book" onClick={state.createLibraryReadingPlan}>
-            {t("custom-content-new-reading-plan", {
-              defaultValue: "New reading plan",
-            })}
-          </Button>
-        </div>
-      </div>
-      <p className="sb-cz-hint">
-        {t("custom-content-collections-hint", {
-          defaultValue:
-            "Drafts are only visible to you. Publish one to get a link you can share.",
-        })}
-      </p>
-      {status === "loading" ? (
-        <p className="sb-cz-hint" role="status">
-          {t("custom-content-collections-loading", {
-            defaultValue: "Loading…",
-          })}
-        </p>
-      ) : status === "error" ? (
-        <div className="sb-ccl-collections-error" role="alert">
-          <p className="sb-cz-hint">
-            {t("custom-content-collections-load-failed", {
-              defaultValue:
-                "Your playlists and reading plans couldn't be loaded.",
-            })}
-          </p>
-          <Button onClick={() => void customContent.reloadCollections()}>
-            {t("custom-content-retry", { defaultValue: "Try again" })}
-          </Button>
-        </div>
-      ) : entries.length === 0 ? (
+  if (status === "error") {
+    return (
+      <div className="sb-ccl-collections-error" role="alert">
         <p className="sb-cz-hint">
-          {t("custom-content-collections-empty", {
-            defaultValue: "No playlists or reading plans yet.",
+          {t("custom-content-collections-load-failed", {
+            defaultValue:
+              "Your playlists and reading plans couldn't be loaded.",
           })}
         </p>
-      ) : (
-        <ul className="sb-ccl-collections">
-          {entries.map((entry) => (
-            <CollectionRow
-              key={entryKey(entry)}
-              state={state}
-              entry={entry}
-              run={run}
-              updated={formatUpdated(entryUpdatedAt(entry), language, now)}
-            />
-          ))}
-        </ul>
-      )}
+        <Button onClick={() => void customContent.reloadCollections()}>
+          {t("custom-content-retry", { defaultValue: "Try again" })}
+        </Button>
+      </div>
+    );
+  }
+  if (entries.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="sb-ccl-collections-group">
+      <h4 className="sb-ccl-list-heading">
+        {t("custom-content-collections", {
+          defaultValue: "Playlists & reading plans",
+        })}
+      </h4>
+      <ul className="sb-ccl-collections">
+        {entries.map((entry) => (
+          <CollectionRow
+            key={entryKey(entry)}
+            state={state}
+            entry={entry}
+            run={run}
+            updated={formatUpdated(entryUpdatedAt(entry), language, now)}
+          />
+        ))}
+      </ul>
     </div>
   );
 }

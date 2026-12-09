@@ -195,6 +195,20 @@ async function type(label: string, value: string) {
   });
 }
 
+/** Opens "Add content" and picks one of its choices, by its title. */
+async function addContent(choice: string) {
+  await click(button("Add content"));
+  const option = [
+    ...container.querySelectorAll<HTMLButtonElement>(".sb-ccl-add-option"),
+  ].find(
+    (b) => b.querySelector(".sb-ccl-add-option-title")?.textContent === choice
+  );
+  if (!option) {
+    throw new Error(`No "${choice}" choice in Add content`);
+  }
+  await click(option);
+}
+
 async function createLibrary() {
   await click(button("Create content library"));
   await waitForCondition(() => container.textContent!.includes("Add content"));
@@ -206,7 +220,7 @@ describe("CustomizationContentView", () => {
     const { customContent } = await renderEditor(server);
 
     await createLibrary();
-    await click(button("Add content"));
+    await addContent("Add a link");
     await type("Link", "https://gracecommunity.org/sermons/the-good-shepherd");
     await type("Title", "The Good Shepherd");
     await type("Passages it covers", "John 10:1-18; Psalm 23");
@@ -228,7 +242,7 @@ describe("CustomizationContentView", () => {
     await renderEditor(server);
 
     await createLibrary();
-    await click(button("Add content"));
+    await addContent("Add a link");
     await type("Link", "https://gracecommunity.org/sermons/x");
     await type("Title", "A sermon");
     await type("Passages it covers", "John 99");
@@ -244,7 +258,7 @@ describe("CustomizationContentView", () => {
     const server = fakeRecordsServer();
     await renderEditor(server);
     await createLibrary();
-    await click(button("Add content"));
+    await addContent("Add a link");
 
     const box = () =>
       container.querySelector<HTMLInputElement>("#sb-ccl-verses")!;
@@ -268,7 +282,7 @@ describe("CustomizationContentView", () => {
     const server = fakeRecordsServer();
     await renderEditor(server);
     await createLibrary();
-    await click(button("Add content"));
+    await addContent("Add a link");
 
     const named = (id: string) =>
       container.querySelector<
@@ -299,7 +313,7 @@ describe("CustomizationContentView", () => {
     const { customContent } = await renderEditor(server);
 
     await createLibrary();
-    await click(button("Add content"));
+    await addContent("Add a link");
     await type("Link", "https://gracecommunity.org/sermons/x");
     await type("Title", "Notes for later");
     expect(button("Publish").disabled).toBe(true);
@@ -385,20 +399,37 @@ describe("CustomizationContentView", () => {
   });
 
   describe("playlists and reading plans", () => {
-    it("starts a new playlist or reading plan for the library", async () => {
+    it("starts a new playlist or reading plan from Add content", async () => {
       const server = fakeRecordsServer();
       const { createLibraryPlaylist, createLibraryReadingPlan } =
         await renderEditor(server);
       await createLibrary();
 
-      expect(container.textContent).toContain(
-        "No playlists or reading plans yet."
-      );
-      await click(button("New playlist"));
-      await click(button("New reading plan"));
-
+      await addContent("New playlist");
       expect(createLibraryPlaylist).toHaveBeenCalledTimes(1);
+      await click(
+        container.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!
+      );
+      await addContent("New reading plan");
       expect(createLibraryReadingPlan).toHaveBeenCalledTimes(1);
+    });
+
+    it("goes back from each Add content page to the one before", async () => {
+      const server = fakeRecordsServer();
+      await renderEditor(server);
+      await createLibrary();
+
+      await addContent("Add a link");
+      await click(button("Cancel"));
+      expect(container.textContent).toContain("Add a link");
+      expect(container.textContent).toContain("New reading plan");
+      await click(
+        container.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!
+      );
+      expect(container.querySelector(".sb-ccl-add-option")).toBeNull();
+      expect(container.textContent).toContain(
+        "Nothing here yet. Use Add content"
+      );
     });
 
     it("lists a draft playlist and publishes it from the list", async () => {
@@ -1506,6 +1537,7 @@ describe("CustomizationContentView", () => {
     }
 
     async function typeLinks(text: string) {
+      await addContent("Paste links");
       const textarea = container.querySelector<HTMLTextAreaElement>(
         "#sb-ccl-import-links"
       )!;
@@ -1519,7 +1551,10 @@ describe("CustomizationContentView", () => {
       const server = fakeRecordsServer();
       await renderEditor(server);
       await createLibrary();
-      expect(container.querySelector("#sb-ccl-import-links")).toBeNull();
+      await click(button("Add content"));
+      expect(container.textContent).toContain("Add a link");
+      expect(container.textContent).not.toContain("Paste links");
+      expect(container.textContent).not.toContain("YouTube playlist");
     });
 
     it("imports pasted links, shows progress, and can be cancelled", async () => {
@@ -1582,7 +1617,7 @@ describe("CustomizationContentView", () => {
       const { service, listed } = stubImportService();
       await renderEditor(server, { importService: service });
       await createLibrary();
-      await click(button("Import a website"));
+      await addContent("Import a website");
 
       await type("Website address", "not a site");
       await click(
@@ -1644,7 +1679,7 @@ describe("CustomizationContentView", () => {
       const { service } = stubImportService();
       await renderEditor(server, { importService: service });
       await createLibrary();
-      await click(button("YouTube playlist"));
+      await addContent("YouTube playlist");
 
       await type("Playlist link", "https://www.youtube.com/watch?v=abc");
       await click(button("Find videos"));
@@ -1708,7 +1743,7 @@ describe("CustomizationContentView", () => {
           references: [],
         });
       });
-      await click(button("YouTube playlist"));
+      await addContent("YouTube playlist");
       await type(
         "Playlist link",
         "https://www.youtube.com/playlist?list=PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp"
@@ -1747,7 +1782,7 @@ describe("CustomizationContentView", () => {
         importService: service,
       });
       await createLibrary();
-      await click(button("YouTube playlist"));
+      await addContent("YouTube playlist");
       await type(
         "Playlist link",
         "https://www.youtube.com/playlist?list=PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp"
@@ -1786,7 +1821,7 @@ describe("CustomizationContentView", () => {
       );
       const { toast } = await renderEditor(server, { importService: service });
       await createLibrary();
-      await click(button("YouTube playlist"));
+      await addContent("YouTube playlist");
       const link =
         "https://www.youtube.com/playlist?list=PLdoGaYOTa08Z-yYe8dXh1aQsjG8bMRrZp";
       await type("Playlist link", link);
@@ -1810,7 +1845,7 @@ describe("CustomizationContentView", () => {
       const { service } = stubImportService();
       await renderEditor(server, { importService: service });
       await createLibrary();
-      await click(button("Import a website"));
+      await addContent("Import a website");
       await type("Website address", "not a site!");
       await click(
         container.querySelector<HTMLInputElement>(
@@ -1835,7 +1870,7 @@ describe("CustomizationContentView", () => {
       const { service, listed } = stubImportService();
       await renderEditor(server, { importService: service });
       await createLibrary();
-      await click(button("Import a website"));
+      await addContent("Import a website");
       await type("Website address", "tiny-church.org");
       await click(
         container.querySelector<HTMLInputElement>(
