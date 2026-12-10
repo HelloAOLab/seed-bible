@@ -777,6 +777,14 @@ const SideBarBooks = (props: {
     openApocryphaInfo,
   } = bibleSelectorState;
 
+  // The one book tile that Tab stops on; arrow keys move around the rest.
+  // Moves to whichever tile last had focus.
+  const tabStopRef = useRef<ReturnType<typeof signal<string | null>> | null>(
+    null
+  );
+  if (!tabStopRef.current) tabStopRef.current = signal<string | null>(null);
+  const lastFocusedBook = tabStopRef.current;
+
   const RenderBooksByTestament = computed(() => {
     const ws = viewportWidth.value;
     const mobile = isMobile.value;
@@ -858,6 +866,30 @@ const SideBarBooks = (props: {
 
     const { oldTestament, newTestament, apocrypha } = groupedBooks.value;
 
+    // Books and Tab: the whole panel, Old and New Testament together, is one
+    // tab stop. It is the tile last focused, else the open book, else the
+    // first one on screen. (Tab from inside the chapters is the exception: it
+    // goes on to the next book.)
+    const shownBookIds = (
+      lst === 0
+        ? oldTestament
+        : lst === 1
+          ? newTestament
+          : lst === 3
+            ? apocrypha
+            : [
+                ...oldTestament,
+                ...newTestament,
+                ...(mobile && apocryphaAvailable.value ? apocrypha : []),
+              ]
+    )
+      .filter(isBook)
+      .map((book) => book.id);
+    const tabStopBookId =
+      [lastFocusedBook.value, bd?.id].find(
+        (id) => id && shownBookIds.includes(id)
+      ) ?? shownBookIds[0];
+
     // Renders a single book entry (or ghost) with optional column-major grid
     // placement. Chapters insert as a full-width grid row between visual rows.
     const renderBook = (
@@ -881,6 +913,10 @@ const SideBarBooks = (props: {
               class={`sidebar-itm flex-between-center ${isSelected ? "sidebar-selected-itm" : ""}`}
               aria-current={isSelected ? "true" : undefined}
               aria-expanded={isSelected}
+              tabIndex={book.id === tabStopBookId ? 0 : -1}
+              onFocus={() => {
+                lastFocusedBook.value = book.id;
+              }}
               onClick={() => {
                 const isOpening = !isSelected;
                 handleClick({ book });

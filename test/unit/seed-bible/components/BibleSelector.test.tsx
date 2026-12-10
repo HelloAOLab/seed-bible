@@ -438,6 +438,51 @@ describe("BibleSelector", () => {
     ).not.toBeNull();
   });
 
+  describe("books as one tab stop", () => {
+    async function openPicker() {
+      const { selectorState, bibleDataManager, state } =
+        await createSelectorFixture();
+      act(() => {
+        render(
+          <BibleSelector
+            isOpen={true}
+            onClose={vi.fn()}
+            selectorState={selectorState}
+            bibleDataManager={bibleDataManager}
+            app={state.app}
+          />,
+          container
+        );
+      });
+      await waitFor(() => Boolean(container.querySelector("#booktab-MAT")));
+      return selectorState;
+    }
+    const tabStops = () =>
+      Array.from(
+        container.querySelectorAll<HTMLElement>(
+          'button.sidebar-itm[id^="booktab-"]'
+        )
+      )
+        .filter((tile) => tile.tabIndex === 0)
+        .map((tile) => tile.id);
+
+    it("makes the Old and New Testament together a single tab stop, on the open book", async () => {
+      const selectorState = await openPicker();
+
+      expect(tabStops()).toEqual([
+        `booktab-${selectorState.bookData.value!.id}`,
+      ]);
+    });
+
+    it("moves the tab stop to the book that was last focused", async () => {
+      await openPicker();
+
+      act(() => container.querySelector<HTMLElement>("#booktab-MAT")!.focus());
+
+      expect(tabStops()).toEqual(["booktab-MAT"]);
+    });
+  });
+
   describe("arrow keys between testaments", () => {
     it("carries Left and Right across from the Old Testament to the New and back", async () => {
       const { selectorState, bibleDataManager, state } =
