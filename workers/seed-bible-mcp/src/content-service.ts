@@ -315,30 +315,53 @@ export class ContentService {
     }
   }
 
+  /**
+   * Saves `items`. One that can't be saved doesn't stop the others (several
+   * are saved at once, so the rest would carry on regardless): it's returned
+   * under `failed`, with why.
+   */
   async writeItems(
     recordName: string,
     items: readonly ContentItem[]
-  ): Promise<void> {
-    await inParallel(items, PARALLEL_ITEM_REQUESTS, async (item) => {
-      const parsed = storedContentItemSchema.safeParse(item);
-      if (!parsed.success) {
-        throw new SeedBibleError(
-          "invalid_item",
-          `The item "${item.title || item.url}" isn't valid: ${parsed.error.issues
-            .map((i) => `${i.path.join(".")}: ${i.message}`)
-            .join("; ")}`
-        );
+  ): Promise<{
+    saved: ContentItem[];
+    failed: { item: ContentItem; error: unknown }[];
+  }> {
+    const results = await inParallel(
+      items,
+      PARALLEL_ITEM_REQUESTS,
+      async (item) => {
+        try {
+          const parsed = storedContentItemSchema.safeParse(item);
+          if (!parsed.success) {
+            throw new SeedBibleError(
+              "invalid_item",
+              `The item "${item.title || item.url}" isn't valid: ${parsed.error.issues
+                .map((i) => `${i.path.join(".")}: ${i.message}`)
+                .join("; ")}`
+            );
+          }
+          unwrap(
+            await this.client.recordData(
+              recordName,
+              contentItemAddress(item.id),
+              parsed.data,
+              [CONTENT_ITEM_MARKER]
+            ),
+            `save "${item.title || item.url}"`
+          );
+          return { item };
+        } catch (error) {
+          return { item, error: error ?? new Error("Saving failed.") };
+        }
       }
-      unwrap(
-        await this.client.recordData(
-          recordName,
-          contentItemAddress(item.id),
-          parsed.data,
-          [CONTENT_ITEM_MARKER]
-        ),
-        `save "${item.title || item.url}"`
-      );
-    });
+    );
+    return {
+      saved: results.filter((r) => !("error" in r)).map((r) => r.item),
+      failed: results.flatMap((r) =>
+        "error" in r ? [{ item: r.item, error: r.error }] : []
+      ),
+    };
   }
 
   async eraseItem(recordName: string, itemId: string): Promise<void> {

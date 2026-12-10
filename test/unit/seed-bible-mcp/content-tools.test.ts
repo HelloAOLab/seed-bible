@@ -100,6 +100,53 @@ function seedLibrary() {
 
 const chapter = (key: string) => records.get(LIBRARY, `ch.${key}`) as any;
 
+/**
+ * `base`, except saving the items with these ids fails, the way CasualOS
+ * answers when it's asked too often.
+ */
+function savesFailFor(base: typeof fetch, ...itemIds: string[]): typeof fetch {
+  return async (input, init) => {
+    if (typeof init?.body === "string" && init.body.includes('"recordData"')) {
+      const { procedure, input: args } = JSON.parse(init.body);
+      if (
+        procedure === "recordData" &&
+        itemIds.some((id) => args.address === `item.${id}`)
+      ) {
+        return Response.json({
+          success: false,
+          errorCode: "rate_limit_exceeded",
+          errorMessage: "Too many requests.",
+        });
+      }
+    }
+    return base(input, init);
+  };
+}
+
+/**
+ * How the MCP server read items since call `since`, before it first wrote
+ * to the library: listing the whole library, or getting items one by one.
+ * (With the import service, the service lists the library after that.)
+ */
+function itemReadsBeforeWriting(since: number) {
+  const calls = records.calls.slice(since);
+  const firstWrite = calls.findIndex(
+    (c) => c.procedure === "recordData" || c.procedure === "eraseData"
+  );
+  const reads = calls.slice(0, firstWrite);
+  return {
+    listings: reads.filter(
+      (c) =>
+        c.procedure === "listData" && c.input.marker === CONTENT_ITEM_MARKER
+    ).length,
+    gets: reads
+      .filter(
+        (c) => c.procedure === "getData" && c.input.address.startsWith("item.")
+      )
+      .map((c) => c.input.address as string),
+  };
+}
+
 beforeEach(async () => {
   records = new FakeRecordsServer();
   records.addStudio("studio_a", { [USER]: "admin" }, "Grace");
@@ -338,6 +385,111 @@ describe("adding and publishing content", () => {
     expect(records.get(LIBRARY, `item.${c}`)).toMatchObject({
       references: [{ book: "JHN", chapter: 3 }],
     });
+  });
+
+  it("saves and publishes the rest of a batch when some items can’t be saved", async () => {
+    const { items } = await callTool("addContentFromLinks", {
+      branding: "c_lib",
+      links: ["a", "b", "c"].map((name) => ({
+        url: `https://example.org/${name}`,
+        title: name.toUpperCase(),
+        description: "",
+        passages: ["John 3"],
+      })),
+      publish: true,
+    });
+    const [a, b, c] = items.map((item: any) => item.id);
+    await connect({ fetch: savesFailFor(records.fetch, b) });
+
+    const result = await callTool("updateContent", {
+      branding: "c_lib",
+      items: [
+        { itemId: a, status: "draft" },
+        { itemId: b, status: "draft" },
+        { itemId: c, passages: ["John 5"] },
+      ],
+    });
+    expect(result.updated.map((item: any) => item.id)).toEqual([a, c]);
+    expect(result.failed).toEqual([
+      { itemId: b, error: expect.stringContaining("Too many requests") },
+    ]);
+    // A is taken down and C moved; B, which couldn't be saved, stays as it was.
+    expect(chapter("JHN.3").entries).toMatchObject([{ title: "B" }]);
+    expect(chapter("JHN.5").entries).toMatchObject([{ title: "C" }]);
+    expect(records.get(LIBRARY, `item.${b}`)).toMatchObject({
+      status: "published",
+    });
+  });
+
+  it("publishes the items that saved before saying one couldn’t be, so trying again finishes the job", async () => {
+    const { items } = await callTool("addContentFromLinks", {
+      branding: "c_lib",
+      links: ["a", "b"].map((name, i) => ({
+        url: `https://example.org/${name}`,
+        title: name.toUpperCase(),
+        description: "",
+        passages: [`John ${i + 3}`],
+      })),
+      publish: true,
+    });
+    const [a, b] = items.map((item: any) => item.id);
+    await connect({ fetch: savesFailFor(records.fetch, b) });
+
+    expect(
+      (
+        await callTool("unpublishContent", {
+          branding: "c_lib",
+          itemIds: [a, b],
+        })
+      ).error
+    ).toContain("Too many requests");
+    expect(chapter("JHN.3")).toBeUndefined();
+    expect(chapter("JHN.4").entries).toMatchObject([{ title: "B" }]);
+
+    await connect();
+    expect(
+      await callTool("unpublishContent", {
+        branding: "c_lib",
+        itemIds: [a, b],
+      })
+    ).toEqual({ unpublished: [b] });
+    expect(chapter("JHN.3")).toBeUndefined();
+    expect(chapter("JHN.4")).toBeUndefined();
+  });
+
+  it("refuses more than 200 items at once, and saves nothing when none can be changed", async () => {
+    expect(
+      (
+        await callTool("updateContent", {
+          branding: "c_lib",
+          items: Array.from({ length: 201 }, (_, i) => ({
+            itemId: `item-${i}`,
+            title: "T",
+          })),
+        })
+      ).error
+    ).toContain("<=200 items");
+
+    const callsBefore = records.calls.length;
+    expect(
+      await callTool("updateContent", {
+        branding: "c_lib",
+        items: [{ itemId: "nope", title: "?" }],
+      })
+    ).toEqual({
+      updated: [],
+      failed: [
+        {
+          itemId: "nope",
+          error: expect.stringContaining('no item with id "nope"'),
+        },
+      ],
+    });
+    expect(
+      records.calls
+        .slice(callsBefore)
+        .filter((c) => c.procedure === "recordData")
+    ).toEqual([]);
   });
 
   it("takes one item’s changes or many, not both", async () => {
@@ -714,6 +866,75 @@ describe("with the import service", () => {
         .filter((c) => c.procedure === "getData")
         .map((c) => c.input.address)
     ).toEqual(expect.arrayContaining([`item.${a}`, `item.${b}`]));
+  });
+
+  it("unpublishes and deletes reading only the items asked for, and says which it can’t find", async () => {
+    const { items } = await callTool("addContentFromLinks", {
+      branding: "c_lib",
+      links: ["a", "b"].map((name, i) => ({
+        url: `https://example.org/${name}`,
+        title: name.toUpperCase(),
+        description: "",
+        passages: [`Mark ${i + 1}`],
+      })),
+      publish: true,
+    });
+    const [a, b] = items.map((item: any) => item.id);
+
+    let since = records.calls.length;
+    expect(
+      await callTool("unpublishContent", {
+        branding: "c_lib",
+        itemIds: [a, "nope"],
+      })
+    ).toEqual({ unpublished: [a], notFound: ["nope"] });
+    expect(itemReadsBeforeWriting(since)).toEqual({
+      listings: 0,
+      gets: [`item.${a}`, "item.nope"],
+    });
+
+    since = records.calls.length;
+    expect(
+      await callTool("deleteContent", {
+        branding: "c_lib",
+        itemIds: [b, "nope"],
+      })
+    ).toEqual({ deleted: [b], notFound: ["nope"] });
+    expect(itemReadsBeforeWriting(since)).toEqual({
+      listings: 0,
+      gets: [`item.${b}`, "item.nope"],
+    });
+
+    expect(chapter("MRK.1")).toBeUndefined();
+    expect(chapter("MRK.2")).toBeUndefined();
+    expect(records.get(LIBRARY, `item.${b}`)).toBeUndefined();
+    expect(importer.publishCalls.slice(-2)).toEqual([
+      { contentRecordName: LIBRARY, keys: ["MRK.1"] },
+      { contentRecordName: LIBRARY, keys: ["MRK.2"] },
+    ]);
+  });
+
+  it("lists the library instead of reading items one by one when many are asked for", async () => {
+    const { added } = await callTool("addContent", {
+      branding: "c_lib",
+      url: "https://example.org/a",
+      title: "A",
+      description: "",
+      passages: ["Mark 1"],
+      publish: true,
+    });
+    const missing = Array.from({ length: 50 }, (_, i) => `missing-${i}`);
+    const since = records.calls.length;
+
+    expect(
+      await callTool("unpublishContent", {
+        branding: "c_lib",
+        itemIds: [added.id, ...missing],
+      })
+    ).toEqual({ unpublished: [added.id], notFound: missing });
+    const reads = itemReadsBeforeWriting(since);
+    expect(reads.listings).toBeGreaterThan(0);
+    expect(reads.gets).toEqual([]);
   });
 
   it("previews and imports a playlist, reading passages from titles", async () => {

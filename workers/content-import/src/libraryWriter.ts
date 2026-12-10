@@ -109,14 +109,23 @@ export class LibraryWriter {
         }
         const [id, batch] = next.value;
         this.pending.delete(id);
-        const { body, status } = await this.publish({
-          contentRecordName: batch.contentRecordName,
-          sessionKey: batch.sessionKey,
-          keys: [...batch.keys],
-          full: batch.full,
-        });
+        let response: { body: unknown; status: number };
+        try {
+          response = await this.publish({
+            contentRecordName: batch.contentRecordName,
+            sessionKey: batch.sessionKey,
+            keys: [...batch.keys],
+            full: batch.full,
+          });
+        } catch (error) {
+          // publish() answers its own errors; this is so that if anything
+          // still escapes, its callers get an error rather than waiting
+          // forever, and the requests queued behind them still run.
+          console.error("Publishing failed:", error);
+          response = { body: { error: "server_error" }, status: 500 };
+        }
         for (const resolve of batch.waiters) {
-          resolve(Response.json(body, { status }));
+          resolve(Response.json(response.body, { status: response.status }));
         }
       }
     } finally {
@@ -152,7 +161,10 @@ export class LibraryWriter {
         console.error("Publishing failed:", error);
       }
       return {
-        body: { error: code, message: (error as Error).message },
+        body: {
+          error: code,
+          message: error instanceof Error ? error.message : String(error),
+        },
         status: statusFor(code),
       };
     }

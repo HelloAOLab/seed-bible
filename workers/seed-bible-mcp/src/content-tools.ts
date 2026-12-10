@@ -455,31 +455,48 @@ export function registerContentTools(
   const { service } = options;
   const hasImportService = service.hasImportService;
 
-  /** Saves changed items, then rebuilds the chapters they're on. */
+  /**
+   * Saves changed items, then rebuilds the chapters of the ones that saved.
+   * Those are always published, even when others failed to save: a retry
+   * finds them already changed, so it wouldn't rebuild their chapters. Items
+   * that failed are returned under `failed` with `reportFailures`; otherwise
+   * the first failure is thrown once the rest are published.
+   */
   const saveAndPublish = async (
     library: OpenLibrary,
     items: ContentItem[],
-    changes: [ContentItem | undefined, ContentItem][]
+    changes: [ContentItem | undefined, ContentItem][],
+    { reportFailures = false } = {}
   ) => {
-    const saved = changes.map(
+    const withAuthor = changes.map(
       ([before, after]) =>
         [before, service.withDefaultAuthor(library, after)] as [
           ContentItem | undefined,
           ContentItem,
         ]
     );
-    await service.writeItems(
+    const written = await service.writeItems(
       library.recordName,
-      saved.map(([, after]) => after)
+      withAuthor.map(([, after]) => after)
     );
+    const savedIds = new Set(written.saved.map((item) => item.id));
+    const saved = withAuthor.filter(([, after]) => savedIds.has(after.id));
     const all = items
-      .filter((item) => !saved.some(([, after]) => after.id === item.id))
+      .filter((item) => !savedIds.has(item.id))
       .concat(saved.map(([, after]) => after));
-    const index = await service.publish(library, {
-      items: all,
-      changes: saved,
-    });
-    return { saved: saved.map(([, after]) => after), all, index };
+    const index =
+      saved.length > 0
+        ? await service.publish(library, { items: all, changes: saved })
+        : null;
+    if (written.failed.length > 0 && !reportFailures) {
+      throw written.failed[0]!.error;
+    }
+    return {
+      saved: saved.map(([, after]) => after),
+      failed: written.failed,
+      all,
+      index,
+    };
   };
 
   server.registerTool(
@@ -1040,7 +1057,7 @@ export function registerContentTools(
           .max(MAX_ITEMS_PER_UPDATE)
           .optional()
           .describe(
-            "Many items’ changes. Items that can’t be changed as asked are listed under failed; the rest are saved."
+            "Many items’ changes. Items that can’t be changed as asked, or couldn’t be saved, are listed under failed with why; the rest are saved. Changing a failed one again is safe."
           ),
       },
     },
@@ -1115,10 +1132,25 @@ export function registerContentTools(
             failed.push({ itemId: id, error: err.message });
           }
         }
-        const saved =
-          changes.length > 0
-            ? (await saveAndPublish(library, items, changes)).saved
-            : [];
+        let saved: ContentItem[] = [];
+        if (changes.length > 0) {
+          const result = await saveAndPublish(library, items, changes, {
+            reportFailures: true,
+          });
+          saved = result.saved;
+          for (const { item, error } of result.failed) {
+            if (!(error instanceof SeedBibleError)) {
+              console.error("Saving a content item failed:", error);
+            }
+            failed.push({
+              itemId: item.id,
+              error:
+                error instanceof SeedBibleError
+                  ? error.message
+                  : `Couldn’t save it: ${error instanceof Error ? error.message : String(error)}`,
+            });
+          }
+        }
         return {
           updated: saved.map((item) => describeItem(item, library.manifest)),
           ...(failed.length > 0 ? { failed } : {}),
