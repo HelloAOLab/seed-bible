@@ -132,6 +132,11 @@ try {
   await page.waitForSelector('.sb-verse[data-verse-number="3"]');
   await page.waitForSelector(".sb-highlight-ribbon");
   await page.waitForSelector(".sb-presence-marker");
+  assert.equal(
+    await page.$eval("output", (output) => output.dataset.conversion),
+    "passage",
+    "The fixture must exercise core conversion, not fallback"
+  );
   const geometry = await page.evaluate(() => {
     const verse = document.querySelector('.sb-verse[data-verse-number="1"]');
     const range = document.createRange();

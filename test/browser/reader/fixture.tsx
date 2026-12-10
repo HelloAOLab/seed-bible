@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { signal } from "@preact/signals";
 import { BibleReader } from "../../../packages/seed-bible/seed-bible/components/BibleReader/BibleReader";
+import { readerPassage } from "../../../packages/seed-bible/seed-bible/components/BibleReader/readerPassage";
 import type {
   BibleReadingState,
   BibleSelectedVerse,
@@ -176,6 +177,8 @@ const sharedSession = {
   getDecorationOwner: () => null,
 } as unknown as BibleReadingSession;
 
+document.querySelector("output")!.dataset.conversion =
+  readerPassage(chapter).kind;
 render(
   <BibleReader
     currentSlot={{ id: "browser", tab: null }}
