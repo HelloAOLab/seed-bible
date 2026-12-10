@@ -11,6 +11,12 @@
   background: none;
 }
 
+/* As wide as the cards above it, rather than as Your content. The list insets
+   its rows by its padding, so that is added back for the edges to line up. */
+.sb-content-inner.sb-friend-profile-content {
+  max-width: calc(var(--sb-profile-max-width) + 2 * var(--sb-content-padding));
+}
+
 .sb-friend-profile-friendship {
   display: flex;
   flex-direction: column;
