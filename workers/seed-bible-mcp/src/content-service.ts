@@ -88,6 +88,38 @@ async function inParallel<T, R>(
   return results;
 }
 
+/**
+ * Runs `run` on every item, several at once. One that fails doesn't stop the
+ * others (those already running would carry on regardless): it's returned
+ * under `failed`, with why.
+ */
+async function eachItem(
+  items: readonly ContentItem[],
+  run: (item: ContentItem) => Promise<void>
+): Promise<{
+  done: ContentItem[];
+  failed: { item: ContentItem; error: unknown }[];
+}> {
+  const results = await inParallel(
+    items,
+    PARALLEL_ITEM_REQUESTS,
+    async (item) => {
+      try {
+        await run(item);
+        return { item };
+      } catch (error) {
+        return { item, error: error ?? new Error("Something went wrong.") };
+      }
+    }
+  );
+  return {
+    done: results.filter((r) => !("error" in r)).map((r) => r.item),
+    failed: results.flatMap((r) =>
+      "error" in r ? [{ item: r.item, error: r.error }] : []
+    ),
+  };
+}
+
 function cleanText(value: string | undefined, max: number): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed.slice(0, max) : undefined;
@@ -288,23 +320,24 @@ export class ContentService {
     if (!this.importService || unique.length > MAX_ITEMS_READ_BY_ID) {
       return this.loadItems(recordName);
     }
-    const read = await inParallel(
-      unique,
-      PARALLEL_ITEM_REQUESTS,
-      async (id) => {
-        const result = await this.client.getData(
-          recordName,
-          contentItemAddress(id)
-        );
-        if (!result.success) {
-          if (result.errorCode === "data_not_found") return null;
-          fail(result, "read the content library");
-        }
-        const parsed = storedContentItemSchema.safeParse(result.data);
-        return parsed.success ? parsed.data : null;
-      }
+    const read = await inParallel(unique, PARALLEL_ITEM_REQUESTS, (id) =>
+      this.loadItem(recordName, id)
     );
     return read.filter((item): item is ContentItem => item !== null);
+  }
+
+  /** One item, or null when the library has none with this id. */
+  async loadItem(recordName: string, id: string): Promise<ContentItem | null> {
+    const result = await this.client.getData(
+      recordName,
+      contentItemAddress(id)
+    );
+    if (!result.success) {
+      if (result.errorCode === "data_not_found") return null;
+      fail(result, "read the content library");
+    }
+    const parsed = storedContentItemSchema.safeParse(result.data);
+    return parsed.success ? parsed.data : null;
   }
 
   async chapterIndex(recordName: string): Promise<ContentChapterIndex> {
@@ -315,11 +348,7 @@ export class ContentService {
     }
   }
 
-  /**
-   * Saves `items`. One that can't be saved doesn't stop the others (several
-   * are saved at once, so the rest would carry on regardless): it's returned
-   * under `failed`, with why.
-   */
+  /** Saves `items`; those that couldn't be saved are under `failed`. */
   async writeItems(
     recordName: string,
     items: readonly ContentItem[]
@@ -327,51 +356,47 @@ export class ContentService {
     saved: ContentItem[];
     failed: { item: ContentItem; error: unknown }[];
   }> {
-    const results = await inParallel(
-      items,
-      PARALLEL_ITEM_REQUESTS,
-      async (item) => {
-        try {
-          const parsed = storedContentItemSchema.safeParse(item);
-          if (!parsed.success) {
-            throw new SeedBibleError(
-              "invalid_item",
-              `The item "${item.title || item.url}" isn't valid: ${parsed.error.issues
-                .map((i) => `${i.path.join(".")}: ${i.message}`)
-                .join("; ")}`
-            );
-          }
-          unwrap(
-            await this.client.recordData(
-              recordName,
-              contentItemAddress(item.id),
-              parsed.data,
-              [CONTENT_ITEM_MARKER]
-            ),
-            `save "${item.title || item.url}"`
-          );
-          return { item };
-        } catch (error) {
-          return { item, error: error ?? new Error("Saving failed.") };
-        }
+    const { done, failed } = await eachItem(items, async (item) => {
+      const parsed = storedContentItemSchema.safeParse(item);
+      if (!parsed.success) {
+        throw new SeedBibleError(
+          "invalid_item",
+          `The item "${item.title || item.url}" isn't valid: ${parsed.error.issues
+            .map((i) => `${i.path.join(".")}: ${i.message}`)
+            .join("; ")}`
+        );
       }
-    );
-    return {
-      saved: results.filter((r) => !("error" in r)).map((r) => r.item),
-      failed: results.flatMap((r) =>
-        "error" in r ? [{ item: r.item, error: r.error }] : []
-      ),
-    };
+      unwrap(
+        await this.client.recordData(
+          recordName,
+          contentItemAddress(item.id),
+          parsed.data,
+          [CONTENT_ITEM_MARKER]
+        ),
+        `save "${item.title || item.url}"`
+      );
+    });
+    return { saved: done, failed };
   }
 
-  async eraseItem(recordName: string, itemId: string): Promise<void> {
-    const erased = await this.client.eraseData(
-      recordName,
-      contentItemAddress(itemId)
-    );
-    if (!erased.success && erased.errorCode !== "data_not_found") {
-      fail(erased, "delete the item");
-    }
+  /** Deletes `items`; those that couldn't be deleted are under `failed`. */
+  async eraseItems(
+    recordName: string,
+    items: readonly ContentItem[]
+  ): Promise<{
+    erased: ContentItem[];
+    failed: { item: ContentItem; error: unknown }[];
+  }> {
+    const { done, failed } = await eachItem(items, async (item) => {
+      const erased = await this.client.eraseData(
+        recordName,
+        contentItemAddress(item.id)
+      );
+      if (!erased.success && erased.errorCode !== "data_not_found") {
+        fail(erased, `delete "${item.title || item.url}"`);
+      }
+    });
+    return { erased: done, failed };
   }
 
   /**

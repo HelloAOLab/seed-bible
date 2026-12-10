@@ -101,15 +101,15 @@ function seedLibrary() {
 const chapter = (key: string) => records.get(LIBRARY, `ch.${key}`) as any;
 
 /**
- * `base`, except saving the items with these ids fails, the way CasualOS
- * answers when it's asked too often.
+ * `base`, except saving or deleting the items with these ids fails, the way
+ * CasualOS answers when it's asked too often.
  */
-function savesFailFor(base: typeof fetch, ...itemIds: string[]): typeof fetch {
+function writesFailFor(base: typeof fetch, ...itemIds: string[]): typeof fetch {
   return async (input, init) => {
-    if (typeof init?.body === "string" && init.body.includes('"recordData"')) {
+    if (typeof init?.body === "string" && init.body.includes('"item.')) {
       const { procedure, input: args } = JSON.parse(init.body);
       if (
-        procedure === "recordData" &&
+        (procedure === "recordData" || procedure === "eraseData") &&
         itemIds.some((id) => args.address === `item.${id}`)
       ) {
         return Response.json({
@@ -399,7 +399,7 @@ describe("adding and publishing content", () => {
       publish: true,
     });
     const [a, b, c] = items.map((item: any) => item.id);
-    await connect({ fetch: savesFailFor(records.fetch, b) });
+    await connect({ fetch: writesFailFor(records.fetch, b) });
 
     const result = await callTool("updateContent", {
       branding: "c_lib",
@@ -433,7 +433,7 @@ describe("adding and publishing content", () => {
       publish: true,
     });
     const [a, b] = items.map((item: any) => item.id);
-    await connect({ fetch: savesFailFor(records.fetch, b) });
+    await connect({ fetch: writesFailFor(records.fetch, b) });
 
     expect(
       (
@@ -556,6 +556,40 @@ describe("adding and publishing content", () => {
     expect(chapter("ACT.2")).toBeUndefined();
   });
 
+  it("takes the items it deleted off Seed Bible before saying one couldn’t be, so trying again finishes the job", async () => {
+    const { items } = await callTool("addContentFromLinks", {
+      branding: "c_lib",
+      links: [
+        ["a", "John 3"],
+        ["b", "John 4"],
+        ["c", "John 3"],
+      ].map(([name, passage]) => ({
+        url: `https://example.org/${name}`,
+        title: name!.toUpperCase(),
+        description: "",
+        passages: [passage],
+      })),
+      publish: true,
+    });
+    const [a, b] = items.map((item: any) => item.id);
+    await connect({ fetch: writesFailFor(records.fetch, b) });
+
+    expect(
+      (await callTool("deleteContent", { branding: "c_lib", itemIds: [a, b] }))
+        .error
+    ).toContain("Too many requests");
+    expect(records.get(LIBRARY, `item.${a}`)).toBeUndefined();
+    expect(chapter("JHN.3").entries).toMatchObject([{ title: "C" }]);
+    expect(chapter("JHN.4").entries).toMatchObject([{ title: "B" }]);
+
+    await connect();
+    expect(
+      await callTool("deleteContent", { branding: "c_lib", itemIds: [a, b] })
+    ).toEqual({ deleted: [b], notFound: [a] });
+    expect(chapter("JHN.3").entries).toMatchObject([{ title: "C" }]);
+    expect(chapter("JHN.4")).toBeUndefined();
+  });
+
   it("rebuilds everything readers see on request", async () => {
     records.put(LIBRARY, "ch.GEN.1", { stale: true }, [CONTENT_CHAPTER_MARKER]);
     await callTool("publishContent", {
@@ -637,6 +671,7 @@ describe("listing content", () => {
     const [first] = (
       await callTool("listContent", { branding: "c_lib", search: "Love" })
     ).items;
+    const since = records.calls.length;
     const item = await callTool("getContentItem", {
       branding: "c_lib",
       itemId: first.id,
@@ -645,6 +680,23 @@ describe("listing content", () => {
       id: first.id,
       passageDetails: [expect.objectContaining({ source: "owner" })],
     });
+    // It reads just that item, rather than listing the library.
+    expect(
+      records.calls
+        .slice(since)
+        .filter(
+          (c) =>
+            (c.procedure === "listData" &&
+              c.input.marker === CONTENT_ITEM_MARKER) ||
+            (c.procedure === "getData" && c.input.address.startsWith("item."))
+        )
+        .map((c) => c.input.address ?? "listing")
+    ).toEqual([`item.${first.id}`]);
+
+    expect(
+      (await callTool("getContentItem", { branding: "c_lib", itemId: "nope" }))
+        .error
+    ).toContain('no item with id "nope"');
   });
 
   it("edits settings and categories, keeping fields it doesn’t know", async () => {

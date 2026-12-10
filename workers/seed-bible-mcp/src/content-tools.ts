@@ -878,8 +878,11 @@ export function registerContentTools(
     ({ branding, itemId }) =>
       run(async () => {
         const library = await service.open(branding);
-        const items = await service.loadItems(library.recordName);
-        return describeItemInFull(findItem(items, itemId), library.manifest);
+        const item = await service.loadItem(library.recordName, itemId);
+        return describeItemInFull(
+          findItem(item ? [item] : [], itemId),
+          library.manifest
+        );
       })
   );
 
@@ -1284,18 +1287,22 @@ export function registerContentTools(
         const library = await service.open(branding);
         const items = await service.loadItemsFor(library.recordName, itemIds);
         const { found, missing } = findItems(items, itemIds);
-        const deleted: string[] = [];
-        for (const item of found) {
-          await service.eraseItem(library.recordName, item.id);
-          deleted.push(item.id);
+        const { erased, failed } = await service.eraseItems(
+          library.recordName,
+          found
+        );
+        // The deleted ones come off Seed Bible even when others couldn't be
+        // deleted: a retry wouldn't find them, so it couldn't take them off.
+        if (erased.length > 0) {
+          const deleted = new Set(erased.map((item) => item.id));
+          await service.publish(library, {
+            items: items.filter((item) => !deleted.has(item.id)),
+            changes: erased.map((item) => [item, undefined]),
+          });
         }
-        const remaining = items.filter((i) => !deleted.includes(i.id));
-        await service.publish(library, {
-          items: remaining,
-          changes: found.map((item) => [item, undefined]),
-        });
+        if (failed.length > 0) throw failed[0]!.error;
         return {
-          deleted,
+          deleted: erased.map((item) => item.id),
           ...(missing.length > 0 ? { notFound: missing } : {}),
         };
       })
