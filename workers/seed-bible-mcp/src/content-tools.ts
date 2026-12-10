@@ -456,11 +456,35 @@ export function registerContentTools(
   const hasImportService = service.hasImportService;
 
   /**
+   * Rebuilds the chapters of items already saved or deleted. If that fails,
+   * the error says so and how to repair it: retrying the same change wouldn't,
+   * since the items already look changed, so their chapters aren't rebuilt.
+   */
+  const publishChanges = async (
+    library: OpenLibrary,
+    options: Parameters<ContentService["publish"]>[1]
+  ) => {
+    try {
+      return await service.publish(library, options);
+    } catch (error) {
+      if (!(error instanceof SeedBibleError)) {
+        console.error("Publishing content failed:", error);
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      throw new SeedBibleError(
+        error instanceof SeedBibleError ? error.code : "publish_failed",
+        `${message} The changes were saved, but what readers see wasn’t updated to match. Once this is sorted out, run publishContent with rebuildAll to update it.`
+      );
+    }
+  };
+
+  /**
    * Saves changed items, then rebuilds the chapters of the ones that saved.
    * Those are always published, even when others failed to save: a retry
    * finds them already changed, so it wouldn't rebuild their chapters. Items
-   * that failed are returned under `failed` with `reportFailures`; otherwise
-   * the first failure is thrown once the rest are published.
+   * that failed are returned under `failed` with `reportFailures`, and a
+   * failed rebuild under `publishError`; otherwise the first failure is
+   * thrown once the rest are published.
    */
   const saveAndPublish = async (
     library: OpenLibrary,
@@ -484,16 +508,23 @@ export function registerContentTools(
     const all = items
       .filter((item) => !savedIds.has(item.id))
       .concat(saved.map(([, after]) => after));
-    const index =
-      saved.length > 0
-        ? await service.publish(library, { items: all, changes: saved })
-        : null;
+    let index: Awaited<ReturnType<typeof publishChanges>> = null;
+    let publishError: string | undefined;
+    if (saved.length > 0) {
+      try {
+        index = await publishChanges(library, { items: all, changes: saved });
+      } catch (error) {
+        if (!reportFailures) throw error;
+        publishError = (error as SeedBibleError).message;
+      }
+    }
     if (written.failed.length > 0 && !reportFailures) {
       throw written.failed[0]!.error;
     }
     return {
       saved: saved.map(([, after]) => after),
       failed: written.failed,
+      publishError,
       all,
       index,
     };
@@ -1060,7 +1091,8 @@ export function registerContentTools(
           .max(MAX_ITEMS_PER_UPDATE)
           .optional()
           .describe(
-            "Many items’ changes. Items that can’t be changed as asked, or couldn’t be saved, are listed under failed with why; the rest are saved. Changing a failed one again is safe."
+            "Many items’ changes. Items that can’t be changed as asked, or couldn’t be saved, are listed under failed with why; the rest are saved. Changing a failed one again is safe. " +
+              "If the rest saved but what readers see couldn’t be updated, publishError says so; publishContent with rebuildAll repairs it."
           ),
       },
     },
@@ -1120,7 +1152,7 @@ export function registerContentTools(
             failed.push({
               itemId: id,
               error:
-                "This item is listed more than once; give all its changes in one entry.",
+                "This item is listed more than once, and only its first entry was used. Send its other changes again, all in one entry.",
             });
             continue;
           }
@@ -1136,11 +1168,13 @@ export function registerContentTools(
           }
         }
         let saved: ContentItem[] = [];
+        let publishError: string | undefined;
         if (changes.length > 0) {
           const result = await saveAndPublish(library, items, changes, {
             reportFailures: true,
           });
           saved = result.saved;
+          publishError = result.publishError;
           for (const { item, error } of result.failed) {
             if (!(error instanceof SeedBibleError)) {
               console.error("Saving a content item failed:", error);
@@ -1157,6 +1191,7 @@ export function registerContentTools(
         return {
           updated: saved.map((item) => describeItem(item, library.manifest)),
           ...(failed.length > 0 ? { failed } : {}),
+          ...(publishError ? { publishError } : {}),
           ...(unknownCategories.size > 0
             ? { unknownCategories: [...unknownCategories] }
             : {}),
@@ -1295,7 +1330,7 @@ export function registerContentTools(
         // deleted: a retry wouldn't find them, so it couldn't take them off.
         if (erased.length > 0) {
           const deleted = new Set(erased.map((item) => item.id));
-          await service.publish(library, {
+          await publishChanges(library, {
             items: items.filter((item) => !deleted.has(item.id)),
             changes: erased.map((item) => [item, undefined]),
           });

@@ -920,6 +920,59 @@ describe("with the import service", () => {
     ).toEqual(expect.arrayContaining([`item.${a}`, `item.${b}`]));
   });
 
+  it("says when changes were saved but what readers see couldn’t be updated, and how to repair it", async () => {
+    const { items } = await callTool("addContentFromLinks", {
+      branding: "c_lib",
+      links: ["a", "b"].map((name) => ({
+        url: `https://example.org/${name}`,
+        title: name.toUpperCase(),
+        description: "",
+        passages: ["Mark 1"],
+      })),
+      publish: true,
+    });
+    const [a, b] = items.map((item: any) => item.id);
+    let failures = 2;
+    await connect({
+      contentImportUrl: importer.url,
+      fetch: async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url === `${importer.url}/publish` && failures > 0) {
+          failures--;
+          return Response.json(
+            { error: "server_error", message: "CasualOS didn’t answer." },
+            { status: 502 }
+          );
+        }
+        return importer.fetch(input, init);
+      },
+    });
+
+    const batch = await callTool("updateContent", {
+      branding: "c_lib",
+      items: [
+        { itemId: a, status: "draft" },
+        { itemId: b, status: "draft" },
+      ],
+    });
+    expect(batch.updated.map((item: any) => item.id)).toEqual([a, b]);
+    expect(batch.publishError).toContain("CasualOS didn’t answer.");
+    expect(batch.publishError).toContain("rebuildAll");
+    expect(chapter("MRK.1").entries).toHaveLength(2);
+
+    const single = await callTool("updateContent", {
+      branding: "c_lib",
+      itemId: a,
+      status: "published",
+    });
+    expect(single.error).toContain("CasualOS didn’t answer.");
+    expect(single.error).toContain("changes were saved");
+    expect(single.error).toContain("rebuildAll");
+
+    await callTool("publishContent", { branding: "c_lib", rebuildAll: true });
+    expect(chapter("MRK.1").entries).toMatchObject([{ title: "A" }]);
+  });
+
   it("unpublishes and deletes reading only the items asked for, and says which it can’t find", async () => {
     const { items } = await callTool("addContentFromLinks", {
       branding: "c_lib",
