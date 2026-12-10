@@ -508,6 +508,7 @@
   "chapter-meta-description": "{{bookName}} {{chapterNumber}} ({{translationName}}): {{excerpt}}",
   "app-meta-description": "Read, search, and study the Bible online. Free translations in many languages, with highlights, notes, bookmarks, and reading plans.",
   "loading-profile": "Loading your profile…",
+  "view-your-profile": "View your profile",
   "saving": "Saving…",
   "app-version": "v{{version}} · {{commit}}",
   "download-translation-offline": "Download for offline use",
