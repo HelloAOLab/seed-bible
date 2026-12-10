@@ -302,6 +302,93 @@ describe("CustomContentManager", () => {
     });
   });
 
+  describe("translation filter", () => {
+    async function bsbOnlySermon() {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const saved = await addSermon(owner.customContent, {
+        language: "en",
+        translation: "BSB",
+        filter: "translation",
+      });
+      return { server, owner, saved };
+    }
+
+    it("shows an item set to one translation only to readers of it", async () => {
+      const { server, owner, saved } = await bsbOnlySermon();
+      expect(saved.metadata).toEqual({ language: "en", translation: "BSB" });
+
+      const bsb = await readerOf(server, owner);
+      expect(await discoverContent(bsb.discover, "JHN", 10)).toHaveLength(1);
+
+      // Another English translation doesn't count...
+      const web = await readerOf(server, owner);
+      expect(
+        await discoverContent(web.discover, "JHN", 10, {
+          id: "ENGWEBP",
+          language: "eng",
+        })
+      ).toEqual([]);
+
+      // ...and a reader of BSB sees it whatever their app's language.
+      const spanishApp = await readerOf(server, owner, { uiLanguage: "es" });
+      expect(
+        await discoverContent(spanishApp.discover, "JHN", 10)
+      ).toHaveLength(1);
+    });
+
+    it("refuses a translation filter with no translation", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await expect(
+        addSermon(owner.customContent, { filter: "translation" })
+      ).rejects.toMatchObject({ code: "translation_required" });
+      expect(owner.customContent.items.value).toEqual([]);
+    });
+
+    it("drops the translation when the item goes back to its language", async () => {
+      const { server, owner, saved } = await bsbOnlySermon();
+
+      await owner.customContent.saveItem({
+        ...saved,
+        filter: "default",
+        translation: "",
+        language: "en",
+      });
+      expect(owner.customContent.items.value[0]!.metadata).toEqual({
+        language: "en",
+      });
+      const web = await readerOf(server, owner);
+      expect(
+        await discoverContent(web.discover, "JHN", 10, {
+          id: "ENGWEBP",
+          language: "eng",
+        })
+      ).toHaveLength(1);
+    });
+
+    it("still shows a chapter's other items when one has a filter this app doesn't know", async () => {
+      const { server, owner } = await bsbOnlySermon();
+      await addSermon(owner.customContent, {
+        url: "https://gracecommunity.org/sermons/door",
+        title: "I Am the Door",
+      });
+      const record = server.records.get(owner.customContent.recordName.value!)!;
+      const chapter = record.get(contentChapterAddress("JHN", 10))!;
+      const data = chapter.data as {
+        entries: { title: string; filter?: string }[];
+      };
+      // As a newer app might write it.
+      data.entries.find((e) => e.title === "The Good Shepherd")!.filter =
+        "some-future-filter";
+
+      const reader = await readerOf(server, owner);
+      expect(
+        (await discoverContent(reader.discover, "JHN", 10)).map((r) => r.title)
+      ).toEqual(["I Am the Door"]);
+    });
+  });
+
   describe("publishing", () => {
     it("shows a published item in Discover to a signed-out reader using the share link", async () => {
       const server = fakeRecordsServer();

@@ -6,7 +6,7 @@ import type {
   DiscoverManager,
   DiscoverProvider,
 } from "./DiscoverManager";
-import type { TranslationBook } from "./FreeUseBibleAPI";
+import type { Translation, TranslationBook } from "./FreeUseBibleAPI";
 import type { LoginManager } from "./LoginManager";
 import type { CasualOSManager } from "./OsManager";
 import type { ChatProvider, ChatsManager } from "./ChatsManager";
@@ -32,6 +32,10 @@ import {
 import type { ContentImportService } from "./customContent/importClient";
 import type { ImportEntry } from "./customContent/importEntries";
 import { isShownToReader, parseLanguage } from "./customContent/language";
+import {
+  findTranslation,
+  translationLanguage,
+} from "./customContent/translation";
 import type { MappedPlaylistVideo } from "./customContent/youtubePlaylist";
 import { normalizeContentUrl } from "./customContent/normalizeUrl";
 import { trimSiteName } from "./customContent/titles";
@@ -86,6 +90,11 @@ export interface ContentItemInput {
   references: ContentReference[];
   /** The language the content is in. Empty clears it; absent keeps the item's. */
   language?: string;
+  /**
+   * The Bible translation id it's for (`"BSB"`), which the `translation`
+   * filter shows it to. Empty clears it; absent keeps the item's.
+   */
+  translation?: string;
   /** Who sees it (see {@link ContentItemFilter}). Absent keeps the item's. */
   filter?: ContentItemFilter;
   /**
@@ -114,6 +123,8 @@ export interface ImportSummary {
   unrecognizedPassages: string[];
   /** Languages that matched no language; their links get the import's, or are detected. */
   unrecognizedLanguages: string[];
+  /** Translations that matched none of Seed Bible's; their links are shown by language instead. */
+  unrecognizedTranslations: string[];
 }
 
 /** A YouTube playlist looked up for import, with each video's passages worked out. */
@@ -228,6 +239,8 @@ export interface CustomContentManager {
       books?: TranslationBook[];
       /** For links whose row names no language. Absent: found from each link. */
       language?: string;
+      /** The translations a CSV's `translation` column is matched against. */
+      translations?: readonly Translation[];
     }
   ) => Promise<ImportSummary>;
   cancelImport: () => Promise<void>;
@@ -1052,7 +1065,21 @@ export function createCustomContentManager(deps: {
           delete metadata.language;
         }
       }
+      if (input.translation !== undefined) {
+        const translation = input.translation.trim();
+        if (translation) {
+          metadata.translation = translation;
+        } else {
+          delete metadata.translation;
+        }
+      }
       const filter = input.filter ?? before?.filter;
+      if (filter === "translation" && !metadata.translation) {
+        throw new ContentLibraryError(
+          "translation_required",
+          "Pick the translation this item is for."
+        );
+      }
       const shouldPublish = options.publish ?? wasPublished;
       const parsed = contentItemSchema.safeParse({
         id: before?.id ?? `item_${uuid()}`,
@@ -1366,7 +1393,12 @@ export function createCustomContentManager(deps: {
 
   const importEntries = async (
     entries: readonly ImportEntry[],
-    options: { books?: TranslationBook[]; language?: string } = {}
+    options: {
+      books?: TranslationBook[];
+      language?: string;
+      /** The translations a `translation` column is matched against. */
+      translations?: readonly Translation[];
+    } = {}
   ): Promise<ImportSummary> => {
     if (!importService) {
       throw new ContentLibraryError(
@@ -1385,6 +1417,7 @@ export function createCustomContentManager(deps: {
     const unknownCategories = new Set<string>();
     const unrecognizedPassages: string[] = [];
     const unrecognizedLanguages = new Set<string>();
+    const unrecognizedTranslations = new Set<string>();
     let alreadyInLibrary = 0;
 
     const inputs: ImportItemInput[] = [];
@@ -1419,21 +1452,34 @@ export function createCustomContentManager(deps: {
         MAX_CONTENT_DESCRIPTION_LENGTH
       );
       const author = entry.author?.slice(0, 200);
-      let language = options.language;
+      let rowLanguage: string | null = null;
       if (entry.language) {
-        const parsed = parseLanguage(entry.language);
-        if (parsed) {
-          language = parsed;
-        } else {
+        rowLanguage = parseLanguage(entry.language);
+        if (!rowLanguage) {
           unrecognizedLanguages.add(entry.language);
         }
       }
+      let translation: string | undefined;
+      if (entry.translation) {
+        const found = findTranslation(
+          entry.translation,
+          options.translations ?? []
+        );
+        if (found) {
+          translation = found.id;
+          rowLanguage ??= translationLanguage(found);
+        } else {
+          unrecognizedTranslations.add(entry.translation);
+        }
+      }
+      const language = rowLanguage ?? options.language;
       inputs.push({
         url: entry.url,
         ...(title ? { title } : {}),
         ...(description ? { description } : {}),
         ...(author ? { author } : {}),
         ...(language ? { language } : {}),
+        ...(translation ? { translation } : {}),
         ...(categoryIds.length ? { categoryIds } : {}),
         ...(references?.length ? { references } : {}),
       });
@@ -1445,6 +1491,7 @@ export function createCustomContentManager(deps: {
       unknownCategories: [...unknownCategories],
       unrecognizedPassages,
       unrecognizedLanguages: [...unrecognizedLanguages],
+      unrecognizedTranslations: [...unrecognizedTranslations],
     };
   };
 
@@ -1702,6 +1749,7 @@ export function createCustomContentManager(deps: {
       unknownCategories: [],
       unrecognizedPassages: [],
       unrecognizedLanguages: [],
+      unrecognizedTranslations: [],
     };
   };
 
@@ -2273,7 +2321,7 @@ export function createCustomContentManager(deps: {
       id: `custom-content:${record}`,
       title: library.name,
       description: "Content from this Custom Branding's library.",
-      discover: async ({ book, chapter, language }) => {
+      discover: async ({ book, chapter, language, translationId }) => {
         const key = contentChapterKey(book, chapter);
         if (!index.chapters[key]) {
           return [];
@@ -2288,11 +2336,14 @@ export function createCustomContentManager(deps: {
         const seen = new Set<string>();
         // Discover keeps answers per UI language as well as per translation,
         // so reading the UI language here can't serve a stale answer.
-        const readerLanguages = [language, deps.uiLanguage?.peek() ?? ""];
+        const reader = {
+          languages: [language, deps.uiLanguage?.peek() ?? ""],
+          translationId,
+        };
         const entries = pages
           .flat()
           .filter((entry) => !seen.has(entry.itemId) && seen.add(entry.itemId))
-          .filter((entry) => isShownToReader(entry, readerLanguages));
+          .filter((entry) => isShownToReader(entry, reader));
         return entries.map((entry): DiscoverContentResult => {
           const primary = entry.categoryIds.find((id) => known.has(id));
           return {

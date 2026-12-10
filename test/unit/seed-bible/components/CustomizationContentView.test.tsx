@@ -1,3 +1,4 @@
+import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
@@ -126,6 +127,8 @@ async function renderEditor(
   options: {
     importService?: ContentImportService;
     chatProviders?: ChatProvider[];
+    /** Seed Bible's translations, as the reader's catalog lists them. */
+    translations?: Translation[];
   } = {}
 ) {
   const app = createApp(server, {
@@ -142,6 +145,7 @@ async function renderEditor(
     customizations: app.customizations,
     customContent: app.customContent,
     app: { toast, selectedTab: signal(null) },
+    bibleData: { availableTranslations: signal(options.translations ?? []) },
   } as unknown as SeedBibleState;
   await act(() => {
     render(<CustomizationContentView state={state} />, container);
@@ -315,6 +319,109 @@ describe("CustomizationContentView", () => {
     expect(
       container.querySelector<HTMLSelectElement>("#sb-ccl-filter")!.value
     ).toBe("always");
+  });
+
+  it("shows an item to one translation's readers once the translation is picked", async () => {
+    const server = fakeRecordsServer();
+    const { customContent } = await renderEditor(server, {
+      translations: [
+        {
+          id: "BSB",
+          shortName: "BSB",
+          name: "Berean Standard Bible",
+          englishName: "Berean Standard Bible",
+          language: "eng",
+          languageName: "English",
+          numberOfBooks: 66,
+        },
+        {
+          id: "spa_rvg",
+          shortName: "RVG",
+          name: "Reina Valera Gómez",
+          englishName: "Reina Valera Gomez",
+          language: "spa",
+          languageName: "Español",
+          numberOfBooks: 66,
+        },
+      ] as Translation[],
+    });
+    const choose = async (id: string, value: string) => {
+      const select = container.querySelector<HTMLSelectElement>(`#${id}`)!;
+      await act(() => {
+        select.value = value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    };
+
+    await createLibrary();
+    await click(button("Add content"));
+    await type("Link", "https://gracecommunity.org/sermons/el-buen-pastor");
+    await type("Title", "El Buen Pastor");
+    await type("Passages it covers", "John 10");
+    await choose("sb-ccl-filter", "translation");
+    expect(container.textContent).toContain("Pick the translation it's for.");
+    expect(button("Save draft").disabled).toBe(true);
+
+    await click(
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+        b.textContent?.includes("Pick one")
+      )!
+    );
+    await click(
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          ".sb-translation-list-language"
+        ),
+      ].find((header) => header.textContent?.includes("Español"))!
+    );
+    await click(
+      [...document.querySelectorAll<HTMLElement>(".translation-option")].find(
+        (row) => row.textContent?.includes("RVG")
+      )!
+    );
+    expect(container.textContent).toContain(
+      "Shown only to readers of the Reina Valera Gomez, whatever their language."
+    );
+    // The language comes from the translation when none was set.
+    expect(
+      container.querySelector<HTMLSelectElement>("#sb-ccl-language")!.value
+    ).toBe("es");
+
+    await click(button("Publish"));
+    await waitForCondition(() => container.textContent!.includes("Published"));
+    const [item] = customContent.items.value;
+    expect(item?.filter).toBe("translation");
+    expect(item?.metadata).toEqual({ language: "es", translation: "spa_rvg" });
+    expect(container.textContent).toContain("RVG only");
+  });
+
+  it("warns when an item's translation isn't one Seed Bible offers", async () => {
+    const server = fakeRecordsServer();
+    const { customContent } = await renderEditor(server, {
+      translations: [
+        { id: "BSB", shortName: "BSB", language: "eng" },
+      ] as Translation[],
+    });
+    await createLibrary();
+    const saved = await customContent.saveItem(
+      {
+        url: "https://gracecommunity.org/sermons/a",
+        title: "Old sermon",
+        description: "",
+        categoryIds: [],
+        references: [],
+        translation: "NIV",
+        filter: "translation",
+      },
+      { publish: false }
+    );
+    expect(saved.metadata?.translation).toBe("NIV");
+    await waitForCondition(() => container.textContent!.includes("Old sermon"));
+
+    await click(button("Edit"));
+    expect(container.textContent).toContain(
+      "Seed Bible doesn't offer NIV, so no one would see this item."
+    );
   });
 
   it("names the new-category box by a label that's hidden on screen", async () => {

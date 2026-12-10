@@ -156,9 +156,11 @@ interface ContentItem {
   metadata?: {
     /** A UI language code ("es"); an ISO 639-3 code ("spa") also works. */
     language?: string;
+    /** A Bible translation id ("BSB"), used by the "translation" filter. */
+    translation?: string;
   };
   /** Who sees it in Discover; absent means "default". See below. */
-  filter?: "default" | "always";
+  filter?: "default" | "translation" | "always";
   /** Why the item failed, for the editor to show. */
   error?: string;
   createdAt: number;
@@ -179,12 +181,17 @@ interface ContentReference {
 
 `source` matters for review: references the owner typed are never overwritten by a later "re-classify", and the editor can show AI-suggested ones differently.
 
-**Language and filter.** An item can say what language it's in, and how Discover uses that:
+**Language, translation and filter.** An item can say what language it's in and which Bible translation it's for. The filter picks which one of them, if either, decides who sees it:
 
 - `default` (or absent): shown only to readers whose app language _or_ Bible translation is in the item's language. A Spanish sermon shows to someone reading a Spanish Bible, and to someone with the app in Spanish reading an English Bible, but not to someone reading in English with an English app. An item with no language is shown to everyone.
-- `always`: shown to everyone reading its passages, whatever its language.
+- `translation`: shown only to readers of the item's translation, whatever their language. A sermon set to the BSB shows to everyone reading the BSB, a Spanish speaker included, and to no one reading the WEB, though both are English. Ids are compared ignoring letter case. Saving this filter without a translation is refused (`translation_required`).
+- `always`: shown to everyone reading its passages.
 
-Codes are compared by language, not spelling: `es`, `es-MX` and `spa` are the same, as are `he` and `iw`. Both fields are copied into each chapter entry (below), so Discover filters without reading the private item. Changing either on a published item rebuilds its chapters like any other edit.
+The language is still saved alongside a translation, as a fact about the item, but the `translation` filter doesn't look at it; the two filters would contradict each other otherwise. Picking a translation in the editor fills in the language from it when none is set. Setting the filter back to `default` clears the translation, so a stale one doesn't linger.
+
+Codes are compared by language, not spelling: `es`, `es-MX` and `spa` are the same, as are `he` and `iw`. The language, the translation (when the filter is `translation`) and the filter are copied into each chapter entry (below), so Discover filters without reading the private item. Changing any of them on a published item rebuilds its chapters like any other edit.
+
+The editor warns when an item's translation isn't in Seed Bible's catalog (removed, renamed, or never offered, like the NIV), since no reader could ever see it.
 
 ### 4.5 Chapter index record (public, what Discover reads)
 
@@ -210,8 +217,14 @@ interface ContentChapterEntry {
   categoryIds: string[];
   /** Copied from the item, so Discover can filter by language. */
   language?: string;
-  /** Present only when "always". */
-  filter?: "always";
+  /** Copied from the item when its filter is "translation". */
+  translation?: string;
+  /**
+   * Present only when not "default". Read as any string, not just the known
+   * filters: a copy of the app that meets a filter it doesn't know hides
+   * that one entry. Rejecting the record would hide the whole chapter.
+   */
+  filter?: string;
   /**
    * The verses of *this* chapter the item covers. Empty = the whole chapter.
    * Matches DiscoverContentResult.verses, so selecting a verse in the reader
@@ -522,13 +535,15 @@ Before: a ministry that posts a sermon every week had to paste each new link int
 
 Where the language comes from, first match wins:
 
-1. **What the owner gave.** A CSV's `language` column (also read as `lang` or `locale`) takes a code or a name: "es", "spa", "Spanish" and "Español" all give `es`. A value that isn't a language is reported back and that row falls back to the next step. Next comes the language chosen for the whole import in the import form (the "Language" dropdown, which starts on "Find automatically").
+1. **What the owner gave.** A CSV's `language` column (also read as `lang` or `locale`) takes a code or a name: "es", "spa", "Spanish" and "Español" all give `es`. A value that isn't a language is reported back and that row falls back to the next step. A row with no usable language but a `translation` column (also read as `bible`) takes that translation's language. Next comes the language chosen for the whole import in the import form (the "Language" dropdown, which starts on "Find automatically").
 2. **What the source says**, which differs by import:
    - _Website pages:_ Common Crawl's index records the languages its detector read in each page's text (`languages`, main one first, e.g. `spa,eng`). That comes before the page's own `<html lang>`, which many sites leave at a theme's `lang="en"` whatever they're written in. Then the page's `og:locale`, then a `content-language` meta tag.
    - _YouTube videos:_ the video's `defaultAudioLanguage` (the language spoken in it), then its `defaultLanguage` (its title's), then the playlist's `defaultLanguage`. The worker asks YouTube's `videos` endpoint for these, one call per 50 videos; if that call fails the playlist is still listed, just without languages. The editor shows each video's language in the playlist preview.
    - _Followed feeds (§5.7.2):_ the language an entry declares (an Atom `xml:lang` on the `<entry>`, or an RSS `<dc:language>` in the item), else the feed's own (RSS `<language>` or `<dc:language>`, or `xml:lang` on the feed). The publisher wrote it for exactly these entries, so it comes before the entry page's own tags. With none, the entry's page is read as for a pasted link (below).
    - _Pasted links:_ the CasualOS link preview's `locale` (the page's `og:locale`), then a `language` or `content-language` meta tag from its list of the page's meta tags. Many pages have neither.
 3. **The AI**, when the owner asks it for suggestions (§5.4). Its JSON answer has a `language` field, and its language is used only for an item that has none: it never replaces one the owner chose or an import found. (AI suggestions aren't offered in the editor yet; see `contentFeatures.ts`.)
+
+**A CSV's `translation` column** also sets the item's filter to `translation` (§4.4), so the link shows only to readers of that Bible. It takes a translation id (`BSB`, `spa_rvg`) or a short name (`RVG`), in any letter case, matched against Seed Bible's catalog in the editor before the links go to the worker. A short name two translations share (`NVI` is Spanish, Portuguese and Italian) matches neither, and is reported back with any other name that isn't in the catalog. Those links are imported with the language filter instead. Nothing else an import reads sets a translation: pages rarely say which Bible they quote, and abbreviations in their text are too ambiguous to trust.
 
 All of these go through `normalizeContentLanguage`/`parseLanguage` (`managers/customContent/language.ts`), so `es-ES`, `es_ES` and `spa` are all stored as `es`. A language the app has no translation for keeps its own code (`ha` for Hausa). Codes that name no language (`und`, `zxx`, `mul`) count as none. A website's chosen language is also saved on its `siteSources` entry, so "Check for new pages" uses it again.
 
@@ -716,6 +731,7 @@ discover: async ({ book, chapter }) => {
 - **One read per chapter, at most.** And zero reads for chapters the manifest says are empty. `DiscoverManager` already caches each provider's answer per chapter for the session, so returning to a chapter is free.
 - **Categories → filter chips.** Each category is registered as a content type (`title: category.name`, `hiddenByDefault`, `priority` from the category). The primary category (first in `categoryIds`) decides the section, so an item never appears twice in the same chapter. Secondary categories are shown as small tags on the card.
 - **Language.** Entries in a language the reader doesn't read are left out (§4.4), unless set to always show. "The reader's languages" are the Bible translation's (`DiscoverContext.language`) and the app's. `DiscoverManager` keys its cache on both, so changing either asks the provider again.
+- **Translation.** An entry set to the `translation` filter is shown only when `DiscoverContext.translationId` is its translation. The cache is already keyed by translation, so switching translations asks again.
 - **Verse narrowing** works automatically through `verses`: selecting verse 16 in John 3 shows only items about John 3:16 (plus whole-chapter items).
 - **Errors return `[]`** and log a warning, so a missing or corrupt chapter record never takes down cross-references or other providers.
 

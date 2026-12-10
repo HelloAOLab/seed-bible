@@ -377,6 +377,27 @@ describe("content import worker", () => {
       ).toEqual({ a: "es", b: "pt", c: null, d: null, e: "de" });
     });
 
+    it("shows a link given a translation only to that translation's readers", async () => {
+      const { worker, key, casualos } = setup();
+      await startImport(worker, key, [
+        { url: "https://example.org/a", language: "en", translation: "BSB" },
+        { url: "https://example.org/b", language: "en" },
+      ]);
+      await worker.drain();
+
+      expect(
+        Object.fromEntries(
+          libraryItems(casualos).map((item) => [
+            item.url.slice(-1),
+            [item.filter ?? "default", item.metadata],
+          ])
+        )
+      ).toEqual({
+        a: ["translation", { language: "en", translation: "BSB" }],
+        b: ["default", { language: "en" }],
+      });
+    });
+
     it("still adds a link whose page can't be previewed, for the owner to fill in", async () => {
       const { worker, key, casualos } = setup();
       casualos.previews.set("https://example.org/a", "unacceptable_url");

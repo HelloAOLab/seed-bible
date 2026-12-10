@@ -27,21 +27,63 @@ describe("sameLanguage", () => {
 });
 
 describe("isShownToReader", () => {
+  const reading = (translationId: string, ...languages: string[]) => ({
+    languages,
+    translationId,
+  });
+
   it("shows an item in another language only when set to always show", () => {
-    expect(isShownToReader({ language: "es" }, ["en", "eng"])).toBe(false);
     expect(
-      isShownToReader({ language: "es", filter: "always" }, ["en", "eng"])
+      isShownToReader({ language: "es" }, reading("BSB", "en", "eng"))
+    ).toBe(false);
+    expect(
+      isShownToReader(
+        { language: "es", filter: "always" },
+        reading("BSB", "en", "eng")
+      )
     ).toBe(true);
   });
 
   it("shows an item when either of the reader's languages matches", () => {
-    expect(isShownToReader({ language: "es" }, ["spa", "en"])).toBe(true);
-    expect(isShownToReader({ language: "es" }, ["eng", "es"])).toBe(true);
+    expect(isShownToReader({ language: "es" }, reading("X", "spa", "en"))).toBe(
+      true
+    );
+    expect(isShownToReader({ language: "es" }, reading("X", "eng", "es"))).toBe(
+      true
+    );
   });
 
   it("shows an item with no language, or to a reader whose languages aren't known", () => {
-    expect(isShownToReader({}, ["en"])).toBe(true);
-    expect(isShownToReader({ language: "es" }, ["", ""])).toBe(true);
+    expect(isShownToReader({}, reading("BSB", "en"))).toBe(true);
+    expect(isShownToReader({ language: "es" }, reading("X", "", ""))).toBe(
+      true
+    );
+  });
+
+  it("shows an item set to one translation only to its readers, whatever their language", () => {
+    const bsbOnly = {
+      language: "en",
+      translation: "BSB",
+      filter: "translation",
+    };
+    expect(isShownToReader(bsbOnly, reading("BSB", "eng", "es"))).toBe(true);
+    expect(isShownToReader(bsbOnly, reading("bsb", "eng", "en"))).toBe(true);
+    // Another English translation doesn't count.
+    expect(isShownToReader(bsbOnly, reading("ENGWEBP", "eng", "en"))).toBe(
+      false
+    );
+  });
+
+  it("falls back to the language when a translation filter has no translation", () => {
+    const entry = { language: "es", filter: "translation" };
+    expect(isShownToReader(entry, reading("spa_rvg", "spa"))).toBe(true);
+    expect(isShownToReader(entry, reading("BSB", "eng", "en"))).toBe(false);
+  });
+
+  it("hides an item whose filter this copy of the app doesn't know", () => {
+    expect(
+      isShownToReader({ filter: "some-future-filter" }, reading("BSB", "en"))
+    ).toBe(false);
   });
 });
 

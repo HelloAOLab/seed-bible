@@ -66,6 +66,14 @@ describe("parseImportCsv", () => {
     }
   });
 
+  it("reads a translation column under any of its usual names", () => {
+    for (const header of ["translation", "Bible"]) {
+      expect(
+        parseImportCsv(`url,${header}\nhttps://example.org/a,BSB`)?.entries
+      ).toEqual([{ url: "https://example.org/a", translation: "BSB" }]);
+    }
+  });
+
   it("reads the columns it knows, in any order and case", () => {
     const parsed = parseImportCsv(
       [

@@ -100,19 +100,42 @@ export function sameLanguage(a: string, b: string): boolean {
   return [...languageCodes(b)].some((code) => codes.has(code));
 }
 
+/** What Discover knows about the reader an entry might be shown to. */
+export interface ContentReader {
+  /** The languages they read in: their app language and their Bible translation's. */
+  languages: readonly string[];
+  /** The Bible translation they're reading. */
+  translationId?: string;
+}
+
 /**
- * Whether a reader sees an entry, given the languages they read in (their
- * app language and their Bible translation's). An entry with no language,
- * or set to always show, is shown to everyone.
+ * Whether a reader sees an entry. `always` shows it to everyone;
+ * `translation` only to readers of its translation; `default` to readers of
+ * its language, or to everyone when it has none. A filter this copy of the
+ * app doesn't know hides the entry: it was made by a newer one, to narrow
+ * who sees it.
  */
 export function isShownToReader(
-  entry: Pick<ContentChapterEntry, "language" | "filter">,
-  readerLanguages: readonly string[]
+  entry: Pick<ContentChapterEntry, "language" | "translation" | "filter">,
+  reader: ContentReader
 ): boolean {
-  if (entry.filter === "always" || !entry.language) {
+  const filter = entry.filter ?? "default";
+  if (filter === "always") {
     return true;
   }
-  const languages = readerLanguages.filter((language) => language.trim());
+  if (filter === "translation" && entry.translation) {
+    return (
+      !reader.translationId ||
+      reader.translationId.toLowerCase() === entry.translation.toLowerCase()
+    );
+  }
+  if (filter !== "default" && filter !== "translation") {
+    return false;
+  }
+  if (!entry.language) {
+    return true;
+  }
+  const languages = reader.languages.filter((language) => language.trim());
   return (
     languages.length === 0 ||
     languages.some((language) => sameLanguage(entry.language!, language))

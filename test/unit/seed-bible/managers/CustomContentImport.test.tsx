@@ -1,4 +1,5 @@
 // @vitest-environment node
+import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { clearPlaylistCache } from "../../../../workers/content-import/src/youtube";
 import { handleRequest } from "../../../../workers/content-import/src/api";
 import { clearCrawlCache } from "../../../../workers/content-import/src/siteImports";
@@ -190,6 +191,48 @@ describe("importing into a content library", () => {
         ])
       )
     ).toEqual({ A: "es", B: "pt", C: "fr", D: "fr" });
+  });
+
+  it("shows a CSV row's link only to readers of the translation it names", async () => {
+    const { owner, worker } = await setup();
+    const catalog = [
+      { id: "BSB", shortName: "BSB", language: "eng" },
+      { id: "spa_rvg", shortName: "RVG", language: "spa" },
+      { id: "por_nvi", shortName: "NVI", language: "por" },
+      { id: "ita_nvi", shortName: "NVI", language: "ita" },
+    ] as Translation[];
+    const csv = parseImportCsv(
+      [
+        "url,title,language,translation",
+        "https://example.org/a,A,,bsb",
+        "https://example.org/b,B,,RVG",
+        // A language column says more about the content than its Bible.
+        "https://example.org/c,C,French,spa_rvg",
+        // Two translations share this short name.
+        "https://example.org/d,D,,NVI",
+      ].join("\n")
+    )!;
+
+    const summary = await owner.customContent.importEntries(csv.entries, {
+      translations: catalog,
+    });
+    expect(summary.unrecognizedTranslations).toEqual(["NVI"]);
+    await worker.drain();
+    await waitForCondition(() => owner.customContent.items.value.length === 4);
+
+    expect(
+      Object.fromEntries(
+        owner.customContent.items.value.map((item) => [
+          item.title,
+          [item.filter ?? "default", item.metadata ?? {}],
+        ])
+      )
+    ).toEqual({
+      A: ["translation", { language: "en", translation: "BSB" }],
+      B: ["translation", { language: "es", translation: "spa_rvg" }],
+      C: ["translation", { language: "fr", translation: "spa_rvg" }],
+      D: ["default", {}],
+    });
   });
 
   it("pauses when the session ends and finishes after the owner continues it", async () => {

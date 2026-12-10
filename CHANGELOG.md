@@ -24,6 +24,7 @@
   - Deleting a note keeps its replies, each saying the note it answered was removed.
 - Mark a Custom Branding content library item with its language, so it only shows in Discover to readers whose app or Bible is in that language. Set an item to "Always show" to show it to everyone. ([#2299](https://github.com/HelloAOLab/seed-bible/pull/2299))
   - Imports fill in each item's language when they can tell: from a website page's text, a YouTube video's details, the language a followed feed declares, or a pasted link's page. A CSV can have a language column, and each import can set one language for everything it brings in.
+  - Or show an item only to readers of one Bible translation, such as the BSB, whatever their language. A CSV's translation column does the same for each link.
 - Play videos found in Discover right beside the passage (above it on an upright phone) instead of in a pop-up. ([#2194](https://github.com/HelloAOLab/seed-bible/pull/2194), [#2293](https://github.com/HelloAOLab/seed-bible/pull/2293))
   - This works the same for Seed Bible's picks, Bible Project, a Custom Branding's content library and extensions' videos; other links still open in a pop-up.
 - Save playlists into your Saves folders with the star on a playlist's page or beside its steps while it plays; saved playlists are listed in Saves and in Your content. ([#2282](https://github.com/HelloAOLab/seed-bible/pull/2282))

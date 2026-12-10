@@ -198,11 +198,18 @@ export const contentItemOriginSchema = z.discriminatedUnion("kind", [
 ]);
 
 /**
- * Who an item is shown to. `default` shows it only to readers whose app
- * language or Bible translation is in the item's language (or to everyone,
- * when it has none); `always` shows it to everyone reading its passages.
+ * Who an item is shown to, reading its passages:
+ * - `default`: readers whose app language or Bible translation is in the
+ *   item's language (everyone, when it has none);
+ * - `translation`: only readers of the item's translation (`metadata.translation`),
+ *   whatever its language;
+ * - `always`: everyone.
  */
-export const CONTENT_ITEM_FILTERS = ["default", "always"] as const;
+export const CONTENT_ITEM_FILTERS = [
+  "default",
+  "always",
+  "translation",
+] as const;
 
 export type ContentItemFilter = (typeof CONTENT_ITEM_FILTERS)[number];
 
@@ -210,6 +217,8 @@ export type ContentItemFilter = (typeof CONTENT_ITEM_FILTERS)[number];
 export const contentItemMetadataSchema = z.object({
   /** A UI language code (`"es"`), or an ISO 639-3 one (`"spa"`). */
   language: z.string().min(2).max(20).optional(),
+  /** A Bible translation id (`"BSB"`), for the `translation` filter. */
+  translation: z.string().min(1).max(100).optional(),
 });
 
 export type ContentItemMetadata = z.infer<typeof contentItemMetadataSchema>;
@@ -273,8 +282,15 @@ export const contentChapterEntrySchema = z.object({
   categoryIds: z.array(z.string()),
   /** The item's language, so Discover can leave out items in other languages. */
   language: z.string().optional(),
-  /** Absent means `default`. */
-  filter: z.enum(CONTENT_ITEM_FILTERS).optional(),
+  /** The item's translation id, when its filter is `translation`. */
+  translation: z.string().optional(),
+  /**
+   * Absent means `default`. Any string is accepted, not just
+   * {@link CONTENT_ITEM_FILTERS}: chapter records are read by every copy of
+   * the app, and one built before a filter existed must hide that one entry
+   * (see `isShownToReader`) rather than reject the chapter it's in.
+   */
+  filter: z.string().optional(),
   /** The verses of this chapter the item covers. Empty means the whole chapter. */
   verses: z.array(z.number().int().positive()),
   /** Clipped to this chapter: Discover drops results whose reference is another chapter. */

@@ -15,7 +15,6 @@ import type {
   ContentReference,
 } from "../../managers/customContent/schema";
 import { LANG_META } from "../../i18n/languageMeta";
-import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import {
   contentBookName,
   formatContentReference as formatReference,
@@ -62,6 +61,12 @@ import {
   siteFolder,
 } from "../../managers/customContent/siteImport";
 import { parsePlaylistId } from "../../managers/customContent/youtubePlaylist";
+import { translationLanguage } from "../../managers/customContent/translation";
+import type {
+  Translation,
+  TranslationBook,
+} from "../../managers/FreeUseBibleAPI";
+import { TranslationPickerMenuContent } from "./TranslationPickerMenu";
 
 type TFunction = ReturnType<typeof useI18n>["t"];
 
@@ -76,6 +81,8 @@ interface ItemDraft {
   categoryId: string;
   /** Empty when the item's language isn't set. */
   language: string;
+  /** The Bible translation id, for the `translation` filter; empty when unset. */
+  translation: string;
   filter: ContentItemFilter;
   /** References separated by `;` or new lines, e.g. "John 10:1-18; Psalm 23". */
   verses: string;
@@ -151,6 +158,7 @@ const EMPTY_DRAFT: ItemDraft = {
   author: "",
   categoryId: "",
   language: "",
+  translation: "",
   filter: "default",
   verses: "",
   published: false,
@@ -167,6 +175,36 @@ const LANGUAGE_OPTIONS: { code: string; name: string }[] = (() => {
 
 function languageName(code: string): string {
   return LANG_META[code]?.display ?? code;
+}
+
+/** A translation by its short name, or its id when Seed Bible doesn't offer it. */
+function translationName(id: string, translations: readonly Translation[]) {
+  return translations.find((tr) => tr.id === id)?.shortName ?? id;
+}
+
+/** How an item's language and who sees it read in the items list. */
+function itemAudienceLabel(
+  t: TFunction,
+  item: ContentItem,
+  translations: readonly Translation[]
+): string | null {
+  const language = item.metadata?.language;
+  const translation = item.metadata?.translation;
+  if (item.filter === "translation" && translation) {
+    return t("custom-content-item-translation-only", {
+      translation: translationName(translation, translations),
+      defaultValue: "{{translation}} only",
+    });
+  }
+  if (!language) {
+    return null;
+  }
+  return item.filter === "always"
+    ? t("custom-content-item-language-always", {
+        language: languageName(language),
+        defaultValue: "{{language}} · always shown",
+      })
+    : languageName(language);
 }
 
 /** A language dropdown's choices after its first one. `selected` is listed even when it isn't one of the app's languages. */
@@ -225,6 +263,7 @@ function draftFromItem(
     author: item.author ?? "",
     categoryId: item.categoryIds[0] ?? "",
     language: item.metadata?.language ?? "",
+    translation: item.metadata?.translation ?? "",
     filter: item.filter ?? "default",
     verses: item.references
       .map((reference) => formatReference(reference, books))
@@ -909,11 +948,26 @@ function ItemForm(props: {
       form.value = { ...form.value, [field]: value };
     };
 
+  const translations = state.bibleData.availableTranslations.value;
+  const needsTranslation =
+    form.value.filter === "translation" && !form.value.translation;
+  const pickedTranslation = form.value.translation
+    ? translations.find((tr) => tr.id === form.value.translation)
+    : undefined;
+  // The catalog loads after the editor can open; until it has, an id can't
+  // be told apart from one Seed Bible doesn't offer.
+  const translationUnavailable =
+    form.value.filter === "translation" &&
+    !!form.value.translation &&
+    translations.length > 0 &&
+    !pickedTranslation;
+
   const canSave =
     !busy &&
     form.value.url.trim() !== "" &&
     form.value.title.trim() !== "" &&
-    parsed.unrecognized.length === 0;
+    parsed.unrecognized.length === 0 &&
+    !needsTranslation;
   const canPublish = canSave && parsed.references.length > 0;
 
   const submit = (publish: boolean) => {
@@ -929,6 +983,10 @@ function ItemForm(props: {
         categoryIds: current.categoryId ? [current.categoryId] : [],
         references: parsed.references,
         language: current.language,
+        // Only kept while it's what decides who sees the item, so switching
+        // back to the language filter doesn't leave a stale translation.
+        translation:
+          current.filter === "translation" ? current.translation : "",
         filter: current.filter,
       },
       publish
@@ -1054,21 +1112,23 @@ function ItemForm(props: {
             defaultValue: "Who sees it",
           })}
           hint={
-            form.value.filter === "always"
-              ? t("custom-content-visibility-always-hint", {
-                  defaultValue:
-                    "Shown to everyone reading its passages, whatever their language.",
-                })
-              : form.value.language
-                ? t("custom-content-visibility-default-hint", {
-                    language: languageName(form.value.language),
+            form.value.filter === "translation"
+              ? null
+              : form.value.filter === "always"
+                ? t("custom-content-visibility-always-hint", {
                     defaultValue:
-                      "Shown only to readers whose app or Bible is in {{language}}.",
+                      "Shown to everyone reading its passages, whatever their language.",
                   })
-                : t("custom-content-visibility-no-language-hint", {
-                    defaultValue:
-                      "With no language set, everyone reading its passages sees it.",
-                  })
+                : form.value.language
+                  ? t("custom-content-visibility-default-hint", {
+                      language: languageName(form.value.language),
+                      defaultValue:
+                        "Shown only to readers whose app or Bible is in {{language}}.",
+                    })
+                  : t("custom-content-visibility-no-language-hint", {
+                      defaultValue:
+                        "With no language set, everyone reading its passages sees it.",
+                    })
           }
           value={form.value.filter}
           onValueChange={set("filter")}
@@ -1078,12 +1138,94 @@ function ItemForm(props: {
               defaultValue: "Readers of its language (default)",
             })}
           </option>
+          <option value="translation">
+            {t("custom-content-visibility-translation", {
+              defaultValue: "Readers of one translation",
+            })}
+          </option>
           <option value="always">
             {t("custom-content-visibility-always", {
               defaultValue: "Always show",
             })}
           </option>
         </SelectField>
+        {form.value.filter === "translation" && (
+          <div className="sb-ccl-field">
+            <ContextMenuWithButton
+              buttonClassName="sb-cz-row"
+              menuClassName="sb-customization-translation-picker-menu"
+              trigger={({ buttonRef, ...menu }) => (
+                <button
+                  {...menu}
+                  ref={buttonRef}
+                  type="button"
+                  aria-describedby="sb-ccl-translation-status"
+                >
+                  <span className="sb-cz-row-label">
+                    {t("custom-content-translation", {
+                      defaultValue: "Translation",
+                    })}
+                  </span>
+                  <span className="sb-cz-row-value">
+                    {form.value.translation
+                      ? translationName(form.value.translation, translations)
+                      : t("custom-content-translation-pick", {
+                          defaultValue: "Pick one",
+                        })}
+                  </span>
+                  <span
+                    className="material-symbols-outlined"
+                    aria-hidden="true"
+                  >
+                    expand_more
+                  </span>
+                </button>
+              )}
+            >
+              <TranslationPickerMenuContent
+                translations={translations}
+                selectedId={form.value.translation || null}
+                onPick={(translation) => {
+                  if (!translation) {
+                    return;
+                  }
+                  const language =
+                    form.value.language || translationLanguage(translation);
+                  form.value = {
+                    ...form.value,
+                    translation: translation.id,
+                    ...(language ? { language } : {}),
+                  };
+                }}
+              />
+            </ContextMenuWithButton>
+            <p
+              id="sb-ccl-translation-status"
+              className="sb-cz-hint"
+              aria-live="polite"
+            >
+              {translationUnavailable ? (
+                <span className="sb-ccl-error">
+                  {t("custom-content-translation-unavailable", {
+                    translation: form.value.translation,
+                    defaultValue:
+                      "Seed Bible doesn't offer {{translation}}, so no one would see this item. Pick another translation.",
+                  })}
+                </span>
+              ) : pickedTranslation ? (
+                t("custom-content-visibility-translation-hint", {
+                  translation: pickedTranslation.englishName,
+                  defaultValue:
+                    "Shown only to readers of the {{translation}}, whatever their language.",
+                })
+              ) : (
+                t("custom-content-translation-required", {
+                  defaultValue: "Pick the translation it's for.",
+                })
+              )}
+            </p>
+          </div>
+        )}
         <TextField
           id="sb-ccl-author"
           className="sb-ccl-field"
@@ -1175,6 +1317,7 @@ function ImportPanel(props: {
         const summary = await customContent.importEntries(parsed.entries, {
           books,
           ...(language.value ? { language: language.value } : {}),
+          translations: state.bibleData.availableTranslations.value,
         });
         const notes = [
           t("custom-content-import-queued", {
@@ -1215,6 +1358,15 @@ function ImportPanel(props: {
               names: summary.unrecognizedLanguages.join(", "),
               defaultValue:
                 "Languages we didn't recognize, so they were found automatically: {{names}}.",
+            })
+          );
+        }
+        if (summary.unrecognizedTranslations.length > 0) {
+          notes.push(
+            t("custom-content-import-unknown-translations", {
+              names: summary.unrecognizedTranslations.join(", "),
+              defaultValue:
+                "Translations Seed Bible doesn't offer, so those links are shown by language instead: {{names}}.",
             })
           );
         }
@@ -1357,7 +1509,7 @@ function ImportPanel(props: {
           <p className="sb-cz-hint">
             {t("custom-content-import-csv-hint", {
               defaultValue:
-                "A CSV can also have title, description, author, categories, passages and language columns. Separate several categories or passages with a semicolon.",
+                "A CSV can also have title, description, author, categories, passages, language and translation columns. A translation (its abbreviation, like BSB) shows that link only to readers of it. Separate several categories or passages with a semicolon.",
             })}
           </p>
         </>
@@ -1597,6 +1749,9 @@ function ItemsTable(props: {
   );
   const confirmingDelete = useSignal<string | null>(null);
   const categoryNames = new Map(props.categories.map((c) => [c.id, c.name]));
+  const translations = props.state.bibleData.availableTranslations.value;
+  const audienceLabel = (item: ContentItem) =>
+    itemAudienceLabel(t, item, translations);
   const editLabel = t("custom-content-edit-item", { defaultValue: "Edit" });
   const suggestLabel = t("custom-content-suggest-with-ai", {
     defaultValue: "Suggest with AI",
@@ -1861,14 +2016,9 @@ function ItemsTable(props: {
                     >
                       {displayUrl(item.url)}
                     </span>
-                    {item.metadata?.language && (
+                    {audienceLabel(item) && (
                       <span className="sb-ccl-item-meta">
-                        {item.filter === "always"
-                          ? t("custom-content-item-language-always", {
-                              language: languageName(item.metadata.language),
-                              defaultValue: "{{language}} · always shown",
-                            })
-                          : languageName(item.metadata.language)}
+                        {audienceLabel(item)}
                       </span>
                     )}
                     <ItemSummary

@@ -32,6 +32,11 @@ export const importItemInputSchema = z.object({
    * normalizes it; without one it looks at the page itself.
    */
   language: z.string().max(40).optional(),
+  /**
+   * The Bible translation id the owner gave it (a CSV's `translation`
+   * column). The item is then shown only to that translation's readers.
+   */
+  translation: z.string().min(1).max(100).optional(),
   /** A thumbnail, for a video whose details came with it (a playlist's). */
   image: z.string().max(MAX_CONTENT_URL_LENGTH).optional(),
   /**

@@ -212,7 +212,15 @@ async function importOne(
     ...(image ? { image } : {}),
     ...(author ? { author } : {}),
     ...(mediaUrl ? { mediaUrl } : {}),
-    ...(language ? { metadata: { language } } : {}),
+    ...(language || input.translation
+      ? {
+          metadata: {
+            ...(language ? { language } : {}),
+            ...(input.translation ? { translation: input.translation } : {}),
+          },
+        }
+      : {}),
+    ...(input.translation ? { filter: "translation" } : {}),
     categoryIds: input.categoryIds ?? [],
     references: references ?? [],
     ...(input.playlist

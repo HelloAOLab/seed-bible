@@ -12,6 +12,8 @@ export interface ImportEntry {
   passages?: string;
   /** The language it's in, as typed: "es", "Spanish" and "Español" all work. */
   language?: string;
+  /** The Bible translation it's for, as typed: an id (`"BSB"`) or a short name. */
+  translation?: string;
 }
 
 export interface ParsedImport {
@@ -106,12 +108,13 @@ const COLUMNS: Record<keyof ImportEntry, string[]> = {
   categories: ["category", "categories"],
   passages: ["passages", "passage", "references", "verses", "scripture"],
   language: ["language", "lang", "locale"],
+  translation: ["translation", "bible"],
 };
 
 /**
  * A spreadsheet export with a header row. Only a `url` (or `link`) column is
  * required; `title`, `description`, `author`, `categories` (separated by
- * `;`), `passages` and `language` are used when present. Null when there's no link
+ * `;`), `passages`, `language` and `translation` are used when present. Null when there's no link
  * column to read.
  */
 export function parseImportCsv(text: string): ParsedImport | null {
@@ -149,6 +152,9 @@ export function parseImportCsv(text: string): ParsedImport | null {
       ...(categories?.length ? { categories } : {}),
       ...(cell(row, "passages") ? { passages: cell(row, "passages") } : {}),
       ...(cell(row, "language") ? { language: cell(row, "language") } : {}),
+      ...(cell(row, "translation")
+        ? { translation: cell(row, "translation") }
+        : {}),
     };
   });
   return dedupe(entries, []);

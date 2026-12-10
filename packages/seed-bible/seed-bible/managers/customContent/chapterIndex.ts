@@ -200,6 +200,9 @@ export function buildChapterRecord(
       ...(author ? { author } : {}),
       categoryIds: item.categoryIds,
       ...(item.metadata?.language ? { language: item.metadata.language } : {}),
+      ...(item.filter === "translation" && item.metadata?.translation
+        ? { translation: item.metadata.translation }
+        : {}),
       ...(item.filter && item.filter !== "default"
         ? { filter: item.filter }
         : {}),
