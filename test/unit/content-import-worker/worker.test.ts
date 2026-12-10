@@ -14,6 +14,7 @@ import {
 } from "../../../workers/content-import/src/jobs";
 import {
   CONTENT_CHAPTER_INDEX_ADDRESS,
+  CONTENT_RECENT_ADDRESS,
   CONTENT_CHAPTER_MARKER,
   CONTENT_IMPORT_STATUS_ADDRESS,
   CONTENT_ITEM_MARKER,
@@ -1093,6 +1094,19 @@ describe("content import worker", () => {
       expect(record.has(contentChapterAddress("GEN", 1))).toBe(false);
       expect(record.get(CONTENT_CHAPTER_INDEX_ADDRESS)?.data).toMatchObject({
         chapters: { "JHN.10": 1 },
+      });
+      // Public, so the Today screen's "Recent" sections can read it.
+      expect(record.get(CONTENT_RECENT_ADDRESS)).toMatchObject({
+        data: {
+          entries: [
+            {
+              itemId: "item-1",
+              title: "The Good Shepherd",
+              reference: { book: "JHN", chapter: 10 },
+            },
+          ],
+        },
+        markers: [CONTENT_LIBRARY_MARKER],
       });
     });
 

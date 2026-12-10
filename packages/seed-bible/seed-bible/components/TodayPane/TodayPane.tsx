@@ -16,6 +16,20 @@ import { SearchSection } from "./SearchSection";
 import { SocialSection } from "./SocialSection";
 import { VerseOfTheDaySection } from "./VerseOfTheDaySection";
 import { useI18n } from "../../i18n";
+import {
+  ChurchGroupSection,
+  ChurchSection,
+  type ChurchSectionContext,
+  type ChurchSectionMode,
+  type TodayChurchSources,
+} from "./ChurchSections";
+import {
+  CHURCH_GROUP_ID,
+  isChurchTodayGroup,
+  isPersonalTodaySection,
+  resolveTodayLayout,
+  type PersonalTodaySectionType,
+} from "../../managers/todayLayout";
 import "./TodayPane.css";
 
 import { memo } from "preact/compat";
@@ -38,6 +52,11 @@ export interface TodayScreenProps {
   bookmarks: ReadonlySignal<BookmarkStripItem[]>;
   /** The active Custom Branding, if any. */
   customization: ReadonlySignal<SeedBibleCustomization | null>;
+  /**
+   * True while the branding's link is still loading, so `customization` may
+   * not be the one that should decide which sections show yet.
+   */
+  customizationPending: ReadonlySignal<boolean>;
   /** Opens a passage in the reader and leaves Today. */
   onOpenPassage: (target: TodayPassageTarget) => void;
   /** Opens the book selector over the reader. */
@@ -46,6 +65,8 @@ export interface TodayScreenProps {
   onTakeTour: () => void;
   /** Closes Today, back to the reader. */
   onClose: () => void;
+  /** What the active branding's own sections read and open. */
+  church: TodayChurchSources;
 }
 
 export const TodayPane = memo<(props: TodayScreenProps) => preact.JSX.Element>(
@@ -91,15 +112,20 @@ function TodayContainer(props: TodayScreenProps) {
         style={{ alignItems: showWelcome ? "safe center" : "flex-start" }}
       >
         {showWelcome ? (
-          <Welcome
-            today={props.today}
-            login={props.login}
-            customization={props.customization}
-            isMobile={props.isMobile}
-            onOpenBookSelector={props.onOpenBookSelector}
-            onOpenPassage={props.onOpenPassage}
-            onTakeTour={props.onTakeTour}
-          />
+          <div className="sb-today-welcome-stack">
+            <Welcome
+              today={props.today}
+              login={props.login}
+              customization={props.customization}
+              isMobile={props.isMobile}
+              onOpenBookSelector={props.onOpenBookSelector}
+              onOpenPassage={props.onOpenPassage}
+              onTakeTour={props.onTakeTour}
+            />
+            {/* After mounting: what a visitor dismissed or folded away is in
+                this browser's storage, which the server render can't see. */}
+            {mounted.value && <WelcomeChurchSections {...props} />}
+          </div>
         ) : (
           <TodayContent {...props} />
         )}
@@ -124,39 +150,179 @@ function TodayContent(props: TodayScreenProps) {
   return (
     <div className="sb-today-content">
       <Header login={props.login} onClose={props.onClose} logo={logo} />
-      {/* Unconditional: `TodayContainer` only reaches here while history is
-          loading or ready, and the resume card renders a placeholder for the
-          former. The `empty` case rendered Welcome instead. */}
-      <ResumeReadingSection
-        today={props.today}
-        onOpenPassage={props.onOpenPassage}
-      />
-      {props.login.userId.value && (
-        <VerseOfTheDaySection
-          today={props.today}
-          onOpenPassage={props.onOpenPassage}
-        />
-      )}
-      {props.bookmarks.value.length > 0 && (
-        <BookmarksSection
-          today={props.today}
-          bookmarks={props.bookmarks}
-          onOpenPassage={props.onOpenPassage}
-        />
-      )}
-      <SearchSection
-        today={props.today}
-        isMobile={props.isMobile}
-        onOpenBookSelector={props.onOpenBookSelector}
-        onOpenPassage={props.onOpenPassage}
-      />
-      <div className="sb-today-divider" />
-      <SocialSection
-        today={props.today}
-        login={props.login}
-        theme={props.theme}
-        onOpenPassage={props.onOpenPassage}
-      />
+      <TodayLayoutSections props={props} />
     </div>
   );
+}
+
+/**
+ * The sections of the Today screen, in the Custom Branding's order. Also the
+ * Today editor's preview.
+ */
+export function TodayLayoutSections(props: { props: TodayScreenProps }) {
+  const screen = props.props;
+  // Drawing the default sections now would show ones the branding hides
+  // until its layout arrives.
+  if (screen.customizationPending.value) {
+    return null;
+  }
+  const customization = screen.customization.value;
+  const layout = resolveTodayLayout(customization?.todayLayout);
+  const context = customization
+    ? churchSectionContext(screen, customization, "view")
+    : null;
+  return (
+    <>
+      {layout.map((entry) => {
+        if (isPersonalTodaySection(entry)) {
+          return entry.hidden ? null : (
+            <PersonalTodaySectionView
+              key={entry.type}
+              type={entry.type}
+              props={screen}
+              mode="view"
+            />
+          );
+        }
+        if (!context || !customization) {
+          return null;
+        }
+        if (isChurchTodayGroup(entry)) {
+          return (
+            <ChurchGroupSection
+              key={CHURCH_GROUP_ID}
+              group={entry}
+              customizationName={customization.name}
+              context={context}
+            />
+          );
+        }
+        return entry.hidden ? null : (
+          <ChurchSection key={entry.id} section={entry} context={context} />
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * The church's sections on the Welcome screen, so a first-time visitor
+ * arriving through the church's link sees them too. Built-in sections stay
+ * on the layout they're part of.
+ */
+function WelcomeChurchSections(props: TodayScreenProps) {
+  const customization = props.customization.value;
+  if (!customization?.todayLayout) {
+    return null;
+  }
+  const context = churchSectionContext(props, customization, "view");
+  return (
+    <div className="sb-today-content sb-today-welcome-church">
+      {resolveTodayLayout(customization.todayLayout).map((entry) => {
+        if (isPersonalTodaySection(entry)) {
+          return null;
+        }
+        if (isChurchTodayGroup(entry)) {
+          return (
+            <ChurchGroupSection
+              key={CHURCH_GROUP_ID}
+              group={entry}
+              customizationName={customization.name}
+              context={context}
+            />
+          );
+        }
+        return entry.hidden ? null : (
+          <ChurchSection key={entry.id} section={entry} context={context} />
+        );
+      })}
+    </div>
+  );
+}
+
+/** What the church sections need, from the Today screen's props. */
+export function churchSectionContext(
+  props: TodayScreenProps,
+  customization: SeedBibleCustomization,
+  mode: ChurchSectionMode
+): ChurchSectionContext {
+  return {
+    sources: props.church,
+    bookNames: props.today.bookNames,
+    onOpenPassage: props.onOpenPassage,
+    customizationId: customization.id,
+    mode,
+  };
+}
+
+/**
+ * One of Seed Bible's own sections. In the editor (`edit`) a section that
+ * would be empty for the owner still shows, as a placeholder, so it can be
+ * seen and moved.
+ */
+export function PersonalTodaySectionView(props: {
+  type: PersonalTodaySectionType;
+  props: TodayScreenProps;
+  mode: ChurchSectionMode;
+}) {
+  const screen = props.props;
+  const { t } = useI18n();
+  switch (props.type) {
+    case "resume":
+      // Unconditional: `TodayContainer` only reaches here while history is
+      // loading or ready, and the resume card renders a placeholder for the
+      // former. The `empty` case rendered Welcome instead.
+      return (
+        <ResumeReadingSection
+          today={screen.today}
+          onOpenPassage={screen.onOpenPassage}
+        />
+      );
+    case "verseOfTheDay":
+      return screen.login.userId.value ? (
+        <VerseOfTheDaySection
+          today={screen.today}
+          onOpenPassage={screen.onOpenPassage}
+        />
+      ) : null;
+    case "bookmarks":
+      if (screen.bookmarks.value.length > 0) {
+        return (
+          <BookmarksSection
+            today={screen.today}
+            bookmarks={screen.bookmarks}
+            onOpenPassage={screen.onOpenPassage}
+          />
+        );
+      }
+      return props.mode === "edit" ? (
+        <p className="sb-today-church-editor-note">
+          {t("today-editor-bookmarks-placeholder", {
+            defaultValue:
+              "Each person's bookmarks show here, once they have some.",
+          })}
+        </p>
+      ) : null;
+    case "search":
+      return (
+        <SearchSection
+          today={screen.today}
+          isMobile={screen.isMobile}
+          onOpenBookSelector={screen.onOpenBookSelector}
+          onOpenPassage={screen.onOpenPassage}
+        />
+      );
+    case "friends":
+      return (
+        <>
+          <div className="sb-today-divider" />
+          <SocialSection
+            today={screen.today}
+            login={screen.login}
+            theme={screen.theme}
+            onOpenPassage={screen.onOpenPassage}
+          />
+        </>
+      );
+  }
 }

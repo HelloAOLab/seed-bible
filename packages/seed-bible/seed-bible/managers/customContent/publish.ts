@@ -5,8 +5,10 @@ import {
   paginateChapterRecord,
   publishedChapterKeys,
 } from "./chapterIndex";
+import { buildRecentRecord } from "./recent";
 import {
   CONTENT_CHAPTER_INDEX_ADDRESS,
+  CONTENT_RECENT_ADDRESS,
   CONTENT_CHAPTER_MARKER,
   CONTENT_ITEM_MARKER,
   CONTENT_LIBRARY_MARKER,
@@ -267,6 +269,15 @@ export async function publishChapters(
       CONTENT_LIBRARY_MARKER
     ),
     "save the chapter index"
+  );
+  assertStored(
+    await store.recordData(
+      recordName,
+      CONTENT_RECENT_ADDRESS,
+      buildRecentRecord(items, now, defaultAuthor),
+      CONTENT_LIBRARY_MARKER
+    ),
+    "save the recent items"
   );
   return index;
 }

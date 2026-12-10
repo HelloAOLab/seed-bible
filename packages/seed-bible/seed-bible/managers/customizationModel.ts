@@ -1,4 +1,5 @@
 import * as z from "zod/v4";
+import { todayLayoutSchema, type TodayLayout } from "./todayLayout";
 import { parseTypedUrl } from "./typedUrl";
 import type { ExtensionSettingValue } from "./ExtensionManager";
 import {
@@ -539,6 +540,8 @@ export const customizationSchema = z
     // A bad saved address drops just the link, not the whole customization.
     websiteUrl: webUrlSchema.optional().catch(undefined),
     about: brandAboutSchema.optional().catch(undefined),
+    /** The Today screen's sections. Absent means Seed Bible's own layout. */
+    todayLayout: todayLayoutSchema.optional().catch(undefined),
     /**
      * Uploaded SVG URLs replacing app icons, keyed by `CustomizationIconId`.
      * Keys are left as plain strings so a record carrying an icon id this
@@ -720,6 +723,8 @@ export interface SeedBibleCustomization {
   websiteUrl?: string;
   /** What the brand says about itself, shown when someone taps its logo and on the About page. Absent means nothing to show. */
   about?: BrandAbout;
+  /** Which sections the Today screen shows, in what order, including the church's own. Absent means Seed Bible's default. */
+  todayLayout?: TodayLayout;
   /** Uploaded SVG URLs replacing app icons. An id with no entry keeps the app's own icon. */
   icons?: CustomizationIcons;
   /**

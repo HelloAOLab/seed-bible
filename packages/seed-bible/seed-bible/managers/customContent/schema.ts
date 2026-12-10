@@ -14,6 +14,11 @@ export const CONTENT_MANIFEST_ADDRESS = "manifest";
 export const CONTENT_CHAPTER_INDEX_ADDRESS = "chapters";
 
 export const CONTENT_LIBRARY_MARKER = "publicRead:seedBibleContentLibrary";
+/**
+ * The newest published items, for the Today screen's "Recent" sections.
+ * Written by publishing alongside the chapter index, so it's public too.
+ */
+export const CONTENT_RECENT_ADDRESS = "recent";
 /** Where the import worker reports on the library's latest import. */
 export const CONTENT_IMPORT_STATUS_ADDRESS = "importStatus";
 /**
@@ -271,3 +276,36 @@ export const contentChapterRecordSchema = z.object({
 });
 
 export type ContentChapterRecord = z.infer<typeof contentChapterRecordSchema>;
+
+export const contentRecentEntrySchema = z.object({
+  itemId: z.string().min(1),
+  url: z.string().min(1),
+  mediaUrl: z.string().optional(),
+  mediaKind: z.enum(CONTENT_MEDIA_KINDS),
+  title: z.string(),
+  image: z.string().optional(),
+  author: z.string().optional(),
+  categoryIds: z.array(z.string()),
+  /** The first passage it's about. Absent for an item with none. */
+  reference: z
+    .object({
+      book: z.string(),
+      chapter: z.number().int().positive(),
+      endChapter: z.number().int().positive().optional(),
+      verse: z.number().int().positive().optional(),
+      endVerse: z.number().int().positive().optional(),
+    })
+    .optional(),
+  createdAt: z.number(),
+});
+
+export type ContentRecentEntry = z.infer<typeof contentRecentEntrySchema>;
+
+export const contentRecentRecordSchema = z.object({
+  schemaVersion: z.literal(1),
+  /** Newest first. */
+  entries: z.array(contentRecentEntrySchema),
+  updatedAt: z.number(),
+});
+
+export type ContentRecentRecord = z.infer<typeof contentRecentRecordSchema>;

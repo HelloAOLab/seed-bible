@@ -25,7 +25,11 @@ import {
   type TodayPassageTarget,
 } from "../managers/TodayManager";
 import { isMinimalEmbedUrl } from "../managers/EmbedMode";
-import { TodayPane, TodayPaneTitle } from "../components/TodayPane/TodayPane";
+import {
+  TodayPane,
+  TodayPaneTitle,
+  type TodayScreenProps,
+} from "../components/TodayPane/TodayPane";
 import { openExtensionConsentModal } from "../components/ExtensionConsentModal/ExtensionConsentModal";
 import { AboutPage, AboutPaneTitle } from "../components/AboutPage/AboutPage";
 import {
@@ -43,15 +47,18 @@ import {
 } from "../components/Discover/PlaylistRow";
 import {
   buildSharedPagePath,
+  parseRecordLocator,
   parseSharedPagePath,
   type SharedPageKind,
 } from "../managers/SharedPagePath";
+import type { TodayChurchSources } from "../components/TodayPane/ChurchSections";
 import type {
   FinishedPlaylist,
   PlaylistPageSeed,
 } from "../managers/PlaylistManager";
 import {
   averageSessionMinutes,
+  getReadingPlanLocator,
   type ReadingPlanPageSeed,
   type ReadingPlanProgress,
 } from "../managers/ReadingPlansManager";
@@ -672,6 +679,11 @@ export interface SeedBibleState {
   customContent: CustomContentManager;
   /** The Today screen: its open state and the data its cards read. */
   today: TodayManager;
+  /**
+   * What the Today screen is drawn with, so the Custom Branding editor can
+   * draw the same sections the screen shows.
+   */
+  getTodayScreenProps: () => TodayScreenProps;
   /**
    * Registry of reading extensions that can be enabled per reading state to
    * enhance navigation, discovered content, and session-synced custom data.
@@ -4294,6 +4306,7 @@ export function createSeedBibleState(
     discover,
     customContent,
     today,
+    getTodayScreenProps,
     readingExtensions,
     extensions,
     extensionReviews,
@@ -4526,20 +4539,50 @@ export function createSeedBibleState(
       selector.setOpen(true, slot);
     }
   };
-  const renderTodayPane = () => (
-    <TodayPane
-      today={today}
-      login={login}
-      theme={themeManager.currentTheme}
-      isMobile={isMobile}
-      bookmarks={bookmarks.bookmarks}
-      customization={customizations.activeCustomization}
-      onOpenPassage={(target) => openTodayPassage(state, today, target)}
-      onOpenBookSelector={openTodayBookSelector}
-      onTakeTour={() => tutorial.acceptPrompt()}
-      onClose={() => today.close()}
-    />
-  );
+  const noReadingPlan = signal<ReadingPlan | null>(null);
+  const todayChurchSources: TodayChurchSources = {
+    contentLibrary: customContent.activeLibrary,
+    getReadingPlan: (locator) => {
+      const parsed = parseRecordLocator(locator);
+      return parsed
+        ? readingPlans.getReadingPlanByLocator(
+            parsed.recordName,
+            parsed.address
+          )
+        : noReadingPlan;
+    },
+    readingPlanProgresses: readingPlans.userReadingPlanProgresses,
+    onOpenReadingPlan: (plan) => {
+      today.close();
+      navigation.push(
+        buildSharedPagePath({
+          kind: "readingPlan",
+          language: i18n.language.peek(),
+          locator: getReadingPlanLocator(plan),
+          title: plan.title,
+        })
+      );
+    },
+  };
+  const todayScreenProps: TodayScreenProps = {
+    today,
+    login,
+    theme: themeManager.currentTheme,
+    isMobile,
+    bookmarks: bookmarks.bookmarks,
+    customization: customizations.activeCustomization,
+    customizationPending: customizations.activeCustomizationPending,
+    onOpenPassage: (target) => openTodayPassage(state, today, target),
+    onOpenBookSelector: openTodayBookSelector,
+    onTakeTour: () => tutorial.acceptPrompt(),
+    onClose: () => today.close(),
+    church: todayChurchSources,
+  };
+  // A function declaration so the `state` object above can refer to it.
+  function getTodayScreenProps(): TodayScreenProps {
+    return todayScreenProps;
+  }
+  const renderTodayPane = () => <TodayPane {...todayScreenProps} />;
   const renderTodayPaneTitle = () => <TodayPaneTitle />;
 
   effect(() => {
