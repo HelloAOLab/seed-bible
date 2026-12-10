@@ -6,7 +6,7 @@ import {
   filterTranslationGroups,
   type TranslationViewMode,
 } from "../../managers/translationGrouping";
-import { UI_TO_BIBLE_LANGUAGE_CODES } from "../../i18n/languageMeta";
+import { UI_TO_BIBLE_LANGUAGE_CODES } from "../../managers/defaultTranslation";
 import type { Translation } from "../../managers/FreeUseBibleAPI";
 import { useI18n } from "../../i18n/I18nManager";
 import { FiltersIcon, TickIcon } from "../icons";

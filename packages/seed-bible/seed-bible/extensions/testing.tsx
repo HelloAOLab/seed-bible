@@ -27,6 +27,8 @@ import {
   type SandboxChatRequest,
   type SandboxDiscoverRequest,
   type SandboxDiscoverResult,
+  type SandboxDiscoverSearchRequest,
+  type SandboxDiscoverSearchResult,
   type SandboxErrorCode,
   type SandboxFrameMode,
   type SandboxHostEvent,
@@ -175,6 +177,11 @@ export interface TestHost {
     providerId: string,
     request: Omit<SandboxDiscoverRequest, "providerId">
   ) => Promise<SandboxDiscoverResult[]>;
+  /** Asks a Discover provider's `search` for results, as search does. */
+  search: (
+    providerId: string,
+    request: Omit<SandboxDiscoverSearchRequest, "providerId">
+  ) => Promise<SandboxDiscoverSearchResult[]>;
   /** Asks a chat provider for its reply. */
   chat: (
     providerId: string,
@@ -347,6 +354,11 @@ export async function createTestHost(
         providerId,
         ...request,
       })) as SandboxDiscoverResult[],
+    search: async (providerId, request) =>
+      (await askBackground("search", {
+        providerId,
+        ...request,
+      })) as SandboxDiscoverSearchResult[],
     chat: async (providerId, request) =>
       (await askBackground("chat", { providerId, ...request })) as
         | string

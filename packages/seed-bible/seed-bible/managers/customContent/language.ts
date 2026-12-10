@@ -1,4 +1,5 @@
-import { LANG_META, UI_TO_BIBLE_LANGUAGE_CODES } from "../../i18n/languageMeta";
+import { LANG_META } from "../../i18n/languageMeta";
+import { UI_TO_BIBLE_LANGUAGE_CODES } from "../defaultTranslation";
 import type { ContentChapterEntry } from "./schema";
 
 // The import worker uses this file too, so it imports only plain data.

@@ -263,7 +263,10 @@ import {
   createInvitationsManager,
   type InvitationsManager,
 } from "../managers/InvitationsManager";
-import { createSearchManager } from "../managers/SearchManager";
+import {
+  createBibleSearchProviders,
+  createSearchManager,
+} from "../managers/SearchManager";
 import {
   createNavigationManager,
   type NavigationManager,
@@ -1111,6 +1114,14 @@ export function createSeedBibleState(
     isCompactReader: () => isCompactReader.peek(),
     modals,
   });
+  const search = createSearchManager();
+  // Registered first so books and verses lead the search results.
+  for (const provider of createBibleSearchProviders({
+    search,
+    getTranslationBooks: data.getTranslationBooks,
+  })) {
+    discover.registerDiscoverProvider(provider);
+  }
   const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
   const customContent = createCustomContentManager({
     os,
@@ -1292,8 +1303,6 @@ export function createSeedBibleState(
       scope: active?.id,
     });
   });
-  const search = createSearchManager();
-
   // When the app is opened via a content link — a shared-session invite
   // (`?sessionId=...`), a shared playlist (`?playlist=...` or a
   // `/{lang}/playlist/...` page), or a shared reading plan (`?readingPlan=...`
@@ -4248,7 +4257,7 @@ export function createSeedBibleState(
     login,
     friends,
     navigation,
-    search,
+    discover,
     bibleData: data,
     annotations,
     defaultLanguage: i18n.defaultLanguage,
@@ -4530,6 +4539,7 @@ export function createSeedBibleState(
   const renderTodayPane = () => (
     <TodayPane
       today={today}
+      discover={discover}
       login={login}
       theme={themeManager.currentTheme}
       isMobile={isMobile}

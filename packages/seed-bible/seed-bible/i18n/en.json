@@ -1979,5 +1979,9 @@
   "2-psalms": "2 Psalms",
   "adopt-device-content-kind-bookmarks": "bookmarks",
   "custom-content-source-feed": "RSS feed",
-  "app-version-native": "v{{version}} · build {{build}} · {{commit}}"
+  "app-version-native": "v{{version}} · build {{build}} · {{commit}}",
+  "search-failed": "Search isn't working right now.",
+  "search-cross-reference-from": "Linked from {{reference}}",
+  "verses": "Verses",
+  "reading-plan-start-failed": "Couldn't start the reading plan. Please try again."
 }
