@@ -34,8 +34,10 @@ function canRenderLegacyChapter(chapter: TranslationBookChapter): boolean {
   if (
     !chapter.translation ||
     typeof chapter.translation.id !== "string" ||
+    !chapter.translation.id ||
     !chapter.book ||
     typeof chapter.book.id !== "string" ||
+    !chapter.book.id ||
     !chapter.chapter ||
     !Number.isSafeInteger(chapter.chapter.number)
   )
@@ -55,17 +57,16 @@ function canRenderLegacyChapter(chapter: TranslationBookChapter): boolean {
   };
   return (
     Array.isArray(chapter.chapter?.content) &&
-    chapter.chapter.content.every((entry) => {
+    Array.from(chapter.chapter.content).every((entry) => {
       if (!entry || typeof entry !== "object") return false;
       if (entry.type === "line_break") return true;
       if (!Array.isArray(entry.content)) return false;
+      const parts = Array.from<unknown>(entry.content);
       if (entry.type === "heading")
-        return entry.content.every((part) => typeof part === "string");
+        return parts.every((part) => typeof part === "string");
       if (entry.type === "verse")
-        return (
-          Number.isSafeInteger(entry.number) && entry.content.every(isPart)
-        );
-      return entry.type === "hebrew_subtitle" && entry.content.every(isPart);
+        return Number.isSafeInteger(entry.number) && parts.every(isPart);
+      return entry.type === "hebrew_subtitle" && parts.every(isPart);
     })
   );
 }
@@ -145,8 +146,6 @@ export function readerPassage(
     const verses = new Map<number, ChapterVerse["content"]>();
     const content = chapter.chapter.content.map((entry) => {
       if (entry.type !== "verse") return entry;
-      if (verses.has(entry.number))
-        throw new SourceError("Repeated verse number", "$.chapter.content");
       const parts = readerVerseParts(entry.content);
       // These source layouts have a different block boundary in core. Keep the
       // established renderer rather than silently moving headings or text.

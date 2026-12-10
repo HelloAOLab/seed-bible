@@ -171,4 +171,36 @@ describe("reader passage compatibility", () => {
     ]);
     expect(readerPassage(missingNote).kind).toBe("error");
   });
+
+  it("retains the complete source chapter when core rejects duplicate verse starts", () => {
+    const chapter = makeChapter(bsbBooks, "GEN", 1, [
+      { type: "verse", number: 1, content: ["First part"] },
+      { type: "verse", number: 1, content: ["Second part"] },
+    ]);
+    const source = structuredClone(chapter);
+    expect(readerPassage(chapter).kind).toBe("fallback");
+    expect(chapter).toEqual(source);
+  });
+
+  it.each(["book", "translation"] as const)(
+    "reports a chapter error for an empty %s identity instead of admitting fallback",
+    (field) => {
+      const chapter = chapterFixture();
+      chapter[field].id = "";
+      expect(readerPassage(chapter).kind).toBe("error");
+    }
+  );
+
+  it("rejects malformed and missing content before verse offsets are read", () => {
+    for (const content of [[null], [{ text: 42 }], new Array<unknown>(1)]) {
+      const chapter = makeChapter(bsbBooks, "GEN", 1, [
+        { type: "verse", number: 1, content: ["Text"] },
+      ]);
+      Object.assign(chapter.chapter.content[0]!, { content });
+      expect(readerPassage(chapter).kind).toBe("error");
+    }
+    const chapter = chapterFixture();
+    chapter.chapter.content.length += 1;
+    expect(readerPassage(chapter).kind).toBe("error");
+  });
 });

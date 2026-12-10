@@ -3614,6 +3614,30 @@ describe("BibleReader", () => {
     expect(fixture.selectVerse).toHaveBeenCalled();
   });
 
+  it("preserves both source entries when core rejects duplicate verse starts", () => {
+    const fixture = createFixture();
+    fixture.chapterData.value!.chapter.content = [
+      { type: "verse", number: 1, content: ["First source entry"] },
+      { type: "verse", number: 1, content: ["Second source entry"] },
+    ];
+    act(() =>
+      render(
+        <BibleReader
+          currentSlot={fixture.slot}
+          selectorState={fixture.selectorState}
+          readingState={fixture.readingState}
+        />,
+        container
+      )
+    );
+    const verses = Array.from(
+      container.querySelectorAll('.sb-verse[data-verse-number="1"]')
+    );
+    expect(verses).toHaveLength(2);
+    expect(verses[0]!.textContent).toContain("First source entry");
+    expect(verses[1]!.textContent).toContain("Second source entry");
+  });
+
   it("shows the chapter error state for unrenderable source structures", () => {
     const fixture = createFixture();
     Object.assign(fixture.chapterData.value!.chapter.content[0]!, {

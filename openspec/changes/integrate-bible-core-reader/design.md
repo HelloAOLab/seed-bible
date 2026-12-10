@@ -1,6 +1,6 @@
 ## Context
 
-See the proposal for motivation. The current draft branch pins `bible-core-v0.1.0` and already uses its decoration utility and chapter counts. `BibleReader.tsx` still parses raw Free Use Bible chapter content and renders verse-centric DOM used by keyboard navigation, selection, session indicators and measured highlight ribbons. `BibleReadingManager` also handles translation-specific navigation, extensions and state. The published core adapter provides passage blocks and configurable note spacing; the React renderer is copy-in source, not an import from the core Git artifact, and assumes React 19, Tailwind and shadcn.
+See the proposal for motivation. The initial draft pinned `bible-core-v0.1.0` and used its decoration utility and chapter counts. The integration now targets `bible-core-v0.1.1`, whose adapter validation fixes preserve the public APIs while rejecting additional malformed inputs with `SourceError`. The baseline `BibleReader.tsx` parsed raw Free Use Bible chapter content and rendered verse-centric DOM used by keyboard navigation, selection, session indicators and measured highlight ribbons. `BibleReadingManager` also handles translation-specific navigation, extensions and state. The published core adapter provides passage blocks and configurable note spacing; the React renderer is copy-in source, not an import from the core Git artifact, and assumes React 19, Tailwind and shadcn.
 
 ## Goals / Non-Goals
 

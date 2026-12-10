@@ -17,11 +17,11 @@
 - [x] 3.2 Adapt highlight ribbons, overlapping decorations, extension events, shared-session indicators and visibility measurement to the new markup; verify browser geometry and existing extension and session tests.
 - [x] 3.3 Integrate passage rendering in parallel chapters, playlist and static reading paths; verify chapter identity, verse targeting and existing controls in each context.
 - [x] 3.4 Preserve translation-catalog navigation, localized and cross-chapter parsing, offline loading and recovery, and public reading interfaces; verify targeted manager, navigation and offline tests.
-- [x] 3.5 Replace other equivalent Bible Core v0.1.0-supported reader logic where behavior matches; verify each replacement with its existing tests and keep non-equivalent logic.
+- [x] 3.5 Replace other equivalent Bible Core v0.1.1-supported reader logic where behavior matches; verify each replacement with its existing tests and keep non-equivalent logic.
 
 ## 4. Verify and report the draft PR
 
-- [ ] 4.1 Remove only implementation made redundant by the new path, retain required fallback code, and verify representative supported translations including RTL and available offline data render without regression.
+- [x] 4.1 Remove only implementation made redundant by the new path, retain required fallback code, and verify representative supported translations including RTL and available offline data render without regression.
 - [ ] 4.2 Run relevant reader, manager, extension, offline and browser tests, package type build, lint, and SSR/client builds; record commands and outcomes in the PR.
 - [ ] 4.3 Compare maintained production lines against upstream develop, including copied renderer and compatibility/fallback code; report test and lockfile changes separately in draft PR #2327.
 - [ ] 4.4 Update draft PR #2327 with final behavior, tested coverage, unsupported/fallback cases, pre-release Git installation, and the outstanding verse-count provenance review; verify the PR remains a draft.

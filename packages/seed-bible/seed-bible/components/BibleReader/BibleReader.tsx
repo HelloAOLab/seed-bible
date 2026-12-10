@@ -410,15 +410,7 @@ interface ContentDecorationRange {
 }
 
 function getInlineText(part: ChapterVerse["content"][0]): string {
-  if (typeof part === "string") {
-    return part;
-  }
-
-  if (part && typeof part === "object" && "text" in part) {
-    return typeof part.text === "string" ? part.text : "";
-  }
-
-  return "";
+  return typeof part === "string" ? part : "text" in part ? part.text : "";
 }
 
 function getVersePlainText(content: ChapterVerse["content"]): string {
