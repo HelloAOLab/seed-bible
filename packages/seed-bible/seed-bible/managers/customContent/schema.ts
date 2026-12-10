@@ -24,6 +24,9 @@ export const CONTENT_IMPORT_STATUS_ADDRESS = "importStatus";
 export const CONTENT_IMPORT_ACCESS_ADDRESS = "importAccess";
 export const CONTENT_IMPORT_STATUS_MARKER = "seedBibleContentImport";
 /** Items hold review state and owner notes, so only the owner reads them. */
+/** What every library's record name starts with: the prefix and a uuid. */
+export const CONTENT_RECORD_PREFIX = "seedbible-content-";
+
 export const CONTENT_ITEM_MARKER = "seedBibleContentItem";
 export const CONTENT_CHAPTER_MARKER = "publicRead:seedBibleContentChapter";
 
@@ -178,6 +181,11 @@ export const contentItemOriginSchema = z.discriminatedUnion("kind", [
     playlistId: z.string(),
   }),
   z.object({
+    kind: z.literal("feed"),
+    /** The followed feed it came from. */
+    feedId: z.string(),
+  }),
+  z.object({
     kind: z.literal("site"),
     /** The `siteSources` entry it was imported through. */
     sourceId: z.string(),
@@ -200,6 +208,8 @@ export const contentItemSchema = z.object({
   references: z.array(contentReferenceSchema),
   /** A video embedded in the page, opened instead of the page itself. */
   mediaUrl: z.string().max(MAX_CONTENT_URL_LENGTH).optional(),
+  /** `false` opens a video in a pop-up instead of playing it in the reader. */
+  playInline: z.boolean().optional(),
   /** Where an imported item came from. Absent for items added by hand. */
   origin: contentItemOriginSchema.optional(),
   error: z.string().optional(),
@@ -232,6 +242,8 @@ export const contentChapterEntrySchema = z.object({
   /** What Discover opens, when it isn't `url` (a video embedded in the page). */
   mediaUrl: z.string().optional(),
   mediaKind: z.enum(CONTENT_MEDIA_KINDS),
+  /** `false` opens a video in a pop-up instead of playing it in the reader. */
+  playInline: z.boolean().optional(),
   title: z.string(),
   description: z.string(),
   image: z.string().optional(),

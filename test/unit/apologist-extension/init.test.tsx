@@ -16,6 +16,7 @@ import {
   unregisterExtension,
 } from "@packages/seed-bible/seed-bible/managers/ExtensionManager";
 import { SensitiveSettingsError } from "@packages/seed-bible/seed-bible/managers/ExtensionSensitiveSettings";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import { ExtensionMetaSchema } from "../../../script/lib/extension";
 import apologistManifest from "@packages/apologist-extension/extension.json";
 
@@ -101,6 +102,7 @@ function createFakeContext(
 ): SeedBibleState {
   const manifestSettings: Record<string, { default?: unknown }> =
     apologistManifest.settings;
+  const modals = createModalManager();
   return {
     extensionSettings: {
       fetchWithSensitiveValues,
@@ -118,8 +120,8 @@ function createFakeContext(
       currentUrl: { value: new URL(`https://seedbible.org/${search}`) },
     },
     chats: createFakeChats(),
-    discover: createDiscoverManager(),
-    modals: { openModal: vi.fn() },
+    discover: createDiscoverManager({ modals }),
+    modals,
     // No reader tab open, so chat falls back to Apologist's default Bible.
     app: { selectedTab: signal(null) },
     bibleData: {
@@ -621,7 +623,7 @@ describe("initApologistExtension discover provider", () => {
     const provider = findDiscoverProvider(context);
     expect(provider).toBeDefined();
 
-    const results = await provider!.discover(discoverContext);
+    const results = await discoverAll(context);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
@@ -652,16 +654,53 @@ describe("initApologistExtension discover provider", () => {
       }),
     ]);
 
-    const result = results[0]!;
-    if (result.type !== "content") throw new Error("expected content");
-    act(() => result.onClick?.());
-    const modal = (context.modals.openModal as Mock).mock.calls[0]![0];
-    act(() => {
-      render(modal.content(), container);
+    act(() => clickFirst(context));
+    expect(context.discover.inlineVideo.value).toMatchObject({
+      title: "Born Again",
+      url: "https://youtu.be/abc123",
     });
-    expect(container.querySelector("iframe")?.getAttribute("src")).toBe(
-      "https://www.youtube.com/embed/abc123"
+    expect(context.modals.modals.value).toEqual([]);
+  });
+
+  /** Every result Discover shows for `discoverContext`, as the panel gets them. */
+  async function discoverAll(context: SeedBibleState) {
+    const results = [];
+    for await (const answer of context.discover.discover(discoverContext)) {
+      results.push(...answer.results);
+    }
+    return results;
+  }
+
+  /** Clicks the first card the open chapter's Discover lookup cached. */
+  function clickFirst(context: SeedBibleState) {
+    const [answer] = context.discover.cachedResults(discoverContext);
+    (answer!.results[0] as { onClick: () => void }).onClick();
+  }
+
+  it("opens a result that isn't a video in a pop-up", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          results: [
+            {
+              id: 1,
+              title: "Born Again",
+              url: "https://www.ligonier.org/learn/born-again",
+            },
+          ],
+        }),
+        { status: 200 }
+      )
     );
+    const context = install("?apologistTeamID=42");
+    await discoverAll(context);
+
+    act(() => clickFirst(context));
+
+    expect(context.discover.inlineVideo.value).toBeNull();
+    expect(context.modals.modals.value.map((modal) => modal.title)).toEqual([
+      "Born Again",
+    ]);
   });
 
   async function discoverContent(

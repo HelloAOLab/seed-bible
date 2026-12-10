@@ -975,6 +975,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   const closingSelection = useRef<{
     state: BibleReadingState;
     verses: BibleSelectedVerse[];
+    /** The verse the keyboard selected from, to hand focus back to. */
+    verseEl: HTMLElement | null;
   } | null>(null);
   const sessionState = useComputed(
     () => selectedTab.value?.sharedSession ?? null
@@ -2207,8 +2209,13 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     // when the reader is scrolled down (`body.sb-scroll-hide-bars`): the
     // phone's tab bar, under the chapter pill. Chrome riding on the pill (the
     // playlist editor's bars) drops by this much with it.
-    const write = (chromePx: number, tabsPx = 0) => {
-      const next = `${chromePx + BOTTOM_CHROME_GAP_PX}px/${tabsPx}px`;
+    // `--sb-reader-bottom-bars` is the chrome's height without the mobile
+    // verse sheet: it keeps its last value while the sheet is open, for things
+    // that should stay put and be covered by the sheet rather than resize
+    // every time a verse is tapped (the inline video docked on a sideways
+    // phone).
+    const write = (chromePx: number, tabsPx = 0, isVerseSheet = false) => {
+      const next = `${chromePx + BOTTOM_CHROME_GAP_PX}px/${tabsPx}px/${isVerseSheet}`;
       if (next === lastValue) return;
       lastValue = next;
       root.style.setProperty(
@@ -2217,6 +2224,9 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       );
       root.style.setProperty("--sb-reader-bottom-chrome", `${chromePx}px`);
       root.style.setProperty("--sb-reader-bottom-tabs", `${tabsPx}px`);
+      if (!isVerseSheet) {
+        root.style.setProperty("--sb-reader-bottom-bars", `${chromePx}px`);
+      }
     };
 
     // The session group bar also sits outside its host's box (on top of the
@@ -2241,7 +2251,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     const measure = () => {
       const verse = verseToolbarRef.current;
       if (verse?.classList.contains("sb-verse-toolbar-mobile")) {
-        write(verse.offsetHeight);
+        write(verse.offsetHeight, 0, true);
         return;
       }
 
@@ -2336,6 +2346,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       root.style.removeProperty("--sb-reader-bottom-inset");
       root.style.removeProperty("--sb-reader-bottom-chrome");
       root.style.removeProperty("--sb-reader-bottom-tabs");
+      root.style.removeProperty("--sb-reader-bottom-bars");
     };
   }, []);
 
@@ -2423,6 +2434,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       if (target.closest(".sb-verse-toolbar")) return;
       if (target.closest(".sb-pane-side-shell")) return;
       if (target.closest(".sb-bible-reader-discover-panel")) return;
+      if (target.closest(".sb-inline-video")) return;
       if (target.closest(".sb-pane-shell-detached")) return;
       if (target.closest(".sb-context-menu")) return;
       if (target.closest(".sb-tool-context-menu")) return;
@@ -3449,20 +3461,43 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
             onCloseStart: () => {
               const state = selectionState.value;
               closingSelection.current = state
-                ? { state, verses: state.selectedVerses.peek() }
+                ? {
+                    state,
+                    verses: state.selectedVerses.peek(),
+                    verseEl: state.selectedVerseEl.peek(),
+                  }
                 : null;
             },
             onClose: () => {
+              // Closed from the keyboard (Escape or ✕), focus is still on a
+              // control inside the sheet, which is about to go. Put it back on
+              // the verse, as the floating toolbar does. Left alone when a
+              // verse was picked mid-slide or focus already went elsewhere.
+              const handFocusBackTo = (verseEl: HTMLElement | null) => {
+                const active = document.activeElement;
+                const focusIsLost =
+                  !active ||
+                  active === document.body ||
+                  !!verseToolbarRef.current?.contains(active);
+                if (focusIsLost && verseEl?.isConnected) {
+                  verseEl.focus({ preventScroll: true });
+                }
+              };
               const closing = closingSelection.current;
               closingSelection.current = null;
               if (!closing) {
+                const verseEl = selectionState.value?.selectedVerseEl.peek();
                 selectionState.value?.clearSelectedVerses();
+                handFocusBackTo(verseEl ?? null);
                 return;
               }
-              const { state, verses } = closing;
+              const { state, verses, verseEl } = closing;
               state.selectedVerses.value = state.selectedVerses.value.filter(
                 (verse) => !verses.includes(verse)
               );
+              if (state.selectedVerses.value.length === 0) {
+                handFocusBackTo(verseEl);
+              }
             },
             // Only in the picker, where ✕ and Escape go back a step. Otherwise
             // they're left to the sheet, which slides out before `onClose`.

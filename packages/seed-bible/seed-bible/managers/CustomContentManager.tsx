@@ -1,6 +1,5 @@
 import { computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { v4 as uuid } from "uuid";
-import { PlaylistLinkContent } from "../components/PlaylistLinkContent/PlaylistLinkContent";
 import type { CustomizationsManager } from "./CustomizationsManager";
 import type {
   DiscoverContentResult,
@@ -9,7 +8,6 @@ import type {
 } from "./DiscoverManager";
 import type { TranslationBook } from "./FreeUseBibleAPI";
 import type { LoginManager } from "./LoginManager";
-import type { ModalManager } from "./ModalManager";
 import type { CasualOSManager } from "./OsManager";
 import type { ChatProvider, ChatsManager } from "./ChatsManager";
 import type { ContentClassificationResult } from "./customContent/classify";
@@ -20,6 +18,10 @@ import {
 import {
   ACTIVE_IMPORT_STATUSES,
   MAX_IMPORT_ITEMS,
+  type ContentFeed,
+  type FeedAutoPublish,
+  type FeedEntrySummary,
+  type FeedLookup,
   type ImportItemInput,
   type ImportProgress,
   type PlaylistLookup,
@@ -63,6 +65,7 @@ import {
   type ContentLibraryManifest,
   type ContentSiteSource,
   type ContentReference,
+  CONTENT_RECORD_PREFIX,
 } from "./customContent/schema";
 
 export { ContentLibraryError };
@@ -78,6 +81,11 @@ export interface ContentItemInput {
   author?: string;
   categoryIds: string[];
   references: ContentReference[];
+  /**
+   * `false` opens a video in a pop-up instead of playing it in the reader.
+   * Absent keeps what the item had.
+   */
+  playInline?: boolean;
 }
 
 export type ContentLibraryStatus =
@@ -108,6 +116,18 @@ export interface PlaylistPreview extends Pick<
     /** The library already has this video; it won't be imported again. */
     alreadyInLibrary: boolean;
   })[];
+}
+
+/** A feed looked up before it's added, with the entries the library already has marked. */
+export interface FeedPreview extends Omit<FeedLookup, "entries"> {
+  entries: (FeedEntrySummary & { alreadyInLibrary: boolean })[];
+}
+
+/** How a followed feed treats its new entries. */
+export interface FeedSettings {
+  autoPublish: FeedAutoPublish;
+  /** The category new entries get, or null for none. */
+  categoryId: string | null;
 }
 
 export interface CustomContentManager {
@@ -160,6 +180,25 @@ export interface CustomContentManager {
   ) => Promise<ContentItem>;
   setItemPublished: (id: string, published: boolean) => Promise<void>;
   deleteItem: (id: string) => Promise<void>;
+  /**
+   * Publishes or unpublishes the items with these ids, rebuilding their
+   * chapters together. Publishing leaves out items without passages, which
+   * Discover has nowhere to show. Resolves with how many items changed.
+   */
+  setItemsPublished: (
+    ids: readonly string[],
+    published: boolean
+  ) => Promise<number>;
+  /**
+   * Makes the category the main one of each item, keeping their others;
+   * `null` takes every category off them. Resolves with how many changed.
+   */
+  setItemsCategory: (
+    ids: readonly string[],
+    categoryId: string | null
+  ) => Promise<number>;
+  /** Deletes the items with these ids. Resolves with how many were deleted. */
+  deleteItems: (ids: readonly string[]) => Promise<number>;
   /** Rewrites every chapter record from the items, to repair a publish that stopped partway. */
   rebuildIndex: () => Promise<void>;
   /**
@@ -219,6 +258,33 @@ export interface CustomContentManager {
    */
   importPlaylist: (playlist: PlaylistPreview) => Promise<ImportSummary>;
 
+  /**
+   * The RSS and Atom feeds the open library follows. The import service
+   * checks each about hourly and imports entries it hasn't seen. Empty
+   * without an import service.
+   */
+  feeds: ReadonlySignal<readonly ContentFeed[]>;
+  /**
+   * Looks a feed up from its link, to show its name and entries before
+   * it's added. Throws a `ContentLibraryError` ("not_a_feed",
+   * "feed_unreachable", …) when it can't be read.
+   */
+  findFeed: (url: string) => Promise<FeedPreview>;
+  /**
+   * Follows a looked-up feed. Entries already in the library are never
+   * imported; with `importExisting: false`, neither is anything the feed
+   * holds now, only what it publishes from here on.
+   */
+  addFeed: (
+    preview: FeedPreview,
+    settings: FeedSettings & { importExisting: boolean }
+  ) => Promise<ContentFeed>;
+  updateFeed: (id: string, settings: FeedSettings) => Promise<void>;
+  /** Checks a feed for new entries now, instead of waiting for its next check. */
+  checkFeed: (id: string) => Promise<void>;
+  /** Stops following a feed. Items it already imported stay. */
+  removeFeed: (id: string) => Promise<void>;
+
   /** Chat providers that can suggest categories and passages (they implement `classifyContent`). */
   classifierProviders: ReadonlySignal<readonly ChatProvider[]>;
   /** The open library's chosen provider, while it's registered. */
@@ -255,7 +321,41 @@ export interface AiSuggestionRun {
   stopping?: boolean;
 }
 
-const RECORD_NAME_PREFIX = "seedbible-content-";
+/**
+ * Remembers, per user, the libraries where they've added a feed, so their
+ * app knows to hand the import service each new session key (feeds are
+ * checked with it). Nobody else's key is ever sent unasked.
+ */
+const FEED_OWNER_STORAGE_PREFIX = "seed-bible:content-feed-libraries:";
+
+function readFeedLibraries(userId: string): Set<string> {
+  try {
+    const stored = localStorage.getItem(FEED_OWNER_STORAGE_PREFIX + userId);
+    const parsed: unknown = stored ? JSON.parse(stored) : [];
+    return new Set(
+      Array.isArray(parsed)
+        ? parsed.filter((v): v is string => typeof v === "string")
+        : []
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function writeFeedLibraries(userId: string, records: Set<string>): void {
+  try {
+    if (records.size === 0) {
+      localStorage.removeItem(FEED_OWNER_STORAGE_PREFIX + userId);
+    } else {
+      localStorage.setItem(
+        FEED_OWNER_STORAGE_PREFIX + userId,
+        JSON.stringify([...records])
+      );
+    }
+  } catch {
+    // Best effort: without it, the key is handed over when the editor opens.
+  }
+}
 const DEFAULT_IMPORT_POLL_MS = 3000;
 
 /**
@@ -321,14 +421,13 @@ export function createCustomContentManager(deps: {
     DiscoverManager,
     "registerDiscoverProvider" | "registerContentType"
   >;
-  modals: Pick<ModalManager, "openModal">;
   /** Chat providers registered by extensions; ones with `classifyContent` can suggest categories and passages. */
   chats: Pick<ChatsManager, "providers">;
   /** The import worker. Without one, bulk import is off and publishing happens in the browser. */
   importService?: ContentImportService | null;
   importPollMs?: number;
 }): CustomContentManager {
-  const { os, login, customizations, discover, modals, chats } = deps;
+  const { os, login, customizations, discover, chats } = deps;
   const importService = deps.importService ?? null;
   const importPollMs = deps.importPollMs ?? DEFAULT_IMPORT_POLL_MS;
   const store = storeFor(os);
@@ -340,6 +439,7 @@ export function createCustomContentManager(deps: {
   const items = signal<readonly ContentItem[]>([]);
   const importProgress = signal<ImportProgress | null>(null);
   const siteImport = signal<SiteImport | null>(null);
+  const feeds = signal<readonly ContentFeed[]>([]);
   const pendingWrites = signal(0);
   const isSaving = computed(() => pendingWrites.value > 0);
   // Bumped after the owner publishes, so their own Discover picks it up.
@@ -660,6 +760,7 @@ export function createCustomContentManager(deps: {
     manifest.value = null;
     chapterIndex.value = null;
     items.value = [];
+    feeds.value = [];
     try {
       const [loadedManifest, loadedIndex, loadedItems] = await Promise.all([
         readLibraryManifest(store, record),
@@ -702,6 +803,7 @@ export function createCustomContentManager(deps: {
       } catch (error) {
         console.warn("Couldn't check for a running content import:", error);
       }
+      await loadFeeds(record, { resumePaused: true });
     }
   };
 
@@ -716,6 +818,8 @@ export function createCustomContentManager(deps: {
     manifest.value = null;
     chapterIndex.value = null;
     items.value = [];
+    feeds.value = [];
+    feedWatchGeneration++;
   };
 
   // Signing out (or in as someone else) closes the library, so the last
@@ -742,7 +846,7 @@ export function createCustomContentManager(deps: {
           "Sign in and open a Custom Branding to create a content library."
         );
       }
-      const record = `${RECORD_NAME_PREFIX}${uuid()}`;
+      const record = `${CONTENT_RECORD_PREFIX}${uuid()}`;
       // A shared customization's library belongs to its studio too, which
       // only the studio's admins may add records to.
       const createdRecord = customization.studioId
@@ -935,6 +1039,12 @@ export function createCustomContentManager(deps: {
         ...(before?.mediaUrl && before.url === url
           ? { mediaUrl: before.mediaUrl }
           : {}),
+        // Only the opt-out is stored; playing inline is the default. Like the
+        // embedded video, it was chosen for the old link, so a new one drops it.
+        ...((input.playInline ??
+          (before?.url === url ? before.playInline : undefined)) === false
+          ? { playInline: false }
+          : {}),
         ...(before?.origin ? { origin: before.origin } : {}),
         createdAt: before?.createdAt ?? now,
         updatedAt: now,
@@ -1015,25 +1125,40 @@ export function createCustomContentManager(deps: {
   /** Items saved at once by a change to many of them. */
   const PARALLEL_ITEM_WRITES = 6;
 
-  const cleanupTitles = async (): Promise<number> => {
+  /**
+   * Changes many items: each shows the change at once, they're saved a few
+   * at a time, and their chapters are rebuilt together afterwards. `change`
+   * gives the item as it should be, or the same object to leave it alone.
+   * It runs again on the item as it is when its turn to save comes, so an
+   * edit made meanwhile isn't lost, which means it must give back the same
+   * object for an item it has already changed. An item that fails to save
+   * goes back to how it was, and the first failure is thrown once the rest
+   * are saved. Resolves with how many items changed.
+   */
+  const changeItems = async (
+    ids: readonly string[] | null,
+    change: (item: ContentItem, library: ContentLibraryManifest) => ContentItem,
+    options: {
+      /**
+       * Leave an item the owner changed after this change was shown, instead
+       * of applying the change on top. A one-item publish or category pick
+       * made while a group action waits its turn is the newer choice.
+       */
+      keepNewer?: boolean;
+    } = {}
+  ): Promise<number> => {
     const { record, keys, count, failure } = await queueWrite(async () => {
       const { record, current, all } = requireOpen();
-      const clean = (item: ContentItem): ContentItem => {
-        const title = trimSiteName(
-          item.title,
-          [current.defaultAuthor],
-          item.url
-        );
-        return title === item.title
-          ? item
-          : { ...item, title, updatedAt: Date.now() };
-      };
+      const wanted = ids ? new Set(ids) : null;
       const changed = all.flatMap((before) => {
-        const after = clean(before);
+        if (wanted && !wanted.has(before.id)) {
+          return [];
+        }
+        const after = change(before, current);
         return after === before ? [] : [{ before, after }];
       });
-      // Shown at once, so an item published meanwhile is published with its
-      // cleaned title rather than putting the old one back.
+      // Shown at once, so an item published meanwhile is published with
+      // this change rather than putting the old item back.
       for (const { after } of changed) {
         putItem(record, after.id, after);
       }
@@ -1045,16 +1170,21 @@ export function createCustomContentManager(deps: {
             inItemOrder(after.id, async () => {
               // The item as it is now, in case it changed since.
               const latest = items.value.find((it) => it.id === after.id);
-              if (!latest) {
+              if (
+                !latest ||
+                (options.keepNewer &&
+                  latest !== after &&
+                  latest.updatedAt >= after.updatedAt)
+              ) {
                 return;
               }
-              const cleaned = clean(latest);
+              const saved = change(latest, current);
               try {
                 assertStored(
                   await store.recordData(
                     record,
-                    contentItemAddress(cleaned.id),
-                    cleaned,
+                    contentItemAddress(saved.id),
+                    saved,
                     CONTENT_ITEM_MARKER
                   ),
                   "save the item"
@@ -1065,10 +1195,10 @@ export function createCustomContentManager(deps: {
                 }
                 throw error;
               }
-              if (cleaned !== latest) {
-                putItem(record, cleaned.id, cleaned);
+              if (saved !== latest) {
+                putItem(record, saved.id, saved);
               }
-              for (const key of publishedChapterKeys(cleaned)) {
+              for (const key of affectedChapterKeys(before, saved)) {
                 keys.add(key);
               }
             })
@@ -1081,6 +1211,106 @@ export function createCustomContentManager(deps: {
         }
       }
       return { record, keys, count: changed.length, failure };
+    });
+    if (keys.size > 0) {
+      await schedulePublish(record, { keys });
+    }
+    if (failure !== null) {
+      throw failure;
+    }
+    return count;
+  };
+
+  const cleanupTitles = (): Promise<number> =>
+    changeItems(null, (item, library) => {
+      const title = trimSiteName(item.title, [library.defaultAuthor], item.url);
+      return title === item.title
+        ? item
+        : { ...item, title, updatedAt: Date.now() };
+    });
+
+  const setItemsPublished = (
+    ids: readonly string[],
+    published: boolean
+  ): Promise<number> =>
+    changeItems(
+      ids,
+      (item) =>
+        (item.status === "published") === published ||
+        // Discover has nowhere to show an item without passages.
+        (published && item.references.length === 0)
+          ? item
+          : withDefaultAuthor({
+              ...item,
+              status: published ? "published" : "draft",
+              updatedAt: Date.now(),
+            }),
+      { keepNewer: true }
+    );
+
+  const setItemsCategory = async (
+    ids: readonly string[],
+    categoryId: string | null
+  ): Promise<number> => {
+    const { current } = requireOpen();
+    if (
+      categoryId !== null &&
+      !current.categories.some((category) => category.id === categoryId)
+    ) {
+      throw new ContentLibraryError(
+        "unknown_category",
+        "That category isn't in this library."
+      );
+    }
+    return changeItems(
+      ids,
+      (item) => {
+        const next = categoryId
+          ? [categoryId, ...item.categoryIds.filter((id) => id !== categoryId)]
+          : [];
+        return next.length === item.categoryIds.length &&
+          next.every((id, i) => id === item.categoryIds[i])
+          ? item
+          : { ...item, categoryIds: next, updatedAt: Date.now() };
+      },
+      { keepNewer: true }
+    );
+  };
+
+  const deleteItems = async (ids: readonly string[]): Promise<number> => {
+    const { record, keys, count, failure } = await queueWrite(async () => {
+      const { record, all } = requireOpen();
+      const wanted = new Set(ids);
+      const doomed = all.filter((item) => wanted.has(item.id));
+      const keys = new Set<string>();
+      let count = 0;
+      let failure: unknown = null;
+      for (let i = 0; i < doomed.length; i += PARALLEL_ITEM_WRITES) {
+        const results = await Promise.allSettled(
+          doomed.slice(i, i + PARALLEL_ITEM_WRITES).map((before) =>
+            inItemOrder(before.id, async () => {
+              const erased = await store.eraseData(
+                record,
+                contentItemAddress(before.id)
+              );
+              if (!erased.success && erased.errorCode !== "data_not_found") {
+                assertStored(erased, "delete the item");
+              }
+              putItem(record, before.id, null);
+              count++;
+              for (const key of affectedChapterKeys(before, undefined)) {
+                keys.add(key);
+              }
+            })
+          )
+        );
+        for (const result of results) {
+          if (result.status === "rejected" && failure === null) {
+            failure = result.reason;
+          }
+        }
+      }
+      return { record, keys, count, failure };
     });
     if (keys.size > 0) {
       await schedulePublish(record, { keys });
@@ -1416,6 +1646,251 @@ export function createCustomContentManager(deps: {
     };
   };
 
+  // --- Following feeds ---
+
+  const requireImportService = (): ContentImportService => {
+    if (!importService) {
+      throw new ContentLibraryError(
+        "import_unavailable",
+        "Importing isn't set up on this server."
+      );
+    }
+    return importService;
+  };
+
+  /** Notes whether the signed-in user added any of this library's feeds. */
+  const rememberFeedOwnership = (
+    record: string,
+    list: readonly ContentFeed[]
+  ): void => {
+    const userId = login.userId.peek();
+    if (!userId) {
+      return;
+    }
+    const libraries = readFeedLibraries(userId);
+    const had = libraries.has(record);
+    const has = list.some((feed) => feed.mine);
+    if (had !== has) {
+      if (has) {
+        libraries.add(record);
+      } else {
+        libraries.delete(record);
+      }
+      writeFeedLibraries(userId, libraries);
+    }
+  };
+
+  const setFeedsIfOpen = (record: string, list: readonly ContentFeed[]) => {
+    if (recordName.value === record) {
+      feeds.value = list;
+      rememberFeedOwnership(record, list);
+    }
+  };
+
+  /**
+   * Loads the open library's feeds. With `resumePaused`, a feed of the
+   * owner's that paused because its sign-in ended gets the current one.
+   */
+  const loadFeeds = async (
+    record: string,
+    options: { resumePaused?: boolean } = {}
+  ): Promise<void> => {
+    const key = os.sessionKey.value;
+    if (!importService || !key) {
+      return;
+    }
+    try {
+      let list = await importService.listFeeds(key, record);
+      if (
+        options.resumePaused &&
+        list.some((feed) => feed.mine && feed.status === "paused_signin")
+      ) {
+        await importService.updateFeedSession(key);
+        lastHandedKey = key;
+        list = await importService.listFeeds(key, record);
+      }
+      setFeedsIfOpen(record, list);
+      if (list.some((feed) => feed.importing)) {
+        watchFeeds(record);
+      }
+    } catch (error) {
+      console.warn("Couldn't load the library's feeds:", error);
+    }
+  };
+
+  let feedWatchGeneration = 0;
+  /** Feeds asked to check, by id, with when each was last checked before asking. */
+  const awaitedChecks = new Map<string, number | null>();
+  const FEED_WATCH_TICKS = 200;
+
+  /**
+   * Polls the library's feeds while a check the owner asked for is due or
+   * an import of new entries runs, reloading the items once it's done.
+   */
+  const watchFeeds = (record: string): void => {
+    const generation = ++feedWatchGeneration;
+    const watching = () =>
+      generation === feedWatchGeneration && recordName.value === record;
+    const landed = () =>
+      feeds.value.map((feed) => feed.lastImport?.at ?? 0).join(",");
+    void (async () => {
+      let seen = landed();
+      for (let tick = 0; tick < FEED_WATCH_TICKS; tick++) {
+        await new Promise((resolve) => setTimeout(resolve, importPollMs));
+        const key = os.sessionKey.value;
+        if (!watching() || !importService || !key) {
+          return;
+        }
+        try {
+          const list = await importService.listFeeds(key, record);
+          if (!watching()) {
+            return;
+          }
+          setFeedsIfOpen(record, list);
+          for (const feed of list) {
+            if (
+              awaitedChecks.has(feed.id) &&
+              feed.lastCheckedAt !== awaitedChecks.get(feed.id)
+            ) {
+              awaitedChecks.delete(feed.id);
+            }
+          }
+          // A finished import moves its feed's `lastImport` on.
+          const now = landed();
+          const importing = list.some((feed) => feed.importing);
+          if (now !== seen) {
+            seen = now;
+            await reloadItems(record);
+          }
+          if (
+            !importing &&
+            ![...awaitedChecks.keys()].some((id) =>
+              list.some((feed) => feed.id === id)
+            )
+          ) {
+            return;
+          }
+        } catch (error) {
+          console.warn("Couldn't check on the library's feeds:", error);
+        }
+      }
+    })();
+  };
+
+  const findFeed = async (url: string): Promise<FeedPreview> => {
+    const service = requireImportService();
+    requireOpen();
+    const lookup = await service.lookUpFeed(requireSessionKey(), url.trim());
+    const inLibrary = new Set(
+      requireOpen()
+        .all.map((item) => normalizeContentUrl(item.url))
+        .filter(Boolean)
+    );
+    return {
+      ...lookup,
+      entries: lookup.entries.map((entry) => ({
+        ...entry,
+        alreadyInLibrary: inLibrary.has(normalizeContentUrl(entry.url)),
+      })),
+    };
+  };
+
+  const addFeed = async (
+    preview: FeedPreview,
+    settings: FeedSettings & { importExisting: boolean }
+  ): Promise<ContentFeed> => {
+    const service = requireImportService();
+    const { record, all } = requireOpen();
+    const key = requireSessionKey();
+    // Checked again: the library may have changed since the lookup.
+    const inLibrary = new Set(
+      all.map((item) => normalizeContentUrl(item.url)).filter(Boolean)
+    );
+    const skipUrls = preview.entries
+      .filter(
+        (entry) =>
+          !settings.importExisting ||
+          inLibrary.has(normalizeContentUrl(entry.url))
+      )
+      .map((entry) => entry.url);
+    const added = await service.addFeed(key, {
+      contentRecordName: record,
+      url: preview.url,
+      autoPublish: settings.autoPublish,
+      categoryId: settings.categoryId,
+      ...(skipUrls.length ? { skipUrls } : {}),
+    });
+    lastHandedKey = key;
+    awaitedChecks.set(added.id, added.lastCheckedAt);
+    setFeedsIfOpen(record, [
+      ...feeds.value.filter((feed) => feed.id !== added.id),
+      added,
+    ]);
+    watchFeeds(record);
+    return added;
+  };
+
+  const replaceFeed = (record: string, next: ContentFeed) => {
+    setFeedsIfOpen(
+      record,
+      feeds.value.map((feed) => (feed.id === next.id ? next : feed))
+    );
+  };
+
+  const updateFeed = async (
+    id: string,
+    settings: FeedSettings
+  ): Promise<void> => {
+    const service = requireImportService();
+    const { record } = requireOpen();
+    replaceFeed(
+      record,
+      await service.updateFeed(requireSessionKey(), id, settings)
+    );
+  };
+
+  const checkFeed = async (id: string): Promise<void> => {
+    const service = requireImportService();
+    const { record } = requireOpen();
+    const next = await service.checkFeed(requireSessionKey(), id);
+    awaitedChecks.set(id, next.lastCheckedAt);
+    replaceFeed(record, next);
+    watchFeeds(record);
+  };
+
+  const removeFeed = async (id: string): Promise<void> => {
+    const service = requireImportService();
+    const { record } = requireOpen();
+    await service.removeFeed(requireSessionKey(), id);
+    awaitedChecks.delete(id);
+    setFeedsIfOpen(
+      record,
+      feeds.value.filter((feed) => feed.id !== id)
+    );
+  };
+
+  // Feeds are checked with the session key of whoever added them, and the
+  // app replaces its key about weekly, which ends the old one. So a user
+  // who has added feeds hands each new key over as soon as it arrives.
+  let lastHandedKey: string | null = null;
+  effect(() => {
+    const key = os.sessionKey.value;
+    const userId = login.userId.value;
+    if (
+      !importService ||
+      !key ||
+      !userId ||
+      key === lastHandedKey ||
+      readFeedLibraries(userId).size === 0
+    ) {
+      return;
+    }
+    lastHandedKey = key;
+    importService.updateFeedSession(key).catch((error: unknown) => {
+      console.warn("Couldn't hand the feeds the new sign-in:", error);
+    });
+  });
+
   // --- Suggesting categories and passages ---
 
   const classifierProviders = computed(() =>
@@ -1688,19 +2163,6 @@ export function createCustomContentManager(deps: {
 
   // --- Reading: Discover for the active Customization's library ---
 
-  const openEntry = (entry: ContentChapterEntry): void => {
-    modals.openModal({
-      id: `custom-content-${entry.itemId}`,
-      title: entry.title,
-      content: () => (
-        <PlaylistLinkContent
-          url={entry.mediaUrl ?? entry.url}
-          title={entry.title}
-        />
-      ),
-    });
-  };
-
   /** One page of a chapter's entries; empty when it can't be read. */
   const readChapterPage = async (
     record: string,
@@ -1784,7 +2246,10 @@ export function createCustomContentManager(deps: {
             reference: entry.reference,
             author: entry.author,
             image: entry.image,
-            onClick: () => openEntry(entry),
+            media: {
+              url: entry.mediaUrl ?? entry.url,
+              playInline: entry.playInline,
+            },
           };
         });
       },
@@ -1853,6 +2318,12 @@ export function createCustomContentManager(deps: {
     pickSitePages,
     findPlaylist,
     importPlaylist,
+    feeds,
+    findFeed,
+    addFeed,
+    updateFeed,
+    checkFeed,
+    removeFeed,
     openLibrary,
     closeLibrary,
     createLibrary,
@@ -1864,6 +2335,9 @@ export function createCustomContentManager(deps: {
     saveItem,
     setItemPublished,
     deleteItem,
+    setItemsPublished,
+    setItemsCategory,
+    deleteItems,
     rebuildIndex,
     cleanupTitles,
     importEntries,

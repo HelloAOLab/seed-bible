@@ -7,7 +7,10 @@ import { highlightKey } from "@packages/seed-bible/seed-bible/managers/YourConte
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { StoredHighlight } from "@packages/seed-bible/seed-bible/managers/HighlightsManager";
-import type { Save } from "@packages/seed-bible/seed-bible/managers/SavesManager";
+import type {
+  PlaylistSave,
+  Save,
+} from "@packages/seed-bible/seed-bible/managers/SavesManager";
 import {
   createBookmarksManager,
   type Bookmark,
@@ -20,6 +23,7 @@ import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/Logi
 import type { Playlist } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
 import type { ContentLoadStatus } from "@packages/seed-bible/seed-bible/managers/YourContentManager";
 import type { GalleryPhoto } from "@packages/seed-bible/seed-bible/managers/UserGalleryManager";
+import { createPublishedExtensionsManager } from "@packages/seed-bible/seed-bible/managers/PublishedExtensionsManager";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { LIGHT_THEME } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
@@ -178,9 +182,20 @@ function bookmark(
 }
 
 interface StateOptions {
+  /** Records under `extension-sets/` in the user's record. */
+  publishedSets?: { address: string; data: unknown }[];
+  /** Holds the published-extensions listing until `releasePublishedList`. */
+  holdPublishedList?: boolean;
+  /** Makes listing the published extensions fail. */
+  publishedListError?: Error;
+  /** Makes erasing a published set fail with this error code. */
+  publishedEraseError?: string;
   annotations?: Annotation[];
   highlights?: StoredHighlight[];
   saves?: Save[];
+  playlistSaves?: PlaylistSave[];
+  /** Ids of saved playlists whose playlist was found deleted. */
+  unavailablePlaylistSaves?: string[];
   /** The save folders, in order. Defaults to just "My Saves". */
   saveCategories?: string[];
   /** The bookmarks the records server holds when the screen's user signs in. */
@@ -409,8 +424,37 @@ function createState(options: StateOptions = {}) {
     }
   });
   const closePane = vi.fn();
+  // Published extensions run on the real manager, with the records server
+  // faked under it.
+  let releasePublishedList = () => {};
+  const publishedListReleased = options.holdPublishedList
+    ? new Promise<void>((resolve) => {
+        releasePublishedList = resolve;
+      })
+    : Promise.resolve();
+  const listDataWithPrefix = vi.fn(async () => {
+    if (options.holdPublishedList) await publishedListReleased;
+    if (options.publishedListError) throw options.publishedListError;
+    return options.publishedSets ?? [];
+  });
+  const eraseData = vi.fn(async () =>
+    options.publishedEraseError
+      ? { success: false, errorCode: options.publishedEraseError }
+      : { success: true }
+  );
+  const eraseFile = vi.fn(async () => ({ success: true }));
+  const publishedExtensions = createPublishedExtensionsManager({
+    os: { listDataWithPrefix, eraseData, eraseFile } as never,
+    login: login as unknown as LoginManager,
+    navigation: {
+      basePath: "",
+      currentUrl: signal(new URL("https://seedbible.org/")),
+    } as never,
+    recordsEndpoint: "https://records.example.com",
+  });
 
   const state = {
+    publishedExtensions,
     yourContent: {
       query,
       filter,
@@ -447,12 +491,16 @@ function createState(options: StateOptions = {}) {
     },
     saves: {
       saves: signal(options.saves ?? []),
+      playlistSaves: signal(options.playlistSaves ?? []),
       categories: signal(
         (options.saveCategories ?? ["My Saves"]).map((name) => ({ name }))
       ),
       expandedCategories: signal([]),
       removeSave: removeSave,
       removeSaveFromCategory,
+      checkPlaylistSave: vi.fn(),
+      isPlaylistSaveUnavailable: (id: string) =>
+        (options.unavailablePlaylistSaves ?? []).includes(id),
     },
     bookmarks,
     playlists: {
@@ -463,7 +511,7 @@ function createState(options: StateOptions = {}) {
       deletePlaylist: vi.fn(async () => {}),
     },
     modals: { openModal, closeModal },
-    app: { toast },
+    app: { toast, isMinimalEmbed: signal(false), siteName: signal("") },
     annotations: {
       deleteAnnotationAndRefresh,
       loadVisibleAnnotationsForChapter: vi.fn(
@@ -492,6 +540,7 @@ function createState(options: StateOptions = {}) {
       getDefaultTranslation: () => "BSB",
     },
     panes: { closePane },
+    customizationEditorBack: signal(null),
   } as unknown as SeedBibleState;
 
   return {
@@ -521,6 +570,10 @@ function createState(options: StateOptions = {}) {
     query,
     filter,
     syncPhotos,
+    listDataWithPrefix,
+    releasePublishedList: () => releasePublishedList(),
+    eraseData,
+    eraseFile,
     loadCustomizations,
     removeCustomization,
     getTranslationBooks,
@@ -541,6 +594,26 @@ function customization(id: string, name: string): SeedBibleCustomization {
   } as unknown as SeedBibleCustomization;
 }
 
+/** A set as `seed-bible-extension-scripts publish` writes it. */
+function publishedSet(id: string, title: string, description = "") {
+  return {
+    address: `extension-sets/${id}`,
+    data: {
+      id,
+      extensions: [
+        {
+          url: `https://files.example.com/${id}.js`,
+          meta: {
+            id,
+            version: "1.2.0",
+            translations: { en: { title, description } },
+          },
+        },
+      ],
+    },
+  };
+}
+
 function photo(
   id: string,
   overrides: Partial<GalleryPhoto> = {}
@@ -558,6 +631,7 @@ describe("YourContentPane", () => {
   let onOpenPassage: Mock<(target: unknown) => void>;
   let onOpenAnnotationThread: Mock<(annotation: unknown) => void>;
   let onPlayPlaylist: Mock<(playlist: unknown) => void>;
+  let onOpenSavedPlaylist: Mock<(save: unknown) => void>;
   let onEditPlaylist: Mock<(playlist: unknown) => void>;
   let onEditAnnotation: Mock<(annotation: unknown) => void>;
   let onCreatePlaylist: Mock<() => void>;
@@ -573,6 +647,7 @@ describe("YourContentPane", () => {
     onOpenPassage = vi.fn((_target: unknown) => {});
     onOpenAnnotationThread = vi.fn((_annotation: unknown) => {});
     onPlayPlaylist = vi.fn((_playlist: unknown) => {});
+    onOpenSavedPlaylist = vi.fn((_save: unknown) => {});
     onEditPlaylist = vi.fn((_playlist: unknown) => {});
     onEditAnnotation = vi.fn((_annotation: unknown) => {});
     onCreatePlaylist = vi.fn(() => {});
@@ -599,6 +674,7 @@ describe("YourContentPane", () => {
           onOpenPassage={onOpenPassage}
           onOpenAnnotationThread={onOpenAnnotationThread}
           onPlayPlaylist={onPlayPlaylist}
+          onOpenSavedPlaylist={onOpenSavedPlaylist}
           onEditPlaylist={onEditPlaylist}
           onEditAnnotation={onEditAnnotation}
           onCreatePlaylist={onCreatePlaylist}
@@ -874,7 +950,7 @@ describe("YourContentPane", () => {
       );
     });
 
-    it("says what will show up under the Branding chip when there is none", () => {
+    it("says what will show up under the Branding filter when there is none", () => {
       const { state, filter } = createState({ saves: [save("b1")] });
       filter.value = "branding";
       renderPane(state);
@@ -1069,7 +1145,7 @@ describe("YourContentPane", () => {
         .map((el) => el.textContent)
         .join(" | ");
 
-    it("says how to place one when the Bookmarks chip has none", async () => {
+    it("says how to place one when the Bookmarks filter has none", async () => {
       const { state, filter } = createState({ saves: [save("s1")] });
       filter.value = "bookmarks";
       await renderWithBookmarks(state);
@@ -1155,6 +1231,19 @@ describe("YourContentPane", () => {
 
       expect(getBookmarksRecord).not.toHaveBeenCalled();
       expect(rows()).toHaveLength(0);
+    });
+
+    it("shows the bookmarks a signed-out visitor made on this device", async () => {
+      const { state } = createState({ userId: null });
+      await act(async () => {
+        await state.bookmarks.createBookmark(
+          { name: "Sermon prep", colorId: "orange" },
+          { translationId: "BSB", bookId: "JHN", chapterNumber: 3 }
+        );
+      });
+      await renderWithBookmarks(state);
+
+      expect(names()).toEqual(["Sermon prep"]);
     });
 
     it("asks before deleting a bookmark, then deletes it", async () => {
@@ -1362,7 +1451,7 @@ describe("YourContentPane", () => {
       expect(tileSrcs()).toHaveLength(4);
     });
 
-    it("says what will show up under the Images chip when there are none", () => {
+    it("says what will show up under the Images filter when there are none", () => {
       const { state, filter } = createState({ saves: [save("b1")] });
       filter.value = "images";
       renderPane(state);
@@ -1384,6 +1473,266 @@ describe("YourContentPane", () => {
     });
   });
 
+  describe("published extensions", () => {
+    const rowTitles = () =>
+      Array.from(
+        container.querySelectorAll(
+          ".sb-content-extension .sb-discover-item-title"
+        )
+      ).map((el) => el.textContent);
+
+    /** Lets the list the pane asked for on open arrive. */
+    const settle = () => act(async () => {});
+
+    const openRowMenu = () => {
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            ".sb-content-extension .sb-context-menu-button"
+          )!
+          .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      return Array.from(
+        document.body.querySelectorAll<HTMLElement>(".sb-context-menu-item")
+      );
+    };
+
+    const choose = (label: string) => {
+      const item = openRowMenu().find((el) => el.textContent?.includes(label));
+      if (!item) throw new Error(`${label} was not in the menu.`);
+      act(() => {
+        item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+    };
+
+    it("lists the extensions the user has published, with their version", async () => {
+      const { state, listDataWithPrefix } = createState({
+        publishedSets: [
+          publishedSet("verse-art", "Verse Art", "Turns verses into art"),
+        ],
+      });
+      renderPane(state);
+      await settle();
+
+      expect(listDataWithPrefix).toHaveBeenCalledWith(
+        "user-1",
+        "extension-sets/"
+      );
+      expect(sectionTitles()).toContain("Extensions");
+      expect(rowTitles()).toEqual(["Verse Art"]);
+      expect(
+        container.querySelector(".sb-content-extension")?.textContent
+      ).toContain("Turns verses into art");
+      expect(
+        container.querySelector(".sb-content-extension")?.textContent
+      ).toContain("Version 1.2.0");
+    });
+
+    it("does not look for or show published extensions when signed out", async () => {
+      const { state, listDataWithPrefix } = createState({
+        userId: null,
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      expect(listDataWithPrefix).not.toHaveBeenCalled();
+      expect(sectionTitles()).not.toContain("Extensions");
+    });
+
+    it("matches a search against an extension's title and description", async () => {
+      const { state, query } = createState({
+        publishedSets: [
+          publishedSet("verse-art", "Verse Art", "Turns verses into art"),
+          publishedSet("maps", "Bible Maps", "Places on a map"),
+        ],
+      });
+      renderPane(state);
+      await settle();
+
+      act(() => {
+        query.value = "verses into";
+      });
+      expect(rowTitles()).toEqual(["Verse Art"]);
+
+      act(() => {
+        query.value = "maps";
+      });
+      expect(rowTitles()).toEqual(["Bible Maps"]);
+    });
+
+    it("shares a link that offers to install the extension, without a reading session", async () => {
+      const writeText = vi.fn(async (_text: string) => {});
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText },
+        configurable: true,
+      });
+      const { state, openModal, toast } = createState({
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      choose("Share");
+      const sheet = renderOpenedModal(openModal);
+      expect(sheet.textContent).not.toContain("session");
+
+      await act(async () => {
+        Array.from(sheet.querySelectorAll<HTMLButtonElement>("button"))
+          .find((button) => button.textContent?.includes("Share a link"))!
+          .click();
+      });
+
+      const shared = new URL(writeText.mock.calls[0]![0]);
+      expect(shared.searchParams.get("extensionSet")).toBe(
+        "https://records.example.com/api/v2/records/data?recordName=user-1&address=extension-sets%2Fverse-art"
+      );
+      expect(shared.searchParams.get("autoinstall-verse-art")).toBe("true");
+      await settle();
+      expect(toast).toHaveBeenCalledWith("Extension link copied to clipboard");
+    });
+
+    it("asks before unpublishing, then erases the set and removes the row", async () => {
+      const { state, openModal, eraseData, eraseFile } = createState({
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      choose("Unpublish");
+      const dialog = renderOpenedModal(openModal);
+      expect(eraseData).not.toHaveBeenCalled();
+      expect(dialog.textContent).toContain(
+        'Unpublish "Verse Art"? Its link will stop working'
+      );
+
+      await confirmDelete(dialog);
+
+      expect(eraseData).toHaveBeenCalledWith(
+        "user-1",
+        "extension-sets/verse-art"
+      );
+      expect(eraseFile).toHaveBeenCalledWith(
+        "user-1",
+        "https://files.example.com/verse-art.js"
+      );
+      expect(sectionTitles()).not.toContain("Extensions");
+    });
+
+    it("says so and keeps the extension when it can't be unpublished", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { state, openModal, toast } = createState({
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+        publishedEraseError: "not_authorized",
+      });
+      renderPane(state);
+      await settle();
+
+      choose("Unpublish");
+      await confirmDelete(renderOpenedModal(openModal));
+
+      expect(toast).toHaveBeenCalledWith("Couldn't unpublish the extension.");
+      expect(rowTitles()).toEqual(["Verse Art"]);
+    });
+
+    it("says what will show up under the Extensions chip when there are none", async () => {
+      const { state, filter } = createState({ saves: [save("b1")] });
+      filter.value = "extensions";
+      renderPane(state);
+      await settle();
+
+      expect(
+        container.querySelector(".sb-content-status")?.textContent
+      ).toContain("Extensions you publish to your account");
+    });
+
+    it("under All, waits for the list before saying there's nothing", async () => {
+      const { state, releasePublishedList, listDataWithPrefix } = createState({
+        holdPublishedList: true,
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      const status = container.querySelector(".sb-content-status");
+      expect(status?.textContent).toContain("Gathering your content");
+      expect(container.textContent).not.toContain("will show up here");
+
+      await act(async () => {
+        releasePublishedList();
+        await listDataWithPrefix.mock.results[0]!.value;
+      });
+
+      expect(rowTitles()).toEqual(["Verse Art"]);
+      expect(container.textContent).not.toContain("Gathering your content");
+    });
+
+    it("under All, doesn't hold up other content while the list loads", async () => {
+      const { state } = createState({
+        holdPublishedList: true,
+        saves: [save("b1")],
+      });
+      renderPane(state);
+      await settle();
+
+      expect(sectionTitles()).toEqual(["Saves"]);
+      expect(container.textContent).not.toContain("Gathering your content");
+    });
+
+    it("under All, says the list couldn't load and offers to try again", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { state, listDataWithPrefix } = createState({
+        publishedListError: new Error("offline"),
+        saves: [save("b1")],
+      });
+      renderPane(state);
+      await settle();
+
+      expect(container.textContent).toContain(
+        "Couldn't load your published extensions."
+      );
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(".sb-content-retry")!
+          .click();
+      });
+      expect(listDataWithPrefix).toHaveBeenCalledTimes(2);
+    });
+
+    it("labels the menu item Unpublish, since it breaks the link for everyone", async () => {
+      const { state } = createState({
+        publishedSets: [publishedSet("verse-art", "Verse Art")],
+      });
+      renderPane(state);
+      await settle();
+
+      const labels = openRowMenu().map((item) => item.textContent);
+      expect(labels.some((label) => label?.includes("Unpublish"))).toBe(true);
+      expect(labels.some((label) => label?.includes("Delete"))).toBe(false);
+    });
+
+    it("says the list couldn't load, rather than that there are none, and retries", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { state, filter, listDataWithPrefix } = createState({
+        publishedListError: new Error("offline"),
+      });
+      filter.value = "extensions";
+      renderPane(state);
+      await settle();
+
+      const status = container.querySelector(".sb-content-status");
+      expect(status?.textContent).toContain(
+        "Couldn't load your published extensions."
+      );
+      expect(status?.textContent).not.toContain("will show up here");
+
+      await act(async () => {
+        status!.querySelector<HTMLButtonElement>(".sb-content-retry")!.click();
+      });
+      expect(listDataWithPrefix).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("leaves out sections the user has nothing in", () => {
     const { state } = createState({ saves: [save("b1")] });
     renderPane(state);
@@ -1391,9 +1740,10 @@ describe("YourContentPane", () => {
     expect(sectionTitles()).toEqual(["Saves"]);
   });
 
-  it("tells a user with nothing yet what will show up here", () => {
+  it("tells a user with nothing yet what will show up here", async () => {
     const { state } = createState();
     renderPane(state);
+    await act(async () => {});
 
     expect(
       container.querySelector(".sb-content-status")?.textContent
@@ -1422,19 +1772,24 @@ describe("YourContentPane", () => {
     expect(load).toHaveBeenLastCalledWith({ force: true });
   });
 
-  it("narrows to one section when a chip is picked", () => {
+  it("narrows to one section when a filter is picked from the dropdown", () => {
     const { state, filter } = createState({
       annotations: [annotation("a", "<p>note</p>")],
       saves: [save("b1")],
     });
     renderPane(state);
 
-    const chips = Array.from(
-      container.querySelectorAll(".sb-filter-pill")
-    ) as HTMLButtonElement[];
-    const savesChip = chips.find((c) => c.textContent === "Saves")!;
+    const dropdown = container.querySelector<HTMLSelectElement>(
+      ".sb-content-filters select"
+    );
+    if (!dropdown) throw new Error("The filter dropdown did not render.");
+    expect(dropdown.getAttribute("aria-label")).toBe("Filter your content");
+    expect(Array.from(dropdown.options).map((o) => o.textContent)).toContain(
+      "Saves"
+    );
     act(() => {
-      savesChip.click();
+      dropdown.value = "saves";
+      dropdown.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
     expect(filter.value).toBe("saves");
@@ -1481,7 +1836,7 @@ describe("YourContentPane", () => {
     expect(sectionTitles()).toEqual(["Annotations"]);
   });
 
-  it("says so when a search matches nothing", () => {
+  it("says so when a search matches nothing", async () => {
     const { state, query } = createState({
       saves: [save("b1")],
     });
@@ -1490,6 +1845,7 @@ describe("YourContentPane", () => {
     act(() => {
       query.value = "nothing here";
     });
+    await act(async () => {});
 
     expect(
       container.querySelector(".sb-content-status")?.textContent
@@ -1617,12 +1973,13 @@ describe("YourContentPane", () => {
       ).not.toContain("Nothing matches");
     });
 
-    it("says nothing matches once the read has finished", () => {
+    it("says nothing matches once the read has finished", async () => {
       const { state, query } = createState({
         highlights: [highlight("JHN", "green", 3, 16)],
         isReadingHighlightVerseText: false,
       });
       search(state, query, "nothing like this");
+      await act(async () => {});
 
       expect(
         container.querySelector(".sb-content-status")?.textContent
@@ -1699,6 +2056,157 @@ describe("YourContentPane", () => {
       expect(folders()).toEqual([
         { name: "My Saves", saves: ["Psalm 23:1"] },
         { name: "Sermon prep", saves: ["Psalm 23:1"] },
+      ]);
+    });
+
+    function playlistSave(
+      id: string,
+      title: string,
+      createdAt: number
+    ): PlaylistSave {
+      return {
+        id,
+        type: "playlist",
+        playlistRecordName: "someone-else",
+        playlistId: `pl-${id}`,
+        title,
+        heroImageUrl: null,
+        createdAt,
+        categories: ["My Saves"],
+      };
+    }
+
+    it("lists saved playlists after a folder's passages, newest saved first", () => {
+      const { state } = createState({
+        saves: [save("a", 1)],
+        playlistSaves: [
+          playlistSave("older", "Advent week 1", 1761998400000),
+          playlistSave("newer", "Lent week 1", 1762084800000),
+        ],
+      });
+      renderPane(state);
+
+      expect(folders()).toEqual([
+        {
+          name: "My Saves",
+          saves: ["Psalm 23:1", "Lent week 1", "Advent week 1"],
+        },
+      ]);
+      const metas = Array.from(
+        container.querySelectorAll(".sb-content-save-meta")
+      ).map((meta) => meta.textContent);
+      expect(metas.slice(1)).toEqual(["Nov 02", "Nov 01"]);
+    });
+
+    it("marks saved playlists apart from saved passages with an icon", () => {
+      const { state } = createState({
+        saves: [save("a", 1)],
+        playlistSaves: [playlistSave("older", "Advent week 1", 1761998400000)],
+      });
+      renderPane(state);
+
+      const cards = Array.from(
+        container.querySelectorAll<HTMLButtonElement>(".sb-content-save")
+      );
+      expect(
+        cards.map((card) => [
+          card.querySelector(".sb-content-save-name")?.textContent,
+          card.querySelector('[role="img"]')?.getAttribute("aria-label") ??
+            null,
+          !!card.querySelector(".sb-content-save-icon"),
+        ])
+      ).toEqual([
+        ["Psalm 23:1", null, true],
+        ["Advent week 1", "Playlist", true],
+      ]);
+    });
+
+    it("opens a saved playlist's page", () => {
+      const advent = playlistSave("older", "Advent week 1", 1761998400000);
+      const { state } = createState({ playlistSaves: [advent] });
+      renderPane(state);
+
+      act(() => {
+        (
+          container.querySelector(".sb-content-save") as HTMLButtonElement
+        ).click();
+      });
+
+      expect(onOpenSavedPlaylist).toHaveBeenCalledWith(advent);
+    });
+
+    it("asks for each saved playlist it shows to be checked", () => {
+      const advent = playlistSave("older", "Advent week 1", 1761998400000);
+      const { state } = createState({ playlistSaves: [advent] });
+      renderPane(state);
+
+      expect(state.saves.checkPlaylistSave).toHaveBeenCalledWith(advent);
+    });
+
+    it("says a deleted playlist is no longer available, and doesn't open it", () => {
+      const { state } = createState({
+        playlistSaves: [
+          playlistSave("gone", "Advent week 1", 1761998400000),
+          playlistSave("here", "Lent week 1", 1762084800000),
+        ],
+        unavailablePlaylistSaves: ["gone"],
+      });
+      renderPane(state);
+
+      const cards = Array.from(
+        container.querySelectorAll<HTMLButtonElement>(".sb-content-save")
+      );
+      expect(
+        cards.map((card) => [
+          card.querySelector(".sb-content-save-meta")?.textContent,
+          card.disabled,
+        ])
+      ).toEqual([
+        ["Nov 02", false],
+        ["No longer available", true],
+      ]);
+      act(() => {
+        cards[1]!.click();
+      });
+      expect(onOpenSavedPlaylist).not.toHaveBeenCalled();
+    });
+
+    it("finds a saved playlist by its title", () => {
+      const { state, query } = createState({
+        saves: [save("a", 1)],
+        playlistSaves: [
+          playlistSave("older", "Advent week 1", 1761998400000),
+          playlistSave("newer", "Lent week 1", 1762084800000),
+        ],
+      });
+      renderPane(state);
+
+      act(() => {
+        query.value = "advent";
+      });
+
+      expect(folders()).toEqual([
+        { name: "My Saves", saves: ["Advent week 1"] },
+      ]);
+    });
+
+    it("finds an untitled saved playlist by the name its card shows", () => {
+      const untitled = {
+        ...playlistSave("untitled", "", 1761998400000),
+        title: null,
+      };
+      const { state, query } = createState({
+        saves: [save("a", 1)],
+        playlistSaves: [untitled],
+      });
+      renderPane(state);
+
+      act(() => {
+        query.value = "untitled";
+      });
+
+      expect(folders()).toEqual([
+        { name: "My Saves", saves: ["Untitled playlist"] },
       ]);
     });
 
@@ -1964,18 +2472,19 @@ describe("YourContentPane", () => {
     });
   };
 
-  it("puts the Create button ahead of the filter chips", () => {
+  it("puts the Create button ahead of the filter dropdown", () => {
     const { state } = createState();
     renderPane(state);
 
     const create = container.querySelector(".sb-content-create");
-    const chips = container.querySelector(".sb-filter-pills-row");
-    if (!create || !chips) throw new Error("The toolbar did not render.");
+    const dropdown = container.querySelector(".sb-content-filters select");
+    if (!create || !dropdown) throw new Error("The toolbar did not render.");
     expect(create.querySelector(".sb-button-label")?.textContent).toBe(
       "Create"
     );
     expect(
-      create.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING
+      create.compareDocumentPosition(dropdown) &
+        Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });
 
@@ -2306,7 +2815,7 @@ describe("YourContentPane", () => {
     });
   });
 
-  // A chip for a section with nothing in it used to render nothing at all:
+  // A filter for a section with nothing in it used to render nothing at all:
   // the empty message counted every section, and the other sections still
   // had content.
   it("says a chosen section is empty even when other sections aren't", () => {
@@ -2665,7 +3174,7 @@ describe("YourContentPane", () => {
       expect(planRows()).toHaveLength(4);
     });
 
-    it("says the plans section is empty when that chip is chosen", () => {
+    it("says the plans section is empty when that filter is chosen", () => {
       const { state, filter } = createState({ saves: [save("b1")] });
       renderPane(state);
 
@@ -2709,6 +3218,7 @@ describe("YourContentPane save options", () => {
           onOpenPassage={vi.fn()}
           onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}
@@ -2809,6 +3319,7 @@ describe("YourContentPane save options", () => {
           onOpenPassage={vi.fn()}
           onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}
@@ -2862,6 +3373,7 @@ describe("YourContentPane save options", () => {
           onOpenPassage={onOpenPassage}
           onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}
@@ -2908,6 +3420,7 @@ describe("YourContentPane clearing a highlight", () => {
           onOpenPassage={vi.fn()}
           onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}
@@ -3004,6 +3517,7 @@ describe("YourContentPane clearing a highlight", () => {
           onOpenPassage={onOpenPassage}
           onOpenAnnotationThread={vi.fn()}
           onPlayPlaylist={vi.fn()}
+          onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
           onCreatePlaylist={vi.fn()}

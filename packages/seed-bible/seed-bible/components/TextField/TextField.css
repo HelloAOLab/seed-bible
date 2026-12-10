@@ -9,6 +9,7 @@
    - `--sb-text-input-background`: the fill (none by default, so it sits on
      whatever surface is behind it).
    - `--sb-text-input-border-color`: the border when not focused.
+   - `--sb-text-input-hover-border-color`: the border under a mouse pointer.
    - `--sb-text-input-focus-color`: the border and ring while focused.
    - `--sb-text-input-radius`: the corners (the shared medium radius).
    - `--sb-text-input-font-family`: the typeface (the surrounding one).
@@ -68,7 +69,10 @@
       :disabled,
       [aria-invalid="true"]
     ) {
-    border-color: color-mix(in srgb, var(--sb-font-color), transparent 45%);
+    border-color: var(
+      --sb-text-input-hover-border-color,
+      color-mix(in srgb, var(--sb-font-color), transparent 45%)
+    );
   }
 }
 

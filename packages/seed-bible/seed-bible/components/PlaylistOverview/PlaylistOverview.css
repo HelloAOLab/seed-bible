@@ -20,9 +20,16 @@
 
 .sb-playlist-page-header-actions {
   flex-shrink: 0;
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 0.25rem;
+}
+
+/* A saved playlist's star is tinted like a saved chapter's in the reader. */
+.sb-icon-button.sb-playlist-page-save-saved {
+  --sb-icon-button-color: var(--sb-primary-color);
+  color: var(--sb-icon-button-color);
 }
 
 /* The title sits beside the back button in the page's direction, and a long
@@ -41,6 +48,23 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* The title as the page's heading, under the cover: it wraps onto as many
+   lines as it needs instead of being cut off like the header title of the
+   finished page. Two classes, to outrank that header title's rules. */
+.sb-playlist-page-title.sb-playlist-page-heading {
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--sb-font-size-22);
+  line-height: 1.25;
+}
+
+.sb-playlist-page-title.sb-playlist-page-heading > span {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .sb-playlist-page-body {
@@ -87,12 +111,19 @@
 
 .sb-playlist-page-footer {
   flex-shrink: 0;
+  display: flex;
+  gap: 0.5rem;
   padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--sb-divider-color);
 }
 
 .sb-playlist-page-start {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
+}
+
+.sb-playlist-page-start-secondary {
+  flex-shrink: 0;
 }
 
 /* Wider than a phone, the pane runs under the app's floating navigation bar

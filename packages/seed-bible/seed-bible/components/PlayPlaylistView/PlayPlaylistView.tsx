@@ -1,12 +1,22 @@
 import { useState } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { TabsManager } from "../../managers/TabsManager";
-import type { PlaylistManager } from "../../managers/PlaylistManager";
+import {
+  isRecordedPlaylist,
+  type PlaylistManager,
+} from "../../managers/PlaylistManager";
 import type { ModalManager } from "../../managers/ModalManager";
 import { useDragReorder } from "../useDragReorder";
 import "../visuallyHidden.inline.css";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { Spinner } from "../Spinner/Spinner";
+import { IconButton } from "../IconButton/IconButton";
+import {
+  openSaveModalForPlaylist,
+  SaveStarIcon,
+  savePlaylistLabel,
+} from "../Tabs/Tabs";
+import { openPlaylistShareModal } from "../Discover/PlaylistRow";
 import {
   PlaylistOverview,
   PlaylistStepRow,
@@ -23,10 +33,14 @@ interface PlayPlaylistViewProps {
  * The list of steps of the playlist that's playing, shown in the Discover
  * pane: the same overview as the playlist's own page, with each step opening
  * it, a drag handle to reorder it, and the current step highlighted. On a
- * phone, where this fills the screen, Continue Reading goes back to the step.
+ * phone, where this fills the screen, Continue Reading goes back to the step,
+ * and Start over goes to the first one.
+ * The header has the page's save star and Share, since the reader's own are
+ * hidden while a playlist plays. A queue with no stored playlist behind it,
+ * like a reading plan's day, has nothing to save or link to.
  */
 export function PlayPlaylistView(props: PlayPlaylistViewProps) {
-  const { playlists, tabs } = props;
+  const { playlists, tabs, state } = props;
   const { t } = useI18n();
 
   // Reading `.value` during render subscribes the component to updates.
@@ -56,6 +70,10 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
 
   const currentIndex = playing.currentIndex.value;
   const playlist = playing.playlists.value[0];
+  const saveTarget = playlist && isRecordedPlaylist(playlist) ? playlist : null;
+  const isSaved = saveTarget
+    ? state.saves.isPlaylistSaved(saveTarget.recordName, saveTarget.id)
+    : false;
 
   // Resolve verse book IDs to full book names using the selected tab's loaded
   // translation, when available. Falls back to the raw book ID otherwise.
@@ -85,6 +103,35 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
         }
         backLabel={t("close-playlist", { defaultValue: "Close playlist" })}
         onBack={() => playlists.goBackFromPlayingView()}
+        headerActions={
+          saveTarget ? (
+            <>
+              <IconButton
+                size="lg"
+                className={`sb-playlist-page-back sb-playlist-page-save${
+                  isSaved ? " sb-playlist-page-save-saved" : ""
+                }`}
+                icon={<SaveStarIcon isSaved={isSaved} size={24} />}
+                label={savePlaylistLabel(t, isSaved)}
+                onClick={() => openSaveModalForPlaylist(state, saveTarget)}
+              />
+              <IconButton
+                size="lg"
+                className="sb-playlist-page-back sb-playlist-page-share"
+                icon="share"
+                label={t("share", { defaultValue: "Share" })}
+                onClick={() =>
+                  openPlaylistShareModal({
+                    playlist: saveTarget,
+                    playlists,
+                    modals: props.modals,
+                    app: state.app,
+                  })
+                }
+              />
+            </>
+          ) : null
+        }
         titleAccessory={
           playlists.openingPlayback.value ? <Spinner size="1rem" /> : null
         }
@@ -102,6 +149,17 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
                 }),
                 onClick: () =>
                   playlists.openQueueItem(Math.max(currentIndex, 0)),
+              }
+            : null
+        }
+        // As on the playlist's page: once past the first step, a way back to it.
+        secondaryAction={
+          playlists.isMobile.value && currentIndex > 0
+            ? {
+                label: t("playlist-page-start-over", {
+                  defaultValue: "Start over",
+                }),
+                onClick: () => playlists.openQueueItem(0),
               }
             : null
         }
