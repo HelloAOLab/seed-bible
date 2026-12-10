@@ -10,7 +10,6 @@ import {
   type BibleReadingState,
   type BibleSelectedVerse,
   type ReadingPosition,
-  getDiscoverPanelContent,
 } from "../managers/BibleReadingManager";
 import {
   buildReadingPath,
@@ -962,16 +961,10 @@ function getDefaultQuickToolbarTools(
           </CustomizableIcon>
         );
       },
-      isVisible: (c) => {
-        if (
-          c.app?.isMobile?.value ||
-          c.app?.isDiscoverOpen?.value ||
-          !c.settings.settings.value.discoveredContent.showContent
-        ) {
-          return false;
-        }
-        return getDiscoverPanelContent(c.readingState, c.annotations).hasAny;
-      },
+      isVisible: (c) =>
+        !c.app?.isMobile?.value &&
+        !c.app?.isDiscoverOpen?.value &&
+        c.settings.settings.value.discoveredContent.showContent,
       onSelect: (c) => {
         c.readingState.discoverContentPanelInline.value =
           !c.readingState.discoverContentPanelInline.value;

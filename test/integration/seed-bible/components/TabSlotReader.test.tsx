@@ -1687,13 +1687,15 @@ describe("TabSlotReader integration", () => {
       expect(panel).not.toBeNull();
     });
 
-    it("renders nothing when there is nothing discovered for the chapter", () => {
+    it("still shows the panel, with its search box, when there is nothing discovered for the chapter", () => {
       const { slot, readingState } = createFixture();
       const state = createDesktopState();
 
       renderTabSlotReader(slot, readingState, state, container);
 
-      expect(container.querySelector(".sb-discover-content-panel")).toBeNull();
+      expect(
+        container.querySelector(".sb-discover-content-panel .sb-dcp-search")
+      ).not.toBeNull();
     });
 
     it("hides the panel while the full Discover pane is open and brings it back when it closes", () => {

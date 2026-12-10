@@ -1960,5 +1960,7 @@
   "your-content-empty-extensions": "Extensions you publish to your account will show up here.",
   "published-extensions-load-failed": "Couldn't load your published extensions. Please try again.",
   "unpublish": "Unpublish",
-  "app-version-native": "v{{version}} · build {{build}} · {{commit}}"
+  "app-version-native": "v{{version}} · build {{build}} · {{commit}}",
+  "discover-search-placeholder": "Search verses, notes, and more",
+  "search-results": "Search results"
 }

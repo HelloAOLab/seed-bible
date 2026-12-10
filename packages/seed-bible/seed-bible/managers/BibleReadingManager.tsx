@@ -1094,15 +1094,12 @@ export function hasAnyDiscoverResults(
 export interface DiscoverPanelContent {
   hasAnnotations: boolean;
   showAnnotations: boolean;
-  hasDiscoverResults: boolean;
-  hasAny: boolean;
   showHiddenContentWarning: boolean;
 }
 
 /**
- * What the discover content panel has to show for the reading state's current
- * chapter. Both the panel and its quick-tool toggle read this, so they can't
- * disagree about whether there is anything to show.
+ * Which notes and warnings the discover content panel has to show for the
+ * reading state's current chapter.
  */
 export function getDiscoverPanelContent(
   readingState: BibleReadingState,
@@ -1124,7 +1121,6 @@ export function getDiscoverPanelContent(
       : 0;
   const showAnnotations = hasAnnotations || pendingAnnotationChanges > 0;
 
-  const hasDiscoverResults = hasAnyDiscoverResults(readingState);
   const showHiddenContentWarning =
     readingState.hasHiddenDiscoveredContent.value &&
     !readingState.userDismissedHiddenContentWarning.value;
@@ -1132,9 +1128,7 @@ export function getDiscoverPanelContent(
   return {
     hasAnnotations,
     showAnnotations,
-    hasDiscoverResults,
     showHiddenContentWarning,
-    hasAny: showAnnotations || hasDiscoverResults || showHiddenContentWarning,
   };
 }
 

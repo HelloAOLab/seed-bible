@@ -56,6 +56,12 @@
   flex-shrink: 0;
 }
 
+/* ── Search ── */
+
+.sb-dcp-search {
+  flex-shrink: 0;
+}
+
 /* ── Filter pills ── */
 .sb-dcp-filters {
   --sb-filter-pills-font-size: var(--sb-font-size-12);

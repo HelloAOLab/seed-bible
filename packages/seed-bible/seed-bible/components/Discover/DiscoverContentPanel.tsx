@@ -37,6 +37,11 @@ import {
 } from "../BibleReader/readerViewport";
 import { Button } from "../Button/Button";
 import { FilterPills } from "../FilterPills/FilterPills";
+import { SearchBar } from "../SearchBar/SearchBar";
+import {
+  SearchResultsList,
+  useReaderSearch,
+} from "../SearchResults/ReaderSearch";
 
 type FilterKey =
   | "all"
@@ -337,19 +342,22 @@ function SharedSessionHint(props: { onDismiss: () => void }) {
 /**
  * Discover content for one reading tab — the reader's and their friends'
  * notes (annotations), discovered cross references/study notes and content —
- * behind a header and filter chips. Comes in two variants:
+ * behind a header, a search box and filter chips. Typing in the search box
+ * swaps the chapter's content for search results until the box is emptied
+ * or a result is opened. Comes in two variants:
  *
  * - `compact`: rendered by BibleReader once per visible tab, beside the
  *   scripture text or below it (the "discover-content-panel" quick tool picks
- *   which). Hides itself entirely when there's no tab or nothing to show for
- *   the chapter, and omits the notes section when the chapter has no notes and
- *   nothing waiting to sync. Its "+ Create" button creates an annotation.
+ *   which). Hides itself when there's no tab; for a chapter with nothing to
+ *   show it's just the header and search box. Search results open in its own
+ *   tab, and its "+ Create" button creates an annotation.
  * - `full`: the Discover side pane's main view (see DiscoverPane). The pane is
  *   opened without its own header, so this one carries the close button and
  *   always renders: without a tab it shows a hint to select one, and for a
  *   chapter with nothing to show, the empty notes section's "Create a note"
- *   prompt stands in as the empty state. Adds friends' playlists (with their
- *   own chip), and its "+ Create" button offers a playlist as well as an
+ *   prompt stands in as the empty state. Opening a search result closes the
+ *   pane, so the passage can be read. Adds friends' playlists (with their own
+ *   chip), and its "+ Create" button offers a playlist as well as an
  *   annotation.
  */
 export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
@@ -372,6 +380,12 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   const { t } = useI18n();
 
   const activeFilter = useSignal<FilterKey>("all");
+
+  const search = useReaderSearch(state, {
+    tab: props.tab,
+    onOpen: props.variant === "full" ? props.onClose : undefined,
+  });
+  const searching = search.query.value.trim().length > 0;
 
   useSignalEffect(() => {
     const target = state.discover.scrollToVerse.value;
@@ -457,7 +471,23 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
           }
           onClose={props.variant === "full" ? props.onClose : undefined}
         />
-        {content}
+        <SearchBar
+          variant="panel"
+          className="sb-dcp-search"
+          value={search.query.value}
+          onInput={search.setQuery}
+          onKeyDown={search.handleKeyDown}
+          placeholder={t("discover-search-placeholder", {
+            defaultValue: "Search verses, notes, and more",
+          })}
+        />
+        {searching ? (
+          <div className="sb-discover-content-panel-scroll">
+            <SearchResultsList search={search} />
+          </div>
+        ) : (
+          content
+        )}
       </div>
     );
     // The wrapper only exists for BibleReader's layout, which sizes and
@@ -471,8 +501,8 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   };
 
   // Out of the side pane, the compact panel just steps aside when there's
-  // nothing to show. The full panel holds the pane's only header and close
-  // button, so it always renders, with a hint in place of the content.
+  // no tab. The full panel holds the pane's only header and close button, so
+  // it always renders, with a hint in place of the content.
   if (!tab) {
     return variant === "full"
       ? panel(
@@ -481,7 +511,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
       : null;
   }
 
-  const { hasAnnotations, showAnnotations, hasAny, showHiddenContentWarning } =
+  const { hasAnnotations, showAnnotations, showHiddenContentWarning } =
     getDiscoverPanelContent(tab.readingState, state.annotations);
 
   // Only the full panel shows friends' playlists: they aren't tied to the
@@ -489,10 +519,6 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   const hasFriendPlaylists =
     props.variant === "full" &&
     friendPlaylistGroups(state.friends, state.playlists).length > 0;
-
-  if (!hasAny && variant !== "full") {
-    return null;
-  }
 
   const hasCrossReferences =
     tab.readingState.discoveredCrossReferences.value.flatMap(
@@ -528,13 +554,14 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   // content turned off (a shared session) there's nothing to wait for, since
   // whatever arrives stays hidden.
   const isDiscovering =
-    variant === "full" &&
     tab.readingState.showDiscoveredContent.value &&
     tab.readingState.isDiscovering.value;
 
   // The full panel never renders empty: when the chapter has nothing else to
   // show, not even behind a filter chip, the notes section's "Create a note"
-  // prompt stands in as its empty state.
+  // prompt stands in as its empty state. The compact panel keeps just its
+  // search box then: it's server-rendered, where discovery never runs, so a
+  // prompt there would vanish again as the page hydrates and starts it.
   const showNotesAsEmptyState =
     variant === "full" &&
     !isDiscovering &&
@@ -727,7 +754,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
             </div>
           )}
 
-        {f === "all" && !hasVisibleUnderAll && (
+        {f === "all" && showFilters && !hasVisibleUnderAll && (
           <DiscoverEmpty
             text={t("discover-choose-filter-hint", {
               defaultValue:

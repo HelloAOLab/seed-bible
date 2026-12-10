@@ -414,9 +414,9 @@ describe("FloatingReaderPanels search results", () => {
   }
 
   const titles = () =>
-    Array.from(
-      container.querySelectorAll(".sb-floating-search-result-ref")
-    ).map((el) => el.textContent);
+    Array.from(container.querySelectorAll(".sb-search-result-ref")).map(
+      (el) => el.textContent
+    );
 
   it("lists every provider's results under headings, books and verses first", async () => {
     await openSearch([
@@ -471,7 +471,7 @@ describe("FloatingReaderPanels search results", () => {
 
     expect(
       Array.from(
-        container.querySelectorAll(".sb-floating-search-section-title")
+        container.querySelectorAll(".sb-search-results-section-title")
       ).map((el) => el.textContent)
     ).toEqual(["Books", "Verses", "Sermons"]);
     expect(titles()).toEqual(["John 3", "John 3:16", "Born again"]);
@@ -511,11 +511,11 @@ describe("FloatingReaderPanels search results", () => {
   /** Section heading -> whether its results are laid out as a grid. */
   const sectionLayouts = () =>
     Object.fromEntries(
-      Array.from(container.querySelectorAll(".sb-floating-search-section")).map(
+      Array.from(container.querySelectorAll(".sb-search-results-section")).map(
         (section) => [
-          section.querySelector(".sb-floating-search-section-title")!
+          section.querySelector(".sb-search-results-section-title")!
             .textContent,
-          section.querySelector(".sb-floating-search-results-grid") !== null,
+          section.querySelector(".sb-search-results-grid") !== null,
         ]
       )
     );
@@ -698,8 +698,7 @@ describe("FloatingReaderPanels search results", () => {
     await waitFor(() => titles().length === 2);
     expect(titles()).toEqual(["John 3:16", "Born again"]);
     expect(
-      container.querySelector(".sb-floating-search-result-highlighted")
-        ?.textContent
+      container.querySelector(".sb-search-result-highlighted")?.textContent
     ).toContain("Born again");
 
     press(input, "Enter");

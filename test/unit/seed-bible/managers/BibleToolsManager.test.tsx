@@ -1616,7 +1616,7 @@ describe("createBibleToolsManager", () => {
   });
 
   describe("discover-content-panel quick tool", () => {
-    it("is invisible when there are no discovered results", () => {
+    it("is visible on desktop even when the chapter has nothing to show, since the panel always holds search", () => {
       const manager = createBibleToolsManager(testBranding);
       const context = createQuickToolContext();
 
@@ -1625,38 +1625,8 @@ describe("createBibleToolsManager", () => {
         .find((t) => t.id === "discover-content-panel");
 
       expect(tool).toBeDefined();
-      expect(tool?.visible.value).toBe(false);
-    });
-
-    it("is visible when there are discovered cross references, study notes, or content", () => {
-      const manager = createBibleToolsManager(testBranding);
-
-      for (const overrides of [
-        { discoveredCrossReferences: [{ providerId: "p1", results: [{}] }] },
-        { discoveredStudyNotes: [{ providerId: "p1", results: [{}] }] },
-        { discoveredContent: [{ providerId: "p1", results: [{}] }] },
-      ]) {
-        const tool = manager
-          .getQuickTools(createQuickToolContext(overrides))
-          .find((t) => t.id === "discover-content-panel");
-
-        expect(tool?.visible.value).toBe(true);
-      }
-    });
-
-    it("is visible when the chapter has annotations, even with no discovered results", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext({
-        annotationsForChapter: [{ id: "ann-1" }],
-      });
-
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
       expect(tool?.visible.value).toBe(true);
     });
-
     it("is hidden on mobile even when there are discovered results or annotations", () => {
       const manager = createBibleToolsManager(testBranding);
       const context = createQuickToolContext({
@@ -1727,20 +1697,6 @@ describe("createBibleToolsManager", () => {
 
       settings.value = { discoveredContent: { showContent: false } };
       expect(resolveTool()?.visible.value).toBe(false);
-    });
-
-    it("is visible when the chapter only has pending annotation changes", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext({
-        pendingAnnotationChangesForChapter: 3,
-      });
-
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
-      expect(tool).toBeDefined();
-      expect(tool?.visible.value).toBe(true);
     });
   });
 
