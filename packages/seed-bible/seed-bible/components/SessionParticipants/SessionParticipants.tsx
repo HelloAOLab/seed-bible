@@ -381,12 +381,17 @@ export function TabSessionParticipants({
           defaultValue: "Show participants",
         })}
         title={t("show-participants", { defaultValue: "Show participants" })}
-        onClick={() => {
+        onClick={(event) => {
+          // The same toggle can be on screen once per shared-session tab.
+          const scope =
+            event.currentTarget.closest<HTMLElement>(
+              ".sb-pane-shell, .sb-pane-reader"
+            ) ?? document;
           setTabParticipantsListExpanded(true);
           // The collapsed button unmounts; move focus to the Hide button that
           // appears in the expanded state.
           requestAnimationFrame(() => {
-            document
+            scope
               .querySelector<HTMLElement>(".sb-tab-participants-collapse")
               ?.focus({ preventScroll: true });
           });
@@ -417,7 +422,11 @@ export function TabSessionParticipants({
           aria-expanded="true"
           icon="expand_less"
           label={t("hide-participants", { defaultValue: "Hide participants" })}
-          onClick={() => {
+          onClick={(event) => {
+            const scope =
+              (event.currentTarget as HTMLElement).closest<HTMLElement>(
+                ".sb-pane-shell, .sb-pane-reader"
+              ) ?? document;
             setTabParticipantsListExpanded(false);
             // The expanded list unmounts; return focus to the collapsed toggle.
             // A ref can't be used here because the collapsed button is in a
@@ -425,7 +434,7 @@ export function TabSessionParticipants({
             // one for the expanded → collapsed branch swap, one for DOM settle.
             requestAnimationFrame(() => {
               requestAnimationFrame(() => {
-                document
+                scope
                   .querySelector<HTMLElement>(".sb-tab-participants-toggle")
                   ?.focus({ preventScroll: true });
               });

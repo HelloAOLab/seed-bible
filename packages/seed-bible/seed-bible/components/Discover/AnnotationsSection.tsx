@@ -287,6 +287,7 @@ function AnnotationItem(props: {
     repliedTo,
   } = props;
   const { t, language } = useI18n();
+  const itemRef = useRef<HTMLDivElement>(null);
 
   const replyAuthorIds = [
     ...new Set(
@@ -296,6 +297,7 @@ function AnnotationItem(props: {
 
   return (
     <div
+      ref={itemRef}
       className="sb-annotation-item"
       data-annotation-id={annotation.id}
       // Focused by a "Replied to" link that jumps here.
@@ -409,8 +411,11 @@ function AnnotationItem(props: {
               // Record the IDs of the notes next to this one. IDs rather than
               // elements, because the whole group (and its DOM nodes) goes
               // when its last note is deleted.
+              // Searched within this note's own panel: the same note can be on
+              // screen in more than one panel, and focus must stay in this one.
+              const scope = findPanelScope(itemRef.current);
               const allItems = Array.from(
-                document.querySelectorAll<HTMLElement>("[data-annotation-id]")
+                scope.querySelectorAll<HTMLElement>("[data-annotation-id]")
               );
               const idx = allItems.findIndex(
                 (el) => el.dataset.annotationId === annotation.id
@@ -437,19 +442,17 @@ function AnnotationItem(props: {
                     requestAnimationFrame(() => {
                       const focusById = (id: string | null) =>
                         id
-                          ? document.querySelector<HTMLElement>(
+                          ? scope.querySelector<HTMLElement>(
                               `[data-annotation-id="${id}"] .sb-annotation-item-menu`
                             )
                           : null;
                       (
                         focusById(nextId) ??
                         focusById(prevId) ??
-                        document.querySelector<HTMLElement>(
+                        scope.querySelector<HTMLElement>(
                           ".sb-discover-empty-action"
                         ) ??
-                        document.querySelector<HTMLElement>(
-                          ".sb-dcp-create-btn"
-                        )
+                        scope.querySelector<HTMLElement>(".sb-dcp-create-btn")
                       )?.focus({ preventScroll: true });
                     });
                   },
@@ -466,6 +469,19 @@ function AnnotationItem(props: {
       ) : null}
     </div>
   );
+}
+
+/**
+ * The nearest ancestor of `from` that also holds the panel's Create button,
+ * i.e. the one panel this list belongs to. Falls back to the whole page.
+ */
+function findPanelScope(from: HTMLElement | null): ParentNode {
+  let node = from?.parentElement ?? null;
+  while (node) {
+    if (node.querySelector(".sb-dcp-create-btn")) return node;
+    node = node.parentElement;
+  }
+  return document;
 }
 
 const FLASHED_CLASS = "sb-annotation-item--highlighted";

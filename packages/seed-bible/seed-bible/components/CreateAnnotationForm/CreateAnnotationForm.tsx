@@ -249,9 +249,17 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
             noteBtn.focus({ preventScroll: true });
             return;
           }
-          // Save: toolbar gone but the annotated verse number is now focusable
+          // Save: toolbar gone but the annotated verse number is now focusable.
+          // Search only the tab the note was started from: with two tabs open,
+          // the same verse number exists in both.
+          const scope: ParentNode =
+            (returnFocus.tabId
+              ? document.querySelector(
+                  `[data-tab-id="${CSS.escape(returnFocus.tabId)}"]`
+                )
+              : null) ?? document;
           for (const vn of verseNums) {
-            const annotatedNum = document.querySelector<HTMLElement>(
+            const annotatedNum = scope.querySelector<HTMLElement>(
               `[data-verse-number="${vn}"] .sb-verse-number-annotated`
             );
             if (annotatedNum) {

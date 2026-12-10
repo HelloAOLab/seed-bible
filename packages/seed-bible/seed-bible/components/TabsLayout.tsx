@@ -893,6 +893,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     <div
       className={`sb-pane-reader${isCompactReader ? " sb-pane-reader-mobile" : ""}`}
       ref={slotScrollerRefCallback}
+      data-tab-id={tab.id}
     >
       <BibleReader
         currentSlot={slot}

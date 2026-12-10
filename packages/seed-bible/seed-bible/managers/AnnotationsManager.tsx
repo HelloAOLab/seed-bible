@@ -239,7 +239,7 @@ export interface AnnotationsManager {
   readonly editorReturnFocus:
     | { kind: "create" }
     | { kind: "row"; id: string }
-    | { kind: "verse-toolbar" }
+    | { kind: "verse-toolbar"; tabId?: string }
     | null;
 
   /**
@@ -1616,7 +1616,7 @@ export function createAnnotationsManager(
   let editorReturnFocus:
     | { kind: "create" }
     | { kind: "row"; id: string }
-    | { kind: "verse-toolbar" }
+    | { kind: "verse-toolbar"; tabId?: string }
     | null = null;
 
   const rememberViewBeforeEditing = () => {
@@ -1779,7 +1779,7 @@ export function createAnnotationsManager(
       // drives isVerseToolbarVisible to false), so by the time the form mounts
       // the trigger button is gone and document.activeElement is already body.
       // Store a kind the form can use to re-query the right element on close.
-      editorReturnFocus = { kind: "verse-toolbar" };
+      editorReturnFocus = { kind: "verse-toolbar", tabId: tab.id };
     }
     rememberViewBeforeEditing();
     discover.view.value = "create_annotation";
