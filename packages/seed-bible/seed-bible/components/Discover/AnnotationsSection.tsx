@@ -3,6 +3,7 @@ import "./DiscoverPane.css";
 import { effect, useSignal } from "@preact/signals";
 import { lazy, Suspense } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { rowFocusRequest } from "./rowFocusRequest";
 import type { ComponentChildren, JSX } from "preact";
 import { useI18n } from "../../i18n/I18nManager";
 import type { TabsManager, ReaderTab } from "../../managers/TabsManager";
@@ -289,6 +290,20 @@ function AnnotationItem(props: {
   const { t, language } = useI18n();
   const itemRef = useRef<HTMLDivElement>(null);
 
+  // Returning from the note editor: this row's ⋮ button takes focus once the
+  // row is on screen, however long the list took to rebuild.
+  const wantsFocus = rowFocusRequest.value === annotation.id;
+  useEffect(() => {
+    if (!wantsFocus) return;
+    const row = itemRef.current;
+    const menu = row?.querySelector<HTMLElement>(".sb-annotation-item-menu");
+    if (!row || !menu) return;
+    // The ⋮ is hidden until the row is hovered or focused, and a hidden button
+    // can't take focus, so show it for the moment focus moves in.
+    focusRowMenu(row, menu);
+    rowFocusRequest.value = null;
+  }, [wantsFocus]);
+
   const replyAuthorIds = [
     ...new Set(
       replies.flatMap((reply) => (reply.data.userId ? [reply.data.userId] : []))
@@ -446,9 +461,15 @@ function AnnotationItem(props: {
                               `[data-annotation-id="${id}"] .sb-annotation-item-menu`
                             )
                           : null;
+                      const menu = focusById(nextId) ?? focusById(prevId);
+                      const row = menu?.closest<HTMLElement>(
+                        "[data-annotation-id]"
+                      );
+                      if (menu && row) {
+                        focusRowMenu(row, menu);
+                        return;
+                      }
                       (
-                        focusById(nextId) ??
-                        focusById(prevId) ??
                         scope.querySelector<HTMLElement>(
                           ".sb-discover-empty-action"
                         ) ??
@@ -469,6 +490,18 @@ function AnnotationItem(props: {
       ) : null}
     </div>
   );
+}
+
+/**
+ * Focuses a note's ⋮ button. The button is hidden until its row is hovered or
+ * focused, and a hidden button can't take focus, so the row is marked to show
+ * it for the moment focus moves in (see `data-focus-returning` in
+ * DiscoverPane.css).
+ */
+function focusRowMenu(row: HTMLElement, menu: HTMLElement) {
+  row.setAttribute("data-focus-returning", "");
+  menu.focus({ preventScroll: true });
+  requestAnimationFrame(() => row.removeAttribute("data-focus-returning"));
 }
 
 /**

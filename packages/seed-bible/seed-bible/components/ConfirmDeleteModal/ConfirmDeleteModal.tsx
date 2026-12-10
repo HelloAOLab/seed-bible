@@ -1,4 +1,5 @@
 import { signal } from "@preact/signals";
+import { useEffect, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type {
   ModalContentProps,
@@ -46,6 +47,13 @@ function ConfirmDeleteModalContent(
   const { id, message, onConfirm, failedMessage, toast, onClose } = props;
   const { t } = useI18n();
   const isDeleting = deletingIds.value.has(id);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  // Cancel is the safe answer, so it gets focus, not Delete. This runs after
+  // the dialog's own layout effect, which would otherwise focus the dialog.
+  useEffect(() => {
+    cancelRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const confirm = async () => {
     if (deletingIds.peek().has(id)) {
@@ -69,6 +77,7 @@ function ConfirmDeleteModalContent(
       <div className="sb-confirm-delete-actions">
         <Button
           variant="secondary"
+          buttonRef={cancelRef}
           className="sb-session-settings-cancel"
           onClick={onClose}
           disabled={isDeleting}

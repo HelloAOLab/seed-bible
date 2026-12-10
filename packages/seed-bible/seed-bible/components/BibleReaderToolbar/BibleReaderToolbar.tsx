@@ -367,6 +367,7 @@ function MoreMenu(props: MoreMenuProps) {
               key={item.id}
               type="button"
               className="sb-more-menu-item"
+              data-tool-id={item.id}
               onClick={item.onClick}
               disabled={item.disabled}
               role="menuitem"
@@ -1618,6 +1619,45 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   // item prev/next arrows so they don't fight the playlist's own navigation.
   const playingPlaylist = useComputed(
     () => props.state.playlists.playing.value
+  );
+  // The playlist's Previous or Next that last had focus. At the first or last
+  // step it turns disabled, which drops focus to the page, so focus moves to
+  // the nearest control still available instead.
+  const lastPlayingArrowRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(
+    () =>
+      effect(() => {
+        const playing = playingPlaylist.value;
+        if (!playing) return;
+        void playing.hasPrevious.value;
+        void playing.canPressNext.value;
+        requestAnimationFrame(() => {
+          const arrow = lastPlayingArrowRef.current;
+          if (!arrow || !arrow.isConnected || !arrow.disabled) return;
+          const active = document.activeElement;
+          if (active && active !== document.body && active !== arrow) return;
+          lastPlayingArrowRef.current = null;
+          const group = arrow.closest(".sb-reader-floating-nav-group");
+          // Previous (the first arrow) at the start goes on to the next item in
+          // the toolbar, the step label; Next at the end goes back to Previous.
+          const isPrevious =
+            group?.querySelector(".sb-reader-floating-nav-arrow") === arrow;
+          const otherArrow = group?.querySelector<HTMLElement>(
+            ".sb-reader-floating-nav-arrow:not(:disabled):not([disabled])"
+          );
+          const label = group?.querySelector<HTMLElement>(
+            ".sb-reader-floating-nav-label"
+          );
+          const target =
+            (isPrevious ? label : otherArrow) ??
+            (isPrevious ? otherArrow : label) ??
+            document.querySelector<HTMLElement>(
+              ".sb-play-playlist .sb-playlist-step-row-button"
+            );
+          target?.focus({ preventScroll: true });
+        });
+      }),
+    []
   );
   // Narration started in the tab in view and not yet stopped — playing, or
   // paused with its place kept. Its progress shows above the chapter pill on
@@ -3071,6 +3111,9 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                           <button
                             type="button"
                             disabled={!playing.hasPrevious.value}
+                            onFocus={(event) => {
+                              lastPlayingArrowRef.current = event.currentTarget;
+                            }}
                             onClick={() => playing.previous()}
                             onPointerDown={spawnRipple}
                             className="sb-reader-floating-nav-arrow"
@@ -3128,6 +3171,9 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                           <button
                             type="button"
                             disabled={!playing.canPressNext.value}
+                            onFocus={(event) => {
+                              lastPlayingArrowRef.current = event.currentTarget;
+                            }}
                             onClick={() => playing.next()}
                             onPointerDown={spawnRipple}
                             className="sb-reader-floating-nav-arrow"

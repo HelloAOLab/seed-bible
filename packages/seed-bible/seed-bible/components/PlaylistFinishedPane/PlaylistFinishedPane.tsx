@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "preact/hooks";
 import "../PlaylistOverview/PlaylistOverview.css";
 import "./PlaylistFinishedPane.css";
 import { useI18n } from "../../i18n/I18nManager";
@@ -24,6 +25,12 @@ export function PlaylistFinishedPane(props: {
     playlist.title ??
     t("untitled-playlist", { defaultValue: "Untitled playlist" });
   const done = t("done", { defaultValue: "Done" });
+  const doneRef = useRef<HTMLButtonElement>(null);
+
+  // The pane replaces the screen the user pressed Next on, so focus moves in.
+  useEffect(() => {
+    doneRef.current?.focus({ preventScroll: true });
+  }, []);
 
   return (
     <div className="sb-playlist-page sb-playlist-finished-page">
@@ -78,6 +85,7 @@ export function PlaylistFinishedPane(props: {
         <Button
           variant="primary"
           size="lg"
+          buttonRef={doneRef}
           className="sb-playlist-page-start"
           onClick={props.onDone}
         >

@@ -28,6 +28,7 @@ import {
   type AnnotationEditorProps,
 } from "./PlainTextAnnotationEditor";
 import { retryChunkImport } from "./retryChunkImport";
+import { requestRowFocus } from "../Discover/rowFocusRequest";
 import { useReplyToLabel } from "../Discover/useReplyToLabel";
 import type { LoginManager } from "../../managers";
 import { Button } from "../Button/Button";
@@ -166,6 +167,13 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
   // setSaving re-renders). Flip this before the first await.
   const savingRef = useRef(false);
   const editing = annotations.editingAnnotation.value;
+  // The verses this note covers, as of the latest render (see the focus-return
+  // effect below). Kept when `editing` goes null as the form closes.
+  const verseNumsRef = useRef<number[]>([]);
+  if (editing) {
+    const nums = annotationVerseNumbers(editing);
+    if (nums.length > 0) verseNumsRef.current = nums;
+  }
   // Seeded content counts as non-empty so the submit button starts enabled.
   const [editorEmpty, setEditorEmpty] = useState(!editing?.data.html);
   const [saving, setSaving] = useState(false);
@@ -220,26 +228,57 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
         ? (document.activeElement as HTMLElement)
         : null;
     const returnFocus = annotations.editorReturnFocus;
-    // Captured now while editing is non-null; cleared by leaveAnnotationEditor.
-    const verseNums = editing ? annotationVerseNumbers(editing) : [];
+    // Read when the form closes, not now: a new note's verses are filled in
+    // from the reader's selection just after the form mounts, and the editing
+    // draft is cleared by then. Remembered from the latest render instead.
+    const getVerseNums = () => verseNumsRef.current;
+    // Closing the form can leave focus on the body or parked on a plain panel
+    // container; neither is a choice the user made. A control they landed on
+    // (a button, a field) is, and is left alone.
+    const focusIsOnAControl = () => {
+      const active = document.activeElement;
+      return (
+        !!active &&
+        active !== document.body &&
+        active.isConnected &&
+        active.matches(
+          'a[href], button, input, select, textarea, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="menuitem"]'
+        )
+      );
+    };
+    // The Discover list is rebuilt after the form closes, so its buttons can
+    // be a few frames late. Retry until one turns up, unless the user has
+    // moved focus somewhere in the meantime.
+    const focusWhenPresent = (
+      find: () => HTMLElement | null,
+      fallback?: () => HTMLElement | null
+    ) => {
+      let framesLeft = 30;
+      const attempt = () => {
+        if (focusIsOnAControl()) return;
+        const target =
+          find() ?? (framesLeft <= 0 ? (fallback?.() ?? null) : null);
+        if (target) {
+          target.focus({ preventScroll: true });
+        } else if (framesLeft-- > 0) {
+          requestAnimationFrame(attempt);
+        }
+      };
+      attempt();
+    };
     return () => {
       requestAnimationFrame(() => {
         // Save, Cancel, Back and Escape all remove the focused control, which
         // leaves focus on the body. If focus is somewhere else, the form was
         // closed by a click elsewhere (another tab or Discover view), and
         // pulling focus away from what the user chose would be wrong.
-        const active = document.activeElement;
-        if (active && active !== document.body && active.isConnected) return;
+        if (focusIsOnAControl()) return;
         if (returnFocus?.kind === "create") {
-          document
-            .querySelector<HTMLElement>(".sb-dcp-create-btn")
-            ?.focus({ preventScroll: true });
+          focusWhenPresent(() =>
+            document.querySelector<HTMLElement>(".sb-dcp-create-btn")
+          );
         } else if (returnFocus?.kind === "row") {
-          document
-            .querySelector<HTMLElement>(
-              `[data-annotation-id="${returnFocus.id}"] .sb-annotation-item-menu`
-            )
-            ?.focus({ preventScroll: true });
+          requestRowFocus(returnFocus.id);
         } else if (returnFocus?.kind === "verse-toolbar") {
           // Cancel: verse toolbar reappears (selection still active) → Note button
           const noteBtn = document.querySelector<HTMLElement>(
@@ -249,24 +288,35 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
             noteBtn.focus({ preventScroll: true });
             return;
           }
-          // Save: toolbar gone but the annotated verse number is now focusable.
-          // Search only the tab the note was started from: with two tabs open,
-          // the same verse number exists in both.
-          const scope: ParentNode =
-            (returnFocus.tabId
-              ? document.querySelector(
-                  `[data-tab-id="${CSS.escape(returnFocus.tabId)}"]`
-                )
-              : null) ?? document;
-          for (const vn of verseNums) {
-            const annotatedNum = scope.querySelector<HTMLElement>(
-              `[data-verse-number="${vn}"] .sb-verse-number-annotated`
-            );
-            if (annotatedNum) {
-              annotatedNum.focus({ preventScroll: true });
-              return;
+          // Save: toolbar gone. The note's verse number becomes a focusable
+          // button once the saved note reaches the reader, which can be a few
+          // frames after the form closes, so retry briefly. Look in the tab
+          // the note was started from first (with two tabs open, the same
+          // verse number exists in both), then the whole page. If the number
+          // never turns up, land on the verse itself rather than the page top.
+          const tabEl = returnFocus.tabId
+            ? Array.from(
+                document.querySelectorAll<HTMLElement>("[data-tab-id]")
+              ).find((el) => el.dataset.tabId === returnFocus.tabId)
+            : undefined;
+          const scopes: ParentNode[] = tabEl ? [tabEl, document] : [document];
+          const verseNums = getVerseNums();
+          const find = (selector: (vn: number) => string) => {
+            for (const scope of scopes) {
+              for (const vn of verseNums) {
+                const el = scope.querySelector<HTMLElement>(selector(vn));
+                if (el) return el;
+              }
             }
-          }
+            return null;
+          };
+          focusWhenPresent(
+            () =>
+              find(
+                (vn) => `[data-verse-number="${vn}"] .sb-verse-number-annotated`
+              ),
+            () => find((vn) => `.sb-verse[data-verse-number="${vn}"]`)
+          );
         } else if (externalTrigger?.isConnected) {
           externalTrigger.focus({ preventScroll: true });
         }

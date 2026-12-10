@@ -26,6 +26,8 @@ export interface StepCardContext {
   loadChapter?: ScriptureChapterLoader;
   books: TranslationBook[];
   resolveBookName: (bookId: string) => string;
+  /** The step was just added, so its main field takes focus as it opens. */
+  focusOnOpen?: boolean;
 }
 
 /** The id of a field's hint, which its box lists in `aria-describedby`. */
@@ -131,6 +133,7 @@ function NoteCard(props: { ctx: StepCardContext; item: HtmlItem }) {
           boxed
           tall
           formatting
+          autofocus={ctx.focusOnOpen}
           initialHtml={item.html}
           placeholder={t("playlist-editor-note-placeholder", {
             defaultValue: "Write what readers see between steps",
@@ -172,6 +175,7 @@ function QuestionCard(props: { ctx: StepCardContext; item: HtmlItem }) {
         <PlaylistNoteComposer
           boxed
           formatting
+          autofocus={ctx.focusOnOpen}
           initialHtml={item.html}
           placeholder={t("playlist-editor-question-placeholder", {
             defaultValue: "e.g. What does light reveal in your life this week?",
@@ -229,6 +233,14 @@ function LinkCard(props: { ctx: StepCardContext; item: LinkItem }) {
   const { ctx, item } = props;
   const { t } = useI18n();
   const kind = playlistStepKind(item);
+
+  // The request has been honoured once the card is up; drop it so selecting
+  // this step again later doesn't pull focus.
+  useEffect(() => {
+    if (ctx.playlists.editorFocusNewStep.peek() === ctx.index) {
+      ctx.playlists.editorFocusNewStep.value = null;
+    }
+  }, []);
   const [url, setUrl] = useState(item.url);
   const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -347,6 +359,30 @@ function LinkCard(props: { ctx: StepCardContext; item: LinkItem }) {
  * The open step when it isn't plain scripture: a card of its fields where the
  * chapter would be.
  */
+const CARD_FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Tab past the card's last control goes back to the playlist editor's step
+ * list (the open step) instead of out to the page behind.
+ */
+function cycleBackToEditor(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.key !== "Tab" || event.shiftKey) return;
+  const card = event.currentTarget as HTMLElement;
+  const controls = Array.from(
+    card.querySelectorAll<HTMLElement>(CARD_FOCUSABLE)
+  ).filter((el) => el.offsetParent !== null);
+  const active = document.activeElement;
+  if (controls.length === 0 || active !== controls[controls.length - 1]) return;
+  const panel = document.querySelector<HTMLElement>(".sb-pe-panel");
+  const target =
+    panel?.querySelector<HTMLElement>(".sb-pe-step--active .sb-pe-step-open") ??
+    panel?.querySelector<HTMLElement>(CARD_FOCUSABLE);
+  if (!target) return;
+  event.preventDefault();
+  target.focus();
+}
+
 export function PlaylistStepCard(props: {
   ctx: StepCardContext;
   item: PlaylistItemData;
@@ -369,6 +405,7 @@ export function PlaylistStepCard(props: {
 
   return (
     <section
+      onKeyDown={cycleBackToEditor}
       className="sb-pe-card sb-pe-card--plain"
       aria-label={t("playlist-editor-step-number", {
         step: ctx.index + 1,

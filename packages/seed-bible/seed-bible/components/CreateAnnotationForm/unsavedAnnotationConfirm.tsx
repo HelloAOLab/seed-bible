@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { ModalManager } from "../../managers/ModalManager";
 import { Button } from "../Button/Button";
@@ -15,6 +16,13 @@ function UnsavedAnnotationConfirmModalContent(props: {
 }) {
   const { onKeepEditing, onDiscard } = props;
   const { t } = useI18n();
+  const keepEditingRef = useRef<HTMLButtonElement>(null);
+
+  // Keep editing is the safe answer, so it gets focus. This runs after the
+  // dialog's own layout effect, which would otherwise focus the dialog itself.
+  useEffect(() => {
+    keepEditingRef.current?.focus({ preventScroll: true });
+  }, []);
 
   return (
     <div className="sb-confirm-delete">
@@ -25,7 +33,7 @@ function UnsavedAnnotationConfirmModalContent(props: {
         })}
       </p>
       <div className="sb-confirm-delete-actions">
-        <Button onClick={onKeepEditing}>
+        <Button buttonRef={keepEditingRef} onClick={onKeepEditing}>
           {t("keep-editing", { defaultValue: "Keep editing" })}
         </Button>
         <Button variant="ghost" tone="danger" onClick={onDiscard}>

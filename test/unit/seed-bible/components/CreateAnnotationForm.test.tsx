@@ -2,6 +2,7 @@ import { render } from "preact";
 import { useEffect } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
+import { rowFocusRequest } from "@packages/seed-bible/seed-bible/components/Discover/rowFocusRequest";
 import { CreateAnnotationForm } from "@packages/seed-bible/seed-bible/components/CreateAnnotationForm/CreateAnnotationForm";
 import type {
   Annotation,
@@ -1057,18 +1058,11 @@ describe("CreateAnnotationForm", () => {
       expect(document.activeElement).toBe(create);
     });
 
-    it("goes to the edited note's ⋮ button when opened from a row's Edit", async () => {
-      const other = addButton({
-        className: "sb-annotation-item-menu",
-        wrapperAttrs: { "data-annotation-id": "ann-2" },
-      });
-      const menu = addButton({
-        className: "sb-annotation-item-menu",
-        wrapperAttrs: { "data-annotation-id": "ann-1" },
-      });
+    it("asks for focus on the edited note's ⋮ button when opened from a row's Edit", async () => {
+      rowFocusRequest.value = null;
       await mountThenClose({ kind: "row", id: "ann-1" });
-      expect(document.activeElement).toBe(menu);
-      expect(document.activeElement).not.toBe(other);
+      expect(rowFocusRequest.value).toBe("ann-1");
+      rowFocusRequest.value = null;
     });
 
     it("goes back to the verse toolbar's Note button when opened from there", async () => {

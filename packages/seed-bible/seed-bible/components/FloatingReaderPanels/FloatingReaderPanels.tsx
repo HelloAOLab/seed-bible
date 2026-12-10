@@ -759,11 +759,34 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
   // on click-outside dismissals (the click already moved focus somewhere).
   const chatKeyboardCloseRef = useRef(false);
 
+  // Chat picked from the toolbar's More menu: that menu closes and its item
+  // goes away, so there is nothing to return to by itself. Remember it, and
+  // reopen the menu on Chat when the panel is closed from the keyboard.
+  const chatEntryFocusedRef = useRef(false);
+  const openedFromMoreMenuRef = useRef(false);
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target || target.closest(".sb-floating-chat-panel")) return;
+      if (target.matches('.sb-more-menu-item[data-tool-id="open-chat"]')) {
+        chatEntryFocusedRef.current = true;
+      } else if (!target.matches('[data-tool-id="more"]')) {
+        // The toolbar hands focus to More right after an entry is picked, so
+        // that alone doesn't mean the user moved on.
+        chatEntryFocusedRef.current = false;
+      }
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, []);
+
   // Capture trigger when panel opens; return focus on keyboard close; auto-focus
   // the first interactive element only if ChatView hasn't claimed focus yet.
   useEffect(() => {
     if (isOpen) {
       chatTriggerRef.current = document.activeElement as HTMLElement | null;
+      openedFromMoreMenuRef.current = chatEntryFocusedRef.current;
+      chatEntryFocusedRef.current = false;
       chatKeyboardCloseRef.current = false;
       // ChatView focuses the message box; only focus here when nothing inside
       // the panel has taken focus (e.g. the chat list view). Skip on touch
@@ -782,9 +805,38 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
     } else {
       if (chatKeyboardCloseRef.current) {
         const trigger = chatTriggerRef.current;
-        if (trigger) trigger.focus({ preventScroll: true });
+        // The toolbar can re-render while the panel is open and replace the
+        // Chat button, leaving the remembered one detached; find the live one.
+        const more = openedFromMoreMenuRef.current
+          ? document.querySelector<HTMLElement>(
+              '.sb-reader-toolbar [data-tool-id="more"]'
+            )
+          : null;
+        if (more) {
+          // Back to where the user was: the More menu open, on Chat.
+          more.click();
+          const focusChat = (tries: number) => {
+            const item = document.querySelector<HTMLElement>(
+              '.sb-more-menu-item[data-tool-id="open-chat"]'
+            );
+            if (item) item.focus({ preventScroll: true });
+            else if (tries > 0)
+              requestAnimationFrame(() => focusChat(tries - 1));
+            else more.focus({ preventScroll: true });
+          };
+          requestAnimationFrame(() => focusChat(10));
+        } else {
+          const target =
+            trigger?.isConnected && trigger !== document.body
+              ? trigger
+              : document.querySelector<HTMLElement>(
+                  '.sb-reader-toolbar [data-tool-id="open-chat"]'
+                );
+          target?.focus({ preventScroll: true });
+        }
       }
       chatTriggerRef.current = null;
+      openedFromMoreMenuRef.current = false;
       chatKeyboardCloseRef.current = false;
     }
     return undefined;

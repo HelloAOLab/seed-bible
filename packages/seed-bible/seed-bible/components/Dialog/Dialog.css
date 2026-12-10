@@ -69,7 +69,11 @@
   display: var(--sb-dialog-body-display, block);
   flex: 1 1 auto;
   min-height: 0;
-  margin-top: 1rem;
+  /* The body scrolls, so it clips anything outside its edge, including the
+   * focus ring around a button at the edge. The padding gives the ring room;
+   * the negative margins give the space back so the layout doesn't move. */
+  padding: 0.25rem;
+  margin: calc(1rem - 0.25rem) -0.25rem -0.25rem;
   overflow: auto;
   font-family: var(--sb-font-family);
   line-height: 1.6;
@@ -77,7 +81,7 @@
 
 .sb-dialog-header-untitled + .sb-dialog-body,
 .sb-dialog-body:first-child {
-  margin-top: 0;
+  margin-top: -0.25rem;
 }
 
 .sb-dialog-footer {

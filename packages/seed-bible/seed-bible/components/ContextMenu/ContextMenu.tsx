@@ -50,6 +50,9 @@ export function closeContextMenus() {
  */
 const ContextMenuReturnFocusContext = createContext<(() => void) | null>(null);
 
+const MENU_ITEM_SELECTOR =
+  '[role="menuitem"]:not([disabled]),[role="menuitemradio"]:not([disabled]),[role="menuitemcheckbox"]:not([disabled])';
+
 function ContextMenuInner({
   children,
   className,
@@ -70,9 +73,7 @@ function ContextMenuInner({
     const container = ref.current;
     if (!container) return;
     if (container.contains(document.activeElement)) return;
-    const first = container.querySelector<HTMLElement>(
-      '[role="menuitem"]:not([disabled]),[role="menuitemradio"]:not([disabled]),[role="menuitemcheckbox"]:not([disabled])'
-    );
+    const first = container.querySelector<HTMLElement>(MENU_ITEM_SELECTOR);
     first?.focus();
   }, []);
 
@@ -84,6 +85,27 @@ function ContextMenuInner({
       onKeyDown={(event) => {
         onKeyDown?.(event);
         if (event.defaultPrevented) return;
+        // Tab moves between the options and wraps, like the arrow keys, so
+        // it never leaves the open menu for the page behind. Escape closes it.
+        if (event.key === "Tab") {
+          const items = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>(
+              MENU_ITEM_SELECTOR
+            )
+          );
+          event.preventDefault();
+          if (items.length === 0) return;
+          const at = items.indexOf(document.activeElement as HTMLElement);
+          const step = event.shiftKey ? -1 : 1;
+          const next =
+            at < 0
+              ? event.shiftKey
+                ? items.length - 1
+                : 0
+              : (at + step + items.length) % items.length;
+          items[next]?.focus();
+          return;
+        }
         handleVerticalListKeyNav(event, event.currentTarget);
       }}
       {...props}
@@ -243,6 +265,19 @@ export function ContextMenuWithButton({
     onKeyDown: (event) => {
       onKeyDown?.(event);
       if (event.defaultPrevented) return;
+      // With the menu open, Tab goes into it rather than on to the next
+      // control on the page.
+      if (event.key === "Tab" && currentIsOpen) {
+        const items = Array.from(
+          menuRef.current?.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR) ??
+            []
+        );
+        if (items.length > 0) {
+          event.preventDefault();
+          items[event.shiftKey ? items.length - 1 : 0]?.focus();
+          return;
+        }
+      }
       handleMenuTriggerKeyDown(event, {
         isOpen: currentIsOpen,
         open: () => setIsOpen(true),

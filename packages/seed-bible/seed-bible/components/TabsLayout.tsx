@@ -799,6 +799,17 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         return;
       }
 
+      // Focus inside the Discover panel (its notes list, or the note editor)
+      // or the playlist editor means the user is working there: the arrow keys must not change the
+      // chapter or open search behind it.
+      if (
+        target?.closest(
+          ".sb-discover-content-panel, .sb-discover-panel-layout, .sb-pe-panel, .sb-pe-toolbar-stack"
+        )
+      ) {
+        return;
+      }
+
       // Don't fire when focus is inside a widget that uses arrow keys for its
       // own navigation — dialogs (including the tutorial and floating panels),
       // menus, toolbars, and sliders. Widgets that call event.preventDefault()
@@ -821,6 +832,11 @@ export function TabSlotReader(props: TabSlotReaderProps) {
         event.key === "ArrowDown" ||
         event.key === "ArrowLeft" ||
         event.key === "ArrowRight";
+      // While a playlist plays, the arrow keys don't change the chapter or
+      // open search: the playlist's own Previous and Next move through it.
+      if (isArrow && state.playlists.playing.value) {
+        return;
+      }
       if (isArrow && isOverlayOpen()) {
         // With nothing focused, the browser would scroll the page behind.
         if (!target || target === document.body) {

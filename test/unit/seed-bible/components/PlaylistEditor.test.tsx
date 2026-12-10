@@ -236,11 +236,19 @@ describe("the playlist editor", () => {
       openPanel();
       act(() => state.playlists.selectEditorStep(0));
 
-      click(container.querySelector('[aria-label="Duplicate step"]'));
+      click(
+        container.querySelector(
+          '.sb-pe-step--active [aria-label="Duplicate step"]'
+        )
+      );
       expect(items()).toHaveLength(4);
       expect(items()[1]).toEqual(items()[0]);
 
-      click(container.querySelector('[aria-label="Delete step"]'));
+      click(
+        container.querySelector(
+          '.sb-pe-step--active [aria-label="Delete step"]'
+        )
+      );
       expect(items()).toHaveLength(3);
       expect(items()[1]!.type).toBe("link");
     });
@@ -248,7 +256,11 @@ describe("the playlist editor", () => {
     describe("focus after deleting a step", () => {
       const deleteStep = (index: number) => {
         act(() => state.playlists.selectEditorStep(index));
-        click(container.querySelector('[aria-label="Delete step"]'));
+        click(
+          container.querySelector(
+            '.sb-pe-step--active [aria-label="Delete step"]'
+          )
+        );
       };
       const openButtonOf = (index: number) => {
         const rows =
@@ -420,7 +432,11 @@ describe("the playlist editor", () => {
         "Draft"
       );
 
-      click(container.querySelector('[aria-label="Duplicate step"]'));
+      click(
+        container.querySelector(
+          '.sb-pe-step--active [aria-label="Duplicate step"]'
+        )
+      );
 
       expect(container.querySelector(".sb-pe-panel-status")!.textContent).toBe(
         "Draft - Unsaved changes"
@@ -1048,7 +1064,11 @@ describe("the playlist editor", () => {
     it("asks before throwing away unsaved changes", () => {
       openPanel();
       act(() => state.playlists.selectEditorStep(0));
-      click(container.querySelector('[aria-label="Delete step"]'));
+      click(
+        container.querySelector(
+          '.sb-pe-step--active [aria-label="Delete step"]'
+        )
+      );
 
       click(container.querySelector('[aria-label="Close playlist editor"]'));
 

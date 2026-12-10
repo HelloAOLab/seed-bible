@@ -1641,6 +1641,12 @@ export function createPlaylistManager(
    * first), or null while it's closed.
    */
   const editorAddMenu = signal<{ afterIndex: number } | null>(null);
+  /**
+   * The step just added from the "Add a step" menu, until its card has taken
+   * focus, so a new note opens ready to type in. Selecting an existing step
+   * leaves it alone.
+   */
+  const editorFocusNewStep = signal<number | null>(null);
   /** The scripture step whose verses are being re-picked in the reader. */
   const editorVersePickIndex = signal<number | null>(null);
   /**
@@ -2996,6 +3002,7 @@ export function createPlaylistManager(
         return;
       }
       editorAddMenu.value = null;
+      editorFocusNewStep.value = index;
       selectEditorStep(index);
     });
   };
@@ -4938,6 +4945,7 @@ export function createPlaylistManager(
     editingPlaylistInvalidSteps,
     editorStepIndex,
     editorAddMenu,
+    editorFocusNewStep,
     editorVersePickIndex,
     editorVersePickRef,
     editorChapterChange,

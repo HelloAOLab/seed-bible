@@ -580,6 +580,7 @@ export function PlaylistEditorWorkspace(props: {
     loadChapter,
     books,
     resolveBookName,
+    focusOnOpen: playlists.editorFocusNewStep.value === index,
   };
   const card =
     kind === "compare" && item?.type === "bible-verse" ? (

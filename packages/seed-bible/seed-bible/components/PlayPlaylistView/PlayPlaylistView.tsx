@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { TabsManager } from "../../managers/TabsManager";
 import {
@@ -63,6 +63,52 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
       );
     },
   });
+
+  // Focus moves to the list when a playlist starts playing, however it was
+  // started (a mouse click on Play leaves focus on a button that goes away),
+  // so Tab carries on from the steps. It lands on the current step.
+  useEffect(() => {
+    if (!playing) return;
+    const panel = document.querySelector<HTMLElement>(".sb-play-playlist");
+    const target =
+      panel?.querySelector<HTMLElement>(
+        ".sb-playlist-step-row--current .sb-playlist-step-row-button"
+      ) ??
+      panel?.querySelector<HTMLElement>(".sb-playlist-step-row-button") ??
+      panel?.querySelector<HTMLElement>("button");
+    target?.focus({ preventScroll: true });
+  }, [playing, queue.length > 0]);
+
+  // While a playlist plays, Tab past the list's last control goes straight to
+  // the reader toolbar's first button, not through everything between.
+  useEffect(() => {
+    if (!playing) return;
+    const panel = document.querySelector<HTMLElement>(".sb-play-playlist");
+    if (!panel) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key !== "Tab" || event.shiftKey) {
+        return;
+      }
+      const controls = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.offsetParent !== null);
+      if (document.activeElement !== controls[controls.length - 1]) return;
+      const toolbar =
+        document.querySelector<HTMLElement>(
+          ".sb-pane-shell-active .sb-reader-toolbar"
+        ) ?? document.querySelector<HTMLElement>(".sb-reader-toolbar");
+      const target = toolbar?.querySelector<HTMLElement>(
+        'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+      );
+      if (!target) return;
+      event.preventDefault();
+      target.focus();
+    };
+    panel.addEventListener("keydown", onKeyDown);
+    return () => panel.removeEventListener("keydown", onKeyDown);
+  }, [playing]);
 
   if (!playing) {
     return null;

@@ -354,6 +354,21 @@
   flex-shrink: 0;
 }
 
+/* A step's duplicate and delete buttons stay in the tab order on every step,
+   not just the open one, but appear only while the row is hovered or has
+   keyboard focus. pointer-events: none rather than visibility: hidden, because
+   a hidden button can't be focused, so the keyboard could never reveal it. */
+.sb-pe-step-actions--rest:not(:hover, :focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sb-pe-step:hover .sb-pe-step-actions--rest,
+.sb-pe-step:focus-within .sb-pe-step-actions--rest {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .sb-icon-button.sb-pe-step-action--danger {
   --sb-icon-button-color: var(--pe-danger);
 }
