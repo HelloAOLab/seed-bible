@@ -5,6 +5,8 @@ import {
   flattenTodayLayout,
   insertChurchTodaySection,
   isAnnouncementCurrent,
+  moveTodayGroup,
+  moveTodayGroupTo,
   moveTodaySection,
   moveTodaySectionTo,
   removeChurchTodaySection,
@@ -114,6 +116,49 @@ describe("todayLayout", () => {
     ]);
     // A built-in section to the very top.
     expect(shape(moveTodaySectionTo(withTwo(), "search", 0))[0]).toBe("search");
+  });
+
+  it("moves the church group whole, with its sections, past the others", () => {
+    // withTwo(): resume [ a b ] verseOfTheDay bookmarks search friends
+    // Without the group, index 3 is before search.
+    expect(shape(moveTodayGroupTo(withTwo(), 3))).toEqual([
+      "resume",
+      "verseOfTheDay",
+      "bookmarks",
+      "[",
+      "a",
+      "b",
+      "]",
+      "search",
+      "friends",
+    ]);
+    expect(shape(moveTodayGroupTo(withTwo(), 0)).slice(0, 4)).toEqual([
+      "[",
+      "a",
+      "b",
+      "]",
+    ]);
+    const down = moveTodayGroup(withTwo(), 1);
+    expect(shape(down).slice(0, 6)).toEqual([
+      "resume",
+      "verseOfTheDay",
+      "[",
+      "a",
+      "b",
+      "]",
+    ]);
+    expect(shape(moveTodayGroup(down, -1))).toEqual(shape(withTwo()));
+  });
+
+  it("leaves the layout alone when the group can't move", () => {
+    const top = moveTodayGroupTo(withTwo(), 0);
+    expect(moveTodayGroup(top, -1)).toBe(top);
+    const bottom = moveTodayGroupTo(withTwo(), 99);
+    expect(moveTodayGroup(bottom, 1)).toBe(bottom);
+    const layout = withTwo();
+    expect(moveTodayGroupTo(layout, 1)).toBe(layout);
+    const noGroup: TodayLayout = [{ type: "resume" }, { type: "search" }];
+    expect(moveTodayGroup(noGroup, 1)).toBe(noGroup);
   });
 
   it("won't drop a built-in section inside the church group", () => {

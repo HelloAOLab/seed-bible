@@ -3,6 +3,7 @@ import type { RefObject } from "preact";
 import {
   CHURCH_GROUP_ID,
   flattenTodayLayout,
+  isChurchTodayGroup,
   isInsideGroup,
   todaySectionId,
   type TodayLayout,
@@ -102,6 +103,8 @@ function findScrollParent(element: HTMLElement): HTMLElement | null {
   }
   return (document.scrollingElement as HTMLElement | null) ?? null;
 }
+
+const claimedPresses = new WeakSet<Event>();
 
 /**
  * The click that ends a drag lands on whatever is under the pointer, which
@@ -241,8 +244,17 @@ export function useTodaySectionDrag(options: {
     if (!canvas) {
       return;
     }
+    // What the held thing moves among, in page order. The church group moves
+    // whole, among the sections outside it; a section moves among every
+    // slot, the group's edges included.
+    const movesGroup = state.id === CHURCH_GROUP_ID;
     const all = flattenTodayLayout(layoutRef.current);
-    const from = all.findIndex((slot) => slotDragId(slot) === state.id);
+    const ids = movesGroup
+      ? layoutRef.current.map((entry) =>
+          isChurchTodayGroup(entry) ? CHURCH_GROUP_ID : todaySectionId(entry)
+        )
+      : all.map(slotDragId);
+    const from = ids.indexOf(state.id);
     if (from < 0) {
       return;
     }
@@ -256,20 +268,21 @@ export function useTodaySectionDrag(options: {
       height: rect.height / scale,
     };
     const tops = measureTops();
-    const slots = all.filter((_, i) => i !== from);
-    // How much everything below closes up when the section is taken out:
+    // How much everything below closes up when the held thing is taken out:
     // its height and the gap after it.
-    const after = all[from + 1];
-    const afterTop = after ? tops.get(slotDragId(after)) : undefined;
+    const after = ids[from + 1];
+    const afterTop = after !== undefined ? tops.get(after) : undefined;
     const ownTop = box.top;
     const collapse = afterTop !== undefined ? afterTop - ownTop : box.height;
-    const middles = slots.map((slot) => {
-      const element = findDragElement(canvas, slotDragId(slot));
-      const slotRect = element?.getBoundingClientRect();
-      const top = ((slotRect?.top ?? origin.top) - origin.top) / scale;
-      const middle = top + (slotRect?.height ?? 0) / scale / 2;
-      return top > ownTop ? middle - collapse : middle;
-    });
+    const middles = ids
+      .filter((_, i) => i !== from)
+      .map((id) => {
+        const element = findDragElement(canvas, id);
+        const slotRect = element?.getBoundingClientRect();
+        const top = ((slotRect?.top ?? origin.top) - origin.top) / scale;
+        const middle = top + (slotRect?.height ?? 0) / scale / 2;
+        return top > ownTop ? middle - collapse : middle;
+      });
     active.current = {
       id: state.id,
       pointerId: state.pointerId,
@@ -278,8 +291,8 @@ export function useTodaySectionDrag(options: {
       width: box.width,
       left: box.left,
       middles,
-      slots,
-      movesBuiltIn: all[from]!.kind === "personal",
+      slots: movesGroup ? [] : all.filter((_, i) => i !== from),
+      movesBuiltIn: !movesGroup && all[from]!.kind === "personal",
       target: from,
       lastClientY: state.startY,
       scroller: findScrollParent(state.element),
@@ -464,9 +477,12 @@ export function useTodaySectionDrag(options: {
   });
 
   const onPointerDown = (id: string, event: PointerEvent) => {
-    if (event.button !== 0 || active.current) {
+    // A press on a section inside the church group reaches the group too,
+    // after the section has claimed it.
+    if (event.button !== 0 || active.current || claimedPresses.has(event)) {
       return;
     }
+    claimedPresses.add(event);
     window.removeEventListener("click", swallowClick, true);
     // A button inside (a hidden section's Show) keeps its own click.
     if ((event.target as Element | null)?.closest("button")) {

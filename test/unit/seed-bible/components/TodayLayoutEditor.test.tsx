@@ -474,6 +474,17 @@ describe("Today screen editor", () => {
     expect(barText()).toBe("Picnic | Yours · 1 of 6");
 
     press(section("Church group: From Cedar Hill"));
+    // It moves whole, past the sections around it.
+    expect(button(bar()!, "Move up")!.disabled).toBe(true);
+    press(button(bar()!, "Move down"));
+    expect(order()).toBe(
+      "resume [ announcement ] verseOfTheDay bookmarks search friends"
+    );
+    press(button(bar()!, "Move up"));
+    expect(order()).toBe(
+      "[ announcement ] resume verseOfTheDay bookmarks search friends"
+    );
+
     press(button(bar()!, "Edit"));
     type(fieldByLabel("Heading"), "From the pastor");
     expect(
@@ -563,6 +574,25 @@ describe("Today screen editor", () => {
         const placed = Array.from(
           document.querySelectorAll<HTMLElement>("[data-today-drag-id]")
         );
+        if (this.classList.contains("sb-today-editor-group")) {
+          // From its heading's top to its add button's bottom.
+          const inside = placed.filter((element) => this.contains(element));
+          const first = placed.indexOf(inside[0]!);
+          const last = placed.indexOf(inside[inside.length - 1]!);
+          const top = first * ROW;
+          const height = (last - first) * ROW + HEIGHT;
+          return {
+            top,
+            bottom: top + height,
+            left: 0,
+            right: 400,
+            width: 400,
+            height,
+            x: 0,
+            y: top,
+            toJSON: () => ({}),
+          } as DOMRect;
+        }
         const index = placed.indexOf(this);
         const top = index < 0 ? 0 : index * ROW;
         const height = index < 0 ? 0 : HEIGHT;
@@ -679,6 +709,61 @@ describe("Today screen editor", () => {
       expect(floating.style.top).toBe("520px");
       expect(floating.style.width).toBe("800px");
       pointer("pointerup", window, 300);
+    });
+
+    it("moves the whole church group, and the sections around it make way", () => {
+      renderEditor([
+        { type: "resume" },
+        {
+          type: "churchGroup",
+          collapsible: true,
+          sections: [{ id: "a1", type: "announcement", title: "Picnic" }],
+        },
+      ]);
+      expect(order()).toBe(
+        "resume [ announcement ] verseOfTheDay bookmarks search friends"
+      );
+
+      // The group spans 100–380. Grabbed 40px down its heading and held at
+      // 200, its middle is at 300: past Verse of the day's and Bookmarks'
+      // (140 and 240 once the group is taken out), short of Search's (340).
+      const group = section("Church group: From Cedar Hill");
+      pointer("pointerdown", group, 140);
+      pointer("pointermove", window, 200);
+      // Its place is held open, its heading and sections drawn in the copy.
+      expect(shownOrder()).toEqual([
+        "resume",
+        "verseOfTheDay",
+        "bookmarks",
+        "search",
+        "friends",
+      ]);
+      expect(
+        canvas().querySelector(".sb-today-editor-floating")?.textContent
+      ).toContain("Picnic");
+
+      pointer("pointerup", window, 200);
+      expect(order()).toBe(
+        "resume verseOfTheDay bookmarks [ announcement ] search friends"
+      );
+      expect(barText()).toBe("From Cedar Hill | Church group · 1 sections");
+    });
+
+    it("moves only the section when one inside the group is grabbed", () => {
+      renderEditor([
+        { type: "resume" },
+        {
+          type: "churchGroup",
+          collapsible: true,
+          sections: [{ id: "a1", type: "announcement", title: "Picnic" }],
+        },
+      ]);
+
+      grab("Announcement", 30);
+      pointer("pointerup", window, 30);
+      expect(order()).toBe(
+        "announcement resume [ ] verseOfTheDay bookmarks search friends"
+      );
     });
 
     it("carries a built-in section past the church group, never into it", () => {

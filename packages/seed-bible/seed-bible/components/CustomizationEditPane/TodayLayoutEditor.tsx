@@ -17,7 +17,10 @@ import {
   findTodaySlot,
   flattenTodayLayout,
   insertChurchTodaySection,
+  isChurchTodayGroup,
   isChurchTodaySection,
+  moveTodayGroup,
+  moveTodayGroupTo,
   moveTodaySection,
   moveTodaySectionTo,
   removeChurchTodaySection,
@@ -26,6 +29,7 @@ import {
   todaySectionId,
   updateChurchTodayGroup,
   updateChurchTodaySection,
+  type ChurchTodayGroup,
   type ChurchTodaySection,
   type ChurchTodaySectionChanges,
   type ChurchTodaySectionType,
@@ -167,7 +171,11 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
     layout,
     canvasRef,
     onDrop: (id, index) => {
-      if (findTodaySlot(layout, id) !== index) {
+      if (id === CHURCH_GROUP_ID) {
+        if (layout.findIndex(isChurchTodayGroup) !== index) {
+          save(moveTodayGroupTo(layout, index));
+        }
+      } else if (findTodaySlot(layout, id) !== index) {
         save(moveTodaySectionTo(layout, id, index));
       }
       selected.value = id;
@@ -210,10 +218,14 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
     startDrag: onPointerDown,
   };
   // While a section is held, the screen shows where it would land.
-  const shownLayout = drag
-    ? moveTodaySectionTo(layout, drag.id, drag.target)
-    : layout;
-  const held = drag ? findTodaySection(layout, drag.id) : null;
+  const shownLayout = !drag
+    ? layout
+    : drag.id === CHURCH_GROUP_ID
+      ? moveTodayGroupTo(layout, drag.target)
+      : moveTodaySectionTo(layout, drag.id, drag.target);
+  const heldGroup =
+    drag?.id === CHURCH_GROUP_ID ? findChurchTodayGroup(layout) : null;
+  const held = drag && !heldGroup ? findTodaySection(layout, drag.id) : null;
   // A section removed or replaced by an undo is no longer there to show.
   const picked =
     selected.value === CHURCH_GROUP_ID
@@ -274,7 +286,7 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
               )}
             </div>
           </div>
-          {drag && held && (
+          {drag && (held || heldGroup) && (
             <div
               ref={floatingRef}
               className="sb-today-editor-floating"
@@ -286,11 +298,19 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
               }}
             >
               <div className="sb-today-editor-item-content" inert>
-                <SectionContent
-                  section={held}
-                  screen={screen}
-                  context={churchSectionContext(screen, record, "edit")}
-                />
+                {heldGroup ? (
+                  <GroupCopy
+                    group={heldGroup}
+                    customization={record}
+                    context={churchSectionContext(screen, record, "edit")}
+                  />
+                ) : (
+                  <SectionContent
+                    section={held!}
+                    screen={screen}
+                    context={churchSectionContext(screen, record, "edit")}
+                  />
+                )}
               </div>
             </div>
           )}
@@ -302,7 +322,11 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
           layout={layout}
           customization={record}
           onMove={(direction) =>
-            save(moveTodaySection(layout, selected.value!, direction))
+            save(
+              selected.value === CHURCH_GROUP_ID
+                ? moveTodayGroup(layout, direction)
+                : moveTodaySection(layout, selected.value!, direction)
+            )
           }
           onSetHidden={(hidden) => actions.setHidden(selected.value!, hidden)}
           onRemove={() => {
@@ -369,6 +393,29 @@ function SectionContent(props: {
   );
 }
 
+/** The church group as it's drawn in the editor, for the copy a drag holds. */
+function GroupCopy(props: {
+  group: ChurchTodayGroup;
+  customization: SeedBibleCustomization;
+  context: ChurchSectionContext;
+}) {
+  const heading = useChurchGroupHeading(props.group, props.customization.name);
+  return (
+    <div className="sb-today-editor-group">
+      <div className="sb-today-church-group-header">
+        <h2 className="sb-today-church-group-heading" dir="auto">
+          {heading}
+        </h2>
+      </div>
+      {props.group.sections.map((section) => (
+        <div key={section.id} className="sb-today-editor-item">
+          <ChurchSection section={section} context={props.context} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function EditableLayout(props: {
   layout: TodayLayout;
   screen: TodayScreenProps;
@@ -424,12 +471,21 @@ function EditableGroup(props: {
   const heading = useChurchGroupHeading(group, customization.name);
   const isSelected = actions.selected === CHURCH_GROUP_ID;
   const pick = () => actions.select(CHURCH_GROUP_ID);
+  if (actions.dragging?.id === CHURCH_GROUP_ID) {
+    return (
+      <div
+        className="sb-today-editor-drop"
+        style={{ height: `${actions.dragging.height}px` }}
+      />
+    );
+  }
   return (
-    // A click on the group outside its sections picks the group; the
-    // sections inside pick themselves and stop there.
+    // A click or a drag on the group outside its sections is for the group;
+    // the sections inside take their own.
     <div
       className={`sb-today-editor-group${isSelected ? " sb-today-editor-selected" : ""}`}
       onClick={pick}
+      onPointerDown={(event) => actions.startDrag(CHURCH_GROUP_ID, event)}
     >
       <div
         className="sb-today-church-group-header sb-today-editor-pickable"
@@ -624,6 +680,10 @@ function SelectionBar(props: {
       count: group.sections.length,
       defaultValue: "Church group · {{count}} sections",
     });
+    const index = layout.indexOf(group);
+    canMove = true;
+    isFirst = index === 0;
+    isLast = index === layout.length - 1;
   } else {
     const section = findTodaySection(layout, id)!;
     const isChurch = isChurchTodaySection(section);

@@ -405,6 +405,41 @@ export function moveTodaySectionTo(
   return unflattenTodayLayout(others);
 }
 
+/**
+ * Moves the church group, with everything in it, one place up (-1) or down
+ * (1) among the screen's other sections. Unchanged at either end, or when
+ * there's no group.
+ */
+export function moveTodayGroup(
+  layout: TodayLayout,
+  direction: -1 | 1
+): TodayLayout {
+  const from = layout.findIndex(isChurchTodayGroup);
+  return from < 0 ? layout : moveTodayGroupTo(layout, from + direction);
+}
+
+/**
+ * Moves the church group, with everything in it, to before `index` in the
+ * layout as it is without the group (so `index` counts the other sections
+ * only): where a dragged group is dropped. Unchanged when there's no group.
+ */
+export function moveTodayGroupTo(
+  layout: TodayLayout,
+  index: number
+): TodayLayout {
+  const from = layout.findIndex(isChurchTodayGroup);
+  if (from < 0) {
+    return layout;
+  }
+  const others = layout.filter((_, i) => i !== from);
+  const to = Math.max(0, Math.min(index, others.length));
+  if (to === from) {
+    return layout;
+  }
+  others.splice(to, 0, layout[from]!);
+  return others;
+}
+
 /** Whether a slot put before `index` would land inside the church group. */
 export function isInsideGroup(
   slots: TodayLayoutSlot[],
