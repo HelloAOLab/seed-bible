@@ -2,7 +2,7 @@
 
 - [x] 1.1 Capture representative chapter fixtures for prose, poetry, notes, formatting, verse continuations and RTL from existing tests or permitted sources; verify the baseline reader renders their text and settings correctly.
 - [x] 1.2 Add or confirm coverage for saved and extension decorations across footnotes, overlaps, Unicode and multiple text parts; verify the tests capture existing target and style precedence.
-- [ ] 1.3 Capture reader integration checks for keyboard focus, mouse/touch poetry targets, ribbon geometry, session markers, parallel and playlist views; verify those checks pass against the current reader.
+- [x] 1.3 Capture reader integration checks for keyboard focus, mouse/touch poetry targets, ribbon geometry, session markers, parallel and playlist views; verify those checks pass against the current reader.
 
 ## 2. Convert chapters and render shared passages
 
@@ -14,7 +14,7 @@
 ## 3. Preserve reader integrations
 
 - [x] 3.1 Reconnect verse selection, keyboard roving focus, annotation and footnote actions, and poetry pointer targeting to passage segments; verify reader interaction and accessibility tests.
-- [ ] 3.2 Adapt highlight ribbons, overlapping decorations, extension events, shared-session indicators and visibility measurement to the new markup; verify browser geometry and existing extension and session tests.
+- [x] 3.2 Adapt highlight ribbons, overlapping decorations, extension events, shared-session indicators and visibility measurement to the new markup; verify browser geometry and existing extension and session tests.
 - [x] 3.3 Integrate passage rendering in parallel chapters, playlist and static reading paths; verify chapter identity, verse targeting and existing controls in each context.
 - [x] 3.4 Preserve translation-catalog navigation, localized and cross-chapter parsing, offline loading and recovery, and public reading interfaces; verify targeted manager, navigation and offline tests.
 - [x] 3.5 Replace other equivalent Bible Core v0.1.0-supported reader logic where behavior matches; verify each replacement with its existing tests and keep non-equivalent logic.
