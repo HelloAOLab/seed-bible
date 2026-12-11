@@ -486,6 +486,10 @@ export const BRAND_ABOUT_LIMITS = {
   linkLabel: 40,
   phone: 40,
   address: 200,
+  officeHours: 200,
+  services: 8,
+  serviceName: 60,
+  serviceTime: 100,
 } as const;
 
 const webUrlSchema = z
@@ -495,6 +499,11 @@ const webUrlSchema = z
 const brandAboutLinkSchema = z.object({
   label: z.string().max(BRAND_ABOUT_LIMITS.linkLabel),
   url: webUrlSchema,
+});
+
+const brandAboutServiceSchema = z.object({
+  name: z.string().max(BRAND_ABOUT_LIMITS.serviceName),
+  time: z.string().max(BRAND_ABOUT_LIMITS.serviceTime),
 });
 
 // Each part falls back on its own, so one bad value (an old or hand-edited
@@ -525,6 +534,24 @@ const brandAboutSchema = z.object({
     .max(BRAND_ABOUT_LIMITS.address)
     .optional()
     .catch(undefined),
+  officeHours: z
+    .string()
+    .max(BRAND_ABOUT_LIMITS.officeHours)
+    .optional()
+    .catch(undefined),
+  services: z
+    .array(z.unknown())
+    .optional()
+    .catch(undefined)
+    .transform((services) => {
+      const valid = (services ?? []).flatMap((service) => {
+        const parsed = brandAboutServiceSchema.safeParse(service);
+        return parsed.success ? [parsed.data] : [];
+      });
+      return valid.length
+        ? valid.slice(0, BRAND_ABOUT_LIMITS.services)
+        : undefined;
+    }),
 });
 
 export const customizationSchema = z
@@ -680,6 +707,17 @@ export interface BrandAboutLink {
   url: string;
 }
 
+/**
+ * A regular gathering on a customization's About card, such as a Sunday
+ * service. Both parts are as the brand typed them, so they can say things a
+ * fixed schedule can't ("First Sunday of the month, 6 PM").
+ */
+export interface BrandAboutService {
+  /** Empty means the card calls it a service. */
+  name: string;
+  time: string;
+}
+
 /** A customization's About card. Every part is optional; absent parts aren't shown. */
 export interface BrandAbout {
   description?: string;
@@ -688,6 +726,9 @@ export interface BrandAbout {
   /** As the brand typed it. */
   phone?: string;
   address?: string;
+  /** As the brand typed it, e.g. "Mon–Fri, 9 AM–5 PM". */
+  officeHours?: string;
+  services?: BrandAboutService[];
 }
 
 export interface SeedBibleCustomization {

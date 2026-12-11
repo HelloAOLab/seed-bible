@@ -8,6 +8,7 @@
   - Each feed can publish new entries straight away when they name a Bible passage, and leave the rest for your review; or leave everything for review.
   - The library lists its feeds, with when each was last checked, what it last added, and whether it needs attention. You can change a feed's settings, check it now, or stop following it.
   - A feed is checked with the sign-in of the person who added it, and pauses if they don't open Seed Bible for about two weeks.
+- Add office hours and service times (like "Sunday worship — Sundays, 10:30 AM") to a Custom Branding's About card, in the General section of the editor. Readers see them under Hours when they tap the logo and on the About page.
 
 ### 🔧 Changed
 

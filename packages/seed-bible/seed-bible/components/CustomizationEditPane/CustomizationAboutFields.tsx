@@ -1,5 +1,6 @@
 import "./CustomizationAboutFields.css";
 import { useSignal } from "@preact/signals";
+import type { RefObject } from "preact";
 import { useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import {
@@ -7,6 +8,7 @@ import {
   parseEmailAddress,
   parseWebsiteUrl,
   type BrandAboutLink,
+  type BrandAboutService,
 } from "../../managers/CustomizationsManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import { BrandAboutCard } from "../BrandAbout/BrandAboutCard";
@@ -50,6 +52,90 @@ function linkRowIsUnsaved(row: LinkRow): boolean {
   return url ? parseWebsiteUrl(url) === null : row.label.trim() !== "";
 }
 
+/** A service as it's being typed. */
+interface ServiceRow extends BrandAboutService {
+  key: number;
+}
+
+function serviceRowsFrom(
+  services: BrandAboutService[] | undefined
+): ServiceRow[] {
+  return (services ?? []).map((service) => ({
+    key: nextRowKey++,
+    name: service.name,
+    time: service.time,
+  }));
+}
+
+/** The services to save: every row with something typed in it, in order. */
+function servicesFrom(rows: ServiceRow[]): BrandAboutService[] {
+  return rows.flatMap((row) =>
+    row.name.trim() || row.time.trim()
+      ? [{ name: row.name.trim(), time: row.time.trim() }]
+      : []
+  );
+}
+
+/** Moves an item of a list, or returns null when `to` is off its end. */
+function moved<T>(items: T[], from: number, to: number): T[] | null {
+  if (to < 0 || to >= items.length) return null;
+  const next = [...items];
+  const [item] = next.splice(from, 1);
+  if (item === undefined) return null;
+  next.splice(to, 0, item);
+  return next;
+}
+
+/**
+ * The grip a row is dragged by, which also moves it with the up and down
+ * arrow keys and keeps focus on it in its new place.
+ */
+function ReorderHandle(props: {
+  index: number;
+  label: string;
+  listRef: RefObject<HTMLUListElement>;
+  onMove: (from: number, to: number) => void;
+  handleProps: ReturnType<ReturnType<typeof useDragReorder>["getHandleProps"]>;
+}) {
+  const { index, label, listRef, onMove, handleProps } = props;
+  return (
+    <button
+      type="button"
+      className="sb-cz-about-handle"
+      aria-label={label}
+      {...handleProps}
+      onKeyDown={(event: KeyboardEvent) => {
+        const to =
+          event.key === "ArrowUp"
+            ? index - 1
+            : event.key === "ArrowDown"
+              ? index + 1
+              : null;
+        if (to === null) return;
+        event.preventDefault();
+        onMove(index, to);
+        requestAnimationFrame(() => {
+          const handles = listRef.current?.querySelectorAll<HTMLElement>(
+            ".sb-cz-about-handle"
+          );
+          handles?.[to]?.focus();
+        });
+      }}
+    >
+      <MaterialIcon aria-hidden="true">drag_indicator</MaterialIcon>
+    </button>
+  );
+}
+
+/** Focuses the first box of a list's last row, once it's on screen. */
+function focusLastRow(listRef: RefObject<HTMLUListElement>) {
+  requestAnimationFrame(() => {
+    listRef.current
+      ?.querySelector<HTMLInputElement>("li:last-child input")
+      ?.focus();
+  });
+}
+
 /**
  * The About card's fields in the Custom Branding editor's General section,
  * with a preview of the card beside them (under them on a narrow screen).
@@ -68,8 +154,11 @@ export function CustomizationAboutFields(props: { state: SeedBibleState }) {
   const email = useSignal(about.email ?? "");
   const phone = useSignal(about.phone ?? "");
   const address = useSignal(about.address ?? "");
+  const officeHours = useSignal(about.officeHours ?? "");
+  const serviceRows = useSignal<ServiceRow[]>(serviceRowsFrom(about.services));
   const emailTouched = useSignal(false);
   const listRef = useRef<HTMLUListElement>(null);
+  const servicesRef = useRef<HTMLUListElement>(null);
 
   const setRows = (next: LinkRow[]) => {
     rows.value = next;
@@ -80,16 +169,31 @@ export function CustomizationAboutFields(props: { state: SeedBibleState }) {
       rows.value.map((row) => (row.key === key ? { ...row, ...changes } : row))
     );
   const moveRow = (from: number, to: number) => {
-    if (to < 0 || to >= rows.value.length) return;
-    const next = [...rows.value];
-    const [moved] = next.splice(from, 1);
-    if (!moved) return;
-    next.splice(to, 0, moved);
-    setRows(next);
+    const next = moved(rows.value, from, to);
+    if (next) setRows(next);
   };
   const { getRowClassName, getHandleProps } = useDragReorder({
     itemCount: rows.value.length,
     onReorder: moveRow,
+  });
+
+  const setServiceRows = (next: ServiceRow[]) => {
+    serviceRows.value = next;
+    customizations.updateEditingAbout({ services: servicesFrom(next) });
+  };
+  const updateServiceRow = (key: number, changes: Partial<ServiceRow>) =>
+    setServiceRows(
+      serviceRows.value.map((row) =>
+        row.key === key ? { ...row, ...changes } : row
+      )
+    );
+  const moveServiceRow = (from: number, to: number) => {
+    const next = moved(serviceRows.value, from, to);
+    if (next) setServiceRows(next);
+  };
+  const serviceDrag = useDragReorder({
+    itemCount: serviceRows.value.length,
+    onReorder: moveServiceRow,
   });
 
   if (!record) {
@@ -101,11 +205,15 @@ export function CustomizationAboutFields(props: { state: SeedBibleState }) {
       ...rows.value,
       { key: nextRowKey++, label: "", url: "", touched: false },
     ];
-    requestAnimationFrame(() => {
-      listRef.current
-        ?.querySelector<HTMLInputElement>("li:last-child input")
-        ?.focus();
-    });
+    focusLastRow(listRef);
+  };
+
+  const addService = () => {
+    serviceRows.value = [
+      ...serviceRows.value,
+      { key: nextRowKey++, name: "", time: "" },
+    ];
+    focusLastRow(servicesRef);
   };
 
   const emailError =
@@ -179,39 +287,18 @@ export function CustomizationAboutFields(props: { state: SeedBibleState }) {
                       key={row.key}
                       className={`sb-cz-about-link${getRowClassName(index)}`}
                     >
-                      <div className="sb-cz-about-link-row">
-                        <button
-                          type="button"
-                          className="sb-cz-about-link-handle"
-                          aria-label={t("brand-about-link-move", {
+                      <div className="sb-cz-about-row">
+                        <ReorderHandle
+                          index={index}
+                          label={t("brand-about-link-move", {
                             defaultValue:
                               "Move link {{number}}. Use the up and down arrow keys.",
                             number,
                           })}
-                          {...getHandleProps(index)}
-                          onKeyDown={(event: KeyboardEvent) => {
-                            const to =
-                              event.key === "ArrowUp"
-                                ? index - 1
-                                : event.key === "ArrowDown"
-                                  ? index + 1
-                                  : null;
-                            if (to === null) return;
-                            event.preventDefault();
-                            moveRow(index, to);
-                            requestAnimationFrame(() => {
-                              const handles =
-                                listRef.current?.querySelectorAll<HTMLElement>(
-                                  ".sb-cz-about-link-handle"
-                                );
-                              handles?.[to]?.focus();
-                            });
-                          }}
-                        >
-                          <MaterialIcon aria-hidden="true">
-                            drag_indicator
-                          </MaterialIcon>
-                        </button>
+                          listRef={listRef}
+                          onMove={moveRow}
+                          handleProps={getHandleProps(index)}
+                        />
                         <TextInput
                           size="sm"
                           className="sb-cz-about-link-label"
@@ -290,6 +377,139 @@ export function CustomizationAboutFields(props: { state: SeedBibleState }) {
               </Button>
             )}
           </div>
+
+          <div className="sb-field">
+            <span
+              className="sb-field-label"
+              id="sb-customization-about-services"
+            >
+              {t("brand-about-services", { defaultValue: "Service times" })}{" "}
+              <span className="sb-field-optional">
+                {t("brand-about-links-limit", {
+                  defaultValue: "(Up to {{count}})",
+                  count: BRAND_ABOUT_LIMITS.services,
+                })}
+              </span>
+            </span>
+            <p
+              className="sb-field-hint"
+              id="sb-customization-about-services-hint"
+            >
+              {t("brand-about-services-hint", {
+                defaultValue:
+                  "When you gather, like Sunday worship or a midweek Bible study.",
+              })}
+            </p>
+            {serviceRows.value.length > 0 && (
+              <ul
+                ref={servicesRef}
+                className="sb-cz-about-services"
+                aria-labelledby="sb-customization-about-services"
+                aria-describedby="sb-customization-about-services-hint"
+              >
+                {serviceRows.value.map((row, index) => {
+                  const number = index + 1;
+                  return (
+                    <li
+                      key={row.key}
+                      className={`sb-cz-about-service${serviceDrag.getRowClassName(index)}`}
+                    >
+                      <div className="sb-cz-about-row">
+                        <ReorderHandle
+                          index={index}
+                          label={t("brand-about-service-move", {
+                            defaultValue:
+                              "Move service {{number}}. Use the up and down arrow keys.",
+                            number,
+                          })}
+                          listRef={servicesRef}
+                          onMove={moveServiceRow}
+                          handleProps={serviceDrag.getHandleProps(index)}
+                        />
+                        <TextInput
+                          size="sm"
+                          className="sb-cz-about-service-name"
+                          aria-label={t("brand-about-service-name", {
+                            defaultValue: "Service {{number}} name",
+                            number,
+                          })}
+                          placeholder={t(
+                            "brand-about-service-name-placeholder",
+                            { defaultValue: "Sunday worship" }
+                          )}
+                          maxLength={BRAND_ABOUT_LIMITS.serviceName}
+                          value={row.name}
+                          onValueInput={(name) =>
+                            updateServiceRow(row.key, { name })
+                          }
+                        />
+                        <TextInput
+                          size="sm"
+                          className="sb-cz-about-service-time"
+                          aria-label={t("brand-about-service-time", {
+                            defaultValue: "Service {{number}} day and time",
+                            number,
+                          })}
+                          placeholder={t(
+                            "brand-about-service-time-placeholder",
+                            { defaultValue: "Sundays, 10:30 AM" }
+                          )}
+                          maxLength={BRAND_ABOUT_LIMITS.serviceTime}
+                          value={row.time}
+                          onValueInput={(time) =>
+                            updateServiceRow(row.key, { time })
+                          }
+                        />
+                        <IconButton
+                          className="sb-cz-about-service-remove"
+                          icon="close"
+                          label={t("brand-about-service-remove", {
+                            defaultValue: "Remove service {{number}}",
+                            number,
+                          })}
+                          onClick={() =>
+                            setServiceRows(
+                              serviceRows.value.filter((r) => r.key !== row.key)
+                            )
+                          }
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {serviceRows.value.length < BRAND_ABOUT_LIMITS.services && (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="add"
+                className="sb-cz-about-add-service"
+                onClick={addService}
+              >
+                {t("brand-about-add-service", { defaultValue: "Add service" })}
+              </Button>
+            )}
+          </div>
+
+          <TextField
+            id="sb-customization-about-office-hours"
+            label={t("brand-about-office-hours", {
+              defaultValue: "Office hours",
+            })}
+            optional
+            multiline
+            rows={2}
+            maxLength={BRAND_ABOUT_LIMITS.officeHours}
+            value={officeHours.value}
+            hint={t("brand-about-office-hours-hint", {
+              defaultValue: "For example: Mon–Thu, 9 AM–4 PM",
+            })}
+            onValueInput={(value) => {
+              officeHours.value = value;
+              customizations.updateEditingAbout({ officeHours: value });
+            }}
+          />
 
           <div className="sb-cz-about-pair">
             <TextField
