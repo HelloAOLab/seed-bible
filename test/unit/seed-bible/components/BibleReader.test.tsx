@@ -2218,7 +2218,7 @@ describe("BibleReader", () => {
     const markerIndex = text.indexOf(marker);
 
     expect(markerIndex).toBeGreaterThan(1);
-    expect(text[markerIndex - 1]).toBe("\u00A0");
+    expect(text[markerIndex - 1]).toBe("\u2060");
     expect(text[markerIndex - 2]).not.toBe(" ");
   });
 
@@ -6940,6 +6940,133 @@ describe("BibleReader", () => {
     expect(selectFootnote).toHaveBeenCalledWith(null);
   });
 
+  it("opens a footnote in a bottom sheet on a phone, and closes it from the sheet", () => {
+    const {
+      slot,
+      selectorState,
+      readingState,
+      selectedFootnote,
+      selectFootnote,
+      chapterData,
+    } = createFixture();
+
+    selectedFootnote.value = {
+      chapter: chapterData.value!,
+      verse: { type: "verse", number: 1, content: ["Text"] },
+      note: { noteId: 7, text: "Footnote text", caller: "+" },
+    };
+
+    act(() => {
+      render(
+        <BibleReader
+          currentSlot={slot}
+          selectorState={selectorState}
+          readingState={readingState}
+          state={createMobileState(selectorState)}
+        />,
+        container
+      );
+    });
+
+    const sheet = document.querySelector<HTMLElement>(
+      ".sb-footnote-dialog.sb-bottom-sheet"
+    );
+    expect(sheet).not.toBeNull();
+    expect(document.querySelector(".sb-dialog")).toBeNull();
+    expect(sheet?.getAttribute("aria-label")).toBe("Genesis 1:1");
+    expect(
+      sheet?.querySelector(".sb-bottom-sheet-title")?.textContent
+    ).toContain("Genesis 1:1");
+    expect(
+      sheet?.querySelector(".sb-bottom-sheet-body")?.textContent
+    ).toContain("Footnote text");
+
+    act(() => {
+      sheet
+        ?.querySelector<HTMLButtonElement>(".sb-bottom-sheet-close")
+        ?.click();
+    });
+
+    expect(selectFootnote).toHaveBeenCalledWith(null);
+  });
+
+  describe("closing the phone footnote sheet", () => {
+    function renderSheetWithFootnote() {
+      const fixture = createFixture();
+      fixture.selectedFootnote.value = {
+        chapter: fixture.chapterData.value!,
+        verse: { type: "verse", number: 1, content: ["Text"] },
+        note: fixture.chapterData.value!.chapter.footnotes[0]!,
+      };
+      act(() => {
+        render(
+          <BibleReader
+            currentSlot={fixture.slot}
+            selectorState={fixture.selectorState}
+            readingState={fixture.readingState}
+            state={createMobileState(fixture.selectorState)}
+          />,
+          container
+        );
+      });
+      const sheet = () =>
+        document.querySelector<HTMLElement>(
+          ".sb-footnote-dialog.sb-bottom-sheet"
+        );
+      // The stylesheet sets this outside reduced motion; tests don't load it.
+      sheet()!.style.setProperty("--sb-bottom-sheet-exit-duration", "200ms");
+      const startClosing = () =>
+        act(() => {
+          sheet()!
+            .querySelector<HTMLButtonElement>(".sb-bottom-sheet-close")!
+            .click();
+        });
+      const finishSliding = () =>
+        act(() => {
+          const slid = new Event("transitionend", { bubbles: true });
+          Object.defineProperty(slid, "propertyName", { value: "transform" });
+          sheet()!.dispatchEvent(slid);
+        });
+      return { ...fixture, sheet, startClosing, finishSliding };
+    }
+
+    it("clears the footnote once the sheet has slid out", () => {
+      const { selectFootnote, startClosing, finishSliding } =
+        renderSheetWithFootnote();
+
+      startClosing();
+      expect(selectFootnote).not.toHaveBeenCalledWith(null);
+
+      finishSliding();
+      expect(selectFootnote).toHaveBeenCalledWith(null);
+    });
+
+    it("keeps a footnote opened while the previous one slides out", () => {
+      const {
+        selectedFootnote,
+        selectFootnote,
+        chapterData,
+        sheet,
+        startClosing,
+        finishSliding,
+      } = renderSheetWithFootnote();
+
+      startClosing();
+      // The chapter stays tappable during the slide: open another footnote.
+      act(() => {
+        selectedFootnote.value = {
+          chapter: chapterData.value!,
+          verse: { type: "verse", number: 2, content: ["More"] },
+          note: { noteId: 8, text: "Second footnote", caller: "+" },
+        };
+      });
+      finishSliding();
+
+      expect(selectFootnote).not.toHaveBeenCalledWith(null);
+      expect(sheet()?.textContent).toContain("Second footnote");
+    });
+  });
+
   function renderOpenFootnote(
     change: (fixture: ReaderFixture) => void = () => {}
   ) {
@@ -9272,7 +9399,7 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
           second.readingState
         );
 
-        // Once open, it shows in the same footnote box as the tab's own.
+        // Once open, it shows in the same footnote sheet as the tab's own.
         const chapter = second.chapterData.value!;
         act(() => {
           second.selectedFootnote.value = {
@@ -9282,10 +9409,12 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
           };
         });
         expect(
-          document.querySelector(".sb-footnote-dialog .sb-dialog-body")
+          document.querySelector(".sb-footnote-dialog .sb-bottom-sheet-body")
             ?.textContent
         ).toContain("Footnote text");
-        click(document.querySelector(".sb-footnote-dialog .sb-dialog-close"));
+        click(
+          document.querySelector(".sb-footnote-dialog .sb-bottom-sheet-close")
+        );
         expect(second.readingState.selectFootnote).toHaveBeenCalledWith(null);
       });
 
@@ -9333,10 +9462,12 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
           };
         });
         expect(
-          document.querySelector(".sb-footnote-dialog .sb-dialog-body")
+          document.querySelector(".sb-footnote-dialog .sb-bottom-sheet-body")
             ?.textContent
         ).toContain("Footnote text");
-        click(document.querySelector(".sb-footnote-dialog .sb-dialog-close"));
+        click(
+          document.querySelector(".sb-footnote-dialog .sb-bottom-sheet-close")
+        );
         expect(third.readingState.selectFootnote).toHaveBeenCalledWith(null);
       });
 

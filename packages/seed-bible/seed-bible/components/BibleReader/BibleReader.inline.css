@@ -233,24 +233,42 @@
 }
 
 .sb-inline-footnote-button {
-  margin-inline-end: 0.25rem;
+  position: relative;
+  /* Raised by offset rather than `vertical-align: super`, which would make
+     every line with a marker taller than the lines around it. */
+  top: -0.55em;
   border: none;
   background: transparent;
-  color: inherit;
+  color: var(--sb-primary-color);
   cursor: pointer;
-  width: 1.125rem;
-  height: 1.125rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--sb-radius-full);
   padding: 0;
-  vertical-align: super;
+  /* Hugs the word it marks; the end margin stands in for the space some
+     translations leave out after a footnote. */
+  margin-block: 0;
+  margin-inline: 0.05em 0.25em;
+  font-size: 0.7em;
+  line-height: 1;
+  vertical-align: baseline;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- sized to the marker, not a shared corner */
+  border-radius: 0.25em;
+}
+
+/* A larger tap target for fingers that doesn't push the text apart. It
+   stays off the word before the marker and the line above, where a tap
+   belongs to the verse, and grows down into the empty space under the
+   raised marker instead. */
+@media (pointer: coarse) {
+  .sb-inline-footnote-button::before {
+    content: "";
+    position: absolute;
+    inset-block: -0.2em -0.6em;
+    inset-inline: 0 -0.25em;
+  }
 }
 
 .sb-inline-footnote-button .material-symbols-outlined {
-  font-size: 0.8em;
-  line-height: 1;
+  font-size: 1em;
+  vertical-align: top;
 }
 
 .sb-inline-footnote-button:hover {
