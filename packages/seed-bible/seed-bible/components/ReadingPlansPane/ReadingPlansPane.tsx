@@ -1,3 +1,5 @@
+import { Spinner } from "../Spinner/Spinner";
+import { EmptyState } from "../EmptyState/EmptyState";
 import "./ReadingPlansPane.css";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
@@ -54,7 +56,7 @@ interface ReadingPlansPaneProps {
   /** Loads chapters for the plan editor's inline scripture previews. */
   loadChapter?: ScriptureChapterLoader;
   os?: Pick<CasualOSManager, "recordFile" | "recordData">;
-  login?: Pick<LoginManager, "userId">;
+  login?: Pick<LoginManager, "userId" | "login">;
   gallery?: Pick<UserGalleryManager, "photos" | "savePhoto" | "rememberPhoto">;
   /**
    * Navigates the reader to a scripture reading. Without it a plan's scripture
@@ -408,6 +410,7 @@ export function ReadingPlansPane(props: ReadingPlansPaneProps) {
   // The view outlives this component, so closing the pane to go read and add a
   // passage brings the user back to the editor they were in, not to the list.
   const view = readingPlansView.value;
+  const { t } = useI18n();
 
   const closeEditor = () => {
     showPlansList();
@@ -423,6 +426,11 @@ export function ReadingPlansPane(props: ReadingPlansPaneProps) {
       await readingPlans.startReadingPlan(plan);
     } catch (error) {
       console.error("Failed to restart reading plan:", error);
+      toast?.(
+        t("reading-plan-start-failed", {
+          defaultValue: "Couldn't start the reading plan. Please try again.",
+        })
+      );
       return;
     }
     await openReadingPlanDetail(readingPlans, plan);
@@ -457,6 +465,7 @@ export function ReadingPlansPane(props: ReadingPlansPaneProps) {
         onPlayReadings={onPlayReadings}
         toast={toast}
         app={app}
+        login={login}
         onEdit={() => {
           const plan = readingPlans.selectedReadingPlan.peek();
           if (plan) {
@@ -629,12 +638,12 @@ function ReadingPlansList(props: ReadingPlansListProps) {
     <div className="sb-reading-plans-pane">
       <div className="sb-reading-plans-scroll">
         {rows.length === 0 && drafts.length === 0 ? (
-          <div className="sb-reading-plans-empty">
+          <EmptyState className="sb-reading-plans-empty" size="panel">
             {t("reading-plans-empty", {
               defaultValue:
                 "You don't have any reading plans yet. Create one to get started.",
             })}
-          </div>
+          </EmptyState>
         ) : (
           <>
             {hero && hero.summary?.next ? (
@@ -667,11 +676,11 @@ function ReadingPlansList(props: ReadingPlansListProps) {
                   </span>
                 </div>
                 <span className="sb-rp-today-go" aria-hidden="true">
-                  <MaterialIcon>
-                    {openingId === hero.planId
-                      ? "hourglass_top"
-                      : "arrow_forward"}
-                  </MaterialIcon>
+                  {openingId === hero.planId ? (
+                    <Spinner size="1.5rem" />
+                  ) : (
+                    <MaterialIcon>arrow_forward</MaterialIcon>
+                  )}
                 </span>
               </button>
             ) : null}
@@ -823,9 +832,16 @@ function ReadingPlansList(props: ReadingPlansListProps) {
                             </span>
                           </span>
                         </button>
-                        <MaterialIcon className="sb-rp-card-chevron">
-                          {opening ? "hourglass_top" : "arrow_forward"}
-                        </MaterialIcon>
+                        {opening ? (
+                          <Spinner
+                            size="1.5rem"
+                            className="sb-rp-card-chevron"
+                          />
+                        ) : (
+                          <MaterialIcon className="sb-rp-card-chevron">
+                            arrow_forward
+                          </MaterialIcon>
+                        )}
                         {optionsMenu(row)}
                       </div>
                       <PlanLoadError planId={row.planId} />
@@ -1159,9 +1175,13 @@ function ActivePlanCard(props: {
         {props.openLabel ? (
           <span className="sb-rp-card-open-label">{props.openLabel}</span>
         ) : null}
-        <MaterialIcon className="sb-rp-card-chevron">
-          {opening ? "hourglass_top" : "arrow_forward"}
-        </MaterialIcon>
+        {opening ? (
+          <Spinner size="1.5rem" className="sb-rp-card-chevron" />
+        ) : (
+          <MaterialIcon className="sb-rp-card-chevron">
+            arrow_forward
+          </MaterialIcon>
+        )}
         {menu}
       </div>
 

@@ -1,6 +1,5 @@
 import type { DiscoverContentResult } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
 import { registerExtension, type SeedBibleState } from "seed-bible";
-import { PlaylistLinkContent } from "seed-bible/components";
 import {
   findBibleProjectContentForChapter,
   findDiscoveredContentForChapter,
@@ -23,18 +22,7 @@ export default function initDefaultContentExtension() {
               reference,
               author: item.author,
               image: item.imageUrl,
-              // Every curated content link is a YouTube video (see
-              // `discoveredContent.json`), so the modal can embed it directly
-              // rather than reinspecting the URL to figure out what it is.
-              onClick: () => {
-                context.modals.openModal({
-                  id: `discovered-content-${item.id}`,
-                  title: item.title,
-                  content: () => (
-                    <PlaylistLinkContent url={item.url} title={item.title} />
-                  ),
-                });
-              },
+              media: { url: item.url, playInline: item.playInline },
             })
           );
         },
@@ -58,18 +46,7 @@ export default function initDefaultContentExtension() {
               },
               author: "Bible Project",
               image: item.video.images.medium,
-              onClick: () => {
-                context.modals.openModal({
-                  id: `bible-project-content-${item.video.id}`,
-                  title: item.section_title,
-                  content: () => (
-                    <PlaylistLinkContent
-                      url={item.video.paths.mp4}
-                      title={item.section_title}
-                    />
-                  ),
-                });
-              },
+              media: { url: item.video.paths.mp4 },
             })
           );
         },

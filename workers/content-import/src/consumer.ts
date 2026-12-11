@@ -1,3 +1,4 @@
+import { publishedChapterKeys } from "../../../packages/seed-bible/seed-bible/managers/customContent/chapterIndex";
 import { importItemInputSchema } from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import {
   MAX_CONTENT_DESCRIPTION_LENGTH,
@@ -17,9 +18,10 @@ import {
 } from "./casualos";
 import { writeImportStatus } from "./importStatus";
 import {
-  claimItem,
+  MAX_ITEM_ATTEMPTS,
+  claimNextItem,
+  countQueued,
   finishIfComplete,
-  getItem,
   getJob,
   gaveUpReason,
   jobProgress,
@@ -40,18 +42,20 @@ import type {
   MessageBatch,
 } from "./platform";
 import { processLookupDeadLetter, processLookupMessage } from "./siteImports";
+import { finishFeedImport, processFeedMessage } from "./feeds/feeds";
+import { pauseFeedForSignIn } from "./feeds/feedStore";
 import { decryptSessionKey } from "./sessionKeys";
 import type { WorkerDeps } from "./deps";
-
-/** How long a link waits before trying again when its import's slots are all taken. */
-const SLOT_WAIT_SECONDS = 10;
 
 export type MessageOutcome =
   /** Finished with, one way or another. */
   | { kind: "ack" }
   /** Failed for a passing reason: try again later, counting towards the retry limit. */
   | { kind: "retry"; delaySeconds: number }
-  /** Not started (no free slot): send again later, without counting it as a failure. */
+  /**
+   * Finished with, and the import has more to do: send a fresh message for
+   * it after `delaySeconds`, which doesn't count as a failure.
+   */
   | { kind: "later"; delaySeconds: number };
 
 const ACK: MessageOutcome = { kind: "ack" };
@@ -83,7 +87,9 @@ function safeImageUrl(value: string | undefined): string | undefined {
  * Fills in one link and saves it to the library as an item for the owner to
  * review. What the owner supplied (a CSV's title, categories, passages)
  * wins over the page's own details. An item that already exists, because an
- * earlier attempt saved it or the owner has since edited it, is left alone.
+ * earlier attempt saved it or the owner has since edited it, is left alone
+ * (and null is returned). A feed's entry that names a passage is saved
+ * published when its feed says to.
  */
 async function importOne(
   client: CasualOSClient,
@@ -91,14 +97,14 @@ async function importOne(
   job: JobRow,
   row: ItemRow,
   now: number
-): Promise<void> {
+): Promise<ContentItem | null> {
   const input = importItemInputSchema.parse(JSON.parse(row.input));
   const record = job.content_record_name;
   const address = contentItemAddress(row.item_id);
 
   const existing = await client.store.getData(record, address);
   if (existing.success) {
-    return;
+    return null;
   }
   if (existing.errorCode !== "data_not_found") {
     throw new CasualOSError(existing.errorCode, "Couldn't check the item.");
@@ -134,6 +140,28 @@ async function importOne(
       references = findPageReferences(page);
       classification = { status: "done", at: now };
     }
+  } else if (input.feed) {
+    details = {
+      title: input.title,
+      description: input.description,
+      image: input.image,
+      author: input.author,
+    };
+    // The passages were found in the entry's full text when the feed was
+    // read; the editor won't have that text later to redo them.
+    classification = { status: "done", at: now };
+  } else if (input.playlist) {
+    details = {
+      title: input.title,
+      description: input.description,
+      image: input.image,
+      author: input.author,
+    };
+    // Passages found from the playlist's titles can depend on the
+    // playlist's own title, which the editor won't have later to redo them.
+    if (references?.length) {
+      classification = { status: "done", at: now };
+    }
   } else {
     const preview = await client.getLinkPreview(input.url);
     details = preview && { ...preview, image: preview.imageUrl };
@@ -147,7 +175,10 @@ async function importOne(
   const item: ContentItem = contentItemSchema.parse({
     id: row.item_id,
     url: input.url,
-    status: "needs_review",
+    status:
+      input.feed?.publishWithPassage && references?.length
+        ? "published"
+        : "needs_review",
     // A title the owner gave is kept as it is; one found on the page loses
     // the site's name, which the author and link already show.
     title:
@@ -171,6 +202,17 @@ async function importOne(
     ...(mediaUrl ? { mediaUrl } : {}),
     categoryIds: input.categoryIds ?? [],
     references: references ?? [],
+    ...(input.playlist
+      ? {
+          origin: {
+            kind: "playlist",
+            playlistId: input.playlist.playlistId,
+          },
+        }
+      : {}),
+    ...(input.feed
+      ? { origin: { kind: "feed", feedId: input.feed.feedId } }
+      : {}),
     ...(input.site
       ? {
           origin: {
@@ -195,15 +237,23 @@ async function importOne(
   if (!saved.success) {
     throw new CasualOSError(saved.errorCode, "Couldn't save the item.");
   }
+  return item;
 }
 
 async function finishJob(
   env: Env,
   client: CasualOSClient,
+  sessionKey: string,
   job: JobRow,
   now: number
 ): Promise<void> {
   if (await finishIfComplete(env.DB, job.id, now)) {
+    if (job.feed_id) {
+      // A feed's imports aren't the owner's: they leave the library's
+      // import summary alone, and report on the feed instead.
+      await finishFeedImport(env, sessionKey, job.id, now);
+      return;
+    }
     const finished = await getJob(env.DB, job.id);
     if (finished) {
       await writeImportStatus(
@@ -215,32 +265,39 @@ async function finishJob(
   }
 }
 
-/** Works on one link of an import. Never throws: every failure becomes an outcome. */
+/**
+ * Works on an import's next link that's ready, then hands on to a fresh
+ * message for the link after it. An import keeps one message per slot this
+ * way, however many links it has. A message that finds every slot taken is
+ * dropped: the links running will each hand on when they finish.
+ *
+ * Retries are counted on the link's row rather than by the queue, because
+ * the next message may well take a different link. Never throws: every
+ * failure becomes an outcome.
+ */
 export async function processImportMessage(
   env: Env,
   deps: WorkerDeps,
-  message: ImportItemMessage,
-  attempts: number
+  message: ImportItemMessage
 ): Promise<MessageOutcome> {
   const now = deps.now();
   const job = await getJob(env.DB, message.jobId);
-  // Paused imports re-send their queued links when they resume; cancelled
-  // and expired ones are over. Either way this message has nothing to do.
+  // Paused imports start new messages when they resume; cancelled and
+  // expired ones are over. Either way this message has nothing to do.
   if (!job || job.status !== "running" || !job.session_key_enc) {
     return ACK;
   }
-  const row = await getItem(env.DB, message.jobId, message.itemId);
-  if (!row || row.state === "done" || row.state === "failed") {
+  const claim = await claimNextItem(env.DB, job.id, now);
+  if (claim.kind === "waiting") {
+    return {
+      kind: "later",
+      delaySeconds: Math.max(1, Math.ceil((claim.retryAt - now) / 1000)),
+    };
+  }
+  if (claim.kind !== "claimed") {
     return ACK;
   }
-  if (!(await claimItem(env.DB, job.id, row.item_id, now))) {
-    const current = await getItem(env.DB, job.id, row.item_id);
-    // Still queued means every slot was taken. Running means another
-    // delivery of this same message has it.
-    return current?.state === "queued"
-      ? { kind: "later", delaySeconds: SLOT_WAIT_SECONDS }
-      : ACK;
-  }
+  const row = claim.item;
 
   const sessionKey = await decryptSessionKey(
     job.session_key_enc,
@@ -249,8 +306,11 @@ export async function processImportMessage(
   const client = createCasualOSClient(env, sessionKey, deps.fetch);
 
   try {
-    await importOne(client, deps.fetch, job, row, now);
-    await settleItem(env.DB, job.id, row.item_id, { state: "done" });
+    const item = await importOne(client, deps.fetch, job, row, now);
+    await settleItem(env.DB, job.id, row.item_id, {
+      state: "done",
+      publishKeys: [...publishedChapterKeys(item ?? undefined)],
+    });
   } catch (error) {
     const code =
       error instanceof CasualOSError || error instanceof ArchiveError
@@ -260,10 +320,13 @@ export async function processImportMessage(
           : "server_error";
     if (isFatalSessionError(code)) {
       // Never retry with a dead key: pause, and let the owner sign in again.
-      await releaseItem(env.DB, job.id, row.item_id);
+      await releaseItem(env.DB, job.id, row.item_id, { notATry: true });
       await setJobStatus(env.DB, job.id, ["running"], "paused_signin", now, {
         clearKey: true,
       });
+      if (job.feed_id) {
+        await pauseFeedForSignIn(env.DB, job.feed_id, now);
+      }
       return ACK;
     }
     // An archive failure keeps what the archive answered, so the row says
@@ -272,55 +335,31 @@ export async function processImportMessage(
       error instanceof ArchiveError
         ? `${code}: ${error.message}`.slice(0, 1000)
         : code;
-    if (isTransientError(code)) {
-      await releaseItem(env.DB, job.id, row.item_id, reason);
-      return { kind: "retry", delaySeconds: retryDelay(attempts) };
+    if (isTransientError(code) && row.attempts < MAX_ITEM_ATTEMPTS) {
+      await releaseItem(env.DB, job.id, row.item_id, {
+        lastError: reason,
+        retryAt: now + retryDelay(row.attempts) * 1000,
+      });
+    } else {
+      await settleItem(env.DB, job.id, row.item_id, {
+        state: "failed",
+        error: isTransientError(code) ? gaveUpReason(reason) : reason,
+      });
     }
-    await settleItem(env.DB, job.id, row.item_id, {
-      state: "failed",
-      error: reason,
-    });
   }
 
-  await finishJob(env, client, job, now);
-  return ACK;
+  await finishJob(env, client, sessionKey, job, now);
+  return (await countQueued(env.DB, job.id)) > 0
+    ? { kind: "later", delaySeconds: 0 }
+    : ACK;
 }
 
 /**
- * A link that ran out of retries: marks it failed with the reason, so
- * nothing disappears silently, and finishes the import if it was the last.
+ * The queue handler: links and lookups from the import queue, or from its
+ * dead-letter queue. A link's message only gets there after failing
+ * unexpectedly five times over; its links are still on their rows, and
+ * cleanup restarts the import if no other message carries it on.
  */
-export async function processDeadLetter(
-  env: Env,
-  deps: WorkerDeps,
-  message: ImportItemMessage
-): Promise<void> {
-  const now = deps.now();
-  const row = await getItem(env.DB, message.jobId, message.itemId);
-  if (!row || row.state === "done" || row.state === "failed") {
-    return;
-  }
-  await settleItem(env.DB, message.jobId, message.itemId, {
-    state: "failed",
-    error: gaveUpReason(row.error),
-  });
-  const job = await getJob(env.DB, message.jobId);
-  if (!job?.session_key_enc) {
-    return;
-  }
-  const sessionKey = await decryptSessionKey(
-    job.session_key_enc,
-    env.SESSION_KEY_SECRET
-  );
-  await finishJob(
-    env,
-    createCasualOSClient(env, sessionKey, deps.fetch),
-    job,
-    now
-  );
-}
-
-/** The queue handler: links from the import queue, or from its dead-letter queue. */
 export async function handleQueueBatch(
   batch: MessageBatch<ImportMessage>,
   env: Env,
@@ -332,9 +371,9 @@ export async function handleQueueBatch(
       try {
         const body = message.body;
         if (deadLetters) {
-          await (body.kind === "lookup"
-            ? processLookupDeadLetter(env, deps, body)
-            : processDeadLetter(env, deps, body));
+          if (body.kind === "lookup") {
+            await processLookupDeadLetter(env, deps, body);
+          }
           message.ack();
           return;
         }
@@ -346,11 +385,13 @@ export async function handleQueueBatch(
                 body,
                 retryDelay(message.attempts)
               )
-            : await processImportMessage(env, deps, body, message.attempts);
+            : body.kind === "feed"
+              ? await processFeedMessage(env, deps, body)
+              : await processImportMessage(env, deps, body);
         if (outcome.kind === "retry") {
           message.retry({ delaySeconds: outcome.delaySeconds });
         } else if (outcome.kind === "later") {
-          // A fresh message, so waiting for a slot doesn't use up retries.
+          // A fresh message, so carrying on doesn't use up retries.
           await env.IMPORT_QUEUE.send(message.body, {
             delaySeconds: outcome.delaySeconds,
           });

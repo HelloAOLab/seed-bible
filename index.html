@@ -8,21 +8,84 @@
     />
     <script>
       // Fills in `data-sb-app-layout` (see app/layoutAttribute.ts) when the
-      // server didn't: a branch preview rendered by an older build, or the
-      // unrendered page served when rendering fails. The styles treat anything
-      // but "mobile" as desktop, so without this a phone would paint with
-      // desktop styles until the app's script loads. Same rule as `isMobile`
-      // in SeedBibleStateManager.tsx (`MOBILE_BREAKPOINT`): keep the two in
-      // step. Runs after the viewport tag so the width is the device's.
-      (function (root) {
+      // server didn't: the native apps' page, a branch preview rendered by an
+      // older build, or the unrendered page served when rendering fails. The
+      // styles treat anything but "mobile" as desktop, so without this a phone
+      // would paint with desktop styles until the app's script loads. Same
+      // rule as `isMobileViewport` in app/viewport.ts: a narrow window, or a
+      // phone (a finger pointer and a screen whose short side is 480 or less).
+      // Runs after the viewport tag so the width is the device's.
+      (function (root, win) {
         var layout = root.getAttribute("data-sb-app-layout");
-        if (layout !== "mobile" && layout !== "desktop") {
-          root.setAttribute(
-            "data-sb-app-layout",
-            window.innerWidth <= 480 ? "mobile" : "desktop"
-          );
+        if (layout === "mobile" || layout === "desktop") {
+          return;
         }
-      })(document.documentElement);
+        var screen = win.screen;
+        var shortSide = screen ? Math.min(screen.width, screen.height) : 0;
+        var coarse =
+          typeof win.matchMedia === "function" &&
+          win.matchMedia("(pointer: coarse)").matches;
+        var mobile =
+          win.innerWidth <= 480 ||
+          (coarse && shortSide > 0 && shortSide <= 480);
+        root.setAttribute("data-sb-app-layout", mobile ? "mobile" : "desktop");
+      })(document.documentElement, window);
+    </script>
+    <script>
+      // The server always draws the desktop sidebar expanded, since it can't
+      // see this device's storage. When the app is going to collapse it to
+      // the rail once it starts (see `armSidebarCollapsed` in
+      // SeedBibleStateManager), mark <html> so Tabs.css draws the rail's width
+      // from the first paint; otherwise the reader beside it would jump left
+      // as the app loads. Same rule as the app: a saved choice, else new
+      // visitors start collapsed unless they came from a shared link or have
+      // seen or skipped the tour; the narrow desktop band always collapses.
+      // When in doubt it leaves the sidebar expanded, as the server drew it.
+      // The app removes the mark once it applies the real state (see
+      // EARLY_SIDEBAR_COLLAPSED_ATTR in SidebarManager).
+      (function (root, win) {
+        if (root.getAttribute("data-sb-app-layout") !== "desktop") return;
+        var collapsed = win.innerWidth <= 768;
+        try {
+          var storage = win.localStorage;
+          var stored = storage.getItem("sb-sidebar-collapsed");
+          if (stored === "true" || stored === "false") {
+            collapsed = collapsed || stored === "true";
+          } else if (!collapsed) {
+            var params = new URLSearchParams(win.location.search);
+            var contentLink =
+              params.get("sessionId") ||
+              params.get("playlist") ||
+              params.get("readingPlan") ||
+              /\/[^/]+\/(playlist|reading-plan)\/[^/]+/i.test(
+                win.location.pathname
+              );
+            var tourDone =
+              storage.getItem("sb-tutorial-seen") === "true" ||
+              storage.getItem("sb-tutorial-opted-out") === "true";
+            if (!tourDone) {
+              // A signed-in account may have finished the tour elsewhere;
+              // its cached profile says so (see readAccountThemeId below).
+              var sessionKey = storage.getItem("sessionKey");
+              if (sessionKey && sessionKey.indexOf("vSK1.") === 0) {
+                var userId = atob(sessionKey.split(".")[1] || "");
+                var cached =
+                  userId && storage.getItem("sb-profile-cache-" + userId);
+                var config = cached && JSON.parse(cached).config;
+                tourDone =
+                  !!config &&
+                  (String(config.tutorialSeen) === "true" ||
+                    String(config.tutorialOptedOut) === "true");
+              }
+            }
+            collapsed = !contentLink && !tourDone;
+          }
+        } catch (e) {
+          // Unreadable storage or a corrupt cached profile: leave the sidebar
+          // as the server drew it (the narrow band still collapses).
+        }
+        if (collapsed) root.setAttribute("data-sb-early-sidebar", "collapsed");
+      })(document.documentElement, window);
     </script>
     <meta name="referrer" content="origin" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -305,7 +368,7 @@
     />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&family=Figtree:wght@400;500;600;700&family=Literata&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&family=Figtree:wght@400;500;600;700&display=swap"
     />
     <script>
       (function () {

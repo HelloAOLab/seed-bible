@@ -17,8 +17,9 @@ export const CUSTOMIZATION_EDIT_PANE_ID = "customization-edit-pane";
 
 /**
  * Asks before deleting a customization for good, then deletes it. If it was
- * open in the editor, the editor closes too, whichever button deleted it. A
- * failed delete is reported and leaves it in place.
+ * open in the editor, the editor closes too, whichever button deleted it,
+ * going back to the screen it was opened from when there is one. A failed
+ * delete is reported and leaves it in place.
  */
 export function confirmDeleteCustomization(
   state: SeedBibleState,
@@ -43,7 +44,10 @@ export function confirmDeleteCustomization(
         customization.id;
       await state.customizations.remove(customization.id);
       if (wasEditing) {
+        // Read first: closing the editor forgets where it was opened from.
+        const back = state.customizationEditorBack.peek();
         state.panes.closePane(CUSTOMIZATION_EDIT_PANE_ID);
+        back?.();
       }
     },
     failedMessage: (t) =>
@@ -67,10 +71,7 @@ export function CustomizationCard(props: {
   const { state, customization } = props;
   const { customizations } = state;
   const { t } = useI18n();
-  const previewVariant =
-    customization.variants.find(
-      (v) => v.id === customization.defaultVariantId
-    ) ?? customization.variants[0];
+  const previewVariant = customizations.getPreviewVariant(customization);
 
   return (
     <li className="sb-cz-card">

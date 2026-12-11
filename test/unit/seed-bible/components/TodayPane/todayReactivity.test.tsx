@@ -128,7 +128,7 @@ describe("Today screen reactivity", () => {
       getVerseText: async () => "In the beginning",
       getVerseOfTheDay: async () => null,
       getTranslationBooks: async () => ({ books: [] }) as never,
-      searchVerses: async () => [],
+      search: async function* () {},
       communityMembers: signal(["u1"]),
       getCommunityFeed: async () => [],
       friendReaders: signal([]),
@@ -140,10 +140,12 @@ describe("Today screen reactivity", () => {
       render(
         <TodayPane
           today={today}
+          discover={{ providers: signal([]), contentTypes: signal([]) }}
           login={login}
           theme={theme}
           isMobile={isMobile}
           bookmarks={signal([])}
+          customization={signal(null)}
           onOpenPassage={vi.fn()}
           onOpenBookSelector={vi.fn()}
           onTakeTour={vi.fn()}

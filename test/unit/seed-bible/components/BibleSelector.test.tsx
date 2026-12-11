@@ -30,6 +30,11 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/OfflineTranslationStore";
 import type { Mock } from "vitest";
 import { pressAndRelease } from "../testUtils/pressAndRelease";
+import {
+  restoreViewport,
+  SIDEWAYS_PHONE,
+  stubViewport,
+} from "../testUtils/stubViewport";
 import { ModalHost } from "@packages/seed-bible/seed-bible/components/ModalHost/ModalHost";
 import type { JSX } from "preact";
 
@@ -119,6 +124,8 @@ describe("BibleSelector", () => {
   afterEach(() => {
     render(null, container);
     container.remove();
+    restoreViewport();
+    vi.unstubAllGlobals();
   });
 
   it("is not displayed when closed", async () => {
@@ -161,6 +168,40 @@ describe("BibleSelector", () => {
     });
 
     expect(container.querySelector(".sb-selector-overlay.open")).not.toBeNull();
+  });
+
+  // On desktop the closed panel is only faded out, so without this its search
+  // box and testament dropdown would still take Tab focus.
+  it("keeps its controls out of reach only while it is closed", async () => {
+    const { selectorState, bibleDataManager, state } =
+      await createSelectorFixture();
+    const renderSelector = (isOpen: boolean) =>
+      act(() => {
+        render(
+          <BibleSelector
+            isOpen={isOpen}
+            onClose={vi.fn()}
+            selectorState={selectorState}
+            bibleDataManager={bibleDataManager}
+            app={state.app}
+          />,
+          container
+        );
+      });
+    const searchIsInert = () => {
+      const searchInput = container.querySelector(".sb-selector-panel input");
+      expect(searchInput).not.toBeNull();
+      return searchInput!.closest("[inert]") !== null;
+    };
+
+    renderSelector(false);
+    expect(searchIsInert()).toBe(true);
+
+    renderSelector(true);
+    expect(searchIsInert()).toBe(false);
+
+    renderSelector(false);
+    expect(searchIsInert()).toBe(true);
   });
 
   describe("backdrop", () => {
@@ -318,6 +359,40 @@ describe("BibleSelector", () => {
     expect(text).toContain("Genesis");
     expect(text).toContain("Exodus");
     expect(text).toContain("Matthew");
+  });
+
+  it("names the testament dropdown and changes the testament when one is chosen", async () => {
+    const { selectorState, bibleDataManager, state } =
+      await createSelectorFixture();
+
+    act(() => {
+      render(
+        <BibleSelector
+          isOpen={true}
+          onClose={vi.fn()}
+          selectorState={selectorState}
+          bibleDataManager={bibleDataManager}
+          app={state.app}
+        />,
+        container
+      );
+    });
+
+    await waitFor(() => Boolean(container.querySelector("#booktab-GEN")));
+    const dropdown = container.querySelector<HTMLSelectElement>(
+      'select[aria-label="Testament"]'
+    );
+    expect(dropdown).not.toBeNull();
+    expect(
+      Array.from(dropdown!.options).map((option) => option.textContent)
+    ).toEqual(expect.arrayContaining(["Old Testament", "New Testament"]));
+
+    act(() => {
+      dropdown!.value = "1";
+      dropdown!.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    expect(selectorState.selectedTestament.value).toBe(1);
   });
 
   it("clicking a chapter selects it", async () => {
@@ -879,6 +954,60 @@ describe("BibleSelector", () => {
     expect(text).toContain("New Testament");
     expect(text).toContain("Apocrypha");
     expect(text).not.toContain("Extrabiblical Writings");
+  });
+
+  // A phone held sideways is wider than the breakpoint but keeps the mobile
+  // layout, which hides the desktop testament menu. The Apocrypha has to stay
+  // reachable from the mobile list instead.
+  it("shows the Apocrypha section on a phone held sideways", async () => {
+    const { selectorState, bibleDataManager, state } =
+      await createSelectorFixture({
+        responses: {
+          [makeUrl("/api/AAB/books.json")]: createResponse({
+            ...aabBooks,
+            books: [
+              ...aabBooks.books,
+              edgeCaseBooks.books.find((book) => book.id === "TOB")!,
+            ],
+          }),
+        },
+      });
+
+    stubViewport(SIDEWAYS_PHONE);
+    state.app.applyViewport();
+    expect(state.app.viewportWidth.value).toBeGreaterThan(MOBILE_BREAKPOINT);
+
+    selectorState.localSelectedTestament.value = 2;
+
+    act(() => {
+      render(
+        <BibleSelector
+          isOpen={true}
+          onClose={vi.fn()}
+          selectorState={selectorState}
+          bibleDataManager={bibleDataManager}
+          app={state.app}
+        />,
+        container
+      );
+    });
+
+    await waitFor(() => Boolean(container.querySelector(".books-container")));
+
+    const text = container.textContent ?? "";
+
+    expect(text).toContain("Old Testament");
+    expect(text).toContain("New Testament");
+    // The mobile list's own section, not the desktop testament menu (which
+    // also says "Apocrypha", but isn't shown in the mobile layout).
+    const sectionTitles = Array.from(
+      container.querySelectorAll(".testament-title"),
+      (title) => title.textContent ?? ""
+    );
+    expect(sectionTitles.some((title) => title.includes("Apocrypha"))).toBe(
+      true
+    );
+    expect(container.querySelector(".dropdown")).toBeNull();
   });
 
   it("desktop Apocrypha filter shows the info button and opens the About Apocrypha popup", async () => {
@@ -2086,10 +2215,12 @@ describe("BibleSelector translation selector", () => {
       selectorState.showCustomTranslation.value = true;
     });
 
-    await waitFor(() => Boolean(container.querySelector("input.custom-tr-in")));
+    await waitFor(() =>
+      Boolean(container.querySelector('input[aria-label="Enter URL"]'))
+    );
 
     const urlInput = container.querySelector(
-      "input.custom-tr-in"
+      'input[aria-label="Enter URL"]'
     ) as HTMLInputElement;
     expect(urlInput).not.toBeNull();
 
@@ -2386,7 +2517,7 @@ describe("BibleSelector offline downloads", () => {
     const { state, store } = await openTranslationList();
 
     const button = offlineButton();
-    expect(button?.title).toBe("Download for offline use");
+    expect(button?.getAttribute("aria-label")).toBe("Download for offline use");
 
     act(() => {
       button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -2397,7 +2528,9 @@ describe("BibleSelector offline downloads", () => {
     expect(await store!.getChapter("AAB", "GEN", 1)).not.toBeNull();
     // The button now offers to remove the download instead.
     await waitFor(() => Boolean(offlineButton("downloaded")));
-    expect(offlineButton("downloaded")?.title).toContain("Available offline");
+    expect(offlineButton("downloaded")?.getAttribute("aria-label")).toContain(
+      "Available offline"
+    );
   });
 
   it("asks for confirmation before removing a download, and removes it on confirm", async () => {
@@ -2483,7 +2616,9 @@ describe("BibleSelector offline downloads", () => {
     });
 
     await waitFor(() => Boolean(offlineButton("update")));
-    expect(offlineButton("update")?.title).toContain("newer version");
+    expect(offlineButton("update")?.getAttribute("aria-label")).toContain(
+      "newer version"
+    );
   });
 
   const downloadedFilterNote = () =>

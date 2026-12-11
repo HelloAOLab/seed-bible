@@ -463,6 +463,9 @@ function sanitizeCssValue(value: string): string {
   return value.replace(/[{}<;]/g, "");
 }
 
+/** The app's own interface font, which a branding or theme can replace. */
+const DEFAULT_FONT_FAMILY = "system-ui, sans-serif";
+
 export function generateThemeCssVariables(variables: BibleTheme): string {
   const cssVariables = Object.entries(variables.variables)
     .filter(([, value]) => value !== undefined && value !== null)
@@ -473,6 +476,18 @@ export function generateThemeCssVariables(variables: BibleTheme): string {
       };`;
     })
     .join("\n");
+
+  // Surfaces with their own designed typeface (the playlist editor) can't
+  // tell a branding's chosen font from the stock one through
+  // `--sb-font-family`, which is always set; this one exists only when a
+  // theme picks something else, so they can fall back to their own.
+  const { fontFamily } = variables.variables;
+  const customFontVariable =
+    fontFamily && fontFamily !== DEFAULT_FONT_FAMILY
+      ? `\n--sb-custom-font-family: ${withMetricFallback(
+          sanitizeCssValue(fontFamily)
+        )};`
+      : "";
 
   const highlightColorVariables = Object.entries(variables.highlightColors)
     .flatMap(([key, value]) => [
@@ -490,7 +505,8 @@ export function generateThemeCssVariables(variables: BibleTheme): string {
     )
     .join("\n");
 
-  const css = cssVariables + "\n" + highlightColorVariables;
+  const css =
+    cssVariables + customFontVariable + "\n" + highlightColorVariables;
   return bookmarkColorVariables ? css + "\n" + bookmarkColorVariables : css;
 }
 
@@ -626,7 +642,7 @@ export const LIGHT_THEME: BibleTheme = {
 
     bookSelectorFontFamily: "inherit",
 
-    fontFamily: "system-ui, sans-serif",
+    fontFamily: DEFAULT_FONT_FAMILY,
     fontColor: "#333",
 
     bookTitleFontFamily: "Newsreader, serif",
@@ -778,6 +794,9 @@ export const LIGHT_THEME: BibleTheme = {
     green: "#3a9a55",
     blue: "#3474d4",
     purple: "#8a56cc",
+    black: "#161616",
+    gray: "#8c8c8c",
+    white: "#ffffff",
   },
 };
 
@@ -825,7 +844,7 @@ export const DARK_THEME: BibleTheme = {
 
     bookSelectorFontFamily: "inherit",
 
-    fontFamily: "system-ui, sans-serif",
+    fontFamily: DEFAULT_FONT_FAMILY,
     fontColor: "#e6e6e6",
 
     bookTitleFontFamily: "Newsreader, serif",
@@ -985,6 +1004,9 @@ export const DARK_THEME: BibleTheme = {
     green: "#6ccb85",
     blue: "#7aaef2",
     purple: "#b893ee",
+    black: "#161616",
+    gray: "#8c8c8c",
+    white: "#f5f5f5",
   },
 };
 
@@ -1179,6 +1201,9 @@ export const BOOKMARK_COLOR_IDS = [
   "green",
   "blue",
   "purple",
+  "black",
+  "gray",
+  "white",
 ] as const;
 
 export type BookmarkColorId = (typeof BOOKMARK_COLOR_IDS)[number];

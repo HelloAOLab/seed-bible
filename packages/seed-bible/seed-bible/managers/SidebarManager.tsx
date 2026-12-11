@@ -11,7 +11,10 @@ export type RequestedSettingsView =
   | null
   | "main"
   | "display-and-theme"
-  | "extensions";
+  | "extensions"
+  // Only once the developer tools are unlocked; until then the main view
+  // shows instead.
+  | "developer";
 
 /**
  * Remembers whether the desktop sidebar rail is collapsed. Absent until the
@@ -32,6 +35,20 @@ function readStoredSidebarCollapsed(): boolean | null {
     return false;
   }
   return null;
+}
+
+/**
+ * Set on `<html>` by `index.html`'s early sidebar script when the app is going
+ * to start with the rail collapsed, so the first paint already has the rail's
+ * width (see Tabs.css). Removed once the app's own state takes over.
+ */
+export const EARLY_SIDEBAR_COLLAPSED_ATTR = "data-sb-early-sidebar";
+
+export function clearEarlySidebarCollapsed() {
+  if (typeof document === "undefined") {
+    return;
+  }
+  document.documentElement.removeAttribute(EARLY_SIDEBAR_COLLAPSED_ATTR);
 }
 
 function writeStoredSidebarCollapsed(collapsed: boolean) {
@@ -172,6 +189,7 @@ export function createSidebar(options: CreateSidebarOptions) {
    */
   const setSidebarCollapsed = (collapsed: boolean) => {
     rememberUserResize();
+    clearEarlySidebarCollapsed();
     isSidebarCollapsed.value = collapsed;
     writeStoredSidebarCollapsed(collapsed);
   };

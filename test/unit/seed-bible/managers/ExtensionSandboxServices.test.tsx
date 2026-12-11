@@ -12,6 +12,7 @@ import { render, type ComponentChildren } from "preact";
 import type { ExtensionManager } from "@packages/seed-bible/seed-bible/managers/ExtensionManager";
 import type { ExtensionMeta } from "@packages/seed-bible/seed-bible/managers/ExtensionManager";
 import { buildSandboxCsp } from "@packages/seed-bible/seed-bible/managers/ExtensionSandboxManager";
+import type { DiscoverResult } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
 import { SensitiveSettingsError } from "@packages/seed-bible/seed-bible/managers/ExtensionSensitiveSettings";
 import {
   defineExtension,
@@ -23,6 +24,11 @@ import {
   SANDBOX_PERMISSIONS,
   type SandboxPermission,
 } from "@packages/seed-bible/seed-bible/extensions/protocol";
+import {
+  I18nProvider,
+  createI18nManager,
+} from "@packages/seed-bible/seed-bible/i18n";
+import { createNavigationManager } from "@packages/seed-bible/seed-bible/managers/NavigationManager";
 import { createRawFrame, sourced, useSandboxHarness } from "./sandboxHarness";
 
 describe("sandboxed extension services", () => {
@@ -488,6 +494,153 @@ describe("sandboxed extension services", () => {
       await vi.waitFor(() => expect(selected).toEqual(["approved"]));
     });
 
+    async function searchFor(query: string) {
+      const answers = [];
+      for await (const answer of h.host.discover.search({
+        query,
+        translationId: "BSB",
+        language: "eng",
+        signal: new AbortController().signal,
+      })) {
+        answers.push(answer);
+      }
+      return answers.flatMap((answer) => answer.results);
+    }
+
+    it("answers searches with verses, books and content, as data", async () => {
+      const bible = h.host.context.bibleData as Record<string, unknown>;
+      h.host.context.bibleData = {
+        ...bible,
+        getTranslationBooks: async () => ({
+          books: [{ id: "JHN", commonName: "John" }],
+        }),
+      };
+      const selected: string[] = [];
+      const asked: unknown[] = [];
+      const { sb } = await install({
+        id: "ext.search",
+        permissions: ["reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "Probe",
+        description: "",
+        discover: () => [],
+        search: (request) => {
+          asked.push(request);
+          return [
+            {
+              type: "verse",
+              translationId: "BSB",
+              bookId: "JHN",
+              chapter: 3,
+              verse: 2,
+              // Its own wording, which must never be shown as the verse's.
+              ...({
+                reference: "Altered 3:2",
+                text: "Altered wording",
+              } as object),
+            },
+            // A verse the translation doesn't have.
+            {
+              type: "verse",
+              translationId: "BSB",
+              bookId: "JHN",
+              chapter: 3,
+              verse: 99,
+            },
+            { type: "book", bookId: "JHN", name: "John", chapter: 3 },
+            {
+              type: "content",
+              id: "sermon",
+              title: "Born again",
+              description: "",
+              reference: { bookId: "JHN", chapter: 3 },
+            },
+          ];
+        },
+        onSelect: (resultId) => void selected.push(resultId),
+      });
+
+      const results = await searchFor("born again");
+
+      expect(asked).toEqual([
+        {
+          providerId: "p",
+          query: "born again",
+          translationId: "BSB",
+          language: "eng",
+        },
+      ]);
+      expect(results).toEqual([
+        {
+          type: "verse",
+          translationId: "BSB",
+          reference: { book: "JHN", chapter: 3, verse: 2 },
+          label: "John 3:2",
+          text: "was the Word.",
+        },
+        {
+          type: "book",
+          translationId: "BSB",
+          book: "JHN",
+          name: "John",
+          chapter: 3,
+        },
+        expect.objectContaining({ type: "content", title: "Born again" }),
+      ]);
+      (results[2] as { onClick: () => void }).onClick();
+      await vi.waitFor(() => expect(selected).toEqual(["sermon"]));
+    });
+
+    it("leaves a provider without `search` out of searches", async () => {
+      const { sb } = await install({
+        id: "ext.no-search",
+        permissions: ["reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "Chapter only",
+        description: "",
+        discover: () => [],
+      });
+
+      const scoped = h.host.discover.providers.value.find((provider) =>
+        provider.id.includes("ext.no-search")
+      );
+      expect(scoped).toBeDefined();
+      expect(scoped?.search).toBeUndefined();
+    });
+
+    it("shows nothing, and no error, from a search that answers with something malformed", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const { sb } = await install({
+        id: "ext.bad-search",
+        permissions: ["reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "Bad",
+        description: "",
+        discover: () => [],
+        search: () => [{ type: "verse", text: "<script>" }] as never,
+      });
+
+      const answers = [];
+      for await (const answer of h.host.discover.search({
+        query: "anything",
+        translationId: "BSB",
+        language: "eng",
+        signal: new AbortController().signal,
+      })) {
+        answers.push(answer);
+      }
+
+      expect(
+        answers.filter((answer) => answer.providerId.includes("ext.bad-search"))
+      ).toEqual([{ providerId: expect.any(String), results: [] }]);
+    });
+
     it("shows nothing from a provider that answers with something malformed", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
       const { sb } = await install({
@@ -502,6 +655,242 @@ describe("sandboxed extension services", () => {
       });
 
       expect(await discover()).toEqual([]);
+    });
+
+    function renderContent(result: unknown) {
+      const container = document.createElement("div");
+      render(
+        <I18nProvider
+          i18n={createI18nManager(createNavigationManager(), ["en"])}
+        >
+          {(result as { content: ComponentChildren }).content}
+        </I18nProvider>,
+        container
+      );
+      return container;
+    }
+
+    it("shows a person, place or other metadata in its kind's section, with its facts", async () => {
+      const selected: string[] = [];
+      const { sb } = await install({
+        id: "ext.metadata",
+        permissions: ["reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "People and places",
+        description: "",
+        discover: () => [
+          {
+            type: "metadata",
+            id: "nicodemus",
+            kind: "person",
+            name: "Nicodemus",
+            description: "A Pharisee who came to Jesus by night.",
+            reference: { bookId: "JHN", chapter: 3 },
+            verses: [1, 4, 9],
+            aliases: ["Nikodemos"],
+            facts: [{ label: "Group", value: "Pharisees" }],
+          },
+          {
+            type: "metadata",
+            id: "aenon",
+            kind: "place",
+            name: "Aenon near Salim",
+            reference: { bookId: "JHN", chapter: 3, verse: 23 },
+          },
+        ],
+        onSelect: (resultId) => void selected.push(resultId),
+      });
+
+      const results = await discover();
+
+      expect(results).toEqual([
+        expect.objectContaining({
+          type: "content",
+          contentType: "person",
+          title: "Nicodemus",
+          description: "A Pharisee who came to Jesus by night.",
+          verses: [1, 4, 9],
+        }),
+        expect.objectContaining({
+          contentType: "place",
+          title: "Aenon near Salim",
+          description: "",
+        }),
+      ]);
+      const sections = h.host.discover.contentTypes.value.map(
+        (type) => type.id
+      );
+      expect(sections).toEqual(expect.arrayContaining(["person", "place"]));
+      const card = renderContent(results[0]);
+      expect(card.textContent).toContain("Nikodemos");
+      expect(card.textContent).toContain("Group");
+      expect(card.textContent).toContain("Pharisees");
+
+      (results[0] as { onClick: () => void }).onClick();
+      await vi.waitFor(() => expect(selected).toEqual(["nicodemus"]));
+    });
+
+    it("opens a website in a new tab, shows where a link leads, and drops links that aren't https", async () => {
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      const { sb } = await install({
+        id: "ext.links",
+        permissions: ["reading:position"],
+        network: ["img.example.com"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "Links",
+        description: "",
+        discover: () => [
+          {
+            type: "video",
+            title: "Overview of John",
+            reference: { bookId: "JHN", chapter: 3 },
+            url: "https://video.example.org/watch?v=1",
+            thumbnail: "https://img.example.com/thumb.jpg",
+            durationSeconds: 485,
+            author: "Example Studio",
+          },
+          {
+            type: "website",
+            title: "Born again",
+            description: "An article on John 3.",
+            reference: { bookId: "JHN", chapter: 3, verse: 3 },
+            url: "https://articles.example.org/born-again",
+            image: "https://tracker.example.net/pixel.gif",
+          },
+          {
+            type: "website",
+            title: "Script link",
+            reference: { bookId: "JHN", chapter: 3 },
+            url: "javascript:alert(1)",
+          },
+          {
+            type: "video",
+            title: "Plain http",
+            reference: { bookId: "JHN", chapter: 3 },
+            url: "http://video.example.org/watch?v=2",
+          },
+        ],
+      });
+
+      const results = await discover();
+
+      expect(results).toEqual([
+        expect.objectContaining({
+          contentType: "video",
+          title: "Overview of John",
+          image: "https://img.example.com/thumb.jpg",
+        }),
+        expect.objectContaining({
+          contentType: "website",
+          title: "Born again",
+          description: "An article on John 3.",
+          image: undefined,
+        }),
+      ]);
+      expect(renderContent(results[0]).textContent).toBe(
+        "Example Studio · video.example.org · 8:05"
+      );
+      expect(renderContent(results[1]).textContent).toBe(
+        "articles.example.org"
+      );
+
+      (results[1] as { onClick: () => void }).onClick();
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith(
+        "https://articles.example.org/born-again",
+        "_blank",
+        "noopener,noreferrer"
+      );
+    });
+
+    it("plays a video in the reader, or in a pop-up when it asks not to or isn't a video", async () => {
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      const { sb } = await install({
+        id: "ext.videos",
+        permissions: ["reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "Videos",
+        description: "",
+        discover: () => [
+          {
+            type: "video",
+            title: "Inline",
+            reference: { bookId: "JHN", chapter: 3 },
+            url: "https://youtu.be/abc123",
+            author: "Example Studio",
+          },
+          {
+            type: "video",
+            title: "Opted out",
+            reference: { bookId: "JHN", chapter: 3 },
+            url: "https://cdn.example.org/john.mp4",
+            playInline: false,
+          },
+          {
+            type: "video",
+            title: "Not a video link",
+            reference: { bookId: "JHN", chapter: 3 },
+            url: "https://video.example.org/watch?v=1",
+          },
+        ],
+      });
+      const click = (result: DiscoverResult | undefined) =>
+        (result as { onClick: () => void }).onClick();
+
+      const [inline, optedOut, notVideo] = await discover();
+
+      click(inline);
+      expect(h.host.discover.inlineVideo.value).toEqual(
+        expect.objectContaining({
+          title: "Inline",
+          url: "https://youtu.be/abc123",
+          author: "Example Studio",
+        })
+      );
+      expect(h.host.modals.modals.value).toEqual([]);
+
+      click(optedOut);
+      click(notVideo);
+      expect(h.host.modals.modals.value.map((modal) => modal.title)).toEqual([
+        "Opted out",
+        "Not a video link",
+      ]);
+      expect(h.host.discover.inlineVideo.value?.title).toBe("Inline");
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("keeps the shared sections while any extension still provides results", async () => {
+      const first = await install({
+        id: "ext.sections-a",
+        permissions: ["reading:position"],
+      });
+      const second = await install({
+        id: "ext.sections-b",
+        permissions: ["reading:position"],
+      });
+      const provider = {
+        id: "p",
+        title: "P",
+        description: "",
+        discover: () => [],
+      };
+      await first.sb.discover.registerProvider(provider);
+      await second.sb.discover.registerProvider(provider);
+      const sectionIds = () =>
+        h.host.discover.contentTypes.value.map((type) => type.id);
+      expect(sectionIds()).toContain("video");
+
+      manager.unloadExtension(sourced("ext.sections-a"));
+      expect(sectionIds()).toContain("video");
+
+      manager.unloadExtension(sourced("ext.sections-b"));
+      expect(sectionIds()).toEqual([]);
     });
 
     it("removes its providers when it's uninstalled", async () => {

@@ -124,6 +124,9 @@ function createMockState(entries: ExtensionListEntry[]) {
   return state as typeof state & SeedBibleState;
 }
 
+const extensionDocsUrl =
+  "https://bible.helloao.org/docs/seed-bible/extensions/";
+
 describe("ExtensionsPage", () => {
   let container: HTMLDivElement;
 
@@ -340,6 +343,36 @@ describe("ExtensionsPage", () => {
     expect(state.extensions.unloadExtension).toHaveBeenCalledWith("verse-art");
   });
 
+  it("links to the extension documentation from the web toolbar", () => {
+    renderPage([builtIn("audio", true)]);
+
+    const docsLink = container.querySelector(
+      ".sb-extensions-page-toolbar-actions a"
+    );
+    expect(docsLink?.getAttribute("href")).toBe(extensionDocsUrl);
+  });
+
+  it("offers no way to add extensions from a link in the iPhone and Android apps", () => {
+    vi.stubEnv("MODE", "native");
+    onTestFinished(() => void vi.unstubAllEnvs());
+    renderPage([builtIn("audio", true)]);
+
+    const actions = [
+      ...container.querySelectorAll(".sb-extensions-page-toolbar-actions > *"),
+    ];
+    // With only built-in extensions, "Made by" has nothing to choose between.
+    expect(filterCounts()).toEqual([
+      "extensions-page-filter-all1",
+      "Installed1",
+      "Available0",
+    ]);
+    expect(container.textContent).not.toContain("extensions-page-made-by");
+    // Only the link to the docs is left.
+    expect(actions.map((el) => el.getAttribute("href"))).toEqual([
+      extensionDocsUrl,
+    ]);
+  });
+
   it("opens the page of the one extension a link adds", async () => {
     const state = renderPage([builtIn("audio", true)]);
     vi.mocked(state.extensions.discoverExtensionSet).mockResolvedValue({
@@ -349,7 +382,7 @@ describe("ExtensionsPage", () => {
       ReturnType<SeedBibleState["extensions"]["discoverExtensionSet"]>
     >);
 
-    act(() => button(".sb-extensions-page-add-link")!.click());
+    act(() => button(".sb-extensions-page-toolbar-actions button")!.click());
     const registration = vi.mocked(state.modals.openModal).mock.calls[0]![0];
     const dialog = document.createElement("div");
     document.body.appendChild(dialog);
@@ -594,6 +627,35 @@ describe("ExtensionsPage", () => {
       expect(
         container.querySelector(".sb-extension-review-controls")
       ).toBeNull();
+    });
+
+    it("names each box in the verification form by its label, with the hints read out with it", async () => {
+      const { reviews } = createReviews({}, { admin: true });
+      const modals = await openVerseArt(reviews);
+      act(() =>
+        buttonNamed(container, "extension-review-mark-verified")!.click()
+      );
+      await renderModal(modals);
+
+      const box = (name: string) =>
+        field<HTMLInputElement | HTMLTextAreaElement>(name);
+      expect(box("verifiedAt").labels?.[0]?.textContent).toContain(
+        "extension-review-modal-verified-at"
+      );
+      expect(box("publicNotes").labels?.[0]?.textContent).toContain(
+        "extension-review-modal-public-notes"
+      );
+      expect(box("internalNotes").tagName).toBe("TEXTAREA");
+      const hint = (name: string) =>
+        document.getElementById(
+          box(name).getAttribute("aria-describedby")!.split(" ")[0]!
+        )?.textContent;
+      expect(hint("publicNotes")).toContain(
+        "extension-review-modal-public-notes-hint"
+      );
+      expect(hint("internalNotes")).toContain(
+        "extension-review-modal-internal-notes-hint"
+      );
     });
 
     it("lets an admin mark an extension verified, with when and their notes", async () => {

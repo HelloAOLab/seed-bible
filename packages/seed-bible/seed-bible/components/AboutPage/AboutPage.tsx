@@ -13,6 +13,9 @@ import {
 } from "../icons";
 import type { ComponentChildren } from "preact";
 import { Button } from "../Button/Button";
+import { SEED_BIBLE_DOCS_URL } from "../../app/publicLinks";
+import { BrandAboutCard } from "../BrandAbout/BrandAboutCard";
+import { hasBrandAbout } from "../../managers/CustomizationsManager";
 
 const CHANGELOG_URL =
   "https://github.com/HelloAOLab/seed-bible/blob/main/CHANGELOG.md";
@@ -79,11 +82,24 @@ export function AboutPage({
   state: ReturnType<typeof createSeedBibleState>;
 }) {
   const { t } = useI18n();
-  const { selector, tutorial } = state;
+  const { selector, tutorial, customizations } = state;
+  const brand = customizations.activeCustomization.value;
+  const showsBrand = !!brand && (hasBrandAbout(brand) || !!brand.websiteUrl);
 
   return (
     <main className="sb-about-page" role="main">
       <article className="sb-about-content">
+        {showsBrand && (
+          <section
+            className="sb-about-card sb-about-card-wide sb-about-brand"
+            aria-label={t("brand-about-from", {
+              defaultValue: "From {{name}}",
+              name: brand.name,
+            })}
+          >
+            <BrandAboutCard customization={brand} nameAsHeading />
+          </section>
+        )}
         <Card
           isWide
           icon={<SeedBibleIcon width={28} height={28} />}
@@ -183,6 +199,14 @@ export function AboutPage({
               {t("about-action-release-notes", {
                 defaultValue: "Release Notes",
               })}
+            </Button>
+            <Button
+              className="sb-about-action-secondary"
+              href={SEED_BIBLE_DOCS_URL}
+              target="_blank"
+              icon="menu_book"
+            >
+              {t("docs-link-label", { defaultValue: "Docs" })}
             </Button>
             <Button
               className="sb-about-action-secondary"

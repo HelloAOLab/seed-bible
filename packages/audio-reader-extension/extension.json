@@ -8,7 +8,12 @@
       "toolbarTitle": "Listen",
       "play": "Play chapter audio",
       "pause": "Pause chapter audio",
-      "no-audio": "No audio is available for this chapter."
+      "no-audio": "No audio is available for this chapter.",
+      "tap-to-listen": "Tap to listen along",
+      "share-audio-title": "Play for everyone?",
+      "share-audio-message": "Everyone in this session will be asked whether they'd like to hear {{passage}} on their own device. The player opens paused, so you can wait for people to join before pressing play.",
+      "share-audio-this-device": "Only on my device",
+      "share-audio-everyone": "Play for everyone"
     },
     "af": {
       "title": "Oudio-leser",
@@ -16,7 +21,12 @@
       "toolbarTitle": "Luister",
       "play": "Speel hoofstuk-klank",
       "pause": "Onderbreek hoofstuk-klank",
-      "no-audio": "Geen oudio is vir hierdie hoofstuk beskikbaar nie."
+      "no-audio": "Geen oudio is vir hierdie hoofstuk beskikbaar nie.",
+      "tap-to-listen": "Tik om saam te luister",
+      "share-audio-title": "Speel vir almal?",
+      "share-audio-message": "Almal in hierdie sessie sal gevra word of hulle {{passage}} op hul eie toestel wil hoor. Die speler maak gepauseerd oop, so jy kan wag vir mense om aan te sluit voordat jy op speel druk.",
+      "share-audio-this-device": "Slegs op my toestel",
+      "share-audio-everyone": "Speel vir almal"
     },
     "am": {
       "title": "የድምጽ አንባቢ",
@@ -24,7 +34,12 @@
       "toolbarTitle": "አዳምጥ",
       "play": "የምዕራፍ ኦዲዮን አጫውት",
       "pause": "የምዕራፍ ኦዲዮን ለአፍታ አቁም",
-      "no-audio": "ለዚህ ምዕራፍ ምንም አይነት ድምጽ የለም።"
+      "no-audio": "ለዚህ ምዕራፍ ምንም አይነት ድምጽ የለም።",
+      "tap-to-listen": "አብረው ለማዳመጥ መታ ያድርጉ",
+      "share-audio-title": "ለሁሉም ሰው ይጫወቱ?",
+      "share-audio-message": "በዚህ ክፍለ ጊዜ ውስጥ ያሉ ሁሉም ሰዎች {{passage}} የሚለውን በራሳቸው መሳሪያ መስማት ይፈልጉ እንደሆነ ይጠየቃሉ። ተጫዋቹ ቆሟል፣ ስለዚህ ተጫወትን ከመጫንዎ በፊት ሰዎች እስኪቀላቀሉ ድረስ መጠበቅ ይችላሉ።",
+      "share-audio-this-device": "በመሳሪያዬ ላይ ብቻ",
+      "share-audio-everyone": "ለሁሉም ሰው ይጫወቱ"
     },
     "ar": {
       "title": "قارئ صوتي",
@@ -32,7 +47,12 @@
       "toolbarTitle": "يستمع",
       "play": "تشغيل الصوت الخاص بالفصل",
       "pause": "إيقاف تشغيل الصوت الخاص بالفصل مؤقتًا",
-      "no-audio": "لا يتوفر ملف صوتي لهذا الفصل."
+      "no-audio": "لا يتوفر ملف صوتي لهذا الفصل.",
+      "tap-to-listen": "انقر للاستماع",
+      "share-audio-title": "هل تلعب للجميع؟",
+      "share-audio-message": "سيُسأل كل شخص في هذه الجلسة عما إذا كان يرغب في الاستماع إلى {{passage}} على جهازه الخاص. سيتم تشغيل المشغل متوقفًا مؤقتًا، لذا يمكنك الانتظار حتى ينضم الآخرون قبل الضغط على زر التشغيل.",
+      "share-audio-this-device": "فقط على جهازي",
+      "share-audio-everyone": "العب للجميع"
     },
     "az": {
       "title": "Audio Oxuyucu",
@@ -40,7 +60,12 @@
       "toolbarTitle": "Dinlə",
       "play": "Fəsil audiosunu oxudun",
       "pause": "Fəsil audiosunu dayandırın",
-      "no-audio": "Bu fəsil üçün audio yoxdur."
+      "no-audio": "Bu fəsil üçün audio yoxdur.",
+      "tap-to-listen": "Dinləmək üçün toxunun",
+      "share-audio-title": "Hamı üçün oynamaq?",
+      "share-audio-message": "Bu sessiyadakı hər kəsdən öz cihazlarında {{passage}} səsini eşitmək istəyib-istəmədikləri soruşulacaq. Pleyer fasiləli olaraq açılır, ona görə də play düyməsini basmadan əvvəl insanların qoşulmasını gözləyə bilərsiniz.",
+      "share-audio-this-device": "Yalnız cihazımda",
+      "share-audio-everyone": "Hər kəs üçün oynayın"
     },
     "be": {
       "title": "Аўдыёчытэр",
@@ -48,7 +73,12 @@
       "toolbarTitle": "Слухайце",
       "play": "Прайграць аўдыё раздзела",
       "pause": "Прыпыніць аўдыё раздзела",
-      "no-audio": "Аўдыё для гэтага раздзела недаступнае."
+      "no-audio": "Аўдыё для гэтага раздзела недаступнае.",
+      "tap-to-listen": "Націсніце, каб слухаць разам",
+      "share-audio-title": "Гуляць для ўсіх?",
+      "share-audio-message": "Усім удзельнікам гэтага сеансу будзе прапанавана праслухаць {{passage}} на сваёй прыладзе. Плэер адкрываецца ў рэжыме паўзы, таму вы можаце пачакаць, пакуль удзельнікі далучацца, перш чым націснуць кнопку прайгравання.",
+      "share-audio-this-device": "Толькі на маёй прыладзе",
+      "share-audio-everyone": "Гуляць для ўсіх"
     },
     "bg": {
       "title": "Аудио четец",
@@ -56,7 +86,12 @@
       "toolbarTitle": "Слушай",
       "play": "Пусни аудиото на главата",
       "pause": "Пауза на звука на главата",
-      "no-audio": "Няма наличен аудиозапис за тази глава."
+      "no-audio": "Няма наличен аудиозапис за тази глава.",
+      "tap-to-listen": "Докоснете, за да слушате заедно",
+      "share-audio-title": "Игра за всички?",
+      "share-audio-message": "Всеки в тази сесия ще бъде попитан дали иска да чуе {{passage}} на собственото си устройство. Плейърът се отваря на пауза, така че можете да изчакате хората да се присъединят, преди да натиснете „Пусни“.",
+      "share-audio-this-device": "Само на моето устройство",
+      "share-audio-everyone": "Играй за всички"
     },
     "bn": {
       "title": "অডিও রিডার",
@@ -64,7 +99,12 @@
       "toolbarTitle": "শুনুন",
       "play": "অধ্যায়ের অডিও চালান",
       "pause": "অধ্যায়ের অডিও থামান।",
-      "no-audio": "এই অধ্যায়ের জন্য কোনো অডিও উপলব্ধ নেই।"
+      "no-audio": "এই অধ্যায়ের জন্য কোনো অডিও উপলব্ধ নেই।",
+      "tap-to-listen": "সাথে শুনতে ট্যাপ করুন",
+      "share-audio-title": "সবার জন্য খেলা?",
+      "share-audio-message": "এই সেশনের প্রত্যেককে জিজ্ঞাসা করা হবে যে তাঁরা তাঁদের নিজেদের ডিভাইসে {{passage}} শুনতে চান কিনা। প্লেয়ারটি পজ করা অবস্থায় খুলবে, তাই প্লে করার আগে আপনি অন্যদের যোগদানের জন্য অপেক্ষা করতে পারেন।",
+      "share-audio-this-device": "শুধুমাত্র আমার ডিভাইসে",
+      "share-audio-everyone": "সবার জন্য খেলুন"
     },
     "bs": {
       "title": "Čitač audio zapisa",
@@ -72,7 +112,12 @@
       "toolbarTitle": "Slušajte",
       "play": "Reprodukuj audiozapis poglavlja",
       "pause": "Pauziraj zvuk poglavlja",
-      "no-audio": "Za ovo poglavlje nije dostupan audio zapis."
+      "no-audio": "Za ovo poglavlje nije dostupan audio zapis.",
+      "tap-to-listen": "Dodirnite da biste slušali uz",
+      "share-audio-title": "Igrati za sve?",
+      "share-audio-message": "Svi u ovoj sesiji će biti pitani žele li čuti {{passage}} na svom uređaju. Plejer se otvara pauzirano, tako da možete pričekati da se ljudi pridruže prije nego što pritisnete play.",
+      "share-audio-this-device": "Samo na mom uređaju",
+      "share-audio-everyone": "Igraj za sve"
     },
     "ca": {
       "title": "Lector d'àudio",
@@ -80,7 +125,12 @@
       "toolbarTitle": "Escolta",
       "play": "Reprodueix l'àudio del capítol",
       "pause": "Pausa l'àudio del capítol",
-      "no-audio": "No hi ha àudio disponible per a aquest capítol."
+      "no-audio": "No hi ha àudio disponible per a aquest capítol.",
+      "tap-to-listen": "Toca per escoltar-ho",
+      "share-audio-title": "Jugar per a tothom?",
+      "share-audio-message": "Es preguntarà a tothom en aquesta sessió si vol escoltar {{passage}} al seu propi dispositiu. El reproductor s'obre en pausa, de manera que podeu esperar que la gent s'hi uneixi abans de prémer Reprodueix.",
+      "share-audio-this-device": "Només al meu dispositiu",
+      "share-audio-everyone": "Juga per a tothom"
     },
     "cs": {
       "title": "Audio čtečka",
@@ -88,7 +138,12 @@
       "toolbarTitle": "Poslouchat",
       "play": "Přehrát zvuk kapitoly",
       "pause": "Pozastavit zvuk kapitoly",
-      "no-audio": "Pro tuto kapitolu není k dispozici žádný zvuk."
+      "no-audio": "Pro tuto kapitolu není k dispozici žádný zvuk.",
+      "tap-to-listen": "Klepnutím posloucháte s současným poslechem",
+      "share-audio-title": "Hrát pro všechny?",
+      "share-audio-message": "Všichni účastníci této relace budou dotázáni, zda si přejí poslechnout {{passage}} na svém vlastním zařízení. Přehrávač se pozastaví, takže můžete počkat, až se ostatní připojí, než stisknete tlačítko přehrávání.",
+      "share-audio-this-device": "Pouze na mém zařízení",
+      "share-audio-everyone": "Hrajte pro každého"
     },
     "cy": {
       "title": "Darllenydd Sain",
@@ -96,7 +151,12 @@
       "toolbarTitle": "Gwrandewch",
       "play": "Chwarae sain y bennod",
       "pause": "Oedwch sain y bennod",
-      "no-audio": "Nid oes sain ar gael ar gyfer y bennod hon."
+      "no-audio": "Nid oes sain ar gael ar gyfer y bennod hon.",
+      "tap-to-listen": "Tapiwch i wrando gyda'r",
+      "share-audio-title": "Chwarae i bawb?",
+      "share-audio-message": "Gofynnir i bawb yn y sesiwn hon a hoffent glywed {{passage}} ar eu dyfais eu hunain. Mae'r chwaraewr yn agor wedi'i oedi, felly gallwch aros i bobl ymuno cyn pwyso chwarae.",
+      "share-audio-this-device": "Ar fy nyfais yn unig",
+      "share-audio-everyone": "Chwarae i bawb"
     },
     "da": {
       "title": "Lydlæser",
@@ -104,7 +164,12 @@
       "toolbarTitle": "Lytte",
       "play": "Afspil lyd fra kapitlet",
       "pause": "Sæt kapitellyd på pause",
-      "no-audio": "Der er ingen lyd tilgængelig til dette kapitel."
+      "no-audio": "Der er ingen lyd tilgængelig til dette kapitel.",
+      "tap-to-listen": "Tryk for at lytte med",
+      "share-audio-title": "Spille for alle?",
+      "share-audio-message": "Alle i denne session vil blive spurgt, om de vil høre {{passage}} på deres egen enhed. Afspilleren åbner på pause, så du kan vente på, at folk deltager, før du trykker på afspil.",
+      "share-audio-this-device": "Kun på min enhed",
+      "share-audio-everyone": "Spil for alle"
     },
     "de": {
       "title": "Audioleser",
@@ -112,7 +177,12 @@
       "toolbarTitle": "Hören",
       "play": "Kapitel-Audio abspielen",
       "pause": "Kapitel-Audio pausieren",
-      "no-audio": "Für dieses Kapitel ist keine Audioaufnahme verfügbar."
+      "no-audio": "Für dieses Kapitel ist keine Audioaufnahme verfügbar.",
+      "tap-to-listen": "Tippen Sie, um zuzuhören.",
+      "share-audio-title": "Für alle spielen?",
+      "share-audio-message": "Alle Teilnehmenden dieser Sitzung werden gefragt, ob sie {{passage}} auf ihrem eigenen Gerät anhören möchten. Der Player startet pausiert, sodass Sie warten können, bis weitere Teilnehmende beigetreten sind, bevor Sie auf „Wiedergabe“ klicken.",
+      "share-audio-this-device": "Nur auf meinem Gerät",
+      "share-audio-everyone": "Spiel für alle"
     },
     "el": {
       "title": "Αναγνώστης ήχου",
@@ -120,7 +190,12 @@
       "toolbarTitle": "Ακούω",
       "play": "Αναπαραγωγή ήχου κεφαλαίου",
       "pause": "Παύση ήχου κεφαλαίου",
-      "no-audio": "Δεν υπάρχει διαθέσιμος ήχος για αυτό το κεφάλαιο."
+      "no-audio": "Δεν υπάρχει διαθέσιμος ήχος για αυτό το κεφάλαιο.",
+      "tap-to-listen": "Πατήστε για να ακούσετε",
+      "share-audio-title": "Παίξτε για όλους;",
+      "share-audio-message": "Όλοι όσοι συμμετέχουν σε αυτήν την συνεδρία θα ερωτηθούν εάν θέλουν να ακούσουν {{passage}} στη δική τους συσκευή. Το πρόγραμμα αναπαραγωγής ανοίγει σε παύση, επομένως μπορείτε να περιμένετε να συμμετάσχουν άτομα πριν πατήσετε το κουμπί αναπαραγωγής.",
+      "share-audio-this-device": "Μόνο στη συσκευή μου",
+      "share-audio-everyone": "Παίξτε για όλους"
     },
     "es": {
       "title": "Lector de audio",
@@ -128,7 +203,12 @@
       "toolbarTitle": "Escuchar",
       "play": "Reproducir audio del capítulo",
       "pause": "Pausar el audio del capítulo",
-      "no-audio": "Este capítulo no dispone de audio."
+      "no-audio": "Este capítulo no dispone de audio.",
+      "tap-to-listen": "Toca para escuchar",
+      "share-audio-title": "¿Jugar para todos?",
+      "share-audio-message": "A todos los participantes de esta sesión se les preguntará si desean escuchar {{passage}} en su propio dispositivo. El reproductor se abre en pausa, así que puedes esperar a que se unan los demás antes de darle a reproducir.",
+      "share-audio-this-device": "Solo en mi dispositivo",
+      "share-audio-everyone": "Jugar para todos"
     },
     "et": {
       "title": "Helilugeja",
@@ -136,7 +216,12 @@
       "toolbarTitle": "Kuula",
       "play": "Esita peatüki heli",
       "pause": "Peata peatüki heli",
-      "no-audio": "Selle peatüki jaoks pole heli saadaval."
+      "no-audio": "Selle peatüki jaoks pole heli saadaval.",
+      "tap-to-listen": "Puuduta, et kaasa kuulata",
+      "share-audio-title": "Mängida kõigile?",
+      "share-audio-message": "Kõigilt selle seansi osalejatelt küsitakse, kas nad soovivad kuulata {{passage}} oma seadmes. Mängija avaneb pausiga, nii et saate enne esitamisnupu vajutamist oodata, kuni inimesed liituvad.",
+      "share-audio-this-device": "Ainult minu seadmes",
+      "share-audio-everyone": "Mängi kõigile"
     },
     "fa": {
       "title": "خواننده صوتی",
@@ -144,7 +229,12 @@
       "toolbarTitle": "گوش دهید",
       "play": "پخش صدای فصل",
       "pause": "مکث صدای فصل",
-      "no-audio": "فایل صوتی برای این فصل موجود نیست."
+      "no-audio": "فایل صوتی برای این فصل موجود نیست.",
+      "tap-to-listen": "برای گوش دادن ضربه بزنید",
+      "share-audio-title": "برای همه پخش میشه؟",
+      "share-audio-message": "از همه افراد حاضر در این جلسه پرسیده خواهد شد که آیا مایلند {{passage}} در دستگاه خود بشنوند. پخش‌کننده در حالت مکث باز می‌شود، بنابراین می‌توانید قبل از فشردن دکمه پخش، منتظر بمانید تا افراد دیگر به آن بپیوندند.",
+      "share-audio-this-device": "فقط روی دستگاه من",
+      "share-audio-everyone": "برای همه پخش کنید"
     },
     "fi": {
       "title": "Äänilukija",
@@ -152,7 +242,12 @@
       "toolbarTitle": "Kuunnella",
       "play": "Toista luvun ääni",
       "pause": "Keskeytä luvun ääni",
-      "no-audio": "Tälle luvulle ei ole saatavilla ääntä."
+      "no-audio": "Tälle luvulle ei ole saatavilla ääntä.",
+      "tap-to-listen": "Napauta kuunnellaksesi mukana",
+      "share-audio-title": "Pelaa kaikille?",
+      "share-audio-message": "Kaikilta tässä istunnossa osallistujilta kysytään, haluavatko he kuunnella {{passage}} omalla laitteellaan. Soitin avautuu taukotilassa, joten voit odottaa, että ihmiset liittyvät mukaan, ennen kuin painat toistopainiketta.",
+      "share-audio-this-device": "Vain omalla laitteellani",
+      "share-audio-everyone": "Pelaa kaikille"
     },
     "fil": {
       "title": "Mambabasa ng Audio",
@@ -160,7 +255,12 @@
       "toolbarTitle": "Makinig",
       "play": "I-play ang audio ng kabanata",
       "pause": "I-pause ang audio ng kabanata",
-      "no-audio": "Walang audio na magagamit para sa kabanatang ito."
+      "no-audio": "Walang audio na magagamit para sa kabanatang ito.",
+      "tap-to-listen": "I-tap para makinig",
+      "share-audio-title": "Maglaro para sa lahat?",
+      "share-audio-message": "Tatanungin ang lahat ng nasa sesyon na ito kung gusto nilang mapakinggan {{passage}} sa sarili nilang device. Naka-pause ang bubukas na player, kaya maaari mong hintayin na sumali ang mga tao bago pindutin ang play.",
+      "share-audio-this-device": "Sa device ko lang",
+      "share-audio-everyone": "Maglaro para sa lahat"
     },
     "fr": {
       "title": "Lecteur audio",
@@ -168,7 +268,12 @@
       "toolbarTitle": "Écouter",
       "play": "Écouter le chapitre audio",
       "pause": "Mettre en pause l'audio du chapitre",
-      "no-audio": "Aucun enregistrement audio n'est disponible pour ce chapitre."
+      "no-audio": "Aucun enregistrement audio n'est disponible pour ce chapitre.",
+      "tap-to-listen": "Appuyez pour écouter en même temps.",
+      "share-audio-title": "Un jeu pour tous ?",
+      "share-audio-message": "Chaque participant à cette session sera invité à indiquer s'il souhaite écouter {{passage}} sur son propre appareil. Le lecteur s'ouvre en pause ; vous pouvez donc attendre que les participants se connectent avant de lancer la lecture.",
+      "share-audio-this-device": "Uniquement sur mon appareil",
+      "share-audio-everyone": "Un jeu pour tous"
     },
     "fy": {
       "title": "Audiolêzer",
@@ -176,7 +281,12 @@
       "toolbarTitle": "Harkje",
       "play": "Spielje haadstik audio",
       "pause": "Pauzearje haadstik audio",
-      "no-audio": "Der is gjin audio beskikber foar dit haadstik."
+      "no-audio": "Der is gjin audio beskikber foar dit haadstik.",
+      "tap-to-listen": "Tik om mei te harkjen",
+      "share-audio-title": "Spielje foar elkenien?",
+      "share-audio-message": "Elkenien yn dizze sesje wurdt frege oft se {{passage}} op har eigen apparaat hearre wolle. De spiler iepenet pauze, sadat jo wachtsje kinne oant minsken meidogge foardat jo op ôfspielje drukke.",
+      "share-audio-this-device": "Allinnich op myn apparaat",
+      "share-audio-everyone": "Spielje foar elkenien"
     },
     "gl": {
       "title": "Lector de audio",
@@ -184,7 +294,12 @@
       "toolbarTitle": "Escoitar",
       "play": "Reproducir o audio do capítulo",
       "pause": "Pausar o audio do capítulo",
-      "no-audio": "Non hai audio dispoñible para este capítulo."
+      "no-audio": "Non hai audio dispoñible para este capítulo.",
+      "tap-to-listen": "Toca para escoitar",
+      "share-audio-title": "Xogar para todos?",
+      "share-audio-message": "Preguntaráselles a todas as persoas desta sesión se queren escoitar {{passage}} no seu propio dispositivo. O reprodutor ábrese en pausa, polo que podes esperar a que a xente se una antes de premer reproducir.",
+      "share-audio-this-device": "Só no meu dispositivo",
+      "share-audio-everyone": "Xogar para todos"
     },
     "gn": {
       "title": "Audio Moñe’ẽrã",
@@ -192,7 +307,12 @@
       "toolbarTitle": "Hendu",
       "play": "Embopu audio kapítulo rehegua",
       "pause": "Epytu’u audio kapítulo rehegua",
-      "no-audio": "Ndaipóri audio ko kapítulope g̃uarã."
+      "no-audio": "Ndaipóri audio ko kapítulope g̃uarã.",
+      "tap-to-listen": "Epoko rehendu hag̃ua hendive",
+      "share-audio-title": "¿Oñembosarái opavave rehehápe?",
+      "share-audio-message": "Mayma tapicha oĩva ko sesión-pe oñeporandúta ohendusépa {{passage}} idispositivo-pe. Pe jugador ojeabri pausado, ikatu hag̃uáicha rehaꞌarõ tapichakuéra oike hag̃ua epresiona mboyve play.",
+      "share-audio-this-device": "Che aparato-pe añoite",
+      "share-audio-everyone": "Eñembosarái opavavépe g̃uarã"
     },
     "gu": {
       "title": "ઓડિયો રીડર",
@@ -200,7 +320,12 @@
       "toolbarTitle": "સાંભળો",
       "play": "ચેપ્ટર ઑડિઓ ચલાવો",
       "pause": "પ્રકરણ ઑડિઓ થોભાવો",
-      "no-audio": "આ પ્રકરણ માટે કોઈ ઑડિઓ ઉપલબ્ધ નથી."
+      "no-audio": "આ પ્રકરણ માટે કોઈ ઑડિઓ ઉપલબ્ધ નથી.",
+      "tap-to-listen": "સાંભળવા માટે ટૅપ કરો",
+      "share-audio-title": "બધા માટે રમો?",
+      "share-audio-message": "આ સત્રમાં દરેક વ્યક્તિને પૂછવામાં આવશે કે શું તેઓ તેમના પોતાના ઉપકરણ પર {{passage}} સાંભળવા માંગે છે. પ્લેયર થોભાવીને ખુલે છે, જેથી તમે પ્લે દબાવતા પહેલા લોકો જોડાય તેની રાહ જોઈ શકો.",
+      "share-audio-this-device": "ફક્ત મારા ઉપકરણ પર",
+      "share-audio-everyone": "બધા માટે રમો"
     },
     "he": {
       "title": "קורא אודיו",
@@ -208,7 +333,12 @@
       "toolbarTitle": "לְהַקְשִׁיב",
       "play": "הפעלת אודיו של הפרק",
       "pause": "השהיית אודיו של הפרק",
-      "no-audio": "אין אודיו זמין לפרק זה."
+      "no-audio": "אין אודיו זמין לפרק זה.",
+      "tap-to-listen": "הקש כדי להאזין יחד",
+      "share-audio-title": "לשחק לכולם?",
+      "share-audio-message": "כל מי שנמצא בסשן הזה יישאל אם הוא מעוניין לשמוע {{passage}} במכשיר שלו. הנגן ייפתח במצב מושהה, כך שתוכל להמתין שאנשים יצטרפו לפני שתלחץ על כפתור הפעל.",
+      "share-audio-this-device": "רק במכשיר שלי",
+      "share-audio-everyone": "שחק לכולם"
     },
     "hi": {
       "title": "ऑडियो रीडर",
@@ -216,7 +346,12 @@
       "toolbarTitle": "सुनना",
       "play": "अध्याय का ऑडियो चलाएं",
       "pause": "अध्याय ऑडियो रोकें",
-      "no-audio": "इस अध्याय के लिए कोई ऑडियो उपलब्ध नहीं है।"
+      "no-audio": "इस अध्याय के लिए कोई ऑडियो उपलब्ध नहीं है।",
+      "tap-to-listen": "साथ में सुनने के लिए टैप करें",
+      "share-audio-title": "क्या यह सबके लिए खेल है?",
+      "share-audio-message": "इस सत्र में सभी से पूछा जाएगा कि क्या वे {{passage}} को अपने डिवाइस पर सुनना चाहेंगे। प्लेयर पॉज़्ड मोड में खुलेगा, इसलिए आप प्ले बटन दबाने से पहले अन्य लोगों के जुड़ने का इंतज़ार कर सकते हैं।",
+      "share-audio-this-device": "केवल मेरे डिवाइस पर",
+      "share-audio-everyone": "सबके लिए खेलें"
     },
     "hr": {
       "title": "Čitač audiozapisa",
@@ -224,7 +359,12 @@
       "toolbarTitle": "Slušati",
       "play": "Reproduciraj zvuk poglavlja",
       "pause": "Pauziraj zvuk poglavlja",
-      "no-audio": "Za ovo poglavlje nije dostupan audio zapis."
+      "no-audio": "Za ovo poglavlje nije dostupan audio zapis.",
+      "tap-to-listen": "Dodirnite za slušanje",
+      "share-audio-title": "Igrati za sve?",
+      "share-audio-message": "Svi u ovoj sesiji bit će upitani žele li čuti {{passage}} na vlastitom uređaju. Player se otvara pauzirano, tako da možete pričekati da se ljudi pridruže prije nego što pritisnete play.",
+      "share-audio-this-device": "Samo na mom uređaju",
+      "share-audio-everyone": "Igraj za sve"
     },
     "hu": {
       "title": "Hangolvasó",
@@ -232,7 +372,12 @@
       "toolbarTitle": "Hallgat",
       "play": "Fejezet hangjának lejátszása",
       "pause": "Fejezet hangjának szüneteltetése",
-      "no-audio": "Ehhez a fejezethez nem áll rendelkezésre hanganyag."
+      "no-audio": "Ehhez a fejezethez nem áll rendelkezésre hanganyag.",
+      "tap-to-listen": "Koppintson a közös hallgatáshoz",
+      "share-audio-title": "Játssz mindenkinek?",
+      "share-audio-message": "A munkamenet minden résztvevőjétől megkérdezzük, hogy szeretné-e meghallgatni {{passage}} a saját eszközén. A lejátszó szüneteltetve nyílik meg, így a lejátszás megnyomása előtt megvárhatod, amíg a résztvevők csatlakoznak.",
+      "share-audio-this-device": "Csak az én eszközömön",
+      "share-audio-everyone": "Játssz mindenkinek"
     },
     "ind": {
       "title": "Pembaca Audio",
@@ -240,7 +385,12 @@
       "toolbarTitle": "Mendengarkan",
       "play": "Putar audio bab ini",
       "pause": "Jeda audio bab",
-      "no-audio": "Tidak ada audio yang tersedia untuk bab ini."
+      "no-audio": "Tidak ada audio yang tersedia untuk bab ini.",
+      "tap-to-listen": "Ketuk untuk mendengarkan bersama",
+      "share-audio-title": "Bermain untuk semua orang?",
+      "share-audio-message": "Semua peserta dalam sesi ini akan ditanya apakah mereka ingin mendengarkan {{passage}} di perangkat mereka sendiri. Pemutar akan terbuka dalam keadaan dijeda, sehingga Anda dapat menunggu orang lain bergabung sebelum menekan tombol putar.",
+      "share-audio-this-device": "Hanya di perangkat saya",
+      "share-audio-everyone": "Bermain untuk semua orang"
     },
     "is": {
       "title": "Hljóðlesari",
@@ -248,7 +398,12 @@
       "toolbarTitle": "Hlustaðu",
       "play": "Spila hljóðkafla",
       "pause": "Gera hlé á hljóði kafla",
-      "no-audio": "Ekkert hljóð er tiltækt fyrir þennan kafla."
+      "no-audio": "Ekkert hljóð er tiltækt fyrir þennan kafla.",
+      "tap-to-listen": "Ýttu til að hlusta með",
+      "share-audio-title": "Spila fyrir alla?",
+      "share-audio-message": "Allir í þessari lotu verða spurðir hvort þeir vilji heyra {{passage}} á eigin tæki. Spilarinn opnast í biðstöðu, svo þú getur beðið eftir að aðrir taki þátt áður en þú ýtir á spilun.",
+      "share-audio-this-device": "Aðeins á tækinu mínu",
+      "share-audio-everyone": "Spila fyrir alla"
     },
     "it": {
       "title": "Lettore audio",
@@ -256,7 +411,12 @@
       "toolbarTitle": "Ascoltare",
       "play": "Ascolta l'audio del capitolo",
       "pause": "Metti in pausa l'audio del capitolo",
-      "no-audio": "Per questo capitolo non è disponibile l'audio."
+      "no-audio": "Per questo capitolo non è disponibile l'audio.",
+      "tap-to-listen": "Tocca per ascoltare",
+      "share-audio-title": "Gioco per tutti?",
+      "share-audio-message": "A tutti i partecipanti a questa sessione verrà chiesto se desiderano ascoltare {{passage}} sul proprio dispositivo. Il lettore si avvia in pausa, quindi è possibile attendere che gli altri partecipanti si uniscano prima di premere play.",
+      "share-audio-this-device": "Solo sul mio dispositivo",
+      "share-audio-everyone": "Gioco per tutti"
     },
     "iw": {
       "title": "קורא אודיו",
@@ -264,7 +424,12 @@
       "toolbarTitle": "לְהַקְשִׁיב",
       "play": "הפעלת אודיו של הפרק",
       "pause": "השהיית אודיו של הפרק",
-      "no-audio": "אין אודיו זמין לפרק זה."
+      "no-audio": "אין אודיו זמין לפרק זה.",
+      "tap-to-listen": "הקש כדי להאזין יחד",
+      "share-audio-title": "לשחק לכולם?",
+      "share-audio-message": "כל מי שנמצא בסשן הזה יישאל אם הוא מעוניין לשמוע {{passage}} במכשיר שלו. הנגן ייפתח במצב מושהה, כך שתוכל להמתין שאנשים יצטרפו לפני שתלחץ על כפתור הפעל.",
+      "share-audio-this-device": "רק במכשיר שלי",
+      "share-audio-everyone": "שחק לכולם"
     },
     "ja": {
       "title": "音声朗読者",
@@ -272,7 +437,12 @@
       "toolbarTitle": "聞く",
       "play": "章の音声を再生する",
       "pause": "章の音声を一時停止",
-      "no-audio": "この章には音声がありません。"
+      "no-audio": "この章には音声がありません。",
+      "tap-to-listen": "タップして聴いてください",
+      "share-audio-title": "みんなのためにプレイする？",
+      "share-audio-message": "このセッションでは、参加者全員に{{passage}}各自のデバイスで聴くかどうかを尋ねます。プレーヤーは一時停止状態で起動するので、再生ボタンを押す前に参加者が集まるまで待つことができます。",
+      "share-audio-this-device": "私のデバイスのみ",
+      "share-audio-everyone": "みんなで遊ぼう"
     },
     "ka": {
       "title": "აუდიო წამკითხველი",
@@ -280,7 +450,12 @@
       "toolbarTitle": "მოსმენა",
       "play": "თავის აუდიოს დაკვრა",
       "pause": "თავის აუდიოს პაუზა",
-      "no-audio": "ამ თავისთვის აუდიო არ არის ხელმისაწვდომი."
+      "no-audio": "ამ თავისთვის აუდიო არ არის ხელმისაწვდომი.",
+      "tap-to-listen": "შეეხეთ მოსასმენად",
+      "share-audio-title": "ყველასთვის თამაში?",
+      "share-audio-message": "ამ სესიაზე დამსწრე ყველას ჰკითხავენ, სურს თუ არა {{passage}} მოსმენა საკუთარ მოწყობილობაზე. პლეერი პაუზირებული იხსნება, ასე რომ, შეგიძლიათ დაელოდოთ შემოერთებას და შემდეგ დაკვრას დააჭიროთ.",
+      "share-audio-this-device": "მხოლოდ ჩემს მოწყობილობაზე",
+      "share-audio-everyone": "ითამაშეთ ყველასთვის"
     },
     "km": {
       "title": "កម្មវិធីអានអូឌីយ៉ូ",
@@ -288,7 +463,12 @@
       "toolbarTitle": "ស្តាប់",
       "play": "ចាក់​សំឡេង​ជំពូក",
       "pause": "ផ្អាក​សំឡេង​ជំពូក",
-      "no-audio": "មិនមានសំឡេងសម្រាប់ជំពូកនេះទេ។"
+      "no-audio": "មិនមានសំឡេងសម្រាប់ជំពូកនេះទេ។",
+      "tap-to-listen": "ចុចដើម្បីស្តាប់ជាមួយគ្នា",
+      "share-audio-title": "លេងសម្រាប់មនុស្សគ្រប់គ្នា?",
+      "share-audio-message": "អ្នកគ្រប់គ្នានៅក្នុងវគ្គនេះនឹងត្រូវបានសួរថាតើពួកគេចង់ស្តាប់ {{passage}} នៅលើឧបករណ៍របស់ពួកគេដែរឬទេ។ កម្មវិធីចាក់នឹងបើកដោយផ្អាក ដូច្នេះអ្នកអាចរង់ចាំមនុស្សចូលរួមមុនពេលចុចលេង។",
+      "share-audio-this-device": "មានតែនៅលើឧបករណ៍របស់ខ្ញុំប៉ុណ្ណោះ",
+      "share-audio-everyone": "លេងសម្រាប់មនុស្សគ្រប់គ្នា"
     },
     "kn": {
       "title": "ಆಡಿಯೋ ರೀಡರ್",
@@ -296,7 +476,12 @@
       "toolbarTitle": "ಆಲಿಸಿ",
       "play": "ಅಧ್ಯಾಯದ ಆಡಿಯೋ ಪ್ಲೇ ಮಾಡಿ",
       "pause": "ಅಧ್ಯಾಯದ ಆಡಿಯೋವನ್ನು ವಿರಾಮಗೊಳಿಸಿ",
-      "no-audio": "ಈ ಅಧ್ಯಾಯಕ್ಕೆ ಯಾವುದೇ ಆಡಿಯೋ ಲಭ್ಯವಿಲ್ಲ."
+      "no-audio": "ಈ ಅಧ್ಯಾಯಕ್ಕೆ ಯಾವುದೇ ಆಡಿಯೋ ಲಭ್ಯವಿಲ್ಲ.",
+      "tap-to-listen": "ಆಲಿಸಲು ಟ್ಯಾಪ್ ಮಾಡಿ",
+      "share-audio-title": "ಎಲ್ಲರಿಗೂ ಆಡುವುದೇ?",
+      "share-audio-message": "ಈ ಸೆಷನ್‌ನಲ್ಲಿರುವ ಪ್ರತಿಯೊಬ್ಬರನ್ನು ತಮ್ಮ ಸ್ವಂತ ಸಾಧನದಲ್ಲಿ {{passage}} ಕೇಳಲು ಬಯಸುತ್ತೀರಾ ಎಂದು ಕೇಳಲಾಗುತ್ತದೆ. ಪ್ಲೇಯರ್ ವಿರಾಮಗೊಳಿಸಿ ತೆರೆಯುತ್ತದೆ, ಆದ್ದರಿಂದ ನೀವು ಪ್ಲೇ ಒತ್ತುವ ಮೊದಲು ಜನರು ಸೇರುವವರೆಗೆ ಕಾಯಬಹುದು.",
+      "share-audio-this-device": "ನನ್ನ ಸಾಧನದಲ್ಲಿ ಮಾತ್ರ",
+      "share-audio-everyone": "ಎಲ್ಲರಿಗೂ ಆಟವಾಡಿ"
     },
     "ko": {
       "title": "오디오 리더",
@@ -304,7 +489,12 @@
       "toolbarTitle": "듣다",
       "play": "챕터 오디오 재생",
       "pause": "챕터 오디오 일시 정지",
-      "no-audio": "이 장에는 오디오가 제공되지 않습니다."
+      "no-audio": "이 장에는 오디오가 제공되지 않습니다.",
+      "tap-to-listen": "탭해서 들어보세요",
+      "share-audio-title": "모두를 위한 게임인가요?",
+      "share-audio-message": "이번 세션에 참여하는 모든 분께 {{passage}} 각자의 기기에서 듣고 싶은지 여쭤볼 예정입니다. 플레이어가 일시 정지된 상태로 열리므로, 다른 분들이 참여하실 때까지 기다리신 후 재생 버튼을 누르시면 됩니다.",
+      "share-audio-this-device": "내 기기에서만",
+      "share-audio-everyone": "모두를 위한 게임"
     },
     "ky": {
       "title": "Аудио окугуч",
@@ -312,7 +502,12 @@
       "toolbarTitle": "Угуңуз",
       "play": "Бөлүмдүн аудиосун ойнотуу",
       "pause": "Бөлүмдүн аудиосун тындыруу",
-      "no-audio": "Бул бөлүм үчүн аудио жок."
+      "no-audio": "Бул бөлүм үчүн аудио жок.",
+      "tap-to-listen": "Кошумча угуу үчүн таптаңыз",
+      "share-audio-title": "Баары үчүн ойнойсузбу?",
+      "share-audio-message": "Бул сеанстагы ар бир адамдан {{passage}} үнүн өз түзмөгүндө уккусу келеби деп суралат. Ойноткуч тындырылган абалда ачылат, андыктан сиз ойнотуу баскычын басуудан мурун адамдардын кошулушун күтө аласыз.",
+      "share-audio-this-device": "Менин түзмөгүмдө гана",
+      "share-audio-everyone": "Баары үчүн ойноңуз"
     },
     "ln": {
       "title": "Motangi ya Audio",
@@ -320,7 +515,12 @@
       "toolbarTitle": "Koyoka",
       "play": "Beta audio ya mokapo",
       "pause": "Pause audio ya mokapo",
-      "no-audio": "Audio moko te ezali mpo na mokapo oyo."
+      "no-audio": "Audio moko te ezali mpo na mokapo oyo.",
+      "tap-to-listen": "Finá mpo na koyoka elongo",
+      "share-audio-title": "Kosakana mpo na moto nyonso?",
+      "share-audio-message": "Moto nyonso oyo azali na session oyo akotunama soki akolinga koyoka {{passage}} na dispositif na ye moko. Mosani afungolaka na pausé, mpo ete okozela bato básangana liboso ya kofina play.",
+      "share-audio-this-device": "Kaka na aparɛyi na ngai",
+      "share-audio-everyone": "Sakana mpo na moto nyonso"
     },
     "lo": {
       "title": "ໂປຣແກຣມອ່ານສຽງ",
@@ -328,7 +528,12 @@
       "toolbarTitle": "ຟັງ",
       "play": "ຫຼິ້ນສຽງບົດ",
       "pause": "ຢຸດສຽງບົດໄວ້ຊົ່ວຄາວ",
-      "no-audio": "ບໍ່ມີສຽງສຳລັບບົດນີ້."
+      "no-audio": "ບໍ່ມີສຽງສຳລັບບົດນີ້.",
+      "tap-to-listen": "ແຕະເພື່ອຟັງພ້ອມກັນ",
+      "share-audio-title": "ຫຼິ້ນໃຫ້ທຸກຄົນບໍ?",
+      "share-audio-message": "ທຸກຄົນໃນກອງປະຊຸມນີ້ຈະຖືກຖາມວ່າພວກເຂົາຢາກຟັງ {{passage}} ໃນອຸປະກອນຂອງຕົນເອງຫຼືບໍ່. ຕົວຫຼິ້ນຈະເປີດຊົ່ວຄາວ, ດັ່ງນັ້ນທ່ານສາມາດລໍຖ້າໃຫ້ຄົນເຂົ້າຮ່ວມກ່ອນທີ່ຈະກົດຫຼິ້ນ.",
+      "share-audio-this-device": "ສະເພາະໃນອຸປະກອນຂອງຂ້ອຍເທົ່ານັ້ນ",
+      "share-audio-everyone": "ຫຼິ້ນໃຫ້ທຸກຄົນ"
     },
     "lt": {
       "title": "Garso skaitytuvas",
@@ -336,7 +541,12 @@
       "toolbarTitle": "Klausytis",
       "play": "Leisti skyriaus garso įrašą",
       "pause": "Pristabdyti skyriaus garsą",
-      "no-audio": "Šio skyriaus garso įrašas nepasiekiamas."
+      "no-audio": "Šio skyriaus garso įrašas nepasiekiamas.",
+      "tap-to-listen": "Palieskite, kad klausytumėtės kartu",
+      "share-audio-title": "Žaisti visiems?",
+      "share-audio-message": "Visų šio seanso dalyvių bus paklausta, ar jie norėtų išklausyti {{passage}} savo įrenginyje. Grotuvas atidaromas pristabdytas, todėl galite palaukti, kol žmonės prisijungs, prieš paspausdami „Paleisti“.",
+      "share-audio-this-device": "Tik mano įrenginyje",
+      "share-audio-everyone": "Žaiskite visiems"
     },
     "lv": {
       "title": "Audio lasītājs",
@@ -344,7 +554,12 @@
       "toolbarTitle": "Klausīties",
       "play": "Atskaņot nodaļas audio",
       "pause": "Pauzēt nodaļas audio",
-      "no-audio": "Šai nodaļai audio nav pieejams."
+      "no-audio": "Šai nodaļai audio nav pieejams.",
+      "tap-to-listen": "Pieskarieties, lai klausītos līdzi",
+      "share-audio-title": "Spēlēt visiem?",
+      "share-audio-message": "Visiem šīs sesijas dalībniekiem tiks jautāts, vai viņi vēlas klausīties {{passage}} savā ierīcē. Atskaņotājs tiek atvērts ar apturētu režīmu, tāpēc varat pagaidīt, kamēr cilvēki pievienojas, pirms nospiest atskaņošanas pogu.",
+      "share-audio-this-device": "Tikai manā ierīcē",
+      "share-audio-everyone": "Spēlēt visiem"
     },
     "mk": {
       "title": "Аудио читач",
@@ -352,7 +567,12 @@
       "toolbarTitle": "Слушај",
       "play": "Пушти аудио од поглавјето",
       "pause": "Паузирај го аудиото на поглавјето",
-      "no-audio": "Нема достапно аудио за ова поглавје."
+      "no-audio": "Нема достапно аудио за ова поглавје.",
+      "tap-to-listen": "Допрете за да слушате заедно",
+      "share-audio-title": "Да се ​​игра за сите?",
+      "share-audio-message": "Секој во оваа сесија ќе биде прашан дали сака да го слушне {{passage}} на својот уред. Плеерот се отвора паузиран, па можете да почекате луѓето да се приклучат пред да притиснете play.",
+      "share-audio-this-device": "Само на мојот уред",
+      "share-audio-everyone": "Играј за сите"
     },
     "ml": {
       "title": "ഓഡിയോ റീഡർ",
@@ -360,7 +580,12 @@
       "toolbarTitle": "കേൾക്കൂ",
       "play": "ചാപ്റ്റർ ഓഡിയോ പ്ലേ ചെയ്യുക",
       "pause": "ചാപ്റ്റർ ഓഡിയോ താൽക്കാലികമായി നിർത്തുക",
-      "no-audio": "ഈ അധ്യായത്തിന് ഓഡിയോ ലഭ്യമല്ല."
+      "no-audio": "ഈ അധ്യായത്തിന് ഓഡിയോ ലഭ്യമല്ല.",
+      "tap-to-listen": "കേൾക്കാൻ ടാപ്പ് ചെയ്യുക",
+      "share-audio-title": "എല്ലാവർക്കും വേണ്ടി കളിക്കണോ?",
+      "share-audio-message": "ഈ സെഷനിലുള്ള എല്ലാവരോടും സ്വന്തം ഉപകരണത്തിൽ {{passage}} കേൾക്കാൻ ആഗ്രഹിക്കുന്നുണ്ടോ എന്ന് ചോദിക്കും. പ്ലെയർ താൽക്കാലികമായി നിർത്തി തുറക്കുന്നു, അതിനാൽ പ്ലേ അമർത്തുന്നതിന് മുമ്പ് ആളുകൾ ചേരുന്നതുവരെ നിങ്ങൾക്ക് കാത്തിരിക്കാം.",
+      "share-audio-this-device": "എന്റെ ഉപകരണത്തിൽ മാത്രം",
+      "share-audio-everyone": "എല്ലാവർക്കും വേണ്ടി കളിക്കൂ"
     },
     "mn": {
       "title": "Аудио уншигч",
@@ -368,7 +593,12 @@
       "toolbarTitle": "Сонсох",
       "play": "Бүлгийн аудиог тоглуулах",
       "pause": "Бүлгийн аудиог түр зогсоох",
-      "no-audio": "Энэ бүлэгт аудио байхгүй байна."
+      "no-audio": "Энэ бүлэгт аудио байхгүй байна.",
+      "tap-to-listen": "Дагаж сонсохын тулд товшино уу",
+      "share-audio-title": "Хүн бүрт тоглох уу?",
+      "share-audio-message": "Энэ хуралдаанд оролцож буй хүн бүрээс {{passage}} өөрийн төхөөрөмж дээр сонсох эсэхийг асууна. Тоглогч түр зогссон байдалтай нээгдэх тул та хүмүүс нэгдэхийг хүлээж, дараа нь тоглуулах товчийг дарж болно.",
+      "share-audio-this-device": "Зөвхөн миний төхөөрөмж дээр",
+      "share-audio-everyone": "Хүн бүрт зориулж тоглох"
     },
     "mr": {
       "title": "ऑडिओ रीडर",
@@ -376,7 +606,12 @@
       "toolbarTitle": "ऐका",
       "play": "अध्यायाचा ऑडिओ प्ले करा",
       "pause": "प्रकरणाचा ऑडिओ थांबवा",
-      "no-audio": "या अध्यायासाठी ऑडिओ उपलब्ध नाही."
+      "no-audio": "या अध्यायासाठी ऑडिओ उपलब्ध नाही.",
+      "tap-to-listen": "सोबत ऐकण्यासाठी टॅप करा",
+      "share-audio-title": "सर्वांसाठी खेळायचं का?",
+      "share-audio-message": "या सत्रातील प्रत्येकाला विचारले जाईल की त्यांना त्यांच्या स्वतःच्या डिव्हाइसवर {{passage}} ऐकायला आवडेल का. प्लेअर थांबलेल्या स्थितीत उघडतो, त्यामुळे लोक सामील होण्याची वाट पाहून तुम्ही प्ले दाबू शकता.",
+      "share-audio-this-device": "फक्त माझ्या डिव्हाइसवर",
+      "share-audio-everyone": "सर्वांसाठी खेळा"
     },
     "ms": {
       "title": "Pembaca Audio",
@@ -384,7 +619,12 @@
       "toolbarTitle": "Dengar",
       "play": "Mainkan audio bab",
       "pause": "Jeda audio bab",
-      "no-audio": "Tiada audio tersedia untuk bab ini."
+      "no-audio": "Tiada audio tersedia untuk bab ini.",
+      "tap-to-listen": "Ketik untuk mendengar bersama",
+      "share-audio-title": "Bermain untuk semua orang?",
+      "share-audio-message": "Semua orang dalam sesi ini akan ditanya sama ada mereka ingin mendengar {{passage}} pada peranti mereka sendiri. Pemain dibuka dalam keadaan dijeda, jadi anda boleh menunggu orang ramai menyertai sebelum menekan main.",
+      "share-audio-this-device": "Hanya pada peranti saya",
+      "share-audio-everyone": "Main untuk semua orang"
     },
     "my": {
       "title": "အသံဖတ်စက်",
@@ -392,7 +632,12 @@
       "toolbarTitle": "နားထောင်ပါ",
       "play": "အခန်းအသံဖွင့်ပါ",
       "pause": "အခန်းအသံကို ခေတ္တရပ်ပါ",
-      "no-audio": "ဤအခန်းအတွက် အသံဖိုင် မရှိပါ။"
+      "no-audio": "ဤအခန်းအတွက် အသံဖိုင် မရှိပါ။",
+      "tap-to-listen": "နားထောင်ရန် နှိပ်ပါ",
+      "share-audio-title": "လူတိုင်းအတွက် ကစားမလား?",
+      "share-audio-message": "ဤအစည်းအဝေးတွင်ပါဝင်သူတိုင်းကို ၎င်းတို့၏ကိုယ်ပိုင်စက်တွင် {{passage}} နားထောင်လိုခြင်းရှိမရှိ မေးမြန်းပါမည်။ player ကို ခေတ္တရပ်ထားသောကြောင့် play ကိုနှိပ်ခြင်းမပြုမီ လူများပါဝင်လာသည်အထိ စောင့်ဆိုင်းနိုင်ပါသည်။",
+      "share-audio-this-device": "ကျွန်ုပ်၏စက်တွင်သာ",
+      "share-audio-everyone": "လူတိုင်းအတွက်ကစားပါ"
     },
     "nb": {
       "title": "Lydleser",
@@ -400,7 +645,12 @@
       "toolbarTitle": "Lytte",
       "play": "Spill av lyd fra kapittelet",
       "pause": "Sett lyden av kapittelet på pause",
-      "no-audio": "Det finnes ingen lydfiler for dette kapittelet."
+      "no-audio": "Det finnes ingen lydfiler for dette kapittelet.",
+      "tap-to-listen": "Trykk for å lytte med",
+      "share-audio-title": "Spille for alle?",
+      "share-audio-message": "Alle i denne økten vil bli spurt om de vil høre {{passage}} på sin egen enhet. Avspilleren åpnes på pause, slik at du kan vente på at folk blir med før du trykker på spill av.",
+      "share-audio-this-device": "Bare på enheten min",
+      "share-audio-everyone": "Spill for alle"
     },
     "ne": {
       "title": "अडियो रिडर",
@@ -408,7 +658,12 @@
       "toolbarTitle": "सुन्नुहोस्",
       "play": "अध्याय अडियो प्ले गर्नुहोस्",
       "pause": "अध्याय अडियो पज गर्नुहोस्",
-      "no-audio": "यस अध्यायको लागि कुनै अडियो उपलब्ध छैन।"
+      "no-audio": "यस अध्यायको लागि कुनै अडियो उपलब्ध छैन।",
+      "tap-to-listen": "सुन्न ट्याप गर्नुहोस्",
+      "share-audio-title": "सबैको लागि खेल्ने?",
+      "share-audio-message": "यस सत्रमा रहेका सबैलाई सोधिनेछ कि उनीहरू आफ्नै यन्त्रमा {{passage}} सुन्न चाहन्छन् कि चाहँदैनन्। प्लेयर पज भएर खुल्छ, त्यसैले प्ले थिच्नु अघि तपाईं मानिसहरू सामेल नभएसम्म पर्खन सक्नुहुन्छ।",
+      "share-audio-this-device": "मेरो यन्त्रमा मात्र",
+      "share-audio-everyone": "सबैका लागि खेल्नुहोस्"
     },
     "nl": {
       "title": "Audio-voorlezer",
@@ -416,7 +671,12 @@
       "toolbarTitle": "Luisteren",
       "play": "Audio van hoofdstuk afspelen",
       "pause": "Pauzeer de audio van dit hoofdstuk",
-      "no-audio": "Voor dit hoofdstuk is geen audio beschikbaar."
+      "no-audio": "Voor dit hoofdstuk is geen audio beschikbaar.",
+      "tap-to-listen": "Tik om mee te luisteren",
+      "share-audio-title": "Spelen voor iedereen?",
+      "share-audio-message": "Aan iedereen in deze sessie wordt gevraagd of ze {{passage}} op hun eigen apparaat willen beluisteren. De speler opent in pauzestand, zodat je kunt wachten tot er mensen deelnemen voordat je op afspelen drukt.",
+      "share-audio-this-device": "Alleen op mijn apparaat",
+      "share-audio-everyone": "Spelen voor iedereen"
     },
     "no": {
       "title": "Lydleser",
@@ -424,7 +684,12 @@
       "toolbarTitle": "Lytte",
       "play": "Spill av lyd fra kapittelet",
       "pause": "Sett lyden av kapittelet på pause",
-      "no-audio": "Det finnes ingen lydfiler for dette kapittelet."
+      "no-audio": "Det finnes ingen lydfiler for dette kapittelet.",
+      "tap-to-listen": "Trykk for å lytte med",
+      "share-audio-title": "Spille for alle?",
+      "share-audio-message": "Alle i denne økten vil bli spurt om de vil høre {{passage}} på sin egen enhet. Avspilleren åpnes på pause, slik at du kan vente på at folk blir med før du trykker på spill av.",
+      "share-audio-this-device": "Bare på enheten min",
+      "share-audio-everyone": "Spill for alle"
     },
     "pa": {
       "title": "ਆਡੀਓ ਰੀਡਰ",
@@ -432,7 +697,12 @@
       "toolbarTitle": "ਸੁਣੋ",
       "play": "ਚੈਪਟਰ ਆਡੀਓ ਚਲਾਓ",
       "pause": "ਚੈਪਟਰ ਆਡੀਓ ਰੋਕੋ",
-      "no-audio": "ਇਸ ਅਧਿਆਇ ਲਈ ਕੋਈ ਆਡੀਓ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।"
+      "no-audio": "ਇਸ ਅਧਿਆਇ ਲਈ ਕੋਈ ਆਡੀਓ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।",
+      "tap-to-listen": "ਸੁਣਨ ਲਈ ਟੈਪ ਕਰੋ",
+      "share-audio-title": "ਸਾਰਿਆਂ ਲਈ ਖੇਡੋ?",
+      "share-audio-message": "ਇਸ ਸੈਸ਼ਨ ਵਿੱਚ ਹਰ ਕਿਸੇ ਨੂੰ ਪੁੱਛਿਆ ਜਾਵੇਗਾ ਕਿ ਕੀ ਉਹ ਆਪਣੀ ਡਿਵਾਈਸ 'ਤੇ {{passage}} ਸੁਣਨਾ ਚਾਹੁੰਦੇ ਹਨ। ਪਲੇਅਰ ਰੁਕ ਕੇ ਖੁੱਲ੍ਹਦਾ ਹੈ, ਇਸ ਲਈ ਤੁਸੀਂ ਪਲੇ ਦਬਾਉਣ ਤੋਂ ਪਹਿਲਾਂ ਲੋਕਾਂ ਦੇ ਸ਼ਾਮਲ ਹੋਣ ਦੀ ਉਡੀਕ ਕਰ ਸਕਦੇ ਹੋ।",
+      "share-audio-this-device": "ਸਿਰਫ਼ ਮੇਰੇ ਡੀਵਾਈਸ 'ਤੇ",
+      "share-audio-everyone": "ਸਾਰਿਆਂ ਲਈ ਖੇਡੋ"
     },
     "pl": {
       "title": "Czytnik audio",
@@ -440,7 +710,12 @@
       "toolbarTitle": "Słuchać",
       "play": "Odtwórz rozdział audio",
       "pause": "Wstrzymaj dźwięk rozdziału",
-      "no-audio": "W tym rozdziale nie ma dostępnej ścieżki dźwiękowej."
+      "no-audio": "W tym rozdziale nie ma dostępnej ścieżki dźwiękowej.",
+      "tap-to-listen": "Dotknij, aby słuchać",
+      "share-audio-title": "Grać dla każdego?",
+      "share-audio-message": "Każdy uczestnik tej sesji zostanie zapytany, czy chce usłyszeć {{passage}} na swoim urządzeniu. Odtwarzacz uruchamia się w trybie pauzy, więc możesz poczekać, aż ktoś dołączy, zanim naciśniesz przycisk odtwarzania.",
+      "share-audio-this-device": "Tylko na moim urządzeniu",
+      "share-audio-everyone": "Graj dla każdego"
     },
     "ps": {
       "title": "آډیو ریډر",
@@ -448,7 +723,12 @@
       "toolbarTitle": "واورئ",
       "play": "د فصل آډیو غږ کړئ",
       "pause": "د فصل آډیو ودروئ",
-      "no-audio": "د دې فصل لپاره هیڅ غږ شتون نلري."
+      "no-audio": "د دې فصل لپاره هیڅ غږ شتون نلري.",
+      "tap-to-listen": "د اورېدو لپاره ټایپ کړئ",
+      "share-audio-title": "د هرچا لپاره لوبه وکړئ؟",
+      "share-audio-message": "په دې غونډه کې له هر چا څخه به وپوښتل شي چې ایا دوی غواړي په خپل وسیله کې {{passage}} واوري. پلیر وقفه شوی خلاصیږي، نو تاسو کولی شئ د پلی کولو فشار ورکولو دمخه د خلکو د یوځای کیدو انتظار وکړئ.",
+      "share-audio-this-device": "یوازې زما په وسیله",
+      "share-audio-everyone": "د هرچا لپاره لوبه وکړئ"
     },
     "pt": {
       "title": "Leitor de áudio",
@@ -456,7 +736,12 @@
       "toolbarTitle": "Ouvir",
       "play": "Reproduzir áudio do capítulo",
       "pause": "Pausar o áudio do capítulo",
-      "no-audio": "Não há áudio disponível para este capítulo."
+      "no-audio": "Não há áudio disponível para este capítulo.",
+      "tap-to-listen": "Toque para ouvir junto",
+      "share-audio-title": "Jogar para todos?",
+      "share-audio-message": "Todos nesta sessão serão questionados se desejam ouvir {{passage}} em seus próprios dispositivos. O reprodutor será aberto pausado, para que você possa aguardar a entrada de outras pessoas antes de clicar em reproduzir.",
+      "share-audio-this-device": "Somente no meu dispositivo",
+      "share-audio-everyone": "Jogue para todos"
     },
     "ro": {
       "title": "Cititor audio",
@@ -464,7 +749,12 @@
       "toolbarTitle": "Asculta",
       "play": "Redă audio capitol",
       "pause": "Întrerupeți sunetul capitolului",
-      "no-audio": "Nu este disponibilă înregistrare audio pentru acest capitol."
+      "no-audio": "Nu este disponibilă înregistrare audio pentru acest capitol.",
+      "tap-to-listen": "Atingeți pentru a asculta împreună",
+      "share-audio-title": "Să cânți pentru toată lumea?",
+      "share-audio-message": "Toți participanții la această sesiune vor fi întrebați dacă doresc să audă {{passage}} pe propriul dispozitiv. Playerul se deschide în pauză, așa că puteți aștepta ca alții să se alăture înainte de a apăsa butonul de redare.",
+      "share-audio-this-device": "Doar pe dispozitivul meu",
+      "share-audio-everyone": "Joacă pentru toată lumea"
     },
     "ru": {
       "title": "Аудиокнига",
@@ -472,7 +762,12 @@
       "toolbarTitle": "Слушать",
       "play": "Воспроизвести аудиоглаву",
       "pause": "Приостановить воспроизведение аудио главы",
-      "no-audio": "Аудиоверсия этой главы отсутствует."
+      "no-audio": "Аудиоверсия этой главы отсутствует.",
+      "tap-to-listen": "Нажмите, чтобы слушать.",
+      "share-audio-title": "Играть для всех?",
+      "share-audio-message": "Каждому участнику этой сессии будет предложено прослушать {{passage}} на своем устройстве. Плеер откроется в режиме паузы, поэтому вы можете подождать, пока присоединятся другие участники, прежде чем нажать кнопку воспроизведения.",
+      "share-audio-this-device": "Только на моём устройстве",
+      "share-audio-everyone": "Игра для всех"
     },
     "sk": {
       "title": "Čítačka zvuku",
@@ -480,7 +775,12 @@
       "toolbarTitle": "Počúvajte",
       "play": "Prehrať zvuk kapitoly",
       "pause": "Pozastaviť zvuk kapitoly",
-      "no-audio": "Pre túto kapitolu nie je k dispozícii žiadny zvuk."
+      "no-audio": "Pre túto kapitolu nie je k dispozícii žiadny zvuk.",
+      "tap-to-listen": "Klepnutím si vypočujete",
+      "share-audio-title": "Hrať pre všetkých?",
+      "share-audio-message": "Všetkým účastníkom tejto relácie sa opýtame, či si chcú vypočuť {{passage}} na svojom vlastnom zariadení. Prehrávač sa pozastaví, takže pred stlačením tlačidla prehrávania môžete počkať, kým sa ľudia pripoja.",
+      "share-audio-this-device": "Iba na mojom zariadení",
+      "share-audio-everyone": "Hrajte pre každého"
     },
     "sl": {
       "title": "Zvočni bralnik",
@@ -488,7 +788,12 @@
       "toolbarTitle": "Poslušaj",
       "play": "Predvajaj zvok poglavja",
       "pause": "Začasno ustavi zvok poglavja",
-      "no-audio": "Za to poglavje ni na voljo zvočnega posnetka."
+      "no-audio": "Za to poglavje ni na voljo zvočnega posnetka.",
+      "tap-to-listen": "Dotaknite se za poslušanje",
+      "share-audio-title": "Igrati za vse?",
+      "share-audio-message": "Vsi udeleženci te seje bodo vprašani, ali želijo poslušati {{passage}} na svoji napravi. Predvajalnik se odpre in začasno ustavi, zato lahko počakate, da se udeleženci pridružijo, preden pritisnete predvajanje.",
+      "share-audio-this-device": "Samo na moji napravi",
+      "share-audio-everyone": "Igraj za vsakogar"
     },
     "sq": {
       "title": "Lexues Audio",
@@ -496,7 +801,12 @@
       "toolbarTitle": "Dëgjo",
       "play": "Luaj audion e kapitullit",
       "pause": "Ndërprit audion e kapitullit",
-      "no-audio": "Nuk ka audio të disponueshme për këtë kapitull."
+      "no-audio": "Nuk ka audio të disponueshme për këtë kapitull.",
+      "tap-to-listen": "Trokit për të dëgjuar së bashku",
+      "share-audio-title": "Të luajë për të gjithë?",
+      "share-audio-message": "Të gjithë në këtë seancë do të pyeten nëse dëshirojnë të dëgjojnë {{passage}} në pajisjen e tyre. Luajtësi hapet i pauzuar, kështu që mund të prisni që njerëzit të bashkohen përpara se të shtypni butonin \"play\".",
+      "share-audio-this-device": "Vetëm në pajisjen time",
+      "share-audio-everyone": "Luaj për të gjithë"
     },
     "sv": {
       "title": "Ljudläsare",
@@ -504,7 +814,12 @@
       "toolbarTitle": "Lyssna",
       "play": "Spela upp ljud från kapitlet",
       "pause": "Pausa kapitelljud",
-      "no-audio": "Inget ljud finns tillgängligt för det här kapitlet."
+      "no-audio": "Inget ljud finns tillgängligt för det här kapitlet.",
+      "tap-to-listen": "Tryck för att lyssna med",
+      "share-audio-title": "Spela för alla?",
+      "share-audio-message": "Alla i den här sessionen kommer att bli tillfrågade om de vill höra {{passage}} på sin egen enhet. Spelaren öppnas pausad, så du kan vänta på att andra ska ansluta innan du trycker på uppspelning.",
+      "share-audio-this-device": "Endast på min enhet",
+      "share-audio-everyone": "Spela för alla"
     },
     "sw": {
       "title": "Kisomaji cha Sauti",
@@ -512,7 +827,12 @@
       "toolbarTitle": "Sikiliza",
       "play": "Cheza sauti ya sura",
       "pause": "Sitisha sauti ya sura",
-      "no-audio": "Hakuna sauti inayopatikana kwa sura hii."
+      "no-audio": "Hakuna sauti inayopatikana kwa sura hii.",
+      "tap-to-listen": "Gusa ili kusikiliza pamoja",
+      "share-audio-title": "Kucheza kwa ajili ya kila mtu?",
+      "share-audio-message": "Kila mtu katika kipindi hiki ataulizwa kama angependa kusikia {{passage}} kwenye kifaa chake mwenyewe. Kichezaji hufunguliwa kimesitishwa, kwa hivyo unaweza kusubiri watu wajiunge kabla ya kubonyeza kitufe cha kucheza.",
+      "share-audio-this-device": "Kwenye kifaa changu pekee",
+      "share-audio-everyone": "Cheza kwa kila mtu"
     },
     "ta": {
       "title": "ஆடியோ ரீடர்",
@@ -520,7 +840,12 @@
       "toolbarTitle": "கேளுங்கள்",
       "play": "அத்தியாயத்தின் ஆடியோவை இயக்கவும்",
       "pause": "அத்தியாய ஆடியோவை இடைநிறுத்து",
-      "no-audio": "இந்த அத்தியாயத்திற்கு ஒலிவடிவம் இல்லை."
+      "no-audio": "இந்த அத்தியாயத்திற்கு ஒலிவடிவம் இல்லை.",
+      "tap-to-listen": "கூடவே கேட்க தட்டவும்",
+      "share-audio-title": "அனைவருக்காகவும் விளையாடலாமா?",
+      "share-audio-message": "இந்த அமர்வில் உள்ள அனைவரிடமும், அவர்கள் {{passage}} தங்கள் சொந்த சாதனத்தில் கேட்க விரும்புகிறார்களா என்று கேட்கப்படும். பிளேயர் இடைநிறுத்தப்பட்ட நிலையில் திறக்கும், எனவே நீங்கள் 'ப்ளே' பொத்தானை அழுத்துவதற்கு முன் மற்றவர்கள் இணைவதற்காகக் காத்திருக்கலாம்.",
+      "share-audio-this-device": "என் சாதனத்தில் மட்டும்",
+      "share-audio-everyone": "அனைவருக்குமான விளையாட்டு"
     },
     "te": {
       "title": "ఆడియో రీడర్",
@@ -528,7 +853,12 @@
       "toolbarTitle": "వినండి",
       "play": "అధ్యాయం ఆడియోను ప్లే చేయండి",
       "pause": "అధ్యాయం ఆడియోను పాజ్ చేయండి",
-      "no-audio": "ఈ అధ్యాయానికి ఆడియో అందుబాటులో లేదు."
+      "no-audio": "ఈ అధ్యాయానికి ఆడియో అందుబాటులో లేదు.",
+      "tap-to-listen": "వినడానికి నొక్కండి",
+      "share-audio-title": "అందరూ ఆడవచ్చా?",
+      "share-audio-message": "ఈ సెషన్‌లో ఉన్న ప్రతి ఒక్కరినీ, వారు తమ సొంత పరికరంలో {{passage}} వినడానికి ఇష్టపడతారా అని అడగడం జరుగుతుంది. ప్లేయర్ పాజ్ చేయబడిన స్థితిలో తెరుచుకుంటుంది, కాబట్టి మీరు ప్లే నొక్కే ముందు ఇతరులు చేరే వరకు వేచి ఉండవచ్చు.",
+      "share-audio-this-device": "నా పరికరంలో మాత్రమే",
+      "share-audio-everyone": "అందరూ ఆడండి"
     },
     "th": {
       "title": "เครื่องอ่านเสียง",
@@ -536,7 +866,12 @@
       "toolbarTitle": "ฟัง",
       "play": "เล่นเสียงบท",
       "pause": "หยุดเสียงบท",
-      "no-audio": "ไม่มีไฟล์เสียงสำหรับบทนี้"
+      "no-audio": "ไม่มีไฟล์เสียงสำหรับบทนี้",
+      "tap-to-listen": "แตะเพื่อฟังไปพร้อมกัน",
+      "share-audio-title": "เล่นได้สำหรับทุกคน?",
+      "share-audio-message": "ทุกคนในเซสชั่นนี้จะถูกถามว่าต้องการฟัง {{passage}} บนอุปกรณ์ของตนเองหรือไม่ โปรแกรมเล่นจะเปิดขึ้นในสถานะหยุดชั่วคราว ดังนั้นคุณสามารถรอให้คนอื่นเข้าร่วมก่อนจึงจะกดเล่นได้",
+      "share-audio-this-device": "เฉพาะบนอุปกรณ์ของฉันเท่านั้น",
+      "share-audio-everyone": "เล่นสำหรับทุกคน"
     },
     "ti": {
       "title": "ድምጺ ኣንባቢ",
@@ -544,7 +879,12 @@
       "toolbarTitle": "ስማዕ",
       "play": "ምዕራፍ ድምጺ ምጽዋት",
       "pause": "ምዕራፍ ድምጺ ደው ኣቢልካ",
-      "no-audio": "ነዚ ምዕራፍ ዝኸውን ድምጺ የለን።"
+      "no-audio": "ነዚ ምዕራፍ ዝኸውን ድምጺ የለን።",
+      "tap-to-listen": "ንኽትሰምዕ ጠውቕ",
+      "share-audio-title": "ንኹሉ ሰብ ተጻወት?",
+      "share-audio-message": "ኣብዚ ክፍሊ ዘሎ ኩሉ ሰብ {{passage}} ብናይ ገዛእ ርእሱ መሳርሒ ክሰምዕ ይደሊ ድዩ ክሕተት እዩ። እቲ ተጻዋታይ ደው ኢሉ ይኽፈት፣ ስለዚ ቅድሚ play ምጽቃጥካ ሰባት ክጽንበሩ ክትጽበ ትኽእል።",
+      "share-audio-this-device": "ኣብ መሳርሒይ ጥራይ",
+      "share-audio-everyone": "ንኹሉ ሰብ ተጻወት።"
     },
     "tl": {
       "title": "Mambabasa ng Audio",
@@ -552,7 +892,12 @@
       "toolbarTitle": "Makinig",
       "play": "I-play ang audio ng kabanata",
       "pause": "I-pause ang audio ng kabanata",
-      "no-audio": "Walang audio na magagamit para sa kabanatang ito."
+      "no-audio": "Walang audio na magagamit para sa kabanatang ito.",
+      "tap-to-listen": "I-tap para makinig",
+      "share-audio-title": "Maglaro para sa lahat?",
+      "share-audio-message": "Tatanungin ang lahat ng nasa sesyon na ito kung gusto nilang mapakinggan {{passage}} sa sarili nilang device. Naka-pause ang bubukas na player, kaya maaari mong hintayin na sumali ang mga tao bago pindutin ang play.",
+      "share-audio-this-device": "Sa device ko lang",
+      "share-audio-everyone": "Maglaro para sa lahat"
     },
     "tr": {
       "title": "Sesli Okuyucu",
@@ -560,7 +905,12 @@
       "toolbarTitle": "Dinlemek",
       "play": "Bölüm sesini oynat",
       "pause": "Bölüm sesini duraklat",
-      "no-audio": "Bu bölüm için ses kaydı mevcut değil."
+      "no-audio": "Bu bölüm için ses kaydı mevcut değil.",
+      "tap-to-listen": "Dinlemek için dokunun.",
+      "share-audio-title": "Herkese açık oyun mu?",
+      "share-audio-message": "Bu oturumdaki herkese {{passage}} kendi cihazlarında dinlemek isteyip istemedikleri sorulacaktır. Oynatıcı duraklatılmış olarak açılacaktır, bu nedenle oynat düğmesine basmadan önce diğer kişilerin katılmasını bekleyebilirsiniz.",
+      "share-audio-this-device": "Sadece benim cihazımda",
+      "share-audio-everyone": "Herkes için oyun"
     },
     "ug": {
       "title": "ئاۋاز ئوقۇغۇچ",
@@ -568,7 +918,12 @@
       "toolbarTitle": "ئاڭلاڭ",
       "play": "بابنىڭ ئاۋازلىق قىسمىنى قويۇش",
       "pause": "باب ئاۋازىنى توختىتىش",
-      "no-audio": "بۇ باب ئۈچۈن ئاۋاز يوق."
+      "no-audio": "بۇ باب ئۈچۈن ئاۋاز يوق.",
+      "tap-to-listen": "بىللە ئاڭلاش ئۈچۈن چېكىڭ",
+      "share-audio-title": "ھەممەيلەن ئۈچۈن ئويناش؟",
+      "share-audio-message": "بۇ قېتىملىق ئولتۇرۇشتىكى ھەممەيلەندىن ئۆز ئۈسكۈنىسىدە {{passage}} ئاڭلىماقچى ياكى ئاڭلىماقچى ئەمەسلىكى سورالىدۇ. قويغۇچ توختاپ ئېچىلىدۇ، شۇڭا سىز باشقىلارنىڭ قوشۇلۇشىنى ساقلاپ، ئاندىن قويۇشنى باسسىڭىز بولىدۇ.",
+      "share-audio-this-device": "پەقەت مېنىڭ ئۈسكۈنىمدىلا",
+      "share-audio-everyone": "ھەممەيلەن ئۈچۈن ئويناڭ"
     },
     "uk": {
       "title": "Аудіо-читач",
@@ -576,7 +931,12 @@
       "toolbarTitle": "Слухати",
       "play": "Відтворити аудіо розділу",
       "pause": "Призупинити аудіо розділу",
-      "no-audio": "Для цього розділу немає аудіозапису."
+      "no-audio": "Для цього розділу немає аудіозапису.",
+      "tap-to-listen": "Натисніть, щоб слухати разом",
+      "share-audio-title": "Грати для всіх?",
+      "share-audio-message": "Усіх учасників цього сеансу запитають, чи хочуть вони прослухати {{passage}} на своєму пристрої. Плеєр відкривається в режимі паузи, тож ви можете зачекати, поки приєднаються інші учасники, перш ніж натискати кнопку відтворення.",
+      "share-audio-this-device": "Тільки на моєму пристрої",
+      "share-audio-everyone": "Грати для всіх"
     },
     "ur": {
       "title": "آڈیو ریڈر",
@@ -584,7 +944,12 @@
       "toolbarTitle": "سنو",
       "play": "باب آڈیو چلائیں۔",
       "pause": "باب آڈیو کو روکیں۔",
-      "no-audio": "اس باب کے لیے کوئی آڈیو دستیاب نہیں ہے۔"
+      "no-audio": "اس باب کے لیے کوئی آڈیو دستیاب نہیں ہے۔",
+      "tap-to-listen": "ساتھ سننے کے لیے تھپتھپائیں۔",
+      "share-audio-title": "سب کے لیے کھیلیں؟",
+      "share-audio-message": "اس سیشن میں موجود ہر ایک سے پوچھا جائے گا کہ کیا وہ اپنے آلے پر {{passage}} سننا چاہتے ہیں۔ پلیئر موقوف کھلتا ہے، لہذا آپ پلے کو دبانے سے پہلے لوگوں کے شامل ہونے کا انتظار کر سکتے ہیں۔",
+      "share-audio-this-device": "صرف میرے آلے پر",
+      "share-audio-everyone": "سب کے لیے کھیلیں"
     },
     "uz": {
       "title": "Audio o'quvchi",
@@ -592,7 +957,12 @@
       "toolbarTitle": "Tinglang",
       "play": "Bob audiosini ijro etish",
       "pause": "Bob audiosini pauza qilish",
-      "no-audio": "Bu bob uchun audio mavjud emas."
+      "no-audio": "Bu bob uchun audio mavjud emas.",
+      "tap-to-listen": "Birgalikda tinglash uchun bosing",
+      "share-audio-title": "Hamma uchun o'ynaysizmi?",
+      "share-audio-message": "Ushbu sessiyadagi har bir kishidan o'z qurilmalarida {{passage}} tinglashni xohlaysizmi, deb so'raladi. Pleyer pauza qilingan holda ochiladi, shuning uchun siz ijro etish tugmasini bosishdan oldin odamlar qo'shilishini kutishingiz mumkin.",
+      "share-audio-this-device": "Faqat mening qurilmamda",
+      "share-audio-everyone": "Hamma uchun o'ynang"
     },
     "vi": {
       "title": "Người đọc sách nói",
@@ -600,7 +970,12 @@
       "toolbarTitle": "Nghe",
       "play": "Nghe đoạn âm thanh của chương",
       "pause": "Tạm dừng âm thanh chương",
-      "no-audio": "Chương này không có âm thanh."
+      "no-audio": "Chương này không có âm thanh.",
+      "tap-to-listen": "Chạm để nghe cùng",
+      "share-audio-title": "Chơi cho mọi người?",
+      "share-audio-message": "Mọi người tham gia phiên này sẽ được hỏi xem họ có muốn nghe {{passage}} trên thiết bị của riêng mình hay không. Trình phát sẽ mở ở chế độ tạm dừng, vì vậy bạn có thể đợi mọi người tham gia trước khi nhấn nút phát.",
+      "share-audio-this-device": "Chỉ có trên thiết bị của tôi",
+      "share-audio-everyone": "Trò chơi dành cho mọi người"
     },
     "zh": {
       "title": "音频阅读器",
@@ -608,7 +983,12 @@
       "toolbarTitle": "听",
       "play": "播放章节音频",
       "pause": "暂停章节音频",
-      "no-audio": "本章节没有音频。"
+      "no-audio": "本章节没有音频。",
+      "tap-to-listen": "点击即可收听",
+      "share-audio-title": "适合所有人玩吗？",
+      "share-audio-message": "本次会话中的每位参与者都会被询问是否想在自己的设备上收听{{passage}} 。播放器默认处于暂停状态，因此您可以等待其他人加入后再点击播放。",
+      "share-audio-this-device": "仅在我的设备上",
+      "share-audio-everyone": "人人都能玩"
     },
     "zu": {
       "title": "Isifundi Somsindo",
@@ -616,7 +996,12 @@
       "toolbarTitle": "Lalela",
       "play": "Dlala umsindo wesahluko",
       "pause": "Misa umsindo wesahluko",
-      "no-audio": "Akukho msindo otholakalayo kulesi sahluko."
+      "no-audio": "Akukho msindo otholakalayo kulesi sahluko.",
+      "tap-to-listen": "Thepha ukuze ulalele ndawonye",
+      "share-audio-title": "Dlala wonke umuntu?",
+      "share-audio-message": "Wonke umuntu kulesi sikhathi uzobuzwa ukuthi angathanda yini ukuzwa {{passage}} kudivayisi yakhe. Isidlali sivula simisiwe, ngakho ungalinda abantu bajoyine ngaphambi kokucindezela ukudlala.",
+      "share-audio-this-device": "Kudivayisi yami kuphela",
+      "share-audio-everyone": "Dlala wonke umuntu"
     }
   }
 }

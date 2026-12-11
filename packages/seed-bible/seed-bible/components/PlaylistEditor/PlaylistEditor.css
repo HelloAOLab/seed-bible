@@ -38,12 +38,37 @@
   --pe-border-soft: color-mix(in srgb, var(--pe-text) 9%, var(--pe-surface));
   --pe-border-faint: color-mix(in srgb, var(--pe-text) 6%, var(--pe-surface));
   --pe-surface-subtle: color-mix(in srgb, var(--pe-text) 2%, var(--pe-surface));
-  --pe-shadow: rgba(31, 27, 24, 0.04);
-  --pe-font-ui: "Lexend", "Plus Jakarta Sans", sans-serif;
-  --pe-font-list: "Plus Jakarta Sans", sans-serif;
-  --pe-font-label: "Figtree", "Plus Jakarta Sans", sans-serif;
-  --pe-font-title: "Newsreader", serif;
-  --pe-font-passage: "Literata", "Newsreader", serif;
+  --pe-shadow: color-mix(in srgb, var(--sb-shadow-color) 30%, transparent);
+  --pe-shadow-strong: color-mix(
+    in srgb,
+    var(--sb-shadow-color) 70%,
+    transparent
+  );
+  /* The editor's own typefaces, unless a branding picks its own interface
+     font (`--sb-custom-font-family` is set only then). Titles take the
+     branding's book-title font, which is Newsreader by default. */
+  --pe-font-ui: var(
+    --sb-custom-font-family,
+    "Lexend",
+    "Plus Jakarta Sans",
+    sans-serif
+  );
+  --pe-font-list: var(--sb-custom-font-family, "Plus Jakarta Sans", sans-serif);
+  --pe-font-label: var(
+    --sb-custom-font-family,
+    "Figtree",
+    "Plus Jakarta Sans",
+    sans-serif
+  );
+  --pe-font-title: var(--sb-book-title-font-family, "Newsreader", serif);
+
+  /* The shared text box and dropdown, in the editor's own colors, typeface
+     and corners. */
+  --sb-text-input-background: var(--pe-surface);
+  --sb-text-input-border-color: var(--pe-border);
+  --sb-text-input-focus-color: var(--pe-accent-strong);
+  --sb-text-input-radius: var(--sb-radius-lg);
+  --sb-text-input-font-family: var(--pe-font-ui);
 
   color: var(--pe-text);
   box-sizing: border-box;
@@ -69,9 +94,11 @@
     cursor: pointer;
   }
 
+  /* The shared text box and dropdown draw their own focus ring, inside their
+     border, like every other box in the app. */
   & button:focus-visible,
-  & input:focus-visible,
-  & textarea:focus-visible {
+  & input:not(.sb-text-input):focus-visible,
+  & textarea:not(.sb-text-input):focus-visible {
     outline: 2px solid var(--pe-accent-strong);
     outline-offset: 2px;
   }
@@ -173,7 +200,9 @@
   border: none;
   border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 0 14px rgba(0, 0, 0, 0.1);
+  /* Outside `.sb-pe`, so it can't use the editor's shadow variable. */
+  box-shadow: 0 0 14px
+    color-mix(in srgb, var(--sb-shadow-color) 70%, transparent);
   height: calc(100% - 21px);
 }
 
@@ -300,31 +329,16 @@
 
 /* A playlist with no steps yet: says so, with a way to add the first. */
 .sb-pe-empty-list {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 40px 16px;
-  text-align: center;
-
-  & > .sb-pe-icon {
-    width: 32px;
-    height: 32px;
-    margin-bottom: 6px;
-    color: var(--pe-muted);
-  }
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- the editor's own spacing */
+  --sb-empty-state-padding: 40px 16px;
+  --sb-empty-state-color: var(--pe-muted);
 }
 
-.sb-pe-empty-list-title {
-  margin: 0;
-  font-weight: 600;
-  font-size: 16px;
-}
-
-.sb-pe-empty-list-text {
-  margin: 0 0 12px;
-  font-size: 13px;
-  color: var(--pe-muted);
+/* The editor's icons are fixed-size masks (16px), not SVGs, so they follow the
+   empty state's icon slot only when told to. */
+.sb-pe-empty-list .sb-pe-icon {
+  width: 1em;
+  height: 1em;
 }
 
 /* The steps are the same rows as the playing list's (`PlaylistStepRow`);
@@ -375,7 +389,7 @@
   padding: 24px 20px 20px;
   border-radius: 10px;
   background: var(--pe-surface);
-  filter: drop-shadow(0 1px 6.5px rgba(0, 0, 0, 0.1));
+  filter: drop-shadow(0 1px 6.5px var(--pe-shadow-strong));
   font-family: var(--pe-font-ui);
 }
 
@@ -655,45 +669,6 @@
   text-align: end;
 }
 
-.sb-pe-input,
-.sb-pe-textarea {
-  width: 100%;
-  padding: 12px 14px;
-  border: 1px solid var(--pe-border);
-  border-radius: 10px;
-  background: var(--pe-surface);
-  color: var(--pe-text);
-  font-family: var(--pe-font-ui);
-  font-size: 14px;
-  line-height: 18px;
-}
-
-.sb-pe-input::placeholder,
-.sb-pe-textarea::placeholder {
-  color: #757575;
-}
-
-.sb-pe-textarea {
-  display: block;
-  resize: vertical;
-  line-height: 22.4px;
-  min-height: 68px;
-}
-
-.sb-pe-textarea--tall {
-  min-height: 182px;
-}
-
-.sb-pe-input:focus,
-.sb-pe-textarea:focus {
-  outline: none;
-  border-color: var(--pe-accent-strong);
-}
-
-.sb-pe-input--invalid {
-  border-color: var(--pe-danger);
-}
-
 .sb-pe-count {
   align-self: flex-end;
   font-size: 11px;
@@ -804,6 +779,12 @@
   margin: 0 auto;
 }
 
+/* Room for three passages to a row: the reader's width for them
+   (BibleReader.inline.css), so both show as many to a row. */
+.sb-pe-compare-page--wide {
+  max-width: calc(var(--sb-scripture-width, 68ch) * 1.5);
+}
+
 /* Desktop: the title as the reader's header shows a playing step's, ruled off
    above the passages. */
 .sb-pe-compare-editor:not(.sb-pe-compare-editor--mobile)
@@ -844,6 +825,22 @@
   &:hover {
     background: color-mix(in srgb, var(--sb-font-color) 7%, transparent);
   }
+}
+
+/* A passage's reference, with its remove button at the far end. */
+.sb-pe-compare-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.sb-pe-compare-remove {
+  flex-shrink: 0;
+}
+
+.sb-pe-compare-add {
+  margin-top: 1.25rem;
 }
 
 .sb-pe-compare-reference-icon {
@@ -909,6 +906,12 @@
 .sb-pe-compare-status {
   margin: 0;
   color: color-mix(in srgb, var(--sb-font-color) 55%, transparent);
+  --sb-loading-status-color: color-mix(
+    in srgb,
+    var(--sb-font-color) 55%,
+    transparent
+  );
+  --sb-loading-status-font-size: inherit;
 }
 
 /* The pick bar and the note, under the page: as the toolbar stack holds them
@@ -1021,9 +1024,8 @@
   gap: 6px;
 }
 
-.sb-pe-insert-picker-row .sb-pe-input {
-  padding: 8px 10px;
-  font-size: 13px;
+.sb-pe-insert-picker-input {
+  flex: 1;
 }
 
 .sb-pe-insert-picker-list {
@@ -1075,7 +1077,7 @@
     float: left;
     height: 0;
     pointer-events: none;
-    color: #757575;
+    color: var(--pe-muted);
   }
 
   & a {
@@ -1096,6 +1098,7 @@
 
 .sb-pe-rich-field:focus-within {
   border-color: var(--pe-accent-strong);
+  box-shadow: inset 0 0 0 1px var(--pe-accent-strong);
 }
 
 .sb-pe-rich-field-inner {
@@ -1122,7 +1125,7 @@
   font-family: var(--pe-font-ui);
   font-size: 14px;
   line-height: 22.4px;
-  color: #757575;
+  color: var(--pe-muted);
 }
 
 /* ---------- Scripture steps, in the reader ---------- */
@@ -1417,7 +1420,7 @@
   padding: 10px 12px 9px;
   border-top: 1px solid var(--pe-border-soft);
   background: var(--pe-surface);
-  filter: drop-shadow(0 -1px 7px rgba(0, 0, 0, 0.1));
+  filter: drop-shadow(0 -1px 7px var(--pe-shadow-strong));
 }
 
 /* Clears the app's bottom chrome (the chapter pill and tabs), which stays

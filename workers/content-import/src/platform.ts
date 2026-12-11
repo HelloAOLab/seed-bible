@@ -50,11 +50,15 @@ export interface DurableObjectNamespace {
   get: (id: unknown) => DurableObjectStub;
 }
 
-/** One link of an import, as queued. Never carries the session key. */
+/**
+ * Work on an import's next link that's ready. Never carries the session key.
+ * Messages queued before links were taken in turn name one in `itemId`;
+ * it's ignored.
+ */
 export interface ImportItemMessage {
   kind?: "item";
   jobId: string;
-  itemId: string;
+  itemId?: string;
 }
 
 /**
@@ -68,7 +72,19 @@ export interface SiteLookupMessage {
   page: number;
 }
 
-export type ImportMessage = ImportItemMessage | SiteLookupMessage;
+/** Check a followed feed for entries it hasn't handed over yet. */
+export interface FeedCheckMessage {
+  kind: "feed";
+  /** The feeds to check, in turn. */
+  feedIds?: string[];
+  /** One feed, as messages sent before checks were batched name it. */
+  feedId?: string;
+}
+
+export type ImportMessage =
+  | ImportItemMessage
+  | SiteLookupMessage
+  | FeedCheckMessage;
 
 export interface Env {
   DB: D1Database;
@@ -85,6 +101,11 @@ export interface Env {
   ALLOWED_ORIGINS: string;
   /** Base64 of 32 random bytes. Encrypts the session keys imports hold. A secret, set with `wrangler secret put`. */
   SESSION_KEY_SECRET: string;
+  /**
+   * A YouTube Data API key, for listing playlists' videos. A secret, set
+   * with `wrangler secret put`. Without one, playlist import is off.
+   */
+  YOUTUBE_API_KEY?: string;
   /** Name of the dead-letter queue, so the consumer can tell its batches apart. */
   DEAD_LETTER_QUEUE?: string;
 }

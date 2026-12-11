@@ -1,3 +1,4 @@
+import type { ConnectedSessionUser } from "@packages/seed-bible/seed-bible/managers/SessionsManager";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
@@ -611,6 +612,30 @@ describe("BibleReaderToolbar — verse selection vs. side panes", () => {
     }
   });
 
+  it("does not clear the verse selection when a tap lands on the inline video player", async () => {
+    const readingState = await selectFirstVerse();
+    await renderToolbar();
+
+    // Stands in for `InlineVideoPanel`, e.g. a press on its close button.
+    const player = document.createElement("section");
+    player.className = "sb-inline-video";
+    const close = document.createElement("button");
+    player.appendChild(close);
+    document.body.appendChild(player);
+
+    try {
+      await act(async () => {
+        close.dispatchEvent(
+          new window.PointerEvent("pointerdown", { bubbles: true })
+        );
+      });
+
+      expect(readingState.selectedVerses.value).toHaveLength(1);
+    } finally {
+      player.remove();
+    }
+  });
+
   it("does not clear the verse selection when a tap lands inside a floating pane", async () => {
     const readingState = await selectFirstVerse();
     await renderToolbar();
@@ -778,6 +803,10 @@ describe("BibleReaderToolbar — clearing highlights", () => {
       currentUser: signal(null),
       isAwayFromGroup: signal(false),
       incomingComeBackRequest: signal(null),
+      audioOffer: signal(null),
+      leadsSharedAudio: signal(false),
+      isListeningAlong: signal(false),
+      isListeningOnOwn: signal(false),
       document: {} as never,
       updateOptions: vi.fn(),
       dispose: vi.fn(),
@@ -2979,7 +3008,24 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
     await release(hintEl, 500);
 
     expect(overflow()?.style.height).toBe(`${OVERFLOW_HEIGHT}px`);
-    expect(hint()).toBeNull();
+    // Collapsed in place rather than unmounted, so the sheet doesn't lose its
+    // height all at once and drop before the overflow row grows back past it.
+    expect(hint()?.style.gridTemplateRows).toBe("0fr");
+    expect(hint()?.className).toContain("sb-verse-toolbar-swipe-hint-closed");
+  });
+
+  it("shrinks the swipe-up hint in step with the drawer opening", async () => {
+    const handle = await renderSheet();
+
+    expect(hint()?.style.gridTemplateRows).toBe("1fr");
+
+    await press(handle, 500);
+    await moveTo(handle, 500 - OVERFLOW_HEIGHT / 4);
+
+    expect(hint()?.style.gridTemplateRows).toBe("0.75fr");
+    expect(hint()?.className).not.toContain(
+      "sb-verse-toolbar-swipe-hint-closed"
+    );
   });
 
   it("opens the drawer by the distance the finger has travelled when dragging the swipe-up hint", async () => {
@@ -3090,8 +3136,9 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
 
     expect(overflow()?.style.height).toBe(`${OVERFLOW_HEIGHT}px`);
     expect(sheet()?.className).not.toContain("sb-verse-sheet-dragging");
-    // Nothing left to reveal, so the hint stands down.
-    expect(hint()).toBeNull();
+    // Nothing left to reveal, so the hint is collapsed out of the way.
+    expect(hint()?.style.gridTemplateRows).toBe("0fr");
+    expect(hint()?.className).toContain("sb-verse-toolbar-swipe-hint-closed");
   });
 
   it("falls back closed when released short of that drag", async () => {
@@ -3102,7 +3149,7 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
     await release(handle, 500 - 49);
 
     expect(overflow()?.style.height).toBe("0px");
-    expect(hint()).not.toBeNull();
+    expect(hint()?.style.gridTemplateRows).toBe("1fr");
   });
 
   it("closes an open drawer when dragged back down", async () => {
@@ -3193,6 +3240,72 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
     await release(handle, 600);
 
     expect(readingState.selectedVerses.value).toHaveLength(0);
+  });
+
+  it("slides the sheet out before ✕ clears the selection", async () => {
+    await renderSheet();
+    // The stylesheet sets this outside reduced motion; tests don't load it.
+    sheet()!.style.setProperty("--sb-bottom-sheet-exit-duration", "200ms");
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(".sb-bottom-sheet-close")!
+        .click();
+    });
+
+    expect(sheet()?.style.transform).toBe("translateY(100%)");
+    expect(readingState.selectedVerses.value).toHaveLength(1);
+
+    await act(async () => {
+      const slid = new Event("transitionend", { bubbles: true });
+      Object.defineProperty(slid, "propertyName", { value: "transform" });
+      sheet()!.dispatchEvent(slid);
+    });
+
+    expect(readingState.selectedVerses.value).toHaveLength(0);
+  });
+
+  it("keeps a verse picked while the sheet slides out", async () => {
+    await renderSheet();
+    sheet()!.style.setProperty("--sb-bottom-sheet-exit-duration", "200ms");
+    const chapter = readingState.chapterData.value!;
+    // renderSheet selected the first verse; pick the second mid-slide.
+    const second = chapter.chapter.content.filter(
+      (entry): entry is ChapterVerse =>
+        !!entry &&
+        typeof entry === "object" &&
+        (entry as { type?: string }).type === "verse"
+    )[1]!;
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(".sb-bottom-sheet-close")!
+        .click();
+    });
+    // The chapter stays tappable during the slide.
+    await act(async () => {
+      readingState.selectVerse(
+        {
+          bookId: chapter.book.id,
+          chapterNumber: chapter.chapter.number,
+          verse: second,
+          translationId: chapter.translation.id,
+        },
+        10,
+        10
+      );
+    });
+    await act(async () => {
+      const slid = new Event("transitionend", { bubbles: true });
+      Object.defineProperty(slid, "propertyName", { value: "transform" });
+      sheet()!.dispatchEvent(slid);
+    });
+
+    expect(
+      readingState.selectedVerses.value.map((v) => v.verse.number)
+    ).toEqual([second.number]);
+    // Back up, showing the verse just picked.
+    expect(sheet()!.classList).not.toContain("sb-bottom-sheet-closing");
   });
 
   it("springs back and keeps the selection when the drag stops short", async () => {
@@ -6025,6 +6138,106 @@ describe("BibleReaderToolbar — compact embed", () => {
     }
   });
 
+  it("keeps the bars' height apart from the phone's verse sheet", async () => {
+    // The inline video docked on a sideways phone sizes itself from the bars,
+    // so the verse sheet must cover it rather than shrink it. jsdom does no
+    // layout: the pill is 50px, the tab bar 70px, the verse sheet 300px.
+    const originalResizeObserver = globalThis.ResizeObserver;
+    const originalOffsetHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "offsetHeight"
+    );
+    const resizeCallbacks: (() => void)[] = [];
+    globalThis.ResizeObserver = class {
+      constructor(callback: () => void) {
+        resizeCallbacks.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.classList.contains("sb-verse-toolbar-mobile")) return 300;
+        if (this.classList.contains("sb-reader-floating-nav")) return 50;
+        if (this.classList.contains("sb-reader-toolbar")) return 70;
+        return 0;
+      },
+    });
+    const value = (name: string) =>
+      document.documentElement.style.getPropertyValue(name);
+    const waitForValue = async (name: string, expected: string) => {
+      const deadline = Date.now() + 2000;
+      while (value(name) !== expected && Date.now() < deadline) {
+        await act(async () => {
+          resizeCallbacks.forEach((callback) => callback());
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+      }
+    };
+
+    try {
+      const state = await renderToolbar({ width: MOBILE_VIEWPORT_WIDTH });
+      await waitForValue("--sb-reader-bottom-bars", "120px");
+      expect(value("--sb-reader-bottom-bars")).toBe("120px");
+
+      const readingState =
+        state.app.currentReadingState.value!.tab.readingState;
+      const deadline = Date.now() + 2000;
+      while (!readingState.chapterData.value && Date.now() < deadline) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+      }
+      const chapter = readingState.chapterData.value!;
+      const verse = chapter.chapter.content.find(
+        (entry): entry is ChapterVerse => entry.type === "verse"
+      )!;
+      await act(async () => {
+        readingState.selectVerse(
+          {
+            bookId: chapter.book.id,
+            chapterNumber: chapter.chapter.number,
+            verse,
+            translationId: chapter.translation.id,
+          },
+          10,
+          10
+        );
+      });
+      expect(
+        container.querySelector(".sb-verse-toolbar-mobile")
+      ).not.toBeNull();
+
+      await waitForValue("--sb-reader-bottom-chrome", "300px");
+      expect(value("--sb-reader-bottom-chrome")).toBe("300px");
+      expect(value("--sb-reader-bottom-bars")).toBe("120px");
+    } finally {
+      if (originalResizeObserver) {
+        globalThis.ResizeObserver = originalResizeObserver;
+      } else {
+        // @ts-expect-error -- restore absence; jsdom has no ResizeObserver
+        delete globalThis.ResizeObserver;
+      }
+      if (originalOffsetHeight) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          "offsetHeight",
+          originalOffsetHeight
+        );
+      }
+      for (const name of [
+        "--sb-reader-bottom-inset",
+        "--sb-reader-bottom-chrome",
+        "--sb-reader-bottom-tabs",
+        "--sb-reader-bottom-bars",
+      ]) {
+        document.documentElement.style.removeProperty(name);
+      }
+    }
+  });
+
   it("reuses the compact chapter nav on a wide viewport too", async () => {
     await renderToolbar({ width: 1000, embed: true });
 
@@ -6327,6 +6540,10 @@ describe("BibleReaderToolbar — answers to a playing question in a shared sessi
         // With the group, so its bar stays out of the way.
         isAwayFromGroup: signal(false),
         incomingComeBackRequest: signal(null),
+        audioOffer: signal(null),
+        leadsSharedAudio: signal(false),
+        isListeningAlong: signal(false),
+        isListeningOnOwn: signal(false),
         document: {} as never,
         updateOptions: vi.fn(),
         dispose: vi.fn(),
@@ -6416,7 +6633,12 @@ describe("BibleReaderToolbar — away from the session group", () => {
   async function renderInSession(
     viewportWidth: number,
     away: boolean,
-    { askedToComeBack = false } = {}
+    {
+      askedToComeBack = false,
+      offeredAudio = false,
+      leadingAudio = false,
+      listening = null as "with-group" | "on-own" | null,
+    } = {}
   ) {
     window.innerWidth = viewportWidth;
     const state = await createTestSeedBibleState({
@@ -6446,6 +6668,51 @@ describe("BibleReaderToolbar — away from the session group", () => {
     const dismissComeBackRequest = vi.fn(() => {
       incomingComeBackRequest.value = null;
     });
+    const audioOffer = signal(
+      offeredAudio
+        ? {
+            playing: true,
+            bookId: "EXO",
+            chapterNumber: 2,
+            translationId: "AAB",
+            position: 0,
+            unit: "seconds" as const,
+            verseNumber: null,
+            updatedAtMs: Date.now(),
+            id: "audio-1",
+            fromConnectionId: "conn-host",
+          }
+        : null
+    );
+    const listenAlong = vi.fn(() => {
+      audioOffer.value = null;
+    });
+    const dismissAudioOffer = vi.fn(() => {
+      audioOffer.value = null;
+    });
+    const leadsSharedAudio = signal(leadingAudio);
+    const sharedAudio = signal(
+      leadingAudio || listening
+        ? {
+            playing: false,
+            bookId: "EXO",
+            chapterNumber: 2,
+            translationId: "AAB",
+            position: 0,
+            unit: "seconds" as const,
+            verseNumber: null,
+            updatedAtMs: Date.now(),
+            id: "audio-1",
+            fromConnectionId: leadingAudio ? "conn-self" : "conn-host",
+          }
+        : null
+    );
+    const isListeningAlong = signal(listening !== null);
+    const isListeningOnOwn = signal(listening === "on-own");
+    const rejoinGroupAudio = vi.fn(() => {
+      isListeningOnOwn.value = false;
+    });
+    const audioListeners = signal<ConnectedSessionUser[]>([]);
     tab.sharedSession = {
       id: "group-abc",
       options: signal({
@@ -6489,6 +6756,15 @@ describe("BibleReaderToolbar — away from the session group", () => {
       rejoinGroup,
       incomingComeBackRequest,
       dismissComeBackRequest,
+      audioOffer,
+      listenAlong,
+      dismissAudioOffer,
+      leadsSharedAudio,
+      sharedAudio,
+      audioListeners,
+      isListeningAlong,
+      isListeningOnOwn,
+      rejoinGroupAudio,
       document: {} as never,
       updateOptions: vi.fn(),
       dispose: vi.fn(),
@@ -6503,7 +6779,15 @@ describe("BibleReaderToolbar — away from the session group", () => {
       );
     });
 
-    return { state, rejoinGroup, dismissComeBackRequest };
+    return {
+      state,
+      rejoinGroup,
+      dismissComeBackRequest,
+      listenAlong,
+      dismissAudioOffer,
+      audioListeners,
+      rejoinGroupAudio,
+    };
   }
 
   const groupBar = () =>
@@ -6586,6 +6870,120 @@ describe("BibleReaderToolbar — away from the session group", () => {
 
     expect(rejoinGroup).toHaveBeenCalledTimes(1);
     expect(groupBar()).toBeNull();
+  });
+
+  it("offers the host's audio to a reader with the group, and listens along", async () => {
+    const { listenAlong } = await renderInSession(
+      MOBILE_VIEWPORT_WIDTH,
+      false,
+      {
+        offeredAudio: true,
+      }
+    );
+
+    const bar = groupBar()!;
+    expect(bar.parentElement?.classList).toContain("sb-reader-floating-nav");
+    expect(bar.textContent).toContain("Grace would like to play Exodus 2");
+    expect(bar.textContent).toContain("Listen along on this device?");
+
+    const listen = Array.from(bar.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("Listen along")
+    )!;
+    await act(async () => {
+      listen.click();
+    });
+
+    expect(listenAlong).toHaveBeenCalledTimes(1);
+    expect(groupBar()).toBeNull();
+  });
+
+  it("turns down the host's audio with Not now on desktop", async () => {
+    const { dismissAudioOffer, listenAlong } = await renderInSession(
+      1200,
+      false,
+      { offeredAudio: true }
+    );
+
+    const toolbar = () => container.querySelector(".sb-reader-toolbar")!;
+    expect(groupBar()!.parentElement).toBe(toolbar());
+    expect(toolbar().classList).toContain("sb-reader-toolbar-has-group-bar");
+
+    const notNow = Array.from(groupBar()!.querySelectorAll("button")).find(
+      (button) => button.textContent === "Not now"
+    )!;
+    await act(async () => {
+      notNow.click();
+    });
+
+    expect(dismissAudioOffer).toHaveBeenCalledTimes(1);
+    expect(listenAlong).not.toHaveBeenCalled();
+    expect(groupBar()).toBeNull();
+    expect(toolbar().classList).not.toContain(
+      "sb-reader-toolbar-has-group-bar"
+    );
+  });
+
+  it("tells a host sharing audio who has joined them", async () => {
+    const { audioListeners } = await renderInSession(1200, false, {
+      leadingAudio: true,
+    });
+
+    const bar = groupBar()!;
+    expect(bar.textContent).toContain("You're playing Exodus 2 for everyone");
+    expect(bar.textContent).toContain("Waiting for people to listen along");
+    expect(bar.querySelectorAll(".sb-tab-user-icon")).toHaveLength(0);
+
+    await act(async () => {
+      audioListeners.value = Array.from({ length: 5 }, (_, i) => ({
+        isSelf: false,
+        connectionId: `conn-${i}`,
+        userId: `user-${i}`,
+        profile: { name: `Listener ${i}` },
+        visual: { defaultIcon: "pets", color: "#8B5CF6", colorName: "purple" },
+        isActive: true,
+        joinedAtMs: null,
+      })) as unknown as ConnectedSessionUser[];
+    });
+
+    expect(groupBar()!.textContent).toContain("5 listening along");
+    expect(
+      groupBar()!.querySelectorAll(".sb-session-group-bar-leader")
+    ).toHaveLength(4);
+    expect(groupBar()!.textContent).toContain("+1");
+  });
+
+  it("tells a listener they're with the group and who controls playback", async () => {
+    await renderInSession(1200, false, { listening: "with-group" });
+
+    const bar = groupBar()!;
+    expect(bar.textContent).toContain("Listening to Exodus 2 with the group");
+    expect(bar.textContent).toContain("Grace controls playback");
+    expect(bar.querySelector(".sb-session-group-bar-rejoin")).toBeNull();
+  });
+
+  it("offers a listener who went off on their own the way back to the group's audio", async () => {
+    const { rejoinGroupAudio } = await renderInSession(
+      MOBILE_VIEWPORT_WIDTH,
+      false,
+      { listening: "on-own" }
+    );
+
+    expect(groupBar()!.textContent).toContain("You're listening on your own");
+    expect(groupBar()!.textContent).toContain(
+      "The group is listening to Exodus 2"
+    );
+    const rejoin = groupBar()!.querySelector<HTMLButtonElement>(
+      ".sb-session-group-bar-rejoin"
+    )!;
+    expect(rejoin.getAttribute("aria-label")).toBe("Rejoin the group's audio");
+    await act(async () => {
+      rejoin.click();
+    });
+
+    expect(rejoinGroupAudio).toHaveBeenCalledTimes(1);
+    expect(groupBar()!.textContent).toContain(
+      "Listening to Exodus 2 with the group"
+    );
   });
 
   it("shows nothing while the reader is with the group", async () => {

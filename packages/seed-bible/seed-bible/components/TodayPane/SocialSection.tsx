@@ -1,9 +1,10 @@
+import { EmptyState } from "../EmptyState/EmptyState";
 import {
   useSignal,
   useSignalEffect,
   type ReadonlySignal,
 } from "@preact/signals";
-import { useMemo, useEffect, useRef, useCallback } from "preact/hooks";
+import { useMemo, useEffect, useCallback } from "preact/hooks";
 import { Fragment, type ComponentChildren } from "preact";
 import {
   SocialSectionProvider,
@@ -18,8 +19,7 @@ import {
 } from "./useReadingHistoryTimeline";
 import { MaterialIcon } from "../icons";
 import { ReadingHistoryTimeline } from "../ReadingHistoryTimeline/ReadingHistoryTimeline";
-import { useHorizontalScroll } from "../useHorizontalScroll";
-import { useScrollEdgeFade } from "../useScrollEdgeFade";
+import { FilterPills } from "../FilterPills/FilterPills";
 import { useTimeContext } from "./TimeContext";
 import { useI18n } from "../../i18n";
 import {
@@ -49,6 +49,7 @@ import type {
 import { displayNameOf, trimmedOrNull } from "../../managers/Utils";
 import { htmlToPlainText } from "../CreateAnnotationForm/PlainTextAnnotationEditor";
 import { IconButton } from "../IconButton/IconButton";
+import { formatList } from "../../i18n/I18nContext";
 
 const FEED_KINDS = ["all", "notes", "reading"] as const;
 
@@ -314,12 +315,6 @@ function FeedCard(props: {
   const { t, language } = useI18n();
   const { timespan } = useSocialSectionContext();
 
-  // The kind pills scroll horizontally with the vertical wheel, and fade at
-  // an edge only while pills are hidden past it.
-  const kindFilterRef = useRef<HTMLDivElement | null>(null);
-  useHorizontalScroll(kindFilterRef);
-  useScrollEdgeFade(kindFilterRef);
-
   const kindLabels: Record<CommunityFeedKind, string> = {
     all: t("all", { defaultValue: "All" }),
     notes: t("notes", { defaultValue: "Notes" }),
@@ -339,21 +334,16 @@ function FeedCard(props: {
   return (
     <div className="sb-today-feed-card">
       <div className="sb-today-feed-toolbar">
-        <div className="sb-today-feed-kind-filter" ref={kindFilterRef}>
-          {FEED_KINDS.map((id) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={props.kind === id}
-              onClick={() => props.onSelectKind(id)}
-              className={`sb-today-feed-kind-option${
-                props.kind === id ? " sb-today-feed-kind-option-selected" : ""
-              } sb-today-clickable`}
-            >
-              {kindLabels[id]}
-            </button>
-          ))}
-        </div>
+        <FilterPills
+          className="sb-today-feed-kind-filter"
+          aria-label={t("feed-filters", { defaultValue: "Filter activity" })}
+          options={FEED_KINDS.map((id) => ({
+            value: id,
+            label: kindLabels[id],
+          }))}
+          value={props.kind}
+          onChange={props.onSelectKind}
+        />
         <IconButton
           icon="history"
           label={historyLabel}
@@ -386,7 +376,7 @@ function FeedCard(props: {
           ))}
         </ul>
       ) : props.ready ? (
-        <p className="sb-today-feed-empty">
+        <EmptyState className="sb-today-feed-empty">
           {props.kind === "notes"
             ? t("feed-empty-notes", {
                 defaultValue: "No notes in this time frame yet.",
@@ -398,7 +388,7 @@ function FeedCard(props: {
               : t("feed-empty", {
                   defaultValue: "No activity in this time frame yet.",
                 })}
-        </p>
+        </EmptyState>
       ) : null}
       {props.seeMore && (
         <button
@@ -544,7 +534,7 @@ function CrossedPathsRow(props: {
     ...item.userIds.filter((id) => id === props.selfUserId),
     ...item.userIds.filter((id) => id !== props.selfUserId),
   ];
-  const names = formatNameList(
+  const names = formatList(
     orderedIds.map((id) =>
       displayName(id, props.selfUserId, userProfileMap.get(id), t)
     ),
@@ -792,16 +782,4 @@ function displayName(
     return t("you", { defaultValue: "You" });
   }
   return profile?.name ?? t("anonymous", { defaultValue: "Anonymous" });
-}
-
-/** "You and Jonah", "You, Jonah and Ruth" — in the language's own idiom. */
-function formatNameList(names: string[], language: string): string {
-  try {
-    return new Intl.ListFormat(language, {
-      style: "long",
-      type: "conjunction",
-    }).format(names);
-  } catch {
-    return names.join(", ");
-  }
 }

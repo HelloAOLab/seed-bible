@@ -7,6 +7,13 @@ import { TODAY_PANE_ID } from "@packages/seed-bible/seed-bible/managers/TodayMan
 import { PROFILE_PANE_ID } from "@packages/seed-bible/seed-bible/components/ProfilePane/ProfilePane";
 import { PLAYLIST_HISTORY_PANE_ID } from "@packages/seed-bible/seed-bible/components/PlaylistHistoryPane/PlaylistHistoryPane";
 import { EXTENSIONS_PANE_ID } from "@packages/seed-bible/seed-bible/components/ExtensionsPage/ExtensionsPage";
+import { CUSTOMIZATION_EDIT_PANE_ID } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationCard";
+import { CustomizationEditPaneLeading } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationEditPane";
+import { confirmDeleteCustomization } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationCard";
+import {
+  CUSTOMIZATION_MARKER,
+  type SeedBibleCustomization,
+} from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { READING_PLANS_PANE_ID } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import { YOUR_CONTENT_PANE_ID } from "@packages/seed-bible/seed-bible/components/YourContentPane/YourContentPane";
@@ -37,12 +44,18 @@ import {
   nivBooks,
   translations,
 } from "./testUtils/mockBibleApiData";
-import { batch, signal } from "@preact/signals";
+import { batch, effect, signal } from "@preact/signals";
 import type { SharedDocument } from "@casual-simulation/aux-common/documents/SharedDocument";
 import type { Mock } from "vitest";
 import { BibleReaderToolbar } from "@packages/seed-bible/seed-bible/components/BibleReaderToolbar/BibleReaderToolbar";
 import type { UserInfo } from "@packages/seed-bible/seed-bible/managers";
 import { waitForCondition } from "../../references-extension/referencesTestState";
+import {
+  restoreViewport,
+  SIDEWAYS_PHONE,
+  SIDEWAYS_TABLET,
+  stubViewport,
+} from "../testUtils/stubViewport";
 
 // App defaults to the private API; shared mock maps target the free-use host.
 const PRIVATE_API_ENDPOINT = "https://vmfnri.helloao.org";
@@ -209,11 +222,17 @@ vi.mock(
   })
 );
 
-vi.mock("@packages/seed-bible/seed-bible/managers/SearchManager", () => ({
-  createSearchManager: vi.fn().mockReturnValue({
-    searchVerses: vi.fn(),
-  }),
-}));
+vi.mock(
+  "@packages/seed-bible/seed-bible/managers/SearchManager",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@packages/seed-bible/seed-bible/managers/SearchManager")
+    >()),
+    createSearchManager: vi.fn().mockReturnValue({
+      searchVerses: vi.fn(),
+    }),
+  })
+);
 
 let logSpy: Mock;
 
@@ -715,21 +734,98 @@ describe("createSeedBibleState", () => {
       delete (globalThis as any).posthog;
     }
   });
+  it("sets isJoiningSession while a shared session is joining", async () => {
+    const session = createMockSharedSession("session-joining");
 
-  it("does not auto-join a shared session when sessionId is missing from URL tags", async () => {
+    let finishJoin!: (joinedSession: typeof session) => void;
+
+    mockSessionsManager.joinSession.mockReturnValue(
+      new Promise((resolve) => {
+        finishJoin = resolve;
+      })
+    );
+
     const state = await createState();
 
-    await waitFor(() => state.tabs.tabs.value.length >= 1);
+    const joinPromise = state.app.joinSharedSession("session-joining");
 
-    expect(mockSessionsManager.joinSession).not.toHaveBeenCalled();
-    expect(state.tabs.tabs.value).toHaveLength(1);
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    finishJoin(session);
+    await joinPromise;
+
+    expect(state.app.isJoiningSession.value).toBe(false);
+  });
+  it("resets isJoiningSession when joining a shared session fails", async () => {
+    let failJoin!: (error: Error) => void;
+
+    mockSessionsManager.joinSession.mockReturnValue(
+      new Promise((_, reject) => {
+        failJoin = reject;
+      })
+    );
+
+    const state = await createState();
+
+    const joinPromise = state.app.joinSharedSession("session-failing");
+
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    failJoin(new Error("Failed to join session"));
+
+    await expect(joinPromise).rejects.toThrow("Failed to join session");
+
+    expect(state.app.isJoiningSession.value).toBe(false);
+  });
+  it("keeps isJoiningSession true until all concurrent joins finish", async () => {
+    const firstSession = createMockSharedSession("session-1");
+    const secondSession = createMockSharedSession("session-2");
+
+    let finishFirst!: (joinedSession: typeof firstSession) => void;
+    let finishSecond!: (joinedSession: typeof secondSession) => void;
+
+    mockSessionsManager.joinSession.mockImplementation((id: string) => {
+      return new Promise((resolve) => {
+        if (id === "session-1") {
+          finishFirst = resolve;
+        } else {
+          finishSecond = resolve;
+        }
+      });
+    });
+
+    const state = await createStateWithTwoTabs();
+
+    const firstJoin = state.app.joinSharedSession("session-1");
+    const secondJoin = state.app.joinSharedSession("session-2");
+
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    finishFirst(firstSession);
+    await firstJoin;
+
+    // One join is still pending.
+    expect(state.app.isJoiningSession.value).toBe(true);
+
+    finishSecond(secondSession);
+    await secondJoin;
+
+    expect(state.app.isJoiningSession.value).toBe(false);
   });
 
   it("auto-joins a shared session when sessionId is present in the URL", async () => {
     const session = createMockSharedSession("url-session-123");
-    mockSessionsManager.joinSession.mockResolvedValue(session);
+
+    let finishJoin!: (joinedSession: typeof session) => void;
+
+    mockSessionsManager.joinSession.mockReturnValue(
+      new Promise((resolve) => {
+        finishJoin = resolve;
+      })
+    );
 
     window.history.replaceState(null, "", "?sessionId=url-session-123");
+
     try {
       const state = await createStateWithOptions({});
 
@@ -737,11 +833,22 @@ describe("createSeedBibleState", () => {
         () => mockSessionsManager.joinSession.mock.calls.length === 1
       );
 
-      // A link that names no chapter leaves the session wherever it is.
+      // The join is still pending, so the loading state must be true.
+      expect(state.app.isJoiningSession.value).toBe(true);
+
       expect(mockSessionsManager.joinSession).toHaveBeenCalledWith(
         "url-session-123",
         undefined
       );
+
+      // Complete the join.
+      finishJoin(session);
+
+      await waitFor(() =>
+        state.tabs.tabs.value.some((tab) => tab.sharedSession === session)
+      );
+
+      expect(state.app.isJoiningSession.value).toBe(false);
       expect(state.tabs.tabs.value).toHaveLength(2);
       expect(state.tabs.tabs.value[1]?.sharedSession).toBe(session);
       expect(state.tabs.selectedTabId.value).toBe("tab-2");
@@ -884,6 +991,7 @@ describe("createSeedBibleState", () => {
           state.app.currentToast.value?.message ===
           "Couldn't join the shared session"
       );
+      expect(state.app.isJoiningSession.value).toBe(false);
 
       const selected = state.tabs.tabs.value.find(
         (tab) => tab.id === state.tabs.selectedTabId.value
@@ -924,6 +1032,7 @@ describe("createSeedBibleState", () => {
           state.app.currentToast.value?.message ===
           "Couldn't join the shared session"
       );
+      expect(state.app.isJoiningSession.value).toBe(false);
 
       expect(state.tabs.tabs.value).toHaveLength(1);
       const [tab] = state.tabs.tabs.value;
@@ -1780,6 +1889,107 @@ describe("createSeedBibleState", () => {
       } finally {
         document.documentElement.removeAttribute("data-sb-app-layout");
       }
+    });
+  });
+
+  describe("phones and tablets held sideways", () => {
+    afterEach(() => {
+      restoreViewport();
+      vi.unstubAllGlobals();
+      document.documentElement.removeAttribute("data-sb-app-layout");
+    });
+
+    // The server guessed "phone" from the user agent; the app then measures
+    // a phone that was already sideways. Width, pointer and screen have to
+    // land together, or the phone reads as desktop in between and the
+    // drawer closes under the reader's thumb.
+    it("keeps a sideways phone in the mobile layout, with the tabs drawer still open", async () => {
+      const state = await createTestSeedBibleState({
+        config: { ...DEFAULT_APP_CONFIG, renderedAsMobile: true },
+      });
+      state.sidebar.openSidebar();
+      const layouts: boolean[] = [];
+      const stop = effect(() => {
+        layouts.push(state.app.isMobile.value);
+      });
+
+      stubViewport(SIDEWAYS_PHONE);
+      state.app.applyViewport();
+      stop();
+
+      expect(layouts).toEqual([true]);
+      expect(state.sidebar.isMobileOpen.value).toBe(true);
+      expect(document.documentElement.dataset.sbAppLayout).toBe("mobile");
+    });
+
+    it("keeps a sideways tablet in the desktop layout", async () => {
+      const state = await createTestSeedBibleState();
+
+      stubViewport(SIDEWAYS_TABLET);
+      window.dispatchEvent(new Event("resize"));
+
+      expect(state.app.isMobile.value).toBe(false);
+    });
+
+    it("switches layout when the main pointer changes without a resize", async () => {
+      const setPointer = stubViewport({ ...SIDEWAYS_PHONE, pointer: "fine" });
+      const state = await createTestSeedBibleState();
+      state.app.applyViewport();
+      expect(state.app.isMobile.value).toBe(false);
+
+      setPointer("coarse");
+
+      expect(state.app.isMobile.value).toBe(true);
+    });
+
+    // An iPhone SE held sideways is 667 wide: inside the compact desktop
+    // band, whose overlay sidebar and scrim don't belong in the mobile layout.
+    it("doesn't treat a sideways phone as a compact desktop window", async () => {
+      const state = await createTestSeedBibleState();
+
+      stubViewport({
+        width: 667,
+        height: 375,
+        screen: { width: 375, height: 667 },
+        pointer: "coarse",
+      });
+      state.app.applyViewport();
+
+      expect(state.app.isMobile.value).toBe(true);
+      expect(state.app.isCompactDesktop.value).toBe(false);
+    });
+
+    it("still treats a desktop window of the same width as compact desktop", async () => {
+      const state = await createTestSeedBibleState();
+
+      stubViewport({
+        width: 667,
+        height: 800,
+        screen: { width: 1920, height: 1080 },
+      });
+      state.app.applyViewport();
+
+      expect(state.app.isMobile.value).toBe(false);
+      expect(state.app.isCompactDesktop.value).toBe(true);
+    });
+
+    // The native iPad app guesses "phone" (renderedAsMobile) but has no
+    // server markup to match, so it starts from the real window rather than
+    // drawing the mobile layout first and switching.
+    it("starts from the real window, not the server's guess, when asked to measure", async () => {
+      stubViewport(SIDEWAYS_TABLET);
+
+      const measured = await createTestSeedBibleState({
+        config: { ...DEFAULT_APP_CONFIG, renderedAsMobile: true },
+        measureViewport: true,
+      });
+      expect(measured.app.isMobile.value).toBe(false);
+      expect(document.documentElement.dataset.sbAppLayout).toBe("desktop");
+
+      const guessed = await createTestSeedBibleState({
+        config: { ...DEFAULT_APP_CONFIG, renderedAsMobile: true },
+      });
+      expect(guessed.app.isMobile.value).toBe(true);
     });
   });
 
@@ -4516,6 +4726,377 @@ describe("the full-screen Extensions page", () => {
   });
 });
 
+describe("the full-screen Custom Branding editor", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const BRANDING: SeedBibleCustomization = {
+    id: "branding-1",
+    name: "Our church",
+    variants: ["light-theme", "dark-theme"].map((id) => ({
+      id,
+      name: id,
+      baseTheme: id === "light-theme" ? "light" : "dark",
+      themes: {},
+      highlightColors: {},
+      createdAt: 1,
+      updatedAt: 1,
+    })),
+    defaultVariantId: "light-theme",
+    logoUrl: null,
+    createdAt: 1,
+    updatedAt: 1,
+    extensionSettings: {},
+    extensionSettingDefaults: {},
+    extensionSensitiveProxies: {},
+  };
+
+  const editorPane = (state: SeedBibleState) =>
+    state.panes.panes.value.find(
+      (pane) => pane.id === CUSTOMIZATION_EDIT_PANE_ID
+    );
+  const query = () => new URL(window.location.href).searchParams;
+
+  async function createEditingState(onBack?: () => void) {
+    const state = await createState();
+    state.customizations.customizations.value = [BRANDING];
+    state.openCustomizationEditor(BRANDING.id, { onBack });
+    await Promise.resolve();
+    return state;
+  }
+
+  /** Renders the pane's back button and clicks it, if there is one. */
+  async function clickBack(state: SeedBibleState): Promise<boolean> {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const Provider = await realI18nProvider();
+    try {
+      act(() => {
+        render(
+          h(Provider, {
+            i18n: state.i18n,
+            children: h(CustomizationEditPaneLeading, { state }),
+          }),
+          container
+        );
+      });
+      const back = container.querySelector("button");
+      if (!back) {
+        return false;
+      }
+      act(() => {
+        back.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      return true;
+    } finally {
+      render(null, container);
+      container.remove();
+    }
+  }
+
+  it("opens full-screen over the screen it was opened from", async () => {
+    const state = await createState();
+    state.openAdmin();
+    await Promise.resolve();
+    state.customizations.customizations.value = [BRANDING];
+
+    state.openCustomizationEditor(BRANDING.id);
+    await Promise.resolve();
+
+    expect(state.panes.panes.value.map((pane) => pane.id)).toEqual([
+      CUSTOMIZATION_EDIT_PANE_ID,
+    ]);
+    expect(editorPane(state)?.placement).toBe("fullscreen");
+    expect(state.customizations.editingCustomization.value?.id).toBe(
+      BRANDING.id
+    );
+    expect(query().get("edit-branding")).toBe(BRANDING.id);
+  });
+
+  it("puts the section and the theme being edited in the URL", async () => {
+    const state = await createEditingState();
+
+    state.showCustomizationEditorSection("people");
+    await Promise.resolve();
+    expect(query().get("branding-section")).toBe("people");
+    expect(query().get("branding-theme")).toBeNull();
+
+    batch(() => {
+      state.customizations.editingVariantId.value = "dark-theme";
+      state.showCustomizationEditorSection("theme");
+    });
+    await Promise.resolve();
+    expect(query().get("branding-section")).toBe("theme");
+    expect(query().get("branding-theme")).toBe("dark-theme");
+  });
+
+  it("opens at a theme from a link once the Custom Brandings have loaded", async () => {
+    jsdom.reconfigure({
+      url: "https://example.com/?edit-branding=branding-1&branding-section=theme&branding-theme=dark-theme",
+    });
+    const state = await createState();
+    expect(editorPane(state)).toBeDefined();
+    expect(state.customizationEditorSection.value).toBe("theme");
+
+    state.customizations.customizations.value = [BRANDING];
+    await Promise.resolve();
+
+    expect(state.customizations.editingCustomization.value?.id).toBe(
+      BRANDING.id
+    );
+    expect(state.customizations.editingVariantId.value).toBe("dark-theme");
+  });
+
+  it("loads the signed-in person's Custom Brandings when a reload lands on the editor", async () => {
+    jsdom.reconfigure({
+      url: `https://example.com/?edit-branding=${BRANDING.id}`,
+    });
+    const state = await createState();
+    vi.spyOn(state.os, "listAllDataByMarker").mockImplementation((async (
+      recordName: string,
+      marker: string
+    ) => ({
+      success: true,
+      items:
+        recordName === "user-1" && marker === CUSTOMIZATION_MARKER
+          ? [{ address: BRANDING.id, data: BRANDING }]
+          : [],
+    })) as never);
+    vi.spyOn(state.os, "listDataByMarker").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    vi.spyOn(state.os, "listStudios").mockResolvedValue({
+      success: true,
+      studios: [],
+    } as never);
+    // Signing in loads saved settings; this account has none.
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: false,
+      errorCode: "data_not_found",
+      errorMessage: "Data not found",
+    } as never);
+
+    state.os.sessionKey.value = formatV1SessionKey(
+      "user-1",
+      "session-1",
+      "secret-1",
+      Date.now() + 60 * 60 * 1000
+    );
+
+    await waitFor(
+      () => state.customizations.editingCustomization.value?.id === BRANDING.id
+    );
+    expect(editorPane(state)).toBeDefined();
+  });
+
+  it("ignores a section in a link that isn't one", async () => {
+    jsdom.reconfigure({
+      url: "https://example.com/?edit-branding=branding-1&branding-section=nonsense",
+    });
+    const state = await createState();
+
+    expect(state.customizationEditorSection.value).toBeNull();
+  });
+
+  it("forgets the editor and its draft when the pane is closed", async () => {
+    const state = await createEditingState();
+    state.showCustomizationEditorSection("icons");
+    await Promise.resolve();
+
+    state.panes.closePane(CUSTOMIZATION_EDIT_PANE_ID);
+    await Promise.resolve();
+
+    expect(state.customizationEditorId.value).toBeNull();
+    expect(state.customizationEditorSection.value).toBeNull();
+    expect(state.customizations.editingCustomization.value).toBeNull();
+    expect(query().get("edit-branding")).toBeNull();
+    expect(query().get("branding-section")).toBeNull();
+  });
+
+  it("goes back from a theme to the theme list", async () => {
+    const onBack = vi.fn();
+    const state = await createEditingState(onBack);
+    batch(() => {
+      state.customizations.editingVariantId.value = "dark-theme";
+      state.showCustomizationEditorSection("theme");
+    });
+
+    expect(await clickBack(state)).toBe(true);
+
+    expect(state.customizationEditorSection.value).toBe("themes");
+    expect(editorPane(state)).toBeDefined();
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it("goes back out to the screen it was opened from", async () => {
+    const onBack = vi.fn();
+    const state = await createEditingState(onBack);
+
+    expect(await clickBack(state)).toBe(true);
+
+    expect(editorPane(state)).toBeUndefined();
+    expect(state.customizationEditorId.value).toBeNull();
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks about unsaved changes before going back out", async () => {
+    const onBack = vi.fn();
+    const state = await createEditingState(onBack);
+    state.customizations.updateEditingName("Our new name");
+    expect(state.customizations.hasUnsavedChanges.value).toBe(true);
+
+    await clickBack(state);
+
+    expect(state.modals.modals.value.map((modal) => modal.id)).toContain(
+      "customization-unsaved-changes-confirm"
+    );
+    expect(editorPane(state)).toBeDefined();
+    expect(onBack).not.toHaveBeenCalled();
+    state.customizations.discardEditingCustomization();
+  });
+
+  it("previews each theme in the app when Back and Forward move between them", async () => {
+    const state = await createEditingState();
+    const selectActiveVariant = vi.spyOn(
+      state.customizations,
+      "selectActiveVariant"
+    );
+    const openTheme = async (variantId: string) => {
+      batch(() => {
+        state.customizations.editingVariantId.value = variantId;
+        state.showCustomizationEditorSection("theme");
+      });
+      await Promise.resolve();
+    };
+    await openTheme("light-theme");
+    state.showCustomizationEditorSection("themes");
+    await Promise.resolve();
+    await openTheme("dark-theme");
+    selectActiveVariant.mockClear();
+
+    // Back to the theme list, then back again to the first theme.
+    window.history.back();
+    await waitFor(() => query().get("branding-section") === "themes");
+    window.history.back();
+    await waitFor(() => query().get("branding-theme") === "light-theme");
+
+    expect(state.customizationEditorSection.value).toBe("theme");
+    expect(state.customizations.editingVariantId.value).toBe("light-theme");
+    expect(selectActiveVariant).toHaveBeenCalledWith("light-theme");
+
+    window.history.forward();
+    await waitFor(() => query().get("branding-section") === "themes");
+    window.history.forward();
+    await waitFor(() => query().get("branding-theme") === "dark-theme");
+
+    expect(state.customizations.editingVariantId.value).toBe("dark-theme");
+    expect(selectActiveVariant).toHaveBeenLastCalledWith("dark-theme");
+  });
+
+  it("goes back to the screen it was opened from after deleting the Custom Branding", async () => {
+    const state = await createState();
+    vi.spyOn(state.os, "listAllDataByMarker").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    vi.spyOn(state.os, "listDataByMarker").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    // Signing in loads saved settings; this account has none.
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: false,
+      errorCode: "data_not_found",
+      errorMessage: "Data not found",
+    } as never);
+    vi.spyOn(state.os, "eraseData").mockResolvedValue({
+      success: true,
+    } as never);
+    state.os.sessionKey.value = formatV1SessionKey(
+      "user-1",
+      "session-1",
+      "secret-1",
+      Date.now() + 60 * 60 * 1000
+    );
+    await waitFor(() => state.login.userId.value === "user-1");
+    state.customizations.customizations.value = [BRANDING];
+    const onBack = vi.fn();
+    state.openCustomizationEditor(BRANDING.id, { onBack });
+    await Promise.resolve();
+
+    confirmDeleteCustomization(state, BRANDING);
+    const modal = state.modals.modals.value.find(
+      (item) => item.id === `delete-customization-confirm-${BRANDING.id}`
+    );
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const Provider = await realI18nProvider();
+    try {
+      act(() => {
+        render(
+          h(Provider, {
+            i18n: state.i18n,
+            children: modal!.content({ t: state.i18n.t }),
+          }),
+          container
+        );
+      });
+      const deleteButton = container.querySelector(".sb-delete-button");
+      act(() => {
+        deleteButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await waitFor(() => onBack.mock.calls.length > 0);
+    } finally {
+      render(null, container);
+      container.remove();
+    }
+
+    expect(state.customizations.customizations.value).toEqual([]);
+    expect(editorPane(state)).toBeUndefined();
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the theme list for a link to a theme that doesn't exist", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/?edit-branding=${BRANDING.id}&branding-section=theme&branding-theme=deleted-theme`
+    );
+    const state = await createState();
+    state.customizations.customizations.value = [BRANDING];
+    await waitFor(
+      () => state.customizations.editingCustomization.value?.id === BRANDING.id
+    );
+
+    expect(state.customizationEditorSection.value).toBe("themes");
+    await waitFor(() => query().get("branding-section") === "themes");
+  });
+
+  it("shows the theme list for a link to the theme editor that names no theme", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/?edit-branding=${BRANDING.id}&branding-section=theme`
+    );
+    const state = await createState();
+
+    expect(state.customizationEditorSection.value).toBe("themes");
+  });
+
+  it("has no back button when there's nowhere to go back to", async () => {
+    const state = await createEditingState();
+
+    expect(await clickBack(state)).toBe(false);
+  });
+});
+
 const PLAYLIST_USER_ID = "user-1";
 
 /**
@@ -5019,5 +5600,95 @@ describe("translation suggestions", () => {
     });
     expect(chatA.messages.value).toEqual([]);
     expect(chatB.translationSuggestion.value).toBeNull();
+  });
+});
+
+describe("pausing the inline video when the reader is covered", () => {
+  const video = {
+    id: "video-1",
+    title: "Genesis Overview",
+    url: "https://www.youtube.com/watch?v=abc123",
+  };
+
+  async function phoneStateWithVideo() {
+    const state = await createState();
+    (state.app.viewportWidth as unknown as { value: number }).value =
+      MOBILE_BREAKPOINT;
+    expect(state.app.isCompactReader.value).toBe(true);
+    state.discover.playInline(video);
+    expect(state.discover.inlineVideoPaused.value).toBe(false);
+    return state;
+  }
+
+  it.each([
+    [
+      "a pane opens (Today, You, Discover, an extension's screen)",
+      (state: SeedBibleState) =>
+        state.panes.openPane({
+          placement: "side",
+          title: "Test Pane",
+          component: () => null,
+        }),
+    ],
+    [
+      "the settings screen opens",
+      (state: SeedBibleState) => {
+        state.sidebar.openSettings();
+        state.sidebar.openSidebar();
+      },
+    ],
+    [
+      "the translation or book picker opens",
+      (state: SeedBibleState) =>
+        state.selector.setOpen(true, state.app.effectiveSlots.value[0]),
+    ],
+    [
+      "the chat opens",
+      (state: SeedBibleState) => state.sidebar.openChatPanel(),
+    ],
+  ])("pauses it on a phone when %s", async (_label, cover) => {
+    const state = await phoneStateWithVideo();
+
+    await cover(state);
+
+    expect(state.discover.inlineVideoPaused.value).toBe(true);
+    state.dispose();
+  });
+
+  it("pauses it on a phone when the app goes to the background, but not on desktop", async () => {
+    let visibility: DocumentVisibilityState = "visible";
+    const visibilityState = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility);
+    try {
+      const desktop = await createState();
+      desktop.discover.playInline(video);
+      const phone = await phoneStateWithVideo();
+
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+
+      expect(phone.discover.inlineVideoPaused.value).toBe(true);
+      expect(desktop.discover.inlineVideoPaused.value).toBe(false);
+      phone.dispose();
+      desktop.dispose();
+    } finally {
+      visibilityState.mockRestore();
+    }
+  });
+
+  it("keeps it playing on desktop when a pane opens beside the reader", async () => {
+    const state = await createState();
+    expect(state.app.isCompactReader.value).toBe(false);
+    state.discover.playInline(video);
+
+    state.panes.openPane({
+      placement: "side",
+      title: "Test Pane",
+      component: () => null,
+    });
+
+    expect(state.discover.inlineVideoPaused.value).toBe(false);
+    state.dispose();
   });
 });

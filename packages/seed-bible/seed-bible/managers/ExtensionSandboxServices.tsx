@@ -3,6 +3,8 @@ import type { ReadonlySignal } from "@preact/signals";
 import hash from "hash.js";
 import { useEffect, useRef } from "preact/hooks";
 import { v4 as uuid } from "uuid";
+import { extractContentText } from "./ChapterText";
+import type { ChapterVerse } from "./FreeUseBibleAPI";
 import { useI18n } from "../i18n";
 import type { HighlightsManager } from "./HighlightsManager";
 import type { Annotation, AnnotationsManager } from "./AnnotationsManager";
@@ -13,6 +15,9 @@ import type {
   DiscoverManager,
   DiscoverReference,
   DiscoverResult,
+  DiscoverSearchContext,
+  DiscoverSearchResult,
+  DiscoverVerseResult,
 } from "./DiscoverManager";
 import type { ChatParticipant, ChatsManager } from "./ChatsManager";
 import type { ModalManager } from "./ModalManager";
@@ -27,6 +32,12 @@ import type { FriendsManager } from "./FriendsManager";
 import type { SearchManager } from "./SearchManager";
 import type { AppState } from "./SeedBibleStateManager";
 import {
+  httpsUrl,
+  LinkDetails,
+  MetadataDetails,
+} from "./ExtensionDiscoverKinds";
+import { SHARED_CONTENT_TYPES } from "./DiscoverSharedContentTypes";
+import {
   createSandboxAudio,
   SandboxAudioError,
   type SandboxAudioContext,
@@ -40,6 +51,8 @@ import {
 } from "./ExtensionSandboxCapture";
 import type {
   SandboxDiscoverResult,
+  SandboxDiscoverSearchResult,
+  SandboxDiscoverVerse,
   SandboxHostEvent,
   SandboxHostRequestKind,
   SandboxHostRequests,
@@ -86,7 +99,10 @@ export interface SandboxServicesContext {
   bibleData: SandboxBibleData &
     Pick<SandboxAudioContext["bibleData"], "getAudioTimings">;
   search: Pick<SearchManager, "searchVerses">;
-  discover: Pick<DiscoverManager, "registerDiscoverProvider">;
+  discover: Pick<
+    DiscoverManager,
+    "registerDiscoverProvider" | "retainSharedContentTypes"
+  >;
   chats: Pick<ChatsManager, "registerProvider" | "chats">;
   modals: Pick<ModalManager, "openModal" | "closeModal">;
   extensions: {
@@ -183,28 +199,89 @@ const referenceSchema = z.object({
   endChapter: chapterSchema.optional(),
   endVerse: verseSchema.optional(),
 });
+/** What `video` and `website` results have in common. */
+const linkResultShape = {
+  title: z.string().min(1).max(200),
+  description: z.string().max(2000).optional(),
+  reference: referenceSchema,
+  verses: z.array(verseSchema).max(200).optional(),
+  url: z.string().min(1).max(2000),
+  author: z.string().max(100).optional(),
+};
+const discoverResultSchemas = [
+  z.object({
+    type: z.literal("content"),
+    id: z.string().min(1).max(200),
+    title: z.string().min(1).max(200),
+    description: z.string().max(2000),
+    reference: referenceSchema,
+    verses: z.array(verseSchema).max(200).optional(),
+    author: z.string().max(100).optional(),
+    image: z.string().max(2000).optional(),
+  }),
+  z.object({
+    type: z.literal("cross-reference"),
+    reference: referenceSchema,
+    crossReference: referenceSchema,
+  }),
+  z.object({
+    type: z.literal("study-note"),
+    reference: referenceSchema,
+    text: z.string().min(1).max(5000),
+  }),
+  z.object({
+    type: z.literal("metadata"),
+    id: z.string().min(1).max(200),
+    kind: z.enum(["person", "place", "event", "group", "object", "topic"]),
+    name: z.string().min(1).max(200),
+    description: z.string().max(2000).optional(),
+    reference: referenceSchema,
+    verses: z.array(verseSchema).max(200).optional(),
+    aliases: z.array(z.string().min(1).max(100)).max(10).optional(),
+    facts: z
+      .array(
+        z.object({
+          label: z.string().min(1).max(50),
+          value: z.string().min(1).max(200),
+        })
+      )
+      .max(20)
+      .optional(),
+    image: z.string().max(2000).optional(),
+  }),
+  z.object({
+    type: z.literal("video"),
+    ...linkResultShape,
+    thumbnail: z.string().max(2000).optional(),
+    durationSeconds: z.number().min(0).max(1_000_000).optional(),
+    playInline: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal("website"),
+    ...linkResultShape,
+    image: z.string().max(2000).optional(),
+  }),
+] as const;
 const discoverResultsSchema = z
+  .array(z.discriminatedUnion("type", [...discoverResultSchemas]))
+  .max(50);
+const searchResultsSchema = z
   .array(
     z.discriminatedUnion("type", [
+      ...discoverResultSchemas,
       z.object({
-        type: z.literal("content"),
-        id: z.string().min(1).max(200),
-        title: z.string().min(1).max(200),
-        description: z.string().max(2000),
-        reference: referenceSchema,
-        verses: z.array(verseSchema).max(200).optional(),
-        author: z.string().max(100).optional(),
-        image: z.string().max(2000).optional(),
+        type: z.literal("verse"),
+        translationId: translationIdSchema,
+        bookId: bookIdSchema,
+        chapter: chapterSchema,
+        verse: verseSchema,
       }),
       z.object({
-        type: z.literal("cross-reference"),
-        reference: referenceSchema,
-        crossReference: referenceSchema,
-      }),
-      z.object({
-        type: z.literal("study-note"),
-        reference: referenceSchema,
-        text: z.string().min(1).max(5000),
+        type: z.literal("book"),
+        bookId: bookIdSchema,
+        name: z.string().min(1).max(100),
+        chapter: chapterSchema.optional(),
+        translationId: translationIdSchema.optional(),
       }),
     ])
   )
@@ -322,6 +399,7 @@ export const SANDBOX_SERVICE_SPECS: Partial<
       id: idSchema,
       title: z.string().min(1).max(100),
       description: z.string().max(300),
+      search: z.boolean().optional(),
     }),
     backgroundOnly: true,
   },
@@ -707,10 +785,19 @@ export function createSandboxServices(
     }
   };
 
+  const selectResult = (providerId: string, resultId: string) => () =>
+    session.sendToBackground({
+      type: "event",
+      name: "discover.select",
+      providerId,
+      resultId,
+    });
+
+  /** Null when the result can't be shown, like a link that isn't `https:`. */
   const toDiscoverResult = (
     providerId: string,
     result: SandboxDiscoverResult
-  ): DiscoverResult => {
+  ): DiscoverResult | null => {
     switch (result.type) {
       case "content":
         return {
@@ -721,13 +808,7 @@ export function createSandboxServices(
           verses: result.verses,
           author: result.author ?? extensionTitle,
           image: allowedImage(result.image),
-          onClick: () =>
-            session.sendToBackground({
-              type: "event",
-              name: "discover.select",
-              providerId,
-              resultId: result.id,
-            }),
+          onClick: selectResult(providerId, result.id),
         };
       case "cross-reference":
         return {
@@ -741,6 +822,118 @@ export function createSandboxServices(
           reference: toDiscoverReference(result.reference),
           content: <p>{result.text}</p>,
         };
+      case "metadata":
+        return {
+          type: "content",
+          contentType: SHARED_CONTENT_TYPES[result.kind],
+          title: result.name,
+          description: result.description ?? "",
+          reference: toDiscoverReference(result.reference),
+          verses: result.verses,
+          author: extensionTitle,
+          image: allowedImage(result.image),
+          content: (
+            <MetadataDetails aliases={result.aliases} facts={result.facts} />
+          ),
+          onClick: selectResult(providerId, result.id),
+        };
+      case "video":
+      case "website": {
+        const url = httpsUrl(result.url);
+        if (!url) {
+          return null;
+        }
+        const isVideo = result.type === "video";
+        return {
+          type: "content",
+          contentType: isVideo
+            ? SHARED_CONTENT_TYPES.video
+            : SHARED_CONTENT_TYPES.website,
+          title: result.title,
+          description: result.description ?? "",
+          reference: toDiscoverReference(result.reference),
+          verses: result.verses,
+          author: result.author ?? extensionTitle,
+          image: allowedImage(isVideo ? result.thumbnail : result.image),
+          content: (
+            <LinkDetails
+              url={url}
+              author={result.author}
+              durationSeconds={isVideo ? result.durationSeconds : undefined}
+            />
+          ),
+          ...(isVideo
+            ? { media: { url: url.href, playInline: result.playInline } }
+            : {
+                onClick: () => {
+                  window.open(url.href, "_blank", "noopener,noreferrer");
+                },
+              }),
+        };
+      }
+    }
+  };
+
+  /**
+   * A verse the extension named, with its words and reference as the
+   * translation has them. Never the extension's own text: what's listed under
+   * Verses has to be what the Bible says. Null when the translation doesn't
+   * have the verse.
+   */
+  const lookUpVerse = async ({
+    translationId,
+    bookId,
+    chapter,
+    verse,
+  }: SandboxDiscoverVerse): Promise<DiscoverVerseResult | null> => {
+    const [{ chapter: chapterData }, { books }] = await Promise.all([
+      context.bibleData.getTranslationBookChapter(
+        translationId,
+        bookId,
+        chapter
+      ),
+      context.bibleData.getTranslationBooks(translationId),
+    ]);
+    const found = chapterData.content.find(
+      (item): item is ChapterVerse =>
+        item.type === "verse" && item.number === verse
+    );
+    const text = found ? extractContentText(found.content) : "";
+    if (!text) {
+      return null;
+    }
+    const bookName =
+      books.find((book) => book.id === bookId)?.commonName ?? bookId;
+    return {
+      type: "verse",
+      translationId,
+      reference: { book: bookId, chapter, verse },
+      label: `${bookName} ${chapter}:${verse}`,
+      text,
+    };
+  };
+
+  /** Null when the result can't be shown; see {@link toDiscoverResult}. */
+  const toSearchResult = async (
+    providerId: string,
+    result: SandboxDiscoverSearchResult,
+    translationId: string
+  ): Promise<DiscoverSearchResult | null> => {
+    switch (result.type) {
+      case "verse":
+        // One verse the translation can't supply drops that verse, not the
+        // provider's other results.
+        return lookUpVerse(result).catch(() => null);
+      case "book":
+        return {
+          type: "book",
+          translationId: result.translationId ?? translationId,
+          book: result.bookId,
+          name: result.name,
+          chapter: result.chapter,
+        };
+      default:
+        return toDiscoverResult(providerId, result);
     }
   };
 
@@ -932,44 +1125,90 @@ export function createSandboxServices(
     ) as SandboxServices["handlers"]),
 
     "discover.register": (params) => {
-      const { id, title, description } = params as Params<"discover.register">;
+      const { id, title, description, search } =
+        params as Params<"discover.register">;
       discoverProviders.get(id)?.();
-      discoverProviders.set(
-        id,
-        context.discover.registerDiscoverProvider({
-          id: scopedId(id),
-          title,
-          description,
-          discover: async (discoverContext) => {
-            // Checked again here: the permission may have been revoked.
-            if (!has("reading:position")) {
-              return [];
+      const releaseContentTypes = context.discover.retainSharedContentTypes();
+      const unregisterProvider = context.discover.registerDiscoverProvider({
+        id: scopedId(id),
+        title,
+        description,
+        discover: async (discoverContext) => {
+          // Checked again here: the permission may have been revoked.
+          if (!has("reading:position")) {
+            return [];
+          }
+          try {
+            const results = discoverResultsSchema.parse(
+              await session.requestFromBackground(
+                "discover",
+                {
+                  providerId: id,
+                  translationId: discoverContext.translationId,
+                  bookId: discoverContext.book,
+                  chapter: discoverContext.chapter,
+                  language: discoverContext.language,
+                },
+                DISCOVER_TIMEOUT_MS
+              )
+            );
+            return results.flatMap(
+              (result) => toDiscoverResult(id, result) ?? []
+            );
+          } catch (err) {
+            console.warn(
+              `Extension '${extensionId}' Discover provider '${id}' failed:`,
+              err
+            );
+            return [];
+          }
+        },
+        ...(search
+          ? {
+              search: async (searchContext: DiscoverSearchContext) => {
+                // The provider is only told what the reader typed while it
+                // may know what they're reading; see `discover` above.
+                if (!has("reading:position")) {
+                  return [];
+                }
+                // A failing extension's provider is left out of the results
+                // rather than reported, so the reader isn't shown its error.
+                try {
+                  const results = searchResultsSchema.parse(
+                    await session.requestFromBackground(
+                      "search",
+                      {
+                        providerId: id,
+                        query: searchContext.query.slice(0, 200),
+                        translationId: searchContext.translationId,
+                        language: searchContext.language,
+                      },
+                      DISCOVER_TIMEOUT_MS
+                    )
+                  );
+                  const shown = await Promise.all(
+                    results.map((result) =>
+                      toSearchResult(id, result, searchContext.translationId)
+                    )
+                  );
+                  return shown.filter(
+                    (result): result is DiscoverSearchResult => result !== null
+                  );
+                } catch (err) {
+                  console.warn(
+                    `Extension '${extensionId}' search provider '${id}' failed:`,
+                    err
+                  );
+                  return [];
+                }
+              },
             }
-            try {
-              const results = discoverResultsSchema.parse(
-                await session.requestFromBackground(
-                  "discover",
-                  {
-                    providerId: id,
-                    translationId: discoverContext.translationId,
-                    bookId: discoverContext.book,
-                    chapter: discoverContext.chapter,
-                    language: discoverContext.language,
-                  },
-                  DISCOVER_TIMEOUT_MS
-                )
-              );
-              return results.map((result) => toDiscoverResult(id, result));
-            } catch (err) {
-              console.warn(
-                `Extension '${extensionId}' Discover provider '${id}' failed:`,
-                err
-              );
-              return [];
-            }
-          },
-        })
-      );
+          : {}),
+      });
+      discoverProviders.set(id, () => {
+        unregisterProvider();
+        releaseContentTypes();
+      });
       return null;
     },
 

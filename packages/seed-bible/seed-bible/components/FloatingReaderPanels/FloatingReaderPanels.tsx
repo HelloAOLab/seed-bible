@@ -1,3 +1,4 @@
+import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import "./FloatingReaderPanels.css";
 import { useSignal } from "@preact/signals";
 import { useI18n } from "../../i18n/I18nManager";
@@ -13,9 +14,16 @@ import {
 } from "../ContextMenu/ContextMenu";
 import { getDefaultTranslationForLanguage } from "../../managers/BibleReadingManager";
 import {
-  matchBookReferences,
-  type BookReferenceMatch,
-} from "../../managers/SearchManager";
+  buildSearchSections,
+  flattenSearchSections,
+  type SearchEntry,
+  type SearchPassage,
+} from "../SearchResults/searchEntries";
+import {
+  searchFailure,
+  useProviderSearch,
+} from "../SearchResults/useProviderSearch";
+import { fromInnerControl } from "../SearchResults/fromInnerControl";
 import type { TranslationBook } from "../../managers/FreeUseBibleAPI";
 import {
   chatHasOtherPeople,
@@ -31,20 +39,9 @@ import { Avatar } from "../Avatar/Avatar";
 import { ChatParticipantsIcon, MaterialIcon } from "../icons";
 import { SearchBar } from "../SearchBar/SearchBar";
 import { CloseButton } from "../CloseButton/CloseButton";
+import { EmptyState } from "../EmptyState/EmptyState";
 import { IconButton } from "../IconButton/IconButton";
 import { Button } from "../Button/Button";
-
-interface SearchResult {
-  id: string;
-  translationId: string;
-  translationLabel: string;
-  bookId: string;
-  bookLabel: string;
-  chapterNumber: number;
-  verseNumber: number | null;
-  reference: string;
-  text: string;
-}
 
 function getLatestChatMessage(chat: ChatSession): ChatMessage | null {
   return chat.messages.value.at(-1) ?? null;
@@ -168,22 +165,16 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
   const { t } = useI18n();
   const isOpen = sidebar.isSearchPanelOpen.value;
 
-  const searchQuery = useSignal("");
-  const searchResults = useSignal<SearchResult[]>([]);
-  const bookMatches = useSignal<BookReferenceMatch[]>([]);
   const translationBooks = useSignal<TranslationBook[]>([]);
-  const searchLoading = useSignal(false);
-  const searchError = useSignal<string | null>(null);
-  const highlightedResultIndex = useSignal(-1);
+  // The highlighted result, by identity rather than position: answers arrive
+  // one provider at a time and can land above it, and the previous search's
+  // results stay up until the new search's first answer replaces them.
+  const highlighted = useSignal<{ search: number; key: string } | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const resultRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const latestRequestRef = useRef(0);
+  const resultRefs = useRef<Array<HTMLElement | null>>([]);
   const booksRequestRef = useRef(0);
-  const debounceTimeoutRef = useRef<number | null>(null);
 
-  // The book matches (if any) sit above the verse results and share a single
-  // keyboard-navigable index: books first, then verses.
   const resolveActiveTranslationId = () =>
     state.app.currentReadingState.value?.translationId ??
     getDefaultTranslationForLanguage(state.i18n.defaultLanguage).id;
@@ -192,13 +183,14 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
       ?.language ??
     getDefaultTranslationForLanguage(state.i18n.defaultLanguage).language;
 
-  useEffect(() => {
-    return () => {
-      if (debounceTimeoutRef.current !== null) {
-        window.clearTimeout(debounceTimeoutRef.current);
-      }
-    };
-  }, []);
+  const search = useProviderSearch((query, signal) =>
+    state.discover.search({
+      query,
+      translationId: resolveActiveTranslationId(),
+      language: resolveActiveLanguage(),
+      signal,
+    })
+  );
 
   useEffect(() => {
     if (isOpen) {
@@ -207,23 +199,14 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
       }, 60);
       return () => window.clearTimeout(id);
     }
-    if (debounceTimeoutRef.current !== null) {
-      window.clearTimeout(debounceTimeoutRef.current);
-      debounceTimeoutRef.current = null;
-    }
-    latestRequestRef.current++;
-    searchQuery.value = "";
-    searchResults.value = [];
-    bookMatches.value = [];
-    searchLoading.value = false;
-    searchError.value = null;
-    highlightedResultIndex.value = -1;
+    search.setQuery("");
+    highlighted.value = null;
     return undefined;
   }, [isOpen]);
 
-  // Load the active translation's book list while the panel is open so book /
-  // chapter matches can be computed locally (no network) as the user types.
-  // getTranslationBooks is cached by BibleDataManager, so this is cheap.
+  // The active translation's books name the books in results that only carry
+  // an id (cross references, study notes, content), and give a book result
+  // without a chapter its first one. Cached by BibleDataManager, so cheap.
   useEffect(() => {
     if (!isOpen) return undefined;
 
@@ -235,16 +218,10 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
       .then((result) => {
         if (booksRequestRef.current !== requestId) return;
         translationBooks.value = result.books;
-        // Books may arrive after the user has already typed; refresh matches.
-        const query = searchQuery.value.trim();
-        bookMatches.value = query
-          ? matchBookReferences(query, result.books)
-          : [];
       })
       .catch(() => {
         if (booksRequestRef.current !== requestId) return;
         translationBooks.value = [];
-        bookMatches.value = [];
       });
 
     return undefined;
@@ -267,90 +244,64 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
     };
   }, [isOpen]);
 
-  useEffect(() => {
-    if (highlightedResultIndex.value < 0) return;
-    resultRefs.current[highlightedResultIndex.value]?.scrollIntoView({
-      block: "nearest",
-    });
-  }, [highlightedResultIndex.value]);
+  const bookName = (bookId: string) =>
+    translationBooks.value.find((book) => book.id === bookId)?.commonName ??
+    bookId;
 
-  const runSearch = (nextQuery: string) => {
-    searchQuery.value = nextQuery;
-
-    if (debounceTimeoutRef.current !== null) {
-      window.clearTimeout(debounceTimeoutRef.current);
-      debounceTimeoutRef.current = null;
-    }
-
-    const query = nextQuery.trim();
-    const activeTranslationId = resolveActiveTranslationId();
-    const activeLanguage = resolveActiveLanguage();
-    const requestId = ++latestRequestRef.current;
-
-    if (!query) {
-      searchResults.value = [];
-      bookMatches.value = [];
-      searchLoading.value = false;
-      searchError.value = null;
-      highlightedResultIndex.value = -1;
-      return;
-    }
-
-    // Book / chapter matches resolve locally from the loaded book list, so we
-    // can surface them immediately rather than waiting on the verse debounce.
-    bookMatches.value = matchBookReferences(query, translationBooks.value);
-
-    searchLoading.value = true;
-    searchError.value = null;
-    highlightedResultIndex.value = -1;
-
-    debounceTimeoutRef.current = window.setTimeout(() => {
-      state.search
-        .searchVerses(activeLanguage, activeTranslationId, query)
-        .then((response) => {
-          if (latestRequestRef.current !== requestId) return;
-          searchResults.value = (response.hits ?? []).map((hit) => ({
-            id: hit.document.id,
-            translationId: hit.document.translation,
-            translationLabel: hit.document.translation,
-            bookId: hit.document.book,
-            bookLabel: hit.document.book,
-            chapterNumber: hit.document.chapter,
-            verseNumber: hit.document.verse,
-            reference: hit.document.reference,
-            text: hit.document.text,
-          }));
-          highlightedResultIndex.value = -1;
-          searchLoading.value = false;
-        })
-        .catch((error: unknown) => {
-          if (latestRequestRef.current !== requestId) return;
-          searchResults.value = [];
-          searchLoading.value = false;
-          highlightedResultIndex.value = -1;
-          searchError.value =
-            error instanceof Error ? error.message : "Unable to search verses.";
-        });
-    }, 180);
+  const sections = buildSearchSections(search.answers.value, {
+    providers: state.discover.providers.value,
+    contentTypes: state.discover.contentTypes.value,
+    bookName,
+    t,
+  });
+  const entries = flattenSearchSections(sections);
+  const answersSearch = search.answersSearch.value;
+  const highlightedIndex =
+    highlighted.value?.search === answersSearch
+      ? entries.findIndex((entry) => entry.key === highlighted.value?.key)
+      : -1;
+  const highlight = (index: number) => {
+    const entry = entries[index];
+    highlighted.value = entry
+      ? { search: answersSearch, key: entry.key }
+      : null;
   };
 
-  const navigateTabToResult = async (
+  useEffect(() => {
+    if (highlightedIndex < 0) return;
+    resultRefs.current[highlightedIndex]?.scrollIntoView({
+      block: "nearest",
+    });
+  }, [highlighted.value]);
+
+  const runSearch = (nextQuery: string) => {
+    search.setQuery(nextQuery);
+    highlighted.value = null;
+  };
+
+  const resolveChapter = (passage: SearchPassage): number => {
+    if (passage.chapter !== undefined) return passage.chapter;
+    const book = translationBooks.value.find((b) => b.id === passage.book);
+    return book?.firstChapterNumber ?? 1;
+  };
+
+  const navigateTabToPassage = async (
     targetTab: ReaderTab,
-    result: SearchResult
+    passage: SearchPassage,
+    translationId: string,
+    chapter: number
   ) => {
     await targetTab.readingState.selectTranslationAndChapter(
-      result.translationId,
-      result.bookId,
-      result.chapterNumber,
-      {
-        scrollToVerse: result.verseNumber ?? undefined,
-      }
+      translationId,
+      passage.book,
+      chapter,
+      { scrollToVerse: passage.verse }
     );
-    if (result.verseNumber) {
+    if (passage.verse) {
       targetTab.readingState.decorateVerses(
-        result.bookId,
-        result.chapterNumber,
-        result.verseNumber,
+        passage.book,
+        chapter,
+        passage.verse,
         {
           className: "sb-verse-decoration-diminish",
           containerClassName: "sb-chapter-decoration-diminish",
@@ -360,99 +311,47 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
     }
   };
 
-  const openSearchResult = async (result: SearchResult) => {
+  const openEntry = async (entry: SearchEntry, inNewTab = false) => {
     closeContextMenus();
     sidebar.closeSearchPanel();
     state.panes.closeFullscreenPanes();
 
-    const targetTab = getOrCreateSearchTargetTab(state);
-    await navigateTabToResult(targetTab, result);
-  };
-
-  const openSearchResultInNewTab = async (result: SearchResult) => {
-    closeContextMenus();
-    sidebar.closeSearchPanel();
-    state.panes.closeFullscreenPanes();
-
-    const targetTab = state.tabs.addTab(undefined, {
-      initialTranslationId: result.translationId,
-      initialBookId: result.bookId,
-      initialChapterNumber: result.chapterNumber,
-    });
-    state.tabsLayout.setSelectedSlotTab(targetTab.id);
-    await navigateTabToResult(targetTab, result);
-  };
-
-  const resolveBookChapter = (match: BookReferenceMatch): number => {
-    if (match.chapterNumber !== null) return match.chapterNumber;
-    const book = translationBooks.value.find((b) => b.id === match.bookId);
-    return book?.firstChapterNumber ?? 1;
-  };
-
-  const openBookMatch = async (match: BookReferenceMatch) => {
-    closeContextMenus();
-    sidebar.closeSearchPanel();
-    state.panes.closeFullscreenPanes();
-
-    const targetTab = getOrCreateSearchTargetTab(state);
-    await targetTab.readingState.selectTranslationAndChapter(
-      resolveActiveTranslationId(),
-      match.bookId,
-      resolveBookChapter(match)
-    );
-  };
-
-  const openBookMatchInNewTab = async (match: BookReferenceMatch) => {
-    closeContextMenus();
-    sidebar.closeSearchPanel();
-    state.panes.closeFullscreenPanes();
-
-    const translationId = resolveActiveTranslationId();
-    const chapterNumber = resolveBookChapter(match);
-    const targetTab = state.tabs.addTab(undefined, {
-      initialTranslationId: translationId,
-      initialBookId: match.bookId,
-      initialChapterNumber: chapterNumber,
-    });
-    state.tabs.selectedTabId.value = targetTab.id;
-    await targetTab.readingState.selectTranslationAndChapter(
-      translationId,
-      match.bookId,
-      chapterNumber
-    );
-  };
-
-  // Books occupy indices [0, bookMatches.length); verses follow. Enter/arrow
-  // navigation operates over this combined ordering.
-  const openHighlightedEntry = () => {
-    const index = highlightedResultIndex.value;
-    if (index < 0) return;
-    const bookCount = bookMatches.value.length;
-    if (index < bookCount) {
-      const match = bookMatches.value[index];
-      if (match) void openBookMatch(match);
+    if (entry.onSelect && !inNewTab) {
+      entry.onSelect();
       return;
     }
-    const result = searchResults.value[index - bookCount];
-    if (result) void openSearchResult(result);
+    const passage = entry.passage;
+    if (!passage) return;
+
+    const translationId = passage.translationId ?? resolveActiveTranslationId();
+    const chapter = resolveChapter(passage);
+    let targetTab: ReaderTab;
+    if (inNewTab) {
+      targetTab = state.tabs.addTab(undefined, {
+        initialTranslationId: translationId,
+        initialBookId: passage.book,
+        initialChapterNumber: chapter,
+      });
+      state.tabsLayout.setSelectedSlotTab(targetTab.id);
+    } else {
+      targetTab = getOrCreateSearchTargetTab(state);
+    }
+    await navigateTabToPassage(targetTab, passage, translationId, chapter);
   };
 
-  const totalEntryCount = () =>
-    bookMatches.value.length + searchResults.value.length;
-
   const moveHighlightedResult = (direction: 1 | -1) => {
-    const total = totalEntryCount();
+    const total = entries.length;
     if (total === 0) return;
-    const nextIndex = highlightedResultIndex.value + direction;
+    const nextIndex = highlightedIndex + direction;
     if (nextIndex < 0) {
-      highlightedResultIndex.value = total - 1;
+      highlight(total - 1);
       return;
     }
     if (nextIndex >= total) {
-      highlightedResultIndex.value = 0;
+      highlight(0);
       return;
     }
-    highlightedResultIndex.value = nextIndex;
+    highlight(nextIndex);
   };
 
   const handleInputKeyDown = (event: KeyboardEvent) => {
@@ -467,9 +366,10 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
       return;
     }
     if (event.key === "Enter") {
-      if (highlightedResultIndex.value < 0) return;
+      const entry = entries[highlightedIndex];
+      if (!entry) return;
       event.preventDefault();
-      openHighlightedEntry();
+      void openEntry(entry);
       return;
     }
     if (event.key === "Escape") {
@@ -480,219 +380,237 @@ function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
 
   if (!isOpen) return null;
 
-  const hasQuery = searchQuery.value.trim().length > 0;
-  const showResultsArea =
-    hasQuery &&
-    (searchLoading.value ||
-      searchError.value !== null ||
-      searchResults.value.length > 0 ||
-      (!searchLoading.value && searchResults.value.length === 0));
+  const loading = search.loading.value;
+  const showResultsArea = search.query.value.trim().length > 0;
+  const failure = loading ? null : searchFailure(search.answers.value);
+
+  // A bottom sheet in the mobile layout and in narrow desktop windows; a
+  // floating panel otherwise.
+  const asSheet = state.app.isMobile.value || state.app.isCompactDesktop.value;
+
+  let index = 0;
 
   return (
     <div
       className={`sb-floating-search-panel${
-        showResultsArea ? " sb-floating-search-panel-expanded" : ""
-      }`}
+        asSheet ? " sb-floating-search-panel-sheet" : ""
+      }${showResultsArea ? " sb-floating-search-panel-expanded" : ""}`}
       role="dialog"
       aria-label={t("search", { defaultValue: "Search" })}
     >
       {showResultsArea && (
         <div className="sb-floating-search-results" role="listbox">
-          {bookMatches.value.length > 0 && (
-            <div className="sb-floating-search-section">
+          {sections.map((section) => (
+            <div key={section.key} className="sb-floating-search-section">
               <div className="sb-floating-search-section-title">
-                {t("books", { defaultValue: "Books" })}
+                {section.title}
               </div>
-              <div className="sb-floating-search-results-list">
-                {bookMatches.value.map((match, index) => {
-                  const label =
-                    match.chapterNumber !== null
-                      ? `${match.bookName} ${match.chapterNumber}`
-                      : match.bookName;
+              <div
+                className={`sb-floating-search-results-list${
+                  !asSheet && !section.scripture
+                    ? " sb-floating-search-results-grid"
+                    : ""
+                }`}
+              >
+                {section.entries.map((entry) => {
+                  const entryIndex = index++;
                   return (
-                    <button
-                      key={`${match.bookId}-${match.chapterNumber ?? "book"}`}
-                      ref={(element) => {
-                        resultRefs.current[index] = element;
+                    <FloatingSearchResult
+                      key={entry.key}
+                      entry={entry}
+                      highlighted={highlightedIndex === entryIndex}
+                      elementRef={(element) => {
+                        resultRefs.current[entryIndex] = element;
                       }}
-                      type="button"
-                      onClick={() => {
-                        void openBookMatch(match);
+                      onOpen={() => void openEntry(entry)}
+                      onOpenInNewTab={() => void openEntry(entry, true)}
+                      onHover={() => {
+                        highlight(entryIndex);
                       }}
-                      onMouseEnter={() => {
-                        highlightedResultIndex.value = index;
-                      }}
-                      className={`sb-floating-search-result sb-floating-search-book${
-                        highlightedResultIndex.value === index
-                          ? " sb-floating-search-result-highlighted"
-                          : ""
-                      }`}
-                      role="option"
-                      aria-selected={highlightedResultIndex.value === index}
-                    >
-                      <header className="sb-floating-search-result-header">
-                        <span
-                          className="material-symbols-outlined sb-floating-search-book-icon"
-                          aria-hidden="true"
-                        >
-                          menu_book
-                        </span>
-                        <span className="sb-floating-search-result-ref">
-                          {label}
-                        </span>
-                        <span
-                          className="sb-floating-search-result-action"
-                          role="button"
-                          tabIndex={0}
-                          aria-label={t("open-chapter", {
-                            defaultValue: "Open chapter",
-                          })}
-                          title={t("open-chapter", {
-                            defaultValue: "Open chapter",
-                          })}
-                          onClick={(event: MouseEvent) => {
-                            event.stopPropagation();
-                            void openBookMatchInNewTab(match);
-                          }}
-                          onKeyDown={(event: KeyboardEvent) => {
-                            if (event.key === "Enter" || event.key === " ") {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              void openBookMatchInNewTab(match);
-                            }
-                          }}
-                        >
-                          <span
-                            className="material-symbols-outlined"
-                            aria-hidden="true"
-                          >
-                            open_in_new
-                          </span>
-                        </span>
-                      </header>
-                      <p className="sb-floating-search-result-text">
-                        {t("open-chapter", { defaultValue: "Open chapter" })}
-                      </p>
-                    </button>
+                    />
                   );
                 })}
               </div>
             </div>
-          )}
+          ))}
 
-          {searchLoading.value && (
+          {loading && (
             <div className="sb-floating-search-status">
-              {t("searching", { defaultValue: "Searching..." })}
+              <LoadingStatus>
+                {t("searching", { defaultValue: "Searching..." })}
+              </LoadingStatus>
             </div>
           )}
 
-          {!searchLoading.value && searchError.value && (
+          {failure !== null && (
             <div className="sb-floating-search-status sb-floating-search-status-error">
-              {searchError.value}
+              {failure instanceof Error
+                ? failure.message
+                : t("search-failed", {
+                    defaultValue: "Search isn't working right now.",
+                  })}
             </div>
           )}
 
-          {!searchLoading.value &&
-            !searchError.value &&
-            searchResults.value.length === 0 &&
-            bookMatches.value.length === 0 && (
-              <div className="sb-floating-search-status">
-                {t("no-search-results", {
-                  defaultValue: "No matching verses.",
-                })}
-              </div>
-            )}
-
-          {!searchLoading.value &&
-            !searchError.value &&
-            searchResults.value.length > 0 && (
-              <div className="sb-floating-search-results-list">
-                {searchResults.value.map((result, verseIndex) => {
-                  const index = bookMatches.value.length + verseIndex;
-                  return (
-                    <button
-                      key={result.id}
-                      ref={(element) => {
-                        resultRefs.current[index] = element;
-                      }}
-                      type="button"
-                      onClick={() => {
-                        void openSearchResult(result);
-                      }}
-                      onMouseEnter={() => {
-                        highlightedResultIndex.value = index;
-                      }}
-                      className={`sb-floating-search-result${
-                        highlightedResultIndex.value === index
-                          ? " sb-floating-search-result-highlighted"
-                          : ""
-                      }`}
-                      role="option"
-                      aria-selected={highlightedResultIndex.value === index}
-                    >
-                      <header className="sb-floating-search-result-header">
-                        <span className="sb-floating-search-result-ref">
-                          {result.reference}
-                        </span>
-                        <span
-                          className="sb-floating-search-result-sep"
-                          aria-hidden="true"
-                        >
-                          •
-                        </span>
-                        <span className="sb-floating-search-result-translation">
-                          {result.translationLabel}
-                        </span>
-                        <span
-                          className="sb-floating-search-result-action"
-                          role="button"
-                          tabIndex={0}
-                          aria-label={t("add-verse", {
-                            defaultValue: "Add verse",
-                          })}
-                          title={t("add", { defaultValue: "Add" })}
-                          onClick={(event: MouseEvent) => {
-                            event.stopPropagation();
-                            void openSearchResultInNewTab(result);
-                          }}
-                          onKeyDown={(event: KeyboardEvent) => {
-                            if (event.key === "Enter" || event.key === " ") {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              void openSearchResultInNewTab(result);
-                            }
-                          }}
-                        >
-                          <span
-                            className="material-symbols-outlined"
-                            aria-hidden="true"
-                          >
-                            open_in_new
-                          </span>
-                        </span>
-                      </header>
-                      <p className="sb-floating-search-result-text">
-                        {result.text ||
-                          t("open-chapter", { defaultValue: "Open chapter" })}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+          {!loading && failure === null && entries.length === 0 && (
+            <div className="sb-floating-search-status">
+              {t("no-search-results", {
+                defaultValue: "No matching verses.",
+              })}
+            </div>
+          )}
         </div>
       )}
 
       <SearchBar
         variant="panel"
         className="sb-floating-search-input-wrap"
-        value={searchQuery.value}
+        value={search.query.value}
         inputRef={inputRef}
         onInput={runSearch}
         onKeyDown={handleInputKeyDown}
         placeholder={t("search-verses", { defaultValue: "Search verses" })}
       />
     </div>
+  );
+}
+
+/**
+ * One search result. Usually a button; a result with rendered content is a
+ * focusable `div` instead, since that content can hold its own buttons and
+ * links, which a button mustn't contain.
+ */
+function FloatingSearchResult(props: {
+  entry: SearchEntry;
+  highlighted: boolean;
+  elementRef: (element: HTMLElement | null) => void;
+  onOpen: () => void;
+  onOpenInNewTab: () => void;
+  onHover: () => void;
+}) {
+  const { entry, highlighted } = props;
+  const { t } = useI18n();
+  const className = `sb-floating-search-result${
+    highlighted ? " sb-floating-search-result-highlighted" : ""
+  }`;
+  const shared = {
+    className,
+    role: "option" as const,
+    "aria-selected": highlighted,
+    onClick: (event: MouseEvent) => {
+      if (fromInnerControl(event)) return;
+      props.onOpen();
+    },
+    onMouseEnter: props.onHover,
+  };
+
+  if (entry.custom) {
+    return (
+      <div
+        {...shared}
+        ref={props.elementRef}
+        tabIndex={0}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            props.onOpen();
+          }
+        }}
+      >
+        {entry.custom}
+      </div>
+    );
+  }
+
+  // Only a passage can open in a new tab; a provider's own action can't.
+  const canOpenInNewTab = !!entry.passage && !entry.onSelect;
+  const body = (
+    <>
+      {entry.image ? (
+        <img
+          className="sb-floating-search-result-image"
+          src={entry.image}
+          alt=""
+        />
+      ) : null}
+      <header className="sb-floating-search-result-header">
+        {entry.icon ? (
+          <span
+            className="material-symbols-outlined sb-floating-search-book-icon"
+            aria-hidden="true"
+          >
+            {entry.icon}
+          </span>
+        ) : null}
+        <span className="sb-floating-search-result-ref">{entry.title}</span>
+        {entry.meta ? (
+          <>
+            <span className="sb-floating-search-result-sep" aria-hidden="true">
+              •
+            </span>
+            <span className="sb-floating-search-result-translation">
+              {entry.meta}
+            </span>
+          </>
+        ) : null}
+        {canOpenInNewTab ? (
+          <span
+            className="sb-floating-search-result-action"
+            role="button"
+            tabIndex={0}
+            aria-label={t("open-in-new-tab", {
+              defaultValue: "Open in New Tab",
+            })}
+            title={t("open-in-new-tab", { defaultValue: "Open in New Tab" })}
+            onClick={(event: MouseEvent) => {
+              event.stopPropagation();
+              props.onOpenInNewTab();
+            }}
+            onKeyDown={(event: KeyboardEvent) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                event.stopPropagation();
+                props.onOpenInNewTab();
+              }
+            }}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              open_in_new
+            </span>
+          </span>
+        ) : null}
+      </header>
+      {entry.text ? (
+        <p className="sb-floating-search-result-text">{entry.text}</p>
+      ) : null}
+    </>
+  );
+
+  if (entry.content) {
+    return (
+      <div
+        {...shared}
+        ref={props.elementRef}
+        tabIndex={0}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            props.onOpen();
+          }
+        }}
+      >
+        {body}
+        <div className="sb-floating-search-result-content">{entry.content}</div>
+      </div>
+    );
+  }
+
+  return (
+    <button {...shared} ref={props.elementRef} type="button">
+      {body}
+    </button>
   );
 }
 
@@ -1001,40 +919,29 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
 function NoChatsAvailable() {
   const { t } = useI18n();
   return (
-    <div className="sb-floating-chat-empty">
-      <span
-        className="material-symbols-outlined sb-floating-chat-empty-icon"
-        aria-hidden="true"
-      >
-        chat_bubble_outline
-      </span>
-      <p className="sb-floating-chat-empty-title">
-        {t("you-have-no-chats", {
-          defaultValue:
-            "You have no chats. Create one using the + button below.",
-        })}
-      </p>
-    </div>
+    <EmptyState
+      className="sb-floating-chat-empty"
+      size="panel"
+      icon="chat_bubble_outline"
+      title={t("you-have-no-chats", {
+        defaultValue: "You have no chats. Create one using the + button below.",
+      })}
+    />
   );
 }
 
 function NoProvidersAvailable() {
   const { t } = useI18n();
   return (
-    <div className="sb-floating-chat-empty">
-      <span
-        className="material-symbols-outlined sb-floating-chat-empty-icon"
-        aria-hidden="true"
-      >
-        chat_bubble_outline
-      </span>
-      <p className="sb-floating-chat-empty-title">
-        {t("no-chat-providers", {
-          defaultValue:
-            "No chat providers are available. Connect an AI or messaging provider to start chatting.",
-        })}
-      </p>
-    </div>
+    <EmptyState
+      className="sb-floating-chat-empty"
+      size="panel"
+      icon="chat_bubble_outline"
+      title={t("no-chat-providers", {
+        defaultValue:
+          "No chat providers are available. Connect an AI or messaging provider to start chatting.",
+      })}
+    />
   );
 }
 

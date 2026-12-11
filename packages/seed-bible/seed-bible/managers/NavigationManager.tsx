@@ -1,4 +1,5 @@
 import { computed, effect, signal } from "@preact/signals";
+import { toShareableUrl } from "../app/publicLinks";
 
 export type NavigationDestination = number | string | URL;
 
@@ -212,7 +213,12 @@ export function createNavigationManager(
             currentUrl.value = destination;
           }
         }
-        event.intercept();
+        // By default the browser moves focus to the page body once an
+        // intercepted navigation finishes. In-page URL writes happen while the
+        // reader is being used (the scroll offset is saved as you scroll), so
+        // that would drop keyboard focus — and a Shift+Arrow verse selection
+        // with it. Focus stays where the user left it.
+        event.intercept({ focusReset: "manual" });
       };
       window.navigation.addEventListener("navigate", onNavigate);
       teardowns.push(() => {
@@ -558,6 +564,12 @@ export function createNavigationManager(
     syncSignalsToUrl,
     linkToQuery,
     linkToBareRoot,
+    /**
+     * Makes a link built from this page work for whoever receives it: in the
+     * native apps the page is served from `localhost`, so the link is moved
+     * onto the public site. Use it for any link meant for someone else.
+     */
+    toShareableUrl,
     dispose,
   };
 }

@@ -1,14 +1,18 @@
+import { EmptyState } from "../EmptyState/EmptyState";
 import "./ExtensionsPage.css";
 import { useSignal } from "@preact/signals";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
-import type { ExtensionListEntry } from "../../managers/ExtensionManager";
+import {
+  linkedExtensionsSupported,
+  type ExtensionListEntry,
+} from "../../managers/ExtensionManager";
 import { useI18n } from "../../i18n/I18nManager";
 import { MaterialIcon } from "../icons";
 import { SearchBar } from "../SearchBar/SearchBar";
+import { withSlot } from "../../i18n/withSlot";
 import {
   ExtensionTile,
   SourceLabel,
-  withSource,
 } from "../ExtensionConsentModal/ExtensionConsentModal";
 import {
   ExtensionInfoPage,
@@ -22,6 +26,13 @@ import {
 import { UnusedSensitiveSettingsList } from "../ExtensionSettingsForm/SensitiveSettingsForm";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
+import { SEED_BIBLE_EXTENSION_DOCS_URL } from "../../app/publicLinks";
+import {
+  SectionNavDivider,
+  SectionNavHeading,
+  SectionNavItem,
+  SectionPage,
+} from "../SectionPage/SectionPage";
 
 export const EXTENSIONS_PANE_ID = "extensions-pane";
 
@@ -94,7 +105,7 @@ function ExtensionCard(props: {
             </span>
             <span className="sb-extensions-card-source">
               {sourceHost
-                ? withSource(
+                ? withSlot(
                     (host) => t("extension-consent-from", { host }),
                     <SourceLabel
                       source={{ sourceHost, uploader }}
@@ -146,7 +157,7 @@ export function ExtensionsPage(props: { state: SeedBibleState }) {
   );
   if (openEntry) {
     return (
-      <div className="sb-extensions-page">
+      <div className="sb-section-page sb-extensions-page">
         <ExtensionInfoPage
           layout="wide"
           entry={openEntry}
@@ -189,16 +200,15 @@ export function ExtensionsPage(props: { state: SeedBibleState }) {
   );
 
   const filterButton = (key: Filter, label: string) => (
-    <button
+    <SectionNavItem
       key={key}
-      type="button"
+      kind="pressed"
       className="sb-extensions-page-filter"
-      aria-pressed={filter.value === key}
+      label={label}
+      trailing={countOf(key)}
+      selected={filter.value === key}
       onClick={() => (filter.value = key)}
-    >
-      <span>{label}</span>
-      <span className="sb-extensions-page-filter-count">{countOf(key)}</span>
-    </button>
+    />
   );
 
   const renderSection = (
@@ -227,7 +237,9 @@ export function ExtensionsPage(props: { state: SeedBibleState }) {
           {title}
         </h2>
         {entries.length === 0 ? (
-          <p className="sb-extensions-page-empty">{emptyMessage}</p>
+          <EmptyState className="sb-extensions-page-empty">
+            {emptyMessage}
+          </EmptyState>
         ) : (
           <ul className="sb-extensions-page-grid">
             {entries.map((entry) => (
@@ -245,36 +257,51 @@ export function ExtensionsPage(props: { state: SeedBibleState }) {
   };
 
   return (
-    <div className="sb-extensions-page">
-      <div className="sb-extensions-page-toolbar">
-        <SearchBar
-          className="sb-extensions-page-search"
-          value={searchQuery.value}
-          onInput={(value) => {
-            searchQuery.value = value;
-          }}
-          placeholder={t("extensions-search")}
-        />
-        <Button
-          size="lg"
-          shape="pill"
-          icon="link"
-          className="sb-extensions-page-add-link"
-          onClick={() =>
-            catalog.openAddFromLink((extensionId) =>
-              state.openExtensions(extensionId)
-            )
-          }
-        >
-          {t("extensions-page-add-link")}
-        </Button>
-      </div>
-
-      <div className="sb-extensions-page-columns">
-        <nav
-          className="sb-extensions-page-filters"
-          aria-label={t("extensions-page-filters")}
-        >
+    <SectionPage
+      className="sb-extensions-page"
+      navClassName="sb-extensions-page-filters"
+      navLabel={t("extensions-page-filters")}
+      mainClassName="sb-extensions-page-main"
+      mainElement="div"
+      toolbar={
+        <div className="sb-extensions-page-toolbar">
+          <SearchBar
+            className="sb-extensions-page-search"
+            value={searchQuery.value}
+            onInput={(value) => {
+              searchQuery.value = value;
+            }}
+            placeholder={t("extensions-search")}
+          />
+          <div className="sb-extensions-page-toolbar-actions">
+            {linkedExtensionsSupported() && (
+              <Button
+                size="lg"
+                shape="pill"
+                icon="link"
+                onClick={() =>
+                  catalog.openAddFromLink((extensionId) =>
+                    state.openExtensions(extensionId)
+                  )
+                }
+              >
+                {t("extensions-page-add-link")}
+              </Button>
+            )}
+            <Button
+              size="lg"
+              shape="pill"
+              icon="menu_book"
+              href={SEED_BIBLE_EXTENSION_DOCS_URL}
+              target="_blank"
+            >
+              {t("docs-link-label", { defaultValue: "Docs" })}
+            </Button>
+          </div>
+        </div>
+      }
+      nav={
+        <>
           {filterButton("all", t("extensions-page-filter-all"))}
           {filterButton(
             "installed",
@@ -284,67 +311,71 @@ export function ExtensionsPage(props: { state: SeedBibleState }) {
             "available",
             t("available-extensions", { defaultValue: "Available" })
           )}
-          <hr className="sb-extensions-page-filters-divider" />
-          <span className="sb-extensions-page-filters-title">
-            {t("extensions-page-made-by")}
-          </span>
-          {filterButton("built-in", t("extensions-page-filter-built-in"))}
-          {filterButton("linked", t("extensions-page-filter-linked"))}
-        </nav>
-
-        <div className="sb-extensions-page-main">
-          {catalog.activeCustomization && (
-            <p className="sb-extensions-page-note">
-              {t("extensions-for-active-customization-scoped", {
-                defaultValue:
-                  "Showing extensions for {{name}}. Changes you make here only apply while you're using it.",
-                name: catalog.activeCustomization.name,
-              })}
-            </p>
-          )}
-          {catalog.entries.length === 0 ? (
-            <p className="sb-extensions-page-empty">
-              {t("no-extensions-available", {
-                defaultValue: "No extensions available.",
-              })}
-            </p>
-          ) : shown.length === 0 && (query || filter.value !== "all") ? (
-            <p className="sb-extensions-page-empty" role="status">
-              {query
-                ? t("extensions-search-no-matches", { query })
-                : t("extensions-page-filter-empty")}
-            </p>
-          ) : (
+          {/* The apps only have built-in extensions, so "Built-in" would list
+            the same as "All". */}
+          {linkedExtensionsSupported() && (
             <>
-              {renderSection(
-                "installed",
-                t("installed-extensions", { defaultValue: "Installed" }),
-                shown.filter((entry) => entry.installed),
-                t("no-installed-extensions", {
-                  defaultValue: "You haven't installed any extensions yet.",
-                })
-              )}
-              {renderSection(
-                "available",
-                t("available-extensions", { defaultValue: "Available" }),
-                shown.filter((entry) => !entry.installed),
-                t("no-available-extensions", {
-                  defaultValue:
-                    "There are no more extensions available to install.",
-                })
-              )}
+              <SectionNavDivider />
+              <SectionNavHeading>
+                {t("extensions-page-made-by")}
+              </SectionNavHeading>
+              {filterButton("built-in", t("extensions-page-filter-built-in"))}
+              {filterButton("linked", t("extensions-page-filter-linked"))}
             </>
           )}
-          <UnusedSensitiveSettingsList
-            unused={extensionSettings.getUnusedSensitiveProxies()}
-            getExtensionTitle={catalog.nameOf}
-            onClear={(extensionId, proxyId) =>
-              extensionSettings.clearSensitiveValues(extensionId, proxyId)
-            }
-            t={t}
-          />
-        </div>
-      </div>
-    </div>
+        </>
+      }
+    >
+      {catalog.activeCustomization && (
+        <p className="sb-extensions-page-note">
+          {t("extensions-for-active-customization-scoped", {
+            defaultValue:
+              "Showing extensions for {{name}}. Changes you make here only apply while you're using it.",
+            name: catalog.activeCustomization.name,
+          })}
+        </p>
+      )}
+      {catalog.entries.length === 0 ? (
+        <EmptyState className="sb-extensions-page-empty">
+          {t("no-extensions-available", {
+            defaultValue: "No extensions available.",
+          })}
+        </EmptyState>
+      ) : shown.length === 0 && (query || filter.value !== "all") ? (
+        <EmptyState className="sb-extensions-page-empty" role="status">
+          {query
+            ? t("extensions-search-no-matches", { query })
+            : t("extensions-page-filter-empty")}
+        </EmptyState>
+      ) : (
+        <>
+          {renderSection(
+            "installed",
+            t("installed-extensions", { defaultValue: "Installed" }),
+            shown.filter((entry) => entry.installed),
+            t("no-installed-extensions", {
+              defaultValue: "You haven't installed any extensions yet.",
+            })
+          )}
+          {renderSection(
+            "available",
+            t("available-extensions", { defaultValue: "Available" }),
+            shown.filter((entry) => !entry.installed),
+            t("no-available-extensions", {
+              defaultValue:
+                "There are no more extensions available to install.",
+            })
+          )}
+        </>
+      )}
+      <UnusedSensitiveSettingsList
+        unused={extensionSettings.getUnusedSensitiveProxies()}
+        getExtensionTitle={catalog.nameOf}
+        onClear={(extensionId, proxyId) =>
+          extensionSettings.clearSensitiveValues(extensionId, proxyId)
+        }
+        t={t}
+      />
+    </SectionPage>
   );
 }

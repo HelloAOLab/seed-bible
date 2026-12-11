@@ -5,6 +5,7 @@ import {
   type ImportItemInput,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import { normalizeContentUrl } from "../../../packages/seed-bible/seed-bible/managers/customContent/normalizeUrl";
+import { isPlaylistId } from "../../../packages/seed-bible/seed-bible/managers/customContent/youtubePlaylist";
 import { createCasualOSClient, isFatalSessionError } from "./casualos";
 import type { WorkerDeps } from "./deps";
 import {
@@ -22,12 +23,12 @@ import {
   getJob,
   isActiveImportConflict,
   jobProgress,
-  queuedItemIds,
+  countQueued,
   setJobStatus,
   type JobRow,
 } from "./jobs";
 import type { Env } from "./platform";
-import { enqueue } from "./queue";
+import { startLinks } from "./queue";
 import { getSiteImport, pickSitePages, startSiteImport } from "./siteImports";
 import { deleteCandidates } from "./siteJobs";
 import {
@@ -35,6 +36,8 @@ import {
   sessionKeyFingerprint,
   sessionKeyUserId,
 } from "./sessionKeys";
+import { lookUpPlaylist } from "./youtube";
+import { routeFeeds } from "./feeds/feeds";
 
 /** How long a checked session key is trusted before asking CasualOS again. */
 const AUTH_CACHE_MS = 60 * 1000;
@@ -212,11 +215,7 @@ async function startImport(
     throw error;
   }
   try {
-    await enqueue(
-      env,
-      jobId,
-      items.map((item) => item.itemId)
-    );
+    await startLinks(env, jobId, items.length);
   } catch (error) {
     // Nothing would ever run its links: end it now, so it doesn't hold the
     // library's one import slot.
@@ -315,7 +314,7 @@ async function route(
         }
       );
       if (resumed) {
-        await enqueue(env, job.id, await queuedItemIds(env.DB, job.id));
+        await startLinks(env, job.id, await countQueued(env.DB, job.id));
       }
       return {
         body: await jobProgress(env.DB, (await getJob(env.DB, job.id))!),
@@ -336,6 +335,22 @@ async function route(
     if (request.method === "POST" && siteMatch[2] === "pick") {
       return pickSitePages(request, env, deps, caller, job);
     }
+  }
+
+  const playlistMatch = path.match(/^\/playlists\/([^/]+)$/);
+  if (request.method === "GET" && playlistMatch) {
+    // The editor reads the id out of whatever the owner pasted; here it
+    // only needs to look like one. YouTube says whether it can list it.
+    const id = decodeURIComponent(playlistMatch[1]!);
+    if (!isPlaylistId(id)) {
+      throw new HttpError(400, "invalid_playlist", "That isn't a playlist.");
+    }
+    return { body: await lookUpPlaylist(env, deps, id), status: 200 };
+  }
+
+  const feedRoute = await routeFeeds(request, env, deps, caller, url, path);
+  if (feedRoute) {
+    return feedRoute;
   }
 
   if (request.method === "POST" && path === "/publish") {

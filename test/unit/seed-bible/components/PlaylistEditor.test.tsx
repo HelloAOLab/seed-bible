@@ -306,6 +306,29 @@ describe("the playlist editor", () => {
 
       expect(items()).toEqual([{ type: "html", html: "" }]);
     });
+
+    it("leaves the add-step menu open, not closed and reopened, when its button is pressed again", () => {
+      openPanel([]);
+      const addButton = byText(
+        container.querySelector(".sb-pe-empty-list")!,
+        "button",
+        "Add a step"
+      )!;
+      click(addButton);
+      const note = byText(container, ".sb-pe-add-option", "Note");
+      expect(note).not.toBeNull();
+
+      // A press is a pointerdown and then a click. The menu closes itself on a
+      // press outside it, but not on the button that opens it.
+      act(() => {
+        addButton.dispatchEvent(
+          new PointerEvent("pointerdown", { bubbles: true })
+        );
+      });
+      click(addButton);
+
+      expect(byText(container, ".sb-pe-add-option", "Note")).toBe(note);
+    });
   });
 
   describe("playlist name", () => {
@@ -796,6 +819,42 @@ describe("the playlist editor", () => {
           expect(header().textContent).toContain("The Best Catan Strategy");
         }
       });
+
+      const describedBy = (box: Element | null) =>
+        (box?.getAttribute("aria-describedby") ?? "")
+          .split(" ")
+          .filter(Boolean)
+          .map((id) => document.getElementById(id)?.textContent);
+
+      it("reads each box's hint out with it", () => {
+        openWorkspace([VIDEO], 0, compact);
+
+        expect(describedBy(container.querySelector("#sb-pe-title-0"))).toEqual([
+          "Optional — a short heading",
+        ]);
+        expect(describedBy(container.querySelector("#sb-pe-link-0"))).toEqual([
+          "YouTube or Vimeo",
+        ]);
+      });
+
+      it("flags a link that isn't a link, and announces why", () => {
+        openWorkspace([VIDEO], 0, compact);
+        type(container.querySelector("#sb-pe-link-0"), "not a link");
+
+        const box = container.querySelector("#sb-pe-link-0")!;
+        const alert = container.querySelector('[role="alert"]')!;
+        expect(box.getAttribute("aria-invalid")).toBe("true");
+        expect(alert.textContent).toBe("That isn't a YouTube or Vimeo link.");
+        expect(box.getAttribute("aria-describedby")).toContain(alert.id);
+      });
+
+      it("doesn't flag a link that's fine", () => {
+        openWorkspace([VIDEO], 0, compact);
+
+        const box = container.querySelector("#sb-pe-link-0")!;
+        expect(box.getAttribute("aria-invalid")).toBeNull();
+        expect(container.querySelector('[role="alert"]')).toBeNull();
+      });
     });
 
     it("goes back to the list when the open step is deleted from its menu", () => {
@@ -825,6 +884,20 @@ describe("the playlist editor", () => {
       expect(sheet!.querySelector("#sb-pe-details-title")).not.toBeNull();
       expect(sheet!.querySelector("#sb-pe-details-description")).not.toBeNull();
       expect(sheet!.textContent).toContain("Cover image");
+    });
+
+    it("names the title and description boxes by their labels", () => {
+      const sheet = openDetails()!;
+
+      const title = sheet.querySelector<HTMLInputElement>(
+        "#sb-pe-details-title"
+      )!;
+      const description = sheet.querySelector<HTMLTextAreaElement>(
+        "#sb-pe-details-description"
+      )!;
+      expect(title.labels?.[0]?.textContent).toBe("Title");
+      expect(description.labels?.[0]?.textContent).toBe("Description");
+      expect(description.tagName).toBe("TEXTAREA");
     });
 
     it("saves the title and description to the draft as they're typed", () => {
@@ -1285,6 +1358,121 @@ describe("the playlist editor", () => {
       });
 
       expect(items()[0]).toEqual(COMPARE);
+    });
+
+    it("adds a passage from the book selector, laid out up to three to a row", async () => {
+      openWorkspace([COMPARE], 0);
+      await loaded();
+      expect(
+        container.querySelector(".sb-playlist-compare-columns--many")
+      ).toBeNull();
+      // Two is the fewest a compare step has, so neither can be removed.
+      expect(container.querySelector(".sb-pe-compare-remove")).toBeNull();
+
+      click(byText(container, "button", "Add a passage"));
+      await waitFor(() => state.selector.isOpen.value);
+      // Opens on the last passage's book.
+      expect(state.selector.expandedBookId.value).toBe("EXO");
+      await act(async () => {
+        await state.selector.selectChapter("GEN", 1);
+      });
+      await waitFor(() => !state.selector.isOpen.value);
+
+      expect(items()[0]).toEqual({
+        ...COMPARE,
+        compare: { ...COMPARE.compare, more: [{ bookId: "GEN", chapter: 1 }] },
+      });
+      await waitFor(() => columns().length === 3);
+      await loaded();
+      expect(
+        container.querySelector(".sb-playlist-step-page-title")?.textContent
+      ).toBe("Compare Genesis 1:5, Exodus 2:2-3, and Genesis 1");
+      expect(
+        container.querySelector(".sb-playlist-compare-columns--many")
+      ).not.toBeNull();
+
+      // Its verses pick as the others' do.
+      click(verse(2, 8));
+      click(verse(2, 9));
+      expect(items()[0]).toEqual({
+        ...COMPARE,
+        compare: {
+          ...COMPARE.compare,
+          more: [{ bookId: "GEN", chapter: 1, verse: 8, endVerse: 9 }],
+        },
+      });
+    });
+
+    it("keeps each passage's extra verses with it when one before it is removed", async () => {
+      openWorkspace(
+        [
+          {
+            ...COMPARE,
+            compare: {
+              ref: { bookId: "EXO", chapter: 2, verse: 7 },
+              more: [{ bookId: "EXO", chapter: 2, verse: 8 }],
+            },
+          },
+        ],
+        0
+      );
+      await loaded();
+      click(byText(columns()[1]!, ".sb-pe-compare-more", "Earlier verses"));
+      expect(verse(1, 1)).toBeDefined();
+
+      click(
+        container.querySelector(
+          '.sb-pe-compare-remove[aria-label="Remove Exodus 2:7"]'
+        )
+      );
+      await waitFor(() => columns().length === 2);
+
+      // Exodus 2:8 shows its usual two verses before it, not the ones shown
+      // for the passage removed.
+      expect(verse(1, 6)).toBeDefined();
+      expect(verse(1, 5)).toBeUndefined();
+    });
+
+    it("is headed by the title its author gave it, when it has one", async () => {
+      openWorkspace([{ ...COMPARE, noteTitle: "Two births" }], 0);
+      await loaded();
+
+      expect(
+        container.querySelector(".sb-playlist-step-page-title")?.textContent
+      ).toBe("Two births");
+    });
+
+    it("removes any passage while two remain", async () => {
+      openWorkspace(
+        [
+          {
+            ...COMPARE,
+            compare: {
+              ref: { bookId: "EXO", chapter: 2, verse: 2, endVerse: 3 },
+              more: [{ bookId: "GEN", chapter: 1, verse: 9 }],
+            },
+          },
+        ],
+        0
+      );
+      await loaded();
+      expect(container.querySelectorAll(".sb-pe-compare-remove")).toHaveLength(
+        3
+      );
+
+      click(
+        container.querySelector(
+          '.sb-pe-compare-remove[aria-label="Remove Genesis 1:5"]'
+        )
+      );
+
+      expect(items()[0]).toEqual({
+        type: "bible-verse",
+        ref: { bookId: "EXO", chapter: 2, verse: 2, endVerse: 3 },
+        compare: { ref: { bookId: "GEN", chapter: 1, verse: 9 } },
+      });
+      await waitFor(() => columns().length === 2);
+      expect(container.querySelector(".sb-pe-compare-remove")).toBeNull();
     });
 
     it("says when a passage's chapter can't be loaded", async () => {

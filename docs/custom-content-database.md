@@ -1,6 +1,6 @@
 # Custom Content Database for Customizations — Design
 
-Status: **Phases 1–5 built** · Common Crawl's index server still to try from the deployed worker (§5.7) · Owner: TBD · Last updated: 2026-10-29
+Status: **Phases 1–5 built, plus RSS feeds (§5.7.2)** · Common Crawl's index server still to try from the deployed worker (§5.7) · Owner: TBD · Last updated: 2026-12-08
 
 ## 1. Summary
 
@@ -25,7 +25,7 @@ Owners with a website full of content don't even need the links: they enter the 
 
 **Non-goals (v1)**
 
-- Several people editing the same library (only the Customization owner edits).
+- Several people editing the same library, beyond what sharing the Customization through a studio gives (see §4.1).
 - Hosting the content itself. We store links and metadata; the video or article stays where it is.
 - Full-text search across the library (the chapter index is for lookup by chapter, not search).
 - Translating category names into other languages (they're shown as the owner typed them).
@@ -50,6 +50,8 @@ Owners with a website full of content don't even need the links: they enter the 
 ### 4.1 Where things are stored
 
 Each Customization's content gets **its own CasualOS record**, created when the owner presses "Create content library" and owned by them. Its name is generated, e.g. `seedbible-content-{uuid}`. The Customization record itself stays where it is today, in the owner's personal record (`recordName` = their user id).
+
+**Studio-owned Customizations.** A new Customization starts in a CasualOS studio of its own, with its creator as the studio's admin: the Customization record, its files and its proxies live in the record named after the studio, and every studio member can edit them. Its library is created in the studio too (`createStudioRecord`), which only studio admins ("Managers") may do; studio members ("Editors") can then edit it. Customizations made before this were kept in their creator's own record, and move into a studio when shared from the editor's People screen. A library such an older Customization already had stays owned by the person who created it, since CasualOS can't hand a record over to a studio, so only they can change it.
 
 Why a separate record rather than the owner's personal one:
 
@@ -185,6 +187,8 @@ interface ContentChapterEntry {
   itemId: string;
   url: string;
   mediaKind: "embed" | "video" | "link";
+  /** Copied from the item; `false` opens a video in a pop-up instead of the reader. */
+  playInline?: false;
   title: string;
   description: string; // trimmed to ~300 characters
   image?: string;
@@ -424,6 +428,7 @@ Full page text is used during classification and then **discarded**. Only the us
 ```ts
 // ContentItem (§4.4) gains:
 mediaUrl?: string; // video embedded in the page, opened instead of the page itself
+playInline?: boolean; // false opens a video in a pop-up instead of the reader (no editor control yet); dropped when the link changes
 // Set by website imports; pasted links leave it out.
 origin?: { kind: "site"; sourceId: string; crawlId: string; capturedAt: string };
 
@@ -463,6 +468,35 @@ Common Crawl provides copies of pages, but the content still belongs to each sit
 **Reading from CloudFront.** `data.commoncrawl.org` is served by Amazon CloudFront. When the CloudFront location that answers doesn't have a file cached yet, it may answer a range request with the whole file (HTTP 200), and caches the file meanwhile; once cached, it answers ranges properly (206). From Cloudflare this happened for many saved-page files under `/crawl-data/`. The worker only ever accepts the exact slice it asked for: a whole-file answer fails as `range_not_honored` (logging what was sent, without reading the file) and is retried, by which time the file is usually cached. Every request is a single `bytes=<first>-<last>` range with whole numbers, since CloudFront answers a range it considers invalid with the whole file too.
 
 **As built.** A lookup that meets a passing failure (a 5xx or 429 from the archive, a whole-file answer, a network error) is retried with the queue's growing delays; after 5 tries it's recorded as failed and the listing finishes without it, and the editor says some pages may be missing. Listing state is two D1 tables (migrations `0002_site_imports.sql`, `0003_index_blocks.sql`): `site_lookups`, one row per lookup (the block a lookup reads is stored on its row), and `import_items` rows in state `candidate`, one per offered page. A page's item id is a hash of its normalized address, so finding it again in another crawl or on a retry updates the same row, which keeps the newest capture. The job moves `listing` → `awaiting_pick` when its last lookup finishes, and `awaiting_pick` → `running` when the owner picks, which is also when the owner's session key is stored: listing needs no key. Picked pages then run through the same queue, slots and retries as pasted links, but are read from the archive instead of through `getLinkPreview`, so the site itself is never contacted.
+
+### 5.7.1 Importing a YouTube playlist
+
+**Short answer:** the owner pastes a playlist link. The worker lists the playlist's public videos with the YouTube Data API, the editor works out each video's passage from its title, and the owner sees every match before importing. A playlist with one video per chapter ("Gospel of Mark - Chapter 1 | LUMO Gospel Films", "… Chapter 2", …) lands one video on each chapter with no AI involved.
+
+- **Listing** (`GET /playlists/:id`, `workers/content-import/src/youtube.ts`) needs the worker's `YOUTUBE_API_KEY` secret, so the key never reaches the browser. The editor reads the id out of the link the owner pasted; the worker only checks it has an id's shape and lets YouTube say whether it can list it. Private and deleted videos are left out, a video the playlist holds twice is listed once, and at most 1,000 videos are listed. Without a key the route answers `playlist_unavailable`. A lookup is kept for 10 minutes (per worker instance), so pressing "Find videos" again doesn't spend the key's quota again.
+- **Matching** (`youtubePlaylist.ts`, `chapterPhrases.ts`) reads only titles. On top of ordinary references ("Romans 8"), it reads chapters written out in words: "Chapter 3", "Ch. 3", "Chapters 3 & 4", "Chapter 5:1-20", "Chapter 2 of the Book of Ruth". The book must be named right next to the phrase, with only punctuation between ("Gospel of Mark - Chapter 1"); a book further away is usually something else ("Acts of Kindness, Chapter 2"). A chapter "of" something that isn't a Bible book is that work's chapter and is skipped ("Mark: Chapter 3 of Mere Christianity"). Only full book names count ("Mark", "1 John", "Song of Solomon"), never abbreviations, since "is" or "am" in a title would otherwise read as Isaiah or Amos, and a name's words must be joined by spaces, so "Episode 1 - John" is John, not 1 John. A title with a chapter but no book next to it ("Chapter 3: Gleaning") takes the book the playlist's title names, when it names exactly one.
+- **Only playlists read chapter phrases.** Step 1 (§5.3) for pasted links and website pages doesn't: in a playlist, the series makes "Chapter 3" very likely a Bible chapter, while in a single title it often isn't. So a single pasted LUMO video link gets no passage from its title.
+- **Importing** sends each video through the normal link import (§5.8), carrying the title, description, thumbnail and channel the API already gave, so the worker doesn't preview the link again. Items are marked `origin: { kind: "playlist", playlistId }`. A video that was matched is saved with step 1 already done (`classification.status = "done"`), because the match may have used the playlist's title, which the editor won't have when it would otherwise redo step 1. An unmatched video goes through the usual step 1 (which also reads its description) and can be sent to the AI.
+
+### 5.7.2 Following an RSS or Atom feed
+
+**Short answer:** the owner pastes a feed's address (a podcast, blog or video channel). The worker remembers it, checks it about every hour, and imports entries it hasn't seen before. Each feed has its own auto-publish setting: _Wait for my review_, or _Publish when a passage is found_, which publishes an entry by itself as soon as its title, description or full text names at least one Bible passage, and leaves the rest for review.
+
+Before: a ministry that posts a sermon every week had to paste each new link into the editor. After: they follow their podcast feed once; on Sunday afternoon the new episode lands in the library, and if its notes say "John 10:1-18", it's already in Discover on John 10.
+
+**Adding a feed.** The editor looks the feed up first (`GET /feeds/lookup?url=`), showing its name, how many entries it holds and how many are already in the library. The owner picks the auto-publish setting, an optional category for new entries, and whether to also import what the feed holds now or only what it publishes from here on. `POST /feeds` sends the entry links not to import (`skipUrls`: the ones already in the library, or all of them); the worker records them as seen and checks the feed straight away.
+
+**Seeing and managing feeds.** The editor's _RSS feeds_ section lists the library's feeds (`GET /feeds?contentRecordName=`) with when each was last checked, why a check failed, what the latest import added and published, and whether it's paused. Each row changes its settings in place (`POST /feeds/{id}`), checks now (`POST /feeds/{id}/check`), or stops following (`POST /feeds/{id}/remove`; items it added stay). Anyone who may change the library may manage its feeds. At most 20 feeds per library.
+
+**Checking** (`src/feeds/`). The scheduled job (every 15 minutes) takes the feeds that are due (up to 500 per run), moves each one's next check an hour on, and sends them to be checked **ten to a queue message** (`{ kind: "feed", feedIds }`). One message per feed would make hourly checks expensive: each message costs about 3 of Cloudflare Queues' free 10,000 daily operations (§5.8), so a feed alone would use about 72 a day, and some 140 feeds would use up the day's allowance that imports need too. Ten to a message brings that to about 7 a day per feed. A message checks its feeds one after another; a feed that fails unexpectedly is logged and checked again at its next time, without holding up the others. Starting an import is the heavy part (dozens of database writes), so once one feed in a batch starts one, the rest go on in a fresh message, which keeps each run inside the worker's per-run limits. "Check now" and a newly added feed send a message of their own. The check downloads the feed with `If-None-Match` / `If-Modified-Since`, so an unchanged feed costs one small request; reads RSS 2.0, RSS 1.0 and Atom (`parse.ts`, plain pattern matching like the page extractor); and compares each entry's normalized link (its guid when it has no link) with the feed's `feed_entries` rows. New entries, at most 200 per check (the rest come at the next), become a **feed import**: an ordinary links import (`import_jobs.kind = 'feed'`) whose items carry their details from the feed, so nothing is previewed. A failing check is noted on the feed and the next one waits longer (1, 2, 4 … hours, at most a day).
+
+**Passages and auto-publish.** Step 1 (§5.3) runs in the worker at check time over the entry's title, description and full text (`content:encoded` / Atom `content`), the way website pages are read. That's what lets a feed publish while no editor is open. An item saved published records its chapter keys on its row (`import_items.publish_keys`); when the feed import ends, the worker rebuilds those chapters once through `LibraryWriter`. If that fails, the keys are kept on the feed (`pending_publish`) and tried again with its next import or the owner's next sign-in. The library-wide AI auto-publish setting (§5.5) is separate and unchanged.
+
+**Feed imports run beside the owner's own.** They don't take the library's one import slot (the unique index skips rows with a `feed_id`), so a feed never blocks the owner from importing; instead each feed has at most one import at a time, and a check that finds one still running waits for the next. They don't write `importStatus`; their outcome is shown on the feed.
+
+**The credential, and why it must be kept fresh.** Checking needs to write to the library as its owner, and CasualOS only offers the owner's session key for that: record keys can write data but can't read the private items publishing rebuilds from (`getData` takes no record key). So unlike an import, a feed keeps the session key of the person who added it, encrypted, for as long as the feed exists. Two things end such a key: it expires (sessions last two weeks), and the app replaces its key about a week before that, which retires the old one. To keep feeds working, an app whose user has added feeds hands each new key to `POST /feeds/session` as soon as it has it (the editor remembers per user, in `localStorage`, which libraries they added feeds to, so no one else's key is sent), and opening the library does the same if one of their feeds is paused. That call gives the key to every feed they added, restarts any of their feed imports that paused, and checks paused feeds straight away. When CasualOS says a feed's key has ended (`FATAL_SESSION_ERROR_CODES`), the feed pauses (`paused_signin`) and its key is erased; the editor says whose sign-in is needed. In practice: a feed keeps working as long as the person who added it opens Seed Bible at least every two weeks. Removing a feed erases its key and cancels its import.
+
+**Entries an import didn't get to** (it expired after 7 days paused, or the queue refused it) are forgotten from `feed_entries`, so the next check offers them again, as long as the feed still lists them.
 
 ### 5.8 The import worker (Cloudflare)
 
@@ -519,7 +553,8 @@ CREATE TABLE import_jobs (
   session_key_enc BLOB,          -- encrypted; set to NULL as soon as the job stops
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL    -- created_at + 7 days
+  expires_at INTEGER NOT NULL,   -- created_at + 7 days
+  active_at INTEGER              -- when it last started a link (spots lost messages)
 );
 
 -- At most one active import per library.
@@ -534,6 +569,7 @@ CREATE TABLE import_items (
   state TEXT NOT NULL,           -- 'candidate' | 'queued' | 'running' | 'done' | 'failed'
   lease_until INTEGER,           -- set while 'running'
   attempts INTEGER NOT NULL DEFAULT 0,
+  retry_at INTEGER,              -- after a passing failure, when it may be tried again
   error TEXT,
   PRIMARY KEY (job_id, item_id)
 );
@@ -541,18 +577,23 @@ CREATE INDEX import_items_by_state ON import_items (job_id, state);
 ```
 
 - **Progress isn't stored as counters; it's counted from the rows:** `SELECT state, COUNT(*) FROM import_items WHERE job_id = ? GROUP BY state`. With nothing to keep in step, the numbers can't drift from what actually happened.
-- **Fair sharing** (proposal: 3 links at a time per import) is one statement. Before working on an item, the consumer moves it from `queued` to `running` with a lease 10 minutes out, but only if fewer than 3 of the job's items hold an unexpired lease:
+- **Fair sharing** (3 links at a time per import) is one statement. An import keeps one queue message per slot, and a message doesn't name a link: it moves the import's next ready link from `queued` to `running` with a lease 10 minutes out, but only if fewer than 3 of the job's items hold an unexpired lease:
 
   ```sql
-  UPDATE import_items SET state = 'running', lease_until = :leaseEnd, attempts = attempts + 1
-  WHERE job_id = :job AND item_id = :item AND state = 'queued'
+  UPDATE import_items SET state = 'running', lease_until = :leaseEnd, attempts = attempts + 1, retry_at = NULL
+  WHERE job_id = :job AND item_id = (
+      SELECT item_id FROM import_items
+      WHERE job_id = :job AND state = 'queued' AND (retry_at IS NULL OR retry_at <= :now)
+      ORDER BY rowid LIMIT 1)
     AND (SELECT COUNT(*) FROM import_items
          WHERE job_id = :job AND state = 'running' AND lease_until > :now) < 3;
   ```
 
-  If no row changed, the message is put back on the queue with a short delay. A consumer that crashes mid-link never releases its slot, but its lease runs out and the slot frees itself. That item is put back to `queued` by the cleanup job (below).
+  When the link is finished, the message sends one fresh message for the import, which takes the link after it. If no row changed because every slot is taken, the message is dropped: the links running will each carry the import on. If the only links left are waiting to be retried, it sends itself again, delayed until the soonest one is due. A consumer that crashes mid-link never releases its slot, but its lease runs out and the slot frees itself. That item is put back to `queued` by the cleanup job (below), which also sends a message to replace the one that died.
 
-- **Pause and cancel** are a `status` change. The consumer reads the job's status before claiming a slot, so messages still waiting on the queue are dropped (cancelled) or put back (paused) instead of being worked on.
+  _Why not one message per link?_ That was the first build: every link was queued up front, and a message that found the slots taken was re-sent 10 seconds later. With hundreds of links waiting, those re-sends used up Cloudflare Queues' free daily limit of 10,000 operations (each message costs about 3) within a single import. Now each link costs one message.
+
+- **Pause and cancel** are a `status` change. The consumer reads the job's status before claiming a slot, so messages still waiting on the queue are dropped instead of being worked on. Resuming sends the import new messages.
 - **Finishing.** After marking an item, the consumer checks whether any `queued` or `running` items remain. If none do, it moves the job to `done` with a conditional `UPDATE … WHERE status = 'running'`, so only one consumer wins. The winner erases the key, writes a short summary to the content record's `importStatus` entry ("1,969 imported, 31 failed"), and leaves the rows for the cleanup job.
 
 **D1's limit to keep in mind:** one database runs its writes one at a time. Each link costs about three small writes (claim, finish, and occasionally the finish check), so even hundreds of links a minute across all owners is light work. If we ever outgrow that, jobs can be spread over several databases by content record.
@@ -576,10 +617,10 @@ A narrower credential would be better than a full session key. CasualOS **record
 
 #### Reliability for large batches
 
-- **Retries.** A message that fails for a passing reason (a timeout, a 429 or 503, a server error) is retried with growing delays (Queue retry with delay). After 5 attempts it goes to a **dead-letter queue**, whose consumer marks the item `failed` with the reason, so nothing disappears silently.
-- **Idempotent.** Each message carries its `itemId`, chosen when the job is created, so a retry overwrites the same item instead of creating a duplicate. A message for an item that's already `done` is acknowledged and skipped.
+- **Retries.** A link that fails for a passing reason (a timeout, a 429 or 503, a server error) goes back to `queued` with a `retry_at` that grows with each attempt (30 seconds, doubling, at most 15 minutes), and the import carries on with other links meanwhile. After 5 attempts it's marked `failed` with the last reason, so nothing disappears silently. Attempts are counted on the item row, not by the queue, because the next message may take a different link. A pause for sign-in gives back the try it was on: the session ended, the link didn't fail. A message that fails unexpectedly is retried by the queue, and after 5 tries goes to a **dead-letter queue**; the links stay on their rows, and the cleanup job restarts the import if nothing else carries it on.
+- **Idempotent.** Each item's id is chosen when the job is created, so a retry overwrites the same item instead of creating a duplicate, and only `queued` items are ever claimed.
 - **Never clobbers the owner.** If the owner edited an item while it was queued (its `updatedAt` in the content record is newer than the job's start), the consumer skips it.
-- **Resumable.** The item rows say exactly what's left, so resuming re-queues only the `queued` items.
+- **Resumable.** The item rows say exactly what's left, so resuming sends new messages that work through only the `queued` items.
 - **Fair.** Each job has its own slots (above), so one owner's 10,000-link import doesn't starve another owner's 20.
 - **Limits.** Cap a single import (proposal: 10,000 links). The unique index allows only one active import per content record.
 
@@ -587,7 +628,8 @@ A narrower credential would be better than a full session key. CasualOS **record
 
 A scheduled worker (a Cron Trigger, proposal: every 15 minutes):
 
-- Puts `running` items whose lease has expired back to `queued` and re-sends their messages.
+- Puts `running` items whose lease has expired back to `queued`, and sends a message for each, replacing the ones that died with their consumers. A dying consumer counts as one of the link's tries: after 5, the link is marked `failed` (`worker_stopped`) instead, since the page itself may be what stops the consumer, and the import finishes if that was its last link.
+- Restarts a running import that has links waiting, none running, and hasn't started one in 20 minutes (`import_jobs.active_at`): its messages were lost, say because the queue refused sends after reaching its daily limit. 20 minutes is longer than the longest wait before a retry, so an import whose links are all waiting to be retried isn't mistaken for one.
 - Expires `running` and `paused_signin` jobs past `expires_at`: sets them to `expired`, erases the key, and writes the summary to `importStatus`. A website lookup `awaiting_pick` never expires; it waits for the owner, who can pick or cancel whenever they come back.
 - Gives up on a website lookup still `listing` a day after it started (it normally takes minutes, so its remaining lookups have nothing running them): those lookups are marked failed and the owner is offered the pages found so far, with the usual note that some may be missing.
 - Deletes finished jobs and their item rows 30 days after they end. The lasting record is the `importStatus` entry and the items themselves, both in the content record.
@@ -628,7 +670,11 @@ discover: async ({ book, chapter }) => {
     reference: entry.reference,
     author: entry.author,
     image: entry.image,
-    onClick: () => openContentModal(entry), // PlaylistLinkContent, like default-content-extension
+    // Core opens it: a video plays in the reader, anything else in a pop-up.
+    media: {
+      url: entry.mediaUrl ?? entry.url,
+      playInline: entry.playInline, // whether it's a video is read from the URL
+    },
   }));
 };
 ```
@@ -652,7 +698,8 @@ A new **"Content"** section in `CustomizationEditPane`, next to Branding and Ext
 4. **Import progress:** read from the worker ("Importing 1,240 of 2,000 · 31 failed"), with Cancel, and a "Sign in again to continue" prompt if the job paused on an expired session. Closing the editor doesn't stop it.
 5. **Items list:** filter tabs _Needs review · Published · Failed_. Each row: thumbnail, title, author, category chips, reference chips (low-confidence ones outlined), Edit / Re-classify / Delete. Bulk "Publish reviewed".
 6. **Coverage:** "Content on 214 of 1,189 chapters", with **Show by book**: each of the 66 books as a row of chapter squares (filled where there's content, with the item count on hover), and **Only books with gaps** to hide books that are fully covered. Useful for ministries filling gaps.
-7. **Maintenance:** "Rebuild index" (§5.6, runs on the worker) for recovery, "Cleanup titles" (§5.7) to take site names off titles imported earlier, and **Delete library**, which deletes the content record.
+7. **RSS feeds:** the library's feeds with their state and settings, and a form to follow another (§5.7.2).
+8. **Maintenance:** "Rebuild index" (§5.6, runs on the worker) for recovery, "Cleanup titles" (§5.7) to take site names off titles imported earlier, and **Delete library**, which deletes the content record.
 
 All new strings go into `en.json` only.
 
@@ -676,7 +723,7 @@ Following the repo's testing rules (mock only `OsManager`/CasualOS, test behavio
 - **`linkMetadata`** (worker, mock the CasualOS client's `getLinkPreview`): URL normalization dedupes `youtu.be` / `youtube.com/watch` / tracking params; a preview that fails or returns null yields `needs_review` with an empty title, not a lost item; new items inherit the manifest's `defaultAuthor`.
 - **Discover provider** (mock `os.getData`): manifest says empty → no `getData` call; missing record or failed read → `[]` and other providers still answer; results carry the right `contentType` and `verses`; switching Customization unregisters the provider and its content types.
 - **Worker authentication and key handling** (CasualOS client mocked): a missing or malformed key → 401; `getUserInfo` failing → 401; a key for a user who can't write the content record → 403; the key never appears in a queue message or log line; a `session_expired` during processing pauses the job instead of retrying, and `resume` with a new key carries on from where it stopped; a `server_error` is retried, not treated as a dead session.
-- **Worker queue and D1** (run in the Workers runtime with `@cloudflare/vitest-pool-workers`, which provides a real local D1): a retried message overwrites the same item, no duplicate; after 5 failures the item ends up `failed` with its reason; an item the owner edited after queueing is skipped; cancelling stops further messages; a fourth item can't claim a slot while three leases are live, and can once one expires; many items finishing at once mark the job `done` exactly once and write one summary; progress counts match the item rows; starting a second import for the same library is refused.
+- **Worker queue and D1** (run in the Workers runtime with `@cloudflare/vitest-pool-workers`, which provides a real local D1): a retried message overwrites the same item, no duplicate; after 5 failures the item ends up `failed` with its reason; an item the owner edited after queueing is skipped; cancelling stops further messages; a fourth item can't claim a slot while three leases are live, and can once one expires; an import keeps one message per slot rather than one per link; retries wait longer each time without holding up other links; an import whose messages were lost is restarted by cleanup; many items finishing at once mark the job `done` exactly once and write one summary; progress counts match the item rows; starting a second import for the same library is refused.
 - **Cleanup**: expired leases go back to `queued`; a paused job past `expires_at` becomes `expired` with its key erased; old rows are deleted.
 - **`LibraryWriter`**: concurrent publish requests for overlapping chapters produce the same chapter entries as running them one after another.
 - **Site import (worker)**, with recorded index responses and a small WARC fixture, no live network: pages across index result pages are all collected; the newest capture wins and identical `digest`s collapse; include/exclude and default noise filters apply; URLs already in the library are skipped; a WARC record parses to the right HTML, including non-UTF-8 pages; extraction finds the title, main text and an embedded YouTube iframe; a 503 from the index is retried with backoff, not reported as "no pages"; a site with zero captures returns a clear "not in the archive" result; the job cap is enforced.

@@ -1,3 +1,5 @@
+import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
+import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./BibleSelector.inline.css";
 import "./BibleSelector.css";
 import {
@@ -42,13 +44,14 @@ import {
 } from "../../managers/OfflineTranslationsManager";
 import { downloadTranslationWithToast } from "../OfflineDownloadPrompt/downloadTranslationWithToast";
 import type { TutorialManager } from "../../managers/TutorialManager";
-import { Spinner } from "../Spinner/Spinner";
 import { useEffect, useRef, useState, useCallback } from "preact/hooks";
 import type { AppState } from "../../managers/SeedBibleStateManager";
 import { toShareableUrl } from "../../app/publicLinks";
 import { SearchBar as SearchField } from "../SearchBar/SearchBar";
 import { CloseButton } from "../CloseButton/CloseButton";
 import { Button } from "../Button/Button";
+import { Select } from "../Select/Select";
+import { TextInput } from "../TextField/TextField";
 import { IconButton } from "../IconButton/IconButton";
 
 /**
@@ -189,6 +192,9 @@ export function BibleSelector(props: BibleSelectorProps) {
         style={
           tourStepId && !glowing ? { background: "rgba(0,0,0,0.6)" } : undefined
         }
+        // Desktop hides the closed panel only with opacity:0, so its controls
+        // would otherwise still take Tab focus.
+        inert={!isOpen}
       >
         <div
           onClick={(event: Event) => {
@@ -346,34 +352,33 @@ const SearchBar = (props: {
                     : undefined
                 }
               >
-                <select
-                  value={selectedTestament.value}
-                  onChange={(e) => {
-                    selectedTestament.value = Number(
-                      (e.target as HTMLSelectElement).value
-                    );
+                <Select
+                  size="sm"
+                  aria-label={t("testament", { defaultValue: "Testament" })}
+                  value={String(selectedTestament.value)}
+                  onValueChange={(value) => {
+                    selectedTestament.value = Number(value);
                   }}
-                  class="dropdown-select"
                 >
-                  <option value={2} class="dropdown-option">
+                  <option value={2}>
                     {t("allBooks", { defaultValue: "All Books" })}
                   </option>
-                  <option value={0} class="dropdown-option">
+                  <option value={0}>
                     {!isMobile.value
                       ? t("old-testament", { defaultValue: "Old Testament" })
                       : t("old-testament_short", { defaultValue: "OT" })}
                   </option>
-                  <option value={1} class="dropdown-option">
+                  <option value={1}>
                     {!isMobile.value
                       ? t("new-testament", { defaultValue: "New Testament" })
                       : t("new-testament_short", { defaultValue: "NT" })}
                   </option>
                   {apocryphaAvailable.value && (
-                    <option value={3} class="dropdown-option">
+                    <option value={3}>
                       {t("apocrypha", { defaultValue: "Apocrypha" })}
                     </option>
                   )}
-                </select>
+                </Select>
               </div>
             </>
           )}
@@ -437,10 +442,9 @@ const BooksStatusMessage = (props: {
 
   if (booksStatus.value === "loading") {
     return (
-      <p className="sb-selector-status sb-selector-status--loading">
-        <Spinner />
+      <LoadingStatus className="sb-selector-status sb-selector-status--loading">
         {t("loading-books", { defaultValue: "Loading books…" })}
-      </p>
+      </LoadingStatus>
     );
   }
 
@@ -490,13 +494,12 @@ const TranslationListStatus = (props: {
     const name = translation?.shortName ?? load.translationId;
     if (load.status === "loading") {
       return (
-        <p className="sb-selector-status sb-selector-status--loading">
-          <Spinner />
+        <LoadingStatus className="sb-selector-status sb-selector-status--loading">
           {t("loading-translation", {
             defaultValue: "Loading {{name}}…",
             name,
           })}
-        </p>
+        </LoadingStatus>
       );
     }
     return (
@@ -527,12 +530,11 @@ const TranslationListStatus = (props: {
 
   if (catalogStatus.value === "loading") {
     return (
-      <p className="sb-selector-status sb-selector-status--loading">
-        <Spinner />
+      <LoadingStatus className="sb-selector-status sb-selector-status--loading">
         {t("loading-translations", {
           defaultValue: "Loading translations…",
         })}
-      </p>
+      </LoadingStatus>
     );
   }
 
@@ -1312,25 +1314,26 @@ const OfflineTranslationControls = (props: {
             });
 
     return (
-      <button
-        type="button"
-        class="sb-offline-btn downloading flex-center"
-        title={label}
-        aria-label={label}
-        onClick={(e: MouseEvent) => {
-          e.stopPropagation();
-          offline.cancelDownload(translation.id);
-        }}
-      >
-        <span
-          class={`sb-offline-progress${percent === null ? " indeterminate" : ""}`}
-          style={{ "--sb-offline-progress": `${percent ?? 0}%` }}
+      <TooltipTrigger>
+        <button
+          type="button"
+          class="sb-offline-btn downloading flex-center"
+          aria-label={label}
+          onClick={(e: MouseEvent) => {
+            e.stopPropagation();
+            offline.cancelDownload(translation.id);
+          }}
         >
-          {percent !== null && (
-            <span class="sb-offline-progress-label">{percent}</span>
-          )}
-        </span>
-      </button>
+          <span
+            class={`sb-offline-progress${percent === null ? " indeterminate" : ""}`}
+            style={{ "--sb-offline-progress": `${percent ?? 0}%` }}
+          >
+            {percent !== null && (
+              <span class="sb-offline-progress-label">{percent}</span>
+            )}
+          </span>
+        </button>
+      </TooltipTrigger>
     );
   }
 
@@ -1360,55 +1363,58 @@ const OfflineTranslationControls = (props: {
   return (
     <>
       {summary?.updateAvailable && (
-        <button
-          type="button"
-          class="sb-offline-btn update flex-center"
-          title={updateLabel}
-          aria-label={updateLabel}
-          onClick={(e: MouseEvent) => {
-            e.stopPropagation();
-            void startDownload();
-          }}
-        >
-          <span class="material-symbols-outlined" aria-hidden="true">
-            sync
-          </span>
-        </button>
+        <TooltipTrigger>
+          <button
+            type="button"
+            class="sb-offline-btn update flex-center"
+            aria-label={updateLabel}
+            onClick={(e: MouseEvent) => {
+              e.stopPropagation();
+              void startDownload();
+            }}
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">
+              sync
+            </span>
+          </button>
+        </TooltipTrigger>
       )}
       {summary ? (
-        <button
-          type="button"
-          ref={buttonRef}
-          class="sb-offline-btn downloaded flex-center"
-          style={highlightStyle}
-          title={downloadedLabel}
-          aria-label={downloadedLabel}
-          onClick={(e: MouseEvent) => {
-            e.stopPropagation();
-            pendingOfflineDelete.value = translation;
-          }}
-        >
-          <span class="material-symbols-outlined" aria-hidden="true">
-            offline_pin
-          </span>
-        </button>
+        <TooltipTrigger>
+          <button
+            type="button"
+            ref={buttonRef}
+            class="sb-offline-btn downloaded flex-center"
+            style={highlightStyle}
+            aria-label={downloadedLabel}
+            onClick={(e: MouseEvent) => {
+              e.stopPropagation();
+              pendingOfflineDelete.value = translation;
+            }}
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">
+              offline_pin
+            </span>
+          </button>
+        </TooltipTrigger>
       ) : (
-        <button
-          type="button"
-          ref={buttonRef}
-          class={`sb-offline-btn flex-center${error ? " has-error" : ""}`}
-          style={highlightStyle}
-          title={downloadTitle}
-          aria-label={downloadTitle}
-          onClick={(e: MouseEvent) => {
-            e.stopPropagation();
-            void startDownload();
-          }}
-        >
-          <span class="material-symbols-outlined" aria-hidden="true">
-            download
-          </span>
-        </button>
+        <TooltipTrigger>
+          <button
+            type="button"
+            ref={buttonRef}
+            class={`sb-offline-btn flex-center${error ? " has-error" : ""}`}
+            style={highlightStyle}
+            aria-label={downloadTitle}
+            onClick={(e: MouseEvent) => {
+              e.stopPropagation();
+              void startDownload();
+            }}
+          >
+            <span class="material-symbols-outlined" aria-hidden="true">
+              download
+            </span>
+          </button>
+        </TooltipTrigger>
       )}
     </>
   );
@@ -1836,12 +1842,13 @@ const CustomTranslation = (props: {
     <div class="custom-translation-container flex-col-gap-md">
       <div class="custom-tr-api flex-col-gap-md">
         <div class="custom-tr-in-con flex-start-center-gap-sm">
-          <input
+          <TextInput
             value={inputValue.value}
-            onChange={(e) => {
-              inputValue.value = (e.target as HTMLInputElement).value;
+            onValueInput={(url) => {
+              inputValue.value = url;
             }}
             class="custom-tr-in"
+            aria-label={t("enter-url", { defaultValue: "Enter URL" })}
             placeholder={t("enter-url", { defaultValue: "Enter URL" })}
           />
           <button
