@@ -567,6 +567,107 @@ describe("createYourContentManager", () => {
       expect(consoleError).toHaveBeenCalled();
     });
 
+    // Offline, every search and every reopen would otherwise send the same
+    // failing fetches again, and hold the results behind "searching" each time.
+    it("doesn't fetch a chapter that failed again on a later search or load", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { manager, getTranslationBookChapter } = createManager({
+        highlights: [highlight("JHN", 1)],
+        chapterError: new Error("offline"),
+      });
+      await manager.load();
+      await manager.readHighlightVerseText();
+
+      await manager.load({ force: true });
+      await manager.readHighlightVerseText();
+      await flushPromises();
+
+      expect(getTranslationBookChapter).toHaveBeenCalledTimes(1);
+      expect(manager.isReadingHighlightVerseText.value).toBe(false);
+    });
+
+    it("still reads a new highlight's chapter after another chapter failed", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const highlights = [highlight("JHN", 1)];
+      const { manager, getTranslationBookChapter } = createManager({
+        highlights,
+        verseWords: { "ROM/1/2": "the power of God" },
+      });
+      getTranslationBookChapter.mockImplementationOnce(async () => {
+        throw new Error("offline");
+      });
+      await manager.load();
+      await manager.readHighlightVerseText();
+
+      highlights.push(highlight("ROM", 2));
+      await manager.load({ force: true });
+
+      await vi.waitFor(() =>
+        expect([...manager.highlightVerseText.value.values()]).toEqual([
+          "the power of God",
+        ])
+      );
+      expect(
+        getTranslationBookChapter.mock.calls.map(([, book]) => book)
+      ).toEqual(["JHN", "ROM"]);
+    });
+
+    it("tries a chapter that failed offline again once the connection comes back", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { manager, online, getTranslationBookChapter } = createManager({
+        highlights: [highlight("JHN", 1)],
+        verseWords: { "JHN/1/1": "In the beginning was the Word" },
+        offline: true,
+      });
+      getTranslationBookChapter.mockImplementationOnce(async () => {
+        throw new Error("offline");
+      });
+      await manager.load();
+      await manager.readHighlightVerseText();
+      expect(manager.highlightVerseText.value.size).toBe(0);
+
+      online.annotations.value = true;
+      online.highlights.value = true;
+
+      await vi.waitFor(() =>
+        expect([...manager.highlightVerseText.value.values()]).toEqual([
+          "In the beginning was the Word",
+        ])
+      );
+    });
+
+    it("tries again a chapter whose read was still failing when the connection came back", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      let openGate = () => {};
+      const gate = new Promise<void>((resolve) => {
+        openGate = resolve;
+      });
+      const { manager, online, getTranslationBookChapter } = createManager({
+        highlights: [highlight("JHN", 1)],
+        verseWords: { "JHN/1/1": "In the beginning was the Word" },
+        offline: true,
+      });
+      getTranslationBookChapter.mockImplementationOnce(async () => {
+        await gate;
+        throw new Error("offline");
+      });
+      await manager.load();
+      const reading = manager.readHighlightVerseText();
+
+      online.annotations.value = true;
+      online.highlights.value = true;
+      await vi.waitFor(() => expect(manager.source.value).toBe("account"));
+      openGate();
+      await reading;
+
+      await vi.waitFor(() =>
+        expect([...manager.highlightVerseText.value.values()]).toEqual([
+          "In the beginning was the Word",
+        ])
+      );
+      expect(getTranslationBookChapter).toHaveBeenCalledTimes(2);
+    });
+
     // Every open reloads, and so do an adoption and the connection coming
     // back; a highlight one of those brings in must be findable by its words
     // without the search being cleared and typed again.

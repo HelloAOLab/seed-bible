@@ -113,9 +113,11 @@ export interface YourContentManager {
    * are taken from cache without a request. Results land as each batch
    * arrives rather than all at the end, so a search sharpens as it goes.
    * Idempotent: a second call while the first is running joins it, and a
-   * highlight already read is not read again. Once it has been called, every
-   * later load reads the highlights it brought that have no wording yet, so
-   * one that arrives after the first search is found by its words too.
+   * highlight already read is not read again. One whose chapter failed to
+   * load is tried again only once the connection comes back. Once it has been
+   * called, every later load reads the highlights it brought that have no
+   * wording yet, so one that arrives after the first search is found by its
+   * words too.
    */
   readHighlightVerseText: () => Promise<void>;
   /** True while {@link readHighlightVerseText} is still working. */
@@ -267,12 +269,24 @@ export function createYourContentManager(
   let verseTextWanted = false;
   /** A load replaced the highlights while a read was going over the old ones. */
   let verseTextStale = false;
+  /**
+   * Highlights already read, whether or not any wording came back. One whose
+   * chapter wouldn't load has no wording either, and without this every
+   * search and every reopen would fetch that chapter again.
+   */
+  let verseTextTried = new Set<string>();
+  /**
+   * Bumped when the connection comes back, so a read that started offline
+   * doesn't mark its failures as tried after they were meant to be retried.
+   */
+  let verseTextEpoch = 0;
 
   const highlightsWithoutText = (): StoredHighlight[] => {
     const read = verseText.peek();
-    return highlights
-      .peek()
-      .filter((stored) => !read.has(highlightKey(stored)));
+    return highlights.peek().filter((stored) => {
+      const key = highlightKey(stored);
+      return !read.has(key) && !verseTextTried.has(key);
+    });
   };
 
   /**
@@ -346,6 +360,7 @@ export function createYourContentManager(
     const pending = [...groups.values()];
     for (let i = 0; i < pending.length; i += CHAPTER_READ_BATCH) {
       const batch = pending.slice(i, i + CHAPTER_READ_BATCH);
+      const startedInEpoch = verseTextEpoch;
       const results = await Promise.all(
         batch.map((group) =>
           readChapterVerseText(group).catch((error) => {
@@ -358,6 +373,13 @@ export function createYourContentManager(
       );
       if (startedIn !== generation) {
         return;
+      }
+      if (startedInEpoch === verseTextEpoch) {
+        for (const group of batch) {
+          for (const stored of group) {
+            verseTextTried.add(highlightKey(stored));
+          }
+        }
       }
       const merged = new Map(verseText.value);
       for (const result of results) {
@@ -423,6 +445,7 @@ export function createYourContentManager(
     annotations.value = [];
     highlights.value = [];
     verseText.value = new Map();
+    verseTextTried = new Set();
     verseTextStale = false;
     verseTextRun = null;
     isReadingVerseText.value = false;
@@ -461,6 +484,11 @@ export function createYourContentManager(
     const online = isOnline();
     const cameBack = online && !wasOnline;
     wasOnline = online;
+    if (cameBack) {
+      // Chapters that failed offline can load now, for any account or none.
+      verseTextEpoch++;
+      verseTextTried = new Set();
+    }
     if (!cameBack || status.peek() === "idle" || !login.userId.peek()) {
       return;
     }
