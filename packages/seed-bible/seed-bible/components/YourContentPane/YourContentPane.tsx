@@ -45,6 +45,7 @@ import type { Bookmark } from "../../managers/BookmarksManager";
 import {
   openSaveModalForLocation,
   openSaveModalForPlaylist,
+  runSaveChange,
 } from "../Tabs/Tabs";
 import {
   BookmarkGlyph,
@@ -611,7 +612,13 @@ function SaveCard(props: {
         {inOtherFolders ? (
           <ContextMenuItem
             onClick={() =>
-              void state.saves.removeSaveFromCategory(save.id, props.folder)
+              runSaveChange(
+                state,
+                state.saves.removeSaveFromCategory(save.id, props.folder),
+                t("remove-from-folder-failed", {
+                  defaultValue: "Couldn't remove it from the folder.",
+                })
+              )
             }
           >
             <MaterialIcon

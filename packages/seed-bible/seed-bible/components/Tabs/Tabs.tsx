@@ -1212,6 +1212,22 @@ export function SaveStarIcon(props: {
 }
 
 /**
+ * Runs a saves change nothing waits on, and tells the user when it couldn't be
+ * kept (offline in a browser with no device storage, say) instead of leaving
+ * it to fail unseen.
+ */
+export function runSaveChange(
+  state: SeedBibleState,
+  change: Promise<unknown>,
+  failureMessage: string
+): void {
+  change.catch((error: unknown) => {
+    console.warn("Failed to change saves:", error);
+    state.app.toast(failureMessage);
+  });
+}
+
+/**
  * Label for a chapter-save button. Says which of the two things pressing it
  * does, which also carries the star's fill state to a screen reader.
  */
@@ -1781,6 +1797,11 @@ function SaveCategoryPickerContent(props: {
     try {
       await saves.removeSave(saveId);
       onClose();
+    } catch (error) {
+      console.warn("Failed to remove save:", error);
+      state.app.toast(
+        t("delete-save-failed", { defaultValue: "Couldn't delete the save." })
+      );
     } finally {
       isSaving.value = false;
     }
@@ -2073,7 +2094,17 @@ function RemoveSaveMenuItem(props: {
     <ContextMenuItem
       className="sb-tab-menu-item"
       onClick={() => {
-        void state.saves.removeSaveFromCategory(save.id, folderName);
+        runSaveChange(
+          state,
+          state.saves.removeSaveFromCategory(save.id, folderName),
+          inOtherFolders
+            ? t("remove-from-folder-failed", {
+                defaultValue: "Couldn't remove it from the folder.",
+              })
+            : t("delete-save-failed", {
+                defaultValue: "Couldn't delete the save.",
+              })
+        );
       }}
     >
       <MaterialIcon className="sb-context-menu-item-icon" aria-hidden="true">
@@ -2246,7 +2277,11 @@ function SavesSection(props: SavesSectionProps) {
     renamingCategory.value = null;
     renameValue.value = "";
     if (!next || next === oldName) return;
-    void saves.renameCategory(oldName, next);
+    runSaveChange(
+      state,
+      saves.renameCategory(oldName, next),
+      t("save-failed", { defaultValue: "Couldn't save. Please try again." })
+    );
   };
 
   return (
@@ -2688,7 +2723,11 @@ export function Tabs(props: TabsProps) {
       while (existing.has(name)) {
         name = `${base} ${n++}`;
       }
-      void saves.createCategory(name);
+      runSaveChange(
+        state,
+        saves.createCategory(name),
+        t("save-failed", { defaultValue: "Couldn't save. Please try again." })
+      );
     };
 
     return (

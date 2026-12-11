@@ -278,6 +278,95 @@ describe("BookmarksManager", () => {
     }
   });
 
+  it("rejects an invalid bookmark without giving up on the device's storage", async () => {
+    const manager = createManager();
+    await flushPromises();
+
+    await expect(
+      manager.createBookmark(
+        { name: "Broken", colorId: "red" },
+        { ...GEN_10, chapterNumber: 0 }
+      )
+    ).rejects.toThrow();
+
+    // Device storage still works, so a change made offline is kept.
+    goOffline();
+    try {
+      const created = await manager.createBookmark(
+        { name: "Flight", colorId: "blue" },
+        PSA_23
+      );
+      expect(created).not.toBeNull();
+      expect(manager.bookmarks.value).toEqual([created]);
+    } finally {
+      window.dispatchEvent(new Event("online"));
+    }
+  });
+
+  it("refuses offline changes where the browser has no device storage", async () => {
+    // jsdom has no IndexedDB, so with no store passed in, bookmarks live in
+    // memory.
+    const manager = createBookmarksManager(os, login);
+    managers.push(manager);
+    await flushPromises();
+
+    goOffline();
+    try {
+      // Memory is gone when the tab closes, so the bookmark would look kept
+      // and then vanish before it could reach the server.
+      await expect(
+        manager.createBookmark({ name: "Flight", colorId: "blue" }, PSA_23)
+      ).rejects.toThrow();
+      expect(manager.bookmarks.value).toEqual([]);
+    } finally {
+      window.dispatchEvent(new Event("online"));
+    }
+  });
+
+  it("keeps a change on the device without waiting for a stalled reconnect", async () => {
+    records = { readingBookmarks: { bookmarks: [aBookmark()] } };
+    const manager = createManager();
+    await flushPromises();
+
+    // Back online on a connection that never answers (a captive portal).
+    getDataMock.mockImplementation(() => new Promise(() => {}));
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+
+    let moved = false;
+    void manager.moveBookmark("bm-1", EXO_3).then(() => {
+      moved = true;
+    });
+    await flushPromises();
+
+    expect(moved).toBe(true);
+    expect(manager.bookmarks.value[0]).toMatchObject(EXO_3);
+  });
+
+  it("doesn't let a load that never finishes hold up the reload when the connection comes back", async () => {
+    records = { readingBookmarks: { bookmarks: [aBookmark({ id: "a" })] } };
+    const manager = createManager();
+    await flushPromises();
+    // Back online through a sign-in page that never answers.
+    getDataMock.mockImplementation(() => new Promise(() => {}));
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+    await flushPromises();
+
+    // The real connection returns, and another device added one meanwhile.
+    records = {
+      readingBookmarks: {
+        bookmarks: [aBookmark({ id: "a" }), aBookmark({ id: "b" })],
+      },
+    };
+    serveRecords();
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+    await settle(manager);
+
+    expect(manager.bookmarks.value.map((b) => b.id).sort()).toEqual(["a", "b"]);
+  });
+
   it("shows another device's changes alongside a change the server refused", async () => {
     const a = aBookmark({ id: "a" });
     const b = aBookmark({ id: "b" });

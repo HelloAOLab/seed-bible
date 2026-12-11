@@ -415,6 +415,13 @@ export function createBookmarksManager(
   };
 
   const ensureLoaded = async (): Promise<boolean> => {
+    // Already showing this user's list (from the device or the server): a
+    // change can go straight on top of it. Waiting for a reload here would
+    // hold every change on the network after each reconnect, and the reload
+    // already leaves a row changed since it started alone.
+    if (loadedOwner.value === peekOwner()) {
+      return true;
+    }
     const pending = loadPromise;
     if (pending) {
       await pending;
@@ -486,18 +493,31 @@ export function createBookmarksManager(
         );
       }
       let outcome: { next: Bookmark[]; result: R } | null = null;
+      let invalid: { error: unknown } | null = null;
       await store.update(userId, STORAGE_ADDRESS, (row) => {
         if (peekOwner() !== userId) return undefined;
-        outcome = change(row?.payload?.bookmarks ?? []);
-        if (!outcome) return undefined;
-        // An empty signed-out list holds nothing to offer an account, so it
-        // goes rather than prompting the next sign-in about nothing.
-        if (signedOut && outcome.next.length === 0) return null;
+        let payload: BookmarksPayload;
+        try {
+          outcome = change(row?.payload?.bookmarks ?? []);
+          if (!outcome) return undefined;
+          // An empty signed-out list holds nothing to offer an account, so it
+          // goes rather than prompting the next sign-in about nothing.
+          if (signedOut && outcome.next.length === 0) return null;
+          payload = bookmarksPayloadSchema.parse({ bookmarks: outcome.next });
+        } catch (error) {
+          // Bad input (a bookmark the schema rejects), not a storage failure.
+          // Thrown out of here it would reject the store write, and the
+          // fallback would read that as broken storage and move bookmarks to
+          // memory for the rest of the session.
+          outcome = null;
+          invalid = { error };
+          return undefined;
+        }
         return pendingRow({
           owner: userId,
           address: STORAGE_ADDRESS,
           collection: STORAGE_ADDRESS,
-          payload: bookmarksPayloadSchema.parse({ bookmarks: outcome.next }),
+          payload,
           base: row?.base ?? null,
           // Strictly later than the row it replaces: the sync engine spots a
           // change made during a push by this stamp, and two changes inside
@@ -505,6 +525,8 @@ export function createBookmarksManager(
           updatedAtMs: Math.max(Date.now(), (row?.updatedAtMs ?? 0) + 1),
         });
       });
+      const failed = invalid as { error: unknown } | null;
+      if (failed) throw failed.error;
       const applied = outcome as { next: Bookmark[]; result: R } | null;
       if (!applied) return null;
       // A sign-out while the save finished has already emptied the screen; the
