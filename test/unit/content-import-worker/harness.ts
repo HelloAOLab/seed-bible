@@ -28,6 +28,7 @@ export function createTestD1(): D1Database & { sqlite: DatabaseSync } {
     "0003_index_blocks.sql",
     "0004_link_dispatch.sql",
     "0005_feeds.sql",
+    "0006_feed_audience.sql",
   ]) {
     sqlite.exec(readFileSync(path.join(MIGRATIONS, file), "utf-8"));
   }
@@ -90,7 +91,8 @@ export function createFakeCasualOS(
     options.records ?? new Map<string, Map<string, StoredEntry>>();
   const owners = new Map<string, string>();
   const sessions = new Map<string, { userId: string; live: boolean }>();
-  const previews = new Map<string, Record<string, string> | string>();
+  /** CasualOS's preview of each link, or the error code it answers with. */
+  const previews = new Map<string, Record<string, unknown> | string>();
   /** Procedure name → error code to answer the next N calls with. */
   const failures = new Map<string, { code: string; times: number }>();
   const calls: { procedure: string; input: Record<string, unknown> }[] = [];
@@ -451,6 +453,10 @@ interface FakePlaylistItem {
   /** Absent for a private or deleted video, as YouTube lists them. */
   channel?: string;
   privacy?: string;
+  /** The video's `defaultAudioLanguage`: the language spoken in it. */
+  audioLanguage?: string;
+  /** The video's `defaultLanguage`: the language of its title and description. */
+  language?: string;
 }
 
 /**
@@ -460,7 +466,13 @@ interface FakePlaylistItem {
 export function createFakeYouTube() {
   const playlists = new Map<
     string,
-    { title: string; channel: string; items: FakePlaylistItem[] }
+    {
+      title: string;
+      channel: string;
+      items: FakePlaylistItem[];
+      /** The playlist's `defaultLanguage`. */
+      language?: string;
+    }
   >();
   const pageSize = { value: 50 };
   /**
@@ -472,9 +484,13 @@ export function createFakeYouTube() {
     reason?: string;
     fromItem?: number;
     offline?: boolean;
+    /** Refuse only the `videos` endpoint, which gives the videos' languages. */
+    videos?: boolean;
   } = {};
   /** Item pages requested, by where each started. */
   const pagesServed: number[] = [];
+  /** The video ids each `videos` request asked about. */
+  const videoLookups: string[][] = [];
   const json = (body: unknown, status = 200) => Response.json(body, { status });
   const notFound = () =>
     json(
@@ -507,6 +523,9 @@ export function createFakeYouTube() {
                   title: playlist.title,
                   description: "",
                   channelTitle: playlist.channel,
+                  ...(playlist.language
+                    ? { defaultLanguage: playlist.language }
+                    : {}),
                 },
               },
             ]
@@ -550,10 +569,48 @@ export function createFakeYouTube() {
           : {}),
       });
     }
+    if (url.pathname === "/youtube/v3/videos") {
+      if (failure.videos) {
+        return json(
+          { error: { code: 403, errors: [{ reason: "quotaExceeded" }] } },
+          403
+        );
+      }
+      const ids = (url.searchParams.get("id") ?? "").split(",");
+      videoLookups.push(ids);
+      const videos = [...playlists.values()].flatMap((p) => p.items);
+      return json({
+        items: ids.flatMap((id) => {
+          const video = videos.find((v) => v.videoId === id);
+          return video
+            ? [
+                {
+                  id,
+                  snippet: {
+                    ...(video.audioLanguage
+                      ? { defaultAudioLanguage: video.audioLanguage }
+                      : {}),
+                    ...(video.language
+                      ? { defaultLanguage: video.language }
+                      : {}),
+                  },
+                },
+              ]
+            : [];
+        }),
+      });
+    }
     return json({}, 404);
   };
 
-  return { playlists, pageSize, failure, pagesServed, fetch: fetchImpl };
+  return {
+    playlists,
+    pageSize,
+    failure,
+    pagesServed,
+    videoLookups,
+    fetch: fetchImpl,
+  };
 }
 
 export type FakeYouTube = ReturnType<typeof createFakeYouTube>;
@@ -565,6 +622,8 @@ interface FakeCapture {
   status?: string;
   mime?: string;
   digest?: string;
+  /** What Common Crawl detected the text's languages to be, e.g. `"spa,eng"`. */
+  languages?: string;
   filename: string;
   offset: number;
   length: number;
@@ -655,6 +714,7 @@ export function createFakeCommonCrawl() {
       status?: string;
       mime?: string;
       contentType?: string;
+      languages?: string;
     } = {}
   ) => {
     const filename = `crawl-data/${crawlId}/segments/1/warc/part-00000.warc.gz`;
@@ -668,6 +728,7 @@ export function createFakeCommonCrawl() {
       status: options.status,
       mime: options.mime,
       digest: options.digest ?? `sha1:${url}`,
+      languages: options.languages,
       filename,
       offset: file.length,
       length: record.length,
@@ -700,6 +761,7 @@ export function createFakeCommonCrawl() {
           length: String(capture.length),
           offset: String(capture.offset),
           filename: capture.filename,
+          ...(capture.languages ? { languages: capture.languages } : {}),
         })}`,
       }))
       .sort((a, b) => (a.line < b.line ? -1 : a.line > b.line ? 1 : 0));

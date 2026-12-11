@@ -1129,6 +1129,7 @@ export function createSeedBibleState(
     customizations,
     discover,
     chats,
+    uiLanguage: i18n.language,
     // Set at build time; without it bulk import is off and publishing
     // happens in the browser.
     importService:

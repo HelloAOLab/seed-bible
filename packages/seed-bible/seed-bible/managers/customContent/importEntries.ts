@@ -10,6 +10,10 @@ export interface ImportEntry {
   categories?: string[];
   /** Passages as typed, e.g. "John 10:1-18; Psalm 23". */
   passages?: string;
+  /** The language it's in, as typed: "es", "Spanish" and "Español" all work. */
+  language?: string;
+  /** The Bible translation it's for, as typed: an id (`"BSB"`) or a short name. */
+  translation?: string;
 }
 
 export interface ParsedImport {
@@ -103,12 +107,14 @@ const COLUMNS: Record<keyof ImportEntry, string[]> = {
   author: ["author", "speaker"],
   categories: ["category", "categories"],
   passages: ["passages", "passage", "references", "verses", "scripture"],
+  language: ["language", "lang", "locale"],
+  translation: ["translation", "bible"],
 };
 
 /**
  * A spreadsheet export with a header row. Only a `url` (or `link`) column is
  * required; `title`, `description`, `author`, `categories` (separated by
- * `;`) and `passages` are used when present. Null when there's no link
+ * `;`), `passages`, `language` and `translation` are used when present. Null when there's no link
  * column to read.
  */
 export function parseImportCsv(text: string): ParsedImport | null {
@@ -145,6 +151,10 @@ export function parseImportCsv(text: string): ParsedImport | null {
       ...(cell(row, "author") ? { author: cell(row, "author") } : {}),
       ...(categories?.length ? { categories } : {}),
       ...(cell(row, "passages") ? { passages: cell(row, "passages") } : {}),
+      ...(cell(row, "language") ? { language: cell(row, "language") } : {}),
+      ...(cell(row, "translation")
+        ? { translation: cell(row, "translation") }
+        : {}),
     };
   });
   return dedupe(entries, []);

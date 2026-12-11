@@ -30,14 +30,16 @@ import {
 async function discoverContent(
   discover: DiscoverManager,
   book: string,
-  chapter: number
+  chapter: number,
+  /** The Bible translation being read, and the language it's in. */
+  translation = { id: "BSB", language: "eng" }
 ): Promise<DiscoverContentResult[]> {
   const results: DiscoverContentResult[] = [];
   for await (const batch of discover.discover({
-    translationId: "BSB",
+    translationId: translation.id,
     book,
     chapter,
-    language: "en",
+    language: translation.language,
   })) {
     if (batch.providerId.startsWith("custom-content:")) {
       results.push(
@@ -76,12 +78,14 @@ async function ownerWithLibrary(server: FakeRecordsServer) {
  */
 async function readerOf(
   server: FakeRecordsServer,
-  owner: { customizationRecord: string; customizationId: string }
+  owner: { customizationRecord: string; customizationId: string },
+  options: { uiLanguage?: string } = {}
 ) {
   const locator = `${owner.customizationRecord}.${owner.customizationId}`;
   const reader = createApp(server, {
     userId: null,
     href: `http://localhost/?customization=${locator}`,
+    uiLanguage: options.uiLanguage,
   });
   await reader.customizations.loadByLocator(locator);
   await waitForCondition(() =>
@@ -176,6 +180,212 @@ describe("CustomContentManager", () => {
         app.customizations.editingCustomization.value?.contentRecordName
       ).toBeUndefined();
       expect(app.customContent.status.value).toBe("closed");
+    });
+  });
+
+  describe("language", () => {
+    const SPANISH_BIBLE = { id: "spa_onbv", language: "spa" };
+
+    async function spanishSermon(
+      overrides: Parameters<typeof addSermon>[1] = {}
+    ) {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const saved = await addSermon(owner.customContent, {
+        title: "El Buen Pastor",
+        language: "es",
+        ...overrides,
+      });
+      return { server, owner, saved };
+    }
+
+    it("saves the language on the item and its chapter", async () => {
+      const { server, owner, saved } = await spanishSermon();
+
+      expect(saved.metadata).toEqual({ language: "es" });
+      const record = server.records.get(owner.customContent.recordName.value!)!;
+      const stored = record.get(contentItemAddress(saved.id))!
+        .data as ContentItem;
+      expect(stored.metadata?.language).toBe("es");
+      const chapter = record.get(contentChapterAddress("JHN", 10))!.data as {
+        entries: { language?: string }[];
+      };
+      expect(chapter.entries[0]?.language).toBe("es");
+    });
+
+    it("shows a Spanish item only to readers of Spanish", async () => {
+      const { server, owner } = await spanishSermon();
+
+      const english = await readerOf(server, owner);
+      expect(await discoverContent(english.discover, "JHN", 10)).toEqual([]);
+
+      const spanishBible = await readerOf(server, owner);
+      const results = await discoverContent(
+        spanishBible.discover,
+        "JHN",
+        10,
+        SPANISH_BIBLE
+      );
+      expect(results.map((r) => r.title)).toEqual(["El Buen Pastor"]);
+
+      // A Spanish-speaking reader using an English Bible still sees it.
+      const spanishApp = await readerOf(server, owner, {
+        uiLanguage: "es",
+      });
+      expect(
+        (await discoverContent(spanishApp.discover, "JHN", 10)).map(
+          (r) => r.title
+        )
+      ).toEqual(["El Buen Pastor"]);
+    });
+
+    it("shows an item set to always show to every reader", async () => {
+      const { server, owner, saved } = await spanishSermon({
+        filter: "always",
+      });
+
+      expect(saved.filter).toBe("always");
+      const english = await readerOf(server, owner);
+      expect(
+        (await discoverContent(english.discover, "JHN", 10)).map((r) => r.title)
+      ).toEqual(["El Buen Pastor"]);
+    });
+
+    it("shows an item with no language to every reader", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await addSermon(owner.customContent);
+
+      const reader = await readerOf(server, owner, {
+        uiLanguage: "fr",
+      });
+      expect(
+        await discoverContent(reader.discover, "JHN", 10, {
+          id: "fra_ncl",
+          language: "fra",
+        })
+      ).toHaveLength(1);
+    });
+
+    it("updates Discover when a published item's language or filter changes", async () => {
+      const { server, owner, saved } = await spanishSermon();
+
+      await owner.customContent.saveItem({ ...saved, filter: "always" });
+      const first = await readerOf(server, owner);
+      expect(await discoverContent(first.discover, "JHN", 10)).toHaveLength(1);
+
+      await owner.customContent.saveItem({
+        ...saved,
+        filter: "default",
+        language: "",
+      });
+      const stored = owner.customContent.items.value[0]!;
+      expect(stored.metadata).toBeUndefined();
+      expect(stored.filter).toBeUndefined();
+      const second = await readerOf(server, owner);
+      expect(await discoverContent(second.discover, "JHN", 10)).toHaveLength(1);
+    });
+
+    it("keeps the language and filter when an edit doesn't mention them", async () => {
+      const { owner, saved } = await spanishSermon({ filter: "always" });
+
+      const edited = await owner.customContent.saveItem({
+        url: saved.url,
+        id: saved.id,
+        title: "El Buen Pastor (2)",
+        description: saved.description,
+        categoryIds: [],
+        references: saved.references,
+      });
+      expect(edited.metadata).toEqual({ language: "es" });
+      expect(edited.filter).toBe("always");
+    });
+  });
+
+  describe("translation filter", () => {
+    async function bsbOnlySermon() {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const saved = await addSermon(owner.customContent, {
+        language: "en",
+        translation: "BSB",
+        filter: "translation",
+      });
+      return { server, owner, saved };
+    }
+
+    it("shows an item set to one translation only to readers of it", async () => {
+      const { server, owner, saved } = await bsbOnlySermon();
+      expect(saved.metadata).toEqual({ language: "en", translation: "BSB" });
+
+      const bsb = await readerOf(server, owner);
+      expect(await discoverContent(bsb.discover, "JHN", 10)).toHaveLength(1);
+
+      // Another English translation doesn't count...
+      const web = await readerOf(server, owner);
+      expect(
+        await discoverContent(web.discover, "JHN", 10, {
+          id: "ENGWEBP",
+          language: "eng",
+        })
+      ).toEqual([]);
+
+      // ...and a reader of BSB sees it whatever their app's language.
+      const spanishApp = await readerOf(server, owner, { uiLanguage: "es" });
+      expect(
+        await discoverContent(spanishApp.discover, "JHN", 10)
+      ).toHaveLength(1);
+    });
+
+    it("refuses a translation filter with no translation", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await expect(
+        addSermon(owner.customContent, { filter: "translation" })
+      ).rejects.toMatchObject({ code: "translation_required" });
+      expect(owner.customContent.items.value).toEqual([]);
+    });
+
+    it("drops the translation when the item goes back to its language", async () => {
+      const { server, owner, saved } = await bsbOnlySermon();
+
+      await owner.customContent.saveItem({
+        ...saved,
+        filter: "default",
+        translation: "",
+        language: "en",
+      });
+      expect(owner.customContent.items.value[0]!.metadata).toEqual({
+        language: "en",
+      });
+      const web = await readerOf(server, owner);
+      expect(
+        await discoverContent(web.discover, "JHN", 10, {
+          id: "ENGWEBP",
+          language: "eng",
+        })
+      ).toHaveLength(1);
+    });
+
+    it("still shows a chapter's other items when one has a filter this app doesn't know", async () => {
+      const { server, owner } = await bsbOnlySermon();
+      await addSermon(owner.customContent, {
+        url: "https://gracecommunity.org/sermons/door",
+        title: "I Am the Door",
+      });
+      const record = server.records.get(owner.customContent.recordName.value!)!;
+      const chapter = record.get(contentChapterAddress("JHN", 10))!;
+      const data = chapter.data as {
+        entries: { title: string; filter?: string }[];
+      };
+      // As a newer app might write it.
+      data.entries.find((e) => e.title === "The Good Shepherd")!.filter =
+        "some-future-filter";
+
+      const reader = await readerOf(server, owner);
+      expect(
+        (await discoverContent(reader.discover, "JHN", 10)).map((r) => r.title)
+      ).toEqual(["I Am the Door"]);
     });
   });
 

@@ -19,6 +19,8 @@ export interface ExtractedPage {
   mediaUrl?: string;
   /** What the site calls itself, for taking it off the title. */
   siteName?: string;
+  /** The language the page says it's in, as written (`"es-ES"`, `"en_US"`). */
+  language?: string;
   text: string;
 }
 
@@ -226,6 +228,7 @@ export function extractPage(html: string, url: string): ExtractedPage {
     }
   }
   const titleTag = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html)?.[1];
+  const language = pageLanguage(html, meta);
   const { text, region } = mainText(html);
 
   let mediaUrl: string | undefined;
@@ -278,6 +281,34 @@ export function extractPage(html: string, url: string): ExtractedPage {
     ...(image ? { image } : {}),
     ...(author ? { author } : {}),
     ...(mediaUrl ? { mediaUrl } : {}),
+    ...(language ? { language } : {}),
     text,
   };
+}
+
+/**
+ * The page's declared language: its `<html lang>`, then Open Graph's
+ * locale, then an old-style `content-language` header in a meta tag.
+ */
+function pageLanguage(
+  html: string,
+  meta: ReadonlyMap<string, string>
+): string | undefined {
+  const htmlTag = /<html\b[^>]*>/i.exec(html)?.[0];
+  const declared = htmlTag
+    ? (attributes(htmlTag).get("lang") ?? attributes(htmlTag).get("xml:lang"))
+    : undefined;
+  if (declared?.trim()) {
+    return declared.trim();
+  }
+  if (meta.get("og:locale")) {
+    return meta.get("og:locale");
+  }
+  for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const attrs = attributes(match[0]);
+    if (attrs.get("http-equiv")?.toLowerCase() === "content-language") {
+      return attrs.get("content")?.trim() || undefined;
+    }
+  }
+  return undefined;
 }

@@ -23,11 +23,15 @@ export interface FeedEntry {
   image?: string;
   author?: string;
   publishedAt?: number;
+  /** The language the entry or its feed declares, as written (e.g. "es-MX"). */
+  language?: string;
 }
 
 export interface ParsedFeed {
   title: string;
   siteUrl?: string;
+  /** The language the feed declares, as written. */
+  language?: string;
   entries: FeedEntry[];
 }
 
@@ -188,10 +192,22 @@ function parseDate(value: string | undefined): number | undefined {
   return Number.isFinite(time) ? time : undefined;
 }
 
+/**
+ * A declared language: an RSS `<language>` or `<dc:language>` element, or
+ * an `xml:lang` attribute on the element that opens `xml`.
+ */
+function declaredLanguage(xml: string, openTag: string): string | undefined {
+  return (
+    text(xml, "language", "dc:language") ??
+    (attribute(openTag, "xml:lang")?.trim() || undefined)
+  );
+}
+
 function parseEntry(
   xml: string,
   atom: boolean,
-  base?: string
+  base?: string,
+  language?: string
 ): FeedEntry | null {
   const descriptionHtml = xmlText(
     element(xml, atom ? "summary" : "description") ??
@@ -238,6 +254,7 @@ function parseEntry(
     ...(image ? { image } : {}),
     ...(author ? { author } : {}),
     ...(publishedAt !== undefined ? { publishedAt } : {}),
+    ...(language ? { language } : {}),
   };
 }
 
@@ -263,9 +280,20 @@ export function parseFeed(body: string, feedUrl: string): ParsedFeed {
   const siteUrl = atom
     ? atomLink(head, feedUrl)
     : httpUrl(text(head, "link"), feedUrl);
+  const rootTag = /<(feed|rss|rdf:RDF)\b[^>]*>/i.exec(head)?.[0] ?? "";
+  const channelTag = /<channel\b[^>]*>/i.exec(head)?.[0] ?? "";
+  const language =
+    declaredLanguage(head, rootTag) ??
+    (attribute(channelTag, "xml:lang")?.trim() || undefined);
   const entries: FeedEntry[] = [];
   for (const match of xml.matchAll(itemPattern)) {
-    const entry = parseEntry(match[1]!, atom, siteUrl ?? feedUrl);
+    const openTag = /^<[^>]*>/.exec(match[0])?.[0] ?? "";
+    const entry = parseEntry(
+      match[1]!,
+      atom,
+      siteUrl ?? feedUrl,
+      declaredLanguage(match[1]!, openTag) ?? language
+    );
     if (entry) {
       entries.push(entry);
     }
@@ -273,6 +301,7 @@ export function parseFeed(body: string, feedUrl: string): ParsedFeed {
   return {
     title: htmlToText(text(head, "title") ?? ""),
     ...(siteUrl ? { siteUrl } : {}),
+    ...(language ? { language } : {}),
     entries,
   };
 }

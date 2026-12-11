@@ -49,6 +49,8 @@ export interface LinkPreview {
   description?: string;
   imageUrl?: string;
   siteName?: string;
+  /** What the page says its language is, as written (`"es_ES"`, `"Spanish"`). */
+  language?: string;
 }
 
 /**
@@ -190,12 +192,29 @@ export function createCasualOSClient(
         description: text(result.description),
         imageUrl: text(result.imageUrl),
         siteName: text(result.siteName),
+        language: text(result.locale) ?? pageLanguageMeta(result.meta),
       };
     },
   };
 }
 
 export type CasualOSClient = ReturnType<typeof createCasualOSClient>;
+
+/** A `<meta name="language">` or `content-language` tag, from the preview's list of the page's meta tags. */
+function pageLanguageMeta(meta: unknown): string | undefined {
+  if (!meta || typeof meta !== "object") {
+    return undefined;
+  }
+  for (const name of ["language", "content-language", "dc.language"]) {
+    const value = Object.entries(meta).find(
+      ([key]) => key.toLowerCase() === name
+    )?.[1];
+    if (typeof value === "string" && value.trim()) {
+      return value.trim();
+    }
+  }
+  return undefined;
+}
 
 /** A CasualOS call that failed; `code` is CasualOS's error code. */
 export class CasualOSError extends Error {

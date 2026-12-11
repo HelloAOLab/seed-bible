@@ -34,12 +34,13 @@ interface Episode {
   description?: string;
 }
 
-function rss(episodes: Episode[]): string {
+function rss(episodes: Episode[], language?: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
   <channel>
     <title>Grace Community Sermons</title>
     <link>https://church.web.test/</link>
+    ${language ? `<language>${language}</language>` : ""}
     ${episodes
       .map(
         (episode) => `<item>
@@ -84,6 +85,7 @@ function setup() {
     ] as Episode[],
     etag: '"v1"',
     hits: 0,
+    language: undefined as string | undefined,
   };
   worker.web.set(FEED_URL, (init) => {
     feed.hits++;
@@ -91,7 +93,7 @@ function setup() {
     if (ifNoneMatch && ifNoneMatch === feed.etag) {
       return new Response(null, { status: 304 });
     }
-    return new Response(rss(feed.episodes), {
+    return new Response(rss(feed.episodes, feed.language), {
       headers: { "Content-Type": "application/rss+xml", ETag: feed.etag },
     });
   });
@@ -266,6 +268,16 @@ describe("followed feeds", () => {
     expect(
       casualos.records.get(LIBRARY)!.has(CONTENT_IMPORT_STATUS_ADDRESS)
     ).toBe(false);
+  });
+
+  it("gives each entry the language its feed declares", async () => {
+    const { worker, key, casualos, feed } = setup();
+    feed.language = "es-MX";
+    await addFeed(worker, key);
+    await worker.drain();
+    expect(
+      libraryItems(casualos).map((item) => item.metadata?.language)
+    ).toEqual(["es", "es"]);
   });
 
   it("leaves everything for review when auto-publish is off", async () => {
@@ -477,6 +489,53 @@ describe("followed feeds", () => {
     });
     expect(removed.status).toBe(404);
     expect(await listFeeds(worker, key)).toHaveLength(1);
+  });
+
+  it("shows a feed's entries to the audience chosen for it, and its new ones once that changes", async () => {
+    const { worker, key, casualos, feed } = setup();
+    const added = await addFeed(worker, key, {
+      audience: { filter: "translation", translation: "BSB" },
+    });
+    expect(added.audience).toEqual({
+      filter: "translation",
+      translation: "BSB",
+    });
+    await worker.drain();
+    expect(
+      libraryItems(casualos).map((item) => [
+        item.filter,
+        item.metadata?.translation,
+      ])
+    ).toEqual([
+      ["translation", "BSB"],
+      ["translation", "BSB"],
+    ]);
+
+    const updated = await call(worker, "POST", `/feeds/${added.id}`, {
+      key,
+      body: { autoPublish: "with_passage", audience: { filter: "always" } },
+    });
+    expect(await updated.json()).toMatchObject({
+      audience: { filter: "always" },
+    });
+    feed.episodes = [
+      { slug: "psalm-23", title: "The Lord Is My Shepherd (Psalm 23)" },
+      ...feed.episodes,
+    ];
+    feed.etag = '"v2"';
+    worker.clock.now += FEED_CHECK_INTERVAL_MS;
+    await runCleanup(worker.env, worker.deps);
+    await worker.drain();
+    expect(
+      itemTitled(casualos, "The Lord Is My Shepherd (Psalm 23)")
+    ).toMatchObject({ filter: "always" });
+
+    // Back to the default: the setting is cleared, not left behind.
+    const reset = await call(worker, "POST", `/feeds/${added.id}`, {
+      key,
+      body: { autoPublish: "with_passage" },
+    });
+    expect((await reset.json()).audience).toBeUndefined();
   });
 
   it("forgets a removed feed along with its sign-in", async () => {

@@ -54,7 +54,7 @@ wrangler secret put YOUTUBE_API_KEY --env alpha
 wrangler secret put YOUTUBE_API_KEY --env production
 ```
 
-Each page of 50 videos costs one unit of the key's free daily quota of 10,000, so even a 1,000-video playlist costs 21 units.
+Each page of 50 videos costs one unit of the key's free daily quota of 10,000, and looking up those 50 videos' languages costs one more, so even a 1,000-video playlist costs 41 units.
 
 Then in the GitHub repository settings:
 

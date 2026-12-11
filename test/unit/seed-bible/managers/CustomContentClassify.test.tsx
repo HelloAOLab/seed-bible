@@ -229,6 +229,34 @@ describe("asking the AI", () => {
     expect(item.status).toBe("needs_review");
   });
 
+  it("gives an item the AI's language only when it has none", async () => {
+    const server = fakeRecordsServer();
+    const { provider } = classifierProvider(async () => ({
+      categoryIds: [],
+      passages: [],
+      language: "es",
+    }));
+    const app = await setup(
+      server,
+      [
+        imported("unknown"),
+        // Found by the import, or chosen by the owner.
+        imported("known", { metadata: { language: "pt" } }),
+      ],
+      { providers: [provider], classifierId: "test-agent" }
+    );
+
+    await app.customContent.suggestWithAi(["unknown", "known"]);
+    await waitForCondition(() => !app.customContent.aiRun.value?.running);
+
+    expect(stored(server, app.recordName, "unknown").metadata).toEqual({
+      language: "es",
+    });
+    expect(stored(server, app.recordName, "known").metadata).toEqual({
+      language: "pt",
+    });
+  });
+
   it("in bulk, covers every item waiting for review it hasn't been asked about, two at a time", async () => {
     const server = fakeRecordsServer();
     const held = heldProvider();

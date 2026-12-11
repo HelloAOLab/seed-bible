@@ -403,6 +403,84 @@ describe("website imports", () => {
     expect(libraryItems(casualos)[0]?.title).toBe("Good Things");
   });
 
+  describe("language", () => {
+    async function importAll(
+      worker: TestWorker,
+      key: string,
+      body: Record<string, unknown> = {}
+    ) {
+      const listed = await lookUp(worker, key, body);
+      await pick(
+        worker,
+        key,
+        listed.progress.id,
+        listed.candidates!.map((c) => c.itemId)
+      );
+      await worker.drain();
+    }
+
+    function languages(casualos: FakeCasualOS) {
+      return Object.fromEntries(
+        libraryItems(casualos).map((item) => [
+          item.title,
+          item.metadata?.language ?? null,
+        ])
+      );
+    }
+
+    it("takes each page's language from Common Crawl's reading of its text, then from the page", async () => {
+      const { worker, key, casualos, commonCrawl } = setup();
+      // A theme's English tag on a page Common Crawl read as Spanish.
+      commonCrawl.addPage(
+        LATEST,
+        "https://gracecommunity.org/sermons/a",
+        '<html lang="en-US"><title>El Buen Pastor</title></html>',
+        { languages: "spa,eng" }
+      );
+      commonCrawl.addPage(
+        LATEST,
+        "https://gracecommunity.org/sermons/b",
+        '<html lang="fr-FR"><title>Le Bon Berger</title></html>'
+      );
+      commonCrawl.addPage(
+        LATEST,
+        "https://gracecommunity.org/sermons/c",
+        '<meta property="og:locale" content="pt_BR"><title>O Bom Pastor</title>'
+      );
+      commonCrawl.addPage(
+        LATEST,
+        "https://gracecommunity.org/sermons/d",
+        "<title>No language</title>"
+      );
+
+      await importAll(worker, key);
+      expect(languages(casualos)).toEqual({
+        "El Buen Pastor": "es",
+        "Le Bon Berger": "fr",
+        "O Bom Pastor": "pt",
+        "No language": null,
+      });
+    });
+
+    it("gives every page the language the owner chose for the import", async () => {
+      const { worker, key, casualos, commonCrawl } = setup();
+      commonCrawl.addPage(
+        LATEST,
+        "https://gracecommunity.org/sermons/a",
+        '<html lang="en"><title>A</title></html>',
+        { languages: "eng" }
+      );
+      commonCrawl.addPage(
+        LATEST,
+        "https://gracecommunity.org/sermons/b",
+        "<title>B</title>"
+      );
+
+      await importAll(worker, key, { language: "es" });
+      expect(languages(casualos)).toEqual({ A: "es", B: "es" });
+    });
+  });
+
   it("reads a page in its own character set", async () => {
     const { worker, key, casualos, commonCrawl } = setup();
     const url = "https://gracecommunity.org/sermons/cafe";

@@ -103,6 +103,27 @@ describe("parseContentClassification", () => {
     ).toEqual([{ reference: "Psalm 23", confidence: 0.8 }]);
   });
 
+  it("reads the language as a code, whether given as a code or a name", () => {
+    const language = (answer: string) =>
+      parseContentClassification(answer).language;
+    expect(language('{"language": "es"}')).toBe("es");
+    expect(language('{"language": "es-MX"}')).toBe("es");
+    expect(language('{"language": "Spanish"}')).toBe("es");
+    expect(language('{"language": null}')).toBeUndefined();
+    expect(language('{"language": "unknown"}')).toBeUndefined();
+    expect(language('{"language": 7}')).toBeUndefined();
+  });
+
+  it("asks for the content's language", () => {
+    expect(
+      buildClassificationRequest(
+        { url: "https://example.org/a", title: "A", description: "" },
+        [],
+        []
+      ).instructions
+    ).toContain('"language"');
+  });
+
   it("rejects an answer with no JSON in it", () => {
     expect(() => parseContentClassification("I'm not sure.")).toThrow(
       ContentLibraryError

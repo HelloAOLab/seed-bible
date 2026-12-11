@@ -1,3 +1,4 @@
+import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
@@ -89,6 +90,7 @@ function stubFeedService(
         const feed = find(id);
         feed.autoPublish = settings.autoPublish;
         feed.categoryId = settings.categoryId ?? null;
+        feed.audience = settings.audience;
         return { ...feed };
       }
     ),
@@ -126,6 +128,8 @@ async function renderEditor(
   options: {
     importService?: ContentImportService;
     chatProviders?: ChatProvider[];
+    /** Seed Bible's translations, as the reader's catalog lists them. */
+    translations?: Translation[];
   } = {}
 ) {
   const app = createApp(server, {
@@ -142,6 +146,7 @@ async function renderEditor(
     customizations: app.customizations,
     customContent: app.customContent,
     app: { toast, selectedTab: signal(null) },
+    bibleData: { availableTranslations: signal(options.translations ?? []) },
   } as unknown as SeedBibleState;
   await act(() => {
     render(<CustomizationContentView state={state} />, container);
@@ -274,6 +279,150 @@ describe("CustomizationContentView", () => {
     expect(named("sb-ccl-description").tagName).toBe("TEXTAREA");
     expect(named("sb-ccl-category").tagName).toBe("SELECT");
     expect(named("sb-ccl-category").labels[0]!.textContent).toBe("Category");
+  });
+
+  it("saves an item's language and who sees it, and shows them in the list", async () => {
+    const server = fakeRecordsServer();
+    const { customContent } = await renderEditor(server);
+    const choose = async (id: string, value: string) => {
+      const select = container.querySelector<HTMLSelectElement>(`#${id}`)!;
+      await act(() => {
+        select.value = value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    };
+
+    await createLibrary();
+    await click(button("Add content"));
+    await type("Link", "https://gracecommunity.org/sermons/el-buen-pastor");
+    await type("Title", "El Buen Pastor");
+    await type("Passages it covers", "John 10");
+    expect(container.textContent).toContain(
+      "With no language set, everyone reading its passages sees it."
+    );
+    await choose("sb-ccl-language", "es");
+    expect(container.textContent).toContain(
+      "Shown only to readers whose app or Bible is in Español."
+    );
+    await choose("sb-ccl-filter", "always");
+    await click(button("Publish"));
+    await waitForCondition(() => container.textContent!.includes("Published"));
+
+    const [item] = customContent.items.value;
+    expect(item?.metadata).toEqual({ language: "es" });
+    expect(item?.filter).toBe("always");
+    expect(container.textContent).toContain("Español · always shown");
+
+    await click(button("Edit"));
+    expect(
+      container.querySelector<HTMLSelectElement>("#sb-ccl-language")!.value
+    ).toBe("es");
+    expect(
+      container.querySelector<HTMLSelectElement>("#sb-ccl-filter")!.value
+    ).toBe("always");
+  });
+
+  it("shows an item to one translation's readers once the translation is picked", async () => {
+    const server = fakeRecordsServer();
+    const { customContent } = await renderEditor(server, {
+      translations: [
+        {
+          id: "BSB",
+          shortName: "BSB",
+          name: "Berean Standard Bible",
+          englishName: "Berean Standard Bible",
+          language: "eng",
+          languageName: "English",
+          numberOfBooks: 66,
+        },
+        {
+          id: "spa_rvg",
+          shortName: "RVG",
+          name: "Reina Valera Gómez",
+          englishName: "Reina Valera Gomez",
+          language: "spa",
+          languageName: "Español",
+          numberOfBooks: 66,
+        },
+      ] as Translation[],
+    });
+    const choose = async (id: string, value: string) => {
+      const select = container.querySelector<HTMLSelectElement>(`#${id}`)!;
+      await act(() => {
+        select.value = value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    };
+
+    await createLibrary();
+    await click(button("Add content"));
+    await type("Link", "https://gracecommunity.org/sermons/el-buen-pastor");
+    await type("Title", "El Buen Pastor");
+    await type("Passages it covers", "John 10");
+    await choose("sb-ccl-filter", "translation");
+    expect(container.textContent).toContain("Pick the translation it's for.");
+    expect(button("Save draft").disabled).toBe(true);
+
+    await click(
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+        b.textContent?.includes("Pick one")
+      )!
+    );
+    await click(
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          ".sb-translation-list-language"
+        ),
+      ].find((header) => header.textContent?.includes("Español"))!
+    );
+    await click(
+      [...document.querySelectorAll<HTMLElement>(".translation-option")].find(
+        (row) => row.textContent?.includes("RVG")
+      )!
+    );
+    expect(container.textContent).toContain(
+      "Shown only to readers of the Reina Valera Gomez, whatever their language."
+    );
+    // The language comes from the translation when none was set.
+    expect(
+      container.querySelector<HTMLSelectElement>("#sb-ccl-language")!.value
+    ).toBe("es");
+
+    await click(button("Publish"));
+    await waitForCondition(() => container.textContent!.includes("Published"));
+    const [item] = customContent.items.value;
+    expect(item?.filter).toBe("translation");
+    expect(item?.metadata).toEqual({ language: "es", translation: "spa_rvg" });
+    expect(container.textContent).toContain("RVG only");
+  });
+
+  it("warns when an item's translation isn't one Seed Bible offers", async () => {
+    const server = fakeRecordsServer();
+    const { customContent } = await renderEditor(server, {
+      translations: [
+        { id: "BSB", shortName: "BSB", language: "eng" },
+      ] as Translation[],
+    });
+    await createLibrary();
+    const saved = await customContent.saveItem(
+      {
+        url: "https://gracecommunity.org/sermons/a",
+        title: "Old sermon",
+        description: "",
+        categoryIds: [],
+        references: [],
+        translation: "NIV",
+        filter: "translation",
+      },
+      { publish: false }
+    );
+    expect(saved.metadata?.translation).toBe("NIV");
+    await waitForCondition(() => container.textContent!.includes("Old sermon"));
+
+    await click(button("Edit"));
+    expect(container.textContent).toContain(
+      "Seed Bible doesn't offer NIV, so no one would see this."
+    );
   });
 
   it("names the new-category box by a label that's hidden on screen", async () => {
@@ -1495,6 +1644,85 @@ describe("CustomizationContentView", () => {
       );
     });
 
+    it("sends the language chosen for pasted links with each of them", async () => {
+      const server = fakeRecordsServer();
+      const { service } = stubImportService();
+      await renderEditor(server, { importService: service });
+      await createLibrary();
+
+      const select = container.querySelector<HTMLSelectElement>(
+        "#sb-ccl-import-language"
+      )!;
+      expect(select.value).toBe("");
+      expect(select.selectedOptions[0]!.textContent).toBe("Find automatically");
+      await act(() => {
+        select.value = "es";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await typeLinks("https://example.org/a\nhttps://example.org/b");
+      await click(button("Import links"));
+      await waitForCondition(() => service.startImport.mock.calls.length > 0);
+
+      expect(service.startImport.mock.calls[0]![1].items).toEqual([
+        { url: "https://example.org/a", language: "es" },
+        { url: "https://example.org/b", language: "es" },
+      ]);
+    });
+
+    it("sends the audience chosen for pasted links, once its translation is picked", async () => {
+      const server = fakeRecordsServer();
+      const { service } = stubImportService();
+      await renderEditor(server, {
+        importService: service,
+        translations: [
+          {
+            id: "BSB",
+            shortName: "BSB",
+            name: "Berean Standard Bible",
+            englishName: "Berean Standard Bible",
+            language: "eng",
+            languageName: "English",
+            numberOfBooks: 66,
+          },
+        ] as Translation[],
+      });
+      await createLibrary();
+
+      const select = container.querySelector<HTMLSelectElement>(
+        "#sb-ccl-import-audience"
+      )!;
+      expect(select.value).toBe("default");
+      await act(() => {
+        select.value = "translation";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await typeLinks("https://example.org/a");
+      // Nothing would see links set to a translation that isn't chosen yet.
+      expect(button("Import links").disabled).toBe(true);
+      expect(button("Upload CSV").disabled).toBe(true);
+
+      await click(
+        [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+          b.textContent?.includes("Pick one")
+        )!
+      );
+      await click(
+        [...document.querySelectorAll<HTMLElement>(".translation-option")].find(
+          (row) => row.textContent?.includes("BSB")
+        )!
+      );
+      await click(button("Import links"));
+      await waitForCondition(() => service.startImport.mock.calls.length > 0);
+
+      expect(service.startImport.mock.calls[0]![1].items).toEqual([
+        {
+          url: "https://example.org/a",
+          filter: "translation",
+          translation: "BSB",
+        },
+      ]);
+    });
+
     it("offers to continue an import that paused when the session ended", async () => {
       const server = fakeRecordsServer();
       const { service, update } = stubImportService();
@@ -1934,6 +2162,59 @@ describe("CustomizationContentView", () => {
       await click(button("Find feed"));
       await waitForCondition(() => toast.mock.calls.length === 1);
       expect(toast.mock.calls[0]![0]).toMatch(/isn't an RSS or Atom feed/);
+    });
+
+    it("keeps a feed's audience when another of its settings changes", async () => {
+      const service = feedOnlyService();
+      service.feeds.push({
+        id: "feed_1",
+        contentRecordName: "x",
+        url: LOOKUP.url,
+        title: "Grace Sermons",
+        autoPublish: "with_passage",
+        categoryId: null,
+        audience: { filter: "always" },
+        status: "active",
+        mine: true,
+        createdAt: 1,
+        lastCheckedAt: 1,
+        nextCheckAt: 2,
+        lastError: null,
+        lastImport: null,
+        importing: false,
+      });
+      const app = await renderEditor(fakeRecordsServer(), {
+        importService: service,
+      });
+      await createLibrary();
+      await act(() =>
+        app.customContent.openLibrary(app.customContent.recordName.value!)
+      );
+      await waitForCondition(
+        () => !!container.querySelector("#sb-ccl-feed-audience-feed_1")
+      );
+      expect(
+        container.querySelector<HTMLSelectElement>(
+          "#sb-ccl-feed-audience-feed_1"
+        )!.value
+      ).toBe("always");
+
+      await select("sb-ccl-feed-auto-feed_1", "off");
+      await waitForCondition(() => service.updateFeed.mock.calls.length === 1);
+      expect(service.updateFeed.mock.calls[0]![2]).toEqual({
+        autoPublish: "off",
+        categoryId: null,
+        audience: { filter: "always" },
+      });
+
+      // Choosing "one translation" waits for the translation before saving.
+      await select("sb-ccl-feed-audience-feed_1", "translation");
+      expect(service.updateFeed.mock.calls).toHaveLength(1);
+      await select("sb-ccl-feed-audience-feed_1", "default");
+      await waitForCondition(() => service.updateFeed.mock.calls.length === 2);
+      expect(service.updateFeed.mock.calls[1]![2]).toMatchObject({
+        audience: { filter: "default" },
+      });
     });
 
     it("shows each feed's state, changes its settings, and stops following it", async () => {
