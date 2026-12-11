@@ -5871,6 +5871,27 @@ describe("a friend's full profile", () => {
     expect(paneIds(state)).toEqual([FRIENDS_PANE_ID]);
   });
 
+  it("has no back button when the browser's Back brings it back", async () => {
+    const state = await createState();
+    state.openFriends();
+    await Promise.resolve();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)?.leading?.() ?? null,
+      state
+    );
+    click(container.querySelector(".sb-profile-pane-back"));
+    await waitFor(
+      () => new URL(window.location.href).searchParams.get("friends") === "open"
+    );
+
+    window.history.back();
+    await waitFor(() => state.friendProfileUserId.value === ADA);
+
+    expect(findPane(state, FRIEND_PROFILE_PANE_ID)?.leading).toBeUndefined();
+  });
+
   it("has no back button when it wasn't opened from Friends", async () => {
     const state = await createState();
 

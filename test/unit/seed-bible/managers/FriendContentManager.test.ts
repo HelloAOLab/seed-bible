@@ -293,6 +293,39 @@ describe("FriendContentManager", () => {
       expect(content.annotations.value).toEqual([]);
     });
 
+    it("reads again for a friend removed and added back while a read was out", async () => {
+      const server = fakeRecords({ [ADA]: adaRecord });
+      const release = server.holdListings();
+      const { manager, friendIds } = createManager(server);
+      const content = manager.getFriendContent(ADA);
+      show(content);
+      await vi.waitFor(() => expect(server.listings.length).toBeGreaterThan(0));
+
+      friendIds.value = [];
+      friendIds.value = [ADA];
+      release();
+
+      await vi.waitFor(() => expect(content.status.value).toBe("ready"));
+      expect(content.annotations.value).toHaveLength(2);
+    });
+
+    it("doesn't read again for a friend removed while a read was out", async () => {
+      const server = fakeRecords({ [ADA]: adaRecord });
+      const release = server.holdListings();
+      const { manager, friendIds } = createManager(server);
+      const content = manager.getFriendContent(ADA);
+      show(content);
+      await vi.waitFor(() => expect(server.listings.length).toBeGreaterThan(0));
+      const reads = server.listings.length;
+
+      friendIds.value = [];
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(server.listings).toHaveLength(reads);
+      expect(content.annotations.value).toEqual([]);
+    });
+
     it("doesn't read until the content is on screen", async () => {
       const server = fakeRecords({ [ADA]: adaRecord });
       const { manager } = createManager(server);

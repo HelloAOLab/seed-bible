@@ -1457,6 +1457,7 @@ export function createSeedBibleState(
     showFriendProfile(userId, friendsOpen.peek());
   };
   const closeFriendProfile = () => {
+    friendProfileReturnsToFriends = false;
     friendProfileUserIdSignal.value = null;
   };
 
@@ -1670,7 +1671,10 @@ export function createSeedBibleState(
       get value() {
         return friendProfileUserIdSignal.value;
       },
+      // Only called when the URL changes the page (Back, Forward, a link),
+      // which says nothing about Friends being underneath.
       set value(newValue) {
+        friendProfileReturnsToFriends = false;
         friendProfileUserIdSignal.value = newValue;
       },
     },

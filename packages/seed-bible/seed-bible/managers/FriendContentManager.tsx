@@ -145,12 +145,21 @@ export function createFriendContentManager(
     }
   };
 
+  const isFriend = (userId: string) =>
+    options.friendsLoaded.peek() && options.friendIds.peek().includes(userId);
+
   const startLoad = (entry: Entry) => {
+    const generation = entry.generation;
     if (entry.loadedAtMs === null) {
       entry.status.value = "loading";
     }
     entry.load = runLoad(entry).finally(() => {
       entry.load = null;
+      // Removed and added back while this read was out: it was thrown away,
+      // and a screen still showing them is waiting on one that isn't.
+      if (entry.generation !== generation && isFriend(entry.userId)) {
+        freshness.refreshOnScreen();
+      }
     });
   };
 
