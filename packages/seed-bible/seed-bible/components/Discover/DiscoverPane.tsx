@@ -68,6 +68,7 @@ export function DiscoverPane(props: DiscoverPaneProps) {
       <CreateAnnotationForm
         key={annotations.editingAnnotation.value.id}
         annotations={annotations}
+        login={state.login}
         tabs={tabs}
         toast={props.toast}
         onClose={() => {
@@ -75,7 +76,6 @@ export function DiscoverPane(props: DiscoverPaneProps) {
           // has unsaved text (Cancel/Back only leave the editor).
           annotations.runAfterLeavingAnnotationEditor(close);
         }}
-        login={state.login}
       />
     );
   }
