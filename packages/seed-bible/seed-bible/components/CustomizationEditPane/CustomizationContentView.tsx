@@ -1372,6 +1372,7 @@ function ImportPanel(props: {
           />
           <ImportAudienceField
             id="sb-ccl-import-audience"
+            csv
             value={audience.value}
             translations={state.bibleData.availableTranslations.value}
             onChange={(value) => {
@@ -3116,7 +3117,7 @@ function PlaylistImportForm(props: {
                     defaultValue: "No passage found",
                   })}
               {!language.value && video.language && (
-                <span>{languageName(video.language)}</span>
+                <span> · {languageName(video.language)}</span>
               )}
             </span>
           </li>

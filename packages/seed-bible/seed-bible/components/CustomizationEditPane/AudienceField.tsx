@@ -180,17 +180,27 @@ export function ImportAudienceField(props: {
   value: ImportAudience;
   translations: Translation[];
   disabled?: boolean;
+  /** The import takes a CSV, whose translation column wins over this. */
+  csv?: boolean;
   onChange: (next: ImportAudience) => void;
 }) {
+  const { csv, ...rest } = props;
   const { t } = useI18n();
   return (
     <AudienceField
-      {...props}
+      {...rest}
       forImport
-      defaultHint={t("custom-content-import-visibility-default-hint", {
-        defaultValue:
-          "Each one is shown to readers of its language, or to everyone when it has none. A CSV's translation column wins over this.",
-      })}
+      defaultHint={
+        csv
+          ? t("custom-content-import-visibility-default-csv-hint", {
+              defaultValue:
+                "Each one is shown to readers of its language, or to everyone when it has none. A CSV's translation column wins over this.",
+            })
+          : t("custom-content-import-visibility-default-hint", {
+              defaultValue:
+                "Each one is shown to readers of its language, or to everyone when it has none.",
+            })
+      }
     />
   );
 }
