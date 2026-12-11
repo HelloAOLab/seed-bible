@@ -11,10 +11,7 @@ import {
   ContextMenuItem,
   ContextMenuWithButton,
 } from "../ContextMenu/ContextMenu";
-import {
-  SearchResultsList,
-  useReaderSearch,
-} from "../SearchResults/ReaderSearch";
+import { DiscoverPopup } from "../Discover/DiscoverPopup";
 import {
   chatHasOtherPeople,
   type ChatMessage,
@@ -22,11 +19,10 @@ import {
   type ChatSession,
 } from "../../managers/ChatsManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect } from "preact/hooks";
 import { formatRelativeTime, translateTitle } from "../../app/utils";
 import { Avatar } from "../Avatar/Avatar";
 import { ChatParticipantsIcon, MaterialIcon } from "../icons";
-import { SearchBar } from "../SearchBar/SearchBar";
 import { CloseButton } from "../CloseButton/CloseButton";
 import { EmptyState } from "../EmptyState/EmptyState";
 import { IconButton } from "../IconButton/IconButton";
@@ -122,98 +118,17 @@ interface FloatingReaderPanelsProps {
 }
 
 /**
- * Floating panels anchored above the reader toolbar. Replaces the
- * sidebar-mounted search and introduces a placeholder Chat surface. Only
- * one of the two can be open at a time — opening one closes the other
- * (handled by SidebarManager).
+ * The panels that open over the reader: the Discover popup, where search
+ * lives on desktop, and the floating Chat panel. Only one of the two can be
+ * open at a time — opening one closes the other (handled by SidebarManager).
  */
 export function FloatingReaderPanels(props: FloatingReaderPanelsProps) {
   const { state } = props;
   return (
     <>
-      <FloatingSearchPanel state={state} />
+      <DiscoverPopup state={state} />
       <FloatingChatPanel state={state} />
     </>
-  );
-}
-
-function FloatingSearchPanel(props: FloatingReaderPanelsProps) {
-  const { state } = props;
-  const { sidebar } = state;
-  const { t } = useI18n();
-  const isOpen = sidebar.isSearchPanelOpen.value;
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  const search = useReaderSearch(state, {
-    onOpen: () => {
-      sidebar.closeSearchPanel();
-      state.panes.closeFullscreenPanes();
-    },
-    onEscape: () => sidebar.closeSearchPanel(),
-  });
-
-  useEffect(() => {
-    if (isOpen) {
-      const id = window.setTimeout(() => {
-        inputRef.current?.focus();
-      }, 60);
-      return () => window.clearTimeout(id);
-    }
-    search.setQuery("");
-    return undefined;
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) return undefined;
-
-    const handleDocumentPointerDown = (event: PointerEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (!target) return;
-      if (target.closest(".sb-floating-search-panel")) return;
-      if (target.closest(".sb-reader-toolbar")) return;
-      sidebar.closeSearchPanel();
-    };
-
-    document.addEventListener("pointerdown", handleDocumentPointerDown);
-    return () => {
-      document.removeEventListener("pointerdown", handleDocumentPointerDown);
-    };
-  }, [isOpen]);
-
-  if (!isOpen) return null;
-
-  const showResultsArea = search.query.value.trim().length > 0;
-
-  // A bottom sheet in the mobile layout and in narrow desktop windows; a
-  // floating panel otherwise.
-  const asSheet = state.app.isMobile.value || state.app.isCompactDesktop.value;
-
-  return (
-    <div
-      className={`sb-floating-search-panel${
-        asSheet ? " sb-floating-search-panel-sheet" : ""
-      }${showResultsArea ? " sb-floating-search-panel-expanded" : ""}`}
-      role="dialog"
-      aria-label={t("search", { defaultValue: "Search" })}
-    >
-      {showResultsArea && (
-        <SearchResultsList
-          search={search}
-          grid={!asSheet}
-          className="sb-floating-search-results"
-        />
-      )}
-
-      <SearchBar
-        variant="panel"
-        className="sb-floating-search-input-wrap"
-        value={search.query.value}
-        inputRef={inputRef}
-        onInput={search.setQuery}
-        onKeyDown={search.handleKeyDown}
-        placeholder={t("search-verses", { defaultValue: "Search verses" })}
-      />
-    </div>
   );
 }
 

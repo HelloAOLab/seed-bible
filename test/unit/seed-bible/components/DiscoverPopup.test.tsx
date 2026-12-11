@@ -1,0 +1,474 @@
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { DiscoverPopup } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPopup";
+import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
+import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
+import {
+  restoreViewport,
+  SIDEWAYS_PHONE,
+  stubViewport,
+} from "../testUtils/stubViewport";
+
+vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
+  const { mockI18nManager } = await import("../testUtils/mockI18n");
+  return mockI18nManager();
+});
+
+type Provider = Parameters<
+  SeedBibleState["discover"]["registerDiscoverProvider"]
+>[0];
+
+const DESKTOP = {
+  width: 1280,
+  height: 800,
+  screen: { width: 1920, height: 1080 },
+};
+
+describe("DiscoverPopup", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    // jsdom has no layout, so no scrollIntoView for the highlighted result.
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+    restoreViewport();
+    vi.unstubAllGlobals();
+  });
+
+  /** Ticks real timers inside act() until `check` passes (or gives up). */
+  async function waitFor(check: () => boolean, timeoutMs = 2000) {
+    const deadline = Date.now() + timeoutMs;
+    while (!check()) {
+      if (Date.now() > deadline) throw new Error("condition never became true");
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+    }
+  }
+
+  /**
+   * Opens Discover search on a desktop with only the given providers
+   * registered, so the test doesn't depend on the built-in ones reaching the
+   * verse index.
+   */
+  async function openPopup(providers: Provider[] = []) {
+    stubViewport(DESKTOP);
+    const state = await createTestSeedBibleState();
+    act(() => state.app.applyViewport());
+    for (const provider of state.discover.providers.peek()) {
+      state.discover.registerDiscoverProvider(provider)();
+    }
+    for (const provider of providers) {
+      state.discover.registerDiscoverProvider(provider);
+    }
+    act(() => {
+      render(<DiscoverPopup state={state} />, container);
+    });
+    act(() => state.app.toggleDiscoverSearch());
+    return state;
+  }
+
+  const popup = () => container.querySelector(".sb-discover-popup");
+  const input = () =>
+    container.querySelector<HTMLInputElement>(".sb-discover-popup input")!;
+
+  function type(text: string) {
+    input().value = text;
+    act(() => {
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  const press = (key: string) =>
+    act(() => {
+      (document.activeElement ?? input()).dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+      );
+    });
+
+  const titles = () =>
+    Array.from(container.querySelectorAll(".sb-search-result-ref")).map(
+      (el) => el.textContent
+    );
+
+  it("opens the selected tab's Discover panel with its search box focused, and the button closes it again", async () => {
+    const state = await openPopup();
+
+    expect(popup()?.getAttribute("role")).toBe("dialog");
+    expect(
+      popup()?.querySelector(".sb-discover-content-panel--popup")
+    ).not.toBeNull();
+    expect(document.activeElement).toBe(input());
+
+    act(() => state.app.toggleDiscoverSearch());
+    expect(popup()).toBeNull();
+  });
+
+  it("empties the search box on the first Escape and closes on the next", async () => {
+    await openPopup();
+    type("john");
+
+    press("Escape");
+    expect(input().value).toBe("");
+    expect(popup()).not.toBeNull();
+
+    press("Escape");
+    expect(popup()).toBeNull();
+  });
+
+  it("closes on a click on the backdrop, but not inside the popup", async () => {
+    await openPopup();
+    const click = (target: Element) =>
+      act(() => {
+        target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+
+    click(input());
+    expect(popup()).not.toBeNull();
+
+    click(container.querySelector(".sb-discover-popup-overlay")!);
+    expect(popup()).toBeNull();
+  });
+
+  it("steps aside once the reader moves to another chapter behind it", async () => {
+    const state = await openPopup();
+    const tab = state.app.selectedTab.value!;
+
+    act(() => {
+      tab.readingState.chapterNumber.value =
+        tab.readingState.chapterNumber.peek() + 1;
+    });
+
+    expect(popup()).toBeNull();
+  });
+
+  it("opens the Discover pane, ready to search, instead of a popup in the mobile layout", async () => {
+    stubViewport(SIDEWAYS_PHONE);
+    const state = await createTestSeedBibleState();
+    act(() => state.app.applyViewport());
+    act(() => {
+      render(<DiscoverPopup state={state} />, container);
+    });
+
+    act(() => state.app.toggleDiscoverSearch());
+
+    expect(popup()).toBeNull();
+    expect(state.discover.view.value).toBe("discover");
+    expect(state.discover.focusSearch.value).toBe(true);
+
+    act(() => state.app.toggleDiscoverSearch());
+    expect(state.discover.view.value).toBeNull();
+  });
+
+  it("turns a popup opened in the mobile layout into the Discover pane", async () => {
+    stubViewport(SIDEWAYS_PHONE);
+    const state = await createTestSeedBibleState();
+    act(() => state.app.applyViewport());
+
+    act(() => state.sidebar.openSearch());
+
+    expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
+    expect(state.discover.view.value).toBe("discover");
+  });
+
+  it("lists every provider's results under headings, books and verses first", async () => {
+    await openPopup([
+      {
+        id: "books",
+        title: "Books",
+        description: "",
+        discover: () => [],
+        search: ({ translationId }) => [
+          {
+            type: "book",
+            translationId,
+            book: "JHN",
+            name: "John",
+            chapter: 3,
+          },
+        ],
+      },
+      {
+        id: "verses",
+        title: "Verses",
+        description: "",
+        discover: () => [],
+        search: ({ translationId }) => [
+          {
+            type: "verse",
+            translationId,
+            reference: { book: "JHN", chapter: 3, verse: 16 },
+            label: "John 3:16",
+            text: "For God so loved the world",
+          },
+        ],
+      },
+      {
+        id: "sermons",
+        title: "Sermons",
+        description: "",
+        discover: () => [],
+        search: () => [
+          {
+            type: "content",
+            title: "Born again",
+            description: "A sermon on John 3",
+            reference: { book: "JHN", chapter: 3 },
+          },
+        ],
+      },
+    ]);
+
+    type("john 3");
+    await waitFor(() => titles().length === 3);
+
+    expect(
+      Array.from(
+        container.querySelectorAll(".sb-search-results-section-title")
+      ).map((el) => el.textContent)
+    ).toEqual(["Books", "Verses", "Sermons"]);
+    expect(titles()).toEqual(["John 3", "John 3:16", "Born again"]);
+  });
+
+  it("sets non-scripture results side by side, leaving verses as a list", async () => {
+    await openPopup([
+      {
+        id: "verses",
+        title: "Verses",
+        description: "",
+        discover: () => [],
+        search: ({ translationId }) => [
+          {
+            type: "verse",
+            translationId,
+            reference: { book: "JHN", chapter: 3, verse: 16 },
+            label: "John 3:16",
+            text: "For God so loved the world",
+          },
+        ],
+      },
+      {
+        id: "videos",
+        title: "Videos",
+        description: "",
+        discover: () => [],
+        search: () =>
+          ["One", "Two", "Three"].map((title) => ({
+            type: "content" as const,
+            title,
+            description: "",
+            reference: { book: "JHN", chapter: 3 },
+          })),
+      },
+    ]);
+
+    type("john");
+    await waitFor(() => titles().length === 4);
+
+    expect(
+      Object.fromEntries(
+        Array.from(
+          container.querySelectorAll(".sb-search-results-section")
+        ).map((section) => [
+          section.querySelector(".sb-search-results-section-title")!
+            .textContent,
+          section.querySelector(".sb-search-results-grid") !== null,
+        ])
+      )
+    ).toEqual({ Verses: false, Videos: true });
+  });
+
+  it("runs a result's own action when it's chosen with the keyboard, and closes", async () => {
+    const onClick = vi.fn();
+    await openPopup([
+      {
+        id: "verses",
+        title: "Verses",
+        description: "",
+        discover: () => [],
+        search: ({ translationId }) => [
+          {
+            type: "verse",
+            translationId,
+            reference: { book: "JHN", chapter: 3, verse: 16 },
+            label: "John 3:16",
+            text: "For God so loved the world",
+          },
+        ],
+      },
+      {
+        id: "sermons",
+        title: "Sermons",
+        description: "",
+        discover: () => [],
+        search: () => [
+          {
+            type: "content",
+            title: "Born again",
+            description: "",
+            reference: { book: "JHN", chapter: 3 },
+            onClick,
+          },
+        ],
+      },
+    ]);
+
+    type("john");
+    await waitFor(() => titles().length === 2);
+    // Down twice crosses from the verses section into the sermons one.
+    for (const key of ["ArrowDown", "ArrowDown", "Enter"]) press(key);
+
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(popup()).toBeNull();
+  });
+
+  it("lets a button inside a result's card do its own job without opening the result", async () => {
+    const onClick = vi.fn();
+    const onSave = vi.fn();
+    await openPopup([
+      {
+        id: "sermons",
+        title: "Sermons",
+        description: "",
+        discover: () => [],
+        search: () => [
+          {
+            type: "content",
+            title: "Born again",
+            description: "",
+            reference: { book: "JHN", chapter: 3 },
+            layout: "custom",
+            content: (
+              <div>
+                <span className="card-title">Born again</span>
+                <button type="button" onClick={onSave}>
+                  <span className="save-label">Save</span>
+                </button>
+              </div>
+            ),
+            onClick,
+          },
+        ],
+      },
+    ]);
+
+    type("john");
+    await waitFor(() => container.querySelector(".save-label") !== null);
+    act(() => {
+      container.querySelector<HTMLElement>(".save-label")!.click();
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(popup()).not.toBeNull();
+
+    // Anywhere else on the card still opens it.
+    act(() => {
+      container.querySelector<HTMLElement>(".card-title")!.click();
+    });
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the highlight on the chosen result when another provider's answer lands above it", async () => {
+    const onClick = vi.fn();
+    let answerVerses!: () => void;
+    await openPopup([
+      {
+        id: "verses",
+        title: "Verses",
+        description: "",
+        discover: () => [],
+        search: ({ translationId }) =>
+          new Promise((resolve) => {
+            answerVerses = () =>
+              resolve([
+                {
+                  type: "verse",
+                  translationId,
+                  reference: { book: "JHN", chapter: 3, verse: 16 },
+                  label: "John 3:16",
+                  text: "For God so loved the world",
+                },
+              ]);
+          }),
+      },
+      {
+        id: "sermons",
+        title: "Sermons",
+        description: "",
+        discover: () => [],
+        search: () => [
+          {
+            type: "content",
+            title: "Born again",
+            description: "",
+            reference: { book: "JHN", chapter: 3 },
+            onClick,
+          },
+        ],
+      },
+    ]);
+
+    type("john");
+    await waitFor(() => titles().length === 1);
+    press("ArrowDown");
+
+    answerVerses();
+    await waitFor(() => titles().length === 2);
+    expect(titles()).toEqual(["John 3:16", "Born again"]);
+    expect(
+      container.querySelector(".sb-search-result-highlighted")?.textContent
+    ).toContain("Born again");
+
+    press("Enter");
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a highlight made on the previous search's results once the new results replace them", async () => {
+    const opened: string[] = [];
+    let answerSecond!: () => void;
+    await openPopup([
+      {
+        id: "sermons",
+        title: "Sermons",
+        description: "",
+        discover: () => [],
+        search: ({ query }) => {
+          const result = (title: string) => ({
+            type: "content" as const,
+            title,
+            description: "",
+            reference: { book: "JHN", chapter: 3 },
+            onClick: () => opened.push(title),
+          });
+          if (query === "john") return [result("Old")];
+          return new Promise((resolve) => {
+            answerSecond = () => resolve([result("New")]);
+          });
+        },
+      },
+    ]);
+
+    type("john");
+    await waitFor(() => titles().length === 1);
+    type("born");
+    // The previous search's result is still on screen; highlight it.
+    press("ArrowDown");
+    expect(titles()).toEqual(["Old"]);
+    await waitFor(() => answerSecond !== undefined);
+
+    answerSecond();
+    await waitFor(() => titles()[0] === "New");
+    press("Enter");
+
+    expect(opened).toEqual([]);
+  });
+});

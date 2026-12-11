@@ -1,4 +1,9 @@
-import { AskIcon, MaterialIcon, SeedBibleIcon } from "../components/icons";
+import {
+  AskIcon,
+  DiscoverSearchIcon,
+  MaterialIcon,
+  SeedBibleIcon,
+} from "../components/icons";
 import { CustomizableIcon } from "../components/CustomizableIcon/CustomizableIcon";
 import type { JSX, VNode } from "preact";
 import { computed, signal } from "@preact/signals";
@@ -190,17 +195,16 @@ export interface BibleToolContext {
   window?: WindowContext | null;
   /** Opens the app sidebar (typically for small-screen actions). */
   openSidebar: () => void;
-  /** Opens the search interface. */
+  /** Opens Discover to search, with its search box focused. */
   openSearch: () => void;
   /**
-   * Opens search, or closes it if it's already showing, as the toolbar's
-   * Search button does. Surfaces without it fall back to `openSearch`.
+   * Opens Discover to search, or closes it if it's already showing, as the
+   * toolbar's Discover button does. Surfaces without it fall back to
+   * `openSearch`.
    */
   toggleSearch?: () => void;
   /** Opens the chat / cross-references floating panel. */
   openChat?: () => void;
-  /** Opens the discover panel */
-  openDiscover?: () => void;
   /** Shows a transient toast message at the bottom of the screen. */
   toast: (message: string) => void;
   /** Reading plans manager, for opening the plans pane. */
@@ -1229,23 +1233,6 @@ function getDefaultToolbarTools(
       isControllable: false,
     },
     {
-      id: "open-search",
-      priority: 110,
-      title: { key: "search", defaultValue: "Search" },
-      icon: () => (
-        <CustomizableIcon id="search">
-          <MaterialIcon>search</MaterialIcon>
-        </CustomizableIcon>
-      ),
-      onSelect: (context) => {
-        if (context.toggleSearch) {
-          context.toggleSearch();
-        } else {
-          context.openSearch();
-        }
-      },
-    },
-    {
       id: "open-chat",
       priority: 120,
       title: { key: "chat", defaultValue: "Chat" },
@@ -1266,20 +1253,22 @@ function getDefaultToolbarTools(
       },
     },
     {
+      // Search lives in Discover, so one button opens both: Discover with its
+      // search box focused (see `app.openDiscoverSearch`).
       id: "open-discover",
-      priority: 120,
+      priority: 110,
       title: { key: "discover", defaultValue: "Discover" },
       icon: () => (
         <CustomizableIcon id="discover">
-          <MaterialIcon>explore</MaterialIcon>
+          <DiscoverSearchIcon />
         </CustomizableIcon>
       ),
-      isVisible: (context) => !!context.openDiscover,
       onSelect: (context) => {
-        if (!context.openDiscover) {
-          return;
+        if (context.toggleSearch) {
+          context.toggleSearch();
+        } else {
+          context.openSearch();
         }
-        context.openDiscover();
       },
     },
     {

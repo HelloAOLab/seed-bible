@@ -2,7 +2,7 @@ import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./DiscoverContentPanel.css";
 import type { ComponentChildren } from "preact";
 import { useSignal, useSignalEffect } from "@preact/signals";
-import { useCallback, useMemo, useRef } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import type { ReaderTab } from "../../managers/TabsManager";
 import { getDiscoverPanelContent } from "../../managers/BibleReadingManager";
@@ -205,7 +205,7 @@ function DiscoverCreateMenu(props: { state: SeedBibleState }) {
   );
 }
 
-type DiscoverPanelVariant = "full" | "compact";
+type DiscoverPanelVariant = "full" | "compact" | "popup";
 
 interface BaseDiscoverContentPanelProps {
   tab: ReaderTab | null;
@@ -222,9 +222,15 @@ interface FullDiscoverContentPanelProps extends BaseDiscoverContentPanelProps {
   onClose: () => void;
 }
 
+interface PopupDiscoverContentPanelProps extends BaseDiscoverContentPanelProps {
+  variant: "popup";
+  onClose: () => void;
+}
+
 type DiscoverContentPanelProps =
   | CompactDiscoverContentPanelProps
-  | FullDiscoverContentPanelProps;
+  | FullDiscoverContentPanelProps
+  | PopupDiscoverContentPanelProps;
 interface HiddenContentWarningProps {
   handleAccept: () => void;
   handleDismiss: () => void;
@@ -358,7 +364,12 @@ function SharedSessionHint(props: { onDismiss: () => void }) {
  *   prompt stands in as the empty state. Opening a search result closes the
  *   pane, so the passage can be read. Adds friends' playlists (with their own
  *   chip), and its "+ Create" button offers a playlist as well as an
- *   annotation.
+ *   annotation. Its search box takes focus when it opens for a search (see
+ *   `DiscoverManager.focusSearch`).
+ * - `popup`: the compact panel's content in the desktop Discover popup (see
+ *   DiscoverPopup), which opens with its search box focused. Like the full
+ *   panel it has a close button, always renders, and closes when a search
+ *   result is opened.
  */
 export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   const { state, variant } = props;
@@ -381,11 +392,22 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
 
   const activeFilter = useSignal<FilterKey>("all");
 
-  const search = useReaderSearch(state, {
-    tab: props.tab,
-    onOpen: props.variant === "full" ? props.onClose : undefined,
-  });
+  // Only the compact panel lives in the reader; the others float over it or
+  // replace it, so they close to get out of the way.
+  const onClose = props.variant === "compact" ? undefined : props.onClose;
+
+  const search = useReaderSearch(state, { tab: props.tab, onOpen: onClose });
   const searching = search.query.value.trim().length > 0;
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (variant === "popup") {
+      searchInputRef.current?.focus();
+    } else if (variant === "full" && state.discover.focusSearch.peek()) {
+      state.discover.focusSearch.value = false;
+      searchInputRef.current?.focus();
+    }
+  }, []);
 
   useSignalEffect(() => {
     const target = state.discover.scrollToVerse.value;
@@ -430,7 +452,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
       <div
         ref={variant === "compact" ? panelRef : undefined}
         onClickCapture={variant === "compact" ? selectOwnSide : undefined}
-        className={`sb-discover-content-panel${variant === "full" ? " sb-discover-content-panel--full" : ""}`}
+        className={`sb-discover-content-panel${variant === "compact" ? "" : ` sb-discover-content-panel--${variant}`}`}
         aria-label={t("discover-content-panel", {
           defaultValue: "Discover content",
         })}
@@ -469,11 +491,12 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
               </Button>
             )
           }
-          onClose={props.variant === "full" ? props.onClose : undefined}
+          onClose={onClose}
         />
         <SearchBar
           variant="panel"
           className="sb-dcp-search"
+          inputRef={searchInputRef}
           value={search.query.value}
           onInput={search.setQuery}
           onKeyDown={search.handleKeyDown}
@@ -483,7 +506,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
         />
         {searching ? (
           <div className="sb-discover-content-panel-scroll">
-            <SearchResultsList search={search} />
+            <SearchResultsList search={search} grid={variant === "popup"} />
           </div>
         ) : (
           content
@@ -491,24 +514,24 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
       </div>
     );
     // The wrapper only exists for BibleReader's layout, which sizes and
-    // places it beside or below the scripture; in the side pane the panel
-    // fills the pane instead.
-    return variant === "full" ? (
-      body
-    ) : (
+    // places it beside or below the scripture; in the side pane or the popup
+    // the panel fills its container instead.
+    return variant === "compact" ? (
       <div className="sb-bible-reader-discover-panel">{body}</div>
+    ) : (
+      body
     );
   };
 
-  // Out of the side pane, the compact panel just steps aside when there's
-  // no tab. The full panel holds the pane's only header and close button, so
-  // it always renders, with a hint in place of the content.
+  // In the reader, the compact panel just steps aside when there's no tab.
+  // The others hold their container's only header and close button, so they
+  // always render, with a hint in place of the content.
   if (!tab) {
-    return variant === "full"
-      ? panel(
+    return variant === "compact"
+      ? null
+      : panel(
           <div className="sb-discover-content-panel-scroll">{noTabHint(t)}</div>
-        )
-      : null;
+        );
   }
 
   const { hasAnnotations, showAnnotations, showHiddenContentWarning } =
@@ -557,13 +580,14 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
     tab.readingState.showDiscoveredContent.value &&
     tab.readingState.isDiscovering.value;
 
-  // The full panel never renders empty: when the chapter has nothing else to
-  // show, not even behind a filter chip, the notes section's "Create a note"
-  // prompt stands in as its empty state. The compact panel keeps just its
-  // search box then: it's server-rendered, where discovery never runs, so a
-  // prompt there would vanish again as the page hydrates and starts it.
+  // The full panel and the popup never render empty: when the chapter has
+  // nothing else to show, not even behind a filter chip, the notes section's
+  // "Create a note" prompt stands in as their empty state. The compact panel
+  // keeps just its search box then: it's server-rendered, where discovery
+  // never runs, so a prompt there would vanish again as the page hydrates and
+  // starts it.
   const showNotesAsEmptyState =
-    variant === "full" &&
+    variant !== "compact" &&
     !isDiscovering &&
     !hasOtherContentUnderAll &&
     typesWithResults.length === 0;

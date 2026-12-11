@@ -43,7 +43,9 @@ import {
   SbTabsIcon,
   StopIcon,
   TodayIcon,
+  DiscoverSearchIcon,
 } from "../../components/icons";
+import { DISCOVER_PANE_ID } from "../Discover/DiscoverPane";
 import { Fragment, type ComponentChildren, type JSX, type Ref } from "preact";
 import { createPortal } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "preact/hooks";
@@ -1054,9 +1056,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       chats,
       openSidebar: sidebar.openSidebar,
       openSearch: sidebar.openSearch,
-      toggleSearch: sidebar.toggleSearchPanel,
+      toggleSearch: props.state.app.toggleDiscoverSearch,
       openChat: sidebar.toggleChatPanel,
-      openDiscover: props.state.app.openDiscover,
       toast: props.state.app.toast,
       modals: props.state.modals,
       app: props.state.app,
@@ -1102,9 +1103,10 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   );
 
   // Controllable tools that keep their own button instead of going into the
-  // More menu. On mobile that's just Search (it has its own bottom tab). Chat
-  // is not kept out even under chat-first: the mobile bar is fixed at five
-  // tabs, so the More menu is chat's only home there. On desktop it's Search
+  // More menu. On mobile that's just Discover (it has its own bottom tab).
+  // Chat is not kept out even under chat-first: the mobile bar is fixed at
+  // five tabs, so the More menu is chat's only home there. On desktop it's
+  // Discover
   // plus Chat under chat-first — Books is not controllable, so it always
   // stays. Everything else, including every extension tool, goes into More on
   // mobile; on desktop it goes into More unless it all fits in the primary
@@ -1113,8 +1115,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     () =>
       new Set(
         !isSmallScreen.value && isChatFirst
-          ? ["open-search", "open-chat"]
-          : ["open-search"]
+          ? ["open-discover", "open-chat"]
+          : ["open-discover"]
       )
   );
 
@@ -1214,7 +1216,6 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       openSidebar: sidebar.openSidebar,
       openSearch: sidebar.openSearch,
       openChat: sidebar.openChatPanel,
-      openDiscover: props.state.app.openDiscover,
       toast: props.state.app.toast,
       modals: props.state.modals,
       app: props.state.app,
@@ -1555,10 +1556,14 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       props.state.isYourContentOpen.value
   );
   const activeMobileTab = useComputed<
-    "today" | "you" | "bible" | "search" | "more" | "none"
+    "today" | "you" | "bible" | "discover" | "more" | "none"
   >(() => {
     if (isMoreMenuOpen.value) return "more";
-    if (sidebar.isSearchPanelOpen.value) return "search";
+    // The Discover pane, not just a Discover view: on a phone the playlist
+    // editor is a Discover view too, but it stands in for the reader.
+    if (panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)) {
+      return "discover";
+    }
     if (isProfileOpen.value) return "you";
     if (sidebar.isSettingsOpen.value) return "none";
     // Chat, Saves and Bookmarks are all reached from More, so More stays lit
@@ -3260,22 +3265,24 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
                   <MobileBottomTab
                     iconNode={
-                      <CustomizableIcon id="search">
-                        <MaterialIcon>search</MaterialIcon>
+                      <CustomizableIcon id="discover">
+                        <DiscoverSearchIcon />
                       </CustomizableIcon>
                     }
-                    label={t("search", { defaultValue: "Search" })}
-                    active={activeMobileTab.value === "search"}
+                    label={t("discover", { defaultValue: "Discover" })}
+                    active={activeMobileTab.value === "discover"}
                     onClick={() => {
                       isMoreMenuOpen.value = false;
-                      panes.closeAll();
-                      // Dismiss the tabs/saves drawer if it's open.
-                      sidebar.closeSidebar();
-                      if (sidebar.isSearchPanelOpen.value) {
-                        sidebar.closeSearchPanel();
-                      } else {
-                        sidebar.openSearchPanel();
+                      // Dismiss whatever else covers the reader (Today, the
+                      // tabs/saves drawer, chat, settings) before Discover
+                      // fills the screen.
+                      if (activeMobileTab.value !== "discover") {
+                        panes.closeAll();
                       }
+                      sidebar.closeChatPanel();
+                      sidebar.closeSettings();
+                      sidebar.closeSidebar();
+                      props.state.app.toggleDiscoverSearch();
                     }}
                   />
 

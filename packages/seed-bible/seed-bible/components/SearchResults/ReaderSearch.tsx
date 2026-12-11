@@ -29,8 +29,6 @@ export interface ReaderSearchOptions {
    * close whatever the search was shown in.
    */
   onOpen?: () => void;
-  /** Escape in the search box. Without it, Escape empties the box. */
-  onEscape?: () => void;
 }
 
 export interface ReaderSearch {
@@ -265,15 +263,10 @@ export function useReaderSearch(
       void openEntry(entry);
       return;
     }
-    if (event.key === "Escape") {
-      const onEscape = optionsRef.current.onEscape;
-      if (onEscape) {
-        event.preventDefault();
-        onEscape();
-      } else if (search.query.peek()) {
-        event.preventDefault();
-        setQuery("");
-      }
+    // Escape in an empty box is left to whatever holds it, to close.
+    if (event.key === "Escape" && search.query.peek()) {
+      event.preventDefault();
+      setQuery("");
     }
   };
 
