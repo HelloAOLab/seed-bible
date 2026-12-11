@@ -237,7 +237,7 @@ import {
   createFriendContentManager,
   type FriendContentManager,
 } from "./FriendContentManager";
-import { backfillWholeContentMarkers } from "./wholeContentMarkersBackfill";
+import { scheduleWholeContentMarkersBackfill } from "./wholeContentMarkersBackfill";
 import {
   createChatsManager,
   type ChatSession,
@@ -1249,39 +1249,12 @@ export function createSeedBibleState(
     bibleData: data,
   });
 
-  // Adds the whole-Bible markers to notes and highlights saved before those
-  // markers existed, once per account per device, so friends can find them.
-  // Waits a little after sign-in to stay out of the way of startup.
   if (!import.meta.env.SSR) {
-    let backfillTimer: ReturnType<typeof setTimeout> | undefined;
-    effect(() => {
-      const userId = login.userId.value;
-      clearTimeout(backfillTimer);
-      if (!userId) {
-        return;
-      }
-      backfillTimer = setTimeout(() => {
-        if (login.userId.peek() !== userId) {
-          return;
-        }
-        let storage: Storage | null = null;
-        try {
-          storage = window.localStorage;
-        } catch {
-          // Storage blocked: the pass runs, and runs again next time.
-        }
-        backfillWholeContentMarkers(os, userId, storage).then(
-          (result) => {
-            if (!result.skipped) {
-              console.info("Added the whole-Bible markers:", result);
-            }
-          },
-          (error) => {
-            console.warn("Couldn't add the whole-Bible markers:", error);
-          }
-        );
-      }, 10_000);
-    });
+    scheduleWholeContentMarkersBackfill(
+      os,
+      login.userId,
+      () => window.localStorage
+    );
   }
   const sessions = createSessionsManager(
     os,

@@ -17,6 +17,11 @@ import {
 import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import { READING_PLANS_PANE_ID } from "@packages/seed-bible/seed-bible/managers/BibleToolsManager";
 import { YOUR_CONTENT_PANE_ID } from "@packages/seed-bible/seed-bible/components/YourContentPane/YourContentPane";
+import { FRIEND_PROFILE_PANE_ID } from "@packages/seed-bible/seed-bible/components/FriendProfilePane/FriendProfilePane";
+import { FRIENDS_PANE_ID } from "@packages/seed-bible/seed-bible/components/FriendsPane/FriendsPane";
+import type { ReadingPlanMetadata } from "@packages/seed-bible/seed-bible/managers/ReadingPlansManager";
+import { fakeSharedPermissions } from "../testUtils/fakeSharedPermissions";
+import type { VNode } from "preact";
 import {
   PlaylistPlayHistorySchema,
   PlaylistSchema,
@@ -196,9 +201,14 @@ vi.mock(
   })
 );
 
-vi.mock("@packages/seed-bible/seed-bible/managers/HighlightsManager", () => ({
-  createHighlightsManager: () => mockHighlightsManager,
-}));
+// Partial: friends' content parses highlights with this module's helpers.
+vi.mock(
+  "@packages/seed-bible/seed-bible/managers/HighlightsManager",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createHighlightsManager: () => mockHighlightsManager,
+  })
+);
 
 // Partial: ChatsManager imports participant-visual helpers from this module, so
 // replacing it wholesale breaks any test that creates a chat session.
@@ -5684,5 +5694,269 @@ describe("pausing the inline video when the reader is covered", () => {
 
     expect(state.discover.inlineVideoPaused.value).toBe(false);
     state.dispose();
+  });
+});
+
+describe("a friend's full profile", () => {
+  const ADA = "ada0ada0-0000-4000-8000-000000000ada";
+  let container: HTMLDivElement;
+  let active: SeedBibleState | null = null;
+
+  beforeEach(() => {
+    localStorage.clear();
+    jsdom.reconfigure({ url: "https://example.com" });
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    if (active) {
+      active.os.sessionKey.value = null;
+      active = null;
+    }
+    render(null, container);
+    container.remove();
+    localStorage.removeItem("sessionKey");
+    vi.restoreAllMocks();
+  });
+
+  const paneIds = (state: SeedBibleState) =>
+    state.panes.panes.value.map((pane) => pane.id);
+  const findPane = (state: SeedBibleState, id: string) =>
+    state.panes.panes.value.find((pane) => pane.id === id);
+
+  function adaNote() {
+    return {
+      id: "ada-note",
+      bookId: "EXO",
+      chapterNumber: 2,
+      verseNumber: 1,
+      data: { type: "comment", html: "<p>Drawn out of the water</p>" },
+    };
+  }
+
+  function adaPlaylist() {
+    return PlaylistSchema.parse({
+      id: "ada-playlist",
+      recordName: ADA,
+      authorUserId: ADA,
+      title: "Ada's mornings",
+      description: null,
+      items: [{ type: "html", html: "<p>hi</p>" }],
+      createdAtMs: 1,
+      updatedAtMs: 1,
+    });
+  }
+
+  /**
+   * Signed in as a friend of Ada's, who has one note and one playlist. The
+   * records server is the one thing stood in for.
+   */
+  async function signedInWithAda() {
+    const state = await createState();
+    active = state;
+    fakeSharedPermissions(state.os, () =>
+      state.login.userId.peek()
+    ).friendsWith(ADA, PLAYLIST_USER_ID);
+    vi.spyOn(state.login, "getPublicProfile").mockResolvedValue({
+      name: "Ada",
+      pictureUrl: null,
+    } as never);
+    vi.spyOn(state.os, "listAllData").mockResolvedValue({
+      success: true,
+      items: [],
+    } as never);
+    vi.spyOn(state.os, "listAllDataByMarker").mockImplementation((async (
+      recordName: string,
+      marker: string
+    ) => ({
+      success: true,
+      items:
+        recordName === ADA && marker === "publicRead:annotations"
+          ? [{ address: adaNote().id, data: adaNote() }]
+          : [],
+    })) as never);
+    vi.spyOn(state.os, "listDataByMarker").mockImplementation((async (
+      recordName: string,
+      marker: string,
+      lastAddress?: string
+    ) => {
+      const items =
+        recordName === ADA && marker === "publicRead:playlists" && !lastAddress
+          ? [{ address: adaPlaylist().id, data: adaPlaylist() }]
+          : [];
+      return { success: true, items, totalCount: items.length };
+    }) as never);
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: false,
+      errorCode: "data_not_found",
+      errorMessage: "Data not found",
+    } as never);
+    state.os.sessionKey.value = formatV1SessionKey(
+      PLAYLIST_USER_ID,
+      "session-1",
+      "secret-1",
+      Date.now() + 60 * 60 * 1000
+    );
+    await waitFor(() => state.login.userId.value === PLAYLIST_USER_ID);
+    await state.friends.refresh();
+    await waitFor(() => state.friends.friendIds.value.includes(ADA));
+    return state;
+  }
+
+  async function renderInto(
+    node: preact.ComponentChild,
+    state: SeedBibleState
+  ) {
+    const Provider = await realI18nProvider();
+    act(() => {
+      render(h(Provider, { i18n: state.i18n, children: node }), container);
+    });
+  }
+
+  function click(element: Element | null | undefined) {
+    if (!element) throw new Error("Nothing to click.");
+    act(() => {
+      element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  }
+
+  it("opens from a ?friend-profile= link", async () => {
+    jsdom.reconfigure({ url: `https://example.com/?friend-profile=${ADA}` });
+
+    const state = await createState();
+    await Promise.resolve();
+
+    expect(state.friendProfileUserId.value).toBe(ADA);
+    expect(paneIds(state)).toContain(FRIEND_PROFILE_PANE_ID);
+  });
+
+  it("is reflected in the URL while open, and leaves it once closed", async () => {
+    const state = await createState();
+
+    state.openFriendProfile(ADA);
+    await waitFor(() =>
+      new URL(window.location.href).searchParams.has("friend-profile")
+    );
+    expect(
+      new URL(window.location.href).searchParams.get("friend-profile")
+    ).toBe(ADA);
+    expect(paneIds(state)).toEqual([FRIEND_PROFILE_PANE_ID]);
+
+    state.panes.closePane(FRIEND_PROFILE_PANE_ID);
+    await waitFor(
+      () => !new URL(window.location.href).searchParams.has("friend-profile")
+    );
+    expect(state.friendProfileUserId.value).toBeNull();
+  });
+
+  it("goes back to Friends when it was opened from there", async () => {
+    const state = await createState();
+    state.openFriends();
+    await Promise.resolve();
+
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    expect(state.isFriendsOpen.value).toBe(false);
+
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)?.leading?.() ?? null,
+      state
+    );
+    click(container.querySelector(".sb-profile-pane-back"));
+    await Promise.resolve();
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(state.isFriendsOpen.value).toBe(true);
+    expect(paneIds(state)).toEqual([FRIENDS_PANE_ID]);
+  });
+
+  it("has no back button when it wasn't opened from Friends", async () => {
+    const state = await createState();
+
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+
+    expect(findPane(state, FRIEND_PROFILE_PANE_ID)?.leading).toBeUndefined();
+  });
+
+  it("closes and goes to the verse when one of their notes is opened", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)!.component(),
+      state
+    );
+    await waitFor(
+      () => !!container.textContent?.includes("Drawn out of the water")
+    );
+
+    click(container.querySelector(".sb-content-quote"));
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(paneIds(state)).not.toContain(FRIEND_PROFILE_PANE_ID);
+    const readingState = state.tabs.tabs.value.find(
+      (tab) => tab.id === state.tabs.selectedTabId.value
+    )!.readingState;
+    await waitFor(
+      () =>
+        readingState.bookId.value === "EXO" &&
+        readingState.chapterNumber.value === 2
+    );
+  });
+
+  it("closes and opens the playlist when one of their playlists is played", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)!.component(),
+      state
+    );
+    await waitFor(() => !!container.textContent?.includes("Ada's mornings"));
+
+    click(container.querySelector(".sb-playlist-item"));
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(state.playlists.playlistPage.value?.item.id).toBe("ada-playlist");
+  });
+
+  it("comes back to their page from one of their reading plans", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    const screen = findPane(
+      state,
+      FRIEND_PROFILE_PANE_ID
+    )!.component() as VNode<{
+      onOpenReadingPlan: (plan: ReadingPlanMetadata) => void;
+    }>;
+
+    // What the reading plans card calls when their plan is tapped.
+    screen.props.onOpenReadingPlan({
+      address: "plan-1",
+      recordName: ADA,
+      authorUserId: ADA,
+      locale: "en",
+      title: "Gospels in 30 days",
+      description: null,
+    } as ReadingPlanMetadata);
+    await Promise.resolve();
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(paneIds(state)).toContain(READING_PLANS_PANE_ID);
+
+    await renderInto(
+      findPane(state, READING_PLANS_PANE_ID)?.leading?.(),
+      state
+    );
+    await waitFor(() => !!container.querySelector(".sb-rp-pane-back"));
+    click(container.querySelector(".sb-rp-pane-back"));
+    await Promise.resolve();
+
+    expect(state.friendProfileUserId.value).toBe(ADA);
+    expect(paneIds(state)).toContain(FRIEND_PROFILE_PANE_ID);
+    expect(paneIds(state)).not.toContain(READING_PLANS_PANE_ID);
   });
 });

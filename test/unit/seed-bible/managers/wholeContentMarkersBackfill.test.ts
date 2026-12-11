@@ -1,4 +1,9 @@
-import { backfillWholeContentMarkers } from "@packages/seed-bible/seed-bible/managers/wholeContentMarkersBackfill";
+import { signal, type Signal } from "@preact/signals";
+import {
+  BACKFILL_DELAY_MS,
+  backfillWholeContentMarkers,
+  scheduleWholeContentMarkersBackfill,
+} from "@packages/seed-bible/seed-bible/managers/wholeContentMarkersBackfill";
 
 const ME = "user-1";
 
@@ -169,5 +174,140 @@ describe("backfillWholeContentMarkers", () => {
     expect(server.record.get("ann-2")?.markers).toContain(
       "publicRead:annotations"
     );
+  });
+});
+
+describe("scheduleWholeContentMarkersBackfill", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "info").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const unmarkedNote = () =>
+    ownRecord({
+      "ann-1": {
+        data: note("ann-1"),
+        markers: ["publicRead:annotations/GEN/1"],
+      },
+    });
+
+  function schedule(
+    server: ReturnType<typeof ownRecord>,
+    userId: Signal<string | null>,
+    storage: () => ReturnType<typeof memoryStorage> = memoryStorage
+  ) {
+    const stop = scheduleWholeContentMarkersBackfill(
+      server.os,
+      userId,
+      storage
+    );
+    onTestFinished(stop);
+    return stop;
+  }
+
+  const sweptRecords = (server: ReturnType<typeof ownRecord>) =>
+    (server.os.listAllData as ReturnType<typeof vi.fn>).mock.calls.map(
+      ([recordName]) => recordName
+    );
+
+  it("adds the markers a little after sign-in, not straight away", async () => {
+    const server = unmarkedNote();
+    schedule(server, signal<string | null>(ME));
+
+    await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS - 1);
+    expect(sweptRecords(server)).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() =>
+      expect(server.record.get("ann-1")?.markers).toContain(
+        "publicRead:annotations"
+      )
+    );
+    expect(sweptRecords(server)).toEqual([ME]);
+  });
+
+  it("does nothing while signed out", async () => {
+    const server = unmarkedNote();
+    schedule(server, signal<string | null>(null));
+
+    await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS * 2);
+
+    expect(sweptRecords(server)).toEqual([]);
+  });
+
+  it("doesn't run for someone who signs out before it starts", async () => {
+    const server = unmarkedNote();
+    const userId = signal<string | null>(ME);
+    schedule(server, userId);
+
+    await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS / 2);
+    userId.value = null;
+    await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS * 2);
+
+    expect(sweptRecords(server)).toEqual([]);
+  });
+
+  it("runs only for the account signed in when it starts", async () => {
+    const server = unmarkedNote();
+    const userId = signal<string | null>(ME);
+    schedule(server, userId);
+
+    await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS / 2);
+    userId.value = "user-2";
+    await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS);
+
+    expect(sweptRecords(server)).toEqual(["user-2"]);
+  });
+
+  it("still runs when storage is blocked, and runs again at the next sign-in", async () => {
+    const server = unmarkedNote();
+    const userId = signal<string | null>(ME);
+    schedule(server, userId, () => {
+      throw new Error("SecurityError: storage is blocked");
+    });
+
+    await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS);
+    await vi.waitFor(() =>
+      expect(server.record.get("ann-1")?.markers).toContain(
+        "publicRead:annotations"
+      )
+    );
+
+    userId.value = null;
+    userId.value = ME;
+    await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS);
+
+    expect(sweptRecords(server)).toEqual([ME, ME]);
+  });
+
+  it("doesn't run again at the next sign-in once it has finished", async () => {
+    const server = unmarkedNote();
+    const userId = signal<string | null>(ME);
+    const storage = memoryStorage();
+    schedule(server, userId, () => storage);
+
+    await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS);
+    await vi.waitFor(() => expect(sweptRecords(server)).toEqual([ME]));
+
+    userId.value = null;
+    userId.value = ME;
+    await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS);
+
+    expect(sweptRecords(server)).toEqual([ME]);
+  });
+
+  it("stops when told to, even with a pass waiting to start", async () => {
+    const server = unmarkedNote();
+    const stop = schedule(server, signal<string | null>(ME));
+
+    stop();
+    await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS * 2);
+
+    expect(sweptRecords(server)).toEqual([]);
   });
 });

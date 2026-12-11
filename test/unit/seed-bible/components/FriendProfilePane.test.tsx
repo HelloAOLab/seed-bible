@@ -11,6 +11,10 @@ import { createFriendReadLimiter } from "@packages/seed-bible/seed-bible/manager
 import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { Playlist } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
+import type {
+  ReadingPlan,
+  ReadingPlanProgress,
+} from "@packages/seed-bible/seed-bible/managers/ReadingPlansManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createRealFriendContent } from "../testUtils/realFriendContent";
 
@@ -44,12 +48,77 @@ function playlist(id: string, title: string): Playlist {
   } as unknown as Playlist;
 }
 
+/** A plan of four one-reading days, `doneDays` of them read, started today. */
+function startedPlan(title: string, doneDays: number) {
+  const address = title.toLowerCase().replace(/\W+/g, "-");
+  const plan = {
+    address,
+    recordName: "author-1",
+    authorUserId: "author-1",
+    locale: "en-US",
+    title,
+    description: null,
+    cadenceOptions: [
+      {
+        id: "daily",
+        label: "Daily",
+        cadence: { segments: [{ type: "read", days: 1, sessionsPerDay: 1 }] },
+      },
+    ],
+    defaultCadenceId: "daily",
+    status: "complete",
+    schemaVersion: 1,
+    createdAtMs: 1000,
+    updatedAtMs: 1000,
+    sessions: ["s1", "s2", "s3", "s4"].map((id) => ({
+      id: `${address}-${id}`,
+      readings: [
+        {
+          id: `${address}-${id}-r1`,
+          item: { type: "bible-verse", ref: { bookId: "JHN", chapter: 1 } },
+        },
+      ],
+    })),
+  } as unknown as ReadingPlan;
+  const progress = {
+    id: `progress-${address}`,
+    planId: `rp_${plan.recordName}_${address}`,
+    recordName: ADA,
+    userId: ADA,
+    selectedCadenceId: "daily",
+    selfPaced: false,
+    startedAtMs: Date.now(),
+    timeZone: "utc",
+    sessions: plan.sessions.slice(0, doneDays).map((session) => ({
+      sessionId: session.id,
+      completedReadingIds: session.readings.map((reading) => reading.id),
+      partialChapters: [],
+      completedAtMs: Date.now(),
+    })),
+    percentComplete: doneDays / plan.sessions.length,
+    totalSessions: plan.sessions.length,
+    totalReadings: plan.sessions.length,
+    createdAtMs: Date.now(),
+    updatedAtMs: Date.now(),
+  } as unknown as ReadingPlanProgress;
+  return { plan, progress };
+}
+
 interface Options {
   notes?: Annotation[];
   highlights?: { address: string; data: unknown }[];
   playlists?: Playlist[];
   /** Makes reading Ada's notes and highlights fail until set back. */
   failReads?: { value: boolean };
+  /** Ada's reading plans, each with her progress through it. */
+  plans?: ReturnType<typeof startedPlan>[];
+  /** What a fresh read of Ada's public profile gives back. */
+  profile?: () => Promise<unknown>;
+  signedOut?: boolean;
+  /** The friends list hasn't been read yet. */
+  friendsStillLoading?: boolean;
+  /** Each chapter's verses, by "BOOK chapter", as the Bible API serves them. */
+  chapters?: Record<string, string[]>;
 }
 
 /**
@@ -79,15 +148,38 @@ async function createPage(options: Options = {}) {
       return { success: true, items };
     }
   );
+  if (options.profile) {
+    vi.mocked(login.getPublicProfile).mockImplementation(
+      options.profile as never
+    );
+  }
+  if (options.signedOut) {
+    login.userId.value = null;
+  }
   const bibleData = {
+    // What a highlight's translation name is read from.
     translationBooks: signal(new Map()),
     getTranslationBooks: vi.fn(async () => {
       throw new Error("offline");
     }),
     getCachedTranslationBookChapter: vi.fn(() => undefined),
-    getTranslationBookChapter: vi.fn(async () => {
-      throw new Error("offline");
-    }),
+    getTranslationBookChapter: vi.fn(
+      async (_translationId: string, bookId: string, chapter: number) => {
+        const verses = options.chapters?.[`${bookId} ${chapter}`];
+        if (!verses) {
+          throw new Error("offline");
+        }
+        return {
+          chapter: {
+            content: verses.map((verse, index) => ({
+              type: "verse",
+              number: index + 1,
+              content: [verse],
+            })),
+          },
+        };
+      }
+    ),
   };
   const friendContent = createFriendContentManager({
     os,
@@ -100,9 +192,12 @@ async function createPage(options: Options = {}) {
   onTestFinished(() => friendContent.dispose());
 
   const modals = createModalManager();
+  const plans = options.plans ?? [];
   const state = {
     login,
-    friends,
+    friends: options.friendsStillLoading
+      ? { ...friends, hasLoaded: signal(false) }
+      : friends,
     friendContent,
     modals,
     navigation: { linkToBareRoot: () => "https://seedbible.org/" },
@@ -123,8 +218,15 @@ async function createPage(options: Options = {}) {
         signal(userId === ADA ? (options.playlists ?? []) : []),
     },
     readingPlans: {
-      getUserReadingPlanProgresses: () => signal([]),
-      getReadingPlanByLocator: () => signal(null),
+      getUserReadingPlanProgresses: (userId: string) =>
+        signal(userId === ADA ? plans.map((p) => p.progress) : []),
+      getReadingPlanByLocator: (recordName: string, address: string) =>
+        signal(
+          plans.find(
+            ({ plan }) =>
+              plan.recordName === recordName && plan.address === address
+          )?.plan ?? null
+        ),
     },
   } as unknown as SeedBibleState;
 
@@ -132,6 +234,7 @@ async function createPage(options: Options = {}) {
   document.body.appendChild(container);
   const onOpenPassage = vi.fn();
   const onOpenAnnotationThread = vi.fn();
+  const onOpenReadingPlan = vi.fn();
   act(() => {
     render(
       <FriendProfilePane
@@ -140,7 +243,7 @@ async function createPage(options: Options = {}) {
         onOpenPassage={onOpenPassage}
         onOpenAnnotationThread={onOpenAnnotationThread}
         onPlayPlaylist={vi.fn()}
-        onOpenReadingPlan={vi.fn()}
+        onOpenReadingPlan={onOpenReadingPlan}
       />,
       container
     );
@@ -150,7 +253,14 @@ async function createPage(options: Options = {}) {
     container.remove();
   });
 
-  return { container, state, friends, modals, onOpenPassage };
+  return {
+    container,
+    state,
+    friends,
+    modals,
+    onOpenPassage,
+    onOpenReadingPlan,
+  };
 }
 
 const text = (container: HTMLElement) => container.textContent ?? "";
@@ -302,6 +412,146 @@ describe("FriendProfilePane", () => {
     expect(text(container)).not.toContain("God so loved");
     expect(text(container)).not.toContain("Morning psalms");
     expect(text(container)).toContain("Add friend");
+  });
+
+  it("shows the plan they're furthest along, and opens it", async () => {
+    const john = startedPlan("Gospel of John", 1);
+    const psalms = startedPlan("Psalms", 2);
+    const { container, onOpenReadingPlan } = await createPage({
+      plans: [john, psalms],
+    });
+
+    const card = await vi.waitFor(() => {
+      const found = container.querySelector<HTMLButtonElement>(
+        "button.sb-profile-plans"
+      );
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(card.textContent).toContain("Ada's reading plans");
+    expect(card.textContent).toContain("Psalms");
+    expect(card.textContent).not.toContain("Gospel of John");
+
+    act(() => card.click());
+    expect(onOpenReadingPlan).toHaveBeenCalledWith(psalms.plan);
+  });
+
+  it("says so when they aren't reading a plan", async () => {
+    const finished = startedPlan("Gospel of John", 4);
+    const { container } = await createPage({ plans: [finished] });
+
+    await vi.waitFor(() =>
+      expect(text(container)).toContain("Ada isn't reading a plan right now.")
+    );
+    expect(container.querySelector("button.sb-profile-plans")).toBeNull();
+  });
+
+  it("shows the description and location from their profile", async () => {
+    const { container } = await createPage({
+      profile: async () => ({
+        name: "Ada",
+        pictureUrl: null,
+        location: "Lagos",
+        description: "Reading through John this month.",
+      }),
+    });
+
+    await vi.waitFor(() =>
+      expect(text(container)).toContain("Reading through John this month.")
+    );
+    expect(text(container)).toContain("Lagos");
+  });
+
+  it("keeps the name from the friends list when their profile can't be read", async () => {
+    const { container } = await createPage({
+      profile: async () => {
+        throw new Error("offline");
+      },
+    });
+
+    await vi.waitFor(() =>
+      expect(text(container)).toContain("Ada hasn't shared")
+    );
+    expect(container.querySelector(".sb-profile-name")?.textContent).toBe(
+      "Ada"
+    );
+  });
+
+  it("asks to sign in, without reading anything, when signed out", async () => {
+    const { container } = await createPage({
+      notes: [note("n1", "JHN", 3, "God so loved")],
+      signedOut: true,
+    });
+
+    expect(text(container)).toContain(
+      "Sign in to see what your friends share."
+    );
+    await Promise.resolve();
+    expect(text(container)).not.toContain("God so loved");
+  });
+
+  it("waits for the friends list before deciding what to show", async () => {
+    const { container } = await createPage({
+      notes: [note("n1", "JHN", 3, "God so loved")],
+      friendsStillLoading: true,
+    });
+
+    expect(
+      container.querySelector(".sb-content-status--loading")
+    ).not.toBeNull();
+    expect(text(container)).not.toContain("once you're friends");
+    expect(
+      container.querySelector('input[aria-label="Search Ada\'s content"]')
+    ).toBeNull();
+  });
+
+  it("finds their highlights by the words of the verse", async () => {
+    const { container } = await createPage({
+      highlights: [
+        {
+          address: "highlights:BSB/GEN/1",
+          data: { highlights: [{ verse: 1, colorId: "green" }] },
+        },
+        {
+          address: "highlights:BSB/JHN/3",
+          data: { highlights: [{ verse: 2, colorId: "green" }] },
+        },
+      ],
+      chapters: {
+        "GEN 1": ["In the beginning God created the heavens and the earth."],
+        "JHN 3": [
+          "Now there was a Pharisee named Nicodemus.",
+          "He came to Jesus by night.",
+        ],
+      },
+    });
+    await vi.waitFor(() => expect(text(container)).toContain("Genesis 1:1"));
+
+    search(container, "by night");
+
+    await vi.waitFor(() => expect(text(container)).toContain("John 3:2"));
+    expect(text(container)).not.toContain("Genesis 1:1");
+  });
+
+  it.each([
+    ["annotations", "Ada hasn't written any notes yet."],
+    ["highlights", "Ada hasn't highlighted any verses yet."],
+    ["playlists", "Ada hasn't made any playlists yet."],
+  ])("says when they have no %s", async (filter, message) => {
+    const { container } = await createPage();
+    await vi.waitFor(() =>
+      expect(text(container)).toContain("Ada hasn't shared")
+    );
+
+    const select = container.querySelector<HTMLSelectElement>(
+      'select[aria-label="Filter Ada\'s content"]'
+    )!;
+    act(() => {
+      select.value = filter;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    expect(text(container)).toContain(message);
   });
 });
 

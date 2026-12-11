@@ -1,3 +1,4 @@
+import { effect, type ReadonlySignal } from "@preact/signals";
 import { annotationSchema, getAnnotationMarker } from "./AnnotationsManager";
 import {
   chapterHighlightsSchema,
@@ -115,4 +116,51 @@ export async function backfillWholeContentMarkers(
     storage?.setItem(doneKey, String(Date.now()));
   }
   return { updated, failed, skipped: false };
+}
+
+/** How long after sign-in the pass waits, to stay out of startup's way. */
+export const BACKFILL_DELAY_MS = 10_000;
+
+/**
+ * Runs {@link backfillWholeContentMarkers} for whoever signs in, a little
+ * after they do. Signing out or switching account before then cancels it.
+ * `storage` may throw (storage blocked), and then the pass runs without
+ * remembering it finished, so it runs again next time. Returns a function
+ * that stops watching.
+ */
+export function scheduleWholeContentMarkersBackfill(
+  os: Pick<CasualOSManager, "listAllData" | "recordData">,
+  userId: ReadonlySignal<string | null>,
+  storage: () => Pick<Storage, "getItem" | "setItem">
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stopWatching = effect(() => {
+    const signedIn = userId.value;
+    clearTimeout(timer);
+    if (!signedIn) {
+      return;
+    }
+    timer = setTimeout(() => {
+      let store: Pick<Storage, "getItem" | "setItem"> | null = null;
+      try {
+        store = storage();
+      } catch {
+        // Blocked: the pass still runs.
+      }
+      backfillWholeContentMarkers(os, signedIn, store).then(
+        (result) => {
+          if (!result.skipped) {
+            console.info("Added the whole-Bible markers:", result);
+          }
+        },
+        (error) => {
+          console.warn("Couldn't add the whole-Bible markers:", error);
+        }
+      );
+    }, BACKFILL_DELAY_MS);
+  });
+  return () => {
+    stopWatching();
+    clearTimeout(timer);
+  };
 }
