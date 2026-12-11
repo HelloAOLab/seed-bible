@@ -3391,6 +3391,77 @@ describe("DiscoverContentPanel", () => {
   });
 });
 
+describe("DiscoverContentPanel opening a note", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+  });
+
+  function clickNote(variant: "popup" | "compact", onClose = vi.fn()) {
+    const tab = createMockTab();
+    const state = {
+      ...createMockState({
+        tab,
+        annotationsForChapter: [createAnnotation({ verseNumber: 3 })],
+      }),
+      settings: {
+        settings: signal({ discoveredContent: { showContent: true } }),
+      },
+    } as unknown as SeedBibleState;
+    act(() => {
+      render(
+        variant === "popup" ? (
+          <DiscoverContentPanel
+            variant="popup"
+            tab={tab}
+            state={state}
+            onClose={onClose}
+          />
+        ) : (
+          <DiscoverContentPanel variant="compact" tab={tab} state={state} />
+        ),
+        container
+      );
+    });
+    act(() => {
+      container
+        .querySelector<HTMLElement>(".sb-annotation-item")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    return { tab, onClose };
+  }
+
+  // The popup covers the reader, so it steps aside for the verse the note
+  // jumps to.
+  it("closes the popup while the reader goes to the note's verse", () => {
+    const { tab, onClose } = clickNote("popup");
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(tab.readingState.selectTranslationAndChapter).toHaveBeenCalledWith(
+      "BSB",
+      "GEN",
+      1,
+      { scrollToVerse: 3 }
+    );
+  });
+
+  it("leaves the compact panel in place, since it sits beside the text", () => {
+    const { tab } = clickNote("compact");
+
+    expect(
+      container.querySelector(".sb-discover-content-panel")
+    ).not.toBeNull();
+    expect(tab.readingState.selectTranslationAndChapter).toHaveBeenCalled();
+  });
+});
+
 describe("DiscoverContentPanel search", () => {
   let container: HTMLDivElement;
 

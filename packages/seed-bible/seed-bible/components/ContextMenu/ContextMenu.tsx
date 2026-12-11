@@ -262,7 +262,15 @@ export function ContextMenuWithButton({
             isOpen={currentIsOpen}
             menuElementRef={menuRef}
             style={menuStyle}
-            className={joinClassNames("sb-context-menu", menuClassName)}
+            className={joinClassNames(
+              "sb-context-menu",
+              // Menus stack below modal dialogs, but leaving the dialog for
+              // <body> would put one opened from inside a dialog behind it.
+              anchorRef.current?.closest('[aria-modal="true"]')
+                ? "sb-context-menu--over-modal"
+                : undefined,
+              menuClassName
+            )}
           >
             {children}
           </ContextMenu>,

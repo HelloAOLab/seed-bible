@@ -777,6 +777,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
               discover={state.discover}
               panes={state.panes}
               onReferenceClick={state.app.openVerseReference}
+              onNoteOpened={variant === "popup" ? onClose : undefined}
             />
           )}
 
