@@ -65,6 +65,11 @@ function createManager(
     offline?: boolean;
     /** Starts with the device online but the server failing every read. */
     serverDown?: boolean;
+    /**
+     * The device's own database can't be read, so a list fails outright
+     * unless the server answers in its place, as the real managers do.
+     */
+    deviceUnreadable?: boolean;
   } = {}
 ) {
   const online = createConnection(!options.offline);
@@ -74,22 +79,27 @@ function createManager(
   // whole story either way.
   const reachedServer = (connected: boolean) =>
     (connected && !server.down) || options.userId === null;
+  const deviceReadFailed = (complete: boolean) => {
+    if (options.deviceUnreadable && !complete) {
+      throw new Error("The device's database couldn't be read.");
+    }
+  };
   const listAllAnnotations = vi.fn(
     async (): Promise<ListAllResult<Annotation>> => {
       if (options.annotationsError) {
         throw options.annotationsError;
       }
-      return {
-        items: options.annotations ?? [],
-        complete: reachedServer(online.annotations.peek()),
-      };
+      const complete = reachedServer(online.annotations.peek());
+      deviceReadFailed(complete);
+      return { items: options.annotations ?? [], complete };
     }
   );
   const listAllHighlights = vi.fn(
-    async (): Promise<ListAllResult<StoredHighlight>> => ({
-      items: options.highlights ?? [],
-      complete: reachedServer(online.highlights.peek()),
-    })
+    async (): Promise<ListAllResult<StoredHighlight>> => {
+      const complete = reachedServer(online.highlights.peek());
+      deviceReadFailed(complete);
+      return { items: options.highlights ?? [], complete };
+    }
   );
   const { login, adoptions, annotationsManager, highlightsManager } =
     createAccount(
@@ -795,6 +805,25 @@ describe("createYourContentManager", () => {
       online.highlights.value = true;
 
       await vi.waitFor(() => expect(manager.source.value).toBe("account"));
+    });
+
+    // Offline with an unreadable device there is nothing to show, but online
+    // the server can list everything on its own.
+    it("retries a first load that failed outright while offline", async () => {
+      const { manager, online } = createManager({
+        annotations: [annotation("a")],
+        offline: true,
+        deviceUnreadable: true,
+      });
+      await manager.load();
+      expect(manager.status.value).toBe("error");
+
+      online.annotations.value = true;
+      online.highlights.value = true;
+
+      await vi.waitFor(() => expect(manager.status.value).toBe("ready"));
+      expect(manager.source.value).toBe("account");
+      expect(manager.annotations.value.map((a) => a.id)).toEqual(["a"]);
     });
 
     it("waits until both kinds of content can reach the server", async () => {

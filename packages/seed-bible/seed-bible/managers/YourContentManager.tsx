@@ -467,7 +467,9 @@ export function createYourContentManager(
     // Where the content came from is judged only after a running load
     // settles: one started offline may still be about to report "device".
     void (inFlight ?? Promise.resolve()).then(() =>
-      source.peek() !== "account" ? load({ force: true }) : undefined
+      source.peek() !== "account" || status.peek() === "error"
+        ? load({ force: true })
+        : undefined
     );
   });
 
