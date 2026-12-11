@@ -1,4 +1,3 @@
-import { SEED_BIBLE_DOCS_URL } from "@packages/seed-bible/seed-bible/app/publicLinks";
 import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
@@ -124,6 +123,9 @@ function createMockState(entries: ExtensionListEntry[]) {
   };
   return state as typeof state & SeedBibleState;
 }
+
+const extensionDocsUrl =
+  "https://bible.helloao.org/docs/seed-bible/extensions/";
 
 describe("ExtensionsPage", () => {
   let container: HTMLDivElement;
@@ -341,6 +343,15 @@ describe("ExtensionsPage", () => {
     expect(state.extensions.unloadExtension).toHaveBeenCalledWith("verse-art");
   });
 
+  it("links to the extension documentation from the web toolbar", () => {
+    renderPage([builtIn("audio", true)]);
+
+    const docsLink = container.querySelector(
+      ".sb-extensions-page-toolbar-actions a"
+    );
+    expect(docsLink?.getAttribute("href")).toBe(extensionDocsUrl);
+  });
+
   it("offers no way to add extensions from a link in the iPhone and Android apps", () => {
     vi.stubEnv("MODE", "native");
     onTestFinished(() => void vi.unstubAllEnvs());
@@ -358,7 +369,7 @@ describe("ExtensionsPage", () => {
     expect(container.textContent).not.toContain("extensions-page-made-by");
     // Only the link to the docs is left.
     expect(actions.map((el) => el.getAttribute("href"))).toEqual([
-      SEED_BIBLE_DOCS_URL,
+      extensionDocsUrl,
     ]);
   });
 
