@@ -147,18 +147,86 @@ export interface DiscoverStudyNoteResult {
   content: JSX.Element | VNode;
 }
 
+/** What a provider's {@link DiscoverProvider.search} is asked. */
+export interface DiscoverSearchContext {
+  /** What the reader typed, trimmed. Never empty. */
+  query: string;
+  /** The translation the reader has open, or the default one. */
+  translationId: string;
+  /** That translation's language, as an ISO 639-3 code like `"eng"`. */
+  language: string;
+  /**
+   * Aborted once the reader types something else or closes search, so a
+   * provider can cancel a request whose answer nobody will see.
+   */
+  signal: AbortSignal;
+}
+
+/** A verse that matches a search. Selecting it opens the verse. */
+export interface DiscoverVerseResult {
+  type: "verse";
+  translationId: string;
+  /** The verse, or a range of verses, to open. */
+  reference: DiscoverReference;
+  /** How the translation writes the reference, like "John 3:16". */
+  label: string;
+  /** The verse's text. */
+  text: string;
+}
+
+/** A book, or one of its chapters, that matches a search. */
+export interface DiscoverBookResult {
+  type: "book";
+  translationId: string;
+  book: string;
+  /** The book's name, like "Genesis". */
+  name: string;
+  /** The chapter the query named; without one the book opens at its start. */
+  chapter?: number;
+}
+
+/**
+ * What a search can turn up: anything the Discover panel can show, plus
+ * verses and books.
+ */
+export type DiscoverSearchResult =
+  | DiscoverResult
+  | DiscoverVerseResult
+  | DiscoverBookResult;
+
+/**
+ * A source of material for the Discover panel and, optionally, for search. A
+ * provider with nothing to show for a chapter, only search results, returns
+ * an empty list from `discover`.
+ */
 export interface DiscoverProvider {
   id: string;
   title: string;
   description: string;
+  /** Results for the chapter being read, shown in the Discover panel. */
   discover: (
     context: DiscoverContext
   ) => Promise<DiscoverResult[]> | DiscoverResult[];
+  /**
+   * Results for what the reader typed into search, best match first.
+   * Called once per search (after typing pauses), and not cached.
+   */
+  search?: (
+    context: DiscoverSearchContext
+  ) => Promise<DiscoverSearchResult[]> | DiscoverSearchResult[];
 }
 
 export interface DiscoverProviderResults {
   providerId: string;
   results: DiscoverResult[];
+}
+
+/** One provider's answer to a search. */
+export interface DiscoverProviderSearchResults {
+  providerId: string;
+  results: DiscoverSearchResult[];
+  /** Set when the provider failed; `results` is then empty. */
+  error?: unknown;
 }
 
 /** A verse to scroll the Discover pane's annotations list to once it's open. */
@@ -227,6 +295,15 @@ export interface DiscoverManager {
   discover: (
     context: DiscoverContext
   ) => AsyncIterable<DiscoverProviderResults>;
+  /**
+   * Asks every provider with a `search` at once and yields each answer as it
+   * arrives, so fast providers show before slow ones. Every provider yields
+   * exactly once: a failed one yields with `error` set rather than ending the
+   * search. Nothing is yielded once `context.signal` is aborted.
+   */
+  search: (
+    context: DiscoverSearchContext
+  ) => AsyncIterable<DiscoverProviderSearchResults>;
   /**
    * Providers that have already answered for this chapter, in registration
    * order. Does not start a lookup. An empty `results` array means that
@@ -531,7 +608,7 @@ export function createDiscoverManager(
   };
 
   /** Gives each result with `media` the click that opens it. */
-  function withMediaClicks(results: DiscoverResult[]): DiscoverResult[] {
+  function withMediaClicks<T extends DiscoverSearchResult>(results: T[]): T[] {
     return results.map((result) => {
       if (result.type !== "content" || !result.media) return result;
       const media = result.media;
@@ -541,6 +618,51 @@ export function createDiscoverManager(
           openMedia({ title: result.title, author: result.author, media }),
       };
     });
+  }
+
+  async function* search(
+    context: DiscoverSearchContext
+  ): AsyncIterable<DiscoverProviderSearchResults> {
+    const { signal } = context;
+
+    const answer = async (
+      providerId: string,
+      search: NonNullable<DiscoverProvider["search"]>
+    ): Promise<DiscoverProviderSearchResults> => {
+      try {
+        const results = await search(context);
+        return { providerId, results: withMediaClicks(results) };
+      } catch (error) {
+        if (!signal.aborted) {
+          console.error(
+            `Search provider "${providerId}" failed for "${context.query}"`,
+            error
+          );
+        }
+        return { providerId, results: [], error };
+      }
+    };
+
+    const remaining = new Map<string, Promise<DiscoverProviderSearchResults>>();
+    for (const provider of providers.peek()) {
+      if (provider.search) {
+        remaining.set(provider.id, answer(provider.id, provider.search));
+      }
+    }
+
+    // Ends the wait as soon as the search is cancelled, even if a provider
+    // never answers.
+    const cancelled = new Promise<null>((resolve) => {
+      if (signal.aborted) resolve(null);
+      signal.addEventListener("abort", () => resolve(null), { once: true });
+    });
+
+    while (remaining.size > 0) {
+      const next = await Promise.race([...remaining.values(), cancelled]);
+      if (next === null || signal.aborted) return;
+      remaining.delete(next.providerId);
+      yield next;
+    }
   }
 
   function cachedResults(context: DiscoverContext): DiscoverProviderResults[] {
@@ -602,6 +724,7 @@ export function createDiscoverManager(
     },
     contentTypes,
 
+    search,
     cachedResults,
     setUiLanguage,
     view,

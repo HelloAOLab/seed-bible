@@ -37,6 +37,7 @@ import {
   sessionKeyUserId,
 } from "./sessionKeys";
 import { lookUpPlaylist } from "./youtube";
+import { routeFeeds } from "./feeds/feeds";
 
 /** How long a checked session key is trusted before asking CasualOS again. */
 const AUTH_CACHE_MS = 60 * 1000;
@@ -345,6 +346,11 @@ async function route(
       throw new HttpError(400, "invalid_playlist", "That isn't a playlist.");
     }
     return { body: await lookUpPlaylist(env, deps, id), status: 200 };
+  }
+
+  const feedRoute = await routeFeeds(request, env, deps, caller, url, path);
+  if (feedRoute) {
+    return feedRoute;
   }
 
   if (request.method === "POST" && path === "/publish") {
