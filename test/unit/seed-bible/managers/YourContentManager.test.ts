@@ -427,6 +427,48 @@ describe("createYourContentManager", () => {
       expect(getTranslationBookChapter).toHaveBeenCalledTimes(1);
     });
 
+    it("reads a highlight added since the last read, and only that one", async () => {
+      const { manager, getTranslationBookChapter } = createManager({
+        highlights: [highlight("JHN", 3)],
+        verseWords: {
+          "JHN/1/3": "For God so loved the world",
+          "GEN/1/1": "In the beginning",
+        },
+      });
+      await manager.load();
+      await manager.readHighlightVerseText();
+
+      manager.restoreHighlight(highlight("GEN", 1));
+      await manager.readHighlightVerseText();
+
+      expect([...manager.highlightVerseText.value.values()].sort()).toEqual([
+        "For God so loved the world",
+        "In the beginning",
+      ]);
+      expect(getTranslationBookChapter).toHaveBeenCalledTimes(2);
+    });
+
+    it("reads a highlight that arrives while a read is running", async () => {
+      const { manager } = createManager({
+        highlights: [highlight("JHN", 3)],
+        verseWords: {
+          "JHN/1/3": "For God so loved the world",
+          "GEN/1/1": "In the beginning",
+        },
+      });
+      await manager.load();
+
+      const first = manager.readHighlightVerseText();
+      manager.restoreHighlight(highlight("GEN", 1));
+      const second = manager.readHighlightVerseText();
+      await Promise.all([first, second]);
+
+      expect([...manager.highlightVerseText.value.values()].sort()).toEqual([
+        "For God so loved the world",
+        "In the beginning",
+      ]);
+    });
+
     it("reports while it is working and once it is done", async () => {
       const { manager } = createManager({ highlights: [highlight("JHN", 1)] });
       await manager.load();

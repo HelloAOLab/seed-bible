@@ -70,12 +70,16 @@ function missingMarkers(item: ListedDataItem): string[] | null {
  * data, so nothing is copied and nothing changes for the user.
  *
  * Runs once per account per device: a finished pass is remembered, and one
- * with failures runs again next time. A record edited on another device
- * between this pass reading it and writing it back would lose that edit, so
- * the pass reads and writes in small batches to keep that window short.
+ * with failures runs again next time.
+ *
+ * The listing only says which records need the marker. Each is read again
+ * just before it's written back, and that copy is the one written, so an
+ * edit made while the pass works through a long list isn't undone. Only an
+ * edit landing between that read and its write, one round trip apart, could
+ * still be lost.
  */
 export async function backfillWholeContentMarkers(
-  os: Pick<CasualOSManager, "listAllData" | "recordData">,
+  os: Pick<CasualOSManager, "listAllData" | "getData" | "recordData">,
   userId: string,
   storage: Pick<Storage, "getItem" | "setItem"> | null
 ): Promise<BackfillResult> {
@@ -85,28 +89,42 @@ export async function backfillWholeContentMarkers(
   }
 
   const { items } = await os.listAllData(userId);
-  const pending = items.flatMap((item) => {
-    const markers = missingMarkers(item);
-    return markers ? [{ item, markers }] : [];
-  });
+  const pending = items.filter((item) => missingMarkers(item) !== null);
+
+  const remark = async (
+    address: string
+  ): Promise<"updated" | "unneeded" | "failed"> => {
+    const current = await os.getData(userId, address);
+    if (!current.success) {
+      // Deleted since the listing: nothing left to mark.
+      return current.errorCode === "data_not_found" ? "unneeded" : "failed";
+    }
+    const markers = missingMarkers({
+      address,
+      data: current.data,
+      markers: current.markers,
+    });
+    if (!markers) {
+      return "unneeded";
+    }
+    const written = await os.recordData(userId, address, current.data, {
+      marker: markers,
+    });
+    return written.success ? "updated" : "failed";
+  };
 
   let updated = 0;
   let failed = 0;
   for (let i = 0; i < pending.length; i += WRITE_BATCH) {
     const results = await Promise.all(
-      pending.slice(i, i + WRITE_BATCH).map(({ item, markers }) =>
-        os
-          .recordData(userId, item.address, item.data, { marker: markers })
-          .then(
-            (result) => result.success,
-            () => false
-          )
-      )
+      pending
+        .slice(i, i + WRITE_BATCH)
+        .map((item) => remark(item.address).catch(() => "failed" as const))
     );
-    for (const ok of results) {
-      if (ok) {
+    for (const result of results) {
+      if (result === "updated") {
         updated++;
-      } else {
+      } else if (result === "failed") {
         failed++;
       }
     }
@@ -129,7 +147,7 @@ export const BACKFILL_DELAY_MS = 10_000;
  * that stops watching.
  */
 export function scheduleWholeContentMarkersBackfill(
-  os: Pick<CasualOSManager, "listAllData" | "recordData">,
+  os: Pick<CasualOSManager, "listAllData" | "getData" | "recordData">,
   userId: ReadonlySignal<string | null>,
   storage: () => Pick<Storage, "getItem" | "setItem">
 ): () => void {

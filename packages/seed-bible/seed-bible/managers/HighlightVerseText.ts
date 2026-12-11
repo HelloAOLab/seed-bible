@@ -29,8 +29,10 @@ export interface HighlightVerseText {
    * Nothing stores that wording, so it comes from the chapters themselves —
    * one read per distinct chapter, and already-fetched chapters are taken
    * from cache without a request. Results land as each batch arrives, so a
-   * search sharpens as it goes. A second call while the first is running
-   * joins it, and a completed run is not repeated.
+   * search sharpens as it goes. Each call reads only highlights no earlier
+   * call has, so it's safe to call again whenever the highlights change. A
+   * call made while a read is running waits for it, then reads whatever
+   * arrived in the meantime.
    */
   read: () => Promise<void>;
   /** True while {@link read} is still working. */
@@ -50,7 +52,12 @@ export function createHighlightVerseText(
   const text = signal<ReadonlyMap<string, string>>(new Map());
   const isReading = signal(false);
   let run: Promise<void> | null = null;
-  let done = false;
+  /**
+   * Highlights already read, by {@link highlightKey}, including ones whose
+   * chapter wouldn't load: those stay searchable by reference, and aren't
+   * asked for again.
+   */
+  const covered = new Set<string>();
 
   const readChapter = async (
     group: readonly StoredHighlight[]
@@ -89,11 +96,11 @@ export function createHighlightVerseText(
     return texts;
   };
 
-  const readAll = async (): Promise<void> => {
+  const readAll = async (toRead: readonly StoredHighlight[]): Promise<void> => {
     // One entry per distinct chapter: several highlights in one chapter cost
     // one read between them.
     const groups = new Map<string, StoredHighlight[]>();
-    for (const stored of highlights()) {
+    for (const stored of toRead) {
       const key = `${stored.translationId}/${stored.bookId}/${stored.chapterNumber}`;
       const group = groups.get(key);
       if (group) {
@@ -116,6 +123,11 @@ export function createHighlightVerseText(
           })
         )
       );
+      for (const group of batch) {
+        for (const stored of group) {
+          covered.add(highlightKey(stored));
+        }
+      }
       const merged = new Map(text.value);
       for (const result of results) {
         for (const [key, words] of result) {
@@ -127,21 +139,20 @@ export function createHighlightVerseText(
   };
 
   const read = (): Promise<void> => {
-    if (done) {
+    if (run) {
+      return run.then(read);
+    }
+    const toRead = highlights().filter(
+      (stored) => !covered.has(highlightKey(stored))
+    );
+    if (toRead.length === 0) {
       return Promise.resolve();
     }
-    if (run) {
-      return run;
-    }
     isReading.value = true;
-    run = readAll()
-      .then(() => {
-        done = true;
-      })
-      .finally(() => {
-        run = null;
-        isReading.value = false;
-      });
+    run = readAll(toRead).finally(() => {
+      run = null;
+      isReading.value = false;
+    });
     return run;
   };
 

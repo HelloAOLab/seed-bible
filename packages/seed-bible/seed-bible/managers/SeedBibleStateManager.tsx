@@ -1449,9 +1449,12 @@ export function createSeedBibleState(
   const friendProfileUserId = computed(() => friendProfileUserIdSignal.value);
   // Whether its back button returns to Friends, which it was opened over.
   let friendProfileReturnsToFriends = false;
-  const openFriendProfile = (userId: string) => {
-    friendProfileReturnsToFriends = friendsOpen.peek();
+  const showFriendProfile = (userId: string, returnsToFriends: boolean) => {
+    friendProfileReturnsToFriends = returnsToFriends;
     friendProfileUserIdSignal.value = userId;
+  };
+  const openFriendProfile = (userId: string) => {
+    showFriendProfile(userId, friendsOpen.peek());
   };
   const closeFriendProfile = () => {
     friendProfileUserIdSignal.value = null;
@@ -5024,19 +5027,19 @@ export function createSeedBibleState(
       closeFriendProfile();
       playlists.openPlaylistPage(playlist);
     });
+  // Only offered while there's a reader: the plans pane docks beside it.
   const openReadingPlanFromFriendProfile = (plan: ReadingPlanMetadata) => {
     const userId = friendProfileUserIdSignal.peek();
-    // The plans pane docks beside the reader, so with no reader to open it
-    // beside the page stays as it is.
-    if (!selectedTab.peek()?.readingState) {
+    // Friends is closed by the time Back reopens the page, so where it was
+    // opened from is carried over rather than worked out again.
+    const returnsToFriends = friendProfileReturnsToFriends;
+    if (!userId || !selectedTab.peek()?.readingState) {
       return;
     }
     closeFriendProfile();
-    openReadingPlansFromScreen(() => {
-      if (userId) {
-        openFriendProfile(userId);
-      }
-    });
+    openReadingPlansFromScreen(() =>
+      showFriendProfile(userId, returnsToFriends)
+    );
     void openReadingPlanDetail(readingPlans, plan, {
       fromAnotherScreen: true,
     });
@@ -5060,7 +5063,11 @@ export function createSeedBibleState(
             onOpenPassage={openPassageFromFriendProfile}
             onOpenAnnotationThread={openAnnotationThreadFromFriendProfile}
             onPlayPlaylist={playPlaylistFromFriendProfile}
-            onOpenReadingPlan={openReadingPlanFromFriendProfile}
+            onOpenReadingPlan={
+              selectedTab.value?.readingState
+                ? openReadingPlanFromFriendProfile
+                : undefined
+            }
           />
         ),
       });

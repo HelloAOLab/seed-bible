@@ -5922,19 +5922,17 @@ describe("a friend's full profile", () => {
     expect(state.playlists.playlistPage.value?.item.id).toBe("ada-playlist");
   });
 
-  it("comes back to their page from one of their reading plans", async () => {
-    const state = await signedInWithAda();
-    state.openFriendProfile(ADA);
-    await Promise.resolve();
-    const screen = findPane(
-      state,
-      FRIEND_PROFILE_PANE_ID
-    )!.component() as VNode<{
-      onOpenReadingPlan: (plan: ReadingPlanMetadata) => void;
-    }>;
+  /** What the page's reading plans card is given to open their plan with. */
+  const planOpener = (state: SeedBibleState) =>
+    (
+      findPane(state, FRIEND_PROFILE_PANE_ID)!.component() as VNode<{
+        onOpenReadingPlan?: (plan: ReadingPlanMetadata) => void;
+      }>
+    ).props.onOpenReadingPlan;
 
-    // What the reading plans card calls when their plan is tapped.
-    screen.props.onOpenReadingPlan({
+  /** Opens one of Ada's plans from her page, then presses the plans' Back. */
+  async function visitTheirPlan(state: SeedBibleState) {
+    planOpener(state)!({
       address: "plan-1",
       recordName: ADA,
       authorUserId: ADA,
@@ -5943,8 +5941,6 @@ describe("a friend's full profile", () => {
       description: null,
     } as ReadingPlanMetadata);
     await Promise.resolve();
-
-    expect(state.friendProfileUserId.value).toBeNull();
     expect(paneIds(state)).toContain(READING_PLANS_PANE_ID);
 
     await renderInto(
@@ -5954,6 +5950,49 @@ describe("a friend's full profile", () => {
     await waitFor(() => !!container.querySelector(".sb-rp-pane-back"));
     click(container.querySelector(".sb-rp-pane-back"));
     await Promise.resolve();
+    render(null, container);
+  }
+
+  it("still goes back to Friends after a visit to one of their reading plans", async () => {
+    const state = await signedInWithAda();
+    state.openFriends();
+    await Promise.resolve();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+
+    await visitTheirPlan(state);
+    expect(state.friendProfileUserId.value).toBe(ADA);
+
+    await renderInto(
+      findPane(state, FRIEND_PROFILE_PANE_ID)?.leading?.() ?? null,
+      state
+    );
+    click(container.querySelector(".sb-profile-pane-back"));
+    await Promise.resolve();
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(state.isFriendsOpen.value).toBe(true);
+  });
+
+  it("doesn't offer to open their plan when there's no reader to open it beside", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+    expect(planOpener(state)).toBeTypeOf("function");
+
+    for (const tab of state.tabs.tabs.value) {
+      state.tabs.removeTab(tab.id);
+    }
+
+    expect(planOpener(state)).toBeUndefined();
+  });
+
+  it("comes back to their page from one of their reading plans", async () => {
+    const state = await signedInWithAda();
+    state.openFriendProfile(ADA);
+    await Promise.resolve();
+
+    await visitTheirPlan(state);
 
     expect(state.friendProfileUserId.value).toBe(ADA);
     expect(paneIds(state)).toContain(FRIEND_PROFILE_PANE_ID);

@@ -753,11 +753,14 @@ export function YourContentPane(props: YourContentScreenProps) {
   // Highlights carry no words of their own, so searching them means reading
   // their chapters back. Kicked off on the first search rather than on open:
   // someone who never types costs nothing, and someone who does pays once.
+  // Again when highlights arrive mid-search, which reads only the new ones.
+  const searchingContent = yourContent.query.value.trim().length > 0;
+  const highlightList = yourContent.highlights.value;
   useEffect(() => {
-    if (yourContent.query.value.trim().length > 0) {
+    if (searchingContent) {
       void yourContent.readHighlightVerseText();
     }
-  }, [yourContent.query.value.trim().length > 0]);
+  }, [searchingContent, highlightList]);
 
   const filter = yourContent.filter.value;
   const status = yourContent.status.value;

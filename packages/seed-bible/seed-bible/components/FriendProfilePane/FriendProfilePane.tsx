@@ -64,8 +64,12 @@ export interface FriendProfileScreenProps {
   onOpenAnnotationThread: (annotation: Annotation) => void;
   /** Starts a playlist and leaves this screen. */
   onPlayPlaylist: (playlist: Playlist) => void;
-  /** Opens one of their reading plans and leaves this screen. */
-  onOpenReadingPlan: (plan: ReadingPlan) => void;
+  /**
+   * Opens one of their reading plans and leaves this screen. Left out when a
+   * plan can't be opened (there's no reader to open it beside), and then
+   * their plan card shows the plan without offering to open it.
+   */
+  onOpenReadingPlan?: (plan: ReadingPlan) => void;
 }
 
 /**
@@ -253,7 +257,7 @@ function FriendReadingPlans(props: {
   state: SeedBibleState;
   userId: string;
   name: string;
-  onOpen: (plan: ReadingPlan) => void;
+  onOpen?: (plan: ReadingPlan) => void;
 }) {
   const { readingPlans } = props.state;
   const { t } = useI18n();
@@ -290,7 +294,9 @@ function FriendReadingPlans(props: {
         name: props.name,
         defaultValue: "{{name}} isn't reading a plan right now.",
       })}
-      onOpen={active ? () => props.onOpen(active.plan) : undefined}
+      onOpen={
+        active && props.onOpen ? () => props.onOpen?.(active.plan) : undefined
+      }
     />
   );
 }
@@ -316,12 +322,14 @@ function FriendContentList(props: {
   const searching = query.value.trim().length > 0;
 
   // As on Your content: highlights are searched by their words only once
-  // someone searches, which reads their chapters back.
+  // someone searches, which reads their chapters back. Again when more
+  // arrive mid-search, which reads only the new ones.
+  const highlightList = content.highlights.value;
   useEffect(() => {
     if (searching) {
       void content.highlightVerseText.read();
     }
-  }, [searching, content]);
+  }, [searching, content, highlightList]);
 
   const selected = filter.value;
 

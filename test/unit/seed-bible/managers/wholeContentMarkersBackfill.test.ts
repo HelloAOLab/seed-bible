@@ -24,11 +24,24 @@ interface StoredItem {
 
 /**
  * The user's own record on the records server: listing it whole returns
- * every item with its markers, and writing an item replaces its markers.
+ * every item with its markers, reading one returns its current copy, and
+ * writing an item replaces its data and markers. `afterListing` runs once
+ * the listing has been taken, to change the record behind it.
  */
 function ownRecord(items: Record<string, StoredItem>) {
   const record = new Map(Object.entries(items));
   let failingAddress: string | null = null;
+  let afterListing: ((record: Map<string, StoredItem>) => void) | null = null;
+  const getData = vi.fn(async (_recordName: string, address: string) => {
+    const item = record.get(address);
+    return item
+      ? { success: true, data: item.data, markers: item.markers }
+      : {
+          success: false,
+          errorCode: "data_not_found",
+          errorMessage: "Data not found",
+        };
+  });
   const recordData = vi.fn(
     async (
       _recordName: string,
@@ -46,22 +59,31 @@ function ownRecord(items: Record<string, StoredItem>) {
       return { success: true };
     }
   );
-  const listAllData = vi.fn(async () => ({
-    success: true,
-    items: [...record].map(([address, item]) => ({
-      address,
-      data: item.data,
-      markers: item.markers,
-    })),
-  }));
+  const listAllData = vi.fn(async () => {
+    const listing = {
+      success: true,
+      items: [...record].map(([address, item]) => ({
+        address,
+        data: item.data,
+        markers: item.markers,
+      })),
+    };
+    afterListing?.(record);
+    afterListing = null;
+    return listing;
+  });
   return {
-    os: { listAllData, recordData } as unknown as Parameters<
+    os: { listAllData, getData, recordData } as unknown as Parameters<
       typeof backfillWholeContentMarkers
     >[0],
     record,
     recordData,
     failWritesTo: (address: string | null) => {
       failingAddress = address;
+    },
+    /** Changes the record once it has been listed, as another device might. */
+    changeAfterListing: (change: (record: Map<string, StoredItem>) => void) => {
+      afterListing = change;
     },
   };
 }
@@ -174,6 +196,108 @@ describe("backfillWholeContentMarkers", () => {
     expect(server.record.get("ann-2")?.markers).toContain(
       "publicRead:annotations"
     );
+  });
+
+  it("keeps a highlight added to a chapter after the listing", async () => {
+    const server = ownRecord({
+      "highlights:BSB/JHN/3": {
+        data: { highlights: [{ verse: 16, colorId: "green" }] },
+        markers: ["publicRead:highlights/BSB"],
+      },
+    });
+    const added = {
+      highlights: [
+        { verse: 16, colorId: "green" },
+        { verse: 17, colorId: "blue" },
+      ],
+    };
+    server.changeAfterListing((record) => {
+      record.set("highlights:BSB/JHN/3", {
+        data: added,
+        markers: ["publicRead:highlights/BSB"],
+      });
+    });
+
+    const result = await backfillWholeContentMarkers(
+      server.os,
+      ME,
+      memoryStorage()
+    );
+
+    expect(result).toEqual({ updated: 1, failed: 0, skipped: false });
+    expect(server.record.get("highlights:BSB/JHN/3")).toEqual({
+      data: added,
+      markers: ["publicRead:highlights/BSB", "publicRead:highlights"],
+    });
+  });
+
+  it("doesn't bring back a note deleted after the listing", async () => {
+    const server = ownRecord({
+      "ann-1": {
+        data: note("ann-1"),
+        markers: ["publicRead:annotations/GEN/1"],
+      },
+    });
+    server.changeAfterListing((record) => record.delete("ann-1"));
+    const storage = memoryStorage();
+
+    const result = await backfillWholeContentMarkers(server.os, ME, storage);
+
+    expect(result).toEqual({ updated: 0, failed: 0, skipped: false });
+    expect(server.record.has("ann-1")).toBe(false);
+    // Nothing failed, so it's done.
+    expect(
+      (await backfillWholeContentMarkers(server.os, ME, storage)).skipped
+    ).toBe(true);
+  });
+
+  it("leaves a note alone that was saved with the marker after the listing", async () => {
+    const server = ownRecord({
+      "ann-1": {
+        data: note("ann-1"),
+        markers: ["publicRead:annotations/GEN/1"],
+      },
+    });
+    server.changeAfterListing((record) =>
+      record.set("ann-1", {
+        data: note("ann-1"),
+        markers: ["publicRead:annotations/GEN/1", "publicRead:annotations"],
+      })
+    );
+
+    const result = await backfillWholeContentMarkers(
+      server.os,
+      ME,
+      memoryStorage()
+    );
+
+    expect(result.updated).toBe(0);
+    expect(server.recordData).not.toHaveBeenCalled();
+  });
+
+  it("tries again next time when a record couldn't be read back", async () => {
+    const server = ownRecord({
+      "ann-1": {
+        data: note("ann-1"),
+        markers: ["publicRead:annotations/GEN/1"],
+      },
+    });
+    const getData = vi.mocked(
+      (server.os as unknown as { getData: (...args: unknown[]) => unknown })
+        .getData
+    );
+    getData.mockResolvedValueOnce({
+      success: false,
+      errorCode: "server_error",
+      errorMessage: "Server error",
+    });
+    const storage = memoryStorage();
+
+    const first = await backfillWholeContentMarkers(server.os, ME, storage);
+    expect(first).toEqual({ updated: 0, failed: 1, skipped: false });
+
+    const second = await backfillWholeContentMarkers(server.os, ME, storage);
+    expect(second).toEqual({ updated: 1, failed: 0, skipped: false });
   });
 });
 

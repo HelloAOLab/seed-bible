@@ -110,6 +110,8 @@ interface Options {
   playlists?: Playlist[];
   /** Makes reading Ada's notes and highlights fail until set back. */
   failReads?: { value: boolean };
+  /** Holds back reading Ada's notes and highlights until it settles. */
+  holdReads?: Promise<void>;
   /** Ada's reading plans, each with her progress through it. */
   plans?: ReturnType<typeof startedPlan>[];
   /** What a fresh read of Ada's public profile gives back. */
@@ -119,6 +121,8 @@ interface Options {
   friendsStillLoading?: boolean;
   /** Each chapter's verses, by "BOOK chapter", as the Bible API serves them. */
   chapters?: Record<string, string[]>;
+  /** The app has no reader to open a plan beside, so it gives no way to. */
+  plansCantOpen?: boolean;
 }
 
 /**
@@ -134,6 +138,7 @@ async function createPage(options: Options = {}) {
   const { os, login, friends } = real;
   vi.spyOn(os, "listAllDataByMarker").mockImplementation(
     async (recordName: string, marker: string) => {
+      await options.holdReads;
       if (options.failReads?.value) {
         throw new Error("Error listing data: server_error");
       }
@@ -243,7 +248,9 @@ async function createPage(options: Options = {}) {
         onOpenPassage={onOpenPassage}
         onOpenAnnotationThread={onOpenAnnotationThread}
         onPlayPlaylist={vi.fn()}
-        onOpenReadingPlan={onOpenReadingPlan}
+        onOpenReadingPlan={
+          options.plansCantOpen ? undefined : onOpenReadingPlan
+        }
       />,
       container
     );
@@ -436,6 +443,21 @@ describe("FriendProfilePane", () => {
     expect(onOpenReadingPlan).toHaveBeenCalledWith(psalms.plan);
   });
 
+  it("shows their plan without offering to open it when it can't be opened", async () => {
+    const { container } = await createPage({
+      plans: [startedPlan("Psalms", 2)],
+      plansCantOpen: true,
+    });
+
+    await vi.waitFor(() =>
+      expect(
+        container.querySelector(".sb-profile-plans")?.textContent
+      ).toContain("Psalms")
+    );
+    expect(container.querySelector("button.sb-profile-plans")).toBeNull();
+    expect(text(container)).not.toContain("View plan");
+  });
+
   it("says so when they aren't reading a plan", async () => {
     const finished = startedPlan("Gospel of John", 4);
     const { container } = await createPage({ plans: [finished] });
@@ -531,6 +553,37 @@ describe("FriendProfilePane", () => {
 
     await vi.waitFor(() => expect(text(container)).toContain("John 3:2"));
     expect(text(container)).not.toContain("Genesis 1:1");
+  });
+
+  it("finds highlights by their words when the search started before they loaded", async () => {
+    let release = () => {};
+    const holdReads = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { container } = await createPage({
+      holdReads,
+      highlights: [
+        {
+          address: "highlights:BSB/JHN/3",
+          data: { highlights: [{ verse: 2, colorId: "green" }] },
+        },
+      ],
+      chapters: {
+        "JHN 3": [
+          "Now there was a Pharisee named Nicodemus.",
+          "He came to Jesus by night.",
+        ],
+      },
+    });
+    expect(text(container)).toContain("Gathering Ada's content");
+
+    search(container, "by night");
+    await act(async () => {
+      release();
+      await holdReads;
+    });
+
+    await vi.waitFor(() => expect(text(container)).toContain("John 3:2"));
   });
 
   it.each([
