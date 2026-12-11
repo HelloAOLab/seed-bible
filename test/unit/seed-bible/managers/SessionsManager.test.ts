@@ -36,6 +36,7 @@ import {
   createDiscoverManager,
   type DiscoverManager,
 } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 
 vi.mock("@packages/seed-bible/seed-bible/managers/BibleReadingManager", () => ({
   createBibleReadingState: vi.fn(),
@@ -498,7 +499,7 @@ describe("SessionsManager", () => {
       getChapterHighlights: vi.fn().mockReturnValue(signal({ highlights: [] })),
     };
     i18n = createI18nManager(createNavigationManager(), ["en"]);
-    discoverManager = createDiscoverManager();
+    discoverManager = createDiscoverManager({ modals: createModalManager() });
 
     (createBibleReadingState as Mock).mockImplementation(() =>
       createMockReadingState()
@@ -2870,7 +2871,7 @@ describe("SessionsManager", () => {
           },
           isSelf: false,
           isActive: true,
-          visual: getUserAnimalVisual("conn-1"),
+          visual: getUserAnimalVisual("user-1"),
           joinedAtMs: null,
         },
         {
@@ -2895,7 +2896,7 @@ describe("SessionsManager", () => {
           },
           isSelf: false,
           isActive: true,
-          visual: getUserAnimalVisual("conn-1"),
+          visual: getUserAnimalVisual("user-1"),
           joinedAtMs: null,
         },
         {
@@ -2954,7 +2955,7 @@ describe("SessionsManager", () => {
           },
           isSelf: false,
           isActive: false,
-          visual: getUserAnimalVisual("conn-1"),
+          visual: getUserAnimalVisual("user-1"),
           joinedAtMs: null,
         },
       ])
@@ -3518,7 +3519,7 @@ describe("SessionsManager", () => {
           },
           isSelf: false,
           isActive: false,
-          visual: getUserAnimalVisual("conn-old"),
+          visual: getUserAnimalVisual("user-old"),
           joinedAtMs: null,
         },
       ])

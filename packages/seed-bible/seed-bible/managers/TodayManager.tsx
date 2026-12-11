@@ -3,7 +3,10 @@ import type { CasualOSManager } from "./OsManager";
 import type { LoginManager } from "./LoginManager";
 import type { Friend, FriendsManager } from "./FriendsManager";
 import type { NavigationManager } from "./NavigationManager";
-import type { SearchManager } from "./SearchManager";
+import type {
+  DiscoverManager,
+  DiscoverProviderSearchResults,
+} from "./DiscoverManager";
 import type { BibleDataManager } from "./BibleDataManager";
 import type { ReaderTab } from "./TabsManager";
 import type { SeedBibleState } from "./SeedBibleStateManager";
@@ -20,7 +23,11 @@ import {
 } from "./StaticPagePath";
 import { isMinimalEmbedUrl } from "./EmbedMode";
 import type { Translation, TranslationBooks } from "./FreeUseBibleAPI";
-import type { Annotation, AnnotationsManager } from "./AnnotationsManager";
+import {
+  annotationVerseNumbers,
+  type Annotation,
+  type AnnotationsManager,
+} from "./AnnotationsManager";
 import {
   buildCommunityFeed,
   type CommunityFeedItem,
@@ -45,17 +52,6 @@ export const TODAY_PANE_ID = "today-screen-pane";
  * turns up while Today is left open.
  */
 const NOTES_CACHE_MS = 5 * 60 * 1000;
-
-/** A single verse match returned by the full-text verse search. */
-export interface VerseSearchResult {
-  id: string;
-  translationId: string;
-  bookId: string;
-  chapterNumber: number;
-  verseNumber: number | null;
-  reference: string;
-  text: string;
-}
 
 /** The verse of the day, with its text in the translation it was asked for. */
 export interface TodayVerseOfTheDay {
@@ -188,8 +184,14 @@ export interface TodayManager {
   } | null>;
   lastTranslationId: ReadonlySignal<string | undefined>;
   translationBooksMap: ReadonlySignal<Map<string, TranslationBookSummary>>;
-  /** Full-text verse search over the active translation/language. */
-  searchVerses: (query: string) => Promise<VerseSearchResult[]>;
+  /**
+   * Searches every search provider (books, verses, and whatever extensions
+   * add) in the reader's translation; see {@link DiscoverManager.search}.
+   */
+  search: (
+    query: string,
+    signal: AbortSignal
+  ) => AsyncIterable<DiscoverProviderSearchResults>;
   /** Plain text of a single verse, or undefined when not found. */
   getVerseText: (
     translationId: string,
@@ -229,7 +231,7 @@ export function createTodayManager(options: {
   login: LoginManager;
   friends: Pick<FriendsManager, "friends" | "friendIds">;
   navigation: NavigationManager;
-  search: SearchManager;
+  discover: Pick<DiscoverManager, "search">;
   bibleData: BibleDataManager;
   annotations: Pick<AnnotationsManager, "listAllAnnotationsForUser">;
   /** UI language used to pick a default translation when nothing is loaded. */
@@ -256,7 +258,7 @@ export function createTodayManager(options: {
     login,
     friends,
     navigation,
-    search,
+    discover,
     bibleData,
     annotations,
     currentReadingState,
@@ -402,35 +404,22 @@ export function createTodayManager(options: {
     currentReadingState.value?.tab.readingState.defaultTranslation.id ??
     getDefaultTranslationForLanguage(options.defaultLanguage).id;
 
-  const searchVerses = async (query: string): Promise<VerseSearchResult[]> => {
-    const trimmed = query.trim();
-    if (!trimmed) return [];
-
-    const readingState = currentReadingState.value;
+  const search = (
+    query: string,
+    signal: AbortSignal
+  ): AsyncIterable<DiscoverProviderSearchResults> => {
+    const readingState = currentReadingState.peek();
     const defaultTranslation = getDefaultTranslationForLanguage(
       options.defaultLanguage
     );
-    const activeTranslationId =
-      readingState?.translationId ?? defaultTranslation.id;
-    const activeLanguage =
-      readingState?.tab.readingState.translation.value?.language ??
-      defaultTranslation.language;
-
-    const response = await search.searchVerses(
-      activeLanguage,
-      activeTranslationId,
-      trimmed
-    );
-
-    return (response.hits ?? []).map((hit) => ({
-      id: hit.document.id,
-      translationId: hit.document.translation,
-      bookId: hit.document.book,
-      chapterNumber: hit.document.chapter,
-      verseNumber: hit.document.verse,
-      reference: hit.document.reference,
-      text: hit.document.text,
-    }));
+    return discover.search({
+      query: query.trim(),
+      translationId: readingState?.translationId ?? defaultTranslation.id,
+      language:
+        readingState?.tab.readingState.translation.peek()?.language ??
+        defaultTranslation.language,
+      signal,
+    });
   };
 
   /**
@@ -550,7 +539,7 @@ export function createTodayManager(options: {
     lastTranslationBooks,
     lastTranslationId,
     translationBooksMap,
-    searchVerses,
+    search,
     getVerseText,
     getVerseOfTheDay,
     getDefaultTranslation,
@@ -591,7 +580,7 @@ export function openTodayPassage(
   state: SeedBibleState,
   today: TodayManager,
   { bookId, chapter, verse, translationId }: TodayPassageTarget
-): void {
+): ReaderTab {
   // First, so leaving Today pushes a history entry that selecting the new tab
   // below then rewrites in place: Back returns to Today instead of skipping it.
   today.close();
@@ -615,4 +604,45 @@ export function openTodayPassage(
     state.tabsLayout.openTabInSlot(slotId, tab.id);
   }
   state.app.selectTab(tab.id);
+  return tab;
+}
+
+/**
+ * Opens the passage a note is on, like `openTodayPassage`, and shows the note
+ * in Discover: its thread unfolded, and its verse group scrolled to and
+ * flashed the way clicking an annotated verse number does in the reader.
+ */
+export function openTodayAnnotationThread(
+  state: SeedBibleState,
+  today: TodayManager,
+  annotation: Annotation
+): void {
+  const { bookId, chapterNumber } = annotation;
+  const verseNumber = annotationVerseNumbers(annotation)[0];
+  const tab = openTodayPassage(state, today, {
+    bookId,
+    chapter: chapterNumber,
+    verse: verseNumber,
+  });
+
+  state.annotations.setThreadOpen(
+    annotation.data.replyTo ?? annotation.id,
+    true
+  );
+  if (state.settings.settings.value.discoveredContent.showContent) {
+    tab.readingState.discoverContentPanelInline.value = true;
+  } else if (state.discover.view.peek() !== "create_annotation") {
+    // Switching away from the note editor would throw away what's being
+    // written. The thread is still unfolded and targeted, so it shows once
+    // the note is saved or cancelled and Discover returns to its notes.
+    state.discover.view.value = "discover";
+  }
+  if (verseNumber !== undefined) {
+    state.discover.scrollToVerse.value = {
+      bookId,
+      chapterNumber,
+      verseNumber,
+      tabId: tab.id,
+    };
+  }
 }

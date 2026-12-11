@@ -23,6 +23,13 @@
   font-family: var(--sb-font-family);
 }
 
+/* The reader toolbar floats over the bottom of the pane, so leave room to
+   scroll the last row clear of it. On phones the pane already stops above it
+   (see PaneLayout.css). */
+:where(html:not([data-sb-app-layout="mobile"])) .sb-friends-screen {
+  padding-bottom: var(--sb-reader-bottom-inset, 6rem);
+}
+
 .sb-friends-inner {
   display: flex;
   flex-direction: column;
@@ -301,6 +308,30 @@
 }
 
 .sb-friends-my-id-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--sb-font-size-12);
+}
+
+/* User ID under a person profile opened from a session / friends list, so
+   clicking a nameless "User …" entry actually reveals a copyable id. */
+.sb-person-profile-user-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.sb-person-profile-user-id-label {
+  color: color-mix(in srgb, var(--sb-font-color), transparent 42%);
+  font-size: var(--sb-font-size-12);
+}
+
+.sb-person-profile-user-id-value {
   flex: 1;
   min-width: 0;
   overflow: hidden;

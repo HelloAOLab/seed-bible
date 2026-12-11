@@ -82,13 +82,13 @@ export function SessionParticipantsRoster(props: {
           >
             <SessionUserAvatar user={user} role={role} roleLabel={roleLabel} />
             <span className="sb-session-participants-list-name">
-              {getUserDisplayName(user)}
+              {getUserDisplayName(user, t)}
             </span>
             {friendButtonRows.has(user.connectionId) && (
               <ParticipantFriendButton
                 state={state}
                 userId={user.userId}
-                displayName={getUserDisplayName(user)}
+                displayName={getUserDisplayName(user, t)}
               />
             )}
             <ParticipantFollowButton session={session} user={user} />

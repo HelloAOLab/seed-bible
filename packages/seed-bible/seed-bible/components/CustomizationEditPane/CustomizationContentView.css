@@ -62,30 +62,127 @@
   gap: 0.75rem;
 }
 
-.sb-ccl-items {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* The editor's usual 44rem leaves a table too little room for its columns. */
+.sb-cz-editor-main .sb-settings-page.sb-ccl-page {
+  max-width: 66rem;
 }
 
-.sb-ccl-item {
+/* The status tabs, filters and table switch layout on this box's width, so
+   a narrow side pane gets the phone layout too. */
+.sb-ccl-items {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.sb-ccl-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--sb-font-size-14);
+}
+
+.sb-ccl-table th,
+.sb-ccl-table td {
+  padding: 0.625rem 0.5rem;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- hairline divider */
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--sb-font-color), transparent 90%);
+  text-align: start;
+  vertical-align: middle;
+}
+
+.sb-ccl-table thead th {
+  padding-block: 0.25rem;
+  font-size: var(--sb-font-size-12);
+  font-weight: 600;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
+  white-space: nowrap;
+}
+
+.sb-ccl-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.25rem;
+  padding: 0 0.25rem;
+  margin-inline-start: -0.25rem;
+  border: 0;
+  border-radius: var(--sb-radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sb-ccl-sort:hover {
+  background: color-mix(in srgb, var(--sb-font-color), transparent 92%);
+}
+
+.sb-ccl-sort .material-symbols-outlined {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 1rem;
+}
+
+.sb-ccl-table .sb-ccl-select {
+  width: 1.25rem;
+  padding-inline-end: 0;
+}
+
+.sb-ccl-item-chosen {
+  background: color-mix(in srgb, var(--sb-primary-color), transparent 90%);
+}
+
+/* Stays in view while the owner scrolls a long list to tick more. */
+.sb-ccl-bulk {
+  position: sticky;
+  top: 0;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- only lifts it over the table rows */
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 0.75rem;
-  padding: 0.75rem 0.25rem;
-  border-top: 1px solid
-    color-mix(in srgb, var(--sb-font-color), transparent 90%);
+  gap: 0.5rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-secondary-color);
+  color: var(--sb-secondary-font-color);
+}
+
+.sb-ccl-bulk-count {
+  margin-inline-end: 0.5rem;
+  font-weight: 600;
+}
+
+.sb-ccl-bulk-spacer {
+  flex: 1;
+}
+
+.sb-ccl-bulk-category {
+  min-width: 9rem;
+}
+
+.sb-ccl-select-all {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0;
+  font-size: var(--sb-font-size-14);
 }
 
 .sb-ccl-item-text {
-  display: flex;
-  flex: 1 1 14rem;
-  flex-direction: column;
-  gap: 0.25rem;
-  min-width: 0;
+  min-width: 12rem;
+  font-weight: normal;
+}
+
+/* The title cell's lines; blocks, so the cell itself stays a table cell. */
+.sb-ccl-item-text > span {
+  display: block;
+}
+
+.sb-ccl-item-text > * + * {
+  margin-top: 0.25rem;
 }
 
 .sb-ccl-item-title {
@@ -94,19 +191,200 @@
 }
 
 .sb-ccl-item-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem;
-  font-size: 0.75rem;
+  font-size: var(--sb-font-size-12);
   color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
   overflow-wrap: anywhere;
+}
+
+.sb-ccl-item-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  font-size: var(--sb-font-size-12);
+}
+
+.sb-ccl-item-category {
+  min-width: 8rem;
+}
+
+.sb-ccl-item-updated {
+  color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
+  white-space: nowrap;
 }
 
 .sb-ccl-item-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.375rem;
+}
+
+.sb-ccl-table .sb-ccl-item-title {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-ccl-table .sb-ccl-item-title:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.sb-ccl-table .sb-ccl-item-title:disabled {
+  cursor: default;
+}
+
+.sb-ccl-item-missing {
+  color: var(--sb-error-color, #d64545);
+}
+
+/* Only the narrow layout uses these. */
+.sb-ccl-item-text > .sb-ccl-item-summary,
+.sb-ccl-table .sb-ccl-more-cell,
+.sb-ccl-filter-toggle {
+  display: none;
+}
+
+.sb-ccl-filter-chips {
+  display: contents;
+}
+
+/* A narrow pane shows each item as a box, its title, one line of details and
+   its status, with the rest of what the buttons did in a ⋯ menu. */
+@container (width < 44rem) {
+  .sb-ccl-filters.sb-ccl-status-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .sb-ccl-status-tabs > .sb-ccl-filter {
+    flex: none;
+  }
+
+  .sb-ccl-filter-toggle {
+    display: inline-flex;
+  }
+
+  .sb-ccl-filter-bar .sb-ccl-search {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .sb-ccl-filter-chips {
+    display: none;
+  }
+
+  .sb-ccl-filter-chips.sb-ccl-filter-chips-shown {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+  }
+
+  .sb-ccl-table,
+  .sb-ccl-table tbody {
+    display: block;
+  }
+
+  .sb-ccl-table thead {
+    display: none;
+  }
+
+  .sb-ccl-table tr {
+    display: grid;
+    grid-template-areas:
+      "select text more"
+      "select status more"
+      "actions actions actions";
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.375rem 0.75rem;
+    align-items: start;
+    padding: 0.75rem 0.25rem;
+    /* stylelint-disable-next-line seed-bible/use-design-tokens -- hairline divider */
+    border-bottom: 1px solid
+      color-mix(in srgb, var(--sb-font-color), transparent 90%);
+  }
+
+  .sb-ccl-table th,
+  .sb-ccl-table td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .sb-ccl-table .sb-ccl-select {
+    grid-area: select;
+    width: auto;
+    padding-top: 0.125rem;
+  }
+
+  .sb-ccl-table .sb-ccl-item-text {
+    grid-area: text;
+  }
+
+  .sb-ccl-table .sb-ccl-status-cell {
+    grid-area: status;
+  }
+
+  .sb-ccl-table .sb-ccl-more-cell {
+    grid-area: more;
+    display: block;
+    margin-top: -0.375rem;
+  }
+
+  .sb-ccl-table .sb-ccl-actions-cell {
+    grid-area: actions;
+  }
+
+  .sb-ccl-item-text > .sb-ccl-item-summary {
+    display: block;
+  }
+
+  .sb-ccl-table .sb-ccl-item-url,
+  .sb-ccl-table .sb-ccl-category-cell,
+  .sb-ccl-table .sb-ccl-refs-cell,
+  .sb-ccl-table .sb-ccl-item-updated,
+  .sb-ccl-item:not(.sb-ccl-item-confirming) .sb-ccl-actions-cell {
+    display: none;
+  }
+
+  .sb-ccl-item-confirming .sb-ccl-item-actions {
+    justify-content: flex-start;
+  }
+}
+
+/* The ⋯ menu is portaled out of the table, so these aren't in the query. */
+.sb-ccl-menu-group {
+  display: flex;
+  flex-direction: column;
+  margin-block: 0.25rem;
+  padding-block: 0.25rem;
+  border-block: 1px solid var(--sb-divider-color);
+}
+
+.sb-ccl-menu-heading {
+  padding: 0.25rem 0.625rem;
+  font-size: var(--sb-font-size-12);
+  font-weight: 600;
+  color: color-mix(in srgb, var(--sb-menu-font-color), transparent 35%);
+}
+
+/* Holds the ✓'s width on every row, so the names line up. */
+.sb-ccl-menu-check {
+  width: 1.125rem;
+}
+
+.sb-ccl-menu-danger {
+  color: var(--sb-error-color, #d64545);
 }
 
 .sb-ccl-status {
@@ -159,6 +437,119 @@
   border-color: var(--sb-font-color);
   background: var(--sb-font-color);
   color: var(--sb-background, #fff);
+}
+
+.sb-ccl-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sb-ccl-search {
+  flex: 1 1 14rem;
+  max-width: 22rem;
+}
+
+/* Dashed while off, filled once set, like a slot waiting for a value. */
+.sb-ccl-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px dashed color-mix(in srgb, var(--sb-font-color), transparent 65%);
+  border-radius: var(--sb-radius-full);
+}
+
+.sb-ccl-filter-chip-on {
+  border-style: solid;
+  border-color: var(--sb-primary-color);
+  background: color-mix(in srgb, var(--sb-primary-color), transparent 88%);
+}
+
+.sb-ccl-filter-trigger,
+.sb-ccl-filter-remove {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  border-radius: var(--sb-radius-full);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sb-ccl-filter-trigger {
+  gap: 0.25rem;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0 0.5rem 0 0.75rem;
+  font-size: var(--sb-font-size-14);
+}
+
+.sb-ccl-filter-summary {
+  max-width: 12rem;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-ccl-filter-remove {
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  margin-inline-end: 0.125rem;
+}
+
+.sb-ccl-filter-trigger:hover,
+.sb-ccl-filter-remove:hover {
+  background: color-mix(in srgb, var(--sb-font-color), transparent 92%);
+}
+
+.sb-ccl-filter-chip .material-symbols-outlined {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 1.125rem;
+}
+
+.sb-ccl-filter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 15rem;
+  max-width: 20rem;
+  padding: 0.5rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-md);
+  background: var(--sb-menu-background);
+  color: var(--sb-menu-font-color);
+  box-shadow: var(--sb-shadow-popover);
+}
+
+/* A full-width row whose text spreads out, so each count sits at the end. */
+.sb-ccl-filter-choice {
+  display: flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0 0.25rem;
+}
+
+.sb-ccl-filter-choice .sb-checkbox-label {
+  flex: 1;
+}
+
+.sb-ccl-filter-choice-text {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.sb-ccl-filter-count {
+  color: color-mix(in srgb, currentColor, transparent 40%);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-ccl-filter-passage {
+  padding: 0.25rem;
 }
 
 .sb-ccl-import {
@@ -366,5 +757,25 @@
 .sb-ccl-page-url {
   min-width: 0;
   font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.sb-ccl-videos {
+  max-height: 24rem;
+  overflow-y: auto;
+  padding-inline-start: 0;
+}
+
+.sb-ccl-video {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.375rem 0;
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--sb-font-color), transparent 90%);
+}
+
+.sb-ccl-video-title {
+  font-size: var(--sb-font-size-14);
   overflow-wrap: anywhere;
 }

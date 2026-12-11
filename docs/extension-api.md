@@ -625,6 +625,7 @@ discover: {
     title: string;          // 1–100 characters
     description: string;    // up to 300 characters
     discover(request: SandboxDiscoverRequest): SandboxDiscoverResult[] | Promise<SandboxDiscoverResult[]>;
+    search?(request: SandboxDiscoverSearchRequest): SandboxDiscoverSearchResult[] | Promise<SandboxDiscoverSearchResult[]>;
     onSelect?(resultId: string): void;
   }): Promise<{ unregister(): Promise<void> }>;
 };
@@ -632,14 +633,14 @@ discover: {
 
 The app calls `discover` whenever the Discover panel needs results, with `{ providerId, translationId, bookId, chapter, language }`. Return up to 50 results, each one of:
 
-| `type`              | Fields                                                                                                      | Shown as                                                                                                                                                             |
-| ------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `"content"`         | `id`, `title`, `description`, `reference`, and optional `verses`, `author`, `image`                         | A card. Selecting it calls your `onSelect(id)`. (This doesn't count as a user interaction, so open a pane from it rather than a dialog.)                             |
-| `"cross-reference"` | `reference`, `crossReference`                                                                               | A link from one passage to another.                                                                                                                                  |
-| `"study-note"`      | `reference`, `text` (1–5,000 characters)                                                                    | A note on the passage.                                                                                                                                               |
-| `"metadata"`        | `id`, `kind`, `name`, `reference`, and optional `description`, `verses`, `aliases`, `facts`, `image`        | A card in the section for its `kind` (People, Places, Events, Groups, Objects or Topics), listing its other names and facts. Selecting it calls your `onSelect(id)`. |
-| `"video"`           | `title`, `reference`, `url`, and optional `description`, `verses`, `thumbnail`, `durationSeconds`, `author` | A card in the Videos section showing the author, the link's host name and the length. Selecting it opens `url` in a new browser tab.                                 |
-| `"website"`         | `title`, `reference`, `url`, and optional `description`, `verses`, `image`, `author`                        | A card in the Websites section showing the author and the link's host name. Selecting it opens `url` in a new browser tab.                                           |
+| `type`              | Fields                                                                                                                    | Shown as                                                                                                                                                                                                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `"content"`         | `id`, `title`, `description`, `reference`, and optional `verses`, `author`, `image`                                       | A card. Selecting it calls your `onSelect(id)`. (This doesn't count as a user interaction, so open a pane from it rather than a dialog.)                                                                                                                                                   |
+| `"cross-reference"` | `reference`, `crossReference`                                                                                             | A link from one passage to another.                                                                                                                                                                                                                                                        |
+| `"study-note"`      | `reference`, `text` (1–5,000 characters)                                                                                  | A note on the passage.                                                                                                                                                                                                                                                                     |
+| `"metadata"`        | `id`, `kind`, `name`, `reference`, and optional `description`, `verses`, `aliases`, `facts`, `image`                      | A card in the section for its `kind` (People, Places, Events, Groups, Objects or Topics), listing its other names and facts. Selecting it calls your `onSelect(id)`.                                                                                                                       |
+| `"video"`           | `title`, `reference`, `url`, and optional `description`, `verses`, `thumbnail`, `durationSeconds`, `author`, `playInline` | A card in the Videos section showing the author, the link's host name and the length. Selecting a YouTube, Vimeo or video-file link plays it in the reader, beside the scripture (`playInline: false` opens it in a pop-up instead); any other link opens in a pop-up with an Open button. |
+| `"website"`         | `title`, `reference`, `url`, and optional `description`, `verses`, `image`, `author`                                      | A card in the Websites section showing the author and the link's host name. Selecting it opens `url` in a new browser tab.                                                                                                                                                                 |
 
 `reference` is a [`SandboxReference`](#4-shared-types). `image` and `thumbnail` must be `https:` URLs on one of your `network` hosts, or they're dropped. `author` defaults to your extension's name.
 
@@ -678,6 +679,38 @@ await sb.discover.registerProvider({
 ```
 
 If `discover` takes longer than **5 seconds**, throws, or returns something that doesn't match, your provider shows nothing for that request (the error is logged in the console). Results are data, not markup: you can't render your own UI in the Discover panel.
+
+#### Search
+
+A provider can also answer what the reader types into search, by adding an optional `search`. Without one, your provider only shows in the Discover panel. (If it only has search results, return `[]` from `discover`.)
+
+The app calls `search` once typing pauses, with `{ providerId, query, translationId, language }`: `query` is what the reader typed (trimmed, up to 200 characters), and `translationId` and `language` are the translation they have open. Return up to 50 results, best match first. Any result `discover` can return works here too, plus two more:
+
+| `type`    | Fields                                                                       | Shown as                                                                                                                                                                                                                                                         |
+| --------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"verse"` | `translationId`, `bookId`, `chapter`, `verse`                                | A verse in the Verses section. Selecting it opens the verse. You name only which verse; Seed Bible looks up its words and its reference in that translation, so a result can't put words in the Bible's mouth. A verse the translation doesn't have is left out. |
+| `"book"`  | `bookId`, `name` (1–100 characters), and optional `chapter`, `translationId` | A book in the Books section. Selecting it opens `chapter`, or the book's first chapter.                                                                                                                                                                          |
+
+Results from every provider are shown together, grouped under headings: books and verses first (Seed Bible's own come before any extension's), then each kind of content. The same 5-second limit applies; a search that fails or doesn't match simply leaves your results out.
+
+```ts
+await sb.discover.registerProvider({
+  id: "sermons",
+  title: "Sermons",
+  description: "Sermons on the passage.",
+  discover: () => [],
+  search: async ({ query }) =>
+    (await findSermons(query)).map((sermon) => ({
+      type: "content",
+      id: sermon.id,
+      title: sermon.title,
+      description: sermon.summary,
+      reference: sermon.passage,
+    })),
+  onSelect: (id) =>
+    void sb.panes.open({ view: "sermon", title: "Sermon", props: { id } }),
+});
+```
 
 ### `sb.chats`
 

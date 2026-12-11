@@ -12,6 +12,7 @@
  *      - GET /?pattern=<name>...          → 302 to ao.bot (legacy deep links)
  *      - GET /healthz                     → liveness probe
  *      - POST /__invalidate?branch=       → drop the cached pointer for a branch
+ *      - POST /api/customization-analytics → a Custom Branding's visitor numbers
  *    Per request it resolves the branch's live build. Only branches in the
  *    `ALLOWED_SSR_BRANCHES` whitelist are server-side rendered by their own
  *    bundle: for those, the branch's latest SSR bundle is lazily loaded into
@@ -48,8 +49,15 @@ import { createStore, type ArtifactStore, type BranchPointer } from "./store";
 import { BuildCache } from "./buildCache";
 import { startBuildWorker, type RenderFn } from "./buildWorker";
 import Bowser from "bowser";
+import { PointerCache } from "./pointerCache";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
+import {
+  CUSTOMIZATION_ANALYTICS_PATH,
+  createCustomizationAnalyticsService,
+  customizationAnalyticsConfigFromEnv,
+  handleCustomizationAnalytics,
+} from "./customizationAnalytics";
 import { SpanKind, type Span } from "@opentelemetry/api";
 import {
   expressSpanMiddleware,
@@ -102,6 +110,9 @@ const SSR_LOAD_FAILURE_TTL_MS = Number(
 
 const INVALIDATION_SECRET = process.env.INVALIDATION_SECRET ?? "";
 const APP_LINKS = appLinksConfigFromEnv(process.env);
+const customizationAnalytics = createCustomizationAnalyticsService(
+  customizationAnalyticsConfigFromEnv(process.env)
+);
 
 /**
  * Comma-separated whitelist of branches that are server-side rendered by their
@@ -150,8 +161,10 @@ export function clientConfigFromHeaders(
   headers: IncomingHttpHeaders
 ): ClientConfig {
   const userAgent = headers["user-agent"] ?? "";
-  const browser = Bowser.getParser(userAgent);
-  const renderedAsMobile = browser.getPlatformType(true) === "mobile";
+  // Bowser throws on an empty string, and scanners often send no User-Agent.
+  const renderedAsMobile =
+    userAgent !== "" &&
+    Bowser.getParser(userAgent).getPlatformType(true) === "mobile";
   const renderedAsWebKit = isWebKitUserAgent(userAgent);
   const acceptedLanguages = headers["accept-language"]
     ? parseAcceptLanguages(headers["accept-language"])
@@ -182,7 +195,7 @@ function acceptsGzip(headers: IncomingHttpHeaders): boolean {
  * latency on nearly every page. `close` is listened for as well as `finish` so
  * an aborted connection still settles this rather than leaking a span.
  */
-function responseFinished(
+export function responseFinished(
   req: IncomingMessage,
   res: ServerResponse
 ): Promise<void> {
@@ -196,7 +209,15 @@ function responseFinished(
     return Promise.resolve();
   }
   return new Promise((resolve) => {
-    const done = (): void => resolve();
+    // Removes every listener once any fires, because a kept-alive socket
+    // serves many requests and would otherwise collect one per request.
+    const done = (): void => {
+      res.off("finish", done);
+      res.off("close", done);
+      req.off("aborted", done);
+      socket?.off("close", done);
+      resolve();
+    };
     res.once("finish", done);
     res.once("close", done);
     // Bun is the reason for the next two. When a client disconnects mid-
@@ -295,23 +316,14 @@ function sendHtml(
 let store!: ArtifactStore;
 
 // ─── Pointer cache (branch → live buildId), short TTL ────────────────────────
-interface PointerEntry {
-  pointer: BranchPointer | null;
-  expires: number;
-}
-const pointerCache = new Map<string, PointerEntry>();
+const pointerCache = new PointerCache<BranchPointer | null>(
+  (branch) => store.readPointer(branch),
+  POINTER_TTL_MS,
+  (result) => recordCacheLookup("pointer", result)
+);
 
-async function resolvePointer(branch: string): Promise<BranchPointer | null> {
-  const cached = pointerCache.get(branch);
-  const now = Date.now();
-  if (cached && cached.expires > now) {
-    recordCacheLookup("pointer", true);
-    return cached.pointer;
-  }
-  recordCacheLookup("pointer", false);
-  const pointer = await store.readPointer(branch);
-  pointerCache.set(branch, { pointer, expires: now + POINTER_TTL_MS });
-  return pointer;
+function resolvePointer(branch: string): Promise<BranchPointer | null> {
+  return pointerCache.get(branch);
 }
 
 // ─── Module cache (buildId → SSR worker + pre-rendered html), LRU ────────────
@@ -371,7 +383,7 @@ async function loadBuild(
     };
     return loaded;
   });
-  recordCacheLookup("module", hit);
+  recordCacheLookup("module", hit ? "hit" : "miss");
   return entry;
 }
 
@@ -407,10 +419,10 @@ async function loadHtml(branch: string, buildId: string): Promise<string> {
     // Refresh LRU recency.
     htmlCache.delete(key);
     htmlCache.set(key, existing);
-    recordCacheLookup("html", true);
+    recordCacheLookup("html", "hit");
     return existing;
   }
-  recordCacheLookup("html", false);
+  recordCacheLookup("html", "miss");
 
   const html = await store.fetchHtml(branch, buildId);
   htmlCache.set(key, html);
@@ -780,6 +792,11 @@ async function dispatch(
   isAssetRequest: boolean,
   span: Span
 ): Promise<void> {
+  if (parsedUrl.pathname === CUSTOMIZATION_ANALYTICS_PATH) {
+    await handleCustomizationAnalytics(req, res, customizationAnalytics);
+    return;
+  }
+
   // Legacy CasualOS deep links used a `?pattern=` query param. Redirect those
   // to the ao.bot host, preserving the full query string.
   if (parsedUrl.searchParams.has("pattern")) {
@@ -1034,6 +1051,10 @@ async function startDevServer(): Promise<void> {
   // Registered ahead of Vite's middleware so it wraps the whole chain. No-op
   // unless an OTLP endpoint is configured.
   app.use(expressSpanMiddleware(ROOT_BRANCH));
+
+  app.use(CUSTOMIZATION_ANALYTICS_PATH, (req, res) => {
+    void handleCustomizationAnalytics(req, res, customizationAnalytics);
+  });
 
   // Create Vite server in middleware mode and configure the app type as
   // 'custom', disabling Vite's own HTML serving logic so the parent server
