@@ -147,7 +147,10 @@ import type {
 } from "../managers/TabsLayoutManager";
 import { createLoginManager } from "../managers/LoginManager";
 import type { LoginManager } from "../managers/LoginManager";
-import { createSidebar } from "../managers/SidebarManager";
+import {
+  clearEarlySidebarCollapsed,
+  createSidebar,
+} from "../managers/SidebarManager";
 import { createTabs, readInitialReadingParams } from "../managers/TabsManager";
 import type { ReaderTab, TabsManager } from "../managers/TabsManager";
 import {
@@ -260,7 +263,10 @@ import {
   createInvitationsManager,
   type InvitationsManager,
 } from "../managers/InvitationsManager";
-import { createSearchManager } from "../managers/SearchManager";
+import {
+  createBibleSearchProviders,
+  createSearchManager,
+} from "../managers/SearchManager";
 import {
   createNavigationManager,
   type NavigationManager,
@@ -977,8 +983,6 @@ function getSessionStartPosition(
 export function createSeedBibleState(
   options: CreateSeedBibleStateOptions = {}
 ): SeedBibleState {
-  console.log("Creating SeedBibleState with options:", options);
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const features = createFeaturesManager((globalThis as any).posthog ?? null);
 
@@ -1110,6 +1114,14 @@ export function createSeedBibleState(
     isCompactReader: () => isCompactReader.peek(),
     modals,
   });
+  const search = createSearchManager();
+  // Registered first so books and verses lead the search results.
+  for (const provider of createBibleSearchProviders({
+    search,
+    getTranslationBooks: data.getTranslationBooks,
+  })) {
+    discover.registerDiscoverProvider(provider);
+  }
   const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
   const customContent = createCustomContentManager({
     os,
@@ -1290,8 +1302,6 @@ export function createSeedBibleState(
       scope: active?.id,
     });
   });
-  const search = createSearchManager();
-
   // When the app is opened via a content link — a shared-session invite
   // (`?sessionId=...`), a shared playlist (`?playlist=...` or a
   // `/{lang}/playlist/...` page), or a shared reading plan (`?readingPlan=...`
@@ -2134,6 +2144,10 @@ export function createSeedBibleState(
       if (isCompactDesktop.value || isMobileLandscape.value) {
         sidebar.isSidebarCollapsed.value = true;
       }
+
+      // The sidebar re-renders from the state settled above before the next
+      // paint, so the early rail hands over without a frame in between.
+      clearEarlySidebarCollapsed();
 
       if (!storedApplied && mobile) {
         return;
@@ -4242,7 +4256,7 @@ export function createSeedBibleState(
     login,
     friends,
     navigation,
-    search,
+    discover,
     bibleData: data,
     annotations,
     defaultLanguage: i18n.defaultLanguage,
@@ -4524,6 +4538,7 @@ export function createSeedBibleState(
   const renderTodayPane = () => (
     <TodayPane
       today={today}
+      discover={discover}
       login={login}
       theme={themeManager.currentTheme}
       isMobile={isMobile}

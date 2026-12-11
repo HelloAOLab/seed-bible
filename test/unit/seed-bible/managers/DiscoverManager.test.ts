@@ -4,7 +4,10 @@ import {
   type DiscoverContext,
   type DiscoverProvider,
   type DiscoverProviderResults,
+  type DiscoverProviderSearchResults,
   type DiscoverResult,
+  type DiscoverSearchContext,
+  type DiscoverSearchResult,
 } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
 import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 
@@ -1099,5 +1102,143 @@ describe("retainSharedContentTypes", () => {
     manager.retainSharedContentTypes();
 
     expect(ids(manager)).toContain("person");
+  });
+});
+
+describe("search", () => {
+  const searchContext = (
+    query: string,
+    signal = new AbortController().signal
+  ): DiscoverSearchContext => ({
+    query,
+    translationId: "AAB",
+    language: "eng",
+    signal,
+  });
+
+  const verse: DiscoverSearchResult = {
+    type: "verse",
+    translationId: "AAB",
+    reference: { book: "JHN", chapter: 3, verse: 16 },
+    label: "John 3:16",
+    text: "For God so loved the world",
+  };
+
+  async function collectSearch(
+    iterable: AsyncIterable<DiscoverProviderSearchResults>
+  ): Promise<DiscoverProviderSearchResults[]> {
+    const answers: DiscoverProviderSearchResults[] = [];
+    for await (const answer of iterable) {
+      answers.push(answer);
+    }
+    return answers;
+  }
+
+  it("asks only the providers that can search, passing what was typed", async () => {
+    const manager = createDiscoverManager({ modals: createModalManager() });
+    const search = vi.fn(() => [verse]);
+    manager.registerDiscoverProvider({
+      ...makeProvider("searcher", []),
+      search,
+    });
+    manager.registerDiscoverProvider(makeProvider("chapter-only", []));
+
+    const answers = await collectSearch(manager.search(searchContext("love")));
+
+    expect(answers).toEqual([{ providerId: "searcher", results: [verse] }]);
+    expect(search).toHaveBeenCalledWith(
+      expect.objectContaining({ query: "love", translationId: "AAB" })
+    );
+  });
+
+  it("yields the fastest provider's answer first", async () => {
+    vi.useFakeTimers();
+    try {
+      const manager = createDiscoverManager({ modals: createModalManager() });
+      manager.registerDiscoverProvider({
+        ...makeProvider("slow", []),
+        search: () =>
+          new Promise((resolve) => setTimeout(() => resolve([]), 50)),
+      });
+      manager.registerDiscoverProvider({
+        ...makeProvider("fast", []),
+        search: () => [verse],
+      });
+
+      const collected = collectSearch(manager.search(searchContext("love")));
+      await vi.advanceTimersByTimeAsync(50);
+
+      expect((await collected).map((answer) => answer.providerId)).toEqual([
+        "fast",
+        "slow",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports a failed provider without dropping the others", async () => {
+    const manager = createDiscoverManager({ modals: createModalManager() });
+    const failure = new Error("index offline");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    manager.registerDiscoverProvider({
+      ...makeProvider("broken", []),
+      search: () => Promise.reject(failure),
+    });
+    manager.registerDiscoverProvider({
+      ...makeProvider("working", []),
+      search: () => [verse],
+    });
+
+    const answers = await collectSearch(manager.search(searchContext("love")));
+
+    expect(answers).toContainEqual({
+      providerId: "broken",
+      results: [],
+      error: failure,
+    });
+    expect(answers).toContainEqual({ providerId: "working", results: [verse] });
+  });
+
+  it("ends once the search is cancelled, even if a provider never answers", async () => {
+    const manager = createDiscoverManager({ modals: createModalManager() });
+    manager.registerDiscoverProvider({
+      ...makeProvider("silent", []),
+      search: () => new Promise<DiscoverSearchResult[]>(() => {}),
+    });
+    const controller = new AbortController();
+
+    const collected = collectSearch(
+      manager.search(searchContext("love", controller.signal))
+    );
+    controller.abort();
+
+    expect(await collected).toEqual([]);
+  });
+
+  it("gives a search result with media the click that opens it", async () => {
+    const modals = createModalManager();
+    const manager = createDiscoverManager({ modals });
+    manager.registerDiscoverProvider({
+      ...makeProvider("videos", []),
+      search: () => [
+        {
+          type: "content",
+          title: "Overview: John",
+          description: "",
+          reference: { book: "JHN", chapter: 1 },
+          media: { url: "https://www.youtube.com/watch?v=abc123" },
+        },
+      ],
+    });
+
+    const [answer] = await collectSearch(manager.search(searchContext("john")));
+    const result = answer!.results[0]!;
+    if (result.type !== "content") throw new Error("expected content");
+    result.onClick?.();
+
+    expect(manager.inlineVideo.value?.url).toBe(
+      "https://www.youtube.com/watch?v=abc123"
+    );
   });
 });

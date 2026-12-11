@@ -4,6 +4,11 @@
 
 ### ✨ Added
 
+- Follow an RSS or Atom feed (a podcast, blog or video channel) from a Custom Branding's content library. New entries are added by themselves, checked about every hour.
+  - Each feed can publish new entries straight away when they name a Bible passage, and leave the rest for your review; or leave everything for review.
+  - The library lists its feeds, with when each was last checked, what it last added, and whether it needs attention. You can change a feed's settings, check it now, or stop following it.
+  - A feed is checked with the sign-in of the person who added it, and pauses if they don't open Seed Bible for about two weeks.
+
 ### 🔧 Changed
 
 ### 🐛 Fixed
@@ -47,6 +52,7 @@
   - Everyone who can edit the Custom Branding can see them.
 - See the extensions you've published to your account under Extensions in Your content, where you can share a link that offers to install one, or unpublish it. ([#2306](https://github.com/HelloAOLab/seed-bible/pull/2306))
   - Unpublishing stops its link working, so anyone who installed it loses it the next time they open Seed Bible.
+- Extensions can add their own results to search. A Discover provider can now answer what the reader types as well as the chapter they're reading, with anything it could show in Discover (content, people, videos, websites, cross references, study notes) plus verses and books. Results from every source appear together in the reader's search and on the Today screen, grouped under headings, with books and verses first.
 
 ### 🔧 Changed
 

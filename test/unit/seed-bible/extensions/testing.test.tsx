@@ -110,6 +110,9 @@ describe("createTestHost", () => {
                 text: `About ${request.bookId} ${request.chapter}`,
               },
             ],
+            search: (request) => [
+              { type: "book", bookId: "JHN", name: `John (${request.query})` },
+            ],
           });
         },
         views: {
@@ -137,6 +140,14 @@ describe("createTestHost", () => {
         text: "About JHN 3",
       },
     ]);
+
+    expect(
+      await host.search("notes", {
+        query: "jn",
+        translationId: "BSB",
+        language: "eng",
+      })
+    ).toEqual([{ type: "book", bookId: "JHN", name: "John (jn)" }]);
 
     const container = await host.renderView("panel");
     expect(container.textContent).toBe("In a pane");

@@ -1,3 +1,8 @@
+---
+name: changelog-update
+description: Update the TBD section of CHANGELOG.md with user-facing changes made on the current branch since the last release tag or develop, and shorten overly long TBD entries. Use when asked to update, refresh, or clean up CHANGELOG.md.
+---
+
 Update the `TBD` section of CHANGELOG.md with changes made on the current branch that aren't reflected there yet, and shorten existing TBD entries that have grown too long. Only ever touch the `TBD` section — never edit an already-released version's section.
 
 1. Determine the base commit to diff against:
