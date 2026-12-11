@@ -553,13 +553,13 @@ describe("createBibleToolsManager", () => {
   it("omits tools listed in disabledToolbarTools", () => {
     const manager = createBibleToolsManager({
       ...testBranding,
-      disabledToolbarTools: ["open-search", "share"],
+      disabledToolbarTools: ["open-discover", "share"],
     });
 
     const context = createContext();
     const ids = manager.getToolbarTools(context).map((tool) => tool.id);
 
-    expect(ids).not.toContain("open-search");
+    expect(ids).not.toContain("open-discover");
     expect(ids).not.toContain("share");
     expect(ids).toContain("previous-chapter");
     expect(manager.listQuickTools().map((tool) => tool.id)).not.toContain(
@@ -573,7 +573,7 @@ describe("createBibleToolsManager", () => {
     const withNone = createBibleToolsManager(testBranding);
     const withSome = createBibleToolsManager({
       ...testBranding,
-      disabledToolbarTools: ["open-search"],
+      disabledToolbarTools: ["open-discover"],
     });
 
     const withoutDisabled = withNone.getToolbarTools(context);
@@ -1615,133 +1615,45 @@ describe("createBibleToolsManager", () => {
     });
   });
 
-  describe("discover-content-panel quick tool", () => {
-    it("is invisible when there are no discovered results", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext();
+  describe("Discover toolbar tool", () => {
+    it("is the only way into search: there's no separate Search tool", () => {
+      const ids = createBibleToolsManager(testBranding)
+        .getToolbarTools(createContext())
+        .map((tool) => tool.id);
 
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
-      expect(tool).toBeDefined();
-      expect(tool?.visible.value).toBe(false);
+      expect(ids).toContain("open-discover");
+      expect(ids).not.toContain("open-search");
     });
 
-    it("is visible when there are discovered cross references, study notes, or content", () => {
+    it("toggles Discover search where the surface can, and otherwise opens it", () => {
       const manager = createBibleToolsManager(testBranding);
+      const toggleSearch = vi.fn();
+      const withToggle = createContext({ toggleSearch });
+      manager
+        .getToolbarTools(withToggle)
+        .find((tool) => tool.id === "open-discover")
+        ?.onSelect();
+      expect(toggleSearch).toHaveBeenCalledTimes(1);
+      expect(withToggle.openSearch).not.toHaveBeenCalled();
 
-      for (const overrides of [
-        { discoveredCrossReferences: [{ providerId: "p1", results: [{}] }] },
-        { discoveredStudyNotes: [{ providerId: "p1", results: [{}] }] },
-        { discoveredContent: [{ providerId: "p1", results: [{}] }] },
-      ]) {
-        const tool = manager
-          .getQuickTools(createQuickToolContext(overrides))
-          .find((t) => t.id === "discover-content-panel");
-
-        expect(tool?.visible.value).toBe(true);
-      }
+      const withoutToggle = createContext();
+      manager
+        .getToolbarTools(withoutToggle)
+        .find((tool) => tool.id === "open-discover")
+        ?.onSelect();
+      expect(withoutToggle.openSearch).toHaveBeenCalledTimes(1);
     });
+  });
 
-    it("is visible when the chapter has annotations, even with no discovered results", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext({
-        annotationsForChapter: [{ id: "ann-1" }],
-      });
+  // The compact panel's own X and the Discover popup's button show and hide
+  // it now, so the reader header no longer carries a Discover button.
+  it("doesn't put a Discover button in the reader's header", () => {
+    const manager = createBibleToolsManager(testBranding);
+    const ids = manager
+      .getQuickTools(createQuickToolContext())
+      .map((tool) => tool.id);
 
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
-      expect(tool?.visible.value).toBe(true);
-    });
-
-    it("is hidden on mobile even when there are discovered results or annotations", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext({
-        discoveredCrossReferences: [{ providerId: "p1", results: [{}] }],
-        annotationsForChapter: [{ id: "ann-1" }],
-        isMobile: true,
-      });
-
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
-      expect(tool?.visible.value).toBe(false);
-    });
-
-    it("is hidden while the full Discover pane is open and returns when it closes", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const isDiscoverOpen = signal(true);
-      const context = createQuickToolContext({
-        discoveredCrossReferences: [{ providerId: "p1", results: [{}] }],
-        annotationsForChapter: [{ id: "ann-1" }],
-        isDiscoverOpen,
-      });
-
-      const resolveTool = () =>
-        manager
-          .getQuickTools(context)
-          .find((t) => t.id === "discover-content-panel");
-
-      expect(resolveTool()?.visible.value).toBe(false);
-
-      isDiscoverOpen.value = false;
-      expect(resolveTool()?.visible.value).toBe(true);
-    });
-
-    it("flips the tab's discoverContentPanelInline signal when selected", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext({
-        discoverContentPanelInline: true,
-      });
-
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
-      tool?.onSelect();
-      expect(context.readingState.discoverContentPanelInline.value).toBe(false);
-
-      tool?.onSelect();
-      expect(context.readingState.discoverContentPanelInline.value).toBe(true);
-    });
-
-    it("is visible while the showContent option in settings is enabled, otherwise is hidden", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const settings = signal({ discoveredContent: { showContent: true } });
-      const context = createQuickToolContext({
-        discoveredCrossReferences: [{ providerId: "p1", results: [{}] }],
-        annotationsForChapter: [{ id: "ann-1" }],
-        settings,
-      });
-
-      const resolveTool = () =>
-        manager
-          .getQuickTools(context)
-          .find((t) => t.id === "discover-content-panel");
-
-      expect(resolveTool()?.visible.value).toBe(true);
-
-      settings.value = { discoveredContent: { showContent: false } };
-      expect(resolveTool()?.visible.value).toBe(false);
-    });
-
-    it("is visible when the chapter only has pending annotation changes", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext({
-        pendingAnnotationChangesForChapter: 3,
-      });
-
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
-      expect(tool).toBeDefined();
-      expect(tool?.visible.value).toBe(true);
-    });
+    expect(ids).not.toContain("discover-content-panel");
   });
 
   describe("next-item tool while a playlist plays", () => {
@@ -1935,7 +1847,7 @@ describe("createBibleToolsManager", () => {
       const context = createLinkableContext();
 
       expect(hrefOf(context, "open-selector")).toBeNull();
-      expect(hrefOf(context, "open-search")).toBeNull();
+      expect(hrefOf(context, "open-discover")).toBeNull();
     });
 
     it("falls back to a button while in a shared session", () => {
@@ -2402,14 +2314,14 @@ describe("showInEmbedded", () => {
     const visible = (id: string) =>
       resolved.find((tool) => tool.id === id)?.visible.value;
 
-    expect(visible("open-search")).toBe(true);
+    expect(visible("open-discover")).toBe(true);
     expect(visible("previous-chapter")).toBe(true);
     expect(visible("next-chapter")).toBe(true);
     expect(visible("open-selector")).toBe(true);
 
     embedded.value = true;
 
-    expect(visible("open-search")).toBe(false);
+    expect(visible("open-discover")).toBe(false);
     expect(visible("previous-chapter")).toBe(true);
     expect(visible("next-chapter")).toBe(true);
     expect(visible("open-selector")).toBe(true);

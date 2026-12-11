@@ -549,8 +549,9 @@ export interface BibleReadingState {
    * references/study notes/content), which is otherwise always shown when
    * there's something to show. True (the default) lets the panel sit beside
    * the scripture text when there's room; false forces it below the
-   * scripture text, after the license notice, at any viewport width. Flipped
-   * by the "discover-content-panel" quick tool. Seeded from — and, when a
+   * scripture text, after the license notice, at any viewport width. Set
+   * back to true by the Discover popup's "Show Discover beside the text"
+   * button. Seeded from — and, when a
    * `SettingsManager` was passed to `createBibleReadingState`, kept in sync
    * with — the user's persisted `discoverContentPanelInline` setting; other
    * callers (e.g. shared sessions) get an in-memory-only signal.
@@ -1094,15 +1095,12 @@ export function hasAnyDiscoverResults(
 export interface DiscoverPanelContent {
   hasAnnotations: boolean;
   showAnnotations: boolean;
-  hasDiscoverResults: boolean;
-  hasAny: boolean;
   showHiddenContentWarning: boolean;
 }
 
 /**
- * What the discover content panel has to show for the reading state's current
- * chapter. Both the panel and its quick-tool toggle read this, so they can't
- * disagree about whether there is anything to show.
+ * Which notes and warnings the discover content panel has to show for the
+ * reading state's current chapter.
  */
 export function getDiscoverPanelContent(
   readingState: BibleReadingState,
@@ -1124,7 +1122,6 @@ export function getDiscoverPanelContent(
       : 0;
   const showAnnotations = hasAnnotations || pendingAnnotationChanges > 0;
 
-  const hasDiscoverResults = hasAnyDiscoverResults(readingState);
   const showHiddenContentWarning =
     readingState.hasHiddenDiscoveredContent.value &&
     !readingState.userDismissedHiddenContentWarning.value;
@@ -1132,9 +1129,7 @@ export function getDiscoverPanelContent(
   return {
     hasAnnotations,
     showAnnotations,
-    hasDiscoverResults,
     showHiddenContentWarning,
-    hasAny: showAnnotations || hasDiscoverResults || showHiddenContentWarning,
   };
 }
 

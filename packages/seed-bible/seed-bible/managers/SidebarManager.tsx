@@ -71,6 +71,8 @@ export interface CreateSidebarOptions {
   chatsManager: ChatsManager;
   navigation: NavigationManager;
   onOpenChatPanel?: () => void;
+  /** What `openSearch` does instead of opening the search popup. */
+  openSearch?: () => void;
 }
 
 export function createSidebar(options: CreateSidebarOptions) {
@@ -98,9 +100,9 @@ export function createSidebar(options: CreateSidebarOptions) {
   const requestedSettingsView = signal<RequestedSettingsView>(initialView);
   const isSettingsOpen = computed(() => requestedSettingsView.value !== null);
 
-  // Floating reader panels (anchored above the reader toolbar) — separate
-  // from the sidebar drawer. Only one can be open at a time so clicking
-  // one closes the other.
+  // The Discover popup (where search lives on desktop) and the floating chat
+  // panel — separate from the sidebar drawer. Only one can be open at a time
+  // so opening one closes the other.
   //
   // Two-way bound to the `?search=open` query param below so the mobile Back
   // button/gesture closes the panel: opening pushes a history entry, and
@@ -145,11 +147,15 @@ export function createSidebar(options: CreateSidebarOptions) {
     }
   };
 
-  // Existing tools call `openSearch()` expecting the search UI to surface.
-  // We redirect to the new floating panel so the toolbar's Search button
-  // opens it instead of the sidebar drawer.
+  // Extensions and keyboard shortcuts call `openSearch()` expecting the
+  // search UI to surface: the Discover popup on desktop, unless the app
+  // routes it elsewhere (the Discover pane on mobile).
   const openSearch = () => {
-    openSearchPanel();
+    if (options.openSearch) {
+      options.openSearch();
+    } else {
+      openSearchPanel();
+    }
   };
 
   const openSettings = () => {

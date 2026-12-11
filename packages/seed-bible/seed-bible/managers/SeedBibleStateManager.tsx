@@ -579,6 +579,19 @@ export interface AppState {
   closeDiscover: () => void;
 
   /**
+   * Opens Discover to search, with its search box focused: a popup over the
+   * reader on desktop (see DiscoverPopup), the Discover pane, which fills the
+   * screen, on mobile.
+   */
+  openDiscoverSearch: () => void;
+
+  /**
+   * What the toolbar's Discover button does: `openDiscoverSearch`, or closes
+   * Discover again when it's already showing.
+   */
+  toggleDiscoverSearch: () => void;
+
+  /**
    * Whether crawlers should be told not to index this page: true only when
    * it previews as a friend link (see `canonicalUrl`).
    */
@@ -1107,7 +1120,11 @@ export function createSeedBibleState(
     undefined
   );
   const chats = createChatsManager(login, i18n, selectedTabTranslationBooks);
-  const sidebar = createSidebar({ navigation, chatsManager: chats });
+  const sidebar = createSidebar({
+    navigation,
+    chatsManager: chats,
+    openSearch: () => openDiscoverSearch(),
+  });
   // Both are read only when a video starts playing, after setup finishes.
   const discover = createDiscoverManager({
     selectedTabId: () => tabs.selectedTabId.peek(),
@@ -3974,6 +3991,42 @@ export function createSeedBibleState(
     });
   };
 
+  const openDiscoverSearch = () => {
+    if (!isMobile.peek()) {
+      sidebar.openSearchPanel();
+      return;
+    }
+    sidebar.closeSearchPanel();
+    annotations.runAfterLeavingAnnotationEditor(() => {
+      batch(() => {
+        discover.focusSearch.value = true;
+        playlists.view.value = "discover";
+      });
+    });
+  };
+  const toggleDiscoverSearch = () => {
+    if (isMobile.peek()) {
+      if (playlists.view.peek() === "discover") {
+        handleCloseDiscover();
+      } else {
+        openDiscoverSearch();
+      }
+    } else if (sidebar.isSearchPanelOpen.peek()) {
+      sidebar.closeSearchPanel();
+    } else {
+      openDiscoverSearch();
+    }
+  };
+
+  // The desktop popup has no place in the mobile layout, so a popup that's
+  // open there (a `?search=open` link, or the window narrowing with it up)
+  // becomes the Discover pane instead.
+  effect(() => {
+    if (isMobile.value && sidebar.isSearchPanelOpen.value) {
+      untracked(openDiscoverSearch);
+    }
+  });
+
   effect(() => {
     const isPlaying = !!playlists.playing.value;
     if (isPlaying && !isMobile.value) {
@@ -4409,6 +4462,8 @@ export function createSeedBibleState(
       isDiscoverOpen: playlists.isDiscoverOpen,
       openDiscover: handleOpenDiscover,
       closeDiscover: handleCloseDiscover,
+      openDiscoverSearch,
+      toggleDiscoverSearch,
       noIndex,
     },
   };

@@ -1,4 +1,9 @@
-import { AskIcon, MaterialIcon, SeedBibleIcon } from "../components/icons";
+import {
+  AskIcon,
+  DiscoverSearchIcon,
+  MaterialIcon,
+  SeedBibleIcon,
+} from "../components/icons";
 import { CustomizableIcon } from "../components/CustomizableIcon/CustomizableIcon";
 import type { JSX, VNode } from "preact";
 import { computed, signal } from "@preact/signals";
@@ -10,7 +15,6 @@ import {
   type BibleReadingState,
   type BibleSelectedVerse,
   type ReadingPosition,
-  getDiscoverPanelContent,
 } from "../managers/BibleReadingManager";
 import {
   buildReadingPath,
@@ -191,17 +195,16 @@ export interface BibleToolContext {
   window?: WindowContext | null;
   /** Opens the app sidebar (typically for small-screen actions). */
   openSidebar: () => void;
-  /** Opens the search interface. */
+  /** Opens Discover to search, with its search box focused. */
   openSearch: () => void;
   /**
-   * Opens search, or closes it if it's already showing, as the toolbar's
-   * Search button does. Surfaces without it fall back to `openSearch`.
+   * Opens Discover to search, or closes it if it's already showing, as the
+   * toolbar's Discover button does. Surfaces without it fall back to
+   * `openSearch`.
    */
   toggleSearch?: () => void;
   /** Opens the chat / cross-references floating panel. */
   openChat?: () => void;
-  /** Opens the discover panel */
-  openDiscover?: () => void;
   /** Shows a transient toast message at the bottom of the screen. */
   toast: (message: string) => void;
   /** Reading plans manager, for opening the plans pane. */
@@ -946,38 +949,6 @@ function getDefaultQuickToolbarTools(
       },
     },
     {
-      id: "discover-content-panel",
-      priority: 10,
-      title: {
-        key: "discover-content-panel",
-        defaultValue: "Discover content",
-      },
-      icon: (c) => {
-        const className = c.readingState.discoverContentPanelInline.value
-          ? "sb-quick-tool-icon-active"
-          : undefined;
-        return (
-          <CustomizableIcon id="discover" className={className}>
-            <MaterialIcon className={className}>explore</MaterialIcon>
-          </CustomizableIcon>
-        );
-      },
-      isVisible: (c) => {
-        if (
-          c.app?.isMobile?.value ||
-          c.app?.isDiscoverOpen?.value ||
-          !c.settings.settings.value.discoveredContent.showContent
-        ) {
-          return false;
-        }
-        return getDiscoverPanelContent(c.readingState, c.annotations).hasAny;
-      },
-      onSelect: (c) => {
-        c.readingState.discoverContentPanelInline.value =
-          !c.readingState.discoverContentPanelInline.value;
-      },
-    },
-    {
       id: "share",
       priority: 100,
       title: { key: "share", defaultValue: "Share" },
@@ -1236,23 +1207,6 @@ function getDefaultToolbarTools(
       isControllable: false,
     },
     {
-      id: "open-search",
-      priority: 110,
-      title: { key: "search", defaultValue: "Search" },
-      icon: () => (
-        <CustomizableIcon id="search">
-          <MaterialIcon>search</MaterialIcon>
-        </CustomizableIcon>
-      ),
-      onSelect: (context) => {
-        if (context.toggleSearch) {
-          context.toggleSearch();
-        } else {
-          context.openSearch();
-        }
-      },
-    },
-    {
       id: "open-chat",
       priority: 120,
       title: { key: "chat", defaultValue: "Chat" },
@@ -1273,20 +1227,22 @@ function getDefaultToolbarTools(
       },
     },
     {
+      // Search lives in Discover, so one button opens both: Discover with its
+      // search box focused (see `app.openDiscoverSearch`).
       id: "open-discover",
-      priority: 120,
+      priority: 110,
       title: { key: "discover", defaultValue: "Discover" },
       icon: () => (
         <CustomizableIcon id="discover">
-          <MaterialIcon>explore</MaterialIcon>
+          <DiscoverSearchIcon />
         </CustomizableIcon>
       ),
-      isVisible: (context) => !!context.openDiscover,
       onSelect: (context) => {
-        if (!context.openDiscover) {
-          return;
+        if (context.toggleSearch) {
+          context.toggleSearch();
+        } else {
+          context.openSearch();
         }
-        context.openDiscover();
       },
     },
     {

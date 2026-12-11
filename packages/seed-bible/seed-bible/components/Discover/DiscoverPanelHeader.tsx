@@ -9,6 +9,8 @@ interface DiscoverPanelHeaderProps {
   actions?: ComponentChild;
   /** Shows a close (X) button when given. */
   onClose?: () => void;
+  /** What the close button does, for screen readers and its tooltip. Defaults to "Close". */
+  closeLabel?: string;
 }
 
 /**
@@ -18,7 +20,7 @@ interface DiscoverPanelHeaderProps {
  * the only header, and `onClose` is what closes the pane.
  */
 export function DiscoverPanelHeader(props: DiscoverPanelHeaderProps) {
-  const { title, actions, onClose } = props;
+  const { title, actions, onClose, closeLabel } = props;
   return (
     <div className="sb-discover-panel-header">
       <div className="sb-discover-panel-header-title">{title}</div>
@@ -27,6 +29,7 @@ export function DiscoverPanelHeader(props: DiscoverPanelHeaderProps) {
         {onClose && (
           <CloseButton
             className="sb-discover-panel-header-close"
+            label={closeLabel}
             onClose={onClose}
           />
         )}
