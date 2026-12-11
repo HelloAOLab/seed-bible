@@ -547,6 +547,18 @@ Where the language comes from, first match wins:
 
 All of these go through `normalizeContentLanguage`/`parseLanguage` (`managers/customContent/language.ts`), so `es-ES`, `es_ES` and `spa` are all stored as `es`. A language the app has no translation for keeps its own code (`ha` for Hausa). Codes that name no language (`und`, `zxx`, `mul`) count as none. A website's chosen language is also saved on its `siteSources` entry, so "Check for new pages" uses it again.
 
+### 5.7.4 Who sees what an import brings in
+
+**Short answer:** every import form (links and CSVs, a website, a YouTube playlist, a followed feed) has the same "Who sees it" choice as a single item (§4.4): readers of each item's language (the default), readers of one translation, or everyone. It applies to everything that import brings in.
+
+Before: importing a church's 300 English sermons that were written around the BSB meant opening each item afterwards to set it to "BSB only". Now: the owner picks "Readers of one translation" and the BSB once, and every sermon arrives set that way.
+
+- **How it travels.** The choice is an `ImportAudience` (`{ filter, translation }`, `importApi.ts`). `audienceFields` turns it into an item's `filter` and translation, and drops a `translation` filter that names no translation, which would otherwise hide the items from everyone. The editor won't start an import until a chosen translation filter has its translation.
+  - _Links and CSVs, playlists:_ the editor puts it on each link (`ImportItemInput.filter` and `translation`). A CSV row's own `translation` column wins over it for that row.
+  - _Websites:_ sent with the lookup (`startSiteImport.audience`), kept on the job, put on each page it offers, and saved on the `siteSources` entry so "Check for new pages" uses it again.
+  - _Feeds:_ a feed setting like auto-publish (`audience` on `POST /feeds` and `POST /feeds/{id}`, stored in `feeds.audience_filter` / `audience_translation`, migration `0006`). It applies to entries imported after it's set; what the feed already added keeps its own. Saving a feed's settings replaces all of them, so the editor sends the audience it keeps when changing another setting.
+- **Language still fills in.** An import set to one translation still detects each item's language (§5.7.3); it's kept as a fact about the item, as for an item edited by hand.
+
 ### 5.8 The import worker (Cloudflare)
 
 **Short answer:** imports and publishing run on Cloudflare Workers. The browser hands over a list of links along with the owner's CasualOS session key. The worker checks the key with CasualOS, puts one message per link on a **Cloudflare Queue**, and processes the links in the background, acting as the owner. The editor shows live progress, but nothing depends on it staying open.

@@ -491,6 +491,53 @@ describe("followed feeds", () => {
     expect(await listFeeds(worker, key)).toHaveLength(1);
   });
 
+  it("shows a feed's entries to the audience chosen for it, and its new ones once that changes", async () => {
+    const { worker, key, casualos, feed } = setup();
+    const added = await addFeed(worker, key, {
+      audience: { filter: "translation", translation: "BSB" },
+    });
+    expect(added.audience).toEqual({
+      filter: "translation",
+      translation: "BSB",
+    });
+    await worker.drain();
+    expect(
+      libraryItems(casualos).map((item) => [
+        item.filter,
+        item.metadata?.translation,
+      ])
+    ).toEqual([
+      ["translation", "BSB"],
+      ["translation", "BSB"],
+    ]);
+
+    const updated = await call(worker, "POST", `/feeds/${added.id}`, {
+      key,
+      body: { autoPublish: "with_passage", audience: { filter: "always" } },
+    });
+    expect(await updated.json()).toMatchObject({
+      audience: { filter: "always" },
+    });
+    feed.episodes = [
+      { slug: "psalm-23", title: "The Lord Is My Shepherd (Psalm 23)" },
+      ...feed.episodes,
+    ];
+    feed.etag = '"v2"';
+    worker.clock.now += FEED_CHECK_INTERVAL_MS;
+    await runCleanup(worker.env, worker.deps);
+    await worker.drain();
+    expect(
+      itemTitled(casualos, "The Lord Is My Shepherd (Psalm 23)")
+    ).toMatchObject({ filter: "always" });
+
+    // Back to the default: the setting is cleared, not left behind.
+    const reset = await call(worker, "POST", `/feeds/${added.id}`, {
+      key,
+      body: { autoPublish: "with_passage" },
+    });
+    expect((await reset.json()).audience).toBeUndefined();
+  });
+
   it("forgets a removed feed along with its sign-in", async () => {
     const { worker, key, feed } = setup();
     const added = await addFeed(worker, key);

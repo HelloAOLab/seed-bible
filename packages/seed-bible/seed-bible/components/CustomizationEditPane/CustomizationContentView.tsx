@@ -53,6 +53,7 @@ import {
 import { FeedsSection } from "./FeedsSection";
 import {
   ACTIVE_IMPORT_STATUSES,
+  type ImportAudience,
   type SiteCandidate,
 } from "../../managers/customContent/importApi";
 import {
@@ -66,7 +67,12 @@ import type {
   Translation,
   TranslationBook,
 } from "../../managers/FreeUseBibleAPI";
-import { TranslationPickerMenuContent } from "./TranslationPickerMenu";
+import {
+  AudienceField,
+  ImportAudienceField,
+  audienceLabel,
+  isAudienceComplete,
+} from "./AudienceField";
 
 type TFunction = ReturnType<typeof useI18n>["t"];
 
@@ -177,34 +183,26 @@ function languageName(code: string): string {
   return LANG_META[code]?.display ?? code;
 }
 
-/** A translation by its short name, or its id when Seed Bible doesn't offer it. */
-function translationName(id: string, translations: readonly Translation[]) {
-  return translations.find((tr) => tr.id === id)?.shortName ?? id;
-}
-
 /** How an item's language and who sees it read in the items list. */
 function itemAudienceLabel(
   t: TFunction,
   item: ContentItem,
   translations: readonly Translation[]
 ): string | null {
+  const audience = audienceLabel(
+    t,
+    { filter: item.filter, translation: item.metadata?.translation },
+    translations
+  );
+  if (item.filter === "translation") {
+    return audience;
+  }
   const language = item.metadata?.language;
-  const translation = item.metadata?.translation;
-  if (item.filter === "translation" && translation) {
-    return t("custom-content-item-translation-only", {
-      translation: translationName(translation, translations),
-      defaultValue: "{{translation}} only",
-    });
-  }
-  if (!language) {
-    return null;
-  }
-  return item.filter === "always"
-    ? t("custom-content-item-language-always", {
-        language: languageName(language),
-        defaultValue: "{{language}} · always shown",
-      })
-    : languageName(language);
+  return (
+    [language && languageName(language), audience]
+      .filter(Boolean)
+      .join(" · ") || null
+  );
 }
 
 /** A language dropdown's choices after its first one. `selected` is listed even when it isn't one of the app's languages. */
@@ -949,18 +947,10 @@ function ItemForm(props: {
     };
 
   const translations = state.bibleData.availableTranslations.value;
-  const needsTranslation =
-    form.value.filter === "translation" && !form.value.translation;
-  const pickedTranslation = form.value.translation
-    ? translations.find((tr) => tr.id === form.value.translation)
-    : undefined;
-  // The catalog loads after the editor can open; until it has, an id can't
-  // be told apart from one Seed Bible doesn't offer.
-  const translationUnavailable =
-    form.value.filter === "translation" &&
-    !!form.value.translation &&
-    translations.length > 0 &&
-    !pickedTranslation;
+  const needsTranslation = !isAudienceComplete({
+    filter: form.value.filter,
+    translation: form.value.translation,
+  });
 
   const canSave =
     !busy &&
@@ -1105,127 +1095,41 @@ function ItemForm(props: {
           </option>
           <LanguageOptions selected={form.value.language} />
         </SelectField>
-        <SelectField
+        <AudienceField
           id="sb-ccl-filter"
-          className="sb-ccl-field"
-          label={t("custom-content-visibility", {
-            defaultValue: "Who sees it",
-          })}
-          hint={
-            form.value.filter === "translation"
-              ? null
-              : form.value.filter === "always"
-                ? t("custom-content-visibility-always-hint", {
-                    defaultValue:
-                      "Shown to everyone reading its passages, whatever their language.",
-                  })
-                : form.value.language
-                  ? t("custom-content-visibility-default-hint", {
-                      language: languageName(form.value.language),
-                      defaultValue:
-                        "Shown only to readers whose app or Bible is in {{language}}.",
-                    })
-                  : t("custom-content-visibility-no-language-hint", {
-                      defaultValue:
-                        "With no language set, everyone reading its passages sees it.",
-                    })
-          }
-          value={form.value.filter}
-          onValueChange={set("filter")}
-        >
-          <option value="default">
-            {t("custom-content-visibility-default", {
-              defaultValue: "Readers of its language (default)",
-            })}
-          </option>
-          <option value="translation">
-            {t("custom-content-visibility-translation", {
-              defaultValue: "Readers of one translation",
-            })}
-          </option>
-          <option value="always">
-            {t("custom-content-visibility-always", {
-              defaultValue: "Always show",
-            })}
-          </option>
-        </SelectField>
-        {form.value.filter === "translation" && (
-          <div className="sb-ccl-field">
-            <ContextMenuWithButton
-              buttonClassName="sb-cz-row"
-              menuClassName="sb-customization-translation-picker-menu"
-              trigger={({ buttonRef, ...menu }) => (
-                <button
-                  {...menu}
-                  ref={buttonRef}
-                  type="button"
-                  aria-describedby="sb-ccl-translation-status"
-                >
-                  <span className="sb-cz-row-label">
-                    {t("custom-content-translation", {
-                      defaultValue: "Translation",
-                    })}
-                  </span>
-                  <span className="sb-cz-row-value">
-                    {form.value.translation
-                      ? translationName(form.value.translation, translations)
-                      : t("custom-content-translation-pick", {
-                          defaultValue: "Pick one",
-                        })}
-                  </span>
-                  <span
-                    className="material-symbols-outlined"
-                    aria-hidden="true"
-                  >
-                    expand_more
-                  </span>
-                </button>
-              )}
-            >
-              <TranslationPickerMenuContent
-                translations={translations}
-                selectedId={form.value.translation || null}
-                onPick={(translation) => {
-                  if (!translation) {
-                    return;
-                  }
-                  const language =
-                    form.value.language || translationLanguage(translation);
-                  form.value = {
-                    ...form.value,
-                    translation: translation.id,
-                    ...(language ? { language } : {}),
-                  };
-                }}
-              />
-            </ContextMenuWithButton>
-            <p
-              id="sb-ccl-translation-status"
-              className="sb-cz-hint"
-              aria-live="polite"
-            >
-              {translationUnavailable ? (
-                <span className="sb-ccl-error">
-                  {t("custom-content-translation-unavailable", {
-                    translation: form.value.translation,
-                    defaultValue:
-                      "Seed Bible doesn't offer {{translation}}, so no one would see this item. Pick another translation.",
-                  })}
-                </span>
-              ) : pickedTranslation ? (
-                t("custom-content-visibility-translation-hint", {
-                  translation: pickedTranslation.englishName,
+          value={{
+            filter: form.value.filter,
+            ...(form.value.translation
+              ? { translation: form.value.translation }
+              : {}),
+          }}
+          translations={translations}
+          defaultHint={
+            form.value.language
+              ? t("custom-content-visibility-default-hint", {
+                  language: languageName(form.value.language),
                   defaultValue:
-                    "Shown only to readers of the {{translation}}, whatever their language.",
+                    "Shown only to readers whose app or Bible is in {{language}}.",
                 })
-              ) : (
-                t("custom-content-translation-required", {
-                  defaultValue: "Pick the translation it's for.",
+              : t("custom-content-visibility-no-language-hint", {
+                  defaultValue:
+                    "With no language set, everyone reading its passages sees it.",
                 })
-              )}
-            </p>
-          </div>
-        )}
+          }
+          onChange={(next, picked) => {
+            // A translation fills in the language when none was set.
+            const language =
+              form.value.language ||
+              (picked ? translationLanguage(picked) : null) ||
+              "";
+            form.value = {
+              ...form.value,
+              filter: next.filter ?? "default",
+              translation: next.translation ?? "",
+              language,
+            };
+          }}
+        />
         <TextField
           id="sb-ccl-author"
           className="sb-ccl-field"
@@ -1295,6 +1199,8 @@ function ImportPanel(props: {
   const { t } = useI18n();
   const links = useSignal("");
   const language = useSignal("");
+  const audience = useSignal<ImportAudience>({});
+  const audienceReady = isAudienceComplete(audience.value);
   const message = useSignal<string | null>(null);
   const isStarting = useSignal(false);
   const csvInput = useRef<HTMLInputElement>(null);
@@ -1318,6 +1224,7 @@ function ImportPanel(props: {
           books,
           ...(language.value ? { language: language.value } : {}),
           translations: state.bibleData.availableTranslations.value,
+          audience: audience.value,
         });
         const notes = [
           t("custom-content-import-queued", {
@@ -1463,10 +1370,20 @@ function ImportPanel(props: {
               language.value = value;
             }}
           />
+          <ImportAudienceField
+            id="sb-ccl-import-audience"
+            value={audience.value}
+            translations={state.bibleData.availableTranslations.value}
+            onChange={(value) => {
+              audience.value = value;
+            }}
+          />
           <div className="sb-ccl-import-actions">
             <Button
               variant="primary"
-              disabled={isStarting.value || !links.value.trim()}
+              disabled={
+                isStarting.value || !links.value.trim() || !audienceReady
+              }
               onClick={() => void start(parsePastedLinks(links.value))}
             >
               {t("custom-content-import-start", {
@@ -1474,7 +1391,7 @@ function ImportPanel(props: {
               })}
             </Button>
             <Button
-              disabled={isStarting.value}
+              disabled={isStarting.value || !audienceReady}
               onClick={() => csvInput.current?.click()}
             >
               {t("custom-content-import-csv", { defaultValue: "Upload CSV" })}
@@ -2863,6 +2780,8 @@ function SiteImportForm(props: {
   const include = useSignal("");
   const exclude = useSignal("");
   const language = useSignal("");
+  const audience = useSignal<ImportAudience>({});
+  const translations = state.bibleData.availableTranslations.value;
   const permission = useSignal(false);
   const isStarting = useSignal(false);
   const invalid = useSignal(false);
@@ -2882,6 +2801,7 @@ function SiteImportForm(props: {
           include: splitPatterns(include.value),
           exclude: splitPatterns(exclude.value),
           ...(language.value ? { language: language.value } : {}),
+          audience: audience.value,
         })
       );
     } finally {
@@ -2956,6 +2876,14 @@ function SiteImportForm(props: {
           language.value = value;
         }}
       />
+      <ImportAudienceField
+        id="sb-ccl-site-audience"
+        value={audience.value}
+        translations={translations}
+        onChange={(value) => {
+          audience.value = value;
+        }}
+      />
       <p className="sb-cz-hint">
         {t("custom-content-site-noise", {
           defaultValue:
@@ -2976,7 +2904,12 @@ function SiteImportForm(props: {
       <div className="sb-ccl-import-actions">
         <Button
           variant="primary"
-          disabled={isStarting.value || !site.value.trim() || !permission.value}
+          disabled={
+            isStarting.value ||
+            !site.value.trim() ||
+            !permission.value ||
+            !isAudienceComplete(audience.value)
+          }
           onClick={() => void find()}
         >
           {t("custom-content-site-find", { defaultValue: "Find pages" })}
@@ -3001,6 +2934,8 @@ function SiteImportForm(props: {
                     defaultValue: "Last imported {{date}}",
                   })}
                   {source.language && ` · ${languageName(source.language)}`}
+                  {audienceLabel(t, source, translations) &&
+                    ` · ${audienceLabel(t, source, translations)}`}
                 </span>
                 <Button
                   disabled={isStarting.value}
@@ -3040,6 +2975,7 @@ function PlaylistImportForm(props: {
   const invalid = useSignal(false);
   const isBusy = useSignal(false);
   const language = useSignal("");
+  const audience = useSignal<ImportAudience>({});
   const preview = useSignal<PlaylistPreview | null>(null);
 
   const find = async () => {
@@ -3153,6 +3089,14 @@ function PlaylistImportForm(props: {
           language.value = value;
         }}
       />
+      <ImportAudienceField
+        id="sb-ccl-playlist-audience"
+        value={audience.value}
+        translations={state.bibleData.availableTranslations.value}
+        onChange={(value) => {
+          audience.value = value;
+        }}
+      />
       <ul className="sb-ccl-pages sb-ccl-videos">
         {fresh.map((video) => (
           <li key={video.videoId} className="sb-ccl-video">
@@ -3190,15 +3134,19 @@ function PlaylistImportForm(props: {
         </Button>
         <Button
           variant="primary"
-          disabled={isBusy.value || fresh.length === 0}
+          disabled={
+            isBusy.value ||
+            fresh.length === 0 ||
+            !isAudienceComplete(audience.value)
+          }
           onClick={async () => {
             isBusy.value = true;
             try {
               const ok = await run(async () => {
-                const summary = await customContent.importPlaylist(
-                  playlist,
-                  language.value ? { language: language.value } : {}
-                );
+                const summary = await customContent.importPlaylist(playlist, {
+                  ...(language.value ? { language: language.value } : {}),
+                  audience: audience.value,
+                });
                 onImported(
                   summary.queued === 0
                     ? t("custom-content-playlist-all-imported", {

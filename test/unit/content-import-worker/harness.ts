@@ -28,6 +28,7 @@ export function createTestD1(): D1Database & { sqlite: DatabaseSync } {
     "0003_index_blocks.sql",
     "0004_link_dispatch.sql",
     "0005_feeds.sql",
+    "0006_feed_audience.sql",
   ]) {
     sqlite.exec(readFileSync(path.join(MIGRATIONS, file), "utf-8"));
   }

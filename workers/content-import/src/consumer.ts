@@ -1,5 +1,8 @@
 import { publishedChapterKeys } from "../../../packages/seed-bible/seed-bible/managers/customContent/chapterIndex";
-import { importItemInputSchema } from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
+import {
+  audienceFields,
+  importItemInputSchema,
+} from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import {
   MAX_CONTENT_DESCRIPTION_LENGTH,
   MAX_CONTENT_TITLE_LENGTH,
@@ -182,6 +185,10 @@ async function importOne(
     (input.language ? parseLanguage(input.language) : null) ??
     normalizeContentLanguage(input.site?.languages) ??
     (details?.language ? parseLanguage(details.language) : null);
+  const audience = audienceFields({
+    filter: input.filter ?? (input.translation ? "translation" : undefined),
+    translation: input.translation,
+  });
   const image = safeImageUrl(details?.image);
   const mediaUrl = safeImageUrl(details?.mediaUrl);
   const item: ContentItem = contentItemSchema.parse({
@@ -212,15 +219,17 @@ async function importOne(
     ...(image ? { image } : {}),
     ...(author ? { author } : {}),
     ...(mediaUrl ? { mediaUrl } : {}),
-    ...(language || input.translation
+    ...(language || audience.translation
       ? {
           metadata: {
             ...(language ? { language } : {}),
-            ...(input.translation ? { translation: input.translation } : {}),
+            ...(audience.translation
+              ? { translation: audience.translation }
+              : {}),
           },
         }
       : {}),
-    ...(input.translation ? { filter: "translation" } : {}),
+    ...(audience.filter ? { filter: audience.filter } : {}),
     categoryIds: input.categoryIds ?? [],
     references: references ?? [],
     ...(input.playlist

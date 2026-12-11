@@ -18,10 +18,12 @@ import {
 import {
   ACTIVE_IMPORT_STATUSES,
   MAX_IMPORT_ITEMS,
+  audienceFields,
   type ContentFeed,
   type FeedAutoPublish,
   type FeedEntrySummary,
   type FeedLookup,
+  type ImportAudience,
   type ImportItemInput,
   type ImportProgress,
   type PlaylistLookup,
@@ -148,6 +150,11 @@ export interface FeedSettings {
   autoPublish: FeedAutoPublish;
   /** The category new entries get, or null for none. */
   categoryId: string | null;
+  /**
+   * Who sees new entries. Absent: the default. Saving a feed's settings
+   * replaces all of them, so an edit passes the audience it keeps.
+   */
+  audience?: ImportAudience;
 }
 
 export interface CustomContentManager {
@@ -241,6 +248,11 @@ export interface CustomContentManager {
       language?: string;
       /** The translations a CSV's `translation` column is matched against. */
       translations?: readonly Translation[];
+      /**
+       * Who sees what it imports. A CSV row's own translation wins.
+       * Absent: the default.
+       */
+      audience?: ImportAudience;
     }
   ) => Promise<ImportSummary>;
   cancelImport: () => Promise<void>;
@@ -264,6 +276,8 @@ export interface CustomContentManager {
     exclude?: string[];
     /** Every page's language. Absent: each page's own, as found. */
     language?: string;
+    /** Who sees every page imported. Absent: the default. */
+    audience?: ImportAudience;
   }) => Promise<void>;
   /** Looks a website imported before up again, in crawls newer than the last look. */
   checkSiteForNewPages: (sourceId: string) => Promise<void>;
@@ -289,6 +303,8 @@ export interface CustomContentManager {
     options?: {
       /** Every video's language. Absent: the one YouTube gave each video. */
       language?: string;
+      /** Who sees every video imported. Absent: the default. */
+      audience?: ImportAudience;
     }
   ) => Promise<ImportSummary>;
 
@@ -1398,8 +1414,10 @@ export function createCustomContentManager(deps: {
       language?: string;
       /** The translations a `translation` column is matched against. */
       translations?: readonly Translation[];
+      audience?: ImportAudience;
     } = {}
   ): Promise<ImportSummary> => {
+    const importAudience = audienceFields(options.audience);
     if (!importService) {
       throw new ContentLibraryError(
         "import_unavailable",
@@ -1479,7 +1497,11 @@ export function createCustomContentManager(deps: {
         ...(description ? { description } : {}),
         ...(author ? { author } : {}),
         ...(language ? { language } : {}),
-        ...(translation ? { translation } : {}),
+        // A row naming its own translation is shown to that Bible's readers,
+        // whatever the import chose for the rest.
+        ...(translation
+          ? { filter: "translation" as const, translation }
+          : importAudience),
         ...(categoryIds.length ? { categoryIds } : {}),
         ...(references?.length ? { references } : {}),
       });
@@ -1581,13 +1603,17 @@ export function createCustomContentManager(deps: {
     include?: string[];
     exclude?: string[];
     language?: string;
-  }): Promise<void> =>
-    lookUpSite({
+    audience?: ImportAudience;
+  }): Promise<void> => {
+    const audience = audienceFields(request.audience);
+    return lookUpSite({
       site: request.site,
       ...(request.include?.length ? { include: request.include } : {}),
       ...(request.exclude?.length ? { exclude: request.exclude } : {}),
       ...(request.language ? { language: request.language } : {}),
+      ...(audience.filter ? { audience } : {}),
     });
+  };
 
   const checkSiteForNewPages = async (sourceId: string): Promise<void> => {
     const source = manifest.value?.siteSources?.find((s) => s.id === sourceId);
@@ -1604,6 +1630,16 @@ export function createCustomContentManager(deps: {
       sourceId: source.id,
       sinceCrawlId: source.newestCrawlId,
       ...(source.language ? { language: source.language } : {}),
+      ...(source.filter
+        ? {
+            audience: {
+              filter: source.filter,
+              ...(source.translation
+                ? { translation: source.translation }
+                : {}),
+            },
+          }
+        : {}),
     });
   };
 
@@ -1642,6 +1678,7 @@ export function createCustomContentManager(deps: {
         lastImportedAt: Date.now(),
         newestCrawlId,
         ...(lookup.language ? { language: lookup.language } : {}),
+        ...audienceFields(lookup.audience),
       };
       await writeManifest(record, {
         ...current,
@@ -1695,8 +1732,9 @@ export function createCustomContentManager(deps: {
 
   const importPlaylist = async (
     playlist: PlaylistPreview,
-    options: { language?: string } = {}
+    options: { language?: string; audience?: ImportAudience } = {}
   ): Promise<ImportSummary> => {
+    const audience = audienceFields(options.audience);
     if (!importService) {
       throw new ContentLibraryError(
         "import_unavailable",
@@ -1740,6 +1778,7 @@ export function createCustomContentManager(deps: {
         ...((options.language ?? video.language)
           ? { language: options.language ?? video.language }
           : {}),
+        ...audience,
       });
     }
     await sendImport(record, key, inputs);
@@ -1925,6 +1964,9 @@ export function createCustomContentManager(deps: {
       url: preview.url,
       autoPublish: settings.autoPublish,
       categoryId: settings.categoryId,
+      ...(audienceFields(settings.audience).filter
+        ? { audience: audienceFields(settings.audience) }
+        : {}),
       ...(skipUrls.length ? { skipUrls } : {}),
     });
     lastHandedKey = key;

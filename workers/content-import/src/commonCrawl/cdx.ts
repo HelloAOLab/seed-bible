@@ -1,5 +1,7 @@
 import {
   MAX_SITE_PAGES,
+  audienceFields,
+  type ImportAudience,
   type ImportItemInput,
 } from "../../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import { normalizeContentUrl } from "../../../../packages/seed-bible/seed-bible/managers/customContent/normalizeUrl";
@@ -346,8 +348,11 @@ export function selectCandidates(
     exclude: readonly string[];
     /** The owner's language for every page; otherwise each page's own is used. */
     language?: string;
+    /** Who sees every page. Absent: the default. */
+    audience?: ImportAudience;
   }
 ): CandidatePage[] {
+  const audience = audienceFields(options.audience);
   const byKey = new Map<string, CandidatePage>();
   for (const capture of captures) {
     if (!keepSitePage(capture.url, options)) {
@@ -369,6 +374,7 @@ export function selectCandidates(
       input: {
         url: capture.url,
         ...(options.language ? { language: options.language } : {}),
+        ...audience,
         site: {
           sourceId: options.sourceId,
           crawlId: options.crawlId,

@@ -1,6 +1,8 @@
-import type {
-  ContentFeed,
-  FeedAutoPublish,
+import {
+  audienceFields,
+  type ContentFeed,
+  type FeedAutoPublish,
+  type ImportAudience,
 } from "../../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import type { D1Database, D1PreparedStatement } from "../platform";
 
@@ -22,6 +24,9 @@ export interface FeedRow {
   title: string;
   auto_publish: FeedAutoPublish;
   category_id: string | null;
+  /** An item filter other than the default, or null. */
+  audience_filter: string | null;
+  audience_translation: string | null;
   status: "active" | "paused_signin";
   session_key_enc: string | null;
   etag: string | null;
@@ -62,6 +67,7 @@ export function toContentFeed(
     title: row.title,
     autoPublish: row.auto_publish,
     categoryId: row.category_id,
+    ...(feedAudience(row).filter ? { audience: feedAudience(row) } : {}),
     status: row.status,
     mine: row.user_id === callerId,
     createdAt: row.created_at,
@@ -81,6 +87,19 @@ export function toContentFeed(
   };
 }
 
+/** Who sees a feed's entries, as an import's audience. */
+export function feedAudience(
+  row: Pick<FeedRow, "audience_filter" | "audience_translation">
+): ImportAudience {
+  return audienceFields({
+    filter:
+      row.audience_filter === "always" || row.audience_filter === "translation"
+        ? row.audience_filter
+        : undefined,
+    translation: row.audience_translation ?? undefined,
+  });
+}
+
 /** Whether an error is SQLite refusing a second feed with the same address in a library. */
 export function isDuplicateFeed(error: unknown): boolean {
   return /UNIQUE constraint failed/i.test(String(error));
@@ -97,6 +116,8 @@ export async function insertFeed(
     | "title"
     | "auto_publish"
     | "category_id"
+    | "audience_filter"
+    | "audience_translation"
     | "session_key_enc"
     | "created_at"
   >
@@ -104,8 +125,9 @@ export async function insertFeed(
   await db
     .prepare(
       `INSERT INTO feeds (id, user_id, content_record_name, url, title, auto_publish,
-         category_id, status, session_key_enc, created_at, updated_at, next_check_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`
+         category_id, audience_filter, audience_translation, status, session_key_enc,
+         created_at, updated_at, next_check_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`
     )
     .bind(
       feed.id,
@@ -115,6 +137,8 @@ export async function insertFeed(
       feed.title,
       feed.auto_publish,
       feed.category_id,
+      feed.audience_filter,
+      feed.audience_translation,
       feed.session_key_enc,
       feed.created_at,
       feed.created_at,
@@ -175,14 +199,27 @@ export async function hasActiveFeedImport(
 export async function updateFeedSettings(
   db: D1Database,
   id: string,
-  settings: { autoPublish: FeedAutoPublish; categoryId: string | null },
+  settings: {
+    autoPublish: FeedAutoPublish;
+    categoryId: string | null;
+    audience?: ImportAudience;
+  },
   now: number
 ): Promise<void> {
+  const audience = audienceFields(settings.audience);
   await db
     .prepare(
-      "UPDATE feeds SET auto_publish = ?, category_id = ?, updated_at = ? WHERE id = ?"
+      `UPDATE feeds SET auto_publish = ?, category_id = ?, audience_filter = ?,
+         audience_translation = ?, updated_at = ? WHERE id = ?`
     )
-    .bind(settings.autoPublish, settings.categoryId, now, id)
+    .bind(
+      settings.autoPublish,
+      settings.categoryId,
+      audience.filter ?? null,
+      audience.translation ?? null,
+      now,
+      id
+    )
     .run();
 }
 

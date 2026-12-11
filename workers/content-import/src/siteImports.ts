@@ -1,5 +1,6 @@
 import {
   SITE_CRAWLS,
+  audienceFields,
   pickSitePagesRequestSchema,
   startSiteImportRequestSchema,
   type SiteImport,
@@ -140,6 +141,7 @@ export async function getSiteImport(
     lookups: await lookupCounts(env.DB, job.id),
     capped: job.capped === 1,
     ...(details.language ? { language: details.language } : {}),
+    ...(details.audience ? { audience: details.audience } : {}),
     ...(job.status === "awaiting_pick"
       ? { candidates: await listCandidates(env.DB, job.id) }
       : {}),
@@ -176,6 +178,7 @@ export async function startSiteImport(
     parsed.data.sinceCrawlId
   );
   const language = normalizeContentLanguage(parsed.data.language);
+  const audience = audienceFields(parsed.data.audience);
   const jobId = `import_${crypto.randomUUID()}`;
   try {
     await createSiteJob(env.DB, {
@@ -191,6 +194,7 @@ export async function startSiteImport(
         sourceId: parsed.data.sourceId ?? `site_${crypto.randomUUID()}`,
         crawls,
         ...(language ? { language } : {}),
+        ...(audience.filter ? { audience } : {}),
       },
     });
   } catch (error) {
@@ -362,6 +366,7 @@ export async function processLookupMessage(
         include: details.include,
         exclude: details.exclude,
         language: details.language,
+        audience: details.audience,
       });
       await addCandidates(
         env.DB,

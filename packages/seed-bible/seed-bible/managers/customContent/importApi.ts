@@ -1,9 +1,11 @@
 import { z } from "zod";
 import {
+  CONTENT_ITEM_FILTERS,
   MAX_CONTENT_DESCRIPTION_LENGTH,
   MAX_CONTENT_TITLE_LENGTH,
   MAX_CONTENT_URL_LENGTH,
   contentReferenceSchema,
+  type ContentItemFilter,
 } from "./schema";
 
 /**
@@ -14,6 +16,36 @@ import {
 
 /** Most links one import may carry. */
 export const MAX_IMPORT_ITEMS = 10_000;
+
+/**
+ * Who sees what an import brings in (the item `filter`, §4.4), chosen once
+ * for the whole import. `translation` names the Bible for the `translation`
+ * filter, and is ignored with any other.
+ */
+export const importAudienceSchema = z.object({
+  filter: z.enum(CONTENT_ITEM_FILTERS).optional(),
+  translation: z.string().min(1).max(100).optional(),
+});
+
+export type ImportAudience = z.infer<typeof importAudienceSchema>;
+
+/**
+ * An audience as an item's fields: `{}` for the default, and nothing for a
+ * `translation` filter that names no translation, which would hide the
+ * item from everyone.
+ */
+export function audienceFields(audience: ImportAudience | undefined): {
+  filter?: Exclude<ContentItemFilter, "default">;
+  translation?: string;
+} {
+  if (audience?.filter === "always") {
+    return { filter: "always" };
+  }
+  if (audience?.filter === "translation" && audience.translation) {
+    return { filter: "translation", translation: audience.translation };
+  }
+  return {};
+}
 
 /**
  * One link to import. Anything the owner already supplied (from a CSV) is
@@ -37,6 +69,11 @@ export const importItemInputSchema = z.object({
    * column). The item is then shown only to that translation's readers.
    */
   translation: z.string().min(1).max(100).optional(),
+  /**
+   * Who sees it, when the import chose. Absent: `translation` when a
+   * translation is given, else the default.
+   */
+  filter: z.enum(CONTENT_ITEM_FILTERS).optional(),
   /** A thumbnail, for a video whose details came with it (a playlist's). */
   image: z.string().max(MAX_CONTENT_URL_LENGTH).optional(),
   /**
@@ -157,6 +194,8 @@ export const startSiteImportRequestSchema = z.object({
   sinceCrawlId: z.string().min(1).max(100).optional(),
   /** Every page's language, instead of the one found on each page. */
   language: z.string().min(2).max(20).optional(),
+  /** Who sees every page imported. Absent: the default. */
+  audience: importAudienceSchema.optional(),
 });
 
 export type StartSiteImportRequest = z.infer<
@@ -191,6 +230,8 @@ export const siteImportSchema = z.object({
   capped: z.boolean(),
   /** The language the owner gave every page. Absent: each page's own. */
   language: z.string().optional(),
+  /** Who sees the pages imported. Absent: the default. */
+  audience: importAudienceSchema.optional(),
   /** Present once the lookup has finished. */
   candidates: z.array(siteCandidateSchema).optional(),
 });
@@ -277,6 +318,8 @@ const feedSettingsShape = {
   autoPublish: z.enum(FEED_AUTO_PUBLISH_MODES),
   /** The category new entries get. Null or absent: none. */
   categoryId: z.string().min(1).max(100).nullable().optional(),
+  /** Who sees new entries. Absent: the default. */
+  audience: importAudienceSchema.optional(),
 };
 
 export const addFeedRequestSchema = z.object({
@@ -312,6 +355,8 @@ export const contentFeedSchema = z.object({
   title: z.string(),
   autoPublish: z.enum(FEED_AUTO_PUBLISH_MODES),
   categoryId: z.string().nullable(),
+  /** Who sees new entries. Absent: the default. */
+  audience: importAudienceSchema.optional(),
   status: z.enum(FEED_STATUSES),
   /** Whether the caller added it (and so whose sign-in it checks with). */
   mine: z.boolean(),

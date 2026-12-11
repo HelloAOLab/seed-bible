@@ -90,6 +90,7 @@ function stubFeedService(
         const feed = find(id);
         feed.autoPublish = settings.autoPublish;
         feed.categoryId = settings.categoryId ?? null;
+        feed.audience = settings.audience;
         return { ...feed };
       }
     ),
@@ -420,7 +421,7 @@ describe("CustomizationContentView", () => {
 
     await click(button("Edit"));
     expect(container.textContent).toContain(
-      "Seed Bible doesn't offer NIV, so no one would see this item."
+      "Seed Bible doesn't offer NIV, so no one would see this."
     );
   });
 
@@ -1668,6 +1669,60 @@ describe("CustomizationContentView", () => {
       ]);
     });
 
+    it("sends the audience chosen for pasted links, once its translation is picked", async () => {
+      const server = fakeRecordsServer();
+      const { service } = stubImportService();
+      await renderEditor(server, {
+        importService: service,
+        translations: [
+          {
+            id: "BSB",
+            shortName: "BSB",
+            name: "Berean Standard Bible",
+            englishName: "Berean Standard Bible",
+            language: "eng",
+            languageName: "English",
+            numberOfBooks: 66,
+          },
+        ] as Translation[],
+      });
+      await createLibrary();
+
+      const select = container.querySelector<HTMLSelectElement>(
+        "#sb-ccl-import-audience"
+      )!;
+      expect(select.value).toBe("default");
+      await act(() => {
+        select.value = "translation";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await typeLinks("https://example.org/a");
+      // Nothing would see links set to a translation that isn't chosen yet.
+      expect(button("Import links").disabled).toBe(true);
+      expect(button("Upload CSV").disabled).toBe(true);
+
+      await click(
+        [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+          b.textContent?.includes("Pick one")
+        )!
+      );
+      await click(
+        [...document.querySelectorAll<HTMLElement>(".translation-option")].find(
+          (row) => row.textContent?.includes("BSB")
+        )!
+      );
+      await click(button("Import links"));
+      await waitForCondition(() => service.startImport.mock.calls.length > 0);
+
+      expect(service.startImport.mock.calls[0]![1].items).toEqual([
+        {
+          url: "https://example.org/a",
+          filter: "translation",
+          translation: "BSB",
+        },
+      ]);
+    });
+
     it("offers to continue an import that paused when the session ended", async () => {
       const server = fakeRecordsServer();
       const { service, update } = stubImportService();
@@ -2107,6 +2162,59 @@ describe("CustomizationContentView", () => {
       await click(button("Find feed"));
       await waitForCondition(() => toast.mock.calls.length === 1);
       expect(toast.mock.calls[0]![0]).toMatch(/isn't an RSS or Atom feed/);
+    });
+
+    it("keeps a feed's audience when another of its settings changes", async () => {
+      const service = feedOnlyService();
+      service.feeds.push({
+        id: "feed_1",
+        contentRecordName: "x",
+        url: LOOKUP.url,
+        title: "Grace Sermons",
+        autoPublish: "with_passage",
+        categoryId: null,
+        audience: { filter: "always" },
+        status: "active",
+        mine: true,
+        createdAt: 1,
+        lastCheckedAt: 1,
+        nextCheckAt: 2,
+        lastError: null,
+        lastImport: null,
+        importing: false,
+      });
+      const app = await renderEditor(fakeRecordsServer(), {
+        importService: service,
+      });
+      await createLibrary();
+      await act(() =>
+        app.customContent.openLibrary(app.customContent.recordName.value!)
+      );
+      await waitForCondition(
+        () => !!container.querySelector("#sb-ccl-feed-audience-feed_1")
+      );
+      expect(
+        container.querySelector<HTMLSelectElement>(
+          "#sb-ccl-feed-audience-feed_1"
+        )!.value
+      ).toBe("always");
+
+      await select("sb-ccl-feed-auto-feed_1", "off");
+      await waitForCondition(() => service.updateFeed.mock.calls.length === 1);
+      expect(service.updateFeed.mock.calls[0]![2]).toEqual({
+        autoPublish: "off",
+        categoryId: null,
+        audience: { filter: "always" },
+      });
+
+      // Choosing "one translation" waits for the translation before saving.
+      await select("sb-ccl-feed-audience-feed_1", "translation");
+      expect(service.updateFeed.mock.calls).toHaveLength(1);
+      await select("sb-ccl-feed-audience-feed_1", "default");
+      await waitForCondition(() => service.updateFeed.mock.calls.length === 2);
+      expect(service.updateFeed.mock.calls[1]![2]).toMatchObject({
+        audience: { filter: "default" },
+      });
     });
 
     it("shows each feed's state, changes its settings, and stops following it", async () => {

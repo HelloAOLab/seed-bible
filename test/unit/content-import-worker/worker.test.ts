@@ -398,6 +398,25 @@ describe("content import worker", () => {
       });
     });
 
+    it("gives each link the audience the import chose, and drops a translation filter with no translation", async () => {
+      const { worker, key, casualos } = setup();
+      await startImport(worker, key, [
+        { url: "https://example.org/a", filter: "always" },
+        { url: "https://example.org/b", filter: "translation" },
+        { url: "https://example.org/c", filter: "default" },
+      ]);
+      await worker.drain();
+
+      expect(
+        Object.fromEntries(
+          libraryItems(casualos).map((item) => [
+            item.url.slice(-1),
+            item.filter ?? "default",
+          ])
+        )
+      ).toEqual({ a: "always", b: "default", c: "default" });
+    });
+
     it("still adds a link whose page can't be previewed, for the owner to fill in", async () => {
       const { worker, key, casualos } = setup();
       casualos.previews.set("https://example.org/a", "unacceptable_url");

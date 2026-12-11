@@ -90,6 +90,22 @@ export const contentCategorySchema = z.object({
 
 export type ContentCategory = z.infer<typeof contentCategorySchema>;
 
+/**
+ * Who an item is shown to, reading its passages:
+ * - `default`: readers whose app language or Bible translation is in the
+ *   item's language (everyone, when it has none);
+ * - `translation`: only readers of the item's translation (`metadata.translation`),
+ *   whatever its language;
+ * - `always`: everyone.
+ */
+export const CONTENT_ITEM_FILTERS = [
+  "default",
+  "always",
+  "translation",
+] as const;
+
+export type ContentItemFilter = (typeof CONTENT_ITEM_FILTERS)[number];
+
 export const contentSiteSourceSchema = z.object({
   id: z.string().min(1),
   /** As the owner typed it, e.g. `gracecommunity.org/sermons/`. */
@@ -101,6 +117,10 @@ export const contentSiteSourceSchema = z.object({
   newestCrawlId: z.string().min(1).max(100),
   /** The language given to every page imported from it. Absent: each page's own. */
   language: z.string().min(2).max(20).optional(),
+  /** Who sees the pages imported from it (an item `filter`). Absent: the default. */
+  filter: z.enum(CONTENT_ITEM_FILTERS).optional(),
+  /** The translation, when `filter` is `translation`. */
+  translation: z.string().min(1).max(100).optional(),
 });
 
 export type ContentSiteSource = z.infer<typeof contentSiteSourceSchema>;
@@ -196,22 +216,6 @@ export const contentItemOriginSchema = z.discriminatedUnion("kind", [
     capturedAt: z.string(),
   }),
 ]);
-
-/**
- * Who an item is shown to, reading its passages:
- * - `default`: readers whose app language or Bible translation is in the
- *   item's language (everyone, when it has none);
- * - `translation`: only readers of the item's translation (`metadata.translation`),
- *   whatever its language;
- * - `always`: everyone.
- */
-export const CONTENT_ITEM_FILTERS = [
-  "default",
-  "always",
-  "translation",
-] as const;
-
-export type ContentItemFilter = (typeof CONTENT_ITEM_FILTERS)[number];
 
 /** Facts about an item itself, as opposed to where it shows. */
 export const contentItemMetadataSchema = z.object({
