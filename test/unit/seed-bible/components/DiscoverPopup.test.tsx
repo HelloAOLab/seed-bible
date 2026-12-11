@@ -179,6 +179,18 @@ describe("DiscoverPopup", () => {
     expect(state.discover.view.value).toBe("discover");
   });
 
+  it("moves an open popup into the Discover pane when the window narrows to the mobile layout", async () => {
+    const state = await openPopup();
+    expect(popup()).not.toBeNull();
+
+    stubViewport(SIDEWAYS_PHONE);
+    act(() => state.app.applyViewport());
+
+    expect(popup()).toBeNull();
+    expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
+    expect(state.discover.view.value).toBe("discover");
+  });
+
   it("lists every provider's results under headings, books and verses first", async () => {
     await openPopup([
       {
