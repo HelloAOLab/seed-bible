@@ -136,7 +136,8 @@
           "fields": "",
           "values": false
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "stat",
@@ -194,7 +195,8 @@
           "fields": "",
           "values": false
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "stat",
@@ -248,7 +250,8 @@
           "fields": "",
           "values": false
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "stat",
@@ -306,7 +309,8 @@
           "fields": "",
           "values": false
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "stat",
@@ -364,7 +368,8 @@
           "fields": "",
           "values": false
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "stat",
@@ -421,7 +426,8 @@
           "fields": "",
           "values": false
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "timeseries",
@@ -470,7 +476,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "timeseries",
@@ -519,7 +526,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "timeseries",
@@ -586,7 +594,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "timeseries",
@@ -632,7 +641,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "row",
@@ -700,7 +710,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "timeseries",
@@ -755,7 +766,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "row",
@@ -814,7 +826,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "timeseries",
@@ -859,7 +872,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "timeseries",
@@ -905,7 +919,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "row",
@@ -968,7 +983,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "timeseries",
@@ -1017,7 +1033,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "timeseries",
@@ -1062,7 +1079,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "interval": "1m"
     },
     {
       "type": "row",

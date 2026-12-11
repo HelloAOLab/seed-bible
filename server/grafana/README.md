@@ -44,5 +44,9 @@ source of truth.
   been incremented, so its panels use `or vector(0)`.
 - **Caddy has a hostname per sandboxed extension frame** (`*.secure-ao-content.org`,
   hundreds of them). Per-host panels add those up as one "sandboxed frames" line.
+- **Every Prometheus panel has a 1-minute minimum interval.** The SSR servers,
+  CasualOS, Redis and Caddy all report once a minute. Without it Grafana
+  assumes 15 seconds, narrows rate windows to 1 minute, and those windows
+  often hold a single data point, so lines vanish. Keep it on new panels.
 - **The log panels match on message text** written by `console.error` in
   `server/index.ts`. Rewording those messages means updating the query.
