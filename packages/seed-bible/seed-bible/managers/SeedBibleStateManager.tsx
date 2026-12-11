@@ -103,6 +103,11 @@ import {
 } from "../components/FriendsPane/FriendsPane";
 import { setupFriendLinks } from "../components/FriendsPane/FriendLinkPrompts";
 import {
+  FRIEND_PROFILE_PANE_ID,
+  FriendProfilePane,
+  FriendProfilePaneTitle,
+} from "../components/FriendProfilePane/FriendProfilePane";
+import {
   ADMIN_PANE_ID,
   AdminPage,
   AdminPaneTitle,
@@ -228,6 +233,11 @@ import {
   type FriendsManager,
 } from "../managers/FriendsManager";
 import { createFriendReadLimiter } from "./friendContentFreshness";
+import {
+  createFriendContentManager,
+  type FriendContentManager,
+} from "./FriendContentManager";
+import { scheduleWholeContentMarkersBackfill } from "./wholeContentMarkersBackfill";
 import {
   createChatsManager,
   type ChatSession,
@@ -736,6 +746,15 @@ export interface SeedBibleState {
   /** Closes Friends (clears `friends` from the URL). */
   closeFriends: () => void;
 
+  /** One friend's notes and highlights, for their profile page. */
+  friendContent: FriendContentManager;
+  /** Whose full profile is showing, or null when none is. */
+  friendProfileUserId: ReadonlySignal<string | null>;
+  /** Opens a friend's full profile (reflected in the URL as `?friend-profile={userId}`). */
+  openFriendProfile: (userId: string) => void;
+  /** Closes a friend's full profile (clears `friend-profile` from the URL). */
+  closeFriendProfile: () => void;
+
   /** True when the full-screen Admin page is showing. */
   isAdminOpen: ReadonlySignal<boolean>;
   /** Opens the Admin page (reflected in the URL as `?admin=open`). */
@@ -1233,6 +1252,21 @@ export function createSeedBibleState(
     highlights,
     bibleData: data,
   });
+  const friendContent = createFriendContentManager({
+    os,
+    friendIds: friends.friendIds,
+    friendsLoaded: friends.hasLoaded,
+    friendReads,
+    bibleData: data,
+  });
+
+  if (!import.meta.env.SSR) {
+    scheduleWholeContentMarkersBackfill(
+      os,
+      login.userId,
+      () => window.localStorage
+    );
+  }
   const sessions = createSessionsManager(
     os,
     data,
@@ -1412,6 +1446,28 @@ export function createSeedBibleState(
   };
   const closeFriends = () => {
     friendsOpen.value = false;
+  };
+
+  // A friend's full profile, opened from their profile card. Bound to
+  // `?friend-profile={userId}` on the same terms as Friends above.
+  const friendProfileUserIdSignal = signal<string | null>(
+    import.meta.env.SSR
+      ? null
+      : navigation.currentUrl.value.searchParams.get("friend-profile")
+  );
+  const friendProfileUserId = computed(() => friendProfileUserIdSignal.value);
+  // Whether its back button returns to Friends, which it was opened over.
+  let friendProfileReturnsToFriends = false;
+  const showFriendProfile = (userId: string, returnsToFriends: boolean) => {
+    friendProfileReturnsToFriends = returnsToFriends;
+    friendProfileUserIdSignal.value = userId;
+  };
+  const openFriendProfile = (userId: string) => {
+    showFriendProfile(userId, friendsOpen.peek());
+  };
+  const closeFriendProfile = () => {
+    friendProfileReturnsToFriends = false;
+    friendProfileUserIdSignal.value = null;
   };
 
   // The full-screen Admin page, bound to `?admin=open`. Kept out of SSR
@@ -1618,6 +1674,17 @@ export function createSeedBibleState(
       },
       set value(newValue) {
         friendsOpen.value = newValue === "open";
+      },
+    },
+    "friend-profile": {
+      get value() {
+        return friendProfileUserIdSignal.value;
+      },
+      // Only called when the URL changes the page (Back, Forward, a link),
+      // which says nothing about Friends being underneath.
+      set value(newValue) {
+        friendProfileReturnsToFriends = false;
+        friendProfileUserIdSignal.value = newValue;
       },
     },
     admin: {
@@ -4325,6 +4392,10 @@ export function createSeedBibleState(
     isFriendsOpen,
     openFriends,
     closeFriends,
+    friendContent,
+    friendProfileUserId,
+    openFriendProfile,
+    closeFriendProfile,
     isAdminOpen,
     openAdmin,
     closeAdmin,
@@ -4940,6 +5011,91 @@ export function createSeedBibleState(
     );
     if (!paneOpen && isFriendsOpen.peek()) {
       closeFriends();
+    }
+  });
+
+  // A friend's full profile, another fullscreen screen. Each way out closes
+  // it first, since the reader, a playlist and the plans pane sit behind it.
+  const backFromFriendProfile = () => {
+    const toFriends = friendProfileReturnsToFriends;
+    navigation.batchWrites(() => {
+      closeFriendProfile();
+      if (toFriends) {
+        openFriends();
+      }
+    });
+  };
+  const renderFriendProfileBackButton = () => (
+    <ProfileBackButton onBack={backFromFriendProfile} />
+  );
+  const openPassageFromFriendProfile = (target: TodayPassageTarget) => {
+    closeFriendProfile();
+    openTodayPassage(state, today, target);
+  };
+  const openAnnotationThreadFromFriendProfile = (annotation: Annotation) => {
+    closeFriendProfile();
+    openTodayAnnotationThread(state, today, annotation);
+  };
+  const playPlaylistFromFriendProfile = (playlist: Playlist) =>
+    navigation.batchWrites(() => {
+      closeFriendProfile();
+      playlists.openPlaylistPage(playlist);
+    });
+  // Only offered while there's a reader: the plans pane docks beside it.
+  const openReadingPlanFromFriendProfile = (plan: ReadingPlanMetadata) => {
+    const userId = friendProfileUserIdSignal.peek();
+    // Friends is closed by the time Back reopens the page, so where it was
+    // opened from is carried over rather than worked out again.
+    const returnsToFriends = friendProfileReturnsToFriends;
+    if (!userId || !selectedTab.peek()?.readingState) {
+      return;
+    }
+    closeFriendProfile();
+    openReadingPlansFromScreen(() =>
+      showFriendProfile(userId, returnsToFriends)
+    );
+    void openReadingPlanDetail(readingPlans, plan, {
+      fromAnotherScreen: true,
+    });
+  };
+
+  effect(() => {
+    const userId = friendProfileUserIdSignal.value;
+    if (userId) {
+      panes.openPane({
+        id: FRIEND_PROFILE_PANE_ID,
+        placement: "fullscreen",
+        title: () => <FriendProfilePaneTitle state={state} userId={userId} />,
+        leading: friendProfileReturnsToFriends
+          ? renderFriendProfileBackButton
+          : undefined,
+        component: () => (
+          <FriendProfilePane
+            key={userId}
+            state={state}
+            userId={userId}
+            onOpenPassage={openPassageFromFriendProfile}
+            onOpenAnnotationThread={openAnnotationThreadFromFriendProfile}
+            onPlayPlaylist={playPlaylistFromFriendProfile}
+            onOpenReadingPlan={
+              selectedTab.value?.readingState
+                ? openReadingPlanFromFriendProfile
+                : undefined
+            }
+          />
+        ),
+      });
+    } else {
+      panes.closePane(FRIEND_PROFILE_PANE_ID); // no-op when already closed
+    }
+  });
+
+  effect(() => {
+    const paneOpen = panes.panes.value.some(
+      (pane) => pane.id === FRIEND_PROFILE_PANE_ID
+    );
+    if (!paneOpen && friendProfileUserIdSignal.peek() !== null) {
+      closeFriendProfile();
     }
   });
 
