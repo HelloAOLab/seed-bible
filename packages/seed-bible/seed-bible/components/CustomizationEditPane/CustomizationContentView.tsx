@@ -49,7 +49,7 @@ import {
   parsePassageQuery,
   type ItemFilters,
 } from "./itemFilterRules";
-import { FeedsSection } from "./FeedsSection";
+import { AddFeedForm, FeedsSection } from "./FeedsSection";
 import { LibraryCollectionsList } from "./LibraryCollectionsList";
 import { formatUpdated } from "./formatUpdated";
 import {
@@ -431,7 +431,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
   const { t } = useI18n();
   const draft = useSignal<ItemDraft | null>(null);
   /** The "Add content" page, at its list of choices or on an import. */
-  const adding = useSignal<"choices" | ImportKind | null>(null);
+  const adding = useSignal<AddPage | null>(null);
   /** The item form was opened from "Add content", so Cancel goes back there. */
   const draftFromAdding = useRef(false);
   /** What the last import started from "Add content" is doing. */
@@ -1083,17 +1083,18 @@ function ItemForm(props: {
 
 /**
  * Everything that can be added to a library, on a page of its own: links
- * shown beside the passages they cover (one by hand, or imported many at
- * once), and playlists and reading plans, which have pages of their own.
- * An import opens its form here; once it's under way, `onDone` goes back to
- * the library with what to tell the owner.
+ * shown beside the passages they cover (added by hand, pasted, or taken from
+ * a website, a YouTube playlist or an RSS feed), and playlists and reading
+ * plans, which have pages of their own. Each way of adding links opens its
+ * form here; once it's under way, `onDone` goes back to the library with what
+ * to tell the owner.
  */
 function AddContentPage(props: {
   state: SeedBibleState;
-  page: "choices" | ImportKind;
+  page: AddPage;
   books: TranslationBook[] | undefined;
   run: (action: () => Promise<unknown>) => Promise<boolean>;
-  onPage: (page: "choices" | ImportKind | null) => void;
+  onPage: (page: AddPage | null) => void;
   onAddLink: () => void;
   onDone: (note: string | null) => void;
 }) {
@@ -1101,17 +1102,26 @@ function AddContentPage(props: {
   const { t } = useI18n();
   const canImport = state.customContent.canImport;
   const importing = useImportActive(state);
-  const titles: Record<ImportKind, string> = {
-    links: t("custom-content-import-tab-links", {
-      defaultValue: "Paste links",
+  const titles: Record<Exclude<AddPage, "choices">, string> = {
+    links: t("custom-content-add-links", { defaultValue: "Add links" }),
+    site: t("custom-content-add-from-site", {
+      defaultValue: "Add from a website",
     }),
-    playlist: t("custom-content-import-tab-playlist", {
-      defaultValue: "YouTube playlist",
+    playlist: t("custom-content-add-from-youtube", {
+      defaultValue: "Add from a YouTube playlist",
     }),
-    site: t("custom-content-import-tab-site", {
-      defaultValue: "Import a website",
+    feed: t("custom-content-add-from-feed", {
+      defaultValue: "Add from an RSS feed",
     }),
   };
+  const importRunning = importing && (
+    <p className="sb-cz-hint" role="status">
+      {t("custom-content-add-import-running", {
+        defaultValue:
+          "An import is running. You can start another once it's done.",
+      })}
+    </p>
+  );
 
   const header = (title: string, back: "choices" | null) => (
     <div className="sb-ccl-add-header">
@@ -1129,13 +1139,57 @@ function AddContentPage(props: {
       <div className="sb-settings-page sb-cz-page">
         <section className="sb-settings-section sb-cz-body">
           {header(titles[page], "choices")}
-          <ImportForm
-            state={state}
-            kind={page}
-            books={books}
-            run={run}
-            onStarted={onDone}
-          />
+          {page === "links" && (
+            <div className="sb-ccl-add-manual">
+              <span className="sb-cz-hint">
+                {t("custom-content-add-links-manual-hint", {
+                  defaultValue:
+                    "Add one sermon, video or article and the passages it covers, or paste many below.",
+                })}
+              </span>
+              <Button icon="add_link" onClick={onAddLink}>
+                {t("custom-content-add-link", {
+                  defaultValue: "Add a link",
+                })}
+              </Button>
+            </div>
+          )}
+          {page === "feed" ? (
+            <>
+              <p className="sb-cz-hint">
+                {t("custom-content-feeds-hint", {
+                  defaultValue:
+                    "Follow the feed of a podcast, blog or video channel, and new entries are added to your library by themselves.",
+                })}
+              </p>
+              <AddFeedForm
+                state={state}
+                categories={
+                  state.customContent.manifest.value?.categories ?? []
+                }
+                run={run}
+                onFollowed={(title) =>
+                  onDone(
+                    t("custom-content-feed-followed", {
+                      title,
+                      defaultValue:
+                        "Now following {{title}}. Its entries are added to your library by themselves.",
+                    })
+                  )
+                }
+              />
+            </>
+          ) : (
+            importRunning || (
+              <ImportForm
+                state={state}
+                kind={page}
+                books={books}
+                run={run}
+                onStarted={onDone}
+              />
+            )
+          )}
         </section>
       </div>
     );
@@ -1179,37 +1233,34 @@ function AddContentPage(props: {
               defaultValue: "Links shown beside passages",
             })}
           </h4>
-          {canImport && importing && (
-            <p className="sb-cz-hint" role="status">
-              {t("custom-content-add-import-running", {
-                defaultValue:
-                  "An import is running. You can start another once it's done.",
-              })}
-            </p>
-          )}
+          {canImport && importRunning}
           <ul className="sb-ccl-add-options">
             {option({
               icon: "add_link",
-              title: t("custom-content-add-link", {
-                defaultValue: "Add a link",
-              }),
-              hint: t("custom-content-add-link-hint", {
-                defaultValue:
-                  "One sermon, video or article, and the passages it covers.",
-              }),
-              onClick: onAddLink,
+              title: titles.links,
+              hint: canImport
+                ? t("custom-content-add-links-hint", {
+                    defaultValue:
+                      "One sermon, video or article by hand, or many at once from a list or CSV file.",
+                  })
+                : t("custom-content-add-link-hint", {
+                    defaultValue:
+                      "One sermon, video or article, and the passages it covers.",
+                  }),
+              // With nothing to import through, a link is added by hand.
+              onClick: canImport ? () => onPage("links") : onAddLink,
             })}
             {canImport && (
               <>
                 {option({
-                  icon: "content_paste",
-                  title: titles.links,
-                  hint: t("custom-content-add-paste-hint", {
+                  icon: "language",
+                  title: titles.site,
+                  hint: t("custom-content-add-site-hint", {
                     defaultValue:
-                      "Many links at once, one per line or from a CSV file.",
+                      "Pick pages from your website, like its sermon archive.",
                   }),
                   disabled: importing,
-                  onClick: () => onPage("links"),
+                  onClick: () => onPage("site"),
                 })}
                 {option({
                   icon: "smart_display",
@@ -1221,14 +1272,13 @@ function AddContentPage(props: {
                   onClick: () => onPage("playlist"),
                 })}
                 {option({
-                  icon: "language",
-                  title: titles.site,
-                  hint: t("custom-content-add-site-hint", {
+                  icon: "rss_feed",
+                  title: titles.feed,
+                  hint: t("custom-content-add-feed-hint", {
                     defaultValue:
-                      "Pick pages from your website, like its sermon archive.",
+                      "A podcast, blog or channel, with new entries added as they're published.",
                   }),
-                  disabled: importing,
-                  onClick: () => onPage("site"),
+                  onClick: () => onPage("feed"),
                 })}
               </>
             )}
@@ -1272,6 +1322,9 @@ function AddContentPage(props: {
 
 /** The ways to import many links at once, each a page of its own. */
 type ImportKind = "links" | "playlist" | "site";
+
+/** The "Add content" page: its list of choices, or one way of adding links. */
+type AddPage = "choices" | ImportKind | "feed";
 
 /** The import running or just finished, or the website pages to pick from. */
 function ImportStatus(props: {

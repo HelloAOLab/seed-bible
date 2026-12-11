@@ -852,3 +852,19 @@
   font-size: var(--sb-font-size-13);
   color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
 }
+
+.sb-ccl-add-manual {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-block-end: 1rem;
+
+  & .sb-cz-hint {
+    margin: 0;
+  }
+
+  & > button {
+    flex-shrink: 0;
+  }
+}
