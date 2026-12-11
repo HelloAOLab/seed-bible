@@ -234,6 +234,42 @@ describe("CustomizationsManager", () => {
     expect(manager.customizations.value[0]?.id).toBe("customization_good");
   });
 
+  it("load() keeps a customization's logo for dark themes", async () => {
+    listAllDataByMarkerMock.mockResolvedValue({
+      success: true,
+      items: [
+        {
+          address: "customization_logos",
+          data: {
+            id: "customization_logos",
+            name: "Two logos",
+            variants: [
+              {
+                id: "variant_a",
+                name: "Default",
+                themes: {},
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            ],
+            defaultVariantId: "variant_a",
+            logoUrl: "https://files.example.com/main.png",
+            darkLogoUrl: "https://files.example.com/dark.png",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      ],
+    });
+    const { manager } = createManager();
+
+    await manager.load();
+
+    expect(manager.customizations.value[0]?.darkLogoUrl).toBe(
+      "https://files.example.com/dark.png"
+    );
+  });
+
   it("load() skips a record persisted under the old flat-themes shape", async () => {
     listAllDataByMarkerMock.mockResolvedValue({
       success: true,
@@ -2332,6 +2368,85 @@ describe("CustomizationsManager", () => {
     expect(manager.editingCustomization.value?.logoUrl).toBeNull();
     expect(recordDataMock).toHaveBeenCalledTimes(1);
     expect(manager.customizations.value[0]?.logoUrl).toBeNull();
+  });
+
+  describe("a logo for dark themes", () => {
+    const MAIN_LOGO = "https://files.example.com/main.png";
+    const DARK_LOGO = "https://files.example.com/dark.png";
+    const pngFile = () =>
+      new File(["fake image bytes"], "logo.png", { type: "image/png" });
+
+    async function editWithLogos(logos: { main?: boolean; dark?: boolean }) {
+      const setup = createManager();
+      const created = await setup.manager.create();
+      setup.manager.startEditing(created.id);
+      if (logos.main) {
+        recordFileMock.mockResolvedValueOnce({ success: true, url: MAIN_LOGO });
+        await setup.manager.uploadLogo(pngFile());
+      }
+      if (logos.dark) {
+        recordFileMock.mockResolvedValueOnce({ success: true, url: DARK_LOGO });
+        await setup.manager.uploadLogo(pngFile(), "dark");
+      }
+      return { ...setup, variantId: created.variants[0]!.id };
+    }
+
+    it("uploadLogo(file, 'dark') saves it beside the main logo without replacing it", async () => {
+      const { manager } = await editWithLogos({ main: true, dark: true });
+
+      expect(manager.customizations.value[0]).toMatchObject({
+        logoUrl: MAIN_LOGO,
+        darkLogoUrl: DARK_LOGO,
+      });
+    });
+
+    it("removeEditingLogo('dark') removes only the dark-theme logo", async () => {
+      const { manager } = await editWithLogos({ main: true, dark: true });
+
+      await manager.removeEditingLogo("dark");
+
+      expect(manager.customizations.value[0]).toMatchObject({
+        logoUrl: MAIN_LOGO,
+        darkLogoUrl: null,
+      });
+    });
+
+    it("activeLogoUrl shows the main logo on a light theme and the dark one on a dark theme", async () => {
+      const { manager, variantId } = await editWithLogos({
+        main: true,
+        dark: true,
+      });
+      expect(manager.activeLogoUrl.value).toBe(MAIN_LOGO);
+
+      manager.applyPresetToEditingVariant(variantId, DARK_THEME.id);
+
+      expect(manager.activeLogoUrl.value).toBe(DARK_LOGO);
+    });
+
+    it("activeLogoUrl follows the background the theme really has, not just its base theme", async () => {
+      const { manager, variantId } = await editWithLogos({
+        main: true,
+        dark: true,
+      });
+
+      manager.setEditingVariantColor(variantId, "background", "#101820");
+
+      expect(manager.activeLogoUrl.value).toBe(DARK_LOGO);
+    });
+
+    it("activeLogoUrl keeps the main logo on a dark theme when there's no dark one", async () => {
+      const { manager, variantId } = await editWithLogos({ main: true });
+
+      manager.applyPresetToEditingVariant(variantId, DARK_THEME.id);
+
+      expect(manager.activeLogoUrl.value).toBe(MAIN_LOGO);
+    });
+
+    it("activeLogoUrl is null with no customization active", () => {
+      const { manager } = createManager();
+
+      expect(manager.activeLogoUrl.value).toBeNull();
+    });
   });
 
   it("uploadLogo() persists the whole draft, including other unsaved edits, not just the logo", async () => {

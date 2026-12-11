@@ -54,6 +54,9 @@ import {
   parseCustomization,
   withoutEmptyAboutParts,
   type BrandAbout,
+  type CustomizationLogoKind,
+  getCustomizationLogoUrl,
+  isDarkBackground,
 } from "./customizationModel";
 
 export * from "./customizationModel";
@@ -255,6 +258,9 @@ function withFileUrls(
     logoUrl: customization.logoUrl
       ? map(customization.logoUrl)
       : customization.logoUrl,
+    darkLogoUrl: customization.darkLogoUrl
+      ? map(customization.darkLogoUrl)
+      : customization.darkLogoUrl,
     ...(customization.icons
       ? {
           icons: Object.fromEntries(
@@ -419,6 +425,12 @@ export interface CustomizationsManager {
    * the viewer's own personal light/dark theme happens to be.
    */
   activeResolvedTheme: ReadonlySignal<BibleTheme | null>;
+  /**
+   * The active customization's logo for the theme on screen: its dark-theme
+   * logo while the active theme's background is dark and it has one, else
+   * its main logo. Null when nothing is active or it has no logo.
+   */
+  activeLogoUrl: ReadonlySignal<string | null>;
   /** Resolves a variant's `baseTheme` id to the actual preset, falling back to the viewer's current preset if the id is unrecognized (e.g. a preset was removed). */
   resolveVariantBaseTheme: (variant: CustomizationThemeVariant) => BibleTheme;
   /**
@@ -514,8 +526,13 @@ export interface CustomizationsManager {
   saveEditingCustomization: () => Promise<void>;
   /** Rejects, keeping the customization, if it or one of its sensitive proxies can't be erased. */
   remove: (id: string) => Promise<void>;
-  /** Uploads the file, stages the resulting URL onto the open draft, and immediately persists it (unlike every other draft field, which auto-saves only after a short debounce). */
-  uploadLogo: (file: File) => Promise<void>;
+  /**
+   * Uploads the file as the draft's main logo (`logoUrl`), or with `"dark"`
+   * as its logo for dark themes (`darkLogoUrl`), and immediately persists
+   * the draft (unlike every other draft field, which auto-saves only after
+   * a short debounce).
+   */
+  uploadLogo: (file: File, kind?: CustomizationLogoKind) => Promise<void>;
   /**
    * Uploads an SVG as one of the draft's custom icons and immediately
    * persists the draft, like `uploadLogo`. Throws, without uploading, when
@@ -555,8 +572,8 @@ export interface CustomizationsManager {
    * can't wait for the auto-save debounce.
    */
   setEditingContentRecordName: (recordName: string | null) => Promise<void>;
-  /** Clears the draft's logo and immediately persists it (unlike every other draft field, which auto-saves only after a short debounce). No-op with no open draft. */
-  removeEditingLogo: () => Promise<void>;
+  /** Clears the draft's main logo, or with `"dark"` its logo for dark themes, and immediately persists it (unlike every other draft field, which auto-saves only after a short debounce). No-op with no open draft. */
+  removeEditingLogo: (kind?: CustomizationLogoKind) => Promise<void>;
   /** Adds a new variant to the draft, based on the viewer's current preset (no overrides of its own yet). */
   addEditingVariant: () => CustomizationThemeVariant | null;
   renameEditingVariant: (variantId: string, name: string) => void;
@@ -1265,6 +1282,16 @@ export function createCustomizationsManager(
       return null;
     }
     return resolveEditingVariantTheme(variant);
+  });
+
+  const activeLogoUrl = computed<string | null>(() => {
+    const customization = activeCustomization.value;
+    if (!customization) {
+      return null;
+    }
+    const background = (activeResolvedTheme.value ?? theme.currentTheme.value)
+      .variables.background;
+    return getCustomizationLogoUrl(customization, isDarkBackground(background));
   });
 
   /**
@@ -2243,27 +2270,35 @@ export function createCustomizationsManager(
     return { draft, url: result.url };
   };
 
-  const uploadLogo = async (file: File): Promise<void> => {
+  const logoField = (kind: CustomizationLogoKind) =>
+    kind === "dark" ? "darkLogoUrl" : "logoUrl";
+
+  const uploadLogo = async (
+    file: File,
+    kind: CustomizationLogoKind = "main"
+  ): Promise<void> => {
     const uploaded = await uploadCustomizationFile(file, file.type, "logo");
     if (!uploaded) {
       return;
     }
     editingCustomization.value = {
       ...uploaded.draft,
-      logoUrl: uploaded.url,
+      [logoField(kind)]: uploaded.url,
       updatedAt: Date.now(),
     };
     await saveEditingCustomization();
   };
 
-  const removeEditingLogo = async (): Promise<void> => {
+  const removeEditingLogo = async (
+    kind: CustomizationLogoKind = "main"
+  ): Promise<void> => {
     const current = editingCustomization.value;
     if (!current) {
       return;
     }
     editingCustomization.value = {
       ...current,
-      logoUrl: null,
+      [logoField(kind)]: null,
       updatedAt: Date.now(),
     };
     await saveEditingCustomization();
@@ -2798,6 +2833,7 @@ export function createCustomizationsManager(
 
       const fileUrls = [
         ...(existing.logoUrl ? [existing.logoUrl] : []),
+        ...(existing.darkLogoUrl ? [existing.darkLogoUrl] : []),
         ...Object.values(existing.icons ?? {}),
       ];
       await Promise.all(
@@ -2953,6 +2989,7 @@ export function createCustomizationsManager(
     activeThemeOverrides,
     activeHighlightOverrides,
     activeResolvedTheme,
+    activeLogoUrl,
     resolveVariantBaseTheme,
     getPreviewVariant,
     resolveEditingVariantTheme,

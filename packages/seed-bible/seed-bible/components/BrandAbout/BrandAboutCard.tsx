@@ -10,10 +10,9 @@ import {
 } from "./brandLinkIcon";
 
 export type BrandAboutCardProps = {
-  customization: Pick<
-    SeedBibleCustomization,
-    "name" | "logoUrl" | "websiteUrl" | "about"
-  >;
+  customization: Pick<SeedBibleCustomization, "name" | "websiteUrl" | "about">;
+  /** The brand's logo for the theme on screen (see `getCustomizationLogoUrl`). */
+  logoUrl: string | null;
   /** The brand's name is the heading of the page it sits on (the About page), not just a label. */
   nameAsHeading?: boolean;
   className?: string;
@@ -61,7 +60,7 @@ function LinkIcon(props: { icon: BrandLinkIcon }) {
  * Parts the brand left empty aren't shown.
  */
 export function BrandAboutCard(props: BrandAboutCardProps) {
-  const { customization, nameAsHeading = false, className } = props;
+  const { customization, logoUrl, nameAsHeading = false, className } = props;
   const { t } = useI18n();
   const about = customization.about ?? {};
   const description = about.description?.trim();
@@ -76,12 +75,8 @@ export function BrandAboutCard(props: BrandAboutCardProps) {
     <div className={["sb-brand-about", className].filter(Boolean).join(" ")}>
       <div className="sb-brand-about-main">
         <div className="sb-brand-about-head">
-          {customization.logoUrl && (
-            <img
-              className="sb-brand-about-logo"
-              src={customization.logoUrl}
-              alt=""
-            />
+          {logoUrl && (
+            <img className="sb-brand-about-logo" src={logoUrl} alt="" />
           )}
           <Name className="sb-brand-about-name" dir="auto">
             {customization.name}

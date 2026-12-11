@@ -16,7 +16,13 @@ export const SEED_BIBLE_COM_ID = "seed-bible";
 
 export type ProcedureResult<T extends object = Record<never, never>> =
   | ({ success: true } & T)
-  | { success: false; errorCode: string; errorMessage: string };
+  | {
+      success: false;
+      errorCode: string;
+      errorMessage: string;
+      /** With `file_already_exists`, where that file already is. */
+      existingFileUrl?: string;
+    };
 
 /** Error codes meaning the session key no longer works. */
 export const DEAD_SESSION_ERROR_CODES = new Set([
@@ -144,6 +150,9 @@ export class RecordsClient {
         success: false,
         errorCode: String(result.errorCode),
         errorMessage: String(result.errorMessage ?? result.errorCode),
+        ...(typeof result.existingFileUrl === "string"
+          ? { existingFileUrl: result.existingFileUrl }
+          : {}),
       };
     }
     return result;
@@ -291,10 +300,8 @@ export class RecordsClient {
     });
     if (!recorded.success) {
       if (recorded.errorCode === "file_already_exists") {
-        const existing = (recorded as unknown as { existingFileUrl?: string })
-          .existingFileUrl;
-        if (existing) {
-          return { success: true, url: existing };
+        if (recorded.existingFileUrl) {
+          return { success: true, url: recorded.existingFileUrl };
         }
       }
       return recorded;

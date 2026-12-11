@@ -954,7 +954,7 @@ export function TabsHeader(props: TabsHeaderProps) {
   const { sidebar, settings, customizations } = state;
   const isAwake = settings.settings.value.keepScreenAwake;
   const activeCustomization = customizations.activeCustomization.value;
-  const activeLogoUrl = activeCustomization?.logoUrl;
+  const activeLogoUrl = customizations.activeLogoUrl.value;
   const { t } = useI18n();
   const layoutAnchorRef = useRef<HTMLDivElement | null>(null);
   const layoutTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -978,15 +978,11 @@ export function TabsHeader(props: TabsHeaderProps) {
         {activeCustomization && activeLogoUrl ? (
           <BrandLogo
             customization={activeCustomization}
+            logoUrl={activeLogoUrl}
             isMobile={state.app.isMobile.value}
             className="sb-sidebar-logo sb-tab-user-icon sb-tab-user-icon-has-image"
-          >
-            <img
-              className="sb-tab-user-icon-image"
-              src={activeLogoUrl}
-              alt=""
-            />
-          </BrandLogo>
+            imageClassName="sb-tab-user-icon-image"
+          />
         ) : (
           branding?.logo &&
           branding?.websiteUrl && (

@@ -82,6 +82,7 @@ export interface StoredCustomization {
   defaultLightVariantId?: string;
   defaultDarkVariantId?: string;
   logoUrl?: string | null;
+  darkLogoUrl?: string | null;
   icons?: Record<string, string>;
   defaultTranslationId?: string;
   contentRecordName?: string;
@@ -524,6 +525,7 @@ export function summarizeCustomization(located: LocatedCustomization) {
     role,
     shared: !!c.studioId,
     logoUrl: c.logoUrl ?? null,
+    darkLogoUrl: c.darkLogoUrl ?? null,
     defaultTranslationId: c.defaultTranslationId ?? null,
     themes: c.variants.map((v) => ({ id: v.id, name: v.name })),
     link: shareLink(recordName, c.id),

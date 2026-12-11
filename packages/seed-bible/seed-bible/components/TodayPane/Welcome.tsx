@@ -37,6 +37,8 @@ export const Welcome = (props: {
   login: LoginManager;
   /** The active Custom Branding, whose logo stands in for Seed Bible's. */
   customization: ReadonlySignal<SeedBibleCustomization | null>;
+  /** That Custom Branding's logo for the theme on screen, if it has one. */
+  customizationLogoUrl: ReadonlySignal<string | null>;
   isMobile: ReadonlySignal<boolean>;
   onOpenBookSelector: () => void;
   onOpenPassage: (target: TodayPassageTarget) => void;
@@ -105,7 +107,7 @@ export const Welcome = (props: {
   }, []);
   const showLogo = mounted.value && !props.login.userId.value;
   const customization = props.customization.value;
-  const customizationLogoUrl = customization?.logoUrl;
+  const customizationLogoUrl = props.customizationLogoUrl.value;
 
   // Set once the verse has finished growing in; only then does the logo
   // start its intro, so it plays after the verse rather than alongside it.
@@ -173,19 +175,15 @@ export const Welcome = (props: {
         <div className="sb-today-welcome-screen-logo">
           {verseRevealed.value &&
             (customization && customizationLogoUrl ? (
+              // An uploaded image can't play the seed animation, so it
+              // fades in at the moment the animation would have started.
               <BrandLogo
                 customization={customization}
+                logoUrl={customizationLogoUrl}
                 isMobile={props.isMobile.value}
                 className="sb-today-welcome-screen-logo-link"
-              >
-                {/* An uploaded image can't play the seed animation, so it
-                    fades in at the moment the animation would have started. */}
-                <img
-                  className="sb-today-welcome-screen-logo-image"
-                  src={customizationLogoUrl}
-                  alt=""
-                />
-              </BrandLogo>
+                imageClassName="sb-today-welcome-screen-logo-image"
+              />
             ) : (
               <SeedBibleIcon animated="always" aria-hidden="true" />
             ))}

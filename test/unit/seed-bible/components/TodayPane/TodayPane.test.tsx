@@ -130,6 +130,7 @@ describe("TodayPane", () => {
       login: loginWithName(options.signedIn === false ? undefined : "Tester"),
       isMobile: signal(options.isMobile ?? false),
       customization: signal(options.customization ?? null),
+      customizationLogoUrl: signal(options.customization?.logoUrl ?? null),
     });
     act(() => render(<TodayPane {...props} />, container));
     return props;

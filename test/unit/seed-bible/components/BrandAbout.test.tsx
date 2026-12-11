@@ -114,7 +114,13 @@ describe("BrandAboutCard", () => {
 
   function renderCard(customization: SeedBibleCustomization) {
     act(() => {
-      render(<BrandAboutCard customization={customization} />, container);
+      render(
+        <BrandAboutCard
+          customization={customization}
+          logoUrl={customization.logoUrl ?? null}
+        />,
+        container
+      );
     });
   }
 
@@ -221,11 +227,10 @@ describe("BrandLogo", () => {
       render(
         <BrandLogo
           customization={customization}
+          logoUrl={LOGO}
           isMobile={isMobile}
           className="sb-sidebar-logo"
-        >
-          <img src={LOGO} alt="" />
-        </BrandLogo>,
+        />,
         container
       );
     });

@@ -906,6 +906,7 @@ describe("Sidebar customization logo", () => {
         name: "Lion church",
         logoUrl,
       }),
+      activeLogoUrl: signal(logoUrl),
     } as unknown as typeof state.customizations;
     const stateWithLogo = { ...state, customizations };
 
@@ -934,6 +935,7 @@ describe("Sidebar customization logo", () => {
         logoUrl: "https://example.com/lion.png",
         websiteUrl: "https://lion.example.org/",
       }),
+      activeLogoUrl: signal("https://example.com/lion.png"),
     } as unknown as typeof state.customizations;
     const stateWithLogo = { ...state, customizations };
 
