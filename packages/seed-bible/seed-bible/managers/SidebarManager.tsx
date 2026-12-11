@@ -61,6 +61,31 @@ function writeStoredSidebarCollapsed(collapsed: boolean) {
   );
 }
 
+/** Whether the desktop chat panel is shown at its larger size; per device. */
+export const CHAT_PANEL_EXPANDED_STORAGE_KEY = "sb-chat-panel-expanded";
+
+function readStoredChatPanelExpanded(): boolean {
+  try {
+    return (
+      typeof window !== "undefined" &&
+      window.localStorage.getItem(CHAT_PANEL_EXPANDED_STORAGE_KEY) === "true"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredChatPanelExpanded(expanded: boolean) {
+  try {
+    window.localStorage.setItem(
+      CHAT_PANEL_EXPANDED_STORAGE_KEY,
+      expanded ? "true" : "false"
+    );
+  } catch {
+    // Not remembered next time, but still applies for this visit.
+  }
+}
+
 /**
  * How recently the user must have expanded, collapsed or opened settings for
  * the sidebar's next width change to count as theirs.
@@ -109,6 +134,9 @@ export function createSidebar(options: CreateSidebarOptions) {
     navigation.currentUrl.value.searchParams.get("search") === "open"
   );
   const isChatPanelOpen = options.chatsManager.isOpen;
+  // Read at creation rather than hydrated later: the chat panel only renders
+  // once opened, which never happens during the server render.
+  const isChatPanelExpanded = signal(readStoredChatPanelExpanded());
 
   const openSearchPanel = () => {
     isChatPanelOpen.value = false;
@@ -143,6 +171,12 @@ export function createSidebar(options: CreateSidebarOptions) {
     } else {
       openChatPanel();
     }
+  };
+
+  const toggleChatPanelExpanded = () => {
+    const expanded = !isChatPanelExpanded.value;
+    isChatPanelExpanded.value = expanded;
+    writeStoredChatPanelExpanded(expanded);
   };
 
   // Existing tools call `openSearch()` expecting the search UI to surface.
@@ -281,5 +315,7 @@ export function createSidebar(options: CreateSidebarOptions) {
     openChatPanel,
     closeChatPanel,
     toggleChatPanel,
+    isChatPanelExpanded,
+    toggleChatPanelExpanded,
   };
 }

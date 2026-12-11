@@ -660,6 +660,20 @@
   }
 }
 
+/* The larger desktop size (FloatingChatPanel's expand button). Only the size
+   changes, so each band's placement above still applies: half the window up
+   to 45rem, never narrower than the normal 25rem nor wider than the window,
+   and as tall as the band's own height allows. One class, so the tablet band
+   below can still set the width. */
+.sb-floating-chat-panel-expanded {
+  width: min(max(25rem, min(50vw, 45rem)), calc(100vw - 2rem));
+  max-height: none;
+}
+
+.sb-floating-chat-panel-expanded .sb-floating-chat-list {
+  max-height: none;
+}
+
 /* Search is a bottom-anchored sheet in the mobile layout and in narrow
    desktop windows (`-sheet`, set by FloatingSearchPanel): the input sits just
    above the bottom bar and results grow upward. It is capped to the *small*
@@ -730,12 +744,8 @@
   /* Tablets still float the chat above the reader toolbar. Phones override
      this below so the sheet meets the tab bar instead of hovering over it. */
   .sb-floating-chat-panel {
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
     bottom: 7.5rem;
     width: 100%;
-    animation: sb-floating-panel-rise 0.18s ease-out;
     border-radius: 0;
     border: none;
     box-shadow: var(--sb-shadow-sheet);
