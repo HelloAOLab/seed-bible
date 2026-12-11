@@ -446,6 +446,9 @@ export function createYourContentManager(
     highlights.value = [];
     verseText.value = new Map();
     verseTextTried = new Set();
+    // The screen asks for the wording only when the search box goes from
+    // empty to filled, so a search still in it must keep asking by itself.
+    verseTextWanted = query.peek().trim().length > 0;
     verseTextStale = false;
     verseTextRun = null;
     isReadingVerseText.value = false;

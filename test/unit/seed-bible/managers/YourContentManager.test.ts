@@ -1044,6 +1044,44 @@ describe("createYourContentManager", () => {
       expect(listAllAnnotations).not.toHaveBeenCalled();
     });
 
+    it("doesn't read the next account's highlighted chapters until they search", async () => {
+      const { manager, login, getTranslationBookChapter } = createManager({
+        highlights: [highlight("JHN", 1)],
+      });
+      await manager.load();
+      manager.query.value = "word";
+      await manager.readHighlightVerseText();
+      manager.query.value = "";
+
+      login.userId.value = "user-2";
+      await vi.waitFor(() => expect(manager.status.value).toBe("ready"));
+      await flushPromises();
+
+      expect(getTranslationBookChapter).toHaveBeenCalledTimes(1);
+      expect(manager.isReadingHighlightVerseText.value).toBe(false);
+    });
+
+    // Signing in from the screen's own button leaves it open, search and all,
+    // and the screen won't ask again while the box stays filled.
+    it("reads the next account's wording when a search is still in the box", async () => {
+      const { manager, login } = createManager({
+        highlights: [highlight("JHN", 1)],
+        verseWords: { "JHN/1/1": "In the beginning was the Word" },
+      });
+      await manager.load();
+      manager.query.value = "beginning";
+      await manager.readHighlightVerseText();
+
+      login.userId.value = "user-2";
+      expect(manager.highlightVerseText.value.size).toBe(0);
+
+      await vi.waitFor(() =>
+        expect([...manager.highlightVerseText.value.values()]).toEqual([
+          "In the beginning was the Word",
+        ])
+      );
+    });
+
     // Signed-out notes join the account after the "add to your account?"
     // answer, which lands well after the sign-in itself.
     it("reloads once signed-out content has been added to the account", async () => {
