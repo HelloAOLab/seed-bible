@@ -81,12 +81,11 @@ const PREVIEW_LIMIT = 3;
 
 /**
  * Sections whose content is stored only on an account, so a signed-out user
- * has none of it. Annotations and highlights aren't here: those are kept on
- * the device until there is an account to add them to.
+ * has none of it. Annotations, highlights and bookmarks aren't here: those are
+ * kept on the device until there is an account to add them to.
  */
 const ACCOUNT_ONLY_SECTIONS: ReadonlySet<ContentFilter> = new Set([
   "saves",
-  "bookmarks",
   "playlists",
   "reading-plans",
   "branding",
@@ -1039,7 +1038,7 @@ function DeviceContentCard(props: {
           {reason === "signed-out"
             ? t("your-content-device-only", {
                 defaultValue:
-                  "Sign in to back up your notes and highlights, and to use bookmarks, saves, playlists and reading plans.",
+                  "Sign in to back up your notes, highlights and bookmarks, and to use saves, playlists and reading plans.",
               })
             : reason === "offline"
               ? t("your-content-device-only-offline", {
@@ -1431,7 +1430,8 @@ export function YourContentPane(props: YourContentScreenProps) {
                 "Notes, highlights, bookmarks, saves, playlists and reading plans you make will show up here.",
             })
           : t("your-content-empty-signed-out", {
-              defaultValue: "Notes and highlights you make will show up here.",
+              defaultValue:
+                "Notes, highlights and bookmarks you make will show up here.",
             });
     }
   };
@@ -1439,6 +1439,7 @@ export function YourContentPane(props: YourContentScreenProps) {
   const needsAccountMessage = (): { title: string; hint: string } => {
     switch (filter) {
       case "saves":
+      default:
         return {
           title: t("your-content-needs-account-saves", {
             defaultValue: "Saves need an account",
@@ -1496,17 +1497,6 @@ export function YourContentPane(props: YourContentScreenProps) {
           hint: t("your-content-sign-in-extensions", {
             defaultValue:
               "Sign in to see and manage the extensions you've published.",
-          }),
-        };
-      case "bookmarks":
-      default:
-        return {
-          title: t("your-content-needs-account-bookmarks", {
-            defaultValue: "Bookmarks need an account",
-          }),
-          hint: t("your-content-sign-in-bookmarks", {
-            defaultValue:
-              "Sign in to place bookmarks and pick up where you left off on any device.",
           }),
         };
     }

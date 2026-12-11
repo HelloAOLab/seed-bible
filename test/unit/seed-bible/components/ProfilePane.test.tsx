@@ -685,8 +685,8 @@ describe("ProfilePane", () => {
     expect(login).toHaveBeenCalledTimes(1);
   });
 
-  // Highlights and notes made signed out are kept on the device, so a
-  // signed-out visitor needs a way in to see and manage them.
+  // Highlights, notes and bookmarks made signed out are kept on the device, so
+  // a signed-out visitor needs a way in to see and manage them.
   it("opens the your content screen for a signed-out visitor", () => {
     const { state } = createState({ userId: null, name: null, email: null });
     renderPane(state);
@@ -695,7 +695,7 @@ describe("ProfilePane", () => {
       (el) => el.textContent?.includes("Your content")
     ) as HTMLButtonElement | undefined;
     expect(row?.textContent).toContain(
-      "Highlights and notes saved on this device"
+      "Highlights, notes and bookmarks saved on this device"
     );
 
     act(() => {

@@ -484,7 +484,7 @@
   margin-top: 12px;
 }
 
-/* "Bookmarks need an account" with its sign-in button, centered in the room
+/* "Saves need an account" with its sign-in button, centered in the room
    under the chips. */
 .sb-content-needs-account {
   --sb-empty-state-padding: 3.5rem var(--sb-content-padding);

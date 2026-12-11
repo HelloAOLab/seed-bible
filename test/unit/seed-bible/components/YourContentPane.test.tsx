@@ -1253,6 +1253,30 @@ describe("YourContentPane", () => {
       expect(names()).toEqual(["Sermon prep"]);
     });
 
+    it("lists a signed-out visitor's bookmarks on See all, without asking them to sign in", async () => {
+      const { state, filter } = createState({ userId: null, source: "device" });
+      await act(async () => {
+        for (const name of ["A", "B", "C", "D"]) {
+          await state.bookmarks.createBookmark(
+            { name, colorId: "orange" },
+            { translationId: "BSB", bookId: "JHN", chapterNumber: 3 }
+          );
+        }
+      });
+      await renderWithBookmarks(state);
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(".sb-content-see-all")!
+          .click();
+      });
+
+      expect(filter.value).toBe("bookmarks");
+      expect(names()).toHaveLength(4);
+      expect(container.querySelector(".sb-content-needs-account")).toBeNull();
+      expect(container.querySelector(".sb-content-device-card")).not.toBeNull();
+    });
+
     it("asks before deleting a bookmark, then deletes it", async () => {
       const { state, openModal, savedBookmarks } = createState({
         bookmarks: [
@@ -1822,7 +1846,7 @@ describe("YourContentPane", () => {
       renderPane(state);
 
       expect(container.querySelector(".sb-content-status")?.textContent).toBe(
-        "Notes and highlights you make will show up here."
+        "Notes, highlights and bookmarks you make will show up here."
       );
     });
 
@@ -1830,7 +1854,12 @@ describe("YourContentPane", () => {
       const { state } = createState({ userId: null, source: "device" });
       renderPane(state);
 
-      expect(dropdownOptions()).toEqual(["all", "annotations", "highlights"]);
+      expect(dropdownOptions()).toEqual([
+        "all",
+        "annotations",
+        "highlights",
+        "bookmarks",
+      ]);
     });
 
     it("says a section picked before signing out needs an account, and signs in from there", () => {
@@ -1841,7 +1870,7 @@ describe("YourContentPane", () => {
       renderPane(state);
 
       act(() => {
-        filter.value = "bookmarks";
+        filter.value = "saves";
       });
 
       // Still listed while selected, so the dropdown doesn't go blank.
@@ -1850,11 +1879,12 @@ describe("YourContentPane", () => {
         "annotations",
         "highlights",
         "bookmarks",
+        "saves",
       ]);
-      expect(needsAccount()?.textContent).toContain(
-        "Bookmarks need an account"
+      expect(needsAccount()?.textContent).toContain("Saves need an account");
+      expect(container.textContent).not.toContain(
+        "Passages and playlists you save will show up here."
       );
-      expect(container.textContent).not.toContain("No bookmarks yet");
       // The section's own prompt replaces the card, so there is one button.
       expect(deviceCard()).toBeNull();
       act(() => {
