@@ -72,7 +72,19 @@ export interface SiteLookupMessage {
   page: number;
 }
 
-export type ImportMessage = ImportItemMessage | SiteLookupMessage;
+/** Check a followed feed for entries it hasn't handed over yet. */
+export interface FeedCheckMessage {
+  kind: "feed";
+  /** The feeds to check, in turn. */
+  feedIds?: string[];
+  /** One feed, as messages sent before checks were batched name it. */
+  feedId?: string;
+}
+
+export type ImportMessage =
+  | ImportItemMessage
+  | SiteLookupMessage
+  | FeedCheckMessage;
 
 export interface Env {
   DB: D1Database;

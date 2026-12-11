@@ -37,6 +37,8 @@ function sourceLabel(t: TFunction, source: ItemSource): string {
       return t("custom-content-source-playlist", {
         defaultValue: "YouTube playlist",
       });
+    case "feed":
+      return t("custom-content-source-feed", { defaultValue: "RSS feed" });
     case "links":
       return t("custom-content-source-links", {
         defaultValue: "Imported links",

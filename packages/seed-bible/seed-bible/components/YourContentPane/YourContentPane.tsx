@@ -953,8 +953,8 @@ export function YourContentPane(props: YourContentScreenProps) {
     void yourContent.load({ force: true });
   }, []);
 
-  // Bookmarks load on sign-in by themselves; asking again here retries one
-  // that failed then. Tracked so the Bookmarks filter can tell "none yet" from
+  // Bookmarks load on their own when the user signs in or out; asking again
+  // here retries one that failed then. Tracked so the Bookmarks filter can tell "none yet" from
   // "still loading" and "couldn't load" — the list is empty in all three.
   const bookmarksLoad = useSignal<"loading" | "loaded" | "failed">("loading");
   const loadBookmarks = () => {
@@ -970,14 +970,15 @@ export function YourContentPane(props: YourContentScreenProps) {
   };
 
   // Uploaded images, customizations, bookmarks and published extensions each
-  // have their own store, not what `load` reads.
+  // have their own store, not what `load` reads. Bookmarks are kept on the
+  // device while signed out, so they load either way.
   useEffect(() => {
     if (userId) {
       void gallery.syncPhotos();
       void customizations.load();
       void publishedExtensions.load();
-      loadBookmarks();
     }
+    loadBookmarks();
   }, [userId]);
 
   // Highlights carry no words of their own, so searching them means reading
@@ -1186,7 +1187,7 @@ export function YourContentPane(props: YourContentScreenProps) {
 
   // Only the Bookmarks filter waits on bookmarks: under "all" they are one
   // section among many, and simply appear when they arrive.
-  const onBookmarksChip = filter === "bookmarks" && !!userId;
+  const onBookmarksChip = filter === "bookmarks";
   const bookmarksPending = onBookmarksChip && bookmarksLoad.value === "loading";
   const bookmarksFailed =
     onBookmarksChip &&

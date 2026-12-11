@@ -1,7 +1,9 @@
+import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   clientConfigFromHeaders,
   renderAndRespond,
+  responseFinished,
   type RenderFn,
   type Route,
 } from "../../../server/index";
@@ -97,6 +99,12 @@ describe("clientConfigFromHeaders", () => {
     expect(config.renderedAsWebKit).toBe(false);
   });
 
+  it("treats a request with no User-Agent as desktop instead of throwing", () => {
+    const config = clientConfigFromHeaders({});
+    expect(config.renderedAsMobile).toBe(false);
+    expect(config.renderedAsWebKit).toBe(false);
+  });
+
   it("flags Chrome on iOS as WebKit, since iOS forces every browser onto WebKit", () => {
     const config = clientConfigFromHeaders({
       "user-agent":
@@ -108,6 +116,17 @@ describe("clientConfigFromHeaders", () => {
 
 describe("renderAndRespond", () => {
   const html = "<html>pre-rendered</html>";
+
+  it("renders a request that sent no User-Agent", async () => {
+    const render: RenderFn = async () => "<html>rendered</html>";
+    const { res, calls } = makeRes();
+    const req = { headers: {} } as unknown as IncomingMessage;
+
+    await renderAndRespond(req, res, render, ROUTE, html);
+
+    expect(calls.writeHead[0]![0]).toBe(200);
+    expect(bodyText(calls.end[0])).toBe("<html>rendered</html>");
+  });
 
   it("writes a 302 with Location and Vary for a negotiated redirect", async () => {
     const render: RenderFn = async () => ({
@@ -222,5 +241,40 @@ describe("renderAndRespond", () => {
       renderedAsWebKit: true,
       acceptedLanguages: ["es-ES"],
     });
+  });
+});
+
+describe("responseFinished", () => {
+  function makeExchange() {
+    const socket = new EventEmitter();
+    const req = new EventEmitter();
+    const res = Object.assign(new EventEmitter(), { socket });
+    return {
+      socket,
+      req: req as unknown as IncomingMessage,
+      res: res as unknown as ServerResponse,
+    };
+  }
+
+  it("leaves no listeners on a kept-alive socket after each response", async () => {
+    const { socket, req, res } = makeExchange();
+    for (let i = 0; i < 20; i++) {
+      const finished = responseFinished(req, res);
+      (res as unknown as EventEmitter).emit("finish");
+      await finished;
+    }
+
+    expect(socket.listenerCount("close")).toBe(0);
+    expect((req as unknown as EventEmitter).listenerCount("aborted")).toBe(0);
+    expect((res as unknown as EventEmitter).listenerCount("close")).toBe(0);
+  });
+
+  it("settles when the socket closes without the response finishing", async () => {
+    const { socket, req, res } = makeExchange();
+    const finished = responseFinished(req, res);
+    socket.emit("close");
+
+    await expect(finished).resolves.toBeUndefined();
+    expect((res as unknown as EventEmitter).listenerCount("finish")).toBe(0);
   });
 });
