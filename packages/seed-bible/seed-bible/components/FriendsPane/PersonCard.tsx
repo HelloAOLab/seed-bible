@@ -129,6 +129,11 @@ export interface PersonProfileDeps {
   modals: Pick<ModalManager, "openModal" | "closeModal">;
   navigation: Pick<NavigationManager, "linkToBareRoot">;
   app: { toast: (message: string) => void };
+  /**
+   * Opens a friend's full profile page. Without it, the card has no way
+   * there and offers none.
+   */
+  openFriendProfile?: (userId: string) => void;
 }
 
 type ProfileLookup = "loading" | "found" | "no_account" | "failed";

@@ -26,13 +26,18 @@ import {
 } from "../../managers/SessionsManager";
 import { visualAnonymousLabel } from "../../managers/Utils";
 import { Avatar } from "../Avatar/Avatar";
+import { ParticipantName } from "../FriendsPane/ParticipantFriendButton";
+import {
+  openPersonProfile,
+  type PersonProfileDeps,
+} from "../FriendsPane/PersonCard";
 import { formatRelativeTime, translateTitle } from "../../app/utils";
 import { AskIcon, MaterialIcon } from "../icons";
 import { VerseReferenceLink } from "../../app/verseReferenceLink";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { VerseRef } from "../../managers/BibleDataManager";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { withSlot } from "../../i18n/withSlot";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
@@ -339,6 +344,124 @@ function getAuthorLabel(
   }
 
   return authors.join(", ");
+}
+
+/**
+ * The account whose profile a participant's name and picture open, or null
+ * when there's none: they're signed out, or an AI. An AI participant's
+ * `userId` is whoever added it to the chat, not the AI's own account.
+ */
+function getProfileUserId(participant: ChatParticipant): string | null {
+  return participant.isAI ? null : participant.userId;
+}
+
+/**
+ * What a profile card opened from chat works with. On a phone the chat covers
+ * the whole screen, full-screen pages included, so it closes for a friend's
+ * full profile to be seen.
+ */
+function getProfileDeps(state: SeedBibleState): PersonProfileDeps {
+  const deps: PersonProfileDeps = state;
+  const { login, friends, modals, navigation, app, openFriendProfile } = deps;
+  return {
+    login,
+    friends,
+    modals,
+    navigation,
+    app,
+    openFriendProfile:
+      openFriendProfile &&
+      ((userId) => {
+        if (state.app.isMobile.peek()) {
+          state.sidebar.closeChatPanel();
+        }
+        openFriendProfile(userId);
+      }),
+  };
+}
+
+/** Who wrote a message group, each name opening that person's profile. */
+function MessageAuthors({
+  chat,
+  message,
+  state,
+}: {
+  chat: ChatSession;
+  message: ChatMessage;
+  state: SeedBibleState;
+}) {
+  const { t } = useI18n();
+  const authors = chat.getMessageAuthors(message);
+
+  if (authors.length === 0) {
+    return <>{getAuthorLabel(chat, message, t)}</>;
+  }
+
+  return (
+    <>
+      {authors.map((author, index) => (
+        <Fragment key={author.id}>
+          {index > 0 && ", "}
+          <ParticipantName
+            state={getProfileDeps(state)}
+            userId={getProfileUserId(author)}
+            displayName={getParticipantDisplayLabel(author, t)}
+            isSelf={author.isSelf}
+          />
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The picture beside a message group, opening its author's profile. With
+ * several authors, that's the one whose picture it is.
+ */
+function MessageAvatar({
+  chat,
+  message,
+  state,
+}: {
+  chat: ChatSession;
+  message: ChatMessage;
+  state: SeedBibleState;
+}) {
+  const { t } = useI18n();
+  const avatar = getMessageAvatar(chat, message, t);
+  const author = chat.getMessageAuthors(message)[0];
+  const userId = author ? getProfileUserId(author) : null;
+  const picture = (
+    <Avatar
+      imageUrl={avatar.imageUrl}
+      visual={avatar.visual}
+      title={avatar.label}
+      isSelf={avatar.isSelf}
+      genericFallback={avatar.genericFallback}
+    />
+  );
+
+  if (!userId) {
+    return picture;
+  }
+
+  // The name above the messages already opens this profile for the keyboard
+  // and screen readers, so this stays out of their way rather than being a
+  // second stop on every message group.
+  return (
+    <button
+      type="button"
+      className="sb-chat-view-message-avatar-button"
+      tabIndex={-1}
+      aria-hidden="true"
+      // Keeps a press from moving focus onto something hidden from screen
+      // readers.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => openPersonProfile(getProfileDeps(state), userId)}
+    >
+      {picture}
+    </button>
+  );
 }
 
 /**
@@ -1321,17 +1444,21 @@ export function ChatView(props: ChatViewProps) {
             }
 
             const [firstMessage] = group.messages;
-            const avatar = getMessageAvatar(chat, firstMessage!, t);
+            const { isSelf } = getMessageAvatar(chat, firstMessage!, t);
             return (
               <section
-                className={`sb-chat-view-message-group ${avatar.isSelf ? "is-self" : ""}`}
+                className={`sb-chat-view-message-group ${isSelf ? "is-self" : ""}`}
                 key={firstMessage!.id}
               >
                 <div className="sb-chat-view-message-group-row">
                   <div className="sb-chat-view-message-content">
                     <header className="sb-chat-view-message-header">
                       <span className="sb-chat-view-message-author">
-                        {getAuthorLabel(chat, firstMessage!, t)}
+                        <MessageAuthors
+                          chat={chat}
+                          message={firstMessage!}
+                          state={state}
+                        />
                       </span>
                     </header>
                     <div className="sb-chat-view-message-bubbles">
@@ -1345,12 +1472,10 @@ export function ChatView(props: ChatViewProps) {
                     </div>
                   </div>
                   <div className="sb-chat-view-message-avatar-shell">
-                    <Avatar
-                      imageUrl={avatar.imageUrl}
-                      visual={avatar.visual}
-                      title={avatar.label}
-                      isSelf={avatar.isSelf}
-                      genericFallback={avatar.genericFallback}
+                    <MessageAvatar
+                      chat={chat}
+                      message={firstMessage!}
+                      state={state}
                     />
                   </div>
                 </div>
