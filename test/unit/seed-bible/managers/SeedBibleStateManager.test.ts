@@ -5406,6 +5406,44 @@ describe("editors opened from Profile and Your content", () => {
     expect(state.playlists.playlistPage.value?.item.id).toBe(htmlPlaylist().id);
   });
 
+  it("shows Discover again when Back leaves a playlist page opened from it", async () => {
+    const state = await signedInDesktopState();
+    state.playlists.view.value = "discover";
+    await waitFor(() =>
+      state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
+    );
+
+    state.playlists.openPlaylistPage(htmlPlaylist());
+    await waitFor(() => state.playlists.view.value === null);
+    expect(
+      state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
+    ).toBe(false);
+
+    expect(state.playlists.backFromPlaylistPage()).toBe(true);
+
+    await vi.waitFor(() => expect(state.playlists.view.value).toBe("discover"));
+  });
+
+  it("shows Discover again when Back leaves a playlist opened from playlist history", async () => {
+    const state = await signedInDesktopState();
+    vi.spyOn(state.os, "getData").mockResolvedValue({
+      success: true,
+      data: htmlPlaylist(),
+    } as never);
+    state.playlists.view.value = "discover";
+    await waitFor(() =>
+      state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
+    );
+
+    await state.playlists.playFromHistory(profileHistoryEntry());
+    await waitFor(() => state.playlists.view.value === null);
+    expect(state.playlists.playlistPage.value?.item.id).toBe(htmlPlaylist().id);
+
+    expect(state.playlists.backFromPlaylistPage()).toBe(true);
+
+    await vi.waitFor(() => expect(state.playlists.view.value).toBe("discover"));
+  });
+
   // One never saved has no page, so it goes back to where it was started.
   it("returns to Your content when backing out of a new playlist started there", async () => {
     const state = await signedInDesktopState();
