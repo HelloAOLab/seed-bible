@@ -29,7 +29,8 @@
   opacity: 0.75;
 }
 
-.sb-cz-about-links {
+.sb-cz-about-links,
+.sb-cz-about-services {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -38,21 +39,22 @@
   gap: 0.5rem;
 }
 
-.sb-cz-about-link {
+.sb-cz-about-link,
+.sb-cz-about-service {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
   background: var(--sb-reader-background);
 }
 
-.sb-cz-about-link-row {
+.sb-cz-about-row {
   display: grid;
   grid-template-columns: auto minmax(0, 0.8fr) minmax(0, 1.2fr) auto;
   gap: 0.5rem;
   align-items: center;
 }
 
-.sb-cz-about-link-handle {
+.sb-cz-about-handle {
   display: inline-flex;
   padding: 0.25rem;
   border: none;
@@ -64,13 +66,14 @@
   touch-action: none;
 }
 
-.sb-cz-about-link-handle:hover,
-.sb-cz-about-link-handle:focus-visible {
+.sb-cz-about-handle:hover,
+.sb-cz-about-handle:focus-visible {
   opacity: 1;
   background: var(--sb-divider-color);
 }
 
-.sb-cz-about-add-link {
+.sb-cz-about-add-link,
+.sb-cz-about-add-service {
   align-self: flex-start;
 }
 
@@ -98,7 +101,7 @@
 }
 
 @container (max-width: 440px) {
-  .sb-cz-about-link-row {
+  .sb-cz-about-row {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
