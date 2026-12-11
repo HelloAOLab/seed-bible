@@ -38,6 +38,7 @@ import {
   isDefaultVariant,
   type CustomizationExtensionSet,
   type CustomizationIconId,
+  type CustomizationLogoKind,
   type CustomizationThemeVariant,
   type CustomizationsManager,
   parseWebsiteUrl,
@@ -47,7 +48,9 @@ import {
   type VariantDefaultRole,
 } from "../../managers/CustomizationsManager";
 import {
+  DARK_THEME,
   DEFAULT_HIGHLIGHT_IDS,
+  LIGHT_THEME,
   type BibleTheme,
   type HighlightId,
   type ThemeColorKey,
@@ -1081,18 +1084,40 @@ function SaveConflictBanner(props: { state: SeedBibleState }) {
   );
 }
 
-/** The Custom Branding's name, logo and default translation. */
-function CustomizationGeneralView(props: { state: SeedBibleState }) {
-  const { state } = props;
-  const { customizations, bibleData } = state;
+/**
+ * One of a Custom Branding's two logos: its main one, or the one shown in its
+ * place on dark themes. An uploaded logo sits on that kind of theme's
+ * background, so the author can see whether it reads well there.
+ */
+function CustomizationLogoField(props: {
+  state: SeedBibleState;
+  kind: CustomizationLogoKind;
+}) {
+  const { state, kind } = props;
+  const { customizations } = state;
   const { t } = useI18n();
-  const isUploadingLogo = useSignal(false);
-
+  const isUploading = useSignal(false);
   const record = customizations.editingCustomization.value;
+  if (!record) {
+    return null;
+  }
+  const logoUrl = kind === "dark" ? record.darkLogoUrl : record.logoUrl;
+  const label =
+    kind === "dark"
+      ? t("dark-theme-logo", { defaultValue: "Logo for dark themes" })
+      : t("logo", { defaultValue: "Logo" });
+  const backdrop = (kind === "dark" ? DARK_THEME : LIGHT_THEME).variables
+    .background;
 
-  const handleUploadLogo = () => {
+  const handleUpload = () => {
     const modalId = state.modals.openModal({
-      title: { key: "upload-logo", defaultValue: "Upload logo" },
+      title:
+        kind === "dark"
+          ? {
+              key: "upload-dark-theme-logo",
+              defaultValue: "Upload logo for dark themes",
+            }
+          : { key: "upload-logo", defaultValue: "Upload logo" },
       content: () => (
         <Suspense
           fallback={
@@ -1112,14 +1137,14 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
           <LogoCropModalContent
             onClose={() => state.modals.closeModal(modalId)}
             onUpload={async (file) => {
-              isUploadingLogo.value = true;
+              isUploading.value = true;
               try {
-                await customizations.uploadLogo(file);
+                await customizations.uploadLogo(file, kind);
               } catch (error) {
                 console.error("Failed to upload logo.", error);
                 throw error;
               } finally {
-                isUploadingLogo.value = false;
+                isUploading.value = false;
               }
             }}
           />
@@ -1127,6 +1152,77 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
       ),
     });
   };
+
+  return (
+    <div
+      className="sb-settings-field-row"
+      data-tutorial={kind === "main" ? "customization-logo" : undefined}
+    >
+      <span className="sb-field-label">{label}</span>
+      {logoUrl ? (
+        <div className="sb-cz-logo sb-cz-logo-filled">
+          <img
+            className="sb-cz-logo-image"
+            src={logoUrl}
+            alt={label}
+            style={{ background: backdrop }}
+          />
+          <div className="sb-cz-logo-actions">
+            <Button onClick={handleUpload} disabled={isUploading.value}>
+              {t("replace-logo", { defaultValue: "Replace" })}
+            </Button>
+            <Button
+              onClick={() => void customizations.removeEditingLogo(kind)}
+              disabled={isUploading.value}
+            >
+              {t("remove-logo", { defaultValue: "Remove logo" })}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="sb-cz-logo"
+          onClick={handleUpload}
+          disabled={isUploading.value}
+        >
+          <span className="sb-cz-logo-icon">
+            <span className="material-symbols-outlined">
+              {kind === "dark" ? "dark_mode" : "upload"}
+            </span>
+          </span>
+          <span className="sb-cz-logo-text">
+            <span className="sb-cz-logo-title">
+              {kind === "dark"
+                ? t("upload-dark-theme-logo-title", {
+                    defaultValue: "Add a logo for dark themes",
+                  })
+                : t("upload-a-logo", { defaultValue: "Upload a logo" })}
+            </span>
+            <span className="sb-cz-logo-hint">
+              {kind === "dark"
+                ? t("upload-dark-theme-logo-hint", {
+                    defaultValue:
+                      "Optional. Shown instead of your logo when the theme is dark, for a logo that's hard to see on dark backgrounds.",
+                  })
+                : t("upload-logo-hint", {
+                    defaultValue: "Square PNG or SVG, at least 256px",
+                  })}
+            </span>
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The Custom Branding's name, logos and default translation. */
+function CustomizationGeneralView(props: { state: SeedBibleState }) {
+  const { state } = props;
+  const { customizations, bibleData } = state;
+  const { t } = useI18n();
+
+  const record = customizations.editingCustomization.value;
 
   if (!record) {
     return <CustomizationNotFound />;
@@ -1158,58 +1254,8 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
           />
         </div>
 
-        <div
-          className="sb-settings-field-row"
-          data-tutorial="customization-logo"
-        >
-          <span className="sb-field-label">
-            {t("logo", { defaultValue: "Logo" })}
-          </span>
-          {record.logoUrl ? (
-            <div className="sb-cz-logo sb-cz-logo-filled">
-              <img
-                className="sb-cz-logo-image"
-                src={record.logoUrl}
-                alt={t("logo", { defaultValue: "Logo" })}
-              />
-              <div className="sb-cz-logo-actions">
-                <Button
-                  onClick={handleUploadLogo}
-                  disabled={isUploadingLogo.value}
-                >
-                  {t("replace-logo", { defaultValue: "Replace" })}
-                </Button>
-                <Button
-                  onClick={() => void customizations.removeEditingLogo()}
-                  disabled={isUploadingLogo.value}
-                >
-                  {t("remove-logo", { defaultValue: "Remove logo" })}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="sb-cz-logo"
-              onClick={handleUploadLogo}
-              disabled={isUploadingLogo.value}
-            >
-              <span className="sb-cz-logo-icon">
-                <span className="material-symbols-outlined">upload</span>
-              </span>
-              <span className="sb-cz-logo-text">
-                <span className="sb-cz-logo-title">
-                  {t("upload-a-logo", { defaultValue: "Upload a logo" })}
-                </span>
-                <span className="sb-cz-logo-hint">
-                  {t("upload-logo-hint", {
-                    defaultValue: "Square PNG or SVG, at least 256px",
-                  })}
-                </span>
-              </span>
-            </button>
-          )}
-        </div>
+        <CustomizationLogoField state={state} kind="main" />
+        <CustomizationLogoField state={state} kind="dark" />
 
         <CustomizationWebsiteField
           key={`${record.id}:${customizations.draftReplacedCount.value}`}

@@ -365,7 +365,10 @@ export function CustomizationAboutFields(props: { state: SeedBibleState }) {
           {/* The real card, so it can't drift from what readers see; it's
               a picture here, not something to use. */}
           <div className="sb-cz-about-preview-card" inert>
-            <BrandAboutCard customization={record} />
+            <BrandAboutCard
+              customization={record}
+              logoUrl={customizations.activeLogoUrl.value}
+            />
           </div>
         </div>
       </div>

@@ -275,9 +275,15 @@ export function registerBrandingTools(
     "setCustomBrandingLogo",
     {
       description:
-        "Set or remove a Custom Branding’s logo. The image is uploaded to Seed Bible, from a public URL or from base64 data. PNG, JPEG, WebP, GIF or SVG, up to 5 MB. Seed Bible shows the logo in a square, so a square image with some padding looks best.",
+        'Set or remove a Custom Branding’s logo. The image is uploaded to Seed Bible, from a public URL or from base64 data. PNG, JPEG, WebP, GIF or SVG, up to 5 MB. Seed Bible shows the logo in a square, so a square image with some padding looks best. A branding can also have a second logo for dark themes (theme: "dark"), shown instead of the main one whenever the theme’s background is dark; use it when the main logo is hard to see on dark backgrounds, such as dark lettering on a transparent background.',
       inputSchema: {
         brandingId,
+        theme: z
+          .enum(["main", "dark"])
+          .optional()
+          .describe(
+            'Which logo to set or remove: "main" (the default), shown on every theme unless a dark one is set, or "dark", shown instead on dark themes.'
+          ),
         imageUrl: z
           .string()
           .url()
@@ -295,8 +301,9 @@ export function registerBrandingTools(
           .describe("true removes the logo instead of setting one."),
       },
     },
-    ({ brandingId, imageUrl, imageBase64, remove }) =>
+    ({ brandingId, theme = "main", imageUrl, imageBase64, remove }) =>
       run(async () => {
+        const field = theme === "dark" ? "darkLogoUrl" : "logoUrl";
         if (remove) {
           if (imageUrl || imageBase64) {
             throw new BrandingEditError(
@@ -305,7 +312,7 @@ export function registerBrandingTools(
           }
           const located = await service.update(brandingId, (c) => ({
             ...c,
-            logoUrl: null,
+            [field]: null,
           }));
           return summarizeCustomization(located);
         }
@@ -325,7 +332,7 @@ export function registerBrandingTools(
         );
         const located = await service.update(target.customization.id, (c) => ({
           ...c,
-          logoUrl: url,
+          [field]: url,
         }));
         return summarizeCustomization(located);
       })

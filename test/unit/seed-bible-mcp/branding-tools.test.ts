@@ -203,6 +203,54 @@ describe("branding tools", () => {
     expect(removed.logoUrl).toBeNull();
   });
 
+  it("sets and removes a separate logo for dark themes, leaving the main one", async () => {
+    const main = await callTool("setCustomBrandingLogo", {
+      brandingId: "c_own",
+      imageBase64: Buffer.from(PNG).toString("base64"),
+    });
+    // Different bytes from the main logo, so it's stored as its own file.
+    const darkPng = Uint8Array.from([...PNG, 0]);
+    const dark = await callTool("setCustomBrandingLogo", {
+      brandingId: "c_own",
+      theme: "dark",
+      imageBase64: Buffer.from(darkPng).toString("base64"),
+    });
+    expect(dark.darkLogoUrl).toMatch(/^https:\/\/files\.test\/user_me\//);
+    expect(dark.darkLogoUrl).not.toBe(main.logoUrl);
+    expect(dark.logoUrl).toBe(main.logoUrl);
+    expect(records.get(USER, "c_own")).toMatchObject({
+      logoUrl: main.logoUrl,
+      darkLogoUrl: dark.darkLogoUrl,
+    });
+
+    const removed = await callTool("setCustomBrandingLogo", {
+      brandingId: "c_own",
+      theme: "dark",
+      remove: true,
+    });
+    expect(removed.darkLogoUrl).toBeNull();
+    expect(removed.logoUrl).toBe(main.logoUrl);
+  });
+
+  // The records server answers a second upload of the same bytes with
+  // `file_already_exists` and the URL it already has.
+  it("accepts an image the branding already has, such as the same picture for both logos", async () => {
+    const image = Buffer.from(PNG).toString("base64");
+    await callTool("setCustomBrandingLogo", {
+      brandingId: "c_own",
+      imageBase64: image,
+    });
+
+    const again = await callTool("setCustomBrandingLogo", {
+      brandingId: "c_own",
+      theme: "dark",
+      imageBase64: image,
+    });
+
+    expect(again.error).toBeUndefined();
+    expect(again.darkLogoUrl).toBe(again.logoUrl);
+  });
+
   it("downloads a logo from a URL", async () => {
     await client.close();
     await connect(async (input, init) => {

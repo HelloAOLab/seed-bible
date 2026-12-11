@@ -41,6 +41,8 @@ export interface TodayScreenProps {
   bookmarks: ReadonlySignal<BookmarkStripItem[]>;
   /** The active Custom Branding, if any. */
   customization: ReadonlySignal<SeedBibleCustomization | null>;
+  /** The active Custom Branding's logo for the theme on screen, if it has one. */
+  customizationLogoUrl: ReadonlySignal<string | null>;
   /** Opens a passage in the reader and leaves Today. */
   onOpenPassage: (target: TodayPassageTarget) => void;
   /** Opens the book selector over the reader. */
@@ -98,6 +100,7 @@ function TodayContainer(props: TodayScreenProps) {
             today={props.today}
             login={props.login}
             customization={props.customization}
+            customizationLogoUrl={props.customizationLogoUrl}
             isMobile={props.isMobile}
             onOpenBookSelector={props.onOpenBookSelector}
             onOpenPassage={props.onOpenPassage}
@@ -113,16 +116,16 @@ function TodayContainer(props: TodayScreenProps) {
 
 function TodayContent(props: TodayScreenProps) {
   const customization = props.customization.value;
+  const logoUrl = props.customizationLogoUrl.value;
   // Phones only: on a wider screen the sidebar beside Today already shows it.
   const logo =
-    props.isMobile.value && customization?.logoUrl ? (
+    props.isMobile.value && customization && logoUrl ? (
       <BrandLogo
         customization={customization}
+        logoUrl={logoUrl}
         isMobile
         className="sb-today-header-logo"
-      >
-        <img src={customization.logoUrl} alt="" />
-      </BrandLogo>
+      />
     ) : undefined;
   return (
     <div className="sb-today-content">

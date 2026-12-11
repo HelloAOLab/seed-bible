@@ -121,13 +121,50 @@ function srgbChannelToLinear(channel: number): number {
   return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 }
 
-/** WCAG relative luminance (0-1) of a hex color. */
-function relativeLuminance(hex: string): number {
-  const [r, g, b] = hexToRgb(hex);
+/** WCAG relative luminance (0-1) of an sRGB color. */
+function relativeLuminance([r, g, b]: [number, number, number]): number {
   return (
     0.2126 * srgbChannelToLinear(r) +
     0.7152 * srgbChannelToLinear(g) +
     0.0722 * srgbChannelToLinear(b)
+  );
+}
+
+/** The `[r, g, b]` of a `#rgb`/`#rrggbb` or `rgb()`/`rgba()` color, or null for anything else (a gradient, a named color). */
+function parseRgb(color: string): [number, number, number] | null {
+  const value = color.trim();
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value)) {
+    return hexToRgb(value);
+  }
+  const rgb = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(value);
+  return rgb ? [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] : null;
+}
+
+/**
+ * Whether a background color is dark enough to need light-on-dark content.
+ * The cutoff is where black and white text have equal WCAG contrast against
+ * it. A color this can't read counts as light.
+ */
+export function isDarkBackground(color: string | null | undefined): boolean {
+  const rgb = color ? parseRgb(color) : null;
+  if (!rgb) {
+    return false;
+  }
+  return relativeLuminance(rgb) < 0.179;
+}
+
+/** One of a customization's two logos: its main `logoUrl` or its `darkLogoUrl`. */
+export type CustomizationLogoKind = "main" | "dark";
+
+/** Which of a customization's logos to show: its dark one on a dark background when it has one, else its main one. */
+export function getCustomizationLogoUrl(
+  customization: Pick<SeedBibleCustomization, "logoUrl" | "darkLogoUrl">,
+  onDarkBackground: boolean
+): string | null {
+  return (
+    (onDarkBackground ? customization.darkLogoUrl : null) ||
+    customization.logoUrl ||
+    null
   );
 }
 
@@ -137,8 +174,8 @@ function relativeLuminance(hex: string): number {
  * argument order doesn't matter.
  */
 export function getContrastRatio(hexA: string, hexB: string): number {
-  const luminanceA = relativeLuminance(hexA);
-  const luminanceB = relativeLuminance(hexB);
+  const luminanceA = relativeLuminance(hexToRgb(hexA));
+  const luminanceB = relativeLuminance(hexToRgb(hexB));
   const lighter = Math.max(luminanceA, luminanceB);
   const darker = Math.min(luminanceA, luminanceB);
   return (lighter + 0.05) / (darker + 0.05);
@@ -536,6 +573,7 @@ export const customizationSchema = z
     defaultDarkVariantId: z.string().min(1).optional(),
     defaultVariantId: z.string().min(1),
     logoUrl: z.url().max(1024).optional().nullable(),
+    darkLogoUrl: z.url().max(1024).optional().nullable(),
     // A bad saved address drops just the link, not the whole customization.
     websiteUrl: webUrlSchema.optional().catch(undefined),
     about: brandAboutSchema.optional().catch(undefined),
@@ -715,7 +753,14 @@ export interface SeedBibleCustomization {
    */
   defaultVariantId: string;
 
+  /** The brand's logo. Shown on every theme, unless the theme is dark and `darkLogoUrl` is set. */
   logoUrl?: string | null;
+  /**
+   * A version of the logo made for dark backgrounds, shown in its place
+   * while a dark theme is on screen. Absent means `logoUrl` is used on dark
+   * themes too.
+   */
+  darkLogoUrl?: string | null;
   /** The organization's own website, which the sidebar logo links to. Absent means the logo isn't a link. */
   websiteUrl?: string;
   /** What the brand says about itself, shown when someone taps its logo and on the About page. Absent means nothing to show. */

@@ -516,7 +516,8 @@ export interface AppState {
   /**
    * The active customization's uploaded logo, used as this page's favicon and
    * its `og:image`/`og:image:alt` social-preview image (see entry-ssr.tsx's
-   * `<link rel="icon">` and meta block). Null when no customization is active
+   * `<link rel="icon">` and meta block): its main logo, else its dark-theme
+   * one. Null when no customization is active
    * or the active one hasn't uploaded a logo — either way, the page keeps the
    * defaults already in index.html.
    */
@@ -2778,9 +2779,12 @@ export function createSeedBibleState(
     );
   });
 
-  const customizationLogoUrl = computed<string | null>(
-    () => customizations.activeCustomization.value?.logoUrl ?? null
-  );
+  // Not `activeLogoUrl`: a browser tab or a link preview isn't drawn on the
+  // app's theme, so the main logo is used wherever it's set.
+  const customizationLogoUrl = computed<string | null>(() => {
+    const customization = customizations.activeCustomization.value;
+    return customization?.logoUrl || customization?.darkLogoUrl || null;
+  });
 
   const socialImage = computed<{ url: string; alt: string } | null>(() => {
     const heroImageUrl = sharedPage.value?.heroImageUrl;
@@ -4544,6 +4548,7 @@ export function createSeedBibleState(
       isMobile={isMobile}
       bookmarks={bookmarks.bookmarks}
       customization={customizations.activeCustomization}
+      customizationLogoUrl={customizations.activeLogoUrl}
       onOpenPassage={(target) => openTodayPassage(state, today, target)}
       onOpenBookSelector={openTodayBookSelector}
       onTakeTour={() => tutorial.acceptPrompt()}
