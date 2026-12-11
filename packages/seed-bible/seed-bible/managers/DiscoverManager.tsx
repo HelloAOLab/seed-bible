@@ -229,11 +229,21 @@ export interface DiscoverProviderSearchResults {
   error?: unknown;
 }
 
-/** A verse to scroll the Discover pane's annotations list to once it's open. */
+/**
+ * A note, or the notes on a verse, to scroll the Discover pane's annotations
+ * list to once it's open.
+ */
 export interface DiscoverScrollTarget {
   bookId: string;
   chapterNumber: number;
-  verseNumber: number;
+  /**
+   * The note to show: its thread (the note it answers, when it's a reply) is
+   * scrolled to and flashed. Works for notes on the whole chapter too, which
+   * have no verse. Takes precedence over `verseNumber`.
+   */
+  annotationId?: string;
+  /** The verse whose group of notes is scrolled to and flashed. */
+  verseNumber?: number;
   /**
    * The tab whose panel should act on the target. Set when the target is
    * raised together with a switch to a new tab: the panel is mounted per
@@ -328,10 +338,11 @@ export interface DiscoverManager {
    */
   resolveActualView: (isPlaying: boolean) => DiscoverView;
   /**
-   * Set when an annotated verse number is clicked on desktop; consumed once
-   * by the annotations section to scroll to that verse's group, then cleared.
+   * Set when an annotated verse number is clicked on desktop, or a note is
+   * opened from another screen; consumed once by the annotations section to
+   * scroll to that note or verse group, then cleared.
    */
-  scrollToVerse: Signal<DiscoverScrollTarget | null>;
+  scrollToAnnotation: Signal<DiscoverScrollTarget | null>;
 
   /**
    * The video playing in the reader's inline player, or null when none is.
@@ -473,7 +484,7 @@ export function createDiscoverManager(
   let unregisterSharedContentTypes: (() => void) | null = null;
   const view = signal<DiscoverView>(null);
   const isDiscoverOpen = computed(() => !!view.value);
-  const scrollToVerse = signal<DiscoverScrollTarget | null>(null);
+  const scrollToAnnotation = signal<DiscoverScrollTarget | null>(null);
   const inlineVideo = signal<DiscoverInlineVideo | null>(null);
   const inlineVideoTabId = signal<string | null>(null);
   const inlineVideoPaused = signal(false);
@@ -730,7 +741,7 @@ export function createDiscoverManager(
     view,
     isDiscoverOpen,
     resolveActualView,
-    scrollToVerse,
+    scrollToAnnotation,
 
     inlineVideo,
     inlineVideoTabId,
