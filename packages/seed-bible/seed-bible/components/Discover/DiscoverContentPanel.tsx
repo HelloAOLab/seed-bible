@@ -720,52 +720,54 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
               }
             />
           ))}
-        {(f === "all" || f === "annotations") && showNotes && (
-          <AnnotationsSection
-            tab={tab}
-            annotations={state.annotations}
-            modals={state.modals}
-            toast={state.app.toast}
-            login={state.login}
-            friends={state.friends}
-            tabs={state.tabs}
-            discover={state.discover}
-            panes={state.panes}
-            onReferenceClick={state.app.openVerseReference}
-          />
-        )}
-
-        {(f === "all" || f === "friends-playlists") && hasFriendPlaylists && (
-          <FriendPlaylistsSection
-            friends={state.friends}
-            playlists={state.playlists}
-            modals={state.modals}
-            app={state.app}
-          />
-        )}
-
-        {(f === "all" || f === "cross-references") && (
-          <CrossReferencesSection tab={tab} />
-        )}
-
-        {(f === "all" || f === "study-notes") && (
-          <StudyNotesSection tab={tab} />
-        )}
-
-        {(f === "all" || f === "content") && (
-          <ContentSection tab={tab} contentTypes={contentTypes} />
-        )}
-
-        {typesWithResults.map((definition) =>
-          f === `type:${definition.id}` ||
-          (f === "all" && !definition.hiddenByDefault) ? (
-            <ContentTypeSection
-              key={definition.id}
+        <div className="sb-dcp-sections">
+          {(f === "all" || f === "annotations") && showNotes && (
+            <AnnotationsSection
               tab={tab}
-              definition={definition}
+              annotations={state.annotations}
+              modals={state.modals}
+              toast={state.app.toast}
+              login={state.login}
+              friends={state.friends}
+              tabs={state.tabs}
+              discover={state.discover}
+              panes={state.panes}
+              onReferenceClick={state.app.openVerseReference}
             />
-          ) : null
-        )}
+          )}
+
+          {(f === "all" || f === "friends-playlists") && hasFriendPlaylists && (
+            <FriendPlaylistsSection
+              friends={state.friends}
+              playlists={state.playlists}
+              modals={state.modals}
+              app={state.app}
+            />
+          )}
+
+          {(f === "all" || f === "cross-references") && (
+            <CrossReferencesSection tab={tab} />
+          )}
+
+          {(f === "all" || f === "study-notes") && (
+            <StudyNotesSection tab={tab} />
+          )}
+
+          {(f === "all" || f === "content") && (
+            <ContentSection tab={tab} contentTypes={contentTypes} />
+          )}
+
+          {typesWithResults.map((definition) =>
+            f === `type:${definition.id}` ||
+            (f === "all" && !definition.hiddenByDefault) ? (
+              <ContentTypeSection
+                key={definition.id}
+                tab={tab}
+                definition={definition}
+              />
+            ) : null
+          )}
+        </div>
 
         {f === "all" &&
           isDiscovering &&
