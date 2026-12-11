@@ -136,6 +136,31 @@ describe("dataset files kept on the device", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("keeps any other dataset file, read by its path or by URL", async () => {
+    const geojson = "https://other.example/Erech.geojson";
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(
+        url === geojson
+          ? createResponse({ type: "Feature" })
+          : url === `${EXAMPLE_API_ENDPOINT}/api/d/theographic/people/a.json`
+            ? createResponse({ person: { id: "a" } })
+            : createResponse(null, 404, "Not Found")
+      )
+    );
+    const store = createInMemoryDatasetStore();
+    await visit(store).getDatasetFile("/api/d/theographic/people/a.json");
+    await visit(store).getDatasetFile(geojson);
+    goOffline();
+
+    // The same file whether its path is written with a leading slash or not.
+    expect(
+      await visit(store).getDatasetFile("api/d/theographic/people/a.json")
+    ).toEqual({ person: { id: "a" } });
+    expect(await visit(store).getDatasetFile(geojson)).toEqual({
+      type: "Feature",
+    });
+  });
+
   it("downloads a file again once the kept copy has expired", async () => {
     serve({ [CHAPTER_PATH]: chapter("In") });
     const store = createInMemoryDatasetStore();

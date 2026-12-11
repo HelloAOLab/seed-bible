@@ -10,18 +10,14 @@ import type {
   BookId,
   VerseRef,
 } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
-import type {
-  Dataset,
-  TranslationBookChapter,
-} from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
+import {
+  ApiRequestError,
+  type Dataset,
+  type TranslationBookChapter,
+} from "seed-bible/managers";
 import type { ModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import type { PanesManager } from "@packages/seed-bible/seed-bible/managers/PanesManager";
 import type { ReadonlySignal } from "@preact/signals";
-import {
-  createDatabaseConnection,
-  requestToPromise,
-  transactionToPromise,
-} from "@packages/seed-bible/seed-bible/managers/indexedDbUtils";
 import { extractContentText } from "@packages/seed-bible/seed-bible/managers/ChapterText";
 import { TheographicEntityCard } from "./TheographicEntityCard";
 import { createIsPlaceOpen, createOpenPlace, type PlaceLocations } from "./map";
@@ -32,12 +28,10 @@ import {
 } from "./contentTypes";
 
 /* ------------------------------------------------------------------ *
- * The Theographic dataset's wire format, and how we read it.
+ * The Theographic dataset's wire format.
  *
- * Kept here rather than on `FreeUseBibleAPI` because none of it is shared:
- * only this provider reads the dataset, and the caching it wants (persisted
- * to disk, since the data never changes per reader) is different from the
- * per-session response cache the translation client keeps.
+ * Kept here rather than on `FreeUseBibleAPI` because only this provider reads
+ * the dataset.
  * ------------------------------------------------------------------ */
 
 /** The dataset ID the people/places/events data is published under. */
@@ -174,176 +168,20 @@ export interface TheographicEventDetail {
 }
 
 /* ------------------------------------------------------------------ *
- * On-device cache.
- *
- * The dataset is read-only reference data, so once a record has been fetched
- * there is no reason to ask for it again. Caching it in IndexedDB means
- * revisiting a chapter costs nothing, and the people/places/events lists keep
- * working offline.
- *
- * Records are keyed by their API path, which is what the dataset itself uses
- * to address them (`/api/d/theographic/GEN/1.json`), so a cache key never has
- * to be derived twice. The client below goes through {@link TheographicStore}
- * rather than touching IndexedDB directly, which is what lets tests swap in an
- * in-memory one.
- * ------------------------------------------------------------------ */
-
-export const THEOGRAPHIC_DB_NAME = "seed-bible-theographic";
-export const THEOGRAPHIC_DB_VERSION = 1;
-
-const RECORDS_STORE = "records";
-
-/**
- * How long a cached record is served before it is fetched again.
- *
- * The data is effectively static, but it does receive corrections, and the API
- * itself only promises freshness for a day (`Cache-Control: max-age=86400`).
- * Thirty days keeps the cache genuinely useful while still letting a fix reach
- * readers without anyone clearing storage.
- */
-export const THEOGRAPHIC_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-
-/**
- * How long a "this chapter doesn't exist" answer is remembered: the API's own
- * one day, so a chapter the dataset gains shows up by the next day.
- */
-export const THEOGRAPHIC_NOT_FOUND_TTL_MS = 24 * 60 * 60 * 1000;
-
-/**
- * What the cache holds for one path: the record itself, or the fact that
- * there is nothing there.
- */
-export interface CachedRecord {
-  value?: unknown;
-  /**
-   * Set when `value` is absent. "too-large" only comes from older versions,
-   * which capped a file's size for the old map; it's read as a miss, so the
-   * file is fetched again.
-   */
-  outcome?: "not-found" | "too-large";
-  fetchedAtMs: number;
-}
-
-interface StoredRecord extends CachedRecord {
-  /** The path this record was fetched from. */
-  key: string;
-}
-
-export interface TheographicStore {
-  /** The cached record for a path, however old, or null when there is none. */
-  get(key: string): Promise<CachedRecord | null>;
-
-  put(key: string, record: CachedRecord): Promise<void>;
-
-  /** Deletes every record fetched before `cutoffMs`. */
-  prune(cutoffMs: number): Promise<void>;
-
-  /** Drops everything. Exposed for tests and for a future "clear data" action. */
-  clear(): Promise<void>;
-}
-
-/**
- * Creates the IndexedDB-backed cache.
- *
- * Returns null when IndexedDB is unavailable — during server-side rendering,
- * and in browsers that block storage (private windows in some browsers, or a
- * sandboxed iframe). Callers treat null as "no cache here" and fetch every
- * time, rather than failing.
- */
-export function createIndexedDbTheographicStore(): TheographicStore | null {
-  if (typeof indexedDB === "undefined") {
-    return null;
-  }
-
-  const connection = createDatabaseConnection(
-    THEOGRAPHIC_DB_NAME,
-    THEOGRAPHIC_DB_VERSION,
-    (database) => {
-      if (!database.objectStoreNames.contains(RECORDS_STORE)) {
-        database.createObjectStore(RECORDS_STORE, { keyPath: "key" });
-      }
-    }
-  );
-
-  return {
-    async get(key: string): Promise<CachedRecord | null> {
-      const transaction = await connection.transaction(
-        RECORDS_STORE,
-        "readonly"
-      );
-      const record = await requestToPromise<StoredRecord | undefined>(
-        transaction.objectStore(RECORDS_STORE).get(key)
-      );
-      return record ?? null;
-    },
-
-    async put(key: string, record: CachedRecord): Promise<void> {
-      const transaction = await connection.transaction(
-        RECORDS_STORE,
-        "readwrite"
-      );
-      transaction
-        .objectStore(RECORDS_STORE)
-        .put({ ...record, key } satisfies StoredRecord);
-      await transactionToPromise(transaction);
-    },
-
-    async prune(cutoffMs: number): Promise<void> {
-      const transaction = await connection.transaction(
-        RECORDS_STORE,
-        "readwrite"
-      );
-      const cursorRequest = transaction.objectStore(RECORDS_STORE).openCursor();
-      cursorRequest.onsuccess = () => {
-        const cursor = cursorRequest.result;
-        if (!cursor) {
-          return;
-        }
-        if ((cursor.value as StoredRecord).fetchedAtMs < cutoffMs) {
-          cursor.delete();
-        }
-        cursor.continue();
-      };
-      await transactionToPromise(transaction);
-    },
-
-    async clear(): Promise<void> {
-      const transaction = await connection.transaction(
-        RECORDS_STORE,
-        "readwrite"
-      );
-      transaction.objectStore(RECORDS_STORE).clear();
-      await transactionToPromise(transaction);
-    },
-  };
-}
-
-/* ------------------------------------------------------------------ *
  * Reading the dataset.
+ *
+ * Every file goes through the app's `BibleDataManager`, which keeps what it
+ * downloads on the device (see `OfflineDatasetStore`), so revisiting a chapter
+ * costs nothing and the people/places/events lists keep working offline.
  * ------------------------------------------------------------------ */
 
 /**
- * A request the client couldn't answer with data. Callers branch on `reason`:
- * "not-found" is the dataset's normal answer for a chapter it has nothing
- * for.
+ * Where this extension kept the dataset before it moved to the app's shared
+ * store. Deleted on install, so it doesn't stay on readers' devices.
  */
-export class TheographicRequestError extends Error {
-  constructor(
-    readonly url: string,
-    readonly reason: "not-found" | "failed",
-    readonly status: number | null = null,
-    detail = ""
-  ) {
-    super(
-      `Failed request to ${url}.` +
-        (status != null ? ` Status: ${status}` : "") +
-        (detail ? ` ${detail}` : "")
-    );
-    this.name = "TheographicRequestError";
-  }
-}
+export const LEGACY_THEOGRAPHIC_DB_NAME = "seed-bible-theographic";
 
-/** Reads the dataset, preferring the on-device cache over the network. */
+/** Reads the dataset through the app's on-device store. */
 export interface TheographicClient {
   getChapter(
     book: string,
@@ -352,13 +190,13 @@ export interface TheographicClient {
   /** Follows an entry's `apiLink` to its full record. */
   getEntity<T>(apiLink: string): Promise<T>;
   /**
-   * Any other JSON file, by absolute URL, through the same cache: the
-   * known places' GeoJSON files.
+   * Any other JSON file, by absolute URL, kept the same way: the known
+   * places' GeoJSON files.
    */
   getResource<T>(url: string): Promise<T>;
 }
 
-/** The path one chapter of the dataset lives at. Doubles as its cache key. */
+/** The path one chapter of the dataset lives at. */
 export function theographicChapterPath(
   book: string,
   chapter: number | string
@@ -368,122 +206,24 @@ export function theographicChapterPath(
   )}/${encodeURIComponent(String(chapter))}.json`;
 }
 
-function isFresh(record: CachedRecord, nowMs: number): boolean {
-  const ttl =
-    record.outcome === "not-found"
-      ? THEOGRAPHIC_NOT_FOUND_TTL_MS
-      : THEOGRAPHIC_CACHE_TTL_MS;
-  return nowMs - record.fetchedAtMs <= ttl;
+/**
+ * Whether the API answered "no such file", live or remembered: for a chapter,
+ * the dataset's normal answer when it names no one there.
+ */
+export function isTheographicNotFound(error: unknown): boolean {
+  return error instanceof ApiRequestError && error.status === 404;
 }
 
-/**
- * Reads the Theographic dataset from `endpoint`, keeping what it fetches.
- *
- * Three layers, cheapest first: an in-flight map so simultaneous callers share
- * one request (a chapter with forty places asks for forty records at once),
- * then `store` — IndexedDB, so the data survives a reload — then the network.
- *
- * A cache read or write that throws is ignored rather than surfaced: storage
- * can be blocked or full, and reference data is never worth failing a render
- * over.
- */
 export function createTheographicClient(
-  endpoint: string,
-  store: TheographicStore | null
+  data: Pick<BibleDataManager, "getDatasetFile">
 ): TheographicClient {
-  const inFlight = new Map<string, Promise<unknown>>();
-  let hasPruned = false;
-
-  const remember = async (
-    path: string,
-    record: Omit<CachedRecord, "fetchedAtMs">
-  ) => {
-    try {
-      await store?.put(path, { ...record, fetchedAtMs: Date.now() });
-    } catch {
-      // A cache that won't accept writes still serves reads fine.
-    }
-  };
-
-  const fromCache = async (
-    path: string,
-    url: string
-  ): Promise<{ value: unknown } | null> => {
-    let cached: CachedRecord | null;
-    try {
-      cached = (await store?.get(path)) ?? null;
-    } catch {
-      return null;
-    }
-    if (!cached || !isFresh(cached, Date.now())) {
-      return null;
-    }
-    if (cached.outcome === "not-found") {
-      throw new TheographicRequestError(url, "not-found", 404);
-    }
-    if (cached.outcome === "too-large") {
-      return null;
-    }
-    return { value: cached.value };
-  };
-
-  const fetchAndRemember = async (
-    path: string,
-    url: string
-  ): Promise<unknown> => {
-    const response = await fetch(url);
-    if (response.status === 404) {
-      await remember(path, { outcome: "not-found" });
-      throw new TheographicRequestError(url, "not-found", 404);
-    }
-    if (response.status < 200 || response.status >= 300) {
-      throw new TheographicRequestError(
-        url,
-        "failed",
-        response.status,
-        response.statusText
-      );
-    }
-
-    const value: unknown = JSON.parse(await response.text());
-    await remember(path, { value });
-    return value;
-  };
-
-  const read = async <T,>(path: string): Promise<T> => {
-    if (store && !hasPruned) {
-      // Expired records are otherwise only replaced when revisited, so the
-      // ones that never are would stay on the device for good.
-      hasPruned = true;
-      void store
-        .prune(Date.now() - THEOGRAPHIC_CACHE_TTL_MS)
-        .catch(() => undefined);
-    }
-
-    const pending = inFlight.get(path);
-    if (pending) {
-      return (await pending) as T;
-    }
-
-    const url = new URL(path, endpoint).href;
-    const request = (async () => {
-      const cached = await fromCache(path, url);
-      return cached ? cached.value : fetchAndRemember(path, url);
-    })();
-
-    inFlight.set(path, request);
-    try {
-      return (await request) as T;
-    } finally {
-      inFlight.delete(path);
-    }
-  };
-
   return {
     getChapter: (book, chapter) =>
-      read<TheographicBookChapter>(theographicChapterPath(book, chapter)),
-    getEntity: <T,>(apiLink: string) => read<T>(apiLink),
-    getResource: <T,>(url: string) => read<T>(url),
+      data.getDatasetFile<TheographicBookChapter>(
+        theographicChapterPath(book, chapter)
+      ),
+    getEntity: <T,>(apiLink: string) => data.getDatasetFile<T>(apiLink),
+    getResource: <T,>(url: string) => data.getDatasetFile<T>(url),
   };
 }
 
@@ -723,14 +463,11 @@ export function createTheographicDiscoverProvider(
       try {
         data = await deps.client.getChapter(context.book, context.chapter);
       } catch (error) {
-        const isNotFound =
-          error instanceof TheographicRequestError &&
-          error.reason === "not-found";
         // A chapter the dataset has nothing for is a real empty answer.
         // Anything else has to reject: DiscoverManager caches a resolved []
         // for the session, so an offline blip would hide these cards until
         // reload. A rejection is dropped and the next visit tries again.
-        if (isNotFound) {
+        if (isTheographicNotFound(error)) {
           return [];
         }
         if (!hasWarned) {

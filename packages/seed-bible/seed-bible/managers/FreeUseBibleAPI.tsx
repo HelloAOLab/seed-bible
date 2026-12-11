@@ -1533,6 +1533,12 @@ function chapterPath(
 export interface ApiRequestOptions {
   signal?: AbortSignal;
   refresh?: boolean;
+  /**
+   * Pass false for a bulk read (a whole dataset downloaded for offline use)
+   * whose responses shouldn't stay in this client's memory for the session.
+   * Such a request isn't shared with other callers asking at the same time.
+   */
+  keepInMemory?: boolean;
 }
 
 /** A cache of in-flight or settled promises keyed by string. */
@@ -1971,6 +1977,19 @@ export class FreeUseBibleAPI {
   }
 
   /**
+   * Gets any JSON file of a dataset by its path, as a dataset's own links give
+   * it ("/api/d/theographic/people/aaron_1.json"), or by full URL for a file
+   * it points to on another site.
+   */
+  async getDatasetFile<T>(
+    path: string,
+    endpoint?: string,
+    options?: ApiRequestOptions
+  ): Promise<T> {
+    return this._getJson<T>(path, endpoint, options);
+  }
+
+  /**
    * Gets every verse in a dataset whose verses have categories, such as
    * "verse-of-the-day".
    */
@@ -2032,6 +2051,10 @@ export class FreeUseBibleAPI {
     const existing = this._responseCache.get(url) as Promise<T> | undefined;
     if (existing) {
       return this._subscribeToRequest(url, existing, options?.signal);
+    }
+
+    if (options?.keepInMemory === false) {
+      return this._fetchJsonOnce<T>(url, options.signal);
     }
 
     const shared = this._sharedCache?.get(url) as Promise<T> | undefined;
@@ -2189,6 +2212,17 @@ export class FreeUseBibleAPI {
         }
       );
     });
+  }
+
+  private async _fetchJsonOnce<T>(
+    url: string,
+    signal?: AbortSignal
+  ): Promise<T> {
+    const response = await fetch(url, { signal });
+    if (response.status < 200 || response.status >= 300) {
+      throw new ApiRequestError(url, response.status, response.statusText);
+    }
+    return (await response.json()) as T;
   }
 
   private _abortError(): DOMException {

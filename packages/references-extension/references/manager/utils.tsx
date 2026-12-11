@@ -1,28 +1,21 @@
-import axios from "axios";
-import {
-  createDatabaseConnection,
-  requestToPromise,
-  transactionToPromise,
-  type DatabaseConnection,
-} from "@packages/seed-bible/seed-bible/managers/indexedDbUtils";
 import type { BibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
+import type { ApiRequestOptions } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type {
-  BookReference,
-  CacheEntry,
   ChapterId,
   ChapterReferences,
   CrossReference,
   DownloadSummary,
   ReferenceSection,
   ReferenceVerseText,
-  VerseReferences,
 } from "./interfaces";
 
-const REFERENCES_BASE_URL = "https://vmfnri.helloao.org/api/d/open-cross-ref";
+export const REFERENCES_DATASET_ID = "open-cross-ref";
 
-const REFERENCES_DB_NAME = "seed-bible-references";
-const REFERENCES_DB_VERSION = 3;
-const REFERENCES_STORE = "chapterReferences";
+/**
+ * Where this extension kept chapters before it moved to the app's shared
+ * store. Deleted on install, so it doesn't stay on readers' devices.
+ */
+export const LEGACY_REFERENCES_DB_NAME = "seed-bible-references";
 
 /**
  * How many chapters a full download fetches at a time. Asking for all ~1,200 at
@@ -31,96 +24,35 @@ const REFERENCES_STORE = "chapterReferences";
  */
 const DOWNLOAD_CONCURRENCY = 20;
 
-const chapterReferencesKey = (bookId: string, chapter: number) =>
-  `references.${bookId}.${chapter}`;
+/** The app's dataset reads this extension makes. */
+export type ReferencesSource = Pick<
+  BibleDataManager,
+  "getDatasetBooks" | "getDatasetBookChapter"
+>;
 
-let connection: DatabaseConnection | null = null;
-
-const referencesConnection = (): DatabaseConnection | null => {
-  if (typeof indexedDB === "undefined") {
-    return null;
-  }
-
-  connection ??= createDatabaseConnection(
-    REFERENCES_DB_NAME,
-    REFERENCES_DB_VERSION,
-    (database) => {
-      if (database.objectStoreNames.contains(REFERENCES_STORE)) {
-        database.deleteObjectStore(REFERENCES_STORE);
-      }
-      database.createObjectStore(REFERENCES_STORE, { keyPath: "key" });
-    }
-  );
-  return connection;
-};
-
-const saveInIndexedDB = async (key: string, data: unknown): Promise<void> => {
-  const references = referencesConnection();
-  if (!references) {
-    return;
-  }
-
-  const entry: CacheEntry = { key, data };
-  const transaction = await references.transaction(
-    REFERENCES_STORE,
-    "readwrite"
-  );
-  transaction.objectStore(REFERENCES_STORE).put(entry);
-  await transactionToPromise(transaction);
-};
-
-const getFromIndexedDB = async <T,>(key: string): Promise<T | null> => {
-  const references = referencesConnection();
-  if (!references) {
-    return null;
-  }
-
-  const transaction = await references.transaction(
-    REFERENCES_STORE,
-    "readonly"
-  );
-  const entry = (await requestToPromise(
-    transaction.objectStore(REFERENCES_STORE).get(key)
-  )) as CacheEntry | undefined;
-
-  return entry ? (entry.data as T) : null;
-};
-
+/**
+ * One chapter's cross-references. The app keeps the chapter on the device
+ * (see `OfflineDatasetStore`), so a chapter read before opens without the
+ * network, and a correction to the dataset still arrives within a month.
+ */
 export const GetReferences = async (
-  props: ChapterId
+  data: ReferencesSource,
+  props: ChapterId,
+  options?: ApiRequestOptions
 ): Promise<ChapterReferences> => {
   const { bookId, chapter } = props;
-  const cacheKey = chapterReferencesKey(bookId, chapter);
+  const response = await data.getDatasetBookChapter(
+    REFERENCES_DATASET_ID,
+    bookId,
+    chapter,
+    options
+  );
 
-  try {
-    const cached = await getFromIndexedDB<ChapterReferences>(cacheKey);
-    if (cached) {
-      return cached;
-    }
-  } catch (error) {
-    console.warn("Could not read references from IndexedDB", error);
-  }
-
-  const referenceUrl = `${REFERENCES_BASE_URL}/${bookId}/${chapter}.json`;
-
-  const referenceReq = await axios.get(referenceUrl);
-
-  const content: VerseReferences[] = [
-    ...(referenceReq.data?.chapter?.content ?? []),
-  ];
-  const chapterReferences: ChapterReferences = {
+  return {
     book: bookId,
     chapter,
-    references: content,
+    references: [...(response.chapter?.content ?? [])],
   };
-
-  try {
-    await saveInIndexedDB(cacheKey, chapterReferences);
-  } catch (error) {
-    console.warn("Could not save references to IndexedDB", error);
-  }
-
-  return chapterReferences;
 };
 
 /**
@@ -128,13 +60,16 @@ export const GetReferences = async (
  * chapter at a time, so this is a chapter fetch plus a lookup — following a
  * reference into a chapter already on the device costs nothing.
  */
-export const getVerseReferences = async (props: {
-  bookId: string;
-  chapter: number;
-  verse: number;
-}): Promise<CrossReference[]> => {
+export const getVerseReferences = async (
+  data: ReferencesSource,
+  props: {
+    bookId: string;
+    chapter: number;
+    verse: number;
+  }
+): Promise<CrossReference[]> => {
   const { bookId, chapter, verse } = props;
-  const chapterReferences = await GetReferences({ bookId, chapter });
+  const chapterReferences = await GetReferences(data, { bookId, chapter });
   return (
     chapterReferences.references.find((entry) => entry.verse === verse)
       ?.references ?? []
@@ -381,13 +316,12 @@ export function buildBookNames(
 /**
  * What one stored cross-reference costs on disk, in bytes.
  *
- * Nothing reports the dataset's size ahead of time, so this is measured: 42
- * chapters sampled across all 66 books, sized as the JSON the cache actually
- * stores, came to 53.8 and 54.1 bytes per reference in two independent
- * samples. At the dataset's ~345,000 references that puts a full download
- * near 18 MB.
+ * Nothing reports the dataset's size ahead of time, so this is measured: the
+ * middle chapter of each of the 66 books, sized as the JSON the app's dataset
+ * store keeps (the whole API file), came to 59.0 bytes per reference. At the
+ * dataset's ~345,000 references that puts a full download near 19 MB.
  */
-const BYTES_PER_REFERENCE_ESTIMATE = 54;
+const BYTES_PER_REFERENCE_ESTIMATE = 59;
 
 /** The dataset's shape, as `books.json` describes it. */
 export interface ReferenceDatasetIndex {
@@ -398,36 +332,41 @@ export interface ReferenceDatasetIndex {
 }
 
 /** Reads `books.json` and expands it into the work a full download involves. */
-export const loadReferenceDatasetIndex =
-  async (): Promise<ReferenceDatasetIndex> => {
-    const response = await axios.get(`${REFERENCES_BASE_URL}/books.json`);
-    const books: BookReference[] = response.data?.books ?? [];
+export const loadReferenceDatasetIndex = async (
+  data: ReferencesSource
+): Promise<ReferenceDatasetIndex> => {
+  const books = (await data.getDatasetBooks(REFERENCES_DATASET_ID)).books ?? [];
 
-    return {
-      chapters: books.flatMap((book) =>
-        Array.from({ length: book.numberOfChapters }, (_, index) => ({
-          bookId: book.id,
-          chapter: index + 1,
-        }))
-      ),
-      referenceCount: books.reduce(
-        (total, book) => total + (book.totalNumberOfReferences ?? 0),
-        0
-      ),
-    };
+  return {
+    chapters: books.flatMap((book) =>
+      Array.from({ length: book.numberOfChapters }, (_, index) => ({
+        bookId: book.id,
+        chapter: index + 1,
+      }))
+    ),
+    referenceCount: books.reduce(
+      (total, book) => total + (book.totalNumberOfReferences ?? 0),
+      0
+    ),
   };
+};
 
 /** Roughly what a full download will take up on the device, in bytes. */
 export const estimateReferencesSizeBytes = (referenceCount: number): number =>
   referenceCount * BYTES_PER_REFERENCE_ESTIMATE;
 
 /**
- * Fills the cache with the whole cross-reference dataset, so references work
- * with no network. One chapter failing doesn't stop the rest — the count of
- * what didn't make it comes back in the summary.
+ * Fills the app's dataset store with the whole cross-reference dataset, so
+ * references work with no network. Like every saved dataset file, a chapter
+ * is fetched again after a month when online, and kept as the offline answer
+ * for a year after that. Chapters already saved and still fresh cost no
+ * request. One chapter failing doesn't stop the rest — the count of what
+ * didn't make it comes back in the summary.
  */
-export const downloadReferences = async (): Promise<DownloadSummary> => {
-  const { chapters } = await loadReferenceDatasetIndex();
+export const downloadReferences = async (
+  data: ReferencesSource
+): Promise<DownloadSummary> => {
+  const { chapters } = await loadReferenceDatasetIndex(data);
   const total = chapters.length;
 
   let nextIndex = 0;
@@ -442,7 +381,8 @@ export const downloadReferences = async (): Promise<DownloadSummary> => {
       }
 
       try {
-        await GetReferences(chapter);
+        // The whole dataset would otherwise also stay in memory until reload.
+        await GetReferences(data, chapter, { keepInMemory: false });
         downloaded += 1;
       } catch (error) {
         failed += 1;

@@ -70,6 +70,19 @@ describe("initTheographicExtension", () => {
     ]);
   });
 
+  it("deletes the database it used before the app's shared dataset store", () => {
+    const deleteDatabase = vi.fn(() => ({}));
+    vi.stubGlobal("indexedDB", { deleteDatabase });
+
+    try {
+      install();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(deleteDatabase).toHaveBeenCalledWith("seed-bible-theographic");
+  });
+
   it("takes its types and provider with it when uninstalled", () => {
     const discover = install();
 

@@ -7,8 +7,9 @@ import {
   getPlaceGeoJsonUrl,
   toMapGeoJson,
 } from "@seed-bible/bible-locations";
+import { deleteDatabase } from "@packages/seed-bible/seed-bible/managers/indexedDbUtils";
 import {
-  createIndexedDbTheographicStore,
+  LEGACY_THEOGRAPHIC_DB_NAME,
   createTheographicClient,
   createTheographicDiscoverProvider,
   type ReferenceOrigin,
@@ -53,14 +54,13 @@ export default function initTheographicExtension() {
   registerExtension({
     id: THEOGRAPHIC_EXTENSION_ID,
     init: function* (context: SeedBibleState) {
+      void deleteDatabase(LEGACY_THEOGRAPHIC_DB_NAME).catch(() => undefined);
+
       yield context.discover.retainSharedContentTypes();
 
       yield context.discover.registerDiscoverProvider(
         createTheographicDiscoverProvider({
-          client: createTheographicClient(
-            context.bibleData.api.endpoint,
-            createIndexedDbTheographicStore()
-          ),
+          client: createTheographicClient(context.bibleData),
           data: context.bibleData,
           onReferenceClick: (ref, origin) =>
             openInSameTab(context, ref, origin),

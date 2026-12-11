@@ -5,17 +5,16 @@ import { createModalManager } from "@packages/seed-bible/seed-bible/managers/Mod
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 
-vi.mock("axios", () => ({
-  default: { get: vi.fn() },
-}));
-
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../seed-bible/testUtils/mockI18n");
   return mockI18nManager();
 });
 
-const axios = (await import("axios")).default;
-const get = vi.mocked(axios.get);
+const {
+  createDatasetReads,
+  network: get,
+  stubNetwork,
+} = await import("./referencesTestState");
 
 const { mockI18nTranslations, mockTranslate, resetMockI18n } =
   await import("../seed-bible/testUtils/mockI18n");
@@ -27,12 +26,7 @@ const { offerReferenceDownload } =
 
 /** One book, one chapter, so a full download is a single request. */
 const ONE_CHAPTER_DATASET = {
-  data: {
-    books: [
-      { id: "GEN", numberOfChapters: 1, totalNumberOfReferences: 344_799 },
-    ],
-  },
-  status: 200,
+  books: [{ id: "GEN", numberOfChapters: 1, totalNumberOfReferences: 344_799 }],
 };
 
 function translation(overrides: Partial<Translation> = {}): Translation {
@@ -75,6 +69,7 @@ function createTestState(options?: {
       }),
     },
     bibleData: {
+      ...createDatasetReads(),
       offline: {
         supported: options?.offlineSupported ?? true,
         isDownloaded: (id: string) => downloaded.has(id),
@@ -136,12 +131,16 @@ function setOnline(online: boolean): void {
 }
 
 beforeEach(() => {
-  get.mockReset();
+  stubNetwork();
   get.mockResolvedValue(ONE_CHAPTER_DATASET);
   window.localStorage.clear();
   setOnline(true);
   document.body.innerHTML = "";
   resetMockI18n();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 /** Renders the offer as it reads once the shipped English is loaded. */
@@ -255,8 +254,8 @@ describe("what the offer says", () => {
 
     await waitForCondition(() => !!container.textContent?.includes("About"));
 
-    // 344,799 references ≈ 17.8 MB; 31,102 verses ≈ 7.1 MB.
-    expect(container.textContent).toContain("17.8 MB of cross-references");
+    // 344,799 references ≈ 19.4 MB; 31,102 verses ≈ 7.1 MB.
+    expect(container.textContent).toContain("19.4 MB of cross-references");
     expect(container.textContent).toContain("7.1 MB for WEB");
   });
 
@@ -378,18 +377,15 @@ describe("accepting the offer", () => {
     get.mockImplementation(async (url: string) => {
       if (url.endsWith("/books.json")) {
         return {
-          data: {
-            books: [
-              { id: "GEN", numberOfChapters: 2, totalNumberOfReferences: 10 },
-            ],
-          },
-          status: 200,
+          books: [
+            { id: "GEN", numberOfChapters: 2, totalNumberOfReferences: 10 },
+          ],
         };
       }
       if (url.endsWith("/GEN/2.json")) {
         throw new Error("500");
       }
-      return { data: { chapter: { content: [] } }, status: 200 };
+      return { chapter: { content: [] } };
     });
 
     const { state, toasts } = createTestState({ translation: null });
@@ -405,10 +401,12 @@ describe("accepting the offer", () => {
   });
 
   it("says so when the download can't start at all", async () => {
+    // Cut before the offer opens: the list of chapters it loads for the size
+    // would otherwise be reused by the download.
+    get.mockRejectedValue(new Error("no network"));
     const { state, toasts } = createTestState({ translation: null });
     offerReferenceDownload(state);
     const container = renderOffer(state);
-    get.mockRejectedValue(new Error("no network"));
 
     clickButton(container, "Download");
     await waitForCondition(() => toasts.length > 1);

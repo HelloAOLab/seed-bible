@@ -1,50 +1,78 @@
+import type { Mock } from "vitest";
 import {
   createTheographicClient,
-  THEOGRAPHIC_CACHE_TTL_MS,
-  THEOGRAPHIC_NOT_FOUND_TTL_MS,
-  TheographicRequestError,
-  type TheographicStore,
+  isTheographicNotFound,
 } from "@packages/theographic-extension/ext_theographic/provider";
-import type { Mock } from "vitest";
-import { createInMemoryTheographicStore } from "./memoryStore";
+import { createBibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
+import { FreeUseBibleAPI } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
+import {
+  DATASET_CACHE_TTL_MS,
+  DATASET_DB_OPEN_TIMEOUT_MS,
+  DATASET_NOT_FOUND_TTL_MS,
+  createInMemoryDatasetStore,
+  type OfflineDatasetStore,
+} from "@packages/seed-bible/seed-bible/managers/OfflineDatasetStore";
+import { createResponse } from "../seed-bible/managers/testUtils/mockBibleApiData";
 
-const ENDPOINT = "https://bible.helloao.org/";
-const CHAPTER_PATH = "/api/d/theographic/GEN/1.json";
+const ENDPOINT = "https://bible.example/";
+const CHAPTER_URL = "https://bible.example/api/d/theographic/GEN/1.json";
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 let fetchMock: Mock;
-let originalFetch: typeof globalThis.fetch;
-
-beforeAll(() => {
-  originalFetch = globalThis.fetch;
-});
+const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
-  fetchMock = vi.fn();
+  fetchMock = vi.fn(() => Promise.reject(new Error("No network in tests")));
   globalThis.fetch = fetchMock;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-01T00:00:00Z"));
 });
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
-function respond(status: number, statusText: string, body: string) {
-  return { status, statusText, text: () => Promise.resolve(body) };
+/** Answers the URLs given; every other URL is a 404, like the real API. */
+function serve(files: Record<string, unknown>) {
+  fetchMock.mockImplementation((url: string) =>
+    Promise.resolve(
+      url in files
+        ? createResponse(files[url])
+        : createResponse(null, 404, "Not Found")
+    )
+  );
 }
 
-function ok<T>(payload: T) {
-  return respond(200, "OK", JSON.stringify(payload));
+function goOffline() {
+  fetchMock.mockImplementation(() =>
+    Promise.reject(new TypeError("Failed to fetch"))
+  );
 }
 
-function notFound() {
-  return respond(404, "Not Found", "");
+function chapter(name: string) {
+  return {
+    chapter: {
+      number: 1,
+      people: [{ id: name, name, apiLink: "", verses: [1] }],
+      places: [],
+      events: [],
+    },
+  };
 }
 
-function serverError() {
-  return respond(500, "Server Error", "");
+/**
+ * The extension as one page load sees it: a fresh app data manager, so
+ * nothing is remembered in memory from an earlier "visit", over `store`.
+ */
+function visit(store: OfflineDatasetStore | null) {
+  return createTheographicClient(
+    createBibleDataManager(new FreeUseBibleAPI(ENDPOINT), {
+      datasetStore: store,
+    })
+  );
 }
-
-const CHAPTER = { chapter: { number: 1, people: [], places: [], events: [] } };
 
 async function rejection(promise: Promise<unknown>) {
   try {
@@ -56,73 +84,64 @@ async function rejection(promise: Promise<unknown>) {
 }
 
 describe("createTheographicClient", () => {
-  it("fetches a chapter from the dataset path", async () => {
-    fetchMock.mockResolvedValue(ok(CHAPTER));
-    const client = createTheographicClient(ENDPOINT, null);
+  it("reads a chapter from the app's configured endpoint", async () => {
+    serve({ [CHAPTER_URL]: chapter("Adam") });
 
-    await expect(client.getChapter("GEN", 1)).resolves.toEqual(CHAPTER);
-    expect(fetchMock).toHaveBeenCalledWith(
-      "https://bible.helloao.org/api/d/theographic/GEN/1.json"
+    await expect(visit(null).getChapter("GEN", 1)).resolves.toEqual(
+      chapter("Adam")
     );
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(CHAPTER_URL);
   });
 
   it("encodes the book and chapter", async () => {
-    fetchMock.mockResolvedValue(ok(CHAPTER));
-    const client = createTheographicClient(ENDPOINT, null);
+    serve({});
 
-    await client.getChapter("1 John", "1:2");
+    await rejection(visit(null).getChapter("1 John", "1:2"));
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      "https://bible.helloao.org/api/d/theographic/1%20John/1%3A2.json"
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "https://bible.example/api/d/theographic/1%20John/1%3A2.json"
     );
   });
 
   it("resolves an entity's apiLink against the endpoint", async () => {
     const person = { person: { id: "aaron_1", name: "Aaron" } };
-    fetchMock.mockResolvedValue(ok(person));
-    const client = createTheographicClient(ENDPOINT, null);
+    serve({
+      "https://bible.example/api/d/theographic/people/aaron_1.json": person,
+    });
 
     await expect(
-      client.getEntity("/api/d/theographic/people/aaron_1.json")
+      visit(null).getEntity("/api/d/theographic/people/aaron_1.json")
     ).resolves.toEqual(person);
-    expect(fetchMock).toHaveBeenCalledWith(
-      "https://bible.helloao.org/api/d/theographic/people/aaron_1.json"
-    );
   });
 
   it("fetches another site's file as given", async () => {
     const url = "https://raw.githubusercontent.com/o/r/main/Erech.geojson";
-    fetchMock.mockResolvedValue(ok({ type: "Feature" }));
-    const client = createTheographicClient(ENDPOINT, null);
+    serve({ [url]: { type: "Feature" } });
 
-    await expect(client.getResource(url)).resolves.toEqual({
+    await expect(visit(null).getResource(url)).resolves.toEqual({
       type: "Feature",
     });
-    expect(fetchMock).toHaveBeenCalledWith(url);
   });
 
   it("reports a 404 as 'not found', which the provider treats as 'nothing here'", async () => {
-    fetchMock.mockResolvedValue(notFound());
-    const client = createTheographicClient(ENDPOINT, null);
+    serve({});
 
-    const error = await rejection(client.getChapter("PRO", 27));
+    const error = await rejection(visit(null).getChapter("PRO", 27));
 
-    expect(error).toBeInstanceOf(TheographicRequestError);
-    expect(error).toMatchObject({ reason: "not-found", status: 404 });
+    expect(isTheographicNotFound(error)).toBe(true);
   });
 
-  it("reports any other failure as 'failed'", async () => {
-    fetchMock.mockResolvedValue(serverError());
-    const client = createTheographicClient(ENDPOINT, null);
+  it("doesn't report a server error as 'not found'", async () => {
+    fetchMock.mockResolvedValue(createResponse(null, 500, "Server Error"));
 
-    await expect(rejection(client.getChapter("GEN", 1))).resolves.toMatchObject(
-      { reason: "failed", status: 500 }
-    );
+    const error = await rejection(visit(null).getChapter("GEN", 1));
+
+    expect(isTheographicNotFound(error)).toBe(false);
   });
 
   it("shares one request between simultaneous callers", async () => {
-    fetchMock.mockResolvedValue(ok(CHAPTER));
-    const client = createTheographicClient(ENDPOINT, null);
+    serve({ [CHAPTER_URL]: chapter("Adam") });
+    const client = visit(createInMemoryDatasetStore());
 
     const [a, b] = await Promise.all([
       client.getChapter("GEN", 1),
@@ -133,164 +152,110 @@ describe("createTheographicClient", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("does not cache a server error, so a retry actually retries", async () => {
-    fetchMock
-      .mockResolvedValueOnce(serverError())
-      .mockResolvedValueOnce(ok(CHAPTER));
-    const client = createTheographicClient(
-      ENDPOINT,
-      createInMemoryTheographicStore()
-    );
+  describe("kept on the device", () => {
+    it("serves a later visit without the network while the copy is fresh", async () => {
+      serve({ [CHAPTER_URL]: chapter("Adam") });
+      const store = createInMemoryDatasetStore();
+      await visit(store).getChapter("GEN", 1);
+      goOffline();
+      fetchMock.mockClear();
 
-    await expect(client.getChapter("GEN", 1)).rejects.toThrow();
-    await expect(client.getChapter("GEN", 1)).resolves.toEqual(CHAPTER);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  it("fetches again a file an older version only noted as too large", async () => {
-    const url = "https://raw.githubusercontent.com/o/r/main/Crete.geojson";
-    const crete = { type: "FeatureCollection", features: ["x".repeat(500)] };
-    fetchMock.mockResolvedValue(ok(crete));
-    const store = createInMemoryTheographicStore();
-    // What the old map's size cap left behind: the fact, not the file.
-    await store.put(url, { outcome: "too-large", fetchedAtMs: Date.now() });
-
-    await expect(
-      createTheographicClient(ENDPOINT, store).getResource(url)
-    ).resolves.toEqual(crete);
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(store.records.get(url)).toMatchObject({ value: crete });
-  });
-
-  describe("with a store", () => {
-    it("writes what it fetches into the store", async () => {
-      fetchMock.mockResolvedValue(ok(CHAPTER));
-      const store = createInMemoryTheographicStore();
-      const client = createTheographicClient(ENDPOINT, store);
-
-      await client.getChapter("GEN", 1);
-
-      expect(store.records.get(CHAPTER_PATH)?.value).toEqual(CHAPTER);
-    });
-
-    it("serves a later read from the store instead of the network", async () => {
-      fetchMock.mockResolvedValue(ok(CHAPTER));
-      const store = createInMemoryTheographicStore();
-
-      await createTheographicClient(ENDPOINT, store).getChapter("GEN", 1);
-      // A fresh client stands in for a page reload: the in-flight map and any
-      // in-memory state are gone, so only the store can prevent a refetch.
-      const afterReload = createTheographicClient(ENDPOINT, store);
-      await expect(afterReload.getChapter("GEN", 1)).resolves.toEqual(CHAPTER);
-
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-    });
-
-    it("serves a record cached before misses were cached too", async () => {
-      // Records written by the first version of this cache carry no outcome.
-      const store = createInMemoryTheographicStore();
-      await store.put(CHAPTER_PATH, {
-        value: CHAPTER,
-        fetchedAtMs: Date.now(),
-      });
-
-      await expect(
-        createTheographicClient(ENDPOINT, store).getChapter("GEN", 1)
-      ).resolves.toEqual(CHAPTER);
+      await expect(visit(store).getChapter("GEN", 1)).resolves.toEqual(
+        chapter("Adam")
+      );
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it("refetches once a cached record has aged out", async () => {
-      vi.useFakeTimers();
-      fetchMock.mockResolvedValue(ok(CHAPTER));
-      const store = createInMemoryTheographicStore();
-
-      await createTheographicClient(ENDPOINT, store).getChapter("GEN", 1);
-      vi.advanceTimersByTime(THEOGRAPHIC_CACHE_TTL_MS + 1);
-      await createTheographicClient(ENDPOINT, store).getChapter("GEN", 1);
-
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-    });
-
-    it("remembers a missing chapter, so revisiting it costs no request", async () => {
-      fetchMock.mockResolvedValue(notFound());
-      const store = createInMemoryTheographicStore();
-
-      await rejection(
-        createTheographicClient(ENDPOINT, store).getChapter("PRO", 27)
-      );
-      const afterReload = createTheographicClient(ENDPOINT, store);
-      await expect(
-        rejection(afterReload.getChapter("PRO", 27))
-      ).resolves.toMatchObject({ reason: "not-found" });
-
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-    });
-
-    it("asks about a missing chapter again after a day", async () => {
-      vi.useFakeTimers();
-      fetchMock
-        .mockResolvedValueOnce(notFound())
-        .mockResolvedValueOnce(ok(CHAPTER));
-      const store = createInMemoryTheographicStore();
-
-      await rejection(
-        createTheographicClient(ENDPOINT, store).getChapter("GEN", 1)
-      );
-      vi.advanceTimersByTime(THEOGRAPHIC_NOT_FOUND_TTL_MS + 1);
-
-      await expect(
-        createTheographicClient(ENDPOINT, store).getChapter("GEN", 1)
-      ).resolves.toEqual(CHAPTER);
-    });
-
-    it("clears out expired records on its first read", async () => {
-      fetchMock.mockResolvedValue(ok(CHAPTER));
-      const store = createInMemoryTheographicStore();
-      await store.put("/api/d/theographic/OLD/1.json", {
-        value: CHAPTER,
-        fetchedAtMs: Date.now() - THEOGRAPHIC_CACHE_TTL_MS - 1,
+    it("keeps entities and other sites' files too", async () => {
+      const entity = "/api/d/theographic/people/aaron_1.json";
+      const geojson =
+        "https://raw.githubusercontent.com/o/r/main/Erech.geojson";
+      serve({
+        [`https://bible.example${entity}`]: { person: { id: "aaron_1" } },
+        [geojson]: { type: "Feature" },
       });
-      await store.put("/api/d/theographic/NEW/1.json", {
-        value: CHAPTER,
-        fetchedAtMs: Date.now(),
+      const store = createInMemoryDatasetStore();
+      await visit(store).getEntity(entity);
+      await visit(store).getResource(geojson);
+      goOffline();
+
+      await expect(visit(store).getEntity(entity)).resolves.toEqual({
+        person: { id: "aaron_1" },
       });
-
-      await createTheographicClient(ENDPOINT, store).getChapter("GEN", 1);
-
-      expect([...store.records.keys()].sort()).toEqual([
-        "/api/d/theographic/GEN/1.json",
-        "/api/d/theographic/NEW/1.json",
-      ]);
+      await expect(visit(store).getResource(geojson)).resolves.toEqual({
+        type: "Feature",
+      });
     });
 
-    it("falls back to the network when the store cannot be read", async () => {
-      fetchMock.mockResolvedValue(ok(CHAPTER));
-      const broken: TheographicStore = {
-        get: () => Promise.reject(new Error("storage blocked")),
-        put: () => Promise.resolve(),
-        prune: () => Promise.reject(new Error("storage blocked")),
-        clear: () => Promise.resolve(),
-      };
+    it("fetches a chapter again once the saved copy is past 30 days", async () => {
+      serve({ [CHAPTER_URL]: chapter("Adam") });
+      const store = createInMemoryDatasetStore();
+      await visit(store).getChapter("GEN", 1);
 
-      await expect(
-        createTheographicClient(ENDPOINT, broken).getChapter("GEN", 1)
-      ).resolves.toEqual(CHAPTER);
+      vi.setSystemTime(Date.now() + DATASET_CACHE_TTL_MS + DAY_MS);
+      serve({ [CHAPTER_URL]: chapter("Corrected") });
+
+      await expect(visit(store).getChapter("GEN", 1)).resolves.toEqual(
+        chapter("Corrected")
+      );
     });
 
-    it("still returns data when the store cannot be written", async () => {
-      fetchMock.mockResolvedValue(ok(CHAPTER));
-      const readOnly: TheographicStore = {
-        get: () => Promise.resolve(null),
-        put: () => Promise.reject(new Error("quota exceeded")),
-        prune: () => Promise.resolve(),
-        clear: () => Promise.resolve(),
-      };
+    it("shows an out-of-date chapter instead of an error when offline", async () => {
+      serve({ [CHAPTER_URL]: chapter("Adam") });
+      const store = createInMemoryDatasetStore();
+      await visit(store).getChapter("GEN", 1);
 
-      await expect(
-        createTheographicClient(ENDPOINT, readOnly).getChapter("GEN", 1)
-      ).resolves.toEqual(CHAPTER);
+      vi.setSystemTime(Date.now() + DATASET_CACHE_TTL_MS + DAY_MS);
+      goOffline();
+
+      await expect(visit(store).getChapter("GEN", 1)).resolves.toEqual(
+        chapter("Adam")
+      );
+    });
+
+    it("remembers a missing chapter for a day, then asks again", async () => {
+      serve({});
+      const store = createInMemoryDatasetStore();
+      await rejection(visit(store).getChapter("GEN", 1));
+      fetchMock.mockClear();
+
+      const remembered = await rejection(visit(store).getChapter("GEN", 1));
+      expect(isTheographicNotFound(remembered)).toBe(true);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      vi.setSystemTime(Date.now() + DATASET_NOT_FOUND_TTL_MS + 1000);
+      serve({ [CHAPTER_URL]: chapter("Added") });
+
+      await expect(visit(store).getChapter("GEN", 1)).resolves.toEqual(
+        chapter("Added")
+      );
+    });
+
+    it("doesn't remember a server error, so the next read tries again", async () => {
+      fetchMock.mockResolvedValueOnce(createResponse(null, 500, "Error"));
+      const store = createInMemoryDatasetStore();
+      await rejection(visit(store).getChapter("GEN", 1));
+      serve({ [CHAPTER_URL]: chapter("Adam") });
+
+      await expect(visit(store).getChapter("GEN", 1)).resolves.toEqual(
+        chapter("Adam")
+      );
+    });
+
+    it("uses the network, without hanging, when the database never opens", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      // An open request whose success or error never fires, as some iOS
+      // Safari versions leave it.
+      vi.stubGlobal("indexedDB", { open: () => ({}) });
+      serve({ [CHAPTER_URL]: chapter("Adam") });
+      const client = createTheographicClient(
+        createBibleDataManager(new FreeUseBibleAPI(ENDPOINT))
+      );
+
+      const read = client.getChapter("GEN", 1);
+      await vi.advanceTimersByTimeAsync(DATASET_DB_OPEN_TIMEOUT_MS);
+
+      await expect(read).resolves.toEqual(chapter("Adam"));
     });
   });
 });
