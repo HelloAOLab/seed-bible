@@ -415,12 +415,19 @@ function AnnotationItem(props: {
 }
 
 /**
+ * Room left between the top of the visible reader and a note too tall to
+ * center, so it doesn't sit flush against the reader's edge.
+ */
+const TALL_NOTE_TOP_GAP_PX = 16;
+
+/**
  * Centers `element` in the list that scrolls it, or lines its top up with the
  * list's when it's taller than the list. When that alone would leave it off
  * screen (the panel stacked below the scripture, or on a phone), also scrolls
  * the reader to center it in the part of the reader that can be seen, between
  * the phone header and the bottom toolbar. A tall element counts as on screen
- * when its top is.
+ * when its top is: one taller than the list or than that visible part has its
+ * top placed just below the visible part's instead, so its start isn't hidden.
  *
  * Centering in the reader isn't done otherwise: the compact panel beside the
  * scripture is sticky inside the reader, so scrolling the reader doesn't move
@@ -453,9 +460,11 @@ function scrollToAnnotationElement(
   const landedBottom = tallerThanList ? landedTop : rect.bottom - shift;
   if (list && next !== null) list.scrollTo({ top: next, behavior });
   if (landedTop >= top && landedBottom <= bottom) return;
-  const landedCenter = landedTop + rect.height / 2;
+  const tooTall = tallerThanList || rect.height > bottom - top;
   (outer ?? window).scrollBy({
-    top: landedCenter - (top + bottom) / 2,
+    top: tooTall
+      ? landedTop - top - TALL_NOTE_TOP_GAP_PX
+      : landedTop + rect.height / 2 - (top + bottom) / 2,
     behavior,
   });
 }

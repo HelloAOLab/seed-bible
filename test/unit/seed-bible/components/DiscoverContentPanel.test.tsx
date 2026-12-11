@@ -3696,6 +3696,8 @@ describe("DiscoverContentPanel", () => {
     describe("on a phone", () => {
       const HEADER_HEIGHT = 60;
       const TOOLBAR_INSET = 100;
+      /** Left above a note too tall to center, below the header. */
+      const TALL_NOTE_TOP_GAP = 16;
       /** Halfway between the header and the bottom toolbar. */
       const VISIBLE_CENTER =
         (HEADER_HEIGHT + SCREEN_HEIGHT - TOOLBAR_INSET) / 2;
@@ -3753,6 +3755,34 @@ describe("DiscoverContentPanel", () => {
         expect(rectOf(group).bottom).toBeLessThanOrEqual(
           SCREEN_HEIGHT - TOOLBAR_INSET
         );
+      });
+
+      it("puts just below the header the top of a note taller than the space between the header and the toolbar", () => {
+        const state = renderPanel(notesOn([7]), {
+          listVisibleHeight: 750,
+          listContentHeight: 750,
+        });
+        listTop = (readerScrollTop) => 900 - readerScrollTop;
+        const group = groupAt(0);
+        placed.set(group, { offset: 0, height: 700 });
+
+        jumpToVerse(state, 7);
+        jumpToVerse(state, 7);
+
+        expect(rectOf(group).top).toBe(HEADER_HEIGHT + TALL_NOTE_TOP_GAP);
+      });
+
+      it("puts just below the header the top of a verse's notes taller than the list, lined up with the list's", () => {
+        const state = renderPanel(notesOn([7]), { listContentHeight: 2000 });
+        listTop = (readerScrollTop) => 1000 - readerScrollTop;
+        const group = groupAt(0);
+        placed.set(group, { offset: 600, height: 900 });
+
+        jumpToVerse(state, 7);
+        jumpToVerse(state, 7);
+
+        expect(rectOf(group).top).toBe(HEADER_HEIGHT + TALL_NOTE_TOP_GAP);
+        expect(rectOf(group).top).toBe(rectOf(list!).top);
       });
     });
 
