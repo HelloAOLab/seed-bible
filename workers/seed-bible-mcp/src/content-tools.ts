@@ -335,6 +335,115 @@ async function inParallel<T, R>(
   return results;
 }
 
+/** Items one updateContent call can change. */
+export const MAX_ITEMS_PER_UPDATE = 200;
+
+/** The changes updateContent takes for one item. */
+interface ItemEdit {
+  url?: string;
+  title?: string;
+  description?: string;
+  image?: string | null;
+  author?: string | null;
+  passages?: string[];
+  addPassages?: string[];
+  removePassages?: string[];
+  categories?: string[];
+  playInline?: boolean;
+  status?: "published" | "draft" | "needs_review";
+}
+
+/**
+ * `before` with `edit` applied. Throws a {@link ContentInputError} when the
+ * edit can't be made as asked; category names the library doesn't have are
+ * returned instead, and left off.
+ */
+function applyItemEdit(
+  before: ContentItem,
+  edit: ItemEdit,
+  manifest: ContentLibraryManifest,
+  now: number
+): { after: ContentItem; unknownCategories: string[] } {
+  const after: ContentItem = { ...before, updatedAt: now };
+  if (edit.url !== undefined) {
+    after.url = checkUrl(edit.url);
+    if (after.url !== before.url) {
+      // The embedded video and pop-up choice belonged to the old link.
+      delete after.mediaUrl;
+      delete after.playInline;
+    }
+  }
+  if (edit.title !== undefined) {
+    if (!edit.title.trim()) {
+      throw new ContentInputError("The title can’t be empty.");
+    }
+    after.title = edit.title.trim();
+  }
+  if (edit.description !== undefined) {
+    after.description = edit.description.trim();
+  }
+  if (edit.image !== undefined) {
+    if (edit.image?.trim()) after.image = checkImage(edit.image);
+    else delete after.image;
+  }
+  if (edit.author !== undefined) {
+    if (edit.author?.trim()) after.author = edit.author.trim();
+    else delete after.author;
+  }
+  const unrecognized: string[] = [];
+  if (edit.passages !== undefined) {
+    const read = readPassages(edit.passages);
+    unrecognized.push(...read.unrecognized);
+    after.references = read.references;
+  }
+  if (edit.removePassages?.length) {
+    const remove = new Set(
+      edit.removePassages.map((text) => {
+        const passage = readPassage(text);
+        if (!passage) unrecognized.push(text);
+        return passage ? formatReference(passage) : text;
+      })
+    );
+    after.references = after.references.filter(
+      (r) => !remove.has(formatReference(r))
+    );
+  }
+  if (edit.addPassages?.length) {
+    const read = readPassages(edit.addPassages);
+    unrecognized.push(...read.unrecognized);
+    const have = new Set(after.references.map(formatReference));
+    for (const reference of read.references) {
+      if (!have.has(formatReference(reference))) {
+        after.references = [...after.references, reference];
+        have.add(formatReference(reference));
+      }
+    }
+  }
+  if (unrecognized.length > 0) {
+    throw new ContentInputError(
+      `These aren't Bible passages this server recognizes: ${unrecognized.join("; ")}. Write them like "John 3:16-18" or "Psalm 23".`
+    );
+  }
+  let unknownCategories: string[] = [];
+  if (edit.categories !== undefined) {
+    const resolved = resolveCategories(manifest, edit.categories);
+    after.categoryIds = resolved.ids;
+    unknownCategories = resolved.unknown;
+  }
+  if (edit.playInline !== undefined) {
+    if (edit.playInline) delete after.playInline;
+    else after.playInline = false;
+  }
+  if (edit.status !== undefined) after.status = edit.status;
+  if (after.status === "published" && after.references.length === 0) {
+    throw new ContentInputError(
+      "A published item needs at least one passage, or readers would never see it. Give it passages, or unpublish it."
+    );
+  }
+  if (after.status === "published") delete after.error;
+  return { after, unknownCategories };
+}
+
 export interface ContentToolsOptions {
   service: ContentService;
 }
@@ -346,31 +455,79 @@ export function registerContentTools(
   const { service } = options;
   const hasImportService = service.hasImportService;
 
-  /** Saves changed items, then rebuilds the chapters they're on. */
+  /**
+   * Rebuilds the chapters of items already saved or deleted. If that fails,
+   * the error says so and how to repair it: retrying the same change wouldn't,
+   * since the items already look changed, so their chapters aren't rebuilt.
+   */
+  const publishChanges = async (
+    library: OpenLibrary,
+    options: Parameters<ContentService["publish"]>[1]
+  ) => {
+    try {
+      return await service.publish(library, options);
+    } catch (error) {
+      if (!(error instanceof SeedBibleError)) {
+        console.error("Publishing content failed:", error);
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      throw new SeedBibleError(
+        error instanceof SeedBibleError ? error.code : "publish_failed",
+        `${message} The changes were saved, but what readers see wasn’t updated to match. Once this is sorted out, run publishContent with rebuildAll to update it.`
+      );
+    }
+  };
+
+  /**
+   * Saves changed items, then rebuilds the chapters of the ones that saved.
+   * Those are always published, even when others failed to save: a retry
+   * finds them already changed, so it wouldn't rebuild their chapters. Items
+   * that failed are returned under `failed` with `reportFailures`, and a
+   * failed rebuild under `publishError`; otherwise the first failure is
+   * thrown once the rest are published.
+   */
   const saveAndPublish = async (
     library: OpenLibrary,
     items: ContentItem[],
-    changes: [ContentItem | undefined, ContentItem][]
+    changes: [ContentItem | undefined, ContentItem][],
+    { reportFailures = false } = {}
   ) => {
-    const saved = changes.map(
+    const withAuthor = changes.map(
       ([before, after]) =>
         [before, service.withDefaultAuthor(library, after)] as [
           ContentItem | undefined,
           ContentItem,
         ]
     );
-    await service.writeItems(
+    const written = await service.writeItems(
       library.recordName,
-      saved.map(([, after]) => after)
+      withAuthor.map(([, after]) => after)
     );
+    const savedIds = new Set(written.saved.map((item) => item.id));
+    const saved = withAuthor.filter(([, after]) => savedIds.has(after.id));
     const all = items
-      .filter((item) => !saved.some(([, after]) => after.id === item.id))
+      .filter((item) => !savedIds.has(item.id))
       .concat(saved.map(([, after]) => after));
-    const index = await service.publish(library, {
-      items: all,
-      changes: saved,
-    });
-    return { saved: saved.map(([, after]) => after), all, index };
+    let index: Awaited<ReturnType<typeof publishChanges>> = null;
+    let publishError: string | undefined;
+    if (saved.length > 0) {
+      try {
+        index = await publishChanges(library, { items: all, changes: saved });
+      } catch (error) {
+        if (!reportFailures) throw error;
+        publishError = (error as SeedBibleError).message;
+      }
+    }
+    if (written.failed.length > 0 && !reportFailures) {
+      throw written.failed[0]!.error;
+    }
+    return {
+      saved: saved.map(([, after]) => after),
+      failed: written.failed,
+      publishError,
+      all,
+      index,
+    };
   };
 
   server.registerTool(
@@ -752,8 +909,11 @@ export function registerContentTools(
     ({ branding, itemId }) =>
       run(async () => {
         const library = await service.open(branding);
-        const items = await service.loadItems(library.recordName);
-        return describeItemInFull(findItem(items, itemId), library.manifest);
+        const item = await service.loadItem(library.recordName, itemId);
+        return describeItemInFull(
+          findItem(item ? [item] : [], itemId),
+          library.manifest
+        );
       })
   );
 
@@ -871,155 +1031,170 @@ export function registerContentTools(
       })
   );
 
+  const itemEditShape = {
+    url: z.string().optional(),
+    title: z.string().max(MAX_CONTENT_TITLE_LENGTH).optional(),
+    description: z.string().max(MAX_CONTENT_DESCRIPTION_LENGTH).optional(),
+    image: z
+      .string()
+      .nullable()
+      .optional()
+      .describe("An https:// image link, or null to remove it."),
+    author: z
+      .string()
+      .max(MAX_AUTHOR_LENGTH)
+      .nullable()
+      .optional()
+      .describe("null removes it."),
+    passages: passagesParam
+      .optional()
+      .describe('Replaces all of the item’s passages, e.g. ["John 3:16-21"].'),
+    addPassages: z
+      .array(z.string())
+      .optional()
+      .describe("Passages to add to the ones it has."),
+    removePassages: z
+      .array(z.string())
+      .optional()
+      .describe("Passages to take off, written as listContent() shows them."),
+    categories: categoriesParam
+      .optional()
+      .describe("Replaces the item’s categories. The first is its main one."),
+    playInline: z.boolean().optional(),
+    status: z
+      .enum(["published", "draft", "needs_review"])
+      .optional()
+      .describe(
+        "published shows it to readers; draft or needs_review hides it."
+      ),
+  };
+  const itemIdParam = z
+    .string()
+    .min(1)
+    .describe("The item’s id, from listContent().");
+  const itemEditParam = z.object({ itemId: itemIdParam, ...itemEditShape });
+
   server.registerTool(
     "updateContent",
     {
       description:
-        "Change a content library item: its link, title, description, image, author, passages, categories, or status. " +
+        "Change content library items: their link, title, description, image, author, passages, categories, or status. " +
+        "Change one with itemId and its changes, or many at once with items (each an itemId and its changes), which is much quicker than one call per item. " +
         'Changes to a published item show to readers right away; setting status to "published" or "draft" publishes or unpublishes it.',
       inputSchema: {
         branding: brandingParam,
-        itemId: z
-          .string()
+        itemId: itemIdParam.optional(),
+        ...itemEditShape,
+        items: z
+          .array(itemEditParam)
           .min(1)
-          .describe("The item’s id, from listContent()."),
-        url: z.string().optional(),
-        title: z.string().max(MAX_CONTENT_TITLE_LENGTH).optional(),
-        description: z.string().max(MAX_CONTENT_DESCRIPTION_LENGTH).optional(),
-        image: z
-          .string()
-          .nullable()
-          .optional()
-          .describe("An https:// image link, or null to remove it."),
-        author: z
-          .string()
-          .max(MAX_AUTHOR_LENGTH)
-          .nullable()
-          .optional()
-          .describe("null removes it."),
-        passages: passagesParam
+          .max(MAX_ITEMS_PER_UPDATE)
           .optional()
           .describe(
-            'Replaces all of the item’s passages, e.g. ["John 3:16-21"].'
-          ),
-        addPassages: z
-          .array(z.string())
-          .optional()
-          .describe("Passages to add to the ones it has."),
-        removePassages: z
-          .array(z.string())
-          .optional()
-          .describe(
-            "Passages to take off, written as listContent() shows them."
-          ),
-        categories: categoriesParam
-          .optional()
-          .describe(
-            "Replaces the item’s categories. The first is its main one."
-          ),
-        playInline: z.boolean().optional(),
-        status: z
-          .enum(["published", "draft", "needs_review"])
-          .optional()
-          .describe(
-            "published shows it to readers; draft or needs_review hides it."
+            "Many items’ changes. Items that can’t be changed as asked, or couldn’t be saved, are listed under failed with why; the rest are saved. Changing a failed one again is safe. " +
+              "If the rest saved but what readers see couldn’t be updated, publishError says so; publishContent with rebuildAll repairs it."
           ),
       },
     },
-    (input) =>
+    ({ branding, itemId, items: edits, ...fields }) =>
       run(async () => {
-        const library = await service.open(input.branding);
-        const items = await service.loadItems(library.recordName);
-        const before = findItem(items, input.itemId);
-        const after: ContentItem = {
-          ...before,
-          updatedAt: service.now(),
-        };
-        if (input.url !== undefined) {
-          after.url = checkUrl(input.url);
-          if (after.url !== before.url) {
-            // The embedded video and pop-up choice belonged to the old link.
-            delete after.mediaUrl;
-            delete after.playInline;
-          }
-        }
-        if (input.title !== undefined) {
-          if (!input.title.trim()) {
-            throw new ContentInputError("The title can’t be empty.");
-          }
-          after.title = input.title.trim();
-        }
-        if (input.description !== undefined) {
-          after.description = input.description.trim();
-        }
-        if (input.image !== undefined) {
-          if (input.image?.trim()) after.image = checkImage(input.image);
-          else delete after.image;
-        }
-        if (input.author !== undefined) {
-          if (input.author?.trim()) after.author = input.author.trim();
-          else delete after.author;
-        }
-        const unrecognized: string[] = [];
-        if (input.passages !== undefined) {
-          const read = readPassages(input.passages);
-          unrecognized.push(...read.unrecognized);
-          after.references = read.references;
-        }
-        if (input.removePassages?.length) {
-          const remove = new Set(
-            input.removePassages.map((text) => {
-              const passage = readPassage(text);
-              if (!passage) unrecognized.push(text);
-              return passage ? formatReference(passage) : text;
-            })
-          );
-          after.references = after.references.filter(
-            (r) => !remove.has(formatReference(r))
+        const hasFields = Object.values(fields).some((v) => v !== undefined);
+        if (edits && (itemId || hasFields)) {
+          throw new ContentInputError(
+            "Give either itemId with its changes, or items, not both."
           );
         }
-        if (input.addPassages?.length) {
-          const read = readPassages(input.addPassages);
-          unrecognized.push(...read.unrecognized);
-          const have = new Set(after.references.map(formatReference));
-          for (const reference of read.references) {
-            if (!have.has(formatReference(reference))) {
-              after.references = [...after.references, reference];
-              have.add(formatReference(reference));
+        if (!edits && !itemId) {
+          throw new ContentInputError(
+            "Say which item to change: itemId, or items for many."
+          );
+        }
+        const library = await service.open(branding);
+        const now = service.now();
+
+        if (!edits) {
+          const items = await service.loadItemsFor(library.recordName, [
+            itemId!,
+          ]);
+          const before = findItem(items, itemId!);
+          let edited: ReturnType<typeof applyItemEdit>;
+          try {
+            edited = applyItemEdit(before, fields, library.manifest, now);
+          } catch (err) {
+            if (err instanceof ContentInputError) {
+              throw new ContentInputError(
+                `${err.message} Nothing was changed.`
+              );
             }
+            throw err;
+          }
+          const { saved } = await saveAndPublish(library, items, [
+            [before, edited.after],
+          ]);
+          return {
+            updated: describeItemInFull(saved[0]!, library.manifest),
+            ...(edited.unknownCategories.length > 0
+              ? { unknownCategories: edited.unknownCategories }
+              : {}),
+          };
+        }
+
+        const items = await service.loadItemsFor(
+          library.recordName,
+          edits.map((edit) => edit.itemId)
+        );
+        const changes: [ContentItem, ContentItem][] = [];
+        const failed: { itemId: string; error: string }[] = [];
+        const unknownCategories = new Set<string>();
+        const seen = new Set<string>();
+        for (const { itemId: id, ...edit } of edits) {
+          if (seen.has(id)) {
+            failed.push({
+              itemId: id,
+              error:
+                "This item is listed more than once, and only its first entry was used. Send its other changes again, all in one entry.",
+            });
+            continue;
+          }
+          seen.add(id);
+          try {
+            const before = findItem(items, id);
+            const edited = applyItemEdit(before, edit, library.manifest, now);
+            edited.unknownCategories.forEach((c) => unknownCategories.add(c));
+            changes.push([before, edited.after]);
+          } catch (err) {
+            if (!(err instanceof ContentInputError)) throw err;
+            failed.push({ itemId: id, error: err.message });
           }
         }
-        if (unrecognized.length > 0) {
-          throw new ContentInputError(
-            `These aren't Bible passages this server recognizes: ${unrecognized.join("; ")}. Write them like "John 3:16-18" or "Psalm 23". Nothing was changed.`
-          );
+        let saved: ContentItem[] = [];
+        let publishError: string | undefined;
+        if (changes.length > 0) {
+          const result = await saveAndPublish(library, items, changes, {
+            reportFailures: true,
+          });
+          saved = result.saved;
+          publishError = result.publishError;
+          for (const { item, error } of result.failed) {
+            if (!(error instanceof SeedBibleError)) {
+              console.error("Saving a content item failed:", error);
+            }
+            failed.push({
+              itemId: item.id,
+              error:
+                error instanceof SeedBibleError
+                  ? error.message
+                  : `Couldn’t save it: ${error instanceof Error ? error.message : String(error)}`,
+            });
+          }
         }
-        let unknownCategories: string[] = [];
-        if (input.categories !== undefined) {
-          const resolved = resolveCategories(
-            library.manifest,
-            input.categories
-          );
-          after.categoryIds = resolved.ids;
-          unknownCategories = resolved.unknown;
-        }
-        if (input.playInline !== undefined) {
-          if (input.playInline) delete after.playInline;
-          else after.playInline = false;
-        }
-        if (input.status !== undefined) after.status = input.status;
-        if (after.status === "published" && after.references.length === 0) {
-          throw new ContentInputError(
-            "A published item needs at least one passage, or readers would never see it. Give it passages, or unpublish it. Nothing was changed."
-          );
-        }
-        if (after.status === "published") delete after.error;
-        const { saved } = await saveAndPublish(library, items, [
-          [before, after],
-        ]);
         return {
-          updated: describeItemInFull(saved[0]!, library.manifest),
-          ...(unknownCategories.length > 0 ? { unknownCategories } : {}),
+          updated: saved.map((item) => describeItem(item, library.manifest)),
+          ...(failed.length > 0 ? { failed } : {}),
+          ...(publishError ? { publishError } : {}),
+          ...(unknownCategories.size > 0
+            ? { unknownCategories: [...unknownCategories] }
+            : {}),
         };
       })
   );
@@ -1050,7 +1225,9 @@ export function registerContentTools(
           );
         }
         const library = await service.open(branding);
-        const items = await service.loadItems(library.recordName);
+        const items = allNeedingReview
+          ? await service.loadItems(library.recordName)
+          : await service.loadItemsFor(library.recordName, itemIds ?? []);
         const { found, missing } = findItems(items, itemIds ?? []);
         if (allNeedingReview) {
           for (const item of items) {
@@ -1110,7 +1287,7 @@ export function registerContentTools(
     ({ branding, itemIds }) =>
       run(async () => {
         const library = await service.open(branding);
-        const items = await service.loadItems(library.recordName);
+        const items = await service.loadItemsFor(library.recordName, itemIds);
         const { found, missing } = findItems(items, itemIds);
         const now = service.now();
         const changes = found
@@ -1143,20 +1320,24 @@ export function registerContentTools(
     ({ branding, itemIds }) =>
       run(async () => {
         const library = await service.open(branding);
-        const items = await service.loadItems(library.recordName);
+        const items = await service.loadItemsFor(library.recordName, itemIds);
         const { found, missing } = findItems(items, itemIds);
-        const deleted: string[] = [];
-        for (const item of found) {
-          await service.eraseItem(library.recordName, item.id);
-          deleted.push(item.id);
+        const { erased, failed } = await service.eraseItems(
+          library.recordName,
+          found
+        );
+        // The deleted ones come off Seed Bible even when others couldn't be
+        // deleted: a retry wouldn't find them, so it couldn't take them off.
+        if (erased.length > 0) {
+          const deleted = new Set(erased.map((item) => item.id));
+          await publishChanges(library, {
+            items: items.filter((item) => !deleted.has(item.id)),
+            changes: erased.map((item) => [item, undefined]),
+          });
         }
-        const remaining = items.filter((i) => !deleted.includes(i.id));
-        await service.publish(library, {
-          items: remaining,
-          changes: found.map((item) => [item, undefined]),
-        });
+        if (failed.length > 0) throw failed[0]!.error;
         return {
-          deleted,
+          deleted: erased.map((item) => item.id),
           ...(missing.length > 0 ? { notFound: missing } : {}),
         };
       })

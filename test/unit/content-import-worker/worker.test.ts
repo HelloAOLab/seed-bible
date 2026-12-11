@@ -4,6 +4,7 @@ import {
   clearPlaylistCache,
 } from "../../../workers/content-import/src/youtube";
 import { handleRequest } from "../../../workers/content-import/src/api";
+import { LibraryWriter } from "../../../workers/content-import/src/libraryWriter";
 import { runCleanup } from "../../../workers/content-import/src/cleanup";
 import {
   LEASE_MS,
@@ -1247,6 +1248,168 @@ describe("content import worker", () => {
       expect(record.get(CONTENT_CHAPTER_INDEX_ADDRESS)?.data).toMatchObject({
         chapters: { "JHN.10": 1 },
       });
+    });
+
+    /** A published item on `chapter` of John, saved straight into the library. */
+    const putItem = (
+      record: Map<string, { data: unknown; markers: string[] }>,
+      chapter: number
+    ) =>
+      record.set(contentItemAddress(`item-${chapter}`), {
+        data: {
+          id: `item-${chapter}`,
+          url: `https://example.org/${chapter}`,
+          status: "published",
+          title: `John ${chapter}`,
+          description: "",
+          categoryIds: [],
+          references: [
+            { book: "JHN", chapter, source: "owner", confidence: 1 },
+          ],
+          createdAt: 1,
+          updatedAt: 1,
+        } satisfies ContentItem,
+        markers: [CONTENT_ITEM_MARKER],
+      });
+
+    const indexWrites = (casualos: ReturnType<typeof setup>["casualos"]) =>
+      casualos.calls.filter(
+        (c) =>
+          c.procedure === "recordData" &&
+          c.input.address === CONTENT_CHAPTER_INDEX_ADDRESS
+      ).length;
+
+    /**
+     * A library writer whose CasualOS calls wait until `release` is called,
+     * so publishes sent meanwhile arrive while the first one is running.
+     */
+    const heldWriter = (
+      worker: TestWorker,
+      deps: Partial<TestWorker["deps"]> = {}
+    ) => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const writer = new LibraryWriter(null, worker.env, {
+        ...worker.deps,
+        fetch: async (input, init) => {
+          await held;
+          return worker.deps.fetch(input, init);
+        },
+        ...deps,
+      });
+      const publish = (sessionKey: string, keys: string[] | "full") =>
+        writer.fetch(
+          new Request("https://library-writer/publish", {
+            method: "POST",
+            body: JSON.stringify({
+              contentRecordName: LIBRARY,
+              ...(keys === "full" ? { full: true } : { keys }),
+              sessionKey,
+            }),
+          })
+        );
+      return { publish, release };
+    };
+
+    it("rebuilds publishes that arrive while one runs together, in one run", async () => {
+      const { worker, key, casualos } = setup();
+      const record = casualos.records.get(LIBRARY)!;
+      [1, 2, 3].forEach((chapter) => putItem(record, chapter));
+      const { publish, release } = heldWriter(worker);
+
+      const running = publish(key, ["JHN.1"]);
+      const waiting = [publish(key, ["JHN.2"]), publish(key, ["JHN.3"])];
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      release();
+
+      const responses = await Promise.all([running, ...waiting]);
+      expect(responses.map((r) => r.status)).toEqual([200, 200, 200]);
+      const [, second, third] = await Promise.all(
+        responses.map((r) => r.json())
+      );
+      expect(second).toEqual(third);
+      for (const chapter of [1, 2, 3]) {
+        expect(record.has(contentChapterAddress("JHN", chapter))).toBe(true);
+      }
+      expect(indexWrites(casualos)).toBe(2);
+    });
+
+    it("doesn't combine one caller's publish with another's", async () => {
+      const { worker, key, casualos } = setup();
+      putItem(casualos.records.get(LIBRARY)!, 1);
+      const stranger = casualos.signIn("someone-else");
+      const { publish, release } = heldWriter(worker);
+
+      const responses = [
+        publish(key, ["JHN.1"]),
+        publish(key, ["JHN.1"]),
+        publish(stranger, ["JHN.1"]),
+      ];
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      release();
+
+      expect((await Promise.all(responses)).map((r) => r.status)).toEqual([
+        200, 200, 403,
+      ]);
+    });
+
+    it("rebuilds everything when any of the publishes combined asks for it", async () => {
+      const { worker, key, casualos } = setup();
+      const record = casualos.records.get(LIBRARY)!;
+      [1, 2].forEach((chapter) => putItem(record, chapter));
+      record.set(contentChapterAddress("GEN", 1), {
+        data: { stale: true },
+        markers: [CONTENT_CHAPTER_MARKER],
+      });
+      const { publish, release } = heldWriter(worker);
+
+      const responses = [
+        publish(key, ["JHN.1"]),
+        publish(key, ["JHN.1"]),
+        publish(key, "full"),
+      ];
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      release();
+
+      expect((await Promise.all(responses)).map((r) => r.status)).toEqual([
+        200, 200, 200,
+      ]);
+      expect(record.has(contentChapterAddress("GEN", 1))).toBe(false);
+      expect(record.has(contentChapterAddress("JHN", 2))).toBe(true);
+    });
+
+    it("answers every caller when a run fails unexpectedly, and still runs the ones queued after it", async () => {
+      const { worker, key, casualos } = setup();
+      const record = casualos.records.get(LIBRARY)!;
+      [1, 2, 3].forEach((chapter) => putItem(record, chapter));
+      // Each run reads the time once as it starts; the second run's read
+      // throws something that isn't an Error.
+      let runs = 0;
+      const { publish, release } = heldWriter(worker, {
+        now: () => {
+          if (runs++ === 1) throw null;
+          return worker.deps.now();
+        },
+      });
+
+      // Different sessions of the same owner, so each is a run of its own.
+      const responses = [
+        publish(key, ["JHN.1"]),
+        publish(casualos.signIn(OWNER, "phone"), ["JHN.2"]),
+        publish(casualos.signIn(OWNER, "laptop"), ["JHN.3"]),
+      ];
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      release();
+
+      const answered = await Promise.all(responses);
+      expect(answered.map((r) => r.status)).toEqual([200, 502, 200]);
+      expect(await answered[1]!.json()).toMatchObject({
+        error: "server_error",
+      });
+      expect(record.has(contentChapterAddress("JHN", 2))).toBe(false);
+      expect(record.has(contentChapterAddress("JHN", 3))).toBe(true);
     });
 
     it("won't publish into someone else's library", async () => {
