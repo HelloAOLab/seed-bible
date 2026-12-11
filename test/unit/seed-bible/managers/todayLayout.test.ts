@@ -220,6 +220,7 @@ describe("todayLayout", () => {
     ]);
     expect(shape(parsed)).toEqual([
       "search",
+      "n",
       "[",
       "a",
       "r",
@@ -234,6 +235,29 @@ describe("todayLayout", () => {
     // An out-of-range count falls back; a bad plan locator is just unset.
     expect(group.sections[1]).toMatchObject({ count: 3 });
     expect(group.sections[2]).toEqual({ id: "bad", type: "readingPlan" });
+    // An announcement saved without a title is kept, as a draft to finish.
+    expect(parsed).toContainEqual({ id: "n", type: "announcement", title: "" });
+  });
+
+  it("keeps an announcement's empty title when another of its fields changes", () => {
+    const layout = updateChurchTodaySection(
+      [
+        {
+          type: "churchGroup",
+          collapsible: true,
+          sections: [announcement("a", "")],
+        },
+      ],
+      "a",
+      { body: "Join us at 6pm" }
+    );
+    expect(findChurchTodayGroup(layout)!.sections).toEqual([
+      { id: "a", type: "announcement", title: "", body: "Join us at 6pm" },
+    ]);
+    // It's still there once saved and read back.
+    expect(
+      findChurchTodayGroup(todayLayoutSchema.parse(layout))!.sections
+    ).toHaveLength(1);
   });
 
   it("keeps a branding whose layout is broken, without the layout", () => {

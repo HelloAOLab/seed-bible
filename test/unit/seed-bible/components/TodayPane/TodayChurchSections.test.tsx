@@ -261,6 +261,45 @@ describe("Church sections on Today", () => {
     expect(text()).not.toContain("Christmas services");
   });
 
+  it("keeps each branding's group folded or open on its own", () => {
+    const layout: TodayLayout = [
+      {
+        type: "churchGroup",
+        collapsible: true,
+        sections: [{ id: "a", type: "announcement", title: "Picnic" }],
+      },
+    ];
+    const customization = signal<SeedBibleCustomization | null>(
+      branding(layout)
+    );
+    setup(layout, { customization });
+    const fold = () =>
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>(
+            "[aria-label='Hide church sections']"
+          )!
+          .click()
+      );
+    fold();
+    expect(text()).not.toContain("Picnic");
+
+    // Another branding, while Today stays open: its group was never folded.
+    act(() => {
+      customization.value = {
+        ...branding(layout),
+        id: "customization_oak",
+        name: "Oak Street",
+      };
+    });
+    expect(text()).toContain("Picnic");
+
+    act(() => {
+      customization.value = branding(layout);
+    });
+    expect(text()).not.toContain("Picnic");
+  });
+
   it("shows an announcement only within its dates, and not again once dismissed", () => {
     const layout: TodayLayout = [
       {

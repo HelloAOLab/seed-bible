@@ -1,4 +1,4 @@
-import { signal, useSignal, type ReadonlySignal } from "@preact/signals";
+import { signal, type ReadonlySignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { MaterialIcon } from "../icons";
 import { Button } from "../Button/Button";
@@ -502,7 +502,8 @@ export function ChurchGroupSection(props: {
   const { group, context } = props;
   const { t } = useI18n();
   const heading = useChurchGroupHeading(group, props.customizationName);
-  const collapsed = useSignal(isChurchGroupCollapsed(context.customizationId));
+  // Read on every render, so switching brandings shows the new one's state.
+  const collapsed = isChurchGroupCollapsed(context.customizationId);
   const today = localDateKey(new Date());
   const visible = group.sections.filter((section) =>
     churchSectionHasContent(
@@ -515,10 +516,9 @@ export function ChurchGroupSection(props: {
   if (visible.length === 0) {
     return null;
   }
-  const isCollapsed = group.collapsible && collapsed.value;
+  const isCollapsed = group.collapsible && collapsed;
   const toggle = () => {
-    collapsed.value = !collapsed.value;
-    setStoredListEntry(COLLAPSED_KEY, context.customizationId, collapsed.value);
+    setStoredListEntry(COLLAPSED_KEY, context.customizationId, !collapsed);
   };
   const listId = `sb-today-church-group-${context.customizationId}`;
   return (

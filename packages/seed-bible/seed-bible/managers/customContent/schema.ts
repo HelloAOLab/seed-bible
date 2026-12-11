@@ -279,7 +279,9 @@ export type ContentChapterRecord = z.infer<typeof contentChapterRecordSchema>;
 
 export const contentRecentEntrySchema = z.object({
   itemId: z.string().min(1),
-  url: z.string().min(1),
+  // Shown as a link on every visitor's Today screen, and the record can be
+  // written without the editor, so only a web address will do.
+  url: z.url({ protocol: /^https?$/ }),
   mediaUrl: z.string().optional(),
   mediaKind: z.enum(CONTENT_MEDIA_KINDS),
   title: z.string(),
@@ -303,8 +305,13 @@ export type ContentRecentEntry = z.infer<typeof contentRecentEntrySchema>;
 
 export const contentRecentRecordSchema = z.object({
   schemaVersion: z.literal(1),
-  /** Newest first. */
-  entries: z.array(contentRecentEntrySchema),
+  /** Newest first. An entry that isn't valid drops out, not the whole list. */
+  entries: z.array(z.unknown()).transform((entries) =>
+    entries.flatMap((entry) => {
+      const parsed = contentRecentEntrySchema.safeParse(entry);
+      return parsed.success ? [parsed.data] : [];
+    })
+  ),
   updatedAt: z.number(),
 });
 

@@ -69,7 +69,9 @@ const sectionBase = {
 const announcementSchema = z.object({
   ...sectionBase,
   type: z.literal("announcement"),
-  title: z.string().max(TODAY_LAYOUT_LIMITS.announcementTitle),
+  // Without a title it loads as a draft to finish rather than disappearing
+  // with everything else that was typed into it.
+  title: z.string().max(TODAY_LAYOUT_LIMITS.announcementTitle).catch(""),
   body: z
     .string()
     .max(TODAY_LAYOUT_LIMITS.announcementBody)
@@ -534,11 +536,19 @@ export function updateChurchTodaySection(
   id: string,
   changes: ChurchTodaySectionChanges
 ): TodayLayout {
-  return mapSections(layout, (section) =>
-    isChurchTodaySection(section) && section.id === id
-      ? withoutEmptyFields({ ...section, ...changes } as ChurchTodaySection)
-      : section
-  );
+  return mapSections(layout, (section) => {
+    if (!isChurchTodaySection(section) || section.id !== id) {
+      return section;
+    }
+    const next = withoutEmptyFields({
+      ...section,
+      ...changes,
+    } as ChurchTodaySection);
+    // An announcement's title is required, even while it's still empty.
+    return next.type === "announcement"
+      ? { ...next, title: next.title ?? "" }
+      : next;
+  });
 }
 
 export function updateChurchTodayGroup(

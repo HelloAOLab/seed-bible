@@ -2186,7 +2186,15 @@ export function createCustomContentManager(deps: {
   const readRecent = async (
     record: string
   ): Promise<readonly ContentRecentEntry[]> => {
-    const result = await os.getData(record, CONTENT_RECENT_ADDRESS);
+    let result: Awaited<ReturnType<typeof os.getData>>;
+    try {
+      result = await os.getData(record, CONTENT_RECENT_ADDRESS);
+    } catch (error) {
+      // Only Today's recent sections need this; the rest of the library
+      // still loads without it.
+      console.warn("Could not load the library's recent items", error);
+      return [];
+    }
     if (!result.success) {
       if (result.errorCode !== "data_not_found") {
         console.warn("Could not load the library's recent items", result);

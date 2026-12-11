@@ -738,6 +738,9 @@ export interface InitialCustomizationSeed {
   customization: SeedBibleCustomization | null;
 }
 
+/** How long a branding link's download is waited on before Today stops waiting. */
+const LINKED_CUSTOMIZATION_WAIT_MS = 5000;
+
 export function createCustomizationsManager(
   os: CasualOSManager,
   login: LoginManager,
@@ -786,7 +789,19 @@ export function createCustomizationsManager(
   const linkedCustomizationLoading = signal<boolean>(false);
   const loadLinkedCustomization = (locator: string): Promise<void> => {
     linkedCustomizationLoading.value = true;
+    // A stalled download mustn't hold Today empty for good: past this it
+    // shows the default sections, and the branding still applies if it
+    // arrives. Not during SSR, which has its own limit and must match the
+    // client's first render if it gives up.
+    const giveUp = import.meta.env.SSR
+      ? null
+      : setTimeout(() => {
+          linkedCustomizationLoading.value = false;
+        }, LINKED_CUSTOMIZATION_WAIT_MS);
     return loadByLocator(locator).finally(() => {
+      if (giveUp !== null) {
+        clearTimeout(giveUp);
+      }
       linkedCustomizationLoading.value = false;
     });
   };
