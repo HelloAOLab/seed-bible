@@ -6,19 +6,26 @@
 
 .sb-floating-chat-panel {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
+  inset-inline-start: auto;
+  inset-inline-end: 1rem;
+  bottom: 1rem;
   /* Above the mobile reader toolbar wrap (chrome + 1) so Ask AI / Chat are
      not trapped under the bottom chrome after the verse sheet dismisses, and
      above the phone verse sheet itself (chrome + 2, BottomSheet.css). */
   z-index: calc(var(--sb-layer-chrome) + 3);
+  width: 25rem;
+  height: calc(100dvh - 2rem);
+  max-height: 40rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
   background: var(--sb-reader-toolbar-background);
   border: 1px solid var(--sb-divider-color);
-  border-radius: var(--sb-radius-xl);
+  border-radius: var(--sb-radius-lg);
   box-shadow: var(--sb-shadow-modal);
   color: var(--sb-font-color);
   font-family: var(--sb-font-family);
-  animation: sb-floating-panel-rise 0.18s ease-out;
+  animation: sb-floating-chat-panel-rise 0.18s ease-out;
 }
 
 @keyframes sb-floating-panel-rise {
@@ -31,23 +38,6 @@
     opacity: 1;
     transform: translate(-50%, 0);
   }
-}
-
-/* --- Chat panel --- */
-
-.sb-floating-chat-panel {
-  inset-inline-start: auto;
-  inset-inline-end: 1rem;
-  transform: none;
-  bottom: 1rem;
-  width: 25rem;
-  height: calc(100dvh - 2rem);
-  max-height: 40rem;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--sb-radius-lg);
-  animation: sb-floating-chat-panel-rise 0.18s ease-out;
 }
 
 @keyframes sb-floating-chat-panel-rise {
