@@ -203,4 +203,40 @@ describe("reader passage compatibility", () => {
     chapter.chapter.content.length += 1;
     expect(readerPassage(chapter).kind).toBe("error");
   });
+
+  it("rejects malformed footnote records instead of admitting unsafe fallback", () => {
+    for (const footnotes of [
+      [null],
+      [undefined],
+      new Array<unknown>(1),
+      [{ noteId: 7, text: 42, caller: "+" }],
+      [{ noteId: 7, text: "Note", caller: 42 }],
+      [{ noteId: 7, text: "Note", caller: "+" }, null],
+    ]) {
+      const chapter = chapterFixture();
+      Object.assign(chapter.chapter, { footnotes });
+      expect(readerPassage(chapter).kind).toBe("error");
+    }
+  });
+
+  it("rejects ambiguous inline content instead of losing one of its variants", () => {
+    for (const part of [
+      { text: "Retain me", lineBreak: true },
+      { heading: "Retain me", lineBreak: true },
+      { text: "Retain me", heading: "Another content variant" },
+      { text: "Retain me", noteId: 7 },
+      { heading: "Retain me", noteId: 7 },
+      { lineBreak: true, noteId: 7 },
+    ]) {
+      const chapter = makeChapter(bsbBooks, "GEN", 1, [
+        {
+          type: "verse",
+          number: 1,
+          content: [{ text: "First", poem: 1 }, part],
+        },
+      ]);
+      chapter.chapter.footnotes = [{ noteId: 7, text: "Note", caller: "+" }];
+      expect(readerPassage(chapter).kind).toBe("error");
+    }
+  });
 });

@@ -5,6 +5,7 @@ import {
   readerVerseParts,
   isLineBreakPart,
   isFootnotePart,
+  getPoemIndentLevel,
   type ReaderVerseLine as VerseLine,
   type ReaderVerseSegment as VerseSegment,
 } from "./readerPassage";
@@ -388,20 +389,6 @@ function ChapterNotesButton(props: ChapterNotesButtonProps) {
   );
 }
 
-function getPoemIndentLevel(part: ChapterVerse["content"][0]) {
-  if (
-    part &&
-    typeof part === "object" &&
-    "text" in part &&
-    typeof part.text === "string" &&
-    typeof part.poem === "number" &&
-    part.poem > 0
-  ) {
-    return part.poem;
-  }
-
-  return null;
-}
 interface ContentDecorationRange {
   start: number;
   end: number;
@@ -413,9 +400,6 @@ function getInlineText(part: ChapterVerse["content"][0]): string {
   return typeof part === "string" ? part : "text" in part ? part.text : "";
 }
 
-function getVersePlainText(content: ChapterVerse["content"]): string {
-  return content.map((part) => getInlineText(part)).join("");
-}
 /** Keep in sync with the `sb-verse-number-flare` animation duration. */
 const VERSE_FLARE_DURATION_MS = 8000;
 /** Keep in sync with the `sb-verse-number-flare-ending` animation duration. */
@@ -1235,7 +1219,7 @@ function renderChapterContent(
       hasContentTargeting(decoration)
     );
     const contentRanges = toContentDecorationRanges(
-      getVersePlainText(value.content),
+      value.content.map(getInlineText).join(""),
       contentDecorations
     );
     let currentTextOffset = 0;

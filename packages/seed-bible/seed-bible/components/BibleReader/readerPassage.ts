@@ -7,6 +7,7 @@ import {
 } from "@bible-atlas/bible-core/passage";
 import type {
   ChapterVerse,
+  InlineLineBreak,
   TranslationBookChapter,
 } from "../../managers/FreeUseBibleAPI";
 
@@ -32,30 +33,36 @@ const chapters = new WeakMap<TranslationBookChapter, ReaderPassageResult>();
 
 function canRenderLegacyChapter(chapter: TranslationBookChapter): boolean {
   if (
-    !chapter.translation ||
-    typeof chapter.translation.id !== "string" ||
-    !chapter.translation.id ||
-    !chapter.book ||
-    typeof chapter.book.id !== "string" ||
-    !chapter.book.id ||
-    !chapter.chapter ||
-    !Number.isSafeInteger(chapter.chapter.number)
+    ![chapter.translation, chapter.book].every(
+      (item) => typeof item?.id === "string" && item.id.length > 0
+    ) ||
+    !Number.isSafeInteger(chapter.chapter?.number)
   )
     return false;
+  const footnotes = chapter.chapter.footnotes;
   const isPart = (part: unknown): boolean => {
     if (typeof part === "string") return true;
     if (!part || typeof part !== "object") return false;
+    const contentFields = ["text", "heading", "lineBreak", "noteId"];
+    if (contentFields.filter((field) => field in part).length !== 1)
+      return false;
     if ("text" in part) return typeof part.text === "string";
     if ("heading" in part) return typeof part.heading === "string";
     if ("lineBreak" in part) return part.lineBreak === true;
     return (
-      "noteId" in part &&
-      typeof part.noteId === "number" &&
-      Array.isArray(chapter.chapter.footnotes) &&
-      chapter.chapter.footnotes.some((note) => note.noteId === part.noteId)
+      "noteId" in part && footnotes.some((note) => note.noteId === part.noteId)
     );
   };
   return (
+    Array.isArray(footnotes) &&
+    Array.from(footnotes).every(
+      (note) =>
+        note &&
+        Number.isSafeInteger(note.noteId) &&
+        note.noteId >= 0 &&
+        typeof note.text === "string" &&
+        (note.caller === null || typeof note.caller === "string")
+    ) &&
     Array.isArray(chapter.chapter?.content) &&
     Array.from(chapter.chapter.content).every((entry) => {
       if (!entry || typeof entry !== "object") return false;
@@ -73,7 +80,7 @@ function canRenderLegacyChapter(chapter: TranslationBookChapter): boolean {
 
 export function isLineBreakPart(
   part: ChapterVerse["content"][0] | undefined
-): boolean {
+): part is InlineLineBreak {
   return (
     !!part &&
     typeof part === "object" &&
@@ -91,17 +98,26 @@ export function isFootnotePart(part: ChapterVerse["content"][0] | undefined) {
   );
 }
 
+export function getPoemIndentLevel(part?: ChapterVerse["content"][0]) {
+  if (
+    part &&
+    typeof part === "object" &&
+    "text" in part &&
+    typeof part.poem === "number" &&
+    part.poem > 0
+  ) {
+    return part.poem;
+  }
+
+  return null;
+}
+
 /** Preserve the reader's note-before-break convention without altering API data. */
 export function readerVerseParts(content: ChapterVerse["content"]) {
   const parts = [...content];
   for (let i = 0; i < parts.length - 1; i++) {
     const part = parts[i];
-    if (
-      typeof part === "object" &&
-      part !== null &&
-      "lineBreak" in part &&
-      isFootnotePart(parts[i + 1])
-    ) {
+    if (isLineBreakPart(part) && isFootnotePart(parts[i + 1])) {
       [parts[i], parts[i + 1]] = [parts[i + 1]!, part];
       i++;
     }
@@ -118,9 +134,7 @@ function hostPart(
   node: Inline,
   source: ChapterVerse["content"][number]
 ): ChapterVerse["content"][number] {
-  if (node.kind === "note")
-    return { noteId: node.attributes!.noteId as number };
-  if (node.kind === "break") return { lineBreak: true };
+  if (node.kind === "note" || node.kind === "break") return source;
   const text = inlineText([node]);
   if (typeof source === "string") return text;
   const wordsOfJesus =
@@ -182,9 +196,13 @@ export function readerPassage(
       if (block.kind !== "para" && block.kind !== "poetry") continue;
       for (const segment of block.verses) {
         const source = verses.get(segment.verse)!;
-        if (block.kind === "poetry" && source.length === 0)
+        if (
+          block.kind === "poetry" &&
+          segment.start &&
+          getPoemIndentLevel(source[0]) === null
+        )
           throw new SourceError(
-            "Empty verse after poetry",
+            "Inherited poetry boundary",
             "$.chapter.content"
           );
         let position = positions.get(segment.verse) ?? 0;

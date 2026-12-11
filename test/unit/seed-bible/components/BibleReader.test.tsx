@@ -3638,6 +3638,98 @@ describe("BibleReader", () => {
     expect(verses[1]!.textContent).toContain("Second source entry");
   });
 
+  it.each(["break", "note"] as const)(
+    "preserves the inline verse after poetry when it begins with a %s",
+    (firstPart) => {
+      const fixture = createFixture();
+      fixture.chapterData.value!.chapter.content = [
+        { type: "verse", number: 1, content: [{ text: "First", poem: 2 }] },
+        {
+          type: "verse",
+          number: 2,
+          content:
+            firstPart === "break"
+              ? [{ lineBreak: true }, "Second"]
+              : [{ noteId: 7 }, "Second"],
+        },
+      ];
+      act(() =>
+        render(
+          <BibleReader
+            currentSlot={fixture.slot}
+            selectorState={fixture.selectorState}
+            readingState={fixture.readingState}
+          />,
+          container
+        )
+      );
+      const verse = container.querySelector<HTMLElement>(
+        '.sb-verse[data-verse-number="2"]'
+      )!;
+      expect(verse.textContent).toContain("Second");
+      expect(verse.querySelector(".sb-verse-number")?.textContent).toContain(
+        "2"
+      );
+      expect(verse.classList.contains("sb-verse-poetry")).toBe(false);
+      expect(verse.querySelector(".sb-verse-line")).toBeNull();
+      if (firstPart === "break")
+        expect(verse.querySelector("br")).not.toBeNull();
+      else
+        expect(
+          verse.querySelector(".sb-inline-footnote-button")
+        ).not.toBeNull();
+      act(() => verse.click());
+      expect(fixture.selectVerse).toHaveBeenCalled();
+    }
+  );
+
+  it("shows the chapter error state for ambiguous inline content rather than losing text", () => {
+    const fixture = createFixture();
+    fixture.chapterData.value!.chapter.content = [
+      {
+        type: "verse",
+        number: 1,
+        content: [
+          { text: "First", poem: 1 },
+          { text: "Retain me", lineBreak: true },
+        ],
+      },
+    ];
+    act(() =>
+      render(
+        <BibleReader
+          currentSlot={fixture.slot}
+          selectorState={fixture.selectorState}
+          readingState={fixture.readingState}
+        />,
+        container
+      )
+    );
+    expect(
+      container.querySelector('.sb-reader-error[role="alert"]')?.textContent
+    ).toContain("Chapter unavailable");
+    expect(container.querySelectorAll(".sb-verse")).toHaveLength(0);
+  });
+
+  it("shows the chapter error state for malformed footnote records", () => {
+    const fixture = createFixture();
+    Object.assign(fixture.chapterData.value!.chapter, { footnotes: [null] });
+    act(() =>
+      render(
+        <BibleReader
+          currentSlot={fixture.slot}
+          selectorState={fixture.selectorState}
+          readingState={fixture.readingState}
+        />,
+        container
+      )
+    );
+    expect(
+      container.querySelector('.sb-reader-error[role="alert"]')?.textContent
+    ).toContain("Chapter unavailable");
+    expect(container.querySelectorAll(".sb-verse")).toHaveLength(0);
+  });
+
   it("shows the chapter error state for unrenderable source structures", () => {
     const fixture = createFixture();
     Object.assign(fixture.chapterData.value!.chapter.content[0]!, {
