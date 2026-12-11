@@ -323,13 +323,7 @@ function FriendContentList(props: {
     }
   }, [searching, content]);
 
-  const readsNotes = content.source !== "off";
-  const filters = readsNotes
-    ? FRIEND_CONTENT_FILTERS
-    : FRIEND_CONTENT_FILTERS.filter(
-        (value) => value !== "annotations" && value !== "highlights"
-      );
-  const selected = filters.includes(filter.value) ? filter.value : "all";
+  const selected = filter.value;
 
   const bookNames = state.today.bookNames.value;
   const matches = contentMatcher(query.value);
@@ -348,8 +342,7 @@ function FriendContentList(props: {
     .getUserPlaylists(props.userId)
     .value.filter((p) => matches(p.title, p.description));
 
-  const status = readsNotes ? content.status.value : "ready";
-  const progress = content.progress.value;
+  const status = content.status.value;
   const stillSearching =
     searching && content.highlightVerseText.isReading.value;
   const { showing, limit, seeAll } = contentSections(selected, (section) => {
@@ -391,16 +384,11 @@ function FriendContentList(props: {
           defaultValue: "{{name}} hasn't made any playlists yet.",
         });
       default:
-        return readsNotes
-          ? t("friend-content-empty", {
-              name,
-              defaultValue:
-                "{{name}} hasn't shared any notes, highlights or playlists yet.",
-            })
-          : t("friend-content-empty-playlists", {
-              name,
-              defaultValue: "{{name}} hasn't made any playlists yet.",
-            });
+        return t("friend-content-empty", {
+          name,
+          defaultValue:
+            "{{name}} hasn't shared any notes, highlights or playlists yet.",
+        });
     }
   };
 
@@ -432,7 +420,7 @@ function FriendContentList(props: {
             filter.value = value as ContentFilter;
           }}
         >
-          {filters.map((value) => (
+          {FRIEND_CONTENT_FILTERS.map((value) => (
             <option key={value} value={value}>
               {contentFilterLabel(value, t)}
             </option>
@@ -443,18 +431,10 @@ function FriendContentList(props: {
       {status === "loading" || stillSearching ? (
         <p className="sb-content-status sb-content-status--loading">
           <Spinner />
-          {progress
-            ? t("loading-friend-content-progress", {
-                name,
-                done: progress.done,
-                total: progress.total,
-                defaultValue:
-                  "Looking through {{name}}'s content… {{done}} of {{total}}",
-              })
-            : t("loading-friend-content", {
-                name,
-                defaultValue: "Gathering {{name}}'s content…",
-              })}
+          {t("loading-friend-content", {
+            name,
+            defaultValue: "Gathering {{name}}'s content…",
+          })}
         </p>
       ) : null}
 
@@ -481,7 +461,7 @@ function FriendContentList(props: {
         <p className="sb-content-status">{emptyMessage()}</p>
       ) : null}
 
-      {readsNotes && showing("annotations") && annotations.length > 0 ? (
+      {showing("annotations") && annotations.length > 0 ? (
         <section className="sb-content-section">
           <SectionHeader
             title={t("annotations", { defaultValue: "Annotations" })}
@@ -501,7 +481,7 @@ function FriendContentList(props: {
         </section>
       ) : null}
 
-      {readsNotes && showing("highlights") && highlights.length > 0 ? (
+      {showing("highlights") && highlights.length > 0 ? (
         <section className="sb-content-section">
           <SectionHeader
             title={t("highlights", { defaultValue: "Highlights" })}

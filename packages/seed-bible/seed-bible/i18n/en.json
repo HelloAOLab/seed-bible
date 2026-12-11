@@ -1061,7 +1061,6 @@
   "search-friend-content": "Search {{name}}'s content",
   "friend-content-filters": "Filter {{name}}'s content",
   "loading-friend-content": "Gathering {{name}}'s content…",
-  "loading-friend-content-progress": "Looking through {{name}}'s content… {{done}} of {{total}}",
   "friend-content-load-failed": "{{name}}'s notes and highlights couldn't be loaded.",
   "friend-content-empty": "{{name}} hasn't shared any notes, highlights or playlists yet.",
   "friend-content-empty-annotations": "{{name}} hasn't written any notes yet.",

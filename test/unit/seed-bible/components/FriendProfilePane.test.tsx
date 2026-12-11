@@ -96,9 +96,6 @@ async function createPage(options: Options = {}) {
     friendReads: createFriendReadLimiter(),
     bibleData:
       bibleData as unknown as CreateFriendContentManagerOptions["bibleData"],
-    source: () => "whole-marker",
-    chapterListTranslation: () => "BSB",
-    highlightTranslations: () => ["BSB"],
   });
   onTestFinished(() => friendContent.dispose());
 

@@ -237,10 +237,6 @@ import {
   createFriendContentManager,
   type FriendContentManager,
 } from "./FriendContentManager";
-import {
-  FRIEND_NOTES_SOURCE_PARAM,
-  parseFriendNotesSource,
-} from "./friendContentMarkers";
 import { backfillWholeContentMarkers } from "./wholeContentMarkersBackfill";
 import {
   createChatsManager,
@@ -1251,12 +1247,6 @@ export function createSeedBibleState(
     friendsLoaded: friends.hasLoaded,
     friendReads,
     bibleData: data,
-    source: () =>
-      parseFriendNotesSource(
-        navigation.currentUrl.peek().searchParams.get(FRIEND_NOTES_SOURCE_PARAM)
-      ),
-    chapterListTranslation: () => today.getDefaultTranslation(),
-    highlightTranslations: () => [...data.translationBooks.peek().keys()],
   });
 
   // Adds the whole-Bible markers to notes and highlights saved before those

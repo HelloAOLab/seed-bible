@@ -4,7 +4,6 @@ import {
   type CreateFriendContentManagerOptions,
 } from "@packages/seed-bible/seed-bible/managers/FriendContentManager";
 import { createFriendReadLimiter } from "@packages/seed-bible/seed-bible/managers/friendContentFreshness";
-import type { FriendNotesSource } from "@packages/seed-bible/seed-bible/managers/friendContentMarkers";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 
 const ADA = "ada";
@@ -92,15 +91,9 @@ function fakeRecords(records: Record<string, FriendRecord>) {
   };
 }
 
-const BOOKS = [
-  { id: "GEN", numberOfChapters: 3 },
-  { id: "JHN", numberOfChapters: 2 },
-];
-
 function createManager(
   server: ReturnType<typeof fakeRecords>,
   options: {
-    source?: FriendNotesSource;
     friendIds?: string[];
     maxConcurrentReads?: number;
   } = {}
@@ -112,13 +105,9 @@ function createManager(
     friendsLoaded: signal(true),
     friendReads: createFriendReadLimiter(options.maxConcurrentReads),
     bibleData: {
-      getTranslationBooks: vi.fn(async () => ({ books: BOOKS })),
       getCachedTranslationBookChapter: vi.fn(() => undefined),
       getTranslationBookChapter: vi.fn(),
     } as unknown as CreateFriendContentManagerOptions["bibleData"],
-    source: () => options.source ?? "whole-marker",
-    chapterListTranslation: () => "BSB",
-    highlightTranslations: () => ["BSB", "KJV"],
   });
   onTestFinished(() => manager.dispose());
   return { manager, friendIds };
@@ -311,95 +300,16 @@ describe("FriendContentManager", () => {
       await Promise.resolve();
       expect(server.listings).toEqual([]);
     });
-  });
-
-  describe("reading chapter by chapter", () => {
-    it("lists every chapter's notes and each known translation's highlights", async () => {
-      const server = fakeRecords({ [ADA]: adaRecord });
-      const { manager } = createManager(server, { source: "per-chapter" });
-      const content = manager.getFriendContent(ADA);
-      show(content);
-
-      await vi.waitFor(() => expect(content.status.value).toBe("ready"));
-      expect(server.listings.sort()).toEqual([
-        "publicRead:annotations/GEN/1",
-        "publicRead:annotations/GEN/2",
-        "publicRead:annotations/GEN/3",
-        "publicRead:annotations/JHN/1",
-        "publicRead:annotations/JHN/2",
-        "publicRead:highlights/BSB",
-        "publicRead:highlights/KJV",
-      ]);
-      expect(content.annotations.value.map((a) => a.id)).toEqual([
-        "newer",
-        "older",
-      ]);
-      expect(content.highlights.value).toHaveLength(1);
-      expect(content.progress.value).toBeNull();
-    });
-
-    it("finds notes saved before the whole-Bible markers existed", async () => {
-      const server = fakeRecords({
-        [ADA]: {
-          notes: [
-            {
-              note: note("old", "GEN", 1, 1000),
-              markers: ["publicRead:annotations/GEN/1"],
-            },
-          ],
-        },
-      });
-      const { manager } = createManager(server, { source: "per-chapter" });
-      const content = manager.getFriendContent(ADA);
-      show(content);
-
-      await vi.waitFor(() => expect(content.status.value).toBe("ready"));
-      expect(content.annotations.value.map((a) => a.id)).toEqual(["old"]);
-    });
 
     it("never runs more reads at once than the shared limit allows", async () => {
       const server = fakeRecords({ [ADA]: adaRecord });
-      const { manager } = createManager(server, {
-        source: "per-chapter",
-        maxConcurrentReads: 2,
-      });
+      const { manager } = createManager(server, { maxConcurrentReads: 1 });
       const content = manager.getFriendContent(ADA);
       show(content);
 
       await vi.waitFor(() => expect(content.status.value).toBe("ready"));
-      expect(server.listings).toHaveLength(7);
-      expect(server.mostAtOnce()).toBeLessThanOrEqual(2);
-    });
-
-    it("shows how far it has got while it reads", async () => {
-      const server = fakeRecords({ [ADA]: adaRecord });
-      const release = server.holdListings();
-      const { manager } = createManager(server, {
-        source: "per-chapter",
-        maxConcurrentReads: 1,
-      });
-      const content = manager.getFriendContent(ADA);
-      show(content);
-
-      await vi.waitFor(() =>
-        expect(content.progress.value).toEqual({ done: 0, total: 7 })
-      );
-      release();
-      await vi.waitFor(() => expect(content.status.value).toBe("ready"));
-      expect(content.progress.value).toBeNull();
-    });
-  });
-
-  describe("with notes and highlights switched off", () => {
-    it("reads nothing and has nothing to show", async () => {
-      const server = fakeRecords({ [ADA]: adaRecord });
-      const { manager } = createManager(server, { source: "off" });
-      const content = manager.getFriendContent(ADA);
-      show(content);
-
-      await vi.waitFor(() => expect(content.status.value).toBe("ready"));
-      expect(server.listings).toEqual([]);
-      expect(content.annotations.value).toEqual([]);
+      expect(server.listings).toHaveLength(2);
+      expect(server.mostAtOnce()).toBe(1);
     });
   });
 });

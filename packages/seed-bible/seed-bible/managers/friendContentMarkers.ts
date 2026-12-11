@@ -11,43 +11,13 @@
  * Every note and highlight in the user's own record carries one of these
  * beside its usual marker (see `annotationSyncDomain` and
  * `highlightsSyncDomain`), and `backfillWholeContentMarkers` adds it to ones
- * saved before it existed. When shared data moves to the `friends` marker
- * (#2008), these are the two lines to change.
+ * saved before it existed.
+ *
+ * When shared data moves to the `friends` marker (#2008), these become
+ * `friends:annotations` and `friends:highlights`, and the backfill's done key
+ * is bumped so it runs again for the new names. That only works once a
+ * friendship grants `list` as well as `read`: listing by a marker is its own
+ * permission, and friendships today carry `read` alone.
  */
 export const ALL_ANNOTATIONS_MARKER = "publicRead:annotations";
 export const ALL_HIGHLIGHTS_MARKER = "publicRead:highlights";
-
-/**
- * How a friend's profile page finds their notes and highlights. Temporary:
- * the three ways are kept side by side to compare them, and the losers go
- * before this ships.
- *
- * - `whole-marker`: lists {@link ALL_ANNOTATIONS_MARKER} and
- *   {@link ALL_HIGHLIGHTS_MARKER}, two listings in all. Finds only what the
- *   friend saved, or had backfilled, on a version that writes those markers.
- * - `per-chapter`: lists every chapter's notes marker (1,189 listings) and
- *   the highlights marker of each translation this device knows about. Needs
- *   nothing from the friend's app, at the cost of the requests.
- * - `off`: doesn't read notes or highlights; the page shows playlists only.
- */
-export type FriendNotesSource = "whole-marker" | "per-chapter" | "off";
-
-export const FRIEND_NOTES_SOURCES: readonly FriendNotesSource[] = [
-  "whole-marker",
-  "per-chapter",
-  "off",
-];
-
-/** The query parameter that picks a {@link FriendNotesSource} for comparing. */
-export const FRIEND_NOTES_SOURCE_PARAM = "friend-notes";
-
-export const DEFAULT_FRIEND_NOTES_SOURCE: FriendNotesSource = "whole-marker";
-
-export function parseFriendNotesSource(
-  value: string | null | undefined
-): FriendNotesSource {
-  return (
-    FRIEND_NOTES_SOURCES.find((source) => source === value) ??
-    DEFAULT_FRIEND_NOTES_SOURCE
-  );
-}
