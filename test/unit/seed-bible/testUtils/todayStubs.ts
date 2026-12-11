@@ -43,10 +43,12 @@ export function todayScreenPropsStub(
 ): TodayScreenProps {
   return {
     today: todayStub({}),
+    discover: { providers: signal([]), contentTypes: signal([]) },
     login: loginWithName("Tester"),
     theme: signal({ variables: {} } as unknown as BibleTheme),
     isMobile: signal(false),
     bookmarks: signal([]),
+    customization: signal(null),
     onOpenPassage: vi.fn(),
     onOpenBookSelector: vi.fn(),
     onTakeTour: vi.fn(),

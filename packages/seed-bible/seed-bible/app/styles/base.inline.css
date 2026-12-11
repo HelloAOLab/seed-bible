@@ -272,6 +272,11 @@
    * reader is scrolled down. Measured at runtime like the two above. */
   --sb-reader-bottom-tabs: 4.375rem;
 
+  /* `--sb-reader-bottom-chrome` without the phone's verse sheet: it keeps the
+   * bars' height while the sheet is open, for things the sheet should cover
+   * rather than squeeze. Measured at runtime like the ones above. */
+  --sb-reader-bottom-bars: 7.375rem;
+
   /* Full-width floating chapter-nav bar. Composed from theme-injected vars so
    * the bar, arrow circles, and peach play button adapt across themes. */
   --sb-reader-floating-nav-background: color-mix(

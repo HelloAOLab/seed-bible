@@ -1,12 +1,15 @@
 import type { ReadonlySignal } from "@preact/signals";
+import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
 import type { LoginManager } from "../../managers/LoginManager";
 import type { BibleTheme } from "../../managers/ThemeManager";
+import type { DiscoverManager } from "../../managers/DiscoverManager";
 import type {
   TodayManager,
   TodayPassageTarget,
 } from "../../managers/TodayManager";
 import { TimeProvider } from "./TimeContext";
 import { Welcome } from "./Welcome";
+import { BrandLogo } from "../BrandAbout/BrandLogo";
 import { Header } from "./Header";
 import { ResumeReadingSection } from "./ResumeReadingSection";
 import { BookmarksSection, type BookmarkStripItem } from "./BookmarksSection";
@@ -29,11 +32,15 @@ import { useSignal } from "@preact/signals";
  */
 export interface TodayScreenProps {
   today: TodayManager;
+  /** The search providers and content types search results are laid out by. */
+  discover: Pick<DiscoverManager, "providers" | "contentTypes">;
   login: LoginManager;
   theme: ReadonlySignal<BibleTheme>;
   isMobile: ReadonlySignal<boolean>;
   /** The user's bookmarks, most recently moved first. */
   bookmarks: ReadonlySignal<BookmarkStripItem[]>;
+  /** The active Custom Branding, if any. */
+  customization: ReadonlySignal<SeedBibleCustomization | null>;
   /** Opens a passage in the reader and leaves Today. */
   onOpenPassage: (target: TodayPassageTarget) => void;
   /** Opens the book selector over the reader. */
@@ -90,6 +97,8 @@ function TodayContainer(props: TodayScreenProps) {
           <Welcome
             today={props.today}
             login={props.login}
+            customization={props.customization}
+            isMobile={props.isMobile}
             onOpenBookSelector={props.onOpenBookSelector}
             onOpenPassage={props.onOpenPassage}
             onTakeTour={props.onTakeTour}
@@ -103,9 +112,21 @@ function TodayContainer(props: TodayScreenProps) {
 }
 
 function TodayContent(props: TodayScreenProps) {
+  const customization = props.customization.value;
+  // Phones only: on a wider screen the sidebar beside Today already shows it.
+  const logo =
+    props.isMobile.value && customization?.logoUrl ? (
+      <BrandLogo
+        customization={customization}
+        isMobile
+        className="sb-today-header-logo"
+      >
+        <img src={customization.logoUrl} alt="" />
+      </BrandLogo>
+    ) : undefined;
   return (
     <div className="sb-today-content">
-      <Header login={props.login} onClose={props.onClose} />
+      <Header login={props.login} onClose={props.onClose} logo={logo} />
       {/* Unconditional: `TodayContainer` only reaches here while history is
           loading or ready, and the resume card renders a placeholder for the
           former. The `empty` case rendered Welcome instead. */}
@@ -128,6 +149,7 @@ function TodayContent(props: TodayScreenProps) {
       )}
       <SearchSection
         today={props.today}
+        discover={props.discover}
         isMobile={props.isMobile}
         onOpenBookSelector={props.onOpenBookSelector}
         onOpenPassage={props.onOpenPassage}

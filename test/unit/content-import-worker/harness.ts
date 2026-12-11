@@ -27,6 +27,7 @@ export function createTestD1(): D1Database & { sqlite: DatabaseSync } {
     "0002_site_imports.sql",
     "0003_index_blocks.sql",
     "0004_link_dispatch.sql",
+    "0005_feeds.sql",
   ]) {
     sqlite.exec(readFileSync(path.join(MIGRATIONS, file), "utf-8"));
   }
@@ -272,15 +273,31 @@ const MAX_RETRIES = 5;
  */
 export function createTestWorker(
   casualos: FakeCasualOS,
-  commonCrawl: FakeCommonCrawl = createFakeCommonCrawl()
+  commonCrawl: FakeCommonCrawl = createFakeCommonCrawl(),
+  youtube: FakeYouTube = createFakeYouTube()
 ) {
   const clock = { now: 1_800_000_000_000 };
   /** Every outside request the worker made, by host. */
   const requests: { host: string; url: string; at: number }[] = [];
+  /**
+   * Other websites (feeds), by address: each answers what its function
+   * returns for the request. Addresses not listed are unreachable.
+   */
+  const web = new Map<string, (init?: RequestInit) => Response>();
   const deps: WorkerDeps = {
     fetch: async (input, init) => {
       const url = new URL(String(input));
       requests.push({ host: url.hostname, url: url.toString(), at: clock.now });
+      if (url.hostname.endsWith(".web.test")) {
+        const page = web.get(url.toString());
+        if (!page) {
+          throw new TypeError("fetch failed");
+        }
+        return page(init);
+      }
+      if (url.hostname === "www.googleapis.com") {
+        return youtube.fetch(url);
+      }
       return url.hostname.endsWith("commoncrawl.org")
         ? commonCrawl.fetch(url, init)
         : casualos.fetch(input, init);
@@ -341,6 +358,7 @@ export function createTestWorker(
     CASUALOS_ORIGIN: APP_ORIGIN,
     ALLOWED_ORIGINS: APP_ORIGIN,
     SESSION_KEY_SECRET: SECRET,
+    YOUTUBE_API_KEY: YOUTUBE_KEY,
     DEAD_LETTER_QUEUE: "dlq",
   };
 
@@ -417,10 +435,128 @@ export function createTestWorker(
     drain,
     requests,
     commonCrawl,
+    youtube,
+    web,
   };
 }
 
 export type TestWorker = ReturnType<typeof createTestWorker>;
+
+const YOUTUBE_KEY = "youtube-key";
+
+interface FakePlaylistItem {
+  videoId: string;
+  title: string;
+  description?: string;
+  /** Absent for a private or deleted video, as YouTube lists them. */
+  channel?: string;
+  privacy?: string;
+}
+
+/**
+ * The YouTube Data API's `playlists` and `playlistItems` endpoints, in
+ * memory, paging items as the real API does.
+ */
+export function createFakeYouTube() {
+  const playlists = new Map<
+    string,
+    { title: string; channel: string; items: FakePlaylistItem[] }
+  >();
+  const pageSize = { value: 50 };
+  /**
+   * How YouTube fails: `reason` answers that error (403) to every request
+   * for items from `fromItem` on, as when the quota runs out partway;
+   * `offline` makes every request fail to connect.
+   */
+  const failure: {
+    reason?: string;
+    fromItem?: number;
+    offline?: boolean;
+  } = {};
+  /** Item pages requested, by where each started. */
+  const pagesServed: number[] = [];
+  const json = (body: unknown, status = 200) => Response.json(body, { status });
+  const notFound = () =>
+    json(
+      {
+        error: {
+          code: 404,
+          errors: [{ reason: "playlistNotFound" }],
+        },
+      },
+      404
+    );
+
+  const fetchImpl = async (url: URL): Promise<Response> => {
+    if (failure.offline) {
+      throw new TypeError("fetch failed");
+    }
+    if (url.searchParams.get("key") !== YOUTUBE_KEY) {
+      return json(
+        { error: { code: 400, errors: [{ reason: "badRequest" }] } },
+        400
+      );
+    }
+    if (url.pathname === "/youtube/v3/playlists") {
+      const playlist = playlists.get(url.searchParams.get("id") ?? "");
+      return json({
+        items: playlist
+          ? [
+              {
+                snippet: {
+                  title: playlist.title,
+                  description: "",
+                  channelTitle: playlist.channel,
+                },
+              },
+            ]
+          : [],
+      });
+    }
+    if (url.pathname === "/youtube/v3/playlistItems") {
+      const playlist = playlists.get(url.searchParams.get("playlistId") ?? "");
+      if (!playlist) {
+        return notFound();
+      }
+      const size = Math.min(
+        Number(url.searchParams.get("maxResults") ?? 5),
+        pageSize.value
+      );
+      const start = Number(url.searchParams.get("pageToken") ?? 0);
+      if (failure.reason && start >= (failure.fromItem ?? 0)) {
+        return json(
+          { error: { code: 403, errors: [{ reason: failure.reason }] } },
+          403
+        );
+      }
+      pagesServed.push(start);
+      const page = playlist.items.slice(start, start + size);
+      return json({
+        items: page.map((item, i) => ({
+          snippet: {
+            title: item.title,
+            description: item.description ?? "",
+            position: start + i,
+            ...(item.channel ? { videoOwnerChannelTitle: item.channel } : {}),
+            thumbnails: {
+              high: { url: `https://i.ytimg.com/vi/${item.videoId}/hq.jpg` },
+            },
+            resourceId: { kind: "youtube#video", videoId: item.videoId },
+          },
+          status: { privacyStatus: item.privacy ?? "public" },
+        })),
+        ...(start + size < playlist.items.length
+          ? { nextPageToken: String(start + size) }
+          : {}),
+      });
+    }
+    return json({}, 404);
+  };
+
+  return { playlists, pageSize, failure, pagesServed, fetch: fetchImpl };
+}
+
+export type FakeYouTube = ReturnType<typeof createFakeYouTube>;
 
 /** One saved page in the fake archive's index. */
 interface FakeCapture {

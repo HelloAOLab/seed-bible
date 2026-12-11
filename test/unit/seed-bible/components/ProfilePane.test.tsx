@@ -24,6 +24,8 @@ interface StateOptions {
   location?: string | null;
   description?: string | null;
   friendIds?: string[];
+  /** Whether the user is in the admin studio. */
+  isAdmin?: boolean;
   /** How many friend requests are waiting for an answer. */
   incomingRequestCount?: number;
   /** Plan metadata, full plans and progress, as the manager would hold them. */
@@ -177,6 +179,7 @@ function createState(options: StateOptions = {}) {
       userPlaylistHistory: signal(options.playlistHistory ?? []),
     },
     os: { connectionId: "conn-1" },
+    admin: { hasAccess: signal(options.isAdmin ?? false) },
     friends: {
       friendIds: signal(options.friendIds ?? []),
       incomingRequests: signal(
@@ -202,6 +205,7 @@ describe("ProfilePane", () => {
   >;
   let onOpenYourContent: Mock<() => void>;
   let onOpenFriends: Mock<() => void>;
+  let onOpenAdmin: Mock<() => void>;
 
   beforeEach(() => {
     container = document.createElement("div");
@@ -213,6 +217,7 @@ describe("ProfilePane", () => {
     onContinuePlaylist = vi.fn(() => {});
     onOpenYourContent = vi.fn(() => {});
     onOpenFriends = vi.fn(() => {});
+    onOpenAdmin = vi.fn(() => {});
   });
 
   afterEach(() => {
@@ -232,6 +237,7 @@ describe("ProfilePane", () => {
           onContinuePlaylist={onContinuePlaylist}
           onOpenYourContent={onOpenYourContent}
           onOpenFriends={onOpenFriends}
+          onOpenAdmin={onOpenAdmin}
         />,
         container
       );
@@ -570,6 +576,30 @@ describe("ProfilePane", () => {
     });
 
     expect(onOpenYourContent).toHaveBeenCalledTimes(1);
+  });
+
+  describe("admin row", () => {
+    const adminRow = () =>
+      Array.from(container.querySelectorAll(".sb-profile-row")).find(
+        (row) =>
+          row.querySelector(".sb-profile-row-title")?.textContent === "Admin"
+      ) as HTMLButtonElement | undefined;
+
+    it("is hidden from people outside the admin studio", () => {
+      const { state } = createState();
+      renderPane(state);
+
+      expect(adminRow()).toBeUndefined();
+    });
+
+    it("opens the admin page for admins", () => {
+      const { state } = createState({ isAdmin: true });
+      renderPane(state);
+
+      act(() => adminRow()!.click());
+
+      expect(onOpenAdmin).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("friends row", () => {

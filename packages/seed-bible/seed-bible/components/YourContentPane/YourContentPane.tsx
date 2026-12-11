@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect } from "preact/hooks";
 import { useComputed, useSignal } from "@preact/signals";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -8,8 +9,11 @@ import {
 } from "../../managers/AnnotationsManager";
 import type { StoredHighlight } from "../../managers/HighlightsManager";
 import {
+  comparePlaylistSaves,
   compareSaves,
   formatSaveVerse,
+  playlistOfSave,
+  type PlaylistSave,
   type Save,
 } from "../../managers/SavesManager";
 import { translationShortName } from "../../managers/BibleDataManager";
@@ -38,7 +42,10 @@ import type { LoginManager } from "../../managers/LoginManager";
 import { PlaylistRow } from "../Discover/PlaylistRow";
 import { HeroImageThumb } from "../HeroImageField/HeroImageField";
 import type { Bookmark } from "../../managers/BookmarksManager";
-import { openSaveModalForLocation } from "../Tabs/Tabs";
+import {
+  openSaveModalForLocation,
+  openSaveModalForPlaylist,
+} from "../Tabs/Tabs";
 import {
   BookmarkGlyph,
   confirmDeleteBookmark,
@@ -49,14 +56,18 @@ import {
   ContextMenuItem,
   ContextMenuWithButton,
 } from "../ContextMenu/ContextMenu";
-import { MaterialIcon } from "../icons";
+import { MaterialIcon, SeedBibleIcon } from "../icons";
 import { SearchBar } from "../SearchBar/SearchBar";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
 import { Spinner } from "../Spinner/Spinner";
 import { ReadingPlanOptionsMenu } from "../ReadingPlansPane/ReadingPlanOptionsMenu";
-import { useI18n } from "../../i18n";
-import { FilterPills } from "../FilterPills/FilterPills";
+import { useI18n, type I18nHook } from "../../i18n";
+import { Select } from "../Select/Select";
 import { UserImagesGrid } from "./UserImages";
+import {
+  PublishedExtensionsList,
+  publishedExtensionText,
+} from "./PublishedExtensions";
 import { CustomizationCard } from "../CustomizationEditPane/CustomizationCard";
 import { EmptyState } from "../EmptyState/EmptyState";
 import "../visuallyHidden.inline.css";
@@ -80,6 +91,7 @@ const ACCOUNT_ONLY_SECTIONS: ReadonlySet<ContentFilter> = new Set([
   "reading-plans",
   "branding",
   "images",
+  "extensions",
 ]);
 
 export interface YourContentScreenProps {
@@ -93,6 +105,8 @@ export interface YourContentScreenProps {
   onOpenAnnotationThread: (annotation: Annotation) => void;
   /** Starts a playlist and leaves this screen. */
   onPlayPlaylist: (playlist: Playlist) => void;
+  /** Opens a saved playlist's page and leaves this screen. */
+  onOpenSavedPlaylist: (save: PlaylistSave) => void;
   /** Opens a playlist in the editor and leaves this screen. */
   onEditPlaylist: (playlist: Playlist) => void;
   /** Opens an annotation in the editor and leaves this screen. */
@@ -536,26 +550,30 @@ function HighlightRow(props: {
   );
 }
 
-function SavePill(props: {
+/**
+ * One save in a folder, of any kind: its name and a line of detail, opening
+ * what it points at. The menu edits its folders and takes it out of this one.
+ * As in the sidebar, a save in several folders is only taken out of this one,
+ * and stays in the rest. Only a save in just this folder is deleted, which
+ * can't be undone, so that asks first.
+ */
+function SaveCard(props: {
   state: SeedBibleState;
-  save: Save;
+  save: { id: string; categories: string[] };
   /** The folder this card is listed under. */
   folder: string;
-  onOpenPassage: (target: TodayPassageTarget) => void;
+  /** What the card is of, in its delete confirmation. */
+  name: string;
+  meta: ComponentChildren;
+  /** What type of save it is, at a glance; the meta line says it in words. */
+  icon: ComponentChildren;
+  onOpen: () => void;
+  onEdit: () => void;
+  /** What it points at is gone, so it can't be opened, only removed. */
+  unavailable?: boolean;
 }) {
   const { state, save } = props;
-  const { t, language } = useI18n();
-  const bookNames = state.today.bookNames.value;
-  const verse = verseNumbersOf(save.verse)[0];
-  const book = bookNames.get(save.bookId) ?? save.bookId;
-  const translation = useTranslationShortName(state, save.translationId);
-  // The whole range, so two saves that start on the same verse don't look
-  // like duplicates.
-  const name = `${book} ${save.chapterNumber}${formatSaveVerse(save.verse)}`;
-
-  // As in the sidebar, a save in several folders is only taken out of this
-  // one, and stays in the rest. Only a save in just this folder is deleted,
-  // which can't be undone, so that asks first.
+  const { t } = useI18n();
   const inOtherFolders = save.categories.length > 1;
   const confirmDelete = () =>
     openConfirmDeleteModal(state.modals, {
@@ -563,7 +581,7 @@ function SavePill(props: {
       title: { key: "delete-save-confirm-title", defaultValue: "Delete save?" },
       message: (t) =>
         t("delete-save-confirm-message", {
-          reference: name,
+          reference: props.name,
           defaultValue: "Delete save for {{reference}}? This can't be undone.",
         }),
       onConfirm: () => state.saves.removeSave(save.id),
@@ -572,45 +590,33 @@ function SavePill(props: {
       toast: state.app.toast,
     });
 
-  const location = {
-    translationId: save.translationId,
-    bookId: save.bookId,
-    chapterNumber: save.chapterNumber,
-    ...(save.verse !== undefined ? { verse: save.verse } : {}),
-  };
-
   return (
     // The pill and its menu are siblings inside the surface, because a
     // <button> cannot nest inside another one.
-    <div className="sb-content-save-row">
+    <div
+      className={`sb-content-save-row${
+        props.unavailable ? " sb-content-save-row-unavailable" : ""
+      }`}
+    >
       <button
         type="button"
         className="sb-content-save"
-        onClick={() =>
-          props.onOpenPassage({
-            bookId: save.bookId,
-            chapter: save.chapterNumber,
-            verse,
-            translationId: save.translationId,
-          })
-        }
+        disabled={props.unavailable}
+        onClick={props.onOpen}
       >
-        <span className="sb-content-save-name">{name}</span>
-        <span className="sb-content-save-meta">
-          <span className="sb-content-save-translation">{translation}</span>
-          <MetaSeparator />
-          <span className="sb-content-save-date">
-            {formatDate(save.createdAt, language, "short")}
+        {props.icon}
+        <span className="sb-content-save-text">
+          <span className="sb-content-save-name" dir="auto">
+            {props.name}
           </span>
+          <span className="sb-content-save-meta">{props.meta}</span>
         </span>
       </button>
       <ContextMenuWithButton
         buttonClassName="sb-content-save-menu"
         label={t("save-options", { defaultValue: "Save options" })}
       >
-        <ContextMenuItem
-          onClick={() => openSaveModalForLocation(state, location)}
-        >
+        <ContextMenuItem onClick={props.onEdit}>
           <MaterialIcon
             className="sb-context-menu-item-icon"
             aria-hidden="true"
@@ -648,6 +654,126 @@ function SavePill(props: {
         )}
       </ContextMenuWithButton>
     </div>
+  );
+}
+
+function SavePill(props: {
+  state: SeedBibleState;
+  save: Save;
+  /** The folder this card is listed under. */
+  folder: string;
+  onOpenPassage: (target: TodayPassageTarget) => void;
+}) {
+  const { state, save } = props;
+  const { language } = useI18n();
+  const bookNames = state.today.bookNames.value;
+  const verse = verseNumbersOf(save.verse)[0];
+  const book = bookNames.get(save.bookId) ?? save.bookId;
+  const translation = useTranslationShortName(state, save.translationId);
+  // The whole range, so two saves that start on the same verse don't look
+  // like duplicates.
+  const name = `${book} ${save.chapterNumber}${formatSaveVerse(save.verse)}`;
+
+  return (
+    <SaveCard
+      state={state}
+      save={save}
+      folder={props.folder}
+      name={name}
+      icon={
+        <SeedBibleIcon
+          size={20}
+          className="sb-content-save-icon sb-content-save-icon-scripture"
+          role={undefined}
+          aria-label={undefined}
+          aria-hidden="true"
+        />
+      }
+      meta={
+        <>
+          <span className="sb-content-save-translation">{translation}</span>
+          <MetaSeparator />
+          <span className="sb-content-save-date">
+            {formatDate(save.createdAt, language, "short")}
+          </span>
+        </>
+      }
+      onOpen={() =>
+        props.onOpenPassage({
+          bookId: save.bookId,
+          chapter: save.chapterNumber,
+          verse,
+          translationId: save.translationId,
+        })
+      }
+      onEdit={() =>
+        openSaveModalForLocation(state, {
+          translationId: save.translationId,
+          bookId: save.bookId,
+          chapterNumber: save.chapterNumber,
+          ...(save.verse !== undefined ? { verse: save.verse } : {}),
+        })
+      }
+    />
+  );
+}
+
+/** What a saved playlist's card is called, which is also what search matches. */
+function savedPlaylistName(save: PlaylistSave, t: I18nHook["t"]): string {
+  return (
+    save.title ?? t("untitled-playlist", { defaultValue: "Untitled playlist" })
+  );
+}
+
+/**
+ * A saved playlist's card: the playlist icon, which screen readers hear as
+ * "Playlist", its title and when it was saved. Showing it checks the playlist
+ * for a new title, or for having been deleted, which says so in place of the
+ * date.
+ */
+function SavedPlaylistPill(props: {
+  state: SeedBibleState;
+  save: PlaylistSave;
+  /** The folder this card is listed under. */
+  folder: string;
+  onOpen: (save: PlaylistSave) => void;
+}) {
+  const { state, save } = props;
+  const { t, language } = useI18n();
+  useEffect(() => {
+    state.saves.checkPlaylistSave(save);
+  }, [save.id]);
+  const unavailable = state.saves.isPlaylistSaveUnavailable(save.id);
+  return (
+    <SaveCard
+      state={state}
+      save={save}
+      folder={props.folder}
+      name={savedPlaylistName(save, t)}
+      icon={
+        <MaterialIcon
+          className="sb-content-save-icon"
+          role="img"
+          aria-label={t("saved-playlist", { defaultValue: "Playlist" })}
+        >
+          queue_music
+        </MaterialIcon>
+      }
+      meta={
+        unavailable ? (
+          t("playlist-no-longer-available", {
+            defaultValue: "No longer available",
+          })
+        ) : (
+          <span className="sb-content-save-date">
+            {formatDate(save.createdAt, language, "short")}
+          </span>
+        )
+      }
+      unavailable={unavailable}
+      onOpen={() => props.onOpen(save)}
+      onEdit={() => openSaveModalForPlaylist(state, playlistOfSave(save))}
+    />
   );
 }
 
@@ -939,10 +1065,11 @@ function DeviceContentCard(props: {
 /**
  * The "Your content" screen (issue #1553): everything the reader has made —
  * annotations, highlights, saves, bookmarks, playlists, reading plans, branding
- * customizations and uploaded images — in one place, filtered by a search box and a row of chips.
+ * customizations, uploaded images and published extensions — in one place,
+ * filtered by a search box and a dropdown.
  *
  * "All" shows the first few of each section with a "See all" that switches
- * the chips to that one section in full.
+ * the filter dropdown to that one section in full.
  */
 export function YourContentPane(props: YourContentScreenProps) {
   const { state, onOpenPassage } = props;
@@ -955,8 +1082,9 @@ export function YourContentPane(props: YourContentScreenProps) {
     readingPlans,
     gallery,
     customizations,
+    publishedExtensions,
   } = state;
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const userId = state.login.userId.value;
 
   // Every open refreshes, so a verse highlighted or annotated in the reader
@@ -966,8 +1094,8 @@ export function YourContentPane(props: YourContentScreenProps) {
     void yourContent.load({ force: true });
   }, []);
 
-  // Bookmarks load on sign-in by themselves; asking again here retries one
-  // that failed then. Tracked so the Bookmarks chip can tell "none yet" from
+  // Bookmarks load on their own when the user signs in or out; asking again
+  // here retries one that failed then. Tracked so the Bookmarks filter can tell "none yet" from
   // "still loading" and "couldn't load" — the list is empty in all three.
   const bookmarksLoad = useSignal<"loading" | "loaded" | "failed">("loading");
   const loadBookmarks = () => {
@@ -982,14 +1110,16 @@ export function YourContentPane(props: YourContentScreenProps) {
     );
   };
 
-  // Uploaded images, customizations and bookmarks each have their own store,
-  // not what `load` reads.
+  // Uploaded images, customizations, bookmarks and published extensions each
+  // have their own store, not what `load` reads. Bookmarks are kept on the
+  // device while signed out, so they load either way.
   useEffect(() => {
     if (userId) {
       void gallery.syncPhotos();
       void customizations.load();
-      loadBookmarks();
+      void publishedExtensions.load();
     }
+    loadBookmarks();
   }, [userId]);
 
   // Highlights carry no words of their own, so searching them means reading
@@ -1077,12 +1207,18 @@ export function YourContentPane(props: YourContentScreenProps) {
       )
     )
     .sort(compareSaves);
+  // Newest saved first. They follow a folder's passages, as in the sidebar.
+  const visiblePlaylistSaves = saves.playlistSaves.value
+    .filter((save) => matches(savedPlaylistName(save, t)))
+    .sort(comparePlaylistSaves);
+  const visibleSaveCount = visibleSaves.length + visiblePlaylistSaves.length;
   // One group per folder, in the sidebar's folder order. A save filed in
   // several folders shows in each, as it does in the sidebar. Folders with
   // nothing to show are left out.
   const saveFolders = (() => {
+    const all = [...visibleSaves, ...visiblePlaylistSaves];
     const names = saves.categories.value.map((category) => category.name);
-    for (const save of visibleSaves) {
+    for (const save of all) {
       for (const name of save.categories) {
         if (!names.includes(name)) {
           names.push(name);
@@ -1092,7 +1228,7 @@ export function YourContentPane(props: YourContentScreenProps) {
     return names
       .map((name) => ({
         name,
-        saves: visibleSaves.filter((save) => save.categories.includes(name)),
+        saves: all.filter((save) => save.categories.includes(name)),
       }))
       .filter((folder) => folder.saves.length > 0);
   })();
@@ -1124,6 +1260,16 @@ export function YourContentPane(props: YourContentScreenProps) {
       ? [...gallery.photos.value].sort((a, b) => b.createdAtMs - a.createdAtMs)
       : [];
 
+  const visibleExtensions = userId
+    ? publishedExtensions.published.value.filter((extension) => {
+        const { title, description } = publishedExtensionText(
+          extension.meta,
+          language
+        );
+        return matches(title, description, extension.meta.id);
+      })
+    : [];
+
   const showing = (section: ContentFilter) =>
     filter === "all" || filter === section;
   /** In "all" each section is a preview; a chosen section shows everything. */
@@ -1136,7 +1282,7 @@ export function YourContentPane(props: YourContentScreenProps) {
         }
       : undefined;
 
-  const chipLabel = (value: ContentFilter): string => {
+  const filterLabel = (value: ContentFilter): string => {
     switch (value) {
       case "all":
         return t("all", { defaultValue: "All" });
@@ -1156,31 +1302,34 @@ export function YourContentPane(props: YourContentScreenProps) {
         return t("branding", { defaultValue: "Branding" });
       case "images":
         return t("images", { defaultValue: "Images" });
+      case "extensions":
+        return t("extensions", { defaultValue: "Extensions" });
     }
   };
 
   const sectionCounts: Record<Exclude<ContentFilter, "all">, number> = {
     annotations: visibleAnnotations.length,
     highlights: visibleHighlights.length,
-    saves: visibleSaves.length,
+    saves: visibleSaveCount,
     bookmarks: visibleBookmarks.length,
     playlists: visiblePlaylists.length,
     "reading-plans": visibleReadingPlans.length,
     branding: visibleCustomizations.length,
     images: visibleImages.length,
+    extensions: visibleExtensions.length,
   };
 
   /**
-   * Nothing to show *for the chip that's selected*. Counting every section
+   * Nothing to show *for the filter that's selected*. Counting every section
    * instead would leave a chosen-but-empty section as a blank screen, because
    * the sections it isn't showing still had content.
    */
   const stillSearching =
     needle.length > 0 && yourContent.isReadingHighlightVerseText.value;
 
-  // Only the Bookmarks chip waits on bookmarks: under "all" they are one
+  // Only the Bookmarks filter waits on bookmarks: under "all" they are one
   // section among many, and simply appear when they arrive.
-  const onBookmarksChip = filter === "bookmarks" && !!userId;
+  const onBookmarksChip = filter === "bookmarks";
   const bookmarksPending = onBookmarksChip && bookmarksLoad.value === "loading";
   const bookmarksFailed =
     onBookmarksChip &&
@@ -1202,12 +1351,29 @@ export function YourContentPane(props: YourContentScreenProps) {
       ? "unreachable"
       : "offline";
 
+  // Published extensions are waited on under "all" too, but only while
+  // nothing else has turned up: otherwise someone whose only content is
+  // extensions would be told they have nothing until the list arrives. A
+  // failed list is reported under "all" as well, or it would look like none.
+  const extensionsStatus = publishedExtensions.status.value;
+  const extensionsShown =
+    !!userId && (filter === "extensions" || filter === "all");
+  const extensionsPending =
+    extensionsShown &&
+    (extensionsStatus === "loading" || extensionsStatus === "idle") &&
+    (filter === "extensions" ||
+      (status === "ready" &&
+        Object.values(sectionCounts).every((count) => count === 0)));
+  const extensionsFailed = extensionsShown && extensionsStatus === "error";
+
   const nothingToShow =
     status === "ready" &&
     !stillSearching &&
     !bookmarksPending &&
     !bookmarksFailed &&
     !needsAccount &&
+    !extensionsPending &&
+    !extensionsFailed &&
     (filter === "all"
       ? Object.values(sectionCounts).every((count) => count === 0)
       : sectionCounts[filter] === 0);
@@ -1229,7 +1395,7 @@ export function YourContentPane(props: YourContentScreenProps) {
         });
       case "saves":
         return t("your-content-empty-saves", {
-          defaultValue: "Passages you save will show up here.",
+          defaultValue: "Passages and playlists you save will show up here.",
         });
       case "bookmarks":
         return t("bookmarks-empty", {
@@ -1252,6 +1418,11 @@ export function YourContentPane(props: YourContentScreenProps) {
         return t("your-images-empty", {
           defaultValue:
             "Images you upload as covers for playlists and reading plans will show up here.",
+        });
+      case "extensions":
+        return t("your-content-empty-extensions", {
+          defaultValue:
+            "Extensions you publish to your account will show up here.",
         });
       case "all":
         return userId
@@ -1317,6 +1488,16 @@ export function YourContentPane(props: YourContentScreenProps) {
               "Sign in to upload covers for your playlists and reading plans.",
           }),
         };
+      case "extensions":
+        return {
+          title: t("your-content-needs-account-extensions", {
+            defaultValue: "Published extensions need an account",
+          }),
+          hint: t("your-content-sign-in-extensions", {
+            defaultValue:
+              "Sign in to see and manage the extensions you've published.",
+          }),
+        };
       case "bookmarks":
       default:
         return {
@@ -1349,7 +1530,6 @@ export function YourContentPane(props: YourContentScreenProps) {
         />
 
         <div className="sb-content-toolbar">
-          {/* Outside the chip strip so it stays put while the chips scroll. */}
           <ContextMenuWithButton
             buttonClassName="sb-content-create"
             trigger={(menu) => (
@@ -1396,39 +1576,36 @@ export function YourContentPane(props: YourContentScreenProps) {
 
           <span className="sb-content-toolbar-divider" aria-hidden="true" />
 
-          <FilterPills
+          <Select
+            size="sm"
             className="sb-content-filters"
             aria-label={t("your-content-filters", {
               defaultValue: "Filter your content",
             })}
-            options={CONTENT_FILTERS.map((value) => {
-              const locked = !userId && ACCOUNT_ONLY_SECTIONS.has(value);
-              return {
-                value,
-                label: locked ? (
-                  <span className="sb-content-filter-locked-label">
-                    <MaterialIcon aria-hidden="true">lock</MaterialIcon>
-                    {chipLabel(value)}
-                    <span className="sb-visually-hidden">
-                      {t("your-content-chip-needs-account", {
-                        defaultValue: "(needs an account)",
-                      })}
-                    </span>
-                  </span>
-                ) : (
-                  chipLabel(value)
-                ),
-                className: locked ? "sb-content-filter-locked" : undefined,
-              };
-            })}
             value={filter}
-            onChange={(value) => {
-              yourContent.filter.value = value;
+            onValueChange={(value) => {
+              yourContent.filter.value = value as ContentFilter;
             }}
-          />
+          >
+            {CONTENT_FILTERS.filter(
+              // The selected section stays listed even when locked (it was
+              // picked before signing out), or the dropdown would show blank.
+              (value) =>
+                !!userId ||
+                !ACCOUNT_ONLY_SECTIONS.has(value) ||
+                value === filter
+            ).map((value) => (
+              <option key={value} value={value}>
+                {filterLabel(value)}
+              </option>
+            ))}
+          </Select>
         </div>
 
-        {status === "loading" || stillSearching || bookmarksPending ? (
+        {status === "loading" ||
+        stillSearching ||
+        bookmarksPending ||
+        extensionsPending ? (
           <p className="sb-content-status sb-content-status--loading">
             <Spinner />
             {t("loading-your-content", {
@@ -1465,6 +1642,24 @@ export function YourContentPane(props: YourContentScreenProps) {
               shape="pill"
               className="sb-content-retry"
               onClick={loadBookmarks}
+            >
+              {t("try-again", { defaultValue: "Try again" })}
+            </Button>
+          </div>
+        ) : null}
+
+        {extensionsFailed ? (
+          <div className="sb-content-status">
+            <p>
+              {t("published-extensions-load-failed", {
+                defaultValue:
+                  "Couldn't load your published extensions. Please try again.",
+              })}
+            </p>
+            <Button
+              shape="pill"
+              className="sb-content-retry"
+              onClick={() => void publishedExtensions.load()}
             >
               {t("try-again", { defaultValue: "Try again" })}
             </Button>
@@ -1592,7 +1787,7 @@ export function YourContentPane(props: YourContentScreenProps) {
           </section>
         ) : null}
 
-        {showing("saves") && visibleSaves.length > 0 ? (
+        {showing("saves") && visibleSaveCount > 0 ? (
           <section className="sb-content-section">
             <SectionHeader
               title={t("saves", { defaultValue: "Saves" })}
@@ -1619,15 +1814,27 @@ export function YourContentPane(props: YourContentScreenProps) {
                   </span>
                 </h4>
                 <div className="sb-content-saves">
-                  {folder.saves.slice(0, limit(folder.saves)).map((b) => (
-                    <SavePill
-                      key={b.id}
-                      state={state}
-                      save={b}
-                      folder={folder.name}
-                      onOpenPassage={onOpenPassage}
-                    />
-                  ))}
+                  {folder.saves
+                    .slice(0, limit(folder.saves))
+                    .map((b) =>
+                      b.type === "playlist" ? (
+                        <SavedPlaylistPill
+                          key={b.id}
+                          state={state}
+                          save={b}
+                          folder={folder.name}
+                          onOpen={props.onOpenSavedPlaylist}
+                        />
+                      ) : (
+                        <SavePill
+                          key={b.id}
+                          state={state}
+                          save={b}
+                          folder={folder.name}
+                          onOpenPassage={onOpenPassage}
+                        />
+                      )
+                    )}
                 </div>
               </div>
             ))}
@@ -1708,6 +1915,19 @@ export function YourContentPane(props: YourContentScreenProps) {
             <UserImagesGrid
               state={state}
               photos={visibleImages.slice(0, limit(visibleImages))}
+            />
+          </section>
+        ) : null}
+
+        {showing("extensions") && visibleExtensions.length > 0 ? (
+          <section className="sb-content-section">
+            <SectionHeader
+              title={t("extensions", { defaultValue: "Extensions" })}
+              onSeeAll={seeAll("extensions", visibleExtensions)}
+            />
+            <PublishedExtensionsList
+              state={state}
+              extensions={visibleExtensions.slice(0, limit(visibleExtensions))}
             />
           </section>
         ) : null}

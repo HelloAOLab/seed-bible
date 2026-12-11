@@ -11,6 +11,7 @@ import { useI18n } from "../../i18n/I18nManager";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import { TextInput } from "../TextField/TextField";
+import { parseUserId } from "../FriendsPane/friendLinks";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -24,9 +25,9 @@ export function studioRoleLabel(t: Translate, role: StudioRole): string {
 function sharingErrorMessage(t: Translate, error: unknown): string {
   const code = error instanceof CustomizationSharingError ? error.code : null;
   if (code === "user_not_found") {
-    return t("customization-people-user-not-found", {
+    return t("customization-people-user-id-not-found", {
       defaultValue:
-        "No Seed Bible account uses that email. Ask them to sign in to Seed Bible once, then add them again.",
+        "No Seed Bible account has that user ID. Check it was copied in full.",
     });
   }
   if (code === "not_authorized") {
@@ -170,7 +171,9 @@ function SharedPeople(props: {
   const { t } = useI18n();
   const members = useSignal<StudioMember[] | null>(null);
   const loadFailed = useSignal(false);
-  const email = useSignal("");
+  const userIdInput = useSignal("");
+  const parsedId = parseUserId(userIdInput.value);
+  const idLooksWrong = userIdInput.value.trim() !== "" && !parsedId;
   const role = useSignal<StudioRole>("member");
   const adding = useSignal(false);
   const removing = useSignal<string | null>(null);
@@ -195,14 +198,14 @@ function SharedPeople(props: {
 
   const add = async (event: Event) => {
     event.preventDefault();
-    const address = email.value.trim();
-    if (!address) {
+    const userId = parseUserId(userIdInput.value);
+    if (!userId) {
       return;
     }
     adding.value = true;
     try {
-      await customizations.addMember(record, address, role.value);
-      email.value = "";
+      await customizations.addMember(record, userId, role.value);
+      userIdInput.value = "";
       await reload();
     } catch (error) {
       console.error("Failed to add a customization member:", error);
@@ -304,22 +307,38 @@ function SharedPeople(props: {
         <form className="sb-cz-people-add" onSubmit={(e) => void add(e)}>
           <label
             className="sb-settings-field-label"
-            htmlFor="sb-customization-people-email"
+            htmlFor="sb-customization-people-id"
           >
             {t("customization-people-add", { defaultValue: "Add someone" })}
           </label>
           <TextInput
-            id="sb-customization-people-email"
-            type="email"
+            id="sb-customization-people-id"
             autoComplete="off"
-            placeholder={t("customization-people-email-placeholder", {
-              defaultValue: "Their sign-in email",
+            spellcheck={false}
+            placeholder={t("customization-people-id-placeholder", {
+              defaultValue: "Their user ID",
             })}
-            value={email.value}
+            invalid={idLooksWrong}
+            aria-describedby="sb-customization-people-id-hint"
+            value={userIdInput.value}
             onValueInput={(value) => {
-              email.value = value;
+              userIdInput.value = value;
             }}
           />
+          <p
+            id="sb-customization-people-id-hint"
+            className="sb-cz-people-add-hint"
+            data-invalid={idLooksWrong || undefined}
+          >
+            {idLooksWrong
+              ? t("customization-people-id-invalid", {
+                  defaultValue: "That doesn't look like a user ID.",
+                })
+              : t("customization-people-id-hint", {
+                  defaultValue:
+                    "They can copy their user ID from their Friends screen.",
+                })}
+          </p>
           <div className="sb-cz-people-add-row">
             <span className="sb-cz-pill-select">
               <select
@@ -346,7 +365,7 @@ function SharedPeople(props: {
               type="submit"
               icon="person_add"
               loading={adding.value}
-              disabled={!email.value.trim()}
+              disabled={!parsedId}
             >
               {t("customization-people-add-button", { defaultValue: "Add" })}
             </Button>

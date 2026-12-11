@@ -6,6 +6,7 @@ Workers. Design: [`docs/custom-content-database.md`](../../docs/custom-content-d
 - **HTTP API** (`src/api.ts`, `src/siteImports.ts`): start an import, check on it, cancel, resume, publish, and look a website up in Common Crawl then import the pages the owner picks. Every call carries the owner's CasualOS session key and is checked with CasualOS (`getUserInfo`) first; the worker only ever acts as that owner.
 - **Queue** (`src/consumer.ts`): an import keeps one message per slot (3) on the queue, not one per link. Each message takes the next link that's ready, fills in its details (CasualOS `getLinkPreview`), saves it to the library for review, then sends one message to carry on with the next. Queuing a message per link had every link waiting for a slot re-sent every 10 seconds, which used up the queue's daily operations limit (10,000 on Cloudflare's free plan; every message costs about 3: send, read, delete). A link that fails for a passing reason waits longer before each retry, while the import carries on with other links; after 5 attempts it's marked failed. Those counts live on the link's D1 row, since the next message may take a different link.
 - **D1** (`migrations/`, `src/jobs.ts`): imports and their links, with the owner's session key encrypted (AES-GCM) and erased when the import stops.
+- **Feeds** (`src/feeds/`): RSS and Atom feeds libraries follow, checked by the Cron Trigger about hourly, ten feeds to a queue message. Unlike an import, a feed keeps the encrypted session key of whoever added it while it exists, refreshed by their app; see the design doc §5.7.2.
 - **`LibraryWriter` Durable Object** (`src/libraryWriter.ts`): the one writer of a library's chapter records.
 - **Common Crawl** (`src/siteImports.ts`, `src/commonCrawl/`): website imports read Common Crawl's index files and saved pages from `data.commoncrawl.org` with range requests: a binary search of each crawl's `cluster.idx` finds the blocks that hold the site. The worker never fetches the owner's site, and never uses `index.commoncrawl.org`, which wasn't reachable from Cloudflare.
 - **Cron** (`src/cleanup.ts`): every 15 minutes, re-queues links whose consumer died, restarts an import that has links waiting but hasn't started one in 20 minutes (its messages were lost, say because the queue refused sends), ends imports older than 7 days, offers what it found for a website lookup still listing pages a day after it started, and deletes old rows. A website lookup waiting for the owner to pick pages never expires: it holds no session key, and the owner can pick or cancel whenever they come back.
@@ -45,6 +46,15 @@ openssl rand -base64 32 | wrangler secret put SESSION_KEY_SECRET --env productio
 ```
 
 Use a different `SESSION_KEY_SECRET` for each. If the worker doesn't exist yet when you run `secret put`, wrangler offers to create it.
+
+**YouTube playlist import (optional).** Listing a playlist's videos uses the YouTube Data API, which needs an API key. Without one, the editor's "YouTube playlist" tab answers that playlist import isn't set up; everything else works. To turn it on, create a key in the Google Cloud console (enable "YouTube Data API v3", then Credentials → Create credentials → API key, and restrict the key to that API), then give it to each worker:
+
+```bash
+wrangler secret put YOUTUBE_API_KEY --env alpha
+wrangler secret put YOUTUBE_API_KEY --env production
+```
+
+Each page of 50 videos costs one unit of the key's free daily quota of 10,000, so even a 1,000-video playlist costs 21 units.
 
 Then in the GitHub repository settings:
 

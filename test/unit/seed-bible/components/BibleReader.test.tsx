@@ -48,6 +48,7 @@ import { createRealFriendContent } from "../testUtils/realFriendContent";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import {
   createDiscoverManager,
+  createModalManager,
   type BibleReadingSession,
   type ReadingExtensionRuntime,
 } from "@packages/seed-bible/seed-bible/managers";
@@ -342,6 +343,7 @@ function createFixture(): ReaderFixture {
     pendingAnnotationScrollVerse: signal<number | null>(null),
     visibleVerseRange: signal<VisibleVerseRange | null>(null),
     visibleAreas: signal<ReadonlyMap<string, VisibleVerseRange>>(new Map()),
+    selectedVerseEl: signal<HTMLElement | null>(null),
   } as BibleReadingState;
 
   const selectorState = {
@@ -488,11 +490,17 @@ function createMobileState(selectorState?: BibleSelectorState): SeedBibleState {
     tabs: { selectedTabId: signal(""), ...createAttachedReadingStates() },
     panes: {} as any,
     modals: { openModal: vi.fn(), closeModal: vi.fn() },
-    discover: { scrollToVerse: signal(null), view: signal(null) },
+    discover: {
+      scrollToVerse: signal(null),
+      view: signal(null),
+      inlineVideo: signal(null),
+    },
     playlists: {
       playing: signal(null),
       openingPlayback: signal(false),
       view: signal(null),
+      actualView: signal(null),
+      isMobile: signal(false),
     },
     features: {
       isFeatureEnabled: vi.fn(() => signal(true)),
@@ -1548,6 +1556,591 @@ describe("BibleReader", () => {
       expect.anything(),
       expect.anything()
     );
+  });
+
+  // --- keyboard verse selection ---
+
+  function renderReader(
+    fixture: Pick<ReaderFixture, "slot" | "selectorState" | "readingState">
+  ) {
+    act(() => {
+      render(
+        <BibleReader
+          currentSlot={fixture.slot}
+          selectorState={fixture.selectorState}
+          readingState={fixture.readingState}
+        />,
+        container
+      );
+    });
+  }
+
+  function getVerseEl(num: number, root: HTMLElement = container): HTMLElement {
+    const el = root.querySelector<HTMLElement>(
+      `.sb-verse[data-verse-number="${num}"]`
+    );
+    if (!el) throw new Error(`verse ${num} not found`);
+    return el;
+  }
+
+  it("pressing Enter on a prose verse selects it", () => {
+    const { slot, selectorState, readingState, selectVerse } = createFixture();
+    renderReader({ slot, selectorState, readingState });
+
+    const verseEl = getVerseEl(1);
+    act(() => {
+      verseEl.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+
+    expect(selectVerse).toHaveBeenCalledTimes(1);
+    expect(selectVerse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        bookId: "GEN",
+        chapterNumber: 1,
+        verse: expect.objectContaining({ number: 1 }),
+      }),
+      expect.any(Number),
+      expect.any(Number)
+    );
+  });
+
+  it("pressing Space on a prose verse selects it", () => {
+    const { slot, selectorState, readingState, selectVerse } = createFixture();
+    renderReader({ slot, selectorState, readingState });
+
+    const verseEl = getVerseEl(1);
+    act(() => {
+      verseEl.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: " ",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+
+    expect(selectVerse).toHaveBeenCalledTimes(1);
+    expect(selectVerse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        verse: expect.objectContaining({ number: 1 }),
+      }),
+      expect.any(Number),
+      expect.any(Number)
+    );
+  });
+
+  it("pressing Enter on a poetry verse selects it (bypasses the click guard)", () => {
+    // A poetry verse's click guard rejects mouse clicks that land in the
+    // verse's blank margin (outside `.sb-verse-decorator`). The keyboard
+    // handler bypasses the guard entirely and always selects the verse.
+    const { slot, selectorState, readingState, selectVerse } = createFixture();
+    renderReader({ slot, selectorState, readingState });
+
+    const poetryVerse = getVerseEl(2); // verse 2 has poetry content in the fixture
+    act(() => {
+      poetryVerse.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+
+    expect(selectVerse).toHaveBeenCalledTimes(1);
+    expect(selectVerse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        verse: expect.objectContaining({ number: 2 }),
+      }),
+      expect.any(Number),
+      expect.any(Number)
+    );
+  });
+
+  it("pressing Escape clears the verse selection", () => {
+    const { slot, selectorState, readingState, selectedVerses } =
+      createFixture();
+    // Pre-select verse 1 so there is something to clear.
+    selectedVerses.value = [
+      {
+        bookId: "GEN",
+        chapterNumber: 1,
+        translationId: "BSB",
+        verse: { type: "verse", number: 1, content: [] },
+      },
+    ];
+    renderReader({ slot, selectorState, readingState });
+
+    const verseEl = getVerseEl(1);
+    act(() => {
+      verseEl.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+
+    expect(selectedVerses.value).toHaveLength(0);
+  });
+
+  it("only the first verse has tabIndex=0 on mount (roving tabindex)", () => {
+    const { slot, selectorState, readingState } = createFixture();
+    renderReader({ slot, selectorState, readingState });
+
+    const verse1 = getVerseEl(1);
+    const verse2 = getVerseEl(2);
+    expect(verse1.tabIndex).toBe(0);
+    expect(verse2.tabIndex).toBe(-1);
+  });
+
+  it("ArrowDown reaches the next verse and updates the Tab stop", () => {
+    // jsdom has no layout, so offsetParent is always null. The arrow-key
+    // handler uses querySelectorAll (not offsetParent), so no spy is needed.
+    const { slot, selectorState, readingState } = createFixture();
+    renderReader({ slot, selectorState, readingState });
+
+    const verse1 = getVerseEl(1);
+    act(() => {
+      verse1.focus();
+    });
+
+    // Verse 1 has a footnote, which the arrow keys stop on before verse 2.
+    const arrowDown = (element: Element) =>
+      act(() => {
+        element.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "ArrowDown",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+    arrowDown(verse1);
+    arrowDown(document.activeElement!);
+
+    expect(document.activeElement).toBe(getVerseEl(2));
+    // After focus moves, the Tab stop updates on the next render.
+    expect(getVerseEl(2).tabIndex).toBe(0);
+    expect(getVerseEl(1).tabIndex).toBe(-1);
+  });
+
+  describe("keyboard: the verses are one Tab stop", () => {
+    const press = (
+      element: Element,
+      key: string,
+      init: KeyboardEventInit = {}
+    ) => {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      act(() => {
+        element.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    const footnoteButton = () =>
+      container.querySelector<HTMLButtonElement>(".sb-inline-footnote-button")!;
+
+    const tabStops = () =>
+      Array.from(
+        container.querySelectorAll<HTMLElement>(
+          ".sb-verse, .sb-inline-footnote-button, .sb-verse-number, .sb-verse-annotation-icon"
+        )
+      ).filter((element) => element.tabIndex >= 0);
+
+    it("leaves exactly one Tab stop for the verses, footnotes and note icons", () => {
+      const { slot, selectorState, readingState } = createFixture();
+      renderReader({ slot, selectorState, readingState });
+
+      expect(footnoteButton().tabIndex).toBe(-1);
+      expect(tabStops()).toEqual([getVerseEl(1)]);
+    });
+
+    it("moves through verses and footnotes in reading order with the arrow keys", () => {
+      const { slot, selectorState, readingState } = createFixture();
+      renderReader({ slot, selectorState, readingState });
+
+      act(() => getVerseEl(1).focus());
+      press(getVerseEl(1), "ArrowDown");
+      expect(document.activeElement).toBe(footnoteButton());
+
+      press(footnoteButton(), "ArrowDown");
+      expect(document.activeElement).toBe(getVerseEl(2));
+
+      press(getVerseEl(2), "ArrowUp");
+      expect(document.activeElement).toBe(footnoteButton());
+
+      press(footnoteButton(), "ArrowUp");
+      expect(document.activeElement).toBe(getVerseEl(1));
+    });
+
+    it("keeps the Tab stop on the verse while a footnote has focus", () => {
+      const { slot, selectorState, readingState } = createFixture();
+      renderReader({ slot, selectorState, readingState });
+
+      act(() => footnoteButton().focus());
+
+      expect(tabStops()).toEqual([getVerseEl(1)]);
+    });
+
+    it("Shift+Tab on a footnote steps out of the verses, not onto the verse it belongs to", () => {
+      const { slot, selectorState, readingState } = createFixture();
+      renderReader({ slot, selectorState, readingState });
+
+      act(() => footnoteButton().focus());
+      const event = press(footnoteButton(), "Tab", { shiftKey: true });
+
+      // Focus is put on the verse and the browser's own Shift+Tab goes on from
+      // there, to whatever sits before the verses.
+      expect(document.activeElement).toBe(getVerseEl(1));
+      expect(event.defaultPrevented).toBe(false);
+    });
+
+    it("leaves Enter on a footnote to the footnote", () => {
+      const { slot, selectorState, readingState, selectVerse } =
+        createFixture();
+      renderReader({ slot, selectorState, readingState });
+
+      act(() => footnoteButton().focus());
+      const event = press(footnoteButton(), "Enter");
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(selectVerse).not.toHaveBeenCalled();
+    });
+
+    it("keeps Shift+Arrow moving between verses only", () => {
+      const { slot, selectorState, readingState } = createFixture();
+      renderReader({ slot, selectorState, readingState });
+
+      act(() => getVerseEl(1).focus());
+      press(getVerseEl(1), "ArrowDown", { shiftKey: true });
+
+      expect(document.activeElement).toBe(getVerseEl(2));
+    });
+  });
+
+  it("Shift+ArrowDown stages verses visually without calling selectVerse", () => {
+    const { slot, selectorState, readingState, selectVerse } = createFixture();
+    renderReader({ slot, selectorState, readingState });
+
+    const verse1 = getVerseEl(1);
+    act(() => {
+      verse1.focus();
+    });
+
+    act(() => {
+      verse1.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+
+    // Focus moved to verse 2 but the toolbar stays hidden — no selectVerse yet.
+    expect(document.activeElement).toBe(getVerseEl(2));
+    expect(selectVerse).not.toHaveBeenCalled();
+    // Both staged verses appear selected in the DOM.
+    expect(getVerseEl(1).className).toContain("sb-verse-selected");
+    expect(getVerseEl(2).className).toContain("sb-verse-selected");
+  });
+
+  it("Shift+ArrowUp stages verses without calling selectVerse", () => {
+    const { slot, selectorState, readingState, selectVerse } = createFixture();
+    renderReader({ slot, selectorState, readingState });
+
+    const verse2 = getVerseEl(2);
+    act(() => {
+      verse2.focus();
+    });
+
+    act(() => {
+      verse2.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowUp",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+
+    expect(document.activeElement).toBe(getVerseEl(1));
+    expect(selectVerse).not.toHaveBeenCalled();
+    expect(getVerseEl(1).className).toContain("sb-verse-selected");
+    expect(getVerseEl(2).className).toContain("sb-verse-selected");
+  });
+
+  it("Enter after Shift+ArrowDown commits staged verses and opens the toolbar", async () => {
+    const { slot, selectorState, readingState, selectVerse } = createFixture();
+    renderReader({ slot, selectorState, readingState });
+
+    const fakeToolbar = document.createElement("div");
+    fakeToolbar.className = "sb-verse-toolbar";
+    const fakeBtn = document.createElement("button");
+    fakeToolbar.appendChild(fakeBtn);
+    document.body.appendChild(fakeToolbar);
+
+    try {
+      const verse1 = getVerseEl(1);
+      act(() => {
+        verse1.focus();
+      });
+
+      // Build a staged selection: verses 1 and 2.
+      act(() => {
+        verse1.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "ArrowDown",
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+
+      // Confirm with Enter — focus is now on verse 2.
+      act(() => {
+        getVerseEl(2).dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+
+      // Both staged verses are now committed.
+      expect(selectVerse).toHaveBeenCalledTimes(2);
+      expect(selectVerse).toHaveBeenCalledWith(
+        expect.objectContaining({
+          verse: expect.objectContaining({ number: 1 }),
+        }),
+        expect.any(Number),
+        expect.any(Number)
+      );
+      expect(selectVerse).toHaveBeenCalledWith(
+        expect.objectContaining({
+          verse: expect.objectContaining({ number: 2 }),
+        }),
+        expect.any(Number),
+        expect.any(Number)
+      );
+
+      // After commit, focus moves to the toolbar.
+      await act(async () => {
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => resolve())
+        );
+      });
+      expect(document.activeElement).toBe(fakeBtn);
+    } finally {
+      fakeToolbar.remove();
+    }
+  });
+
+  it("Enter after Shift+ArrowDown skips verses already in selectedVerses", () => {
+    const { slot, selectorState, readingState, selectVerse, selectedVerses } =
+      createFixture();
+    // Verse 1 is already selected before the keyboard operation.
+    selectedVerses.value = [
+      {
+        bookId: "GEN",
+        chapterNumber: 1,
+        translationId: "BSB",
+        verse: { type: "verse", number: 1, content: [] },
+      },
+    ];
+    renderReader({ slot, selectorState, readingState });
+
+    const verse1 = getVerseEl(1);
+    act(() => {
+      verse1.focus();
+    });
+    act(() => {
+      verse1.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    act(() => {
+      getVerseEl(2).dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+
+    // Only verse 2 is newly committed; verse 1 was already selected.
+    expect(selectVerse).toHaveBeenCalledTimes(1);
+    expect(selectVerse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        verse: expect.objectContaining({ number: 2 }),
+      }),
+      expect.any(Number),
+      expect.any(Number)
+    );
+  });
+
+  it("ArrowUp and ArrowDown prevent default so chapter navigation doesn't fire", () => {
+    const { slot, selectorState, readingState } = createFixture();
+    renderReader({ slot, selectorState, readingState });
+
+    const verse1 = getVerseEl(1);
+    act(() => {
+      verse1.focus();
+    });
+
+    for (const key of ["ArrowUp", "ArrowDown"]) {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+      });
+      let prevented = false;
+      event.preventDefault = () => {
+        prevented = true;
+      };
+      act(() => {
+        verse1.dispatchEvent(event);
+      });
+      expect(prevented).toBe(true);
+    }
+  });
+
+  it("Shift+ArrowUp after Shift+ArrowDown shrinks the staged selection", () => {
+    // Shift+Down from verse 1 stages {1,2}; Shift+Up back stages only {1}.
+    const { slot, selectorState, readingState, selectVerse } = createFixture();
+    renderReader({ slot, selectorState, readingState });
+
+    const verse1 = getVerseEl(1);
+    act(() => {
+      verse1.focus();
+    });
+
+    // Extend: anchor=1, focus moves to 2, staged={1,2}
+    act(() => {
+      verse1.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+
+    expect(getVerseEl(1).className).toContain("sb-verse-selected");
+    expect(getVerseEl(2).className).toContain("sb-verse-selected");
+
+    // Shrink: anchor still 1, focus moves back to 1, staged={1}
+    act(() => {
+      getVerseEl(2).dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowUp",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+
+    expect(getVerseEl(1).className).toContain("sb-verse-selected");
+    // Verse 2 is no longer in the staged range after shrinking.
+    expect(getVerseEl(2).className).not.toContain("sb-verse-selected");
+    // Still no selectVerse calls — toolbar still hidden.
+    expect(selectVerse).not.toHaveBeenCalled();
+  });
+
+  it("staged selection is cleared when focus leaves the chapter content", () => {
+    const { slot, selectorState, readingState, selectVerse } = createFixture();
+    renderReader({ slot, selectorState, readingState });
+
+    const verse1 = getVerseEl(1);
+    act(() => {
+      verse1.focus();
+    });
+    act(() => {
+      verse1.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+
+    expect(getVerseEl(1).className).toContain("sb-verse-selected");
+
+    // Simulate focus moving outside the chapter (relatedTarget = null ≡ outside).
+    const contentDiv = verse1.closest<HTMLElement>(".sb-chapter-content")!;
+    act(() => {
+      contentDiv.dispatchEvent(
+        new FocusEvent("focusout", { bubbles: true, relatedTarget: null })
+      );
+    });
+
+    expect(getVerseEl(1).className).not.toContain("sb-verse-selected");
+    expect(selectVerse).not.toHaveBeenCalled();
+  });
+
+  it("Enter on a verse focuses the first verse-toolbar button after it renders", async () => {
+    // The verse toolbar lives outside ChapterContent, so simulate it by
+    // injecting a fake toolbar button into the document. After Enter the
+    // handler schedules a requestAnimationFrame to move focus there.
+    const { slot, selectorState, readingState } = createFixture();
+    renderReader({ slot, selectorState, readingState });
+
+    const fakeToolbar = document.createElement("div");
+    fakeToolbar.className = "sb-verse-toolbar";
+    const fakeBtn = document.createElement("button");
+    fakeToolbar.appendChild(fakeBtn);
+    document.body.appendChild(fakeToolbar);
+
+    try {
+      const verseEl = getVerseEl(1);
+      act(() => {
+        verseEl.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+
+      // Flush the requestAnimationFrame.
+      await act(async () => {
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => resolve())
+        );
+      });
+
+      expect(document.activeElement).toBe(fakeBtn);
+    } finally {
+      fakeToolbar.remove();
+    }
   });
 
   it("clicking a footnote button opens the matching note", () => {
@@ -3284,6 +3877,425 @@ describe("BibleReader", () => {
     expect(panel()).toBeNull();
   });
 
+  /**
+   * Renders a reader for `tab-1` with a discovered cross reference (so the
+   * compact discover panel shows) and a real DiscoverManager, so tests can
+   * play and close an inline video the way an extension would.
+   */
+  function renderReaderWithInlineVideo(options: {
+    compact: boolean;
+    selectedTabId?: string;
+    /** Tabs shown in the layout's slots; this reader is always `tab-1`. */
+    tabsOnScreen?: string[];
+  }) {
+    const { selectorState, readingState } = createFixture();
+    (readingState as any).discoveredCrossReferences = signal([
+      {
+        providerId: "p1",
+        results: [
+          {
+            type: "cross-reference",
+            reference: { chapter: 1, bookData: { name: "Genesis" } },
+            crossReference: {
+              chapter: 5,
+              verse: 3,
+              bookData: { commonName: "Exodus", name: "Exodus" },
+            },
+          },
+        ],
+      },
+    ]);
+    const slot: TabSlot = {
+      id: "slot-1",
+      tab: { id: "tab-1", readingState } as any,
+    };
+    const selectedTabId = signal(options.selectedTabId ?? "tab-1");
+    const isCompactReader = signal(options.compact);
+    const discover = createDiscoverManager({
+      modals: createModalManager(),
+      selectedTabId: () => selectedTabId.peek(),
+      isCompactReader: () => isCompactReader.peek(),
+    });
+    const base = createMobileState();
+    const state = {
+      ...base,
+      app: {
+        ...base.app,
+        isMobile: isCompactReader,
+        isCompactReader,
+        effectiveSlots: signal(
+          (options.tabsOnScreen ?? ["tab-1"]).map((id) => ({
+            id: `slot-${id}`,
+            tab: { id },
+          }))
+        ),
+      },
+      tabs: { ...base.tabs, selectedTabId },
+      discover,
+    } as any as SeedBibleState;
+
+    act(() => {
+      render(
+        <BibleReader
+          currentSlot={slot}
+          selectorState={selectorState}
+          readingState={readingState}
+          state={state}
+        />,
+        container
+      );
+    });
+
+    const player = () => container.querySelector(".sb-inline-video");
+    return {
+      discover,
+      player,
+      selectedTabId,
+      isCompactReader,
+      effectiveSlots: (state.app as any).effectiveSlots,
+    };
+  }
+
+  const inlineVideo = {
+    id: "video-1",
+    title: "Genesis Overview",
+    author: "Bible Project",
+    url: "https://www.youtube.com/watch?v=abc123",
+  };
+
+  it("plays an inline video beside the scripture, above the compact discover panel, until it's closed", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: false,
+    });
+    const discoverPanel = container.querySelector(
+      ".sb-bible-reader-discover-panel"
+    );
+    expect(discoverPanel).not.toBeNull();
+    expect(player()).toBeNull();
+
+    act(() => discover.playInline(inlineVideo));
+
+    const sideColumn = container.querySelector(
+      ".sb-bible-reader-content > .sb-bible-reader-side-column"
+    );
+    expect(sideColumn?.contains(player())).toBe(true);
+    expect(
+      player()!.compareDocumentPosition(discoverPanel!) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(player()?.textContent).toContain("Genesis Overview");
+    expect(player()?.textContent).toContain("Bible Project");
+    const src = new URL(player()!.querySelector("iframe")!.src);
+    expect(src.pathname).toBe("/embed/abc123");
+    expect(src.searchParams.get("autoplay")).toBe("1");
+    // The panel the reader had open stays the same element, so its filter
+    // and scroll position survive the video opening.
+    expect(sideColumn?.lastElementChild).toBe(discoverPanel);
+
+    const close = player()?.querySelector(
+      'button[aria-label="Close video"]'
+    ) as HTMLButtonElement;
+    act(() => close.click());
+
+    expect(player()).toBeNull();
+    expect(discover.inlineVideo.value).toBeNull();
+    expect(container.querySelector(".sb-bible-reader-discover-panel")).toBe(
+      discoverPanel
+    );
+  });
+
+  it("plays a direct video file inline in a video element", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: false,
+    });
+
+    act(() =>
+      discover.playInline({
+        ...inlineVideo,
+        url: "https://example.com/genesis.mp4",
+      })
+    );
+
+    expect(player()?.querySelector("video")?.getAttribute("src")).toBe(
+      "https://example.com/genesis.mp4"
+    );
+  });
+
+  it("doesn't play the inline video in a reader whose tab isn't selected", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: false,
+      selectedTabId: "tab-2",
+    });
+
+    act(() => discover.playInline(inlineVideo));
+
+    expect(player()).toBeNull();
+  });
+
+  it("keeps the inline video in the side of a split view it was started from when the other side is selected", () => {
+    const { discover, player, selectedTabId } = renderReaderWithInlineVideo({
+      compact: false,
+      tabsOnScreen: ["tab-1", "tab-2"],
+    });
+
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()?.querySelector("iframe");
+    expect(iframe).not.toBeNull();
+
+    act(() => {
+      selectedTabId.value = "tab-2";
+    });
+
+    expect(player()?.querySelector("iframe")).toBe(iframe);
+  });
+
+  it("doesn't take over a video started from the other side of a split view when this side is selected", () => {
+    const { discover, player, selectedTabId } = renderReaderWithInlineVideo({
+      compact: false,
+      selectedTabId: "tab-2",
+      tabsOnScreen: ["tab-1", "tab-2"],
+    });
+
+    act(() => discover.playInline(inlineVideo));
+    act(() => {
+      selectedTabId.value = "tab-1";
+    });
+
+    expect(player()).toBeNull();
+  });
+
+  it("keeps the inline video with the tab it started in, even once that tab leaves the screen", () => {
+    const { discover, player, selectedTabId, effectiveSlots } =
+      renderReaderWithInlineVideo({
+        compact: false,
+        selectedTabId: "tab-2",
+        tabsOnScreen: ["tab-1", "tab-2"],
+      });
+
+    act(() => discover.playInline(inlineVideo));
+    expect(player()).toBeNull();
+
+    act(() => {
+      effectiveSlots.value = [{ id: "slot-tab-1", tab: { id: "tab-1" } }];
+      selectedTabId.value = "tab-1";
+    });
+
+    expect(player()).toBeNull();
+    expect(discover.inlineVideo.value).toEqual(inlineVideo);
+  });
+
+  it("waits for a press when a paused inline video is drawn again", () => {
+    const { discover, player, isCompactReader } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()!.querySelector("iframe")!;
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.youtube.com",
+          source: iframe.contentWindow,
+          data: JSON.stringify({
+            event: "infoDelivery",
+            info: { currentTime: 42.9 },
+          }),
+        })
+      );
+    });
+
+    act(() => discover.pauseInlineVideo());
+    act(() => {
+      isCompactReader.value = false;
+    });
+
+    const redrawn = new URL(player()!.querySelector("iframe")!.src);
+    expect(redrawn.searchParams.get("start")).toBe("42");
+    expect(redrawn.searchParams.get("autoplay")).toBeNull();
+  });
+
+  function reportYouTubePosition(iframe: HTMLIFrameElement, seconds: number) {
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.youtube.com",
+          source: iframe.contentWindow,
+          data: JSON.stringify({
+            event: "infoDelivery",
+            info: { currentTime: seconds },
+          }),
+        })
+      );
+    });
+  }
+
+  it("plays a paused inline video again from where it stopped when its card is tapped again", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const first = player()!.querySelector("iframe")!;
+    reportYouTubePosition(first, 42.9);
+    act(() => discover.pauseInlineVideo());
+
+    act(() => discover.playInline({ ...inlineVideo }));
+
+    const replayed = player()!.querySelector("iframe")!;
+    expect(replayed).not.toBe(first);
+    const src = new URL(replayed.src);
+    expect(src.searchParams.get("start")).toBe("42");
+    expect(src.searchParams.get("autoplay")).toBe("1");
+    expect(discover.inlineVideoPaused.value).toBe(false);
+  });
+
+  function sendYouTubeState(iframe: HTMLIFrameElement, state: number) {
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.youtube.com",
+          source: iframe.contentWindow,
+          data: JSON.stringify({ event: "onStateChange", info: state }),
+        })
+      );
+    });
+  }
+
+  it("plays the video again when its card is tapped after the reader paused it with the player's own button", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: false,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const first = player()!.querySelector("iframe")!;
+    sendYouTubeState(first, 1);
+    reportYouTubePosition(first, 30.2);
+    sendYouTubeState(first, 2);
+
+    act(() => discover.playInline({ ...inlineVideo }));
+
+    const replayed = player()!.querySelector("iframe")!;
+    expect(replayed).not.toBe(first);
+    const src = new URL(replayed.src);
+    expect(src.searchParams.get("start")).toBe("30");
+    expect(src.searchParams.get("autoplay")).toBe("1");
+  });
+
+  it("doesn't start a video the reader paused with the player's own button when the player is drawn again", () => {
+    const { discover, player, isCompactReader } = renderReaderWithInlineVideo({
+      compact: false,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()!.querySelector("iframe")!;
+    sendYouTubeState(iframe, 1);
+    sendYouTubeState(iframe, 2);
+
+    act(() => {
+      isCompactReader.value = true;
+    });
+
+    const redrawn = new URL(player()!.querySelector("iframe")!.src);
+    expect(redrawn.searchParams.get("autoplay")).toBeNull();
+  });
+
+  it("leaves a playing inline video alone when its card is tapped again", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const first = player()!.querySelector("iframe")!;
+
+    act(() => discover.playInline({ ...inlineVideo }));
+
+    expect(player()!.querySelector("iframe")).toBe(first);
+  });
+
+  it("sends the pause again on each later pause, even when the video never said it started playing again", () => {
+    // A site that never answers the page leaves the video marked paused after
+    // the reader presses its own play button; later pauses must still reach it.
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()!.querySelector("iframe")!;
+    const post = vi.spyOn(iframe.contentWindow!, "postMessage");
+    const pausesSent = () =>
+      post.mock.calls.filter(([message]) =>
+        String(message).includes('"pauseVideo"')
+      ).length;
+
+    act(() => discover.pauseInlineVideo());
+    act(() => discover.pauseInlineVideo());
+
+    expect(pausesSent()).toBe(2);
+  });
+
+  it("carries on from the same moment when turning the phone switches the reader's layout", () => {
+    const { discover, player, isCompactReader } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()!.querySelector("iframe")!;
+
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.youtube.com",
+          source: iframe.contentWindow,
+          data: JSON.stringify({
+            event: "infoDelivery",
+            info: { currentTime: 61.4 },
+          }),
+        })
+      );
+    });
+    act(() => {
+      isCompactReader.value = false;
+    });
+
+    const resumed = new URL(player()!.querySelector("iframe")!.src);
+    expect(resumed.searchParams.get("start")).toBe("61");
+    expect(resumed.searchParams.get("autoplay")).toBe("1");
+  });
+
+  it("starts the video over when it's closed and played again", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: false,
+    });
+    act(() => discover.playInline(inlineVideo));
+    const iframe = player()!.querySelector("iframe")!;
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.youtube.com",
+          source: iframe.contentWindow,
+          data: JSON.stringify({
+            event: "infoDelivery",
+            info: { currentTime: 30 },
+          }),
+        })
+      );
+    });
+
+    act(() => discover.closeInlineVideo());
+    act(() => discover.playInline({ ...inlineVideo }));
+
+    const src = new URL(player()!.querySelector("iframe")!.src);
+    expect(src.searchParams.get("start")).toBeNull();
+  });
+
+  it("puts the inline video above the chapter on a phone without remounting the swipe viewport", () => {
+    const { discover, player } = renderReaderWithInlineVideo({
+      compact: true,
+    });
+    const viewport = container.querySelector(".sb-reader-swipe-viewport");
+    expect(viewport).not.toBeNull();
+
+    act(() => discover.playInline(inlineVideo));
+
+    const body = container.querySelector(".sb-reader-mobile-body");
+    expect(body?.firstElementChild?.contains(player())).toBe(true);
+    expect(viewport?.contains(player())).toBe(false);
+    expect(container.querySelector(".sb-reader-swipe-viewport")).toBe(viewport);
+  });
+
   it("clicking the mobile header notes button targets the earliest annotated verse in the compact discover panel", () => {
     const { slot, selectorState, readingState } = createFixture();
     const state = createStateWithAnnotatedVerse("GEN", 1, 3, true);
@@ -3361,7 +4373,7 @@ describe("BibleReader", () => {
   it("offers the mobile header notes button for a friend's note when the user has none, and jumps to it", async () => {
     const { slot, selectorState, readingState } = createFixture();
     const mockState = createStateWithAnnotatedVerse("GEN", 1, 3, true);
-    const discover = createDiscoverManager();
+    const discover = createDiscoverManager({ modals: createModalManager() });
 
     // The real managers, so the friend's note is loaded from the server the
     // way the app loads it.
@@ -3628,7 +4640,7 @@ describe("BibleReader", () => {
       stubLineBoxes({ 1: [40] });
       const fixture = createFixture();
 
-      const discover = createDiscoverManager();
+      const discover = createDiscoverManager({ modals: createModalManager() });
       const mockState = {
         ...annotatedState([]),
         discover,
@@ -6000,11 +7012,13 @@ describe("BibleReader", () => {
       },
       tools: createBibleToolsManager(testBranding),
       tabs: { selectedTabId: signal(""), ...createAttachedReadingStates() },
-      discover: { scrollToVerse: signal(null) },
+      discover: { scrollToVerse: signal(null), inlineVideo: signal(null) },
       playlists: {
         playing: signal(null),
         openingPlayback: signal(false),
         view: signal(null),
+        actualView: signal(null),
+        isMobile: signal(false),
       },
       features: {
         isFeatureEnabled: vi.fn(() => true),
@@ -7087,6 +8101,7 @@ describe("BibleReader — compact embed header", () => {
         discover: {
           scrollToVerse: signal(null),
           contentTypes: signal([]),
+          inlineVideo: signal(null),
         },
       } as any as SeedBibleState;
     };

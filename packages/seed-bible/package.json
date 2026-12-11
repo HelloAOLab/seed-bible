@@ -1,6 +1,6 @@
 {
   "name": "seed-bible",
-  "version": "1.21.0",
+  "version": "1.22.0",
   "description": "The core Preact library and CasualOS-backed managers powering the Seed Bible reader.",
   "type": "module",
   "main": "./dist/api.js",
@@ -99,6 +99,7 @@
     "react-avatar-editor": "15.1.0",
     "react-dom": "catalog:",
     "rxjs": "catalog:",
+    "simple-icons": "^16.39.0",
     "typesense": "catalog:",
     "uuid": "catalog:",
     "zod": "catalog:"

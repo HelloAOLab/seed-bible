@@ -975,6 +975,8 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
   const closingSelection = useRef<{
     state: BibleReadingState;
     verses: BibleSelectedVerse[];
+    /** The verse the keyboard selected from, to hand focus back to. */
+    verseEl: HTMLElement | null;
   } | null>(null);
   const sessionState = useComputed(
     () => selectedTab.value?.sharedSession ?? null
@@ -1939,14 +1941,33 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     ".sb-verse-toolbar-swatches, .sb-verse-toolbar-discovered, .sb-verse-toolbar-overflow-scrollable";
 
   /**
-   * The phone verse sheet's ✕ and Escape while the highlight colors are open:
-   * back to the verse actions, keeping the selection.
+   * Escape on the floating verse toolbar: in the highlight colors it goes back
+   * to the verse actions, keeping the selection; otherwise it clears it.
+   * Returns true if the selection was cleared, false if only the picker closed.
    */
-  const leaveHighlightPicker = () => {
-    isHighlightPickerOpen.value = false;
+  const leaveVerseSheetStep = (): boolean => {
+    if (isHighlightPickerOpen.value) {
+      closeHighlightPicker();
+      return false;
+    }
+    selectionState.value?.clearSelectedVerses();
+    return true;
   };
 
   // Verse toolbar highlight picker state
+  // Ref to the Highlight trigger button so closing the picker returns focus to
+  // it, keeping the user inside the toolbar rather than landing on page body.
+  const highlightTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  // Closes the highlight picker and returns focus to the Highlight button.
+  // Used by the picker's Escape, the Back arrow, and the VerseToolbarFrame
+  // onEscape when the picker is open — all three paths where the picker closes
+  // without clearing the selection.
+  const closeHighlightPicker = () => {
+    isHighlightPickerOpen.value = false;
+    requestAnimationFrame(() => highlightTriggerRef.current?.focus());
+  };
+
   const customColorAnchorRef = useRef<HTMLButtonElement | null>(null);
   const customColorPickerOpen = useSignal(false);
   const customHighlightColors = useComputed(
@@ -2188,8 +2209,13 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     // when the reader is scrolled down (`body.sb-scroll-hide-bars`): the
     // phone's tab bar, under the chapter pill. Chrome riding on the pill (the
     // playlist editor's bars) drops by this much with it.
-    const write = (chromePx: number, tabsPx = 0) => {
-      const next = `${chromePx + BOTTOM_CHROME_GAP_PX}px/${tabsPx}px`;
+    // `--sb-reader-bottom-bars` is the chrome's height without the mobile
+    // verse sheet: it keeps its last value while the sheet is open, for things
+    // that should stay put and be covered by the sheet rather than resize
+    // every time a verse is tapped (the inline video docked on a sideways
+    // phone).
+    const write = (chromePx: number, tabsPx = 0, isVerseSheet = false) => {
+      const next = `${chromePx + BOTTOM_CHROME_GAP_PX}px/${tabsPx}px/${isVerseSheet}`;
       if (next === lastValue) return;
       lastValue = next;
       root.style.setProperty(
@@ -2198,6 +2224,9 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       );
       root.style.setProperty("--sb-reader-bottom-chrome", `${chromePx}px`);
       root.style.setProperty("--sb-reader-bottom-tabs", `${tabsPx}px`);
+      if (!isVerseSheet) {
+        root.style.setProperty("--sb-reader-bottom-bars", `${chromePx}px`);
+      }
     };
 
     // The session group bar also sits outside its host's box (on top of the
@@ -2222,7 +2251,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     const measure = () => {
       const verse = verseToolbarRef.current;
       if (verse?.classList.contains("sb-verse-toolbar-mobile")) {
-        write(verse.offsetHeight);
+        write(verse.offsetHeight, 0, true);
         return;
       }
 
@@ -2317,6 +2346,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       root.style.removeProperty("--sb-reader-bottom-inset");
       root.style.removeProperty("--sb-reader-bottom-chrome");
       root.style.removeProperty("--sb-reader-bottom-tabs");
+      root.style.removeProperty("--sb-reader-bottom-bars");
     };
   }, []);
 
@@ -2404,6 +2434,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       if (target.closest(".sb-verse-toolbar")) return;
       if (target.closest(".sb-pane-side-shell")) return;
       if (target.closest(".sb-bible-reader-discover-panel")) return;
+      if (target.closest(".sb-inline-video")) return;
       if (target.closest(".sb-pane-shell-detached")) return;
       if (target.closest(".sb-context-menu")) return;
       if (target.closest(".sb-tool-context-menu")) return;
@@ -3372,6 +3403,19 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       {isVerseToolbarVisible.value && verseToolbarTools.value.length > 0 && (
         <VerseToolbarFrame
           mobile={isSmallScreen.value}
+          onEscape={() => {
+            // Capture the element before leaveVerseSheetStep clears it.
+            // leaveVerseSheetStep returns true when it cleared the selection
+            // (toolbar will close) and false when it only closed the highlight
+            // picker (toolbar stays open, focus returns to Highlight button via
+            // the picker's own Escape handler). Only return focus to the verse
+            // when the whole toolbar is dismissed.
+            const el = selectionState.value?.selectedVerseEl.value ?? null;
+            const selectionCleared = leaveVerseSheetStep();
+            if (selectionCleared && el) {
+              el.focus({ preventScroll: true });
+            }
+          }}
           floating={{
             ref: verseToolbarRef,
             className:
@@ -3404,28 +3448,51 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
             onCloseStart: () => {
               const state = selectionState.value;
               closingSelection.current = state
-                ? { state, verses: state.selectedVerses.peek() }
+                ? {
+                    state,
+                    verses: state.selectedVerses.peek(),
+                    verseEl: state.selectedVerseEl.peek(),
+                  }
                 : null;
             },
             onClose: () => {
+              // Closed from the keyboard (Escape or ✕), focus is still on a
+              // control inside the sheet, which is about to go. Put it back on
+              // the verse, as the floating toolbar does. Left alone when a
+              // verse was picked mid-slide or focus already went elsewhere.
+              const handFocusBackTo = (verseEl: HTMLElement | null) => {
+                const active = document.activeElement;
+                const focusIsLost =
+                  !active ||
+                  active === document.body ||
+                  !!verseToolbarRef.current?.contains(active);
+                if (focusIsLost && verseEl?.isConnected) {
+                  verseEl.focus({ preventScroll: true });
+                }
+              };
               const closing = closingSelection.current;
               closingSelection.current = null;
               if (!closing) {
+                const verseEl = selectionState.value?.selectedVerseEl.peek();
                 selectionState.value?.clearSelectedVerses();
+                handFocusBackTo(verseEl ?? null);
                 return;
               }
-              const { state, verses } = closing;
+              const { state, verses, verseEl } = closing;
               state.selectedVerses.value = state.selectedVerses.value.filter(
                 (verse) => !verses.includes(verse)
               );
+              if (state.selectedVerses.value.length === 0) {
+                handFocusBackTo(verseEl);
+              }
             },
             // Only in the picker, where ✕ and Escape go back a step. Otherwise
             // they're left to the sheet, which slides out before `onClose`.
             onCloseButton: isHighlightPickerOpen.value
-              ? leaveHighlightPicker
+              ? closeHighlightPicker
               : undefined,
             onEscape: isHighlightPickerOpen.value
-              ? leaveHighlightPicker
+              ? closeHighlightPicker
               : undefined,
             closeLabel: isHighlightPickerOpen.value
               ? t("back", { defaultValue: "Back" })
@@ -3478,9 +3545,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                   className="sb-verse-toolbar-back"
                   icon="chevron_left"
                   label={t("back", { defaultValue: "Back" })}
-                  onClick={() => {
-                    isHighlightPickerOpen.value = false;
-                  }}
+                  onClick={closeHighlightPicker}
                 />
               )}
               <span
@@ -3499,7 +3564,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
                   event.preventDefault();
-                  isHighlightPickerOpen.value = false;
+                  closeHighlightPicker();
                   return;
                 }
                 if (isSmallScreen.value) {
@@ -3740,7 +3805,11 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
               {(() => {
                 const renderTool = (
                   tool: (typeof verseToolbarTools.value)[number],
-                  floatingMenu = false
+                  floatingMenu = false,
+                  // Called just before the tool's onSelect fires. Use it to
+                  // capture state (e.g. selected verse) that the action will
+                  // clear, or to schedule post-action focus.
+                  beforeAction?: () => void
                 ) => {
                   const ToolIcon = tool.icon;
                   const menuItems =
@@ -3798,6 +3867,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                           }
 
                           selectedVerseToolId.value = null;
+                          beforeAction?.();
                           void handleVerseAction(
                             tool.onSelect,
                             tool.preserveSelection
@@ -3889,6 +3959,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                 const highlightCard = showHighlightCard.value ? (
                   <div key="highlight" className="sb-verse-toolbar-action-item">
                     <button
+                      ref={highlightTriggerRef}
                       type="button"
                       className="sb-verse-toolbar-action sb-verse-toolbar-highlight-trigger"
                       onClick={() => {
@@ -3963,7 +4034,21 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                       {highlightCard}
                       {saveCard}
                       {nonCancel.map((tool) => renderTool(tool))}
-                      {cancelTools.map((tool) => renderTool(tool))}
+                      {cancelTools.map((tool) =>
+                        renderTool(tool, false, () => {
+                          // Capture the element now — clearSelectedVerses runs
+                          // immediately after and nulls selectedVerseEl. The
+                          // rAF waits one frame so the toolbar has unmounted
+                          // before we try to focus the verse.
+                          const el =
+                            selectionState.value?.selectedVerseEl.value ?? null;
+                          if (el) {
+                            requestAnimationFrame(() => {
+                              el.focus({ preventScroll: true });
+                            });
+                          }
+                        })
+                      )}
                     </>
                   );
                 }
@@ -4189,9 +4274,89 @@ function VerseToolbarFrame(props: {
     ref: Ref<HTMLDivElement>;
   };
   sheet: Omit<BottomSheetProps, "children">;
+  /** Called when the user presses Escape on the floating toolbar (desktop). */
+  onEscape: () => void;
   children: ComponentChildren;
 }) {
-  const { mobile, floating, sheet, children } = props;
+  const { mobile, floating, sheet, onEscape, children } = props;
+
+  // On desktop the toolbar is a plain floating div — nothing moves focus into
+  // it automatically. Focus the first button on mount so keyboard users (and
+  // mouse users whose focus landed outside) don't get stranded in the sidebar.
+  useLayoutEffect(() => {
+    if (mobile) return;
+    const toolbar = (floating.ref as { current: HTMLElement | null }).current;
+    if (!toolbar) return;
+    toolbar
+      .querySelector<HTMLElement>(
+        "button:not([disabled]), [href], input:not([disabled])"
+      )
+      ?.focus({ preventScroll: true });
+  }, []);
+
   if (mobile) return <BottomSheet {...sheet}>{children}</BottomSheet>;
-  return <div {...floating}>{children}</div>;
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    // A child (the highlight color picker, an inline tool menu) may have
+    // already handled this key and called preventDefault(). Don't double-fire:
+    // one Escape should close the picker, not close the picker AND the toolbar.
+    if (event.defaultPrevented) return;
+
+    // ArrowLeft/Right navigate between the toolbar's buttons. This also
+    // blocks the global chapter-navigation shortcut in TabsLayout (which
+    // checks event.defaultPrevented). ArrowUp/Down are swallowed so the
+    // global "open search" shortcut doesn't fire while focus is here.
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      handleHorizontalListKeyNav(event, event.currentTarget as HTMLElement);
+      // handleHorizontalListKeyNav calls preventDefault when it moves focus;
+      // call it here too so the global handler is blocked even on the edges.
+      event.preventDefault();
+      return;
+    }
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      return;
+    }
+
+    // Close the toolbar on Escape, same as the mobile sheet.
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onEscape();
+      return;
+    }
+
+    // Focus trap: Tab and Shift+Tab cycle within the toolbar so the
+    // background Bible text and app chrome are unreachable by keyboard
+    // while the toolbar is open. Always intercept Tab so the browser's
+    // natural DOM order (which may lead outside the floating toolbar) is
+    // never used while the toolbar is open.
+    if (event.key === "Tab") {
+      const toolbar = event.currentTarget as HTMLElement;
+      const focusable = Array.from(
+        toolbar.querySelectorAll<HTMLElement>(
+          "button:not([disabled]), [href], input:not([disabled])"
+        )
+      );
+      if (focusable.length === 0) return;
+      event.preventDefault();
+      const currentIndex = focusable.indexOf(
+        document.activeElement as HTMLElement
+      );
+      if (event.shiftKey) {
+        const prevIndex =
+          currentIndex <= 0 ? focusable.length - 1 : currentIndex - 1;
+        focusable[prevIndex]!.focus();
+      } else {
+        const nextIndex =
+          currentIndex >= focusable.length - 1 ? 0 : currentIndex + 1;
+        focusable[nextIndex]!.focus();
+      }
+    }
+  };
+
+  return (
+    <div {...floating} onKeyDown={handleKeyDown}>
+      {children}
+    </div>
+  );
 }

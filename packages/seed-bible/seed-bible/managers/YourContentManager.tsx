@@ -18,7 +18,7 @@ import { extractContentText } from "./ChapterText";
  *
  * There is no "notes" member even though the Figma frame has a Notes chip:
  * in this app a note *is* an annotation (`data.type === "comment"`), so a
- * separate chip would filter to the same records under a second name.
+ * separate filter would show to the same records under a second name.
  */
 export type ContentFilter =
   | "all"
@@ -29,7 +29,8 @@ export type ContentFilter =
   | "playlists"
   | "reading-plans"
   | "branding"
-  | "images";
+  | "images"
+  | "extensions";
 
 export const CONTENT_FILTERS: ContentFilter[] = [
   "all",
@@ -41,6 +42,7 @@ export const CONTENT_FILTERS: ContentFilter[] = [
   "reading-plans",
   "branding",
   "images",
+  "extensions",
 ];
 
 /** How far a load has got. `error` keeps a failure from looking like "empty". */
@@ -59,7 +61,7 @@ export type ContentSource = "account" | "device" | "device-unreachable";
 export interface YourContentManager {
   /** Free-text filter typed into the search box. */
   query: Signal<string>;
-  /** The selected chip. */
+  /** The selected filter. */
   filter: Signal<ContentFilter>;
   /** Every annotation the user has, newest first. */
   annotations: ReadonlySignal<Annotation[]>;
@@ -118,7 +120,7 @@ export interface YourContentManager {
   readHighlightVerseText: () => Promise<void>;
   /** True while {@link readHighlightVerseText} is still working. */
   isReadingHighlightVerseText: ReadonlySignal<boolean>;
-  /** Clears the search box and returns the chips to "all". */
+  /** Clears the search box and returns the filter to "all". */
   resetFilters: () => void;
 }
 
@@ -146,7 +148,7 @@ const CHAPTER_READ_BATCH = 6;
 
 /**
  * Backs the "Your content" screen (issue #1553): the user's annotations and
- * highlights gathered from across the whole Bible, plus the search and chip
+ * highlights gathered from across the whole Bible, plus the search and filter
  * state the screen filters with.
  *
  * Saves, bookmarks, playlists and reading plans are deliberately absent —
