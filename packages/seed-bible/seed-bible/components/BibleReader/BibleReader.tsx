@@ -1,14 +1,5 @@
 import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import { decorate } from "@bible-atlas/bible-core/passage";
-import {
-  readerPassage,
-  readerVerseParts,
-  isLineBreakPart,
-  isFootnotePart,
-  getPoemIndentLevel,
-  type ReaderVerseLine as VerseLine,
-  type ReaderVerseSegment as VerseSegment,
-} from "./readerPassage";
 import "./BibleReader.inline.css";
 import "./BibleReader.css";
 import {
@@ -389,6 +380,72 @@ function ChapterNotesButton(props: ChapterNotesButtonProps) {
   );
 }
 
+interface VerseLine {
+  indentLevel: number;
+  parts: ChapterVerse["content"];
+}
+
+function getPoemIndentLevel(part: ChapterVerse["content"][0]) {
+  if (
+    part &&
+    typeof part === "object" &&
+    "text" in part &&
+    typeof part.text === "string" &&
+    typeof part.poem === "number" &&
+    part.poem > 0
+  ) {
+    return part.poem;
+  }
+
+  return null;
+}
+// Move a footnote before an immediately preceding line break so the marker
+// stays attached to the text it belongs to instead of starting on the next line.
+function reorderFootnoteBeforeLineBreak(
+  content: ChapterVerse["content"]
+): ChapterVerse["content"] {
+  let reorderedContent: ChapterVerse["content"] | undefined;
+
+  for (let index = 0; index < content.length - 1; index += 1) {
+    const currentPart = content[index]!;
+    const nextPart = content[index + 1]!;
+
+    if (isLineBreakPart(currentPart) && isFootnotePart(nextPart)) {
+      reorderedContent ??= [...content];
+
+      reorderedContent[index] = nextPart;
+      reorderedContent[index + 1] = currentPart;
+
+      index += 1;
+    }
+  }
+
+  return reorderedContent ?? content;
+}
+function isLineBreakPart(
+  part: ChapterVerse["content"][0] | undefined
+): boolean {
+  return (
+    !!part &&
+    typeof part === "object" &&
+    "lineBreak" in part &&
+    part.lineBreak === true
+  );
+}
+
+function isFootnotePart(part: ChapterVerse["content"][0] | undefined) {
+  return (
+    !!part &&
+    typeof part === "object" &&
+    "noteId" in part &&
+    typeof part.noteId === "number"
+  );
+}
+
+type VerseSegment =
+  | { type: "inline"; parts: ChapterVerse["content"] }
+  | { type: "poetry"; lines: VerseLine[] };
+
 interface ContentDecorationRange {
   start: number;
   end: number;
@@ -397,9 +454,20 @@ interface ContentDecorationRange {
 }
 
 function getInlineText(part: ChapterVerse["content"][0]): string {
-  return typeof part === "string" ? part : "text" in part ? part.text : "";
+  if (typeof part === "string") {
+    return part;
+  }
+
+  if (part && typeof part === "object" && "text" in part) {
+    return typeof part.text === "string" ? part.text : "";
+  }
+
+  return "";
 }
 
+function getVersePlainText(content: ChapterVerse["content"]): string {
+  return content.map((part) => getInlineText(part)).join("");
+}
 /** Keep in sync with the `sb-verse-number-flare` animation duration. */
 const VERSE_FLARE_DURATION_MS = 8000;
 /** Keep in sync with the `sb-verse-number-flare-ending` animation duration. */
@@ -813,15 +881,6 @@ export function resetLastVersePointerTypeForTests() {
   lastVersePointerType = "";
 }
 
-function UnreadableChapter() {
-  const { t } = useI18n();
-  return (
-    <div className="sb-reader-error" role="alert">
-      {t("chapter-unavailable", { defaultValue: "Chapter unavailable" })}
-    </div>
-  );
-}
-
 function renderChapterContent(
   chapterData: TranslationBookChapter | null,
   onVerseClick: (verse: BibleSelectedVerse, event: MouseEvent) => void,
@@ -858,13 +917,6 @@ function renderChapterContent(
   if (!chapterData) {
     return null;
   }
-
-  const prepared = readerPassage(chapterData);
-  if (prepared.kind === "error") return <UnreadableChapter />;
-  const verseSegments = (verse: ChapterVerse) =>
-    prepared.kind === "passage"
-      ? (prepared.value.segments.get(verse.number) ?? [])
-      : splitVerseIntoSegments(readerVerseParts(verse.content));
 
   const getVerseDecorations = (verseNumber: number) => {
     return decorations.filter(
@@ -1206,12 +1258,8 @@ function renderChapterContent(
           v.bookId === chapterData.book.id &&
           v.chapterNumber === chapterData.chapter.number
       ) || stagedVerseNums.has(value.number);
-    const segments = verseSegments(value);
-    const content = segments.flatMap((segment) =>
-      segment.type === "inline"
-        ? segment.parts
-        : segment.lines.flatMap((line) => line.parts)
-    );
+    const content = reorderFootnoteBeforeLineBreak(value.content);
+    const segments = splitVerseIntoSegments(content);
     const hasPoetry = segments.some((s) => s.type === "poetry");
     const verseDecorations = getVerseDecorations(value.number);
     const decorationPresentation = getDecorationPresentation(verseDecorations);
@@ -1219,7 +1267,7 @@ function renderChapterContent(
       hasContentTargeting(decoration)
     );
     const contentRanges = toContentDecorationRanges(
-      value.content.map(getInlineText).join(""),
+      getVersePlainText(value.content),
       contentDecorations
     );
     let currentTextOffset = 0;
@@ -1488,7 +1536,9 @@ function renderChapterContent(
         continue;
       }
 
-      const isPoetry = verseSegments(entry).some((s) => s.type === "poetry");
+      const isPoetry = splitVerseIntoSegments(entry.content).some(
+        (s) => s.type === "poetry"
+      );
 
       // Every highlighted unit is wrapped in a `display: contents` element that
       // carries the fill (for the ribbon layer) and font color. Contiguous
@@ -1505,7 +1555,7 @@ function renderChapterContent(
             break;
           }
           const nextKey = getHighlightColorKey(getVerseHighlight(next.number));
-          const nextIsPoetry = verseSegments(next).some(
+          const nextIsPoetry = splitVerseIntoSegments(next.content).some(
             (s) => s.type === "poetry"
           );
           if (nextKey !== colorKey || nextIsPoetry) {
@@ -3976,11 +4026,7 @@ export function BibleReader(props: BibleReaderProps) {
       offline.offerRecoveryPrompt(recoveredTranslation);
     }
   };
-  const invalidChapter =
-    chapterData.value != null &&
-    readerPassage(chapterData.value).kind === "error";
-  const showLoadError =
-    (!!error.value && !loading.value) || retrying || invalidChapter;
+  const showLoadError = (!!error.value && !loading.value) || retrying;
 
   const failedId =
     retryingTranslationId ?? failedTranslationId.value ?? translationId.value;
