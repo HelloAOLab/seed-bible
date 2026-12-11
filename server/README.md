@@ -232,6 +232,9 @@ traced: it fires constantly and would drown out real traffic.
 hit vs miss), `seedbible.store.operation.duration`,
 `seedbible.asset_proxy.duration`, and `seedbible.process.memory`.
 
+**Dashboards.** Grafana dashboards built on these metrics are in
+[grafana/](grafana/README.md).
+
 **Watch `seedbible.ssr.render.failures`.** When `render()` throws, the server
 logs it and serves the un-rendered HTML with a **200 OK** — so from the outside
 the site looks healthy while visitors get a page with no server-rendered
