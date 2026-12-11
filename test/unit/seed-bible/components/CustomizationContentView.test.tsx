@@ -12,6 +12,8 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
 import type { ContentImportService } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
 import type {
+  ContentFeed,
+  FeedLookup,
   ImportProgress,
   SiteImport,
 } from "@packages/seed-bible/seed-bible/managers/customContent/importApi";
@@ -24,6 +26,79 @@ import {
   waitForCondition,
   type FakeRecordsServer,
 } from "../managers/testUtils/customContentApp";
+
+/**
+ * The import service's feed calls, in memory: one feed can be looked up
+ * (`lookup`), and added feeds are kept in `feeds`.
+ */
+function stubFeedService(
+  lookup: FeedLookup = {
+    url: "https://church.example/feed.xml",
+    title: "Grace Sermons",
+    entries: [],
+  }
+) {
+  const feeds: ContentFeed[] = [];
+  const find = (id: string) => {
+    const feed = feeds.find((f) => f.id === id);
+    if (!feed) {
+      throw new ContentLibraryError("feed_not_found", "No such feed.");
+    }
+    return feed;
+  };
+  return {
+    feeds,
+    lookUpFeed: vi.fn(async (_key: string, url: string) => {
+      if (url !== lookup.url) {
+        throw new ContentLibraryError("not_a_feed", "Not a feed.");
+      }
+      return lookup;
+    }),
+    listFeeds: vi.fn(async () => feeds.map((feed) => ({ ...feed }))),
+    addFeed: vi.fn(
+      async (
+        _key: string,
+        request: Parameters<ContentImportService["addFeed"]>[1]
+      ) => {
+        const feed: ContentFeed = {
+          id: `feed_${feeds.length + 1}`,
+          contentRecordName: request.contentRecordName,
+          url: request.url,
+          title: lookup.title,
+          autoPublish: request.autoPublish,
+          categoryId: request.categoryId ?? null,
+          status: "active",
+          mine: true,
+          createdAt: 1,
+          lastCheckedAt: null,
+          nextCheckAt: 2,
+          lastError: null,
+          lastImport: null,
+          importing: false,
+        };
+        feeds.push(feed);
+        return { ...feed };
+      }
+    ),
+    updateFeed: vi.fn(
+      async (
+        _key: string,
+        id: string,
+        settings: Parameters<ContentImportService["updateFeed"]>[2]
+      ) => {
+        const feed = find(id);
+        feed.autoPublish = settings.autoPublish;
+        feed.categoryId = settings.categoryId ?? null;
+        return { ...feed };
+      }
+    ),
+    checkFeed: vi.fn(async (_key: string, id: string) => ({ ...find(id) })),
+    removeFeed: vi.fn(async (_key: string, id: string) => {
+      feeds.splice(feeds.indexOf(find(id)), 1);
+    }),
+    updateFeedSession: vi.fn(async () => undefined),
+  };
+}
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../testUtils/mockI18n");
@@ -304,6 +379,868 @@ describe("CustomizationContentView", () => {
     ).toHaveLength(2);
   });
 
+  describe("items table", () => {
+    async function saveItem(
+      customContent: Awaited<ReturnType<typeof renderEditor>>["customContent"],
+      title: string,
+      categoryIds: string[] = []
+    ) {
+      let saved: ContentItem | undefined;
+      await act(async () => {
+        saved = await customContent.saveItem(
+          {
+            url: `https://example.org/${title}`,
+            title,
+            description: "",
+            categoryIds,
+            references: [
+              { book: "JHN", chapter: 10, source: "owner", confidence: 1 },
+            ],
+          },
+          { publish: true }
+        );
+      });
+      return saved!;
+    }
+
+    const titles = () =>
+      [...container.querySelectorAll(".sb-ccl-item .sb-ccl-item-title")].map(
+        (cell) => cell.textContent
+      );
+
+    it("lists the newest first, and sorts by title when asked, either way", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      for (const title of ["banana", "Apple", "cherry"]) {
+        await saveItem(customContent, title);
+      }
+      expect(titles()).toEqual(["cherry", "Apple", "banana"]);
+
+      await click(button("Title"));
+      expect(titles()).toEqual(["Apple", "banana", "cherry"]);
+      expect(button("Title").closest("th")!.getAttribute("aria-sort")).toBe(
+        "ascending"
+      );
+
+      await click(button("Title"));
+      expect(titles()).toEqual(["cherry", "banana", "Apple"]);
+      expect(button("Title").closest("th")!.getAttribute("aria-sort")).toBe(
+        "descending"
+      );
+    });
+
+    it("puts items that need the owner first when sorted by status", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await saveItem(customContent, "Published one");
+      await act(async () => {
+        await customContent.saveItem({
+          url: "https://example.org/draft",
+          title: "Draft one",
+          description: "",
+          categoryIds: [],
+          references: [],
+        });
+      });
+      expect(titles()).toEqual(["Draft one", "Published one"]);
+
+      await click(button("Status"));
+      expect(titles()).toEqual(["Draft one", "Published one"]);
+      await click(button("Status"));
+      expect(titles()).toEqual(["Published one", "Draft one"]);
+    });
+
+    it("files an item under a category from its row, and keeps it published", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      let sermons!: { id: string };
+      let videos!: { id: string };
+      await act(async () => {
+        sermons = await customContent.addCategory("Sermons");
+        videos = await customContent.addCategory("Videos");
+      });
+      const item = await saveItem(customContent, "Good Shepherd", [
+        sermons.id,
+        videos.id,
+      ]);
+      const picker = () =>
+        container.querySelector<HTMLSelectElement>(
+          'select[aria-label="Category for Good Shepherd"]'
+        )!;
+      const choose = async (value: string) => {
+        await act(() => {
+          picker().value = value;
+          picker().dispatchEvent(new Event("change", { bubbles: true }));
+        });
+      };
+      const stored = () =>
+        server.records
+          .get(customContent.recordName.value!)!
+          .get(contentItemAddress(item.id))!.data as ContentItem;
+
+      expect(picker().value).toBe(sermons.id);
+
+      // The chosen one becomes the main category; the other stays on.
+      await choose(videos.id);
+      await waitForCondition(() => stored().categoryIds[0] === videos.id);
+      expect(stored().categoryIds).toEqual([videos.id, sermons.id]);
+      expect(stored().status).toBe("published");
+      expect(picker().value).toBe(videos.id);
+
+      await choose("");
+      await waitForCondition(() => stored().categoryIds.length === 0);
+      expect(stored().status).toBe("published");
+      expect(picker().value).toBe("");
+    });
+
+    describe("on a narrow screen", () => {
+      /** Opens an item's ⋯ menu, which sits outside the page. */
+      async function openMenu(title: string) {
+        const trigger = container.querySelector<HTMLButtonElement>(
+          `button[aria-label="More for ${title}"]`
+        );
+        if (!trigger) {
+          throw new Error(`No menu for "${title}"`);
+        }
+        await click(trigger);
+        return document.body.querySelector<HTMLElement>('[role="menu"]')!;
+      }
+
+      function menuItem(menu: HTMLElement, name: string): HTMLButtonElement {
+        const match = [
+          ...menu.querySelectorAll<HTMLButtonElement>("button"),
+        ].find((b) => label(b) === name);
+        if (!match) {
+          throw new Error(`No "${name}" in the menu`);
+        }
+        return match;
+      }
+
+      const summary = (title: string) =>
+        [...container.querySelectorAll(".sb-ccl-item")]
+          .find(
+            (row) =>
+              row.querySelector(".sb-ccl-item-title")!.textContent === title
+          )!
+          .querySelector(".sb-ccl-item-summary")!.textContent;
+
+      it("sums each row up on one line: category, passages and date", async () => {
+        const server = fakeRecordsServer();
+        const { customContent } = await renderEditor(server);
+        await createLibrary();
+        let sermons!: { id: string };
+        await act(async () => {
+          sermons = await customContent.addCategory("Sermons");
+          await customContent.saveItem({
+            url: "https://example.org/shepherd",
+            title: "Good Shepherd",
+            description: "",
+            categoryIds: [sermons.id],
+            references: [
+              { book: "JHN", chapter: 10, source: "owner", confidence: 1 },
+              { book: "PSA", chapter: 23, source: "owner", confidence: 1 },
+              { book: "EZK", chapter: 34, source: "owner", confidence: 1 },
+            ],
+          });
+          await customContent.saveItem({
+            url: "https://example.org/romans",
+            title: "Reading Romans",
+            description: "",
+            categoryIds: [],
+            references: [],
+          });
+        });
+
+        expect(summary("Good Shepherd")).toMatch(/^Sermons · John 10 \+2 · /);
+        expect(summary("Reading Romans")).toMatch(
+          /^Other · No passages yet · /
+        );
+        expect(
+          [...container.querySelectorAll(".sb-ccl-item-missing")].map(
+            (part) => part.textContent
+          )
+        ).toEqual(["No passages yet"]);
+      });
+
+      it("opens an item for editing from its title", async () => {
+        const server = fakeRecordsServer();
+        const { customContent } = await renderEditor(server);
+        await createLibrary();
+        await saveItem(customContent, "Good Shepherd");
+
+        await click(button("Good Shepherd"));
+
+        expect(
+          container.querySelector<HTMLInputElement>("#sb-ccl-title")!.value
+        ).toBe("Good Shepherd");
+      });
+
+      it("unpublishes and files an item from its ⋯ menu", async () => {
+        const server = fakeRecordsServer();
+        const { customContent } = await renderEditor(server);
+        await createLibrary();
+        let sermons!: { id: string };
+        await act(async () => {
+          sermons = await customContent.addCategory("Sermons");
+        });
+        const item = await saveItem(customContent, "Good Shepherd");
+        const current = () =>
+          customContent.items.value.find((i) => i.id === item.id)!;
+
+        let menu = await openMenu("Good Shepherd");
+        const radios = [...menu.querySelectorAll('[role="menuitemradio"]')];
+        expect(
+          radios.map((r) => [
+            label(r as HTMLElement),
+            r.getAttribute("aria-checked"),
+          ])
+        ).toEqual([
+          ["Sermons", "false"],
+          ["Other", "true"],
+        ]);
+        await click(menuItem(menu, "Sermons"));
+        await waitForCondition(() => current().categoryIds[0] === sermons.id);
+        expect(document.body.querySelector('[role="menu"]')).toBeNull();
+        expect(summary("Good Shepherd")).toMatch(/^Sermons · /);
+
+        menu = await openMenu("Good Shepherd");
+        await click(menuItem(menu, "Unpublish"));
+        await waitForCondition(() => current().status !== "published");
+      });
+
+      it("won't publish an item without passages from its menu", async () => {
+        const server = fakeRecordsServer();
+        const { customContent } = await renderEditor(server);
+        await createLibrary();
+        await act(async () => {
+          await customContent.saveItem({
+            url: "https://example.org/romans",
+            title: "Reading Romans",
+            description: "",
+            categoryIds: [],
+            references: [],
+          });
+        });
+
+        const menu = await openMenu("Reading Romans");
+
+        expect(menuItem(menu, "Publish").disabled).toBe(true);
+      });
+
+      it("asks before deleting from the menu, and can be talked out of it", async () => {
+        const server = fakeRecordsServer();
+        const { customContent } = await renderEditor(server);
+        await createLibrary();
+        await saveItem(customContent, "Good Shepherd");
+
+        await click(menuItem(await openMenu("Good Shepherd"), "Delete"));
+        expect(customContent.items.value).toHaveLength(1);
+        expect(
+          container.querySelector(".sb-ccl-item-confirming")
+        ).not.toBeNull();
+
+        await click(button("Cancel"));
+        expect(container.querySelector(".sb-ccl-item-confirming")).toBeNull();
+
+        await click(menuItem(await openMenu("Good Shepherd"), "Delete"));
+        await click(button("Confirm delete"));
+        await waitForCondition(() => customContent.items.value.length === 0);
+      });
+    });
+
+    /** Puts items in the library's record as an import would, and reopens it. */
+    async function plant(
+      server: FakeRecordsServer,
+      customContent: Awaited<ReturnType<typeof renderEditor>>["customContent"],
+      planted: ContentItem[]
+    ) {
+      const recordName = customContent.recordName.value!;
+      for (const item of planted) {
+        server.records.get(recordName)!.set(contentItemAddress(item.id), {
+          data: item,
+          markers: [CONTENT_ITEM_MARKER],
+        });
+      }
+      await act(() => customContent.openLibrary(recordName));
+      await waitForCondition(() =>
+        planted.every((item) => container.textContent!.includes(item.title))
+      );
+    }
+
+    const imported = (overrides: Partial<ContentItem>): ContentItem => ({
+      id: "imported",
+      url: "https://example.org/imported",
+      status: "needs_review",
+      title: "Imported",
+      description: "",
+      categoryIds: [],
+      references: [
+        { book: "JHN", chapter: 10, source: "explicit", confidence: 1 },
+      ],
+      origin: { kind: "links" },
+      classification: { status: "done", at: 1 },
+      createdAt: 1,
+      updatedAt: 1,
+      ...overrides,
+    });
+
+    it("keeps an imported item's review status and reading results when its category changes", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      let sermons!: { id: string };
+      await act(async () => {
+        sermons = await customContent.addCategory("Sermons");
+      });
+      await plant(server, customContent, [imported({})]);
+      const picker = container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Category for Imported"]'
+      )!;
+
+      await act(() => {
+        picker.value = sermons.id;
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      const stored = () =>
+        server.records
+          .get(customContent.recordName.value!)!
+          .get(contentItemAddress("imported"))!.data as ContentItem;
+      await waitForCondition(() => stored().categoryIds[0] === sermons.id);
+
+      expect(stored().status).toBe("needs_review");
+      expect(stored().classification).toEqual({ status: "done", at: 1 });
+      expect(customContent.classifyQueue.value).toBe(0);
+    });
+
+    it("leaves items that are still importing out of group actions", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await plant(server, customContent, [
+        imported({ id: "busy", title: "Still importing", status: "pending" }),
+        imported({ id: "done", title: "Imported" }),
+      ]);
+
+      await tick("Select Still importing");
+      await tick("Select Imported");
+      await click(
+        [...bar()!.querySelectorAll("button")].find(
+          (b) => label(b) === "Delete"
+        )!
+      );
+      await click(button("Delete 1 item"));
+      await waitForCondition(() => customContent.items.value.length === 1);
+
+      expect(customContent.items.value[0]!.id).toBe("busy");
+    });
+
+    it("doesn't keep the tick on an item that leaves the table and comes back", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      const item = await saveItem(customContent, "Good Shepherd");
+      await click(
+        [
+          ...container.querySelectorAll<HTMLButtonElement>(".sb-ccl-filter"),
+        ].find((b) => b.textContent!.startsWith("Published"))!
+      );
+      await tick("Select Good Shepherd");
+
+      await act(() => customContent.setItemPublished(item.id, false));
+      expect(container.textContent).not.toContain("Good Shepherd");
+      await act(() => customContent.setItemPublished(item.id, true));
+
+      expect(box("Select Good Shepherd").checked).toBe(false);
+      expect(bar()).toBeNull();
+    });
+
+    function box(name: string): HTMLInputElement {
+      const match = container.querySelector<HTMLInputElement>(
+        `input[type="checkbox"][aria-label="${name}"]`
+      );
+      if (!match) {
+        throw new Error(`No "${name}" checkbox`);
+      }
+      return match;
+    }
+
+    async function tick(name: string, options: { shift?: boolean } = {}) {
+      await act(() => {
+        box(name).dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            shiftKey: options.shift ?? false,
+          })
+        );
+      });
+    }
+
+    const bar = () => container.querySelector(".sb-ccl-bulk");
+
+    it("publishes the ticked items together, and says which it had to leave", async () => {
+      const server = fakeRecordsServer();
+      const { customContent, toast } = await renderEditor(server);
+      await createLibrary();
+      for (const title of ["One", "Two"]) {
+        await act(async () => {
+          await customContent.saveItem({
+            url: `https://example.org/${title}`,
+            title,
+            description: "",
+            categoryIds: [],
+            references: [
+              { book: "JHN", chapter: 10, source: "owner", confidence: 1 },
+            ],
+          });
+        });
+      }
+      await act(async () => {
+        await customContent.saveItem({
+          url: "https://example.org/bare",
+          title: "Bare",
+          description: "",
+          categoryIds: [],
+          references: [],
+        });
+      });
+      expect(bar()).toBeNull();
+
+      await tick("Select One");
+      await tick("Select Bare");
+      expect(bar()!.textContent).toContain("2 selected");
+      await click(
+        [...bar()!.querySelectorAll("button")].find(
+          (b) => label(b) === "Publish"
+        )!
+      );
+      await waitForCondition(() => toast.mock.calls.length > 0);
+
+      expect(toast).toHaveBeenCalledWith(
+        "Published 1 item. 1 has no passages yet, so it was left as it is."
+      );
+      const status = (title: string) =>
+        customContent.items.value.find((item) => item.title === title)?.status;
+      expect(status("One")).toBe("published");
+      expect(status("Two")).toBe("draft");
+      expect(status("Bare")).toBe("draft");
+      // Still ticked, for another action.
+      expect(bar()!.textContent).toContain("2 selected");
+    });
+
+    it("ticks every row between two boxes on a shift-click", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      for (const title of ["A", "B", "C", "D"]) {
+        await saveItem(customContent, title);
+      }
+      expect(titles()).toEqual(["D", "C", "B", "A"]);
+
+      await tick("Select D");
+      await tick("Select B", { shift: true });
+
+      expect(box("Select D").checked).toBe(true);
+      expect(box("Select C").checked).toBe(true);
+      expect(box("Select B").checked).toBe(true);
+      expect(box("Select A").checked).toBe(false);
+      expect(bar()!.textContent).toContain("3 selected");
+    });
+
+    it("files the ticked items under a category", async () => {
+      const server = fakeRecordsServer();
+      const { customContent, toast } = await renderEditor(server);
+      await createLibrary();
+      let videos!: { id: string };
+      await act(async () => {
+        videos = await customContent.addCategory("Videos");
+      });
+      const one = await saveItem(customContent, "One");
+      const two = await saveItem(customContent, "Two");
+
+      await tick("Select all items shown");
+      const picker = bar()!.querySelector<HTMLSelectElement>(
+        'select[aria-label="Set the category of the selected items"]'
+      )!;
+      await act(() => {
+        picker.value = videos.id;
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await waitForCondition(() => toast.mock.calls.length > 0);
+
+      expect(toast).toHaveBeenCalledWith("Filed 2 items under Videos.");
+      const stored = (id: string) =>
+        (
+          server.records
+            .get(customContent.recordName.value!)!
+            .get(contentItemAddress(id))!.data as ContentItem
+        ).categoryIds;
+      expect(stored(one.id)).toEqual([videos.id]);
+      expect(stored(two.id)).toEqual([videos.id]);
+    });
+
+    it("asks before deleting the ticked items, then deletes them", async () => {
+      const server = fakeRecordsServer();
+      const { customContent, toast } = await renderEditor(server);
+      await createLibrary();
+      await saveItem(customContent, "One");
+      await saveItem(customContent, "Two");
+      await saveItem(customContent, "Kept");
+
+      await tick("Select One");
+      await tick("Select Two");
+      await click(
+        [...bar()!.querySelectorAll("button")].find(
+          (b) => label(b) === "Delete"
+        )!
+      );
+      expect(customContent.items.value).toHaveLength(3);
+      await click(button("Delete 2 items"));
+      await waitForCondition(() => toast.mock.calls.length > 0);
+
+      expect(toast).toHaveBeenCalledWith("Deleted 2 items.");
+      expect(titles()).toEqual(["Kept"]);
+      expect(bar()).toBeNull();
+    });
+
+    it("offers every matching item once the whole page is ticked", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      // One more than a page holds.
+      await act(async () => {
+        for (let i = 0; i < 101; i++) {
+          await customContent.saveItem({
+            url: `https://example.org/${i}`,
+            title: `Item ${i}`,
+            description: "",
+            categoryIds: [],
+            references: [],
+          });
+        }
+      });
+
+      await tick("Select all items shown");
+      expect(bar()!.textContent).toContain("100 selected");
+      await click(button("Select all 101"));
+      expect(bar()!.textContent).toContain("101 selected");
+      expect(container.textContent).toContain("All 101 items are selected.");
+
+      await tick("Select all items shown");
+      expect(bar()).toBeNull();
+    });
+
+    it("clears the ticks when the owner switches to another status", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await saveItem(customContent, "One");
+
+      await tick("Select One");
+      expect(bar()).not.toBeNull();
+      await click(
+        [
+          ...container.querySelectorAll<HTMLButtonElement>(".sb-ccl-filter"),
+        ].find((b) => b.textContent!.startsWith("Published"))!
+      );
+      expect(bar()).toBeNull();
+      expect(box("Select One").checked).toBe(false);
+    });
+
+    it("says so when a category change can't be saved, and leaves the item as it was", async () => {
+      const server = fakeRecordsServer();
+      const { customContent, toast } = await renderEditor(server);
+      await createLibrary();
+      let sermons!: { id: string };
+      await act(async () => {
+        sermons = await customContent.addCategory("Sermons");
+      });
+      const item = await saveItem(customContent, "Good Shepherd");
+      server.hooks.beforeWrite = async (address) => {
+        if (address === contentItemAddress(item.id)) {
+          throw new Error("offline");
+        }
+      };
+
+      const picker = container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Category for Good Shepherd"]'
+      )!;
+      await act(() => {
+        picker.value = sermons.id;
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await waitForCondition(() => toast.mock.calls.length > 0);
+
+      expect(
+        customContent.items.value.find((i) => i.id === item.id)!.categoryIds
+      ).toEqual([]);
+      expect(
+        container.querySelector<HTMLSelectElement>(
+          'select[aria-label="Category for Good Shepherd"]'
+        )!.value
+      ).toBe("");
+    });
+  });
+
+  describe("filters", () => {
+    type Manager = Awaited<ReturnType<typeof renderEditor>>["customContent"];
+
+    async function add(
+      customContent: Manager,
+      title: string,
+      options: {
+        categoryIds?: string[];
+        passages?: { book: string; chapter: number }[];
+      } = {}
+    ) {
+      await act(async () => {
+        await customContent.saveItem({
+          url: `https://example.org/${encodeURIComponent(title)}`,
+          title,
+          description: "",
+          categoryIds: options.categoryIds ?? [],
+          references: (options.passages ?? []).map((p) => ({
+            ...p,
+            source: "owner" as const,
+            confidence: 1,
+          })),
+        });
+      });
+    }
+
+    const titles = () =>
+      [...container.querySelectorAll(".sb-ccl-item .sb-ccl-item-title")].map(
+        (cell) => cell.textContent
+      );
+
+    function chip(name: string): HTMLButtonElement {
+      const match = [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          ".sb-ccl-filter-trigger"
+        ),
+      ].find((b) => label(b).startsWith(name));
+      if (!match) {
+        throw new Error(`No "${name}" filter`);
+      }
+      return match;
+    }
+
+    /** Opens a filter's panel and ticks the choice whose label starts with `choice`. */
+    async function choose(filter: string, choice: string) {
+      if (chip(filter).getAttribute("aria-expanded") !== "true") {
+        await click(chip(filter));
+      }
+      const panel = document.body.querySelector(
+        `[role="dialog"][aria-label="${filter}"]`
+      )!;
+      const box = [...panel.querySelectorAll("label")]
+        .find((l) => l.textContent!.startsWith(choice))!
+        .querySelector("input")!;
+      await click(box);
+    }
+
+    /** Types into a box in an open filter panel, which sits outside the page. */
+    async function typeInPanel(name: string, value: string) {
+      const labelElement = [...document.body.querySelectorAll("label")].find(
+        (l) => l.textContent?.trim() === name
+      )!;
+      const input = document.getElementById(
+        labelElement.htmlFor
+      ) as HTMLInputElement | null;
+      if (!input) {
+        throw new Error(`No field labelled "${name}"`);
+      }
+      await act(() => {
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+
+    async function search(text: string) {
+      const input = container.querySelector<HTMLInputElement>(
+        'input[type="search"]'
+      )!;
+      await act(() => {
+        input.value = text;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+
+    it("narrows the table by search, and counts each status within it", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await add(customContent, "The Good Shepherd");
+      await add(customContent, "Shepherd Psalm");
+      await add(customContent, "Reading Romans");
+
+      await search("shepherd");
+
+      expect(titles()).toEqual(["Shepherd Psalm", "The Good Shepherd"]);
+      expect(
+        [...container.querySelectorAll(".sb-ccl-filter")].map(
+          (b) => b.textContent
+        )
+      ).toContain("Drafts · 2");
+    });
+
+    it("filters by category, with Other for items that have none", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      let sermons!: { id: string };
+      await act(async () => {
+        sermons = await customContent.addCategory("Sermons");
+      });
+      await add(customContent, "Filed", { categoryIds: [sermons.id] });
+      await add(customContent, "Loose");
+
+      await choose("Category", "Sermons");
+      expect(titles()).toEqual(["Filed"]);
+      expect(label(chip("Category"))).toContain("Category: Sermons");
+
+      await choose("Category", "Other");
+      expect(titles()).toEqual(["Loose", "Filed"]);
+      await choose("Category", "Sermons");
+      expect(titles()).toEqual(["Loose"]);
+    });
+
+    it("filters by a typed passage, and the × turns it off", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await add(customContent, "Shepherd", {
+        passages: [{ book: "JHN", chapter: 10 }],
+      });
+      await add(customContent, "Romans", {
+        passages: [{ book: "ROM", chapter: 6 }],
+      });
+      await add(customContent, "Bare");
+
+      await click(chip("Passage"));
+      await typeInPanel("Shows on", "John");
+      expect(titles()).toEqual(["Shepherd"]);
+      expect(label(chip("Passage"))).toContain("Passage: John");
+
+      await typeInPanel("Shows on", "Romans 5-8; Hezekiah");
+      expect(titles()).toEqual(["Romans"]);
+      expect(document.body.textContent).toContain(
+        "Not a passage we recognize: Hezekiah"
+      );
+
+      await click(
+        container.querySelector<HTMLButtonElement>(
+          'button[aria-label="Remove the Passage filter"]'
+        )!
+      );
+      expect(titles()).toEqual(["Bare", "Romans", "Shepherd"]);
+    });
+
+    it("finds items without passages", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await add(customContent, "Shepherd", {
+        passages: [{ book: "JHN", chapter: 10 }],
+      });
+      await add(customContent, "Bare");
+
+      await choose("Passage", "Only items with no passages yet");
+      expect(titles()).toEqual(["Bare"]);
+    });
+
+    it("says when nothing matches, and clears every filter at once", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await add(customContent, "Shepherd");
+      await add(customContent, "Romans");
+
+      await choose("Source", "Website");
+      await search("shepherd");
+      expect(titles()).toEqual([]);
+      expect(container.textContent).toContain("No items match these filters.");
+
+      await click(button("Clear filters"));
+      expect(titles()).toEqual(["Romans", "Shepherd"]);
+      expect(
+        container.querySelector<HTMLInputElement>('input[type="search"]')!.value
+      ).toBe("");
+      expect(label(chip("Source"))).toBe("Source");
+    });
+
+    it("folds the filters behind a button that counts the ones set", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      let sermons!: { id: string };
+      await act(async () => {
+        sermons = await customContent.addCategory("Sermons");
+      });
+      await add(customContent, "Good Shepherd", { categoryIds: [sermons.id] });
+      const toggle = () =>
+        container.querySelector<HTMLButtonElement>(".sb-ccl-filter-toggle")!;
+      const chips = () =>
+        document.getElementById(toggle().getAttribute("aria-controls")!)!;
+
+      expect(label(toggle())).toBe("Filters");
+      expect(toggle().getAttribute("aria-expanded")).toBe("false");
+      expect(chips().contains(chip("Category"))).toBe(true);
+
+      await click(toggle());
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
+      expect(chips().classList).toContain("sb-ccl-filter-chips-shown");
+
+      // The search box has its own field, so it isn't counted.
+      await search("shepherd");
+      await choose("Category", "Sermons");
+      expect(label(toggle())).toBe("Filters · 1");
+    });
+
+    it("doesn't show a passage filter it couldn't read as on", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await add(customContent, "Good Shepherd", {
+        passages: [{ book: "JHN", chapter: 10 }],
+      });
+
+      await click(chip("Passage"));
+      await typeInPanel("Shows on", "Jhn 99 zzz");
+
+      expect(label(chip("Passage"))).toBe("Passage");
+      expect(
+        label(container.querySelector<HTMLElement>(".sb-ccl-filter-toggle")!)
+      ).toBe("Filters");
+
+      await typeInPanel("Shows on", "John");
+      expect(label(chip("Passage"))).toBe("Passage: John");
+      expect(
+        label(container.querySelector<HTMLElement>(".sb-ccl-filter-toggle")!)
+      ).toBe("Filters · 1");
+    });
+
+    it("clears the ticks when a filter changes", async () => {
+      const server = fakeRecordsServer();
+      const { customContent } = await renderEditor(server);
+      await createLibrary();
+      await add(customContent, "Shepherd");
+      await add(customContent, "Romans");
+
+      await click(
+        container.querySelector<HTMLInputElement>(
+          'input[aria-label="Select Shepherd"]'
+        )!
+      );
+      expect(container.querySelector(".sb-ccl-bulk")).not.toBeNull();
+      await search("o");
+      expect(container.querySelector(".sb-ccl-bulk")).toBeNull();
+    });
+  });
+
   it("closes the library when the owner leaves it, and opens it again on return", async () => {
     const server = fakeRecordsServer();
     const { customContent, customizations } = await renderEditor(server);
@@ -489,6 +1426,7 @@ describe("CustomizationContentView", () => {
             channelTitle: "LUMO",
           })),
         })),
+        ...stubFeedService(),
       } satisfies ContentImportService;
       /** The lookup finishes, having found these pages. */
       const listed = (urls: string[]) => {
@@ -904,6 +1842,195 @@ describe("CustomizationContentView", () => {
     expect(container.querySelector("#sb-ccl-classifier")).toBeNull();
     expect(container.textContent).not.toContain("AI suggestions");
     expect(container.textContent).not.toContain("Suggest with");
+  });
+
+  describe("RSS feeds", () => {
+    const LOOKUP: FeedLookup = {
+      url: "https://church.example/feed.xml",
+      title: "Grace Sermons",
+      entries: [
+        { url: "https://church.example/a", title: "The Good Shepherd" },
+        { url: "https://church.example/b", title: "Welcome Sunday" },
+      ],
+    };
+
+    /** An import service that only answers the feed calls. */
+    function feedOnlyService() {
+      const feedCalls = stubFeedService(LOOKUP);
+      const service = {
+        ...feedCalls,
+        startImport: vi.fn(),
+        getImport: vi.fn(),
+        findActiveImport: vi.fn(async () => null),
+        cancelImport: vi.fn(),
+        resumeImport: vi.fn(),
+        publish: vi.fn(),
+        startSiteImport: vi.fn(),
+        getSiteImport: vi.fn(),
+        pickSitePages: vi.fn(),
+        getPlaylist: vi.fn(),
+      } as unknown as ContentImportService & typeof feedCalls;
+      return service;
+    }
+
+    async function select(id: string, value: string) {
+      const element = container.querySelector<HTMLSelectElement>(`#${id}`)!;
+      await act(() => {
+        element.value = value;
+        element.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    }
+
+    it("isn't offered when no import service is set up", async () => {
+      await renderEditor(fakeRecordsServer());
+      await createLibrary();
+      expect(container.textContent).not.toContain("RSS feeds");
+    });
+
+    it("looks a feed up, then follows it with the chosen settings", async () => {
+      const service = feedOnlyService();
+      await renderEditor(fakeRecordsServer(), { importService: service });
+      await createLibrary();
+
+      await type("Feed address", LOOKUP.url);
+      await click(button("Find feed"));
+      await waitForCondition(() =>
+        container.textContent!.includes(
+          "2 entries in the feed now · 0 already in your library"
+        )
+      );
+      expect(container.textContent).toContain("The Good Shepherd");
+
+      await select("sb-ccl-feed-new-auto", "off");
+      // Only what the feed publishes from now on.
+      await click(
+        container.querySelector<HTMLInputElement>(
+          ".sb-ccl-feed-preview input[type=checkbox]"
+        )!
+      );
+      await click(button("Follow feed"));
+      await waitForCondition(() => service.addFeed.mock.calls.length === 1);
+      expect(service.addFeed.mock.calls[0]![1]).toMatchObject({
+        url: LOOKUP.url,
+        autoPublish: "off",
+        categoryId: null,
+        skipUrls: LOOKUP.entries.map((entry) => entry.url),
+      });
+      await waitForCondition(() =>
+        container.textContent!.includes("Checking for the first time…")
+      );
+      expect(container.querySelector(".sb-ccl-feed-title")?.textContent).toBe(
+        "Grace Sermons"
+      );
+    });
+
+    it("explains a link that isn't a feed", async () => {
+      const service = feedOnlyService();
+      const { toast } = await renderEditor(fakeRecordsServer(), {
+        importService: service,
+      });
+      await createLibrary();
+      await type("Feed address", "https://church.example/");
+      await click(button("Find feed"));
+      await waitForCondition(() => toast.mock.calls.length === 1);
+      expect(toast.mock.calls[0]![0]).toMatch(/isn't an RSS or Atom feed/);
+    });
+
+    it("shows each feed's state, changes its settings, and stops following it", async () => {
+      const service = feedOnlyService();
+      service.feeds.push({
+        id: "feed_1",
+        contentRecordName: "x",
+        url: LOOKUP.url,
+        title: "Grace Sermons",
+        autoPublish: "with_passage",
+        categoryId: null,
+        status: "active",
+        mine: true,
+        createdAt: 1,
+        lastCheckedAt: 1,
+        nextCheckAt: 2,
+        lastError: "feed_not_found: The feed isn't there anymore.",
+        lastImport: { at: 1, added: 4, published: 3, failed: 0 },
+        importing: false,
+      });
+      const app = await renderEditor(fakeRecordsServer(), {
+        importService: service,
+      });
+      await createLibrary();
+      // Reopened, as when the owner comes back to a library with feeds.
+      await act(() =>
+        app.customContent.openLibrary(app.customContent.recordName.value!)
+      );
+      await waitForCondition(() =>
+        container.textContent!.includes(
+          "The last check didn't work: The feed isn't at this address anymore."
+        )
+      );
+      expect(container.textContent).toContain(
+        "added 4, of which 3 published automatically"
+      );
+
+      await select("sb-ccl-feed-auto-feed_1", "off");
+      await waitForCondition(() => service.updateFeed.mock.calls.length === 1);
+      expect(service.updateFeed.mock.calls[0]!.slice(1)).toEqual([
+        "feed_1",
+        { autoPublish: "off", categoryId: null },
+      ]);
+
+      await waitForCondition(() => !button("Check now").disabled);
+      await click(button("Check now"));
+      await waitForCondition(() => service.checkFeed.mock.calls.length === 1);
+      expect(service.checkFeed).toHaveBeenCalledWith(
+        expect.any(String),
+        "feed_1"
+      );
+
+      await waitForCondition(() => !button("Stop following").disabled);
+      await click(button("Stop following"));
+      expect(container.textContent).toContain(
+        "What it already added stays in your library."
+      );
+      await click(button("Stop following"));
+      await waitForCondition(
+        () => !container.querySelector(".sb-ccl-feed-title")
+      );
+      expect(service.feeds).toHaveLength(0);
+    });
+
+    it("says who must sign in when a feed is paused", async () => {
+      const service = feedOnlyService();
+      service.feeds.push({
+        id: "feed_1",
+        contentRecordName: "x",
+        url: LOOKUP.url,
+        title: "Grace Sermons",
+        autoPublish: "off",
+        categoryId: null,
+        status: "paused_signin",
+        mine: false,
+        createdAt: 1,
+        lastCheckedAt: null,
+        nextCheckAt: null,
+        lastError: null,
+        lastImport: null,
+        importing: false,
+      });
+      const app = await renderEditor(fakeRecordsServer(), {
+        importService: service,
+      });
+      await createLibrary();
+      // Reopened, as when the owner comes back to a library with feeds.
+      await act(() =>
+        app.customContent.openLibrary(app.customContent.recordName.value!)
+      );
+      await waitForCondition(() =>
+        container.textContent!.includes(
+          "Paused until the person who added it signs in to Seed Bible again."
+        )
+      );
+      expect(button("Check now").disabled).toBe(true);
+    });
   });
 
   describe("AI suggestions", () => {

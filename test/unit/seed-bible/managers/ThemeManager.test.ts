@@ -132,6 +132,24 @@ describe("ThemeManager CSS helpers", () => {
       expect(css).toContain("--sb-background: #fafafa;");
     });
 
+    it("names a theme's own interface font as its custom font", () => {
+      const css = generateThemeCssVariables(
+        createTheme({
+          variables: { ...createTheme().variables, fontFamily: "Lato" },
+        })
+      );
+
+      expect(css).toMatch(/--sb-custom-font-family: Lato\b/);
+    });
+
+    it("has no custom font when a theme keeps the stock interface font", () => {
+      for (const theme of [LIGHT_THEME, DARK_THEME]) {
+        expect(generateThemeCssVariables(theme)).not.toContain(
+          "--sb-custom-font-family"
+        );
+      }
+    });
+
     it("emits bookmark color variables including the neutral palette", () => {
       const light = generateThemeCssVariables(LIGHT_THEME);
       const dark = generateThemeCssVariables(DARK_THEME);

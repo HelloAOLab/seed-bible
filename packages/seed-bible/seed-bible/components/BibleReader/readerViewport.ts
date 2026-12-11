@@ -212,3 +212,26 @@ function headerTopAfterScrollingUp(
     scroller.getBoundingClientRect().top + reserved
   );
 }
+
+/**
+ * Scrolls a keyboard-focused element into the visible reader, but only when
+ * part of it is hidden — off screen, under the phone header, or under the
+ * toolbar. The browser's own focus scroll doesn't know about those bars, so
+ * it can leave the element tucked behind them. Jumps instantly (no glide) so
+ * focus and layout have settled by the time the next key press arrives.
+ */
+export function revealFocusedElement(
+  element: HTMLElement,
+  scroller: HTMLElement | null
+): void {
+  const { top, bottom } = measureVisibleReaderBounds(element, scroller);
+  const rect = element.getBoundingClientRect();
+  if (rect.top >= top && rect.bottom <= bottom) return;
+
+  // Taller than the visible area: line its top up rather than hide the start.
+  const delta =
+    rect.top < top || rect.height > bottom - top
+      ? rect.top - top - READ_ALONG_TOP_GAP_PX
+      : rect.bottom - bottom + READ_ALONG_TOP_GAP_PX;
+  (scroller ?? window).scrollBy({ top: delta, behavior: "auto" });
+}
