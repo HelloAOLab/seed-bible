@@ -1,7 +1,19 @@
-import { Project, SyntaxKind } from "ts-morph";
 import {
+  mkdtempSync,
+  mkdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { Project, SyntaxKind } from "ts-morph";
+import { afterEach, beforeEach } from "vitest";
+import {
+  getSourceFileGlob,
   getToolTitleTranslationKeys,
   getTranslationCallKey,
+  getTranslationUsageStats,
   getTutorialStepTranslationKeys,
 } from "../../../script/getTranslationUsageStats";
 
@@ -162,6 +174,188 @@ describe("getTranslationCallKey", () => {
   });
 });
 
+/** Each call's key as `ns:key`, or just `key` when it's the app's. */
+function extractNamespacedCallKeys(
+  source: string,
+  sandboxExtensionId: string | null = null
+): string[] {
+  const project = new Project({ useInMemoryFileSystem: true });
+  const sourceFile = project.createSourceFile("snippet.tsx", source);
+
+  return sourceFile
+    .getDescendantsOfKind(SyntaxKind.CallExpression)
+    .flatMap((node) => {
+      const call = getTranslationCallKey(node, sandboxExtensionId);
+      if (!call) {
+        return [];
+      }
+      return call.namespace ? `${call.namespace}:${call.key}` : call.key;
+    });
+}
+
+describe("getTranslationCallKey namespaces", () => {
+  it("files sb.i18n.t() without an ns under a sandboxed extension's namespace", () => {
+    expect(
+      extractNamespacedCallKeys(
+        `sb.i18n.t("portal-permission-declined");`,
+        "sandboxed-example-extension"
+      )
+    ).toEqual(["sandboxed-example-extension:portal-permission-declined"]);
+  });
+
+  it("keeps an explicit ns over the sandboxed extension's own", () => {
+    expect(
+      extractNamespacedCallKeys(
+        `sb.i18n.t("close", { ns: "other" });`,
+        "sandboxed-example-extension"
+      )
+    ).toEqual(["other:close"]);
+  });
+
+  it("counts i18n.t() without an ns as the app's outside a sandboxed extension", () => {
+    expect(extractNamespacedCallKeys(`state.i18n.t("close");`)).toEqual([
+      "close",
+    ]);
+  });
+
+  it("counts a bare t from useI18n() as the app's, even in a sandboxed extension", () => {
+    expect(
+      extractNamespacedCallKeys(
+        `const { t } = useI18n(); t("close");`,
+        "sandboxed-example-extension"
+      )
+    ).toEqual(["close"]);
+  });
+
+  it("counts a lone i18n.t() as the app's, even in a sandboxed extension", () => {
+    expect(
+      extractNamespacedCallKeys(
+        `i18n.t("close");`,
+        "sandboxed-example-extension"
+      )
+    ).toEqual(["close"]);
+  });
+
+  it("resolves an ns given as a const string", () => {
+    expect(
+      extractNamespacedCallKeys(`
+        const NS = "find-the-verse-extension";
+        state.i18n.t("load-failed", { ns: NS });
+      `)
+    ).toEqual(["find-the-verse-extension:load-failed"]);
+  });
+
+  it("resolves a shorthand ns given as a const string", () => {
+    expect(
+      extractNamespacedCallKeys(`
+        const ns = "find-the-verse-extension";
+        state.i18n.t("load-failed", { ns });
+      `)
+    ).toEqual(["find-the-verse-extension:load-failed"]);
+  });
+
+  it("counts a key as the app's when its ns can't be worked out", () => {
+    expect(
+      extractNamespacedCallKeys(`
+        function label(extensionId: string) {
+          let ns = "a";
+          context.i18n.t("title", { ns: extensionId });
+          context.i18n.t("close", { ns });
+        }
+      `)
+    ).toEqual(["title", "close"]);
+  });
+});
+
+describe("getTranslationUsageStats", () => {
+  let root: string;
+
+  const write = (file: string, text: string) => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  };
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(path.join(tmpdir(), "translation-usage-")));
+    write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: { jsx: "react-jsx", strict: true },
+        include: ["packages"],
+      })
+    );
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("files a sandboxed extension's ns-less keys under its id, in every file of the package", () => {
+    write("packages/sandboxed/extension.json", JSON.stringify({ id: "sbx" }));
+    write(
+      "packages/sandboxed/src/main.tsx",
+      `import { defineExtension } from "seed-bible/extensions";
+       export default defineExtension((sb) => sb.i18n.t("greeting"));`
+    );
+    write(
+      "packages/sandboxed/src/views/pane.tsx",
+      `export const pane = (sb: any) => sb.i18n.t("pane-title");`
+    );
+
+    expect(getTranslationUsageStats(root).uniqueTranslationKeys).toEqual([
+      "sbx:greeting",
+      "sbx:pane-title",
+    ]);
+  });
+
+  it("counts a call naming the app's own namespace as the app's", () => {
+    write("packages/sandboxed/extension.json", JSON.stringify({ id: "sbx" }));
+    write(
+      "packages/sandboxed/src/main.tsx",
+      `import { defineExtension, useI18n } from "seed-bible/extensions";
+       export default defineExtension((sb) =>
+         sb.i18n.t("loading", { ns: "seed-bible" })
+       );
+       export function View() {
+         const { t } = useI18n("seed-bible");
+         return t("close");
+       }`
+    );
+
+    expect(getTranslationUsageStats(root).uniqueTranslationKeys).toEqual([
+      "close",
+      "loading",
+    ]);
+  });
+
+  it("counts a sandboxed extension's keys as the app's when its extension.json won't parse", () => {
+    write("packages/sandboxed/extension.json", `{ "id": "sbx", }`);
+    write(
+      "packages/sandboxed/src/main.tsx",
+      `import { defineExtension } from "seed-bible/extensions";
+       export default defineExtension((sb) => sb.i18n.t("greeting"));`
+    );
+
+    expect(getTranslationUsageStats(root).uniqueTranslationKeys).toEqual([
+      "greeting",
+    ]);
+  });
+
+  // A built-in extension's state.i18n is the app's own i18next, so these read
+  // en.json; filing them elsewhere would get the keys deleted from it.
+  it("counts a built-in extension's ns-less keys as the app's", () => {
+    write("packages/builtin/extension.json", JSON.stringify({ id: "bi" }));
+    write(
+      "packages/builtin/init.tsx",
+      `export const init = (state: any) => state.i18n.t("close");`
+    );
+
+    expect(getTranslationUsageStats(root).uniqueTranslationKeys).toEqual([
+      "close",
+    ]);
+  });
+});
+
 function extractTitleKeys(source: string): string[] {
   const project = new Project({ useInMemoryFileSystem: true });
   const sourceFile = project.createSourceFile("snippet.ts", source);
@@ -195,5 +389,21 @@ describe("getToolTitleTranslationKeys", () => {
 
   it("ignores a title that is a plain string", () => {
     expect(extractTitleKeys(`openModal({ title: "Share" });`)).toEqual([]);
+  });
+});
+
+describe("getSourceFileGlob", () => {
+  // In a glob a backslash escapes the next character, so a Windows path left
+  // as it is would match no files, and every en.json key would look unused.
+  it("writes a Windows project root with forward slashes", () => {
+    expect(getSourceFileGlob("C:\\repo\\seed-bible", path.win32)).toBe(
+      "C:/repo/seed-bible/packages/**/*.ts{,x}"
+    );
+  });
+
+  it("keeps a POSIX project root as it is", () => {
+    expect(getSourceFileGlob("/repo/seed-bible", path.posix)).toBe(
+      "/repo/seed-bible/packages/**/*.ts{,x}"
+    );
   });
 });
