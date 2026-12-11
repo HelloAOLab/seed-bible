@@ -51,8 +51,12 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { stubPageVisibility } from "../testUtils/pageVisibility";
 import { forgetPlaylistDrafts } from "../testUtils/createTestSeedBibleState";
-import { readPlaylistDraft } from "@packages/seed-bible/seed-bible/managers/PlaylistDrafts";
+import {
+  readPlaylistDraft,
+  writePlaylistDraft,
+} from "@packages/seed-bible/seed-bible/managers/PlaylistDrafts";
 import type { Mock } from "vitest";
+import { CONTENT_PLAYLIST_DRAFT_MARKER } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
 import { injectNativeAppConfig } from "../testUtils/nativeAppConfig";
 import type { ReaderTab } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 
@@ -1386,6 +1390,126 @@ describe("createPlaylistManager", () => {
       `/en/playlist/user-1.${draftId}/favorites`
     );
     expect(manager.playlistPage.value?.item.title).toBe("Favorites");
+  });
+
+  describe("a Custom Branding's playlist", () => {
+    const LIBRARY = "seedbible-content-1234";
+
+    /** Opens a new playlist for the library, as its content screen does. */
+    const startLibraryPlaylist = async (onBack = vi.fn()) => {
+      const manager = makeManager("user-1");
+      await flush();
+      recordDataMock.mockResolvedValue({ success: true });
+      await manager.createNewPlaylist(undefined, {
+        recordName: LIBRARY,
+        onBack,
+      });
+      manager.updateEditingPlaylistMetadata({ title: "Holy Week" });
+      recordDataMock.mockClear();
+      return { manager, onBack };
+    };
+
+    it("saves a draft to the library, readable only by its owner, and returns to the library", async () => {
+      const { manager, onBack } = await startLibraryPlaylist();
+
+      await manager.saveEditingPlaylist({ draft: true });
+
+      const [record, , data, options] = recordDataMock.mock.calls.at(-1)!;
+      expect(record).toBe(LIBRARY);
+      expect(options).toEqual({ marker: CONTENT_PLAYLIST_DRAFT_MARKER });
+      expect((data as Playlist).draft).toBe(true);
+      expect((data as Playlist).authorUserId).toBe("user-1");
+      // It's the library's, so the owner's own list doesn't gain it.
+      expect(manager.userPlaylists.value).toEqual([]);
+      expect(manager.editingPlaylist.value).toBeNull();
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it("publishes it with the public marker, dropping the draft flag", async () => {
+      const { manager } = await startLibraryPlaylist();
+
+      await manager.saveEditingPlaylist();
+
+      const [record, , data, options] = recordDataMock.mock.calls.at(-1)!;
+      expect(record).toBe(LIBRARY);
+      expect(options).toEqual({ marker: MARKER });
+      expect((data as Playlist).draft).toBeUndefined();
+    });
+
+    it("keeps the editor open when the library refuses the save", async () => {
+      const { manager, onBack } = await startLibraryPlaylist();
+      recordDataMock.mockResolvedValue({
+        success: false,
+        errorCode: "not_authorized",
+      });
+
+      await expect(
+        manager.saveEditingPlaylist({ draft: true })
+      ).rejects.toThrow();
+
+      expect(manager.editingPlaylist.value?.title).toBe("Holy Week");
+      expect(onBack).not.toHaveBeenCalled();
+    });
+
+    /** A library playlist as saved, with unsaved edits kept in this browser. */
+    const withKeptEdits = (stored: { draft: boolean }) => {
+      const saved: Playlist = {
+        ...makePlaylist({ id: "playlist-lib", title: "Holy Week" }),
+        recordName: LIBRARY,
+        ...(stored.draft ? { draft: true } : {}),
+      };
+      // The edits were kept while the playlist was still a draft.
+      const keptBaseline: Playlist = { ...saved, draft: true };
+      writePlaylistDraft(`${LIBRARY}.playlist-lib`, {
+        draft: { ...keptBaseline, title: "Holy Week, revised" },
+        baseline: keptBaseline,
+        saved: true,
+        editedAtMs: 1,
+      });
+      return saved;
+    };
+
+    it("goes back to the library when asked about kept edits and closed without choosing", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      const onBack = vi.fn();
+
+      manager.editPlaylist(withKeptEdits({ draft: true }), { onBack });
+      expect(manager.editorDraftChoice.value).not.toBeNull();
+      manager.dismissEditorDraftChoice();
+
+      expect(manager.editingPlaylist.value).toBeNull();
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it("continues kept edits as published when the playlist was published since", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      const onBack = vi.fn();
+
+      manager.editPlaylist(withKeptEdits({ draft: false }), { onBack });
+      manager.continueEditorDraft();
+
+      expect(manager.editingPlaylist.value?.title).toBe("Holy Week, revised");
+      expect(manager.editingPlaylist.value?.draft).toBeUndefined();
+      // Choosing isn't backing out.
+      expect(onBack).not.toHaveBeenCalled();
+    });
+
+    it("can't make a person's own playlist a draft: it's public once saved", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      await manager.createNewPlaylist();
+      recordDataMock.mockClear();
+
+      await manager.saveEditingPlaylist({ draft: true });
+
+      const [record, , data, options] = recordDataMock.mock.calls.at(-1)!;
+      expect(record).toBe("user-1");
+      expect(options).toEqual({ marker: MARKER });
+      expect((data as Playlist).draft).toBeUndefined();
+      expect(manager.userPlaylists.value).toHaveLength(1);
+    });
   });
 
   it("saveEditingPlaylist updates an existing playlist in place", async () => {

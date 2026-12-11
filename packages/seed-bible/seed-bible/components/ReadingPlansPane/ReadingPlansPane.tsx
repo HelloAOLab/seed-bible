@@ -195,8 +195,9 @@ export function showReadingPlanDetailView() {
 
 /**
  * Opens an existing plan in the editor, loading its contents if needed. A plan
- * still in draft picks up where it left off; a published one opens in edit
- * mode, where backing out changes nothing.
+ * still in draft picks up where it left off; a published one (or a Custom
+ * Branding's that was published once) opens in edit mode, where backing out
+ * changes nothing.
  *
  * Exported for the same reason as {@link openReadingPlanDetail}.
  */
@@ -232,7 +233,7 @@ export async function openReadingPlanEditor(
     planLoadError.value = planId;
     return;
   }
-  if (full.status === "draft") {
+  if (full.status === "draft" && full.publishedAtMs === undefined) {
     readingPlans.resumeEditingReadingPlan(full);
   } else {
     readingPlans.editExistingReadingPlan(full);
@@ -250,10 +251,21 @@ export async function openReadingPlanEditor(
  */
 export function openPlanCreate(
   readingPlans: ReadingPlansManager,
-  options: OpenPlanOptions = {}
+  options: OpenPlanOptions & {
+    /** A Custom Branding's content library to save the plan to. */
+    recordName?: string;
+  } = {}
 ) {
-  if (!readingPlans.editingReadingPlan.peek()?.isNew) {
-    readingPlans.startEditingReadingPlan();
+  const current = readingPlans.editingReadingPlan.peek();
+  // The new plan in flight is only picked back up for the same place: one
+  // started for a library isn't the user's own, and the other way around.
+  const sameRecord =
+    current?.plan.recordName ===
+    (options.recordName ?? current?.plan.authorUserId);
+  if (!current?.isNew || !sameRecord) {
+    readingPlans.startEditingReadingPlan(
+      options.recordName ? { recordName: options.recordName } : undefined
+    );
   }
   showPlan("edit", options);
 }

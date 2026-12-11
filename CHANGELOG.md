@@ -8,6 +8,9 @@
   - Each feed can publish new entries straight away when they name a Bible passage, and leave the rest for your review; or leave everything for review.
   - The library lists its feeds, with when each was last checked, what it last added, and whether it needs attention. You can change a feed's settings, check it now, or stop following it.
   - A feed is checked with the sign-in of the person who added it, and pauses if they don't open Seed Bible for about two weeks.
+- Keep playlists and reading plans in a Custom Branding's content library. Start one from Add content, which now also holds adding a link and the imports (pasted links, a YouTube playlist, a website); they're made in the same editors as your own and listed with the library's links.
+  - Save a draft as often as you like: only you can open it. Publish it when it's ready to get a link to share, and unpublish it to take it back to a draft.
+  - They're kept in the library rather than in your own lists, and deleting the library deletes them too.
 
 ### 🔧 Changed
 

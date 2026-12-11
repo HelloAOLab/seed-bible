@@ -1,0 +1,64 @@
+.sb-ccl-collections-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.sb-ccl-collections {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-ccl-collection {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-block: 0.625rem;
+  border-block-end: 1px solid var(--sb-divider-color);
+}
+
+.sb-ccl-collection-icon {
+  flex: none;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
+}
+
+.sb-ccl-collection-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+/* The title opens the editor, so it's a button that reads as the title. */
+.sb-ccl-collection-title {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.sb-ccl-collection-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.sb-ccl-collections-group {
+  display: flex;
+  flex-direction: column;
+}

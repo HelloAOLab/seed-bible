@@ -285,12 +285,15 @@ function FeedRow(props: {
   );
 }
 
-function AddFeedForm(props: {
+/** Looks a feed up by its address, then follows it with the chosen settings. */
+export function AddFeedForm(props: {
   state: SeedBibleState;
   categories: readonly ContentCategory[];
   run: Run;
+  /** Runs once the feed is followed, with its title. */
+  onFollowed: (title: string) => void;
 }) {
-  const { state, categories, run } = props;
+  const { state, categories, run, onFollowed } = props;
   const { customContent } = state;
   const { t } = useI18n();
   const address = useSignal("");
@@ -413,8 +416,7 @@ function AddFeedForm(props: {
                 categoryId: categoryId.value,
                 importExisting: importExisting.value,
               });
-              preview.value = null;
-              address.value = "";
+              onFollowed(current.title);
             })
           }
         >
@@ -434,8 +436,8 @@ function AddFeedForm(props: {
 }
 
 /**
- * The RSS and Atom feeds a library follows: each one's state and settings,
- * and a form to follow another.
+ * The RSS and Atom feeds a library follows, each one's state and settings.
+ * Nothing shows until there's one: a feed is followed from "Add content".
  */
 export function FeedsSection(props: { state: SeedBibleState; run: Run }) {
   const { state, run } = props;
@@ -443,6 +445,9 @@ export function FeedsSection(props: { state: SeedBibleState; run: Run }) {
   const { t } = useI18n();
   const categories = customContent.manifest.value?.categories ?? [];
   const feeds = customContent.feeds.value;
+  if (feeds.length === 0) {
+    return null;
+  }
 
   return (
     <div className="sb-cz-group">
@@ -455,20 +460,17 @@ export function FeedsSection(props: { state: SeedBibleState; run: Run }) {
             "Follow the feed of a podcast, blog or video channel, and new entries are added to your library by themselves.",
         })}
       </p>
-      {feeds.length > 0 && (
-        <ul className="sb-ccl-feeds">
-          {feeds.map((feed) => (
-            <FeedRow
-              key={feed.id}
-              state={state}
-              feed={feed}
-              categories={categories}
-              run={run}
-            />
-          ))}
-        </ul>
-      )}
-      <AddFeedForm state={state} categories={categories} run={run} />
+      <ul className="sb-ccl-feeds">
+        {feeds.map((feed) => (
+          <FeedRow
+            key={feed.id}
+            state={state}
+            feed={feed}
+            categories={categories}
+            run={run}
+          />
+        ))}
+      </ul>
     </div>
   );
 }

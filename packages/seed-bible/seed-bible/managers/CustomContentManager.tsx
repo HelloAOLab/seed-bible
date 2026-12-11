@@ -11,6 +11,16 @@ import type { LoginManager } from "./LoginManager";
 import type { CasualOSManager } from "./OsManager";
 import type { ChatProvider, ChatsManager } from "./ChatsManager";
 import type { ContentClassificationResult } from "./customContent/classify";
+import type { Playlist } from "./PlaylistManager";
+import type { ReadingPlanMetadata } from "./ReadingPlansManager";
+import {
+  LIBRARY_COLLECTION_MARKERS,
+  deleteLibraryPlaylist,
+  deleteLibraryReadingPlan,
+  loadLibraryCollections,
+  setLibraryPlaylistPublished,
+  setLibraryReadingPlanPublished,
+} from "./customContent/libraryCollections";
 import {
   affectedChapterKeys,
   publishedChapterKeys,
@@ -285,6 +295,32 @@ export interface CustomContentManager {
   /** Stops following a feed. Items it already imported stay. */
   removeFeed: (id: string) => Promise<void>;
 
+  /**
+   * The open library's playlists, drafts and published. They're made and
+   * edited in the playlist editor, which saves them to the library's record.
+   * A published one has a public page anyone with its link can open.
+   */
+  playlists: ReadonlySignal<readonly Playlist[]>;
+  /** The open library's reading plans, drafts and published, like `playlists`. */
+  readingPlans: ReadonlySignal<readonly ReadingPlanMetadata[]>;
+  /** Whether the open library's playlists and reading plans have loaded. */
+  collectionsStatus: ReadonlySignal<"loading" | "ready" | "error">;
+  /** Reads the open library's playlists and reading plans again. */
+  reloadCollections: () => Promise<void>;
+  /** Publishes a playlist, or takes it back to a draft only the owner can open. */
+  setPlaylistPublished: (id: string, published: boolean) => Promise<void>;
+  deletePlaylist: (id: string) => Promise<void>;
+  /**
+   * Publishes a reading plan, or takes it back to a draft. Throws a
+   * `ContentLibraryError` ("reading_plan_incomplete") for a plan with no
+   * title or nothing to read.
+   */
+  setReadingPlanPublished: (
+    address: string,
+    published: boolean
+  ) => Promise<void>;
+  deleteReadingPlan: (address: string) => Promise<void>;
+
   /** Chat providers that can suggest categories and passages (they implement `classifyContent`). */
   classifierProviders: ReadonlySignal<readonly ChatProvider[]>;
   /** The open library's chosen provider, while it's registered. */
@@ -440,6 +476,13 @@ export function createCustomContentManager(deps: {
   const importProgress = signal<ImportProgress | null>(null);
   const siteImport = signal<SiteImport | null>(null);
   const feeds = signal<readonly ContentFeed[]>([]);
+  const playlists = signal<readonly Playlist[]>([]);
+  const readingPlans = signal<readonly ReadingPlanMetadata[]>([]);
+  const collectionsStatus = signal<"loading" | "ready" | "error">("loading");
+  // Bumped by every load (and by closing or creating a library), so when two
+  // loads overlap, a Retry during the first, say, only the newest one's
+  // result is shown, whichever finishes last.
+  let collectionsGeneration = 0;
   const pendingWrites = signal(0);
   const isSaving = computed(() => pendingWrites.value > 0);
   // Bumped after the owner publishes, so their own Discover picks it up.
@@ -761,6 +804,9 @@ export function createCustomContentManager(deps: {
     chapterIndex.value = null;
     items.value = [];
     feeds.value = [];
+    playlists.value = [];
+    readingPlans.value = [];
+    collectionsStatus.value = "loading";
     try {
       const [loadedManifest, loadedIndex, loadedItems] = await Promise.all([
         readLibraryManifest(store, record),
@@ -774,6 +820,7 @@ export function createCustomContentManager(deps: {
       chapterIndex.value = loadedIndex;
       setItemsIfOpen(record, loadedItems);
       status.value = "ready";
+      void loadCollections(record);
     } catch (error) {
       if (recordName.value !== record) {
         return;
@@ -819,7 +866,92 @@ export function createCustomContentManager(deps: {
     chapterIndex.value = null;
     items.value = [];
     feeds.value = [];
+    playlists.value = [];
+    readingPlans.value = [];
+    collectionsStatus.value = "loading";
+    collectionsGeneration++;
     feedWatchGeneration++;
+  };
+
+  // --- Playlists and reading plans ---
+
+  const loadCollections = async (record: string): Promise<void> => {
+    const generation = ++collectionsGeneration;
+    const isCurrent = () =>
+      generation === collectionsGeneration && recordName.value === record;
+    try {
+      const loaded = await loadLibraryCollections(store, record);
+      if (!isCurrent()) {
+        return;
+      }
+      playlists.value = loaded.playlists;
+      readingPlans.value = loaded.readingPlans;
+      collectionsStatus.value = "ready";
+    } catch (error) {
+      console.error("Failed to load the library's playlists and plans:", error);
+      if (isCurrent()) {
+        collectionsStatus.value = "error";
+      }
+    }
+  };
+
+  const reloadCollections = async (): Promise<void> => {
+    const record = recordName.value;
+    if (record) {
+      await loadCollections(record);
+    }
+  };
+
+  const setPlaylistPublished = async (
+    id: string,
+    published: boolean
+  ): Promise<void> => {
+    const { record } = requireOpen();
+    const saved = await setLibraryPlaylistPublished(
+      store,
+      record,
+      id,
+      published
+    );
+    if (recordName.value === record) {
+      playlists.value = playlists.value.map((p) => (p.id === id ? saved : p));
+    }
+  };
+
+  const deletePlaylist = async (id: string): Promise<void> => {
+    const { record } = requireOpen();
+    await deleteLibraryPlaylist(store, record, id);
+    if (recordName.value === record) {
+      playlists.value = playlists.value.filter((p) => p.id !== id);
+    }
+  };
+
+  const setReadingPlanPublished = async (
+    address: string,
+    published: boolean
+  ): Promise<void> => {
+    const { record } = requireOpen();
+    const saved = await setLibraryReadingPlanPublished(
+      store,
+      record,
+      address,
+      published
+    );
+    if (recordName.value === record) {
+      readingPlans.value = readingPlans.value.map((p) =>
+        p.address === address ? saved : p
+      );
+    }
+  };
+
+  const deleteReadingPlan = async (address: string): Promise<void> => {
+    const { record } = requireOpen();
+    await deleteLibraryReadingPlan(store, record, address);
+    if (recordName.value === record) {
+      readingPlans.value = readingPlans.value.filter(
+        (p) => p.address !== address
+      );
+    }
   };
 
   // Signing out (or in as someone else) closes the library, so the last
@@ -872,6 +1004,11 @@ export function createCustomContentManager(deps: {
       manifest.value = created;
       chapterIndex.value = { schemaVersion: 1, chapters: {}, updatedAt: 0 };
       items.value = [];
+      // A new library has no playlists or plans to load.
+      collectionsGeneration++;
+      playlists.value = [];
+      readingPlans.value = [];
+      collectionsStatus.value = "ready";
       status.value = "ready";
     });
 
@@ -895,7 +1032,11 @@ export function createCustomContentManager(deps: {
       };
       let complete = true;
       try {
-        for (const marker of [CONTENT_CHAPTER_MARKER, CONTENT_ITEM_MARKER]) {
+        for (const marker of [
+          CONTENT_CHAPTER_MARKER,
+          CONTENT_ITEM_MARKER,
+          ...LIBRARY_COLLECTION_MARKERS,
+        ]) {
           for (const entry of await store.listByMarker(record, marker)) {
             complete = (await erase(entry.address)) && complete;
           }
@@ -2319,6 +2460,14 @@ export function createCustomContentManager(deps: {
     findPlaylist,
     importPlaylist,
     feeds,
+    playlists,
+    readingPlans,
+    collectionsStatus,
+    reloadCollections,
+    setPlaylistPublished,
+    deletePlaylist,
+    setReadingPlanPublished,
+    deleteReadingPlan,
     findFeed,
     addFeed,
     updateFeed,
