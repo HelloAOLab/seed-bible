@@ -235,7 +235,12 @@ function logStreamFailure(
   context: string,
   err: NodeJS.ErrnoException | null
 ): void {
-  if (err && err.code !== "ERR_STREAM_PREMATURE_CLOSE") {
+  // Both codes mean the client went away mid-response, not a server fault.
+  if (
+    err &&
+    err.code !== "ERR_STREAM_PREMATURE_CLOSE" &&
+    err.code !== "ERR_STREAM_UNABLE_TO_PIPE"
+  ) {
     console.error(`${context}:`, err);
   }
 }
@@ -288,6 +293,19 @@ function sendHtml(
   html: string,
   extraHeaders: Record<string, string> = {}
 ): void {
+  // A client that left while the page rendered (a reload, an HMR refresh,
+  // navigating away) has already closed the connection. Under Bun, piping into
+  // it throws instead of failing quietly, and the caller's error fallback then
+  // tries to send a second response on the same request.
+  if (
+    res.headersSent ||
+    res.writableEnded ||
+    res.destroyed ||
+    res.socket?.destroyed === true
+  ) {
+    return;
+  }
+
   const body = Buffer.from(html, "utf8");
   const headers: Record<string, string> = {
     ...extraHeaders,
@@ -300,9 +318,22 @@ function sendHtml(
   if (body.length >= GZIP_THRESHOLD_BYTES && acceptsGzip(req.headers)) {
     headers["content-encoding"] = "gzip";
     res.writeHead(statusCode, headers);
-    pipeline(Readable.from(body), createGzip(), res, (err) =>
-      logStreamFailure("gzip HTML response failed", err)
-    );
+    const source = Readable.from(body);
+    const gzip = createGzip();
+    // The connection can still close between the check above and here; Bun
+    // reports that by throwing rather than through the callback.
+    try {
+      pipeline(source, gzip, res, (err) =>
+        logStreamFailure("gzip HTML response failed", err)
+      );
+    } catch (err) {
+      source.destroy();
+      gzip.destroy();
+      logStreamFailure(
+        "gzip HTML response failed",
+        err as NodeJS.ErrnoException
+      );
+    }
     return;
   }
 

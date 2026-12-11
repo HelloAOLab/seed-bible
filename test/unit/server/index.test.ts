@@ -216,6 +216,26 @@ describe("renderAndRespond", () => {
     expect(bodyText(calls.end[0])).toBe(html);
   });
 
+  it("writes nothing when the client disconnected while the page rendered", async () => {
+    const { res, calls } = makeRes();
+    const render: RenderFn = async () => {
+      // The browser reloads or navigates away before the render finishes.
+      Object.assign(res, { destroyed: true });
+      return "<html>rendered</html>";
+    };
+
+    await renderAndRespond(
+      makeReq({ "accept-encoding": "gzip" }),
+      res,
+      render,
+      ROUTE,
+      html
+    );
+
+    expect(calls.writeHead).toHaveLength(0);
+    expect(calls.end).toHaveLength(0);
+  });
+
   it("passes Accept-Language and mobile detection through to render()'s config", async () => {
     let receivedConfig: unknown;
     const render: RenderFn = async (opts) => {
