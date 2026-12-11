@@ -51,10 +51,10 @@ import {
 export const LOCAL_OWNER = "local";
 
 /**
- * How many times a push is retried against a server that keeps reporting a
- * retryable failure before the row is left alone and surfaced as an error.
- * Without a cap, a row the server will never accept is retried on every
- * reconnect forever.
+ * How many server errors in a row a push gets before the engine stops trying
+ * it. The row stays queued, and is tried again from the next app start or
+ * reconnect: an outage says nothing about whether the change is valid, but
+ * hammering a server that is down on every edit doesn't help it recover.
  */
 export const MAX_SYNC_ATTEMPTS = 5;
 
@@ -105,7 +105,7 @@ export interface StoredRecord<T> {
   updatedAtMs: number;
   /** What still needs pushing. Null once the server matches this row. */
   pendingOp: PendingOp | null;
-  /** Failed push attempts, so a row the server keeps rejecting stops retrying. */
+  /** Server errors in a row, so a row the server keeps failing on is paused. */
   attempts: number;
 }
 
@@ -199,15 +199,18 @@ export interface OfflineRecordStore<T> {
    *
    * Pending rows are left exactly as they are: they hold changes the server
    * has not seen, so the server's copy is not newer information about them,
-   * and deciding between the two is the sync pass's job. Everything else is
-   * brought in line with the server, including dropping rows the server no
-   * longer has (deleted on another device).
+   * and deciding between the two is the sync pass's job. So are rows holding
+   * a change the server refused (see {@link holdsUnacceptedChange}), except
+   * that a feature with a `merge` combines them with the server's copy.
+   * Everything else is brought in line with the server, including dropping
+   * rows the server no longer has (deleted on another device).
    */
   reconcileCollection(
     owner: string,
     collection: string,
     serverRecords: ServerRecord<T>[],
-    listedAtMs: number
+    listedAtMs: number,
+    rules: ReconcileRules<T>
   ): Promise<void>;
 
   /**
@@ -248,12 +251,41 @@ export interface OfflineRecordStore<T> {
    * cache exists to prevent — but deleting writing that has never reached the
    * server would be data loss, so those rows stay. `keep` covers writing that
    * is no longer queued but never reached it either (a push the server
-   * refused).
+   * refused), which the sync engine passes in.
    */
   clearSynced(
     owner: string,
     keep?: (row: StoredRecord<T>) => boolean
   ): Promise<void>;
+
+  /**
+   * Queues every one of an owner's rows that `shouldRequeue` picks to be sent
+   * again, with a fresh attempt count. A tombstone is queued as a deletion,
+   * anything else as an upsert.
+   */
+  requeue(
+    owner: string,
+    shouldRequeue: (row: StoredRecord<T>) => boolean
+  ): Promise<void>;
+}
+
+/** What a chapter refresh needs to know about a feature's records. */
+export type ReconcileRules<T> = Pick<SyncDomain<T>, "sameVersion" | "merge">;
+
+/**
+ * Whether a row holds a change the server never accepted: its content differs
+ * from the server version it was based on.
+ *
+ * True for every queued edit, and also for a change the server refused, which
+ * is no longer queued but is still the user's writing. A deletion doesn't
+ * count: refused, the server's copy simply comes back on the next refresh.
+ */
+export function holdsUnacceptedChange<T>(
+  row: StoredRecord<T> | null,
+  sameVersion: SyncDomain<T>["sameVersion"]
+): boolean {
+  if (!row?.payload) return false;
+  return !row.base || !sameVersion(row.payload, row.base);
 }
 
 export function recordKey(owner: string, address: string): string {
@@ -581,7 +613,8 @@ export function createIndexedDbRecordStore<T>(
     owner: string,
     collection: string,
     serverRecords: ServerRecord<T>[],
-    listedAtMs: number
+    listedAtMs: number,
+    rules: ReconcileRules<T>
   ): Promise<void> => {
     const transaction = await connection.transaction(
       [RECORDS_STORE, LISTED_STORE],
@@ -601,7 +634,7 @@ export function createIndexedDbRecordStore<T>(
         .getAll(IDBKeyRange.only([owner, collection]))
     )) as StoredRecord<T>[];
 
-    applyReconcile(existing, serverRecords, owner, collection, {
+    applyReconcile(existing, serverRecords, owner, collection, rules, {
       put: (row) => void store.put(row),
       delete: (key) => void store.delete(key),
     });
@@ -676,6 +709,24 @@ export function createIndexedDbRecordStore<T>(
     await transactionToPromise(transaction);
   };
 
+  const requeue: OfflineRecordStore<T>["requeue"] = async (
+    owner,
+    shouldRequeue
+  ) => {
+    const transaction = await connection.transaction(
+      RECORDS_STORE,
+      "readwrite"
+    );
+    const store = transaction.objectStore(RECORDS_STORE);
+    const rows = (await requestToPromise(store.getAll())) as StoredRecord<T>[];
+    for (const row of rows) {
+      if (row.owner === owner && shouldRequeue(row)) {
+        store.put(requeuedRow(row));
+      }
+    }
+    await transactionToPromise(transaction);
+  };
+
   return {
     listForCollection,
     get,
@@ -688,6 +739,7 @@ export function createIndexedDbRecordStore<T>(
     adoptLocalRows,
     discardLocalRows,
     clearSynced,
+    requeue,
   };
 }
 
@@ -738,6 +790,15 @@ function isClearable<T>(
   keep: ((row: StoredRecord<T>) => boolean) | undefined
 ): boolean {
   return row.owner === owner && row.pendingOp === null && !keep?.(row);
+}
+
+/** The row queued again with a fresh attempt count; see `requeue`. */
+function requeuedRow<T>(row: StoredRecord<T>): StoredRecord<T> {
+  return {
+    ...row,
+    pendingOp: row.deleted ? "delete" : "upsert",
+    attempts: 0,
+  };
 }
 
 /** Oldest local change first, so a burst of offline edits pushes in order. */
@@ -815,10 +876,20 @@ function applyReconcile<T>(
   serverRecords: ServerRecord<T>[],
   owner: string,
   collection: string,
+  rules: ReconcileRules<T>,
   writer: { put: (row: StoredRecord<T>) => void; delete: (key: string) => void }
 ): void {
   const byAddress = new Map(existing.map((row) => [row.address, row]));
   const serverAddresses = new Set(serverRecords.map((r) => r.address));
+
+  const keepUnaccepted = (row: StoredRecord<T>, server: T | null): void => {
+    const next = combineUnaccepted(row, server, rules);
+    if (next === null) {
+      writer.delete(row.key);
+    } else if (next !== undefined) {
+      writer.put(next);
+    }
+  };
 
   for (const record of serverRecords) {
     const row = byAddress.get(record.address);
@@ -828,6 +899,10 @@ function applyReconcile<T>(
     if (row?.pendingOp) {
       continue;
     }
+    if (row && holdsUnacceptedChange(row, rules.sameVersion)) {
+      keepUnaccepted(row, record.payload);
+      continue;
+    }
     writer.put(syncedRow(owner, record.address, collection, record.payload));
   }
 
@@ -835,9 +910,46 @@ function applyReconcile<T>(
     if (serverAddresses.has(row.address) || row.pendingOp) {
       continue;
     }
+    if (holdsUnacceptedChange(row, rules.sameVersion)) {
+      keepUnaccepted(row, null);
+      continue;
+    }
     // Synced locally but gone from the server: deleted on another device.
     writer.delete(row.key);
   }
+}
+
+/**
+ * What a refresh does with a row holding a change the server refused: undefined
+ * to leave it, null to drop it, or the row to write.
+ *
+ * Kept as it is when the feature has no merge. Its old base stays, so the
+ * user's next edit is judged against what the server held when the change was
+ * made, and a server copy that moved on since raises a conflict rather than
+ * being overwritten.
+ *
+ * With a merge, combined with the server's copy so other devices' changes show
+ * too, and based on that copy so the next edit sends it as an ordinary one. Not
+ * queued either way: the server refused it, so it isn't sent again on its own.
+ */
+function combineUnaccepted<T>(
+  row: StoredRecord<T>,
+  server: T | null,
+  rules: ReconcileRules<T>
+): StoredRecord<T> | null | undefined {
+  if (!rules.merge) {
+    return undefined;
+  }
+  const merged = rules.merge(row.base, row.payload, server);
+  if (merged === null) {
+    return server === null
+      ? null
+      : syncedRow(row.owner, row.address, row.collection, server);
+  }
+  if (server !== null && rules.sameVersion(merged, server)) {
+    return syncedRow(row.owner, row.address, row.collection, server);
+  }
+  return { ...row, payload: merged, base: server };
 }
 
 /**
@@ -911,9 +1023,15 @@ export function createInMemoryRecordStore<T>(): OfflineRecordStore<T> {
       return collections.get(collectionKey(owner, collection)) ?? null;
     },
 
-    async reconcileCollection(owner, collection, serverRecords, listedAtMs) {
+    async reconcileCollection(
+      owner,
+      collection,
+      serverRecords,
+      listedAtMs,
+      rules
+    ) {
       const existing = rowsForCollection(owner, collection);
-      applyReconcile(existing, serverRecords, owner, collection, {
+      applyReconcile(existing, serverRecords, owner, collection, rules, {
         put: (row) => rows.set(row.key, row),
         delete: (key) => rows.delete(key),
       });
@@ -952,6 +1070,14 @@ export function createInMemoryRecordStore<T>(): OfflineRecordStore<T> {
       for (const row of [...rows.values()]) {
         if (isClearable(row, owner, keep)) {
           rows.delete(row.key);
+        }
+      }
+    },
+
+    async requeue(owner, shouldRequeue) {
+      for (const row of [...rows.values()]) {
+        if (row.owner === owner && shouldRequeue(row)) {
+          rows.set(row.key, requeuedRow(row));
         }
       }
     },
@@ -1005,13 +1131,27 @@ export function withMemoryFallback<T>(
     listPending: (owner) => run((s) => s.listPending(owner)),
     getListed: (owner, collection) =>
       run((s) => s.getListed(owner, collection)),
-    reconcileCollection: (owner, collection, serverRecords, listedAtMs) =>
+    reconcileCollection: (
+      owner,
+      collection,
+      serverRecords,
+      listedAtMs,
+      rules
+    ) =>
       run((s) =>
-        s.reconcileCollection(owner, collection, serverRecords, listedAtMs)
+        s.reconcileCollection(
+          owner,
+          collection,
+          serverRecords,
+          listedAtMs,
+          rules
+        )
       ),
     adoptLocalRows: (owner, combine) =>
       run((s) => s.adoptLocalRows(owner, combine)),
     discardLocalRows: () => run((s) => s.discardLocalRows()),
     clearSynced: (owner, keep) => run((s) => s.clearSynced(owner, keep)),
+    requeue: (owner, shouldRequeue) =>
+      run((s) => s.requeue(owner, shouldRequeue)),
   };
 }

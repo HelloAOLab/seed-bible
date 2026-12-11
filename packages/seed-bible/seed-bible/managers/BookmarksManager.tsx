@@ -11,6 +11,7 @@ import {
   canonicalize,
   createInMemoryRecordStore,
   createIndexedDbRecordStore,
+  holdsUnacceptedChange,
   LOCAL_OWNER,
   pendingRow,
   withMemoryFallback,
@@ -219,7 +220,7 @@ export function createBookmarksManager(
    * with no device storage, or once that storage has failed.
    */
   let inMemoryOnly = !lastingStore;
-  const deviceStore = withMemoryFallback(
+  const store = withMemoryFallback(
     lastingStore ?? createInMemoryRecordStore<BookmarksPayload>(),
     // The new store starts empty: reload into it before any change is built
     // on it (mutations wait for the load through `ensureLoaded`).
@@ -229,19 +230,6 @@ export function createBookmarksManager(
       startLoad(peekOwner());
     }
   );
-  // Sign-out clears synced rows through this, from the sync engine. A change
-  // the server refused is no longer queued, so it would go too, but the user
-  // was told it's still on this device and `loadBookmarks` combines it back in
-  // when they return. Notes and highlights have no such step, so this stays
-  // here rather than in the engine they share. The kept row is the user's
-  // whole list, not just the refused change (a load combines the two), so it
-  // stays readable on the device until they sign in again. Bookmark names and
-  // chapters are low-sensitivity enough for that.
-  const store: OfflineRecordStore<BookmarksPayload> = {
-    ...deviceStore,
-    clearSynced: (owner) =>
-      deviceStore.clearSynced(owner, holdsUnacceptedChange),
-  };
 
   const stored = signal<Bookmark[]>([]);
   /** Whose list `stored` holds: an account id, or {@link LOCAL_OWNER}. */
@@ -381,7 +369,10 @@ export function createBookmarksManager(
       // copy it goes at sign-out with the rest, so signing back in offline
       // can't mistake it for a list known to be empty.
       const onServer = server === "absent" ? { bookmarks: [] } : server;
-      if (current && holdsUnacceptedChange(current)) {
+      if (
+        current &&
+        holdsUnacceptedChange(current, bookmarksSyncDomain.sameVersion)
+      ) {
         // A change the server refused: no longer queued, and the user was told
         // it's still on this device. Combined with the server's list so other
         // devices' changes show too, and based on that list so the user's next
@@ -633,14 +624,6 @@ export function createBookmarksManager(
     removeBookmark,
     sync,
   };
-}
-
-/** Whether a row's list differs from the server version it was based on. */
-function holdsUnacceptedChange(
-  row: StoredRecord<BookmarksPayload> | null
-): boolean {
-  if (!row?.payload) return false;
-  return !row.base || !bookmarksSyncDomain.sameVersion(row.payload, row.base);
 }
 
 function sameLocation(a: Bookmark, b: Bookmark): boolean {

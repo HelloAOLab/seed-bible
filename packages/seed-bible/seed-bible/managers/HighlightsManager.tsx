@@ -19,6 +19,7 @@ import {
   LOCAL_OWNER,
   pendingRow,
   type OfflineRecordStore,
+  type ReconcileRules,
   type SyncDomain,
 } from "./OfflineRecordStore";
 import {
@@ -712,13 +713,15 @@ export function createHighlightsManager(
 
     try {
       const fromServer = await fetchFromServer(owner, address);
-      // Leaves a pending row alone; the sync pass merges it. Otherwise takes
-      // the server's copy.
+      // Leaves a pending row alone; the sync pass merges it. A change the
+      // server refused is combined with the server's copy verse by verse.
+      // Otherwise takes the server's copy.
       await store.reconcileCollection(
         owner,
         address,
         fromServer ? [{ address, payload: fromServer }] : [],
-        Date.now()
+        Date.now(),
+        highlightsRefreshRules
       );
     } catch (error) {
       // Couldn't refresh. The mirror holds whatever we last knew, which is
@@ -1207,6 +1210,23 @@ export function mergeChapterHighlights(
   }
   return { highlights: normalizeHighlights(merged) };
 }
+
+/**
+ * How a chapter refresh treats a change the server refused: combined verse by
+ * verse, like a sync. Except that one combining to nothing, for a chapter the
+ * server has no copy of either, means the chapter should not exist, so the
+ * row is dropped instead of kept forever as an empty refused change.
+ *
+ * Only for the refresh: during a sync an empty chapter is still written, as
+ * it always has been.
+ */
+const highlightsRefreshRules: ReconcileRules<ChapterHighlights> = {
+  sameVersion: (a, b) => highlightsSyncDomain.sameVersion(a, b),
+  merge: (base, local, server) => {
+    const merged = mergeChapterHighlights(base, local, server);
+    return server === null && merged.highlights.length === 0 ? null : merged;
+  },
+};
 
 function translationIdFromAddress(address: string): string {
   return address.slice(HIGHLIGHTS_ADDRESS_PREFIX.length).split("/")[0] ?? "";

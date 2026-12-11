@@ -2646,6 +2646,121 @@ describe("AnnotationsManager", () => {
       );
     }
 
+    describe("a note the server refused", () => {
+      const onServer = createCommentAnnotation({
+        id: "ann-1",
+        data: { type: "comment", html: "<p>server</p>", updatedAtMs: 2_000 },
+      });
+
+      /** Makes `getData` answer with `annotation`, or with nothing. */
+      function serverHolds(annotation: Annotation | null) {
+        vi.mocked(os.getData).mockResolvedValue(
+          (annotation
+            ? { success: true, data: annotation }
+            : { success: false, errorCode: "data_not_found" }) as never
+        );
+        serverList(annotation ? [annotation] : []);
+      }
+
+      const htmlInChapter = async (manager: AnnotationsManager) =>
+        (await manager.listAnnotationsForChapter("GEN", 1)).map(
+          (a) => a.data.type === "comment" && a.data.html
+        );
+
+      /** Edits the server's note here and has the server refuse it. */
+      async function editRefused() {
+        serverHolds(onServer);
+        await store.put(annotationSyncedRow("user-1", onServer));
+        const manager = createOfflineManager();
+        recordDataMock.mockResolvedValueOnce({
+          success: false,
+          errorCode: "not_authorized",
+        });
+        await manager.saveAnnotation({
+          ...onServer,
+          data: { ...onServer.data, html: "<p>mine</p>" },
+        });
+        await manager.sync.sync();
+        expect((await store.get("user-1", "ann-1"))?.pendingOp).toBeNull();
+        return manager;
+      }
+
+      it("stays when the chapter is reopened online", async () => {
+        await editRefused();
+
+        expect(await htmlInChapter(createOfflineManager())).toEqual([
+          "<p>mine</p>",
+        ]);
+      });
+
+      it("survives signing out and back in", async () => {
+        const manager = await editRefused();
+
+        login.userId.value = null;
+        await settle();
+        login.userId.value = "user-1";
+        await settle();
+
+        expect(await htmlInChapter(manager)).toEqual(["<p>mine</p>"]);
+      });
+
+      it("stays when the note was deleted on another device", async () => {
+        await editRefused();
+        serverHolds(null);
+
+        expect(await htmlInChapter(createOfflineManager())).toEqual([
+          "<p>mine</p>",
+        ]);
+      });
+
+      it("still lets the server's copy replace a note with nothing refused", async () => {
+        await store.put(annotationSyncedRow("user-1", onServer));
+        serverHolds({
+          ...onServer,
+          data: { ...onServer.data, html: "<p>newer</p>", updatedAtMs: 3_000 },
+        });
+
+        expect(await htmlInChapter(createOfflineManager())).toEqual([
+          "<p>newer</p>",
+        ]);
+      });
+
+      it.each([
+        [
+          "edited_elsewhere",
+          {
+            ...onServer,
+            data: {
+              ...onServer.data,
+              html: "<p>theirs</p>",
+              updatedAtMs: 3_000,
+            },
+          },
+        ],
+        ["deleted_elsewhere", null],
+      ] as const)(
+        "asks which to keep when the next edit finds the note %s",
+        async (kind, elsewhere) => {
+          await editRefused();
+          serverHolds(elsewhere);
+          const manager = createOfflineManager();
+          await manager.listAnnotationsForChapter("GEN", 1);
+          const writes = recordDataMock.mock.calls.length;
+
+          await manager.saveAnnotation({
+            ...onServer,
+            data: { ...onServer.data, html: "<p>mine, again</p>" },
+          });
+          await manager.sync.sync();
+
+          expect(manager.sync.conflicts.value.map((c) => c.kind)).toEqual([
+            kind,
+          ]);
+          expect(recordDataMock).toHaveBeenCalledTimes(writes);
+        }
+      );
+    });
+
     it("saves a note with no connection instead of failing", async () => {
       const manager = createOfflineManager();
       goOffline();

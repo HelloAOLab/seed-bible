@@ -165,6 +165,7 @@ function anySpanFor(bookId: string, chapter: number) {
 const mockHighlightsManager = {
   getChapterHighlights: vi.fn().mockReturnValue(signal({ highlights: [] })),
   saveChapterHighlights: vi.fn(),
+  sync: { refusals: signal(0), stalled: signal(false) },
 };
 const mockSessionsManager = {
   createSession: vi.fn(),
@@ -364,6 +365,53 @@ describe("createSeedBibleState", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("tells the user once per outage when changes can't reach the account", async () => {
+    mockHighlightsManager.sync.stalled.value = false;
+    const state = await createState();
+    vi.useFakeTimers();
+    try {
+      const shown = recordShownToasts(state);
+      const message =
+        "Couldn't reach your account. Your changes are saved on this device and will be sent when it's back.";
+      const stalled = mockHighlightsManager.sync.stalled;
+
+      stalled.value = true;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+      // Still the same outage: nothing more.
+      vi.advanceTimersByTime(60 * 60_000);
+      expect(shown.filter((m) => m === message)).toHaveLength(1);
+
+      // Everything was sent, then a later outage starts.
+      stalled.value = false;
+      stalled.value = true;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+
+      expect(shown.filter((m) => m === message)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+      mockHighlightsManager.sync.stalled.value = false;
+    }
+  });
+
+  it("tells the user each time the server refuses a highlight, not just the first time", async () => {
+    const state = await createState();
+    vi.useFakeTimers();
+    try {
+      const shown = recordShownToasts(state);
+      const message =
+        "Couldn't save a highlight to your account. It's still on this device.";
+
+      mockHighlightsManager.sync.refusals.value += 1;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+      mockHighlightsManager.sync.refusals.value += 1;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+
+      expect(shown.filter((m) => m === message)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("created with default values", async () => {
