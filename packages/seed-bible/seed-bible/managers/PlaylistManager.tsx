@@ -4246,6 +4246,9 @@ export function createPlaylistManager(
     playlist: Pick<Playlist, "recordName" | "id" | "title">,
     loaded: Playlist | null
   ): void => {
+    // Read before the page opens, which closes Discover and clears the view.
+    const discoverOpenBefore = view.peek() === "discover";
+    const addressBefore = navigation.currentUrl.peek().href;
     // As opening the link would, so the page isn't a layer over playback.
     if (playing.peek()) {
       stopPlaying();
@@ -4254,15 +4257,23 @@ export function createPlaylistManager(
       playlistPageLoader.show(getPlaylistLocator(playlist), loaded);
     }
     navigation.push(getPlaylistUrl(playlist));
-    playlistPageOpenedHere = navigation.currentUrl.peek().href;
+    playlistPageOpenedFrom = {
+      pageHref: navigation.currentUrl.peek().href,
+      backHref: addressBefore,
+      discoverOpen: discoverOpenBefore,
+    };
   };
 
   /**
-   * The playlist page's address when it was opened from within the app (My
-   * content, Discover), so that its Back can return there; null when it was
-   * opened from its link.
+   * Where a playlist page was opened from within the app (My content,
+   * Discover): its address, the address to go back to, and whether Discover
+   * was open then. Null when the page was opened from its link.
    */
-  let playlistPageOpenedHere: string | null = null;
+  let playlistPageOpenedFrom: {
+    pageHref: string;
+    backHref: string;
+    discoverOpen: boolean;
+  } | null = null;
 
   /**
    * The playlist page's Back: goes back to where in the app it was opened
@@ -4270,14 +4281,40 @@ export function createPlaylistManager(
    * opened from within the app, or the address has moved on since.
    */
   const backFromPlaylistPage = (): boolean => {
-    const openedHere = playlistPageOpenedHere;
-    playlistPageOpenedHere = null;
-    if (!openedHere || navigation.currentUrl.peek().href !== openedHere) {
+    const openedFrom = playlistPageOpenedFrom;
+    if (
+      !openedFrom ||
+      navigation.currentUrl.peek().href !== openedFrom.pageHref
+    ) {
       return false;
     }
     navigation.go(-1);
     return true;
   };
+
+  // Leaving the page for where it was opened from, by Back or the browser's,
+  // reopens Discover if it was open then: its open/closed state is not in the
+  // address, so going back to the address alone doesn't bring it back.
+  if (!import.meta.env.SSR) {
+    effect(() => {
+      const href = navigation.currentUrl.value.href;
+      untracked(() => {
+        const openedFrom = playlistPageOpenedFrom;
+        if (!openedFrom || href === openedFrom.pageHref) {
+          return;
+        }
+        playlistPageOpenedFrom = null;
+        if (href === openedFrom.backHref && openedFrom.discoverOpen) {
+          // Deferred: leaving the page also closes the page's pane in this
+          // same update, and the pane -> view effect would clear a view set
+          // before then, as its pane is still not open.
+          queueMicrotask(() => {
+            view.value = "discover";
+          });
+        }
+      });
+    });
+  }
 
   /**
    * Where to continue the current playlist page's playlist from, when the
