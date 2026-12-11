@@ -549,8 +549,9 @@ export interface BibleReadingState {
    * references/study notes/content), which is otherwise always shown when
    * there's something to show. True (the default) lets the panel sit beside
    * the scripture text when there's room; false forces it below the
-   * scripture text, after the license notice, at any viewport width. Flipped
-   * by the "discover-content-panel" quick tool. Seeded from — and, when a
+   * scripture text, after the license notice, at any viewport width. Set
+   * back to true by the Discover popup's "Show Discover beside the text"
+   * button. Seeded from — and, when a
    * `SettingsManager` was passed to `createBibleReadingState`, kept in sync
    * with — the user's persisted `discoverContentPanelInline` setting; other
    * callers (e.g. shared sessions) get an in-memory-only signal.

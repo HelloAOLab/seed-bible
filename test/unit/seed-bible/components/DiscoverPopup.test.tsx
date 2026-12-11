@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { DiscoverPopup } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPopup";
+import { DiscoverContentPanel } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverContentPanel";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
 import {
@@ -136,6 +137,84 @@ describe("DiscoverPopup", () => {
 
     click(container.querySelector(".sb-discover-popup-overlay")!);
     expect(popup()).toBeNull();
+  });
+
+  describe("showing the panel beside the text", () => {
+    // Settings are saved to the device, so one test's change would otherwise
+    // be the next test's starting point.
+    afterEach(() => {
+      localStorage.clear();
+    });
+
+    const besideButton = () =>
+      popup()?.querySelector<HTMLButtonElement>(
+        'button[aria-label="Show Discover beside the text"]'
+      ) ?? null;
+    const showContent = (state: SeedBibleState) =>
+      state.settings.settings.value.discoveredContent.showContent;
+
+    it("hides the compact panel with its X, turning off the setting that shows it", async () => {
+      stubViewport(DESKTOP);
+      const state = await createTestSeedBibleState();
+      act(() => {
+        render(
+          <DiscoverContentPanel
+            variant="compact"
+            tab={state.app.selectedTab.value}
+            state={state}
+          />,
+          container
+        );
+      });
+      expect(showContent(state)).toBe(true);
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            'button[aria-label="Hide Discover panel"]'
+          )!
+          .click();
+      });
+
+      expect(showContent(state)).toBe(false);
+    });
+
+    it("offers no button while the compact panel already shows beside the text", async () => {
+      await openPopup();
+
+      expect(besideButton()).toBeNull();
+    });
+
+    it("brings back a hidden compact panel and steps aside so it can be seen", async () => {
+      stubViewport(DESKTOP);
+      const state = await createTestSeedBibleState();
+      state.settings.setDiscoveredContent({ showContent: false });
+      act(() => state.app.applyViewport());
+      act(() => {
+        render(<DiscoverPopup state={state} />, container);
+      });
+      act(() => state.app.toggleDiscoverSearch());
+
+      act(() => besideButton()!.click());
+
+      expect(showContent(state)).toBe(true);
+      expect(popup()).toBeNull();
+    });
+
+    it("moves a compact panel that sits below the text back beside it", async () => {
+      const state = await openPopup();
+      const readingState = state.app.selectedTab.value!.readingState;
+      act(() => {
+        readingState.discoverContentPanelInline.value = false;
+      });
+
+      act(() => besideButton()!.click());
+
+      expect(readingState.discoverContentPanelInline.value).toBe(true);
+      expect(state.settings.settings.value.discoverContentPanelInline).toBe(
+        true
+      );
+    });
   });
 
   it("steps aside once the reader moves to another chapter behind it", async () => {

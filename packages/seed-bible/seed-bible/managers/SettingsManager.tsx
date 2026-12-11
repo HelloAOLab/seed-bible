@@ -142,9 +142,9 @@ export interface AppSettings {
   /**
    * Whether the compact discover panel sits beside the scripture text
    * (true, the default) when there's room, or is forced below it, after the
-   * license notice, at any viewport width (false). Flipped by the
-   * "discover-content-panel" quick tool; consumed by `BibleReadingManager`'s
-   * per-tab `discoverContentPanelInline` signal.
+   * license notice, at any viewport width (false). Set back to true by the
+   * Discover popup's "Show Discover beside the text" button; consumed by
+   * `BibleReadingManager`'s per-tab `discoverContentPanelInline` signal.
    */
   discoverContentPanelInline: boolean;
   verseSelectionEffects?: VerseSelectionEffects;

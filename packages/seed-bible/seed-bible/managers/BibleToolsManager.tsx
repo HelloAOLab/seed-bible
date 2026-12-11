@@ -949,32 +949,6 @@ function getDefaultQuickToolbarTools(
       },
     },
     {
-      id: "discover-content-panel",
-      priority: 10,
-      title: {
-        key: "discover-content-panel",
-        defaultValue: "Discover content",
-      },
-      icon: (c) => {
-        const className = c.readingState.discoverContentPanelInline.value
-          ? "sb-quick-tool-icon-active"
-          : undefined;
-        return (
-          <CustomizableIcon id="discover" className={className}>
-            <MaterialIcon className={className}>explore</MaterialIcon>
-          </CustomizableIcon>
-        );
-      },
-      isVisible: (c) =>
-        !c.app?.isMobile?.value &&
-        !c.app?.isDiscoverOpen?.value &&
-        c.settings.settings.value.discoveredContent.showContent,
-      onSelect: (c) => {
-        c.readingState.discoverContentPanelInline.value =
-          !c.readingState.discoverContentPanelInline.value;
-      },
-    },
-    {
       id: "share",
       priority: 100,
       title: { key: "share", defaultValue: "Share" },

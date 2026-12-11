@@ -36,6 +36,7 @@ import {
   readBottomChromeInset,
 } from "../BibleReader/readerViewport";
 import { Button } from "../Button/Button";
+import { IconButton } from "../IconButton/IconButton";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { SearchBar } from "../SearchBar/SearchBar";
 import {
@@ -353,10 +354,11 @@ function SharedSessionHint(props: { onDismiss: () => void }) {
  * or a result is opened. Comes in two variants:
  *
  * - `compact`: rendered by BibleReader once per visible tab, beside the
- *   scripture text or below it (the "discover-content-panel" quick tool picks
- *   which). Hides itself when there's no tab; for a chapter with nothing to
- *   show it's just the header and search box. Search results open in its own
- *   tab, and its "+ Create" button creates an annotation.
+ *   scripture text or below it, while the "Show discovered content" setting
+ *   is on; its X turns the setting off. Hides itself when there's no tab;
+ *   for a chapter with nothing to show it's just the header and search box.
+ *   Search results open in its own tab, and its "+ Create" button creates an
+ *   annotation.
  * - `full`: the Discover side pane's main view (see DiscoverPane). The pane is
  *   opened without its own header, so this one carries the close button and
  *   always renders: without a tab it shows a hint to select one, and for a
@@ -369,7 +371,9 @@ function SharedSessionHint(props: { onDismiss: () => void }) {
  * - `popup`: the compact panel's content in the desktop Discover popup (see
  *   DiscoverPopup), which opens with its search box focused. Like the full
  *   panel it has a close button, always renders, and closes when a search
- *   result is opened.
+ *   result is opened. While the compact panel is hidden (or sits below the
+ *   text), a button beside the close button puts it back beside the text and
+ *   closes the popup.
  */
 export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   const { state, variant } = props;
@@ -395,6 +399,18 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   // Only the compact panel lives in the reader; the others float over it or
   // replace it, so they close to get out of the way.
   const onClose = props.variant === "compact" ? undefined : props.onClose;
+
+  // The compact panel's X and the popup's "show beside the text" button both
+  // flip the "Show discovered content" setting, which is what puts the
+  // compact panel in the reader. The popup's button also brings back a panel
+  // that was moved below the text, which nothing else on screen can now do.
+  const setShowCompactPanel = (showContent: boolean) => {
+    state.settings.setDiscoveredContent({ showContent });
+  };
+  const showBesideTextButton =
+    variant === "popup" &&
+    (!state.settings.settings.value.discoveredContent.showContent ||
+      tab?.readingState.discoverContentPanelInline.value === false);
 
   const search = useReaderSearch(state, { tab: props.tab, onOpen: onClose });
   const searching = search.query.value.trim().length > 0;
@@ -477,21 +493,49 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
             props.variant === "full" ? (
               <DiscoverCreateMenu state={state} />
             ) : (
-              <Button
-                variant="primary"
-                size="sm"
-                shape="pill"
-                icon="add"
-                className="sb-dcp-create-btn"
-                onClick={() => void state.annotations.createNewAnnotation()}
-              >
-                {t("create-playlist", {
-                  defaultValue: "Create",
-                })}
-              </Button>
+              <>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  shape="pill"
+                  icon="add"
+                  className="sb-dcp-create-btn"
+                  onClick={() => void state.annotations.createNewAnnotation()}
+                >
+                  {t("create-playlist", {
+                    defaultValue: "Create",
+                  })}
+                </Button>
+                {showBesideTextButton && (
+                  <IconButton
+                    icon="float_landscape_2"
+                    label={t("show-discover-beside-text", {
+                      defaultValue: "Show Discover beside the text",
+                    })}
+                    onClick={() => {
+                      setShowCompactPanel(true);
+                      if (tab) {
+                        tab.readingState.discoverContentPanelInline.value = true;
+                      }
+                      onClose?.();
+                    }}
+                  />
+                )}
+              </>
             )
           }
-          onClose={onClose}
+          onClose={
+            props.variant === "compact"
+              ? () => setShowCompactPanel(false)
+              : onClose
+          }
+          closeLabel={
+            props.variant === "compact"
+              ? t("hide-discover-panel", {
+                  defaultValue: "Hide Discover panel",
+                })
+              : undefined
+          }
         />
         <SearchBar
           variant="panel"

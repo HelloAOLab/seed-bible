@@ -1801,7 +1801,7 @@ describe("TabSlotReader integration", () => {
         content?.classList.contains("sb-bible-reader-content--discover-below")
       ).toBe(true);
 
-      // The panel still renders — the tool no longer hides it, only moves it.
+      // Below the text, not hidden.
       const panel = container.querySelector(".sb-discover-content-panel");
       expect(panel).not.toBeNull();
 
@@ -1814,27 +1814,6 @@ describe("TabSlotReader integration", () => {
           Node.DOCUMENT_POSITION_FOLLOWING
         )
       ).toBe(true);
-    });
-
-    it("hides the tool while the full Discover pane is open and brings it back when it closes", () => {
-      const { slot, readingState, discoveredCrossReferences } = createFixture();
-      discoveredCrossReferences.value = crossReferenceFixture;
-      const state = createDesktopState();
-      const findTool = () =>
-        container.querySelector('button[aria-label="Discover content"]');
-
-      renderTabSlotReader(slot, readingState, state, container);
-      expect(findTool()).not.toBeNull();
-
-      act(() => {
-        state.discover.view.value = "discover";
-      });
-      expect(findTool()).toBeNull();
-
-      act(() => {
-        state.discover.view.value = null;
-      });
-      expect(findTool()).not.toBeNull();
     });
   });
 });

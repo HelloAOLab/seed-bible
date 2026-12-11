@@ -1645,89 +1645,15 @@ describe("createBibleToolsManager", () => {
     });
   });
 
-  describe("discover-content-panel quick tool", () => {
-    it("is visible on desktop even when the chapter has nothing to show, since the panel always holds search", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext();
+  // The compact panel's own X and the Discover popup's button show and hide
+  // it now, so the reader header no longer carries a Discover button.
+  it("doesn't put a Discover button in the reader's header", () => {
+    const manager = createBibleToolsManager(testBranding);
+    const ids = manager
+      .getQuickTools(createQuickToolContext())
+      .map((tool) => tool.id);
 
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
-      expect(tool).toBeDefined();
-      expect(tool?.visible.value).toBe(true);
-    });
-    it("is hidden on mobile even when there are discovered results or annotations", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext({
-        discoveredCrossReferences: [{ providerId: "p1", results: [{}] }],
-        annotationsForChapter: [{ id: "ann-1" }],
-        isMobile: true,
-      });
-
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
-      expect(tool?.visible.value).toBe(false);
-    });
-
-    it("is hidden while the full Discover pane is open and returns when it closes", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const isDiscoverOpen = signal(true);
-      const context = createQuickToolContext({
-        discoveredCrossReferences: [{ providerId: "p1", results: [{}] }],
-        annotationsForChapter: [{ id: "ann-1" }],
-        isDiscoverOpen,
-      });
-
-      const resolveTool = () =>
-        manager
-          .getQuickTools(context)
-          .find((t) => t.id === "discover-content-panel");
-
-      expect(resolveTool()?.visible.value).toBe(false);
-
-      isDiscoverOpen.value = false;
-      expect(resolveTool()?.visible.value).toBe(true);
-    });
-
-    it("flips the tab's discoverContentPanelInline signal when selected", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext({
-        discoverContentPanelInline: true,
-      });
-
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
-      tool?.onSelect();
-      expect(context.readingState.discoverContentPanelInline.value).toBe(false);
-
-      tool?.onSelect();
-      expect(context.readingState.discoverContentPanelInline.value).toBe(true);
-    });
-
-    it("is visible while the showContent option in settings is enabled, otherwise is hidden", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const settings = signal({ discoveredContent: { showContent: true } });
-      const context = createQuickToolContext({
-        discoveredCrossReferences: [{ providerId: "p1", results: [{}] }],
-        annotationsForChapter: [{ id: "ann-1" }],
-        settings,
-      });
-
-      const resolveTool = () =>
-        manager
-          .getQuickTools(context)
-          .find((t) => t.id === "discover-content-panel");
-
-      expect(resolveTool()?.visible.value).toBe(true);
-
-      settings.value = { discoveredContent: { showContent: false } };
-      expect(resolveTool()?.visible.value).toBe(false);
-    });
+    expect(ids).not.toContain("discover-content-panel");
   });
 
   describe("next-item tool while a playlist plays", () => {
