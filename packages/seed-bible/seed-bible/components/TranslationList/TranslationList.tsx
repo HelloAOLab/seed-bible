@@ -122,7 +122,11 @@ export function TranslationList(props: TranslationListProps) {
   }
 
   return (
-    <div className="sb-translation-list" onScroll={onScroll}>
+    <div
+      className="sb-translation-list"
+      onScroll={onScroll}
+      onKeyDown={handleListArrowKeys}
+    >
       {leadingItem}
       {groups.map((group) => (
         <TranslationLanguageSection
@@ -169,6 +173,39 @@ export function TranslationList(props: TranslationListProps) {
       )}
     </div>
   );
+}
+
+const LIST_STOP_SELECTOR =
+  ".sb-translation-list-language, .sb-translation-pick, .sb-translation-list-load-more";
+
+/**
+ * Up/Down move between language headings and translations (Home/End jump to
+ * the ends). From a row's share, download or info button they move to the
+ * neighbouring row. Left/Right on a heading are handled by the heading.
+ */
+function handleListArrowKeys(event: KeyboardEvent) {
+  const keys = ["ArrowUp", "ArrowDown", "Home", "End"];
+  if (!keys.includes(event.key) || event.defaultPrevented) return;
+  const list = event.currentTarget as HTMLElement;
+  const active = document.activeElement as HTMLElement | null;
+  if (!active || !list.contains(active)) return;
+  const stops = Array.from(
+    list.querySelectorAll<HTMLElement>(LIST_STOP_SELECTOR)
+  ).filter((el) => el.offsetParent !== null);
+  if (stops.length === 0) return;
+  const current =
+    stops.find((el) => el === active) ??
+    active
+      .closest(".translation-option")
+      ?.querySelector<HTMLElement>(".sb-translation-pick");
+  const index = current ? stops.indexOf(current) : -1;
+  let next = index;
+  if (event.key === "ArrowDown") next = Math.min(index + 1, stops.length - 1);
+  else if (event.key === "ArrowUp") next = Math.max(index - 1, 0);
+  else if (event.key === "Home") next = 0;
+  else next = stops.length - 1;
+  event.preventDefault();
+  stops[next]?.focus();
 }
 
 /** Books in the Protestant canon, the whole a translation is measured against. */
@@ -276,8 +313,24 @@ function TranslationLanguageSection(props: {
     <>
       <div
         className="sb-translation-list-language"
+        role="button"
+        tabIndex={0}
+        aria-expanded={showSig.value}
         onClick={() => {
           showSig.value = !showSig.value;
+        }}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            showSig.value = !showSig.value;
+          } else if (event.key === "ArrowRight" && !showSig.value) {
+            event.preventDefault();
+            showSig.value = true;
+          } else if (event.key === "ArrowLeft" && showSig.value) {
+            event.preventDefault();
+            showSig.value = false;
+          }
         }}
         style={{
           backgroundColor: showSig.value ? "" : "var(--sb-background)",
@@ -332,10 +385,17 @@ function TranslationLanguageSection(props: {
                       blank={viewMode === "complete"}
                     />
                   )}
-                  <span className="translation-description">{`${value.name} (${value.shortName})`}</span>
+                  {/* A real button so the keyboard can pick the translation;
+                      its click bubbles to the row's onClick above. */}
+                  <button
+                    type="button"
+                    className="translation-description sb-translation-pick"
+                    aria-pressed={isSelected}
+                  >{`${value.name} (${value.shortName})`}</button>
                   {value?.licenseNotice && onShowInfo && (
-                    <span
-                      style={{ display: "flex" }}
+                    <button
+                      type="button"
+                      className="sb-translation-info-button"
                       onClick={(event: MouseEvent) => {
                         event.stopPropagation();
                         onShowInfo(value, event);
@@ -343,14 +403,18 @@ function TranslationLanguageSection(props: {
                       title={t("information-about-this-translation", {
                         defaultValue: "Information about this translation",
                       })}
+                      aria-label={t("information-about-this-translation", {
+                        defaultValue: "Information about this translation",
+                      })}
                     >
                       <span
                         style={{ fontSize: "1.125rem" }}
                         className="material-symbols-outlined"
+                        aria-hidden="true"
                       >
                         info
                       </span>
-                    </span>
+                    </button>
                   )}
                 </span>
                 {renderActions && (

@@ -74,6 +74,22 @@ describe("useModalLayer", () => {
     act(() => render(node, root));
   const close = (root: HTMLElement) => act(() => render(null, root));
 
+  it("wraps Tab from the last real stop even when a skipped button follows it", () => {
+    open(
+      lower,
+      <Layer name="Sheet">
+        <button type="button" tabIndex={-1}>
+          skipped
+        </button>
+      </Layer>
+    );
+    button("Sheet last").focus();
+
+    press("Tab");
+
+    expect(document.activeElement).toBe(button("Sheet first"));
+  });
+
   it("gives Escape only to the layer opened last", () => {
     const closeSheet = vi.fn();
     const closeDialog = vi.fn();

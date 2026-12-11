@@ -284,3 +284,121 @@ describe("TranslationList canon-coverage ring", () => {
     expect(container.querySelector(".sb-translation-completion")).toBeNull();
   });
 });
+
+describe("TranslationList keyboard use", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    // jsdom has no layout, so every element reads as hidden; the arrow keys
+    // skip hidden items.
+    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(
+      document.body
+    );
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+    vi.restoreAllMocks();
+  });
+
+  const english = translations(3).map(
+    (item) =>
+      ({
+        ...item,
+        language: "eng",
+        languageName: "English",
+        languageEnglishName: "English",
+      }) as Translation
+  );
+
+  function mount(onPick = vi.fn()) {
+    act(() => {
+      render(
+        <TranslationList
+          groups={groupTranslationsByLanguage(english)}
+          query=""
+          viewMode="all"
+          selectedTranslationIds={[]}
+          onPick={onPick}
+          onShowAllTranslations={() => undefined}
+          renderActions={() => <button type="button">Share</button>}
+        />,
+        container
+      );
+    });
+    return onPick;
+  }
+
+  const press = (key: string) =>
+    act(() => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+      );
+    });
+  const picks = () =>
+    Array.from(container.querySelectorAll<HTMLElement>(".sb-translation-pick"));
+
+  it("lets the keyboard select a translation, not just share it", () => {
+    const onPick = mount();
+    const [first] = picks();
+    expect(first!.tagName).toBe("BUTTON");
+
+    // Enter and Space on a button are delivered as a click.
+    act(() => first!.click());
+
+    expect(onPick).toHaveBeenCalledWith(
+      expect.objectContaining({ id: english[0]!.id })
+    );
+  });
+
+  it("moves between headings and translations with Up and Down", () => {
+    mount();
+    const heading = container.querySelector<HTMLElement>(
+      ".sb-translation-list-language"
+    )!;
+    act(() => heading.focus());
+
+    press("ArrowDown");
+    expect(document.activeElement).toBe(picks()[0]);
+    press("ArrowDown");
+    expect(document.activeElement).toBe(picks()[1]);
+    press("ArrowUp");
+    expect(document.activeElement).toBe(picks()[0]);
+    press("ArrowUp");
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it("moves to the next row from a row's own action button", () => {
+    mount();
+    const share = container.querySelector<HTMLElement>(
+      ".sb-translation-list-actions button"
+    )!;
+    act(() => share.focus());
+
+    press("ArrowDown");
+
+    expect(document.activeElement).toBe(picks()[1]);
+  });
+
+  it("collapses and expands a language with Left, Right and Enter", () => {
+    mount();
+    const heading = container.querySelector<HTMLElement>(
+      ".sb-translation-list-language"
+    )!;
+    act(() => heading.focus());
+    expect(heading.getAttribute("aria-expanded")).toBe("true");
+
+    press("ArrowLeft");
+    expect(heading.getAttribute("aria-expanded")).toBe("false");
+    expect(picks()).toHaveLength(0);
+
+    press("ArrowRight");
+    expect(picks()).toHaveLength(3);
+
+    press("Enter");
+    expect(picks()).toHaveLength(0);
+  });
+});
