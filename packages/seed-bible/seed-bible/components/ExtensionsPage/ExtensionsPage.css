@@ -16,8 +16,11 @@
   margin-bottom: 1.75rem;
 }
 
+/* The search takes whatever the action buttons leave, so the toolbar reads as
+   one row that reaches the end of the tab strip instead of a short box pinned
+   to the right with a gap beside it. */
 .sb-extensions-page-search {
-  flex: 0 1 22.5rem;
+  flex: 1 1 22.5rem;
 }
 
 /* The two buttons wrap onto the next row together, never one at a time. */
