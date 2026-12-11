@@ -1,3 +1,4 @@
+import { openReadingPlanEditor } from "@packages/seed-bible/seed-bible/components/ReadingPlansPane/ReadingPlansPane";
 import { createReadingPlansManager } from "@packages/seed-bible/seed-bible/managers/ReadingPlansManager";
 import type { Playlist } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
 import {
@@ -183,6 +184,83 @@ describe("a content library's playlists and reading plans", () => {
       expect(owner.customContent.readingPlans.value[0]!.status).toBe("draft");
     });
 
+    it("keeps a once-published plan when its unsaved edits are discarded", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const plans = readingPlansFor(owner);
+      plans.startEditingReadingPlan({ recordName: owner.library });
+      plans.updateEditingReadingPlan({ title: "Psalms of ascent" });
+      plans.addReadingToEditingPlan({
+        type: "bible-verse",
+        ref: { bookId: "PSA", chapter: 120 },
+      });
+      const { address } = (await plans.finishEditingReadingPlan())!;
+      vi.useRealTimers();
+      await owner.customContent.reloadCollections();
+      await owner.customContent.setReadingPlanPublished(address, false);
+
+      await openReadingPlanEditor(
+        plans,
+        owner.customContent.readingPlans.value[0]!
+      );
+      plans.updateEditingReadingPlan({ title: "Renamed, then thought better" });
+      await plans.discardEditingReadingPlan();
+
+      expect(markersAt(server, owner.library, address)).toEqual([
+        CONTENT_READING_PLAN_DRAFT_MARKER,
+      ]);
+      await owner.customContent.reloadCollections();
+      expect(
+        owner.customContent.readingPlans.value.map((p) => [p.title, p.status])
+      ).toEqual([["Psalms of ascent", "draft"]]);
+    });
+
+    it("discards a plan that was never published", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const plans = readingPlansFor(owner);
+      plans.startEditingReadingPlan({ recordName: owner.library });
+      plans.updateEditingReadingPlan({ title: "Not going anywhere" });
+      await vi.advanceTimersByTimeAsync(1000);
+      vi.useRealTimers();
+      const address = plans.editingReadingPlan.value!.plan.address;
+      plans.cancelEditingReadingPlan();
+      await owner.customContent.reloadCollections();
+
+      await openReadingPlanEditor(
+        plans,
+        owner.customContent.readingPlans.value[0]!
+      );
+      await plans.discardEditingReadingPlan();
+
+      expect(server.records.get(owner.library)!.has(address)).toBe(false);
+    });
+
+    it("deletes a plan along with its listing", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const plans = readingPlansFor(owner);
+      plans.startEditingReadingPlan({ recordName: owner.library });
+      plans.updateEditingReadingPlan({ title: "Short-lived" });
+      plans.addReadingToEditingPlan({
+        type: "bible-verse",
+        ref: { bookId: "JHN", chapter: 1 },
+      });
+      const { address } = (await plans.finishEditingReadingPlan())!;
+      vi.useRealTimers();
+      await owner.customContent.reloadCollections();
+
+      await owner.customContent.deleteReadingPlan(address);
+
+      const stored = server.records.get(owner.library)!;
+      expect(stored.has(address)).toBe(false);
+      expect(stored.has(`${address}_metadata`)).toBe(false);
+      expect(owner.customContent.readingPlans.value).toEqual([]);
+    });
+
     it("leaves a person's own drafts where and how they always were", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const server = fakeRecordsServer();
@@ -314,6 +392,45 @@ describe("a content library's playlists and reading plans", () => {
     listing.mockImplementation(working);
     await owner.customContent.reloadCollections();
     expect(owner.customContent.collectionsStatus.value).toBe("ready");
+  });
+
+  it("shows the newest load's list when an older load finishes after it", async () => {
+    const server = fakeRecordsServer();
+    const owner = await ownerWithLibrary(server);
+    const listing = vi.mocked(owner.os.listAllDataByMarker);
+    const working = listing.getMockImplementation()!;
+    let releaseFirst!: () => void;
+    const firstHeld = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    // The first load reads an empty library, then stalls before answering.
+    let calls = 0;
+    listing.mockImplementation(async (...args) => {
+      const result = await working(...args);
+      if (calls++ < 4) {
+        await firstHeld;
+      }
+      return result;
+    });
+    const first = owner.customContent.reloadCollections();
+    await waitForCondition(() => calls >= 4);
+
+    await owner.os.recordData(
+      owner.library,
+      "playlist_easter",
+      libraryPlaylist(owner.library, false),
+      { marker: PUBLIC_PLAYLIST_MARKER }
+    );
+    await owner.customContent.reloadCollections();
+    expect(owner.customContent.playlists.value.map((p) => p.id)).toEqual([
+      "playlist_easter",
+    ]);
+
+    releaseFirst();
+    await first;
+    expect(owner.customContent.playlists.value.map((p) => p.id)).toEqual([
+      "playlist_easter",
+    ]);
   });
 
   it("erases the library's playlists and reading plans with the library", async () => {

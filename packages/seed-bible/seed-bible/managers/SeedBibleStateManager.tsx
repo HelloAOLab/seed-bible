@@ -4329,20 +4329,30 @@ export function createSeedBibleState(
   };
   const createLibraryReadingPlan = () => {
     const library = libraryReturn();
-    if (library && openReadingPlansForLibrary(library)) {
-      openPlanCreate(readingPlans, {
-        fromAnotherScreen: true,
-        recordName: library.recordName,
-      });
+    if (!library) {
+      return;
     }
+    navigation.batchWrites(() => {
+      if (openReadingPlansForLibrary(library)) {
+        openPlanCreate(readingPlans, {
+          fromAnotherScreen: true,
+          recordName: library.recordName,
+        });
+      }
+    });
   };
   const editLibraryReadingPlan = (plan: ReadingPlanMetadata) => {
     const library = libraryReturn();
-    if (library && openReadingPlansForLibrary(library)) {
-      void openReadingPlanEditor(readingPlans, plan, {
-        fromAnotherScreen: true,
-      });
+    if (!library) {
+      return;
     }
+    navigation.batchWrites(() => {
+      if (openReadingPlansForLibrary(library)) {
+        void openReadingPlanEditor(readingPlans, plan, {
+          fromAnotherScreen: true,
+        });
+      }
+    });
   };
 
   const state: SeedBibleState = {

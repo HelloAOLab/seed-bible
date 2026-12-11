@@ -2578,7 +2578,14 @@ export function createPlaylistManager(
   const restorePlaylistForEditing = (playlist: Playlist): void => {
     const kept = currentDraftFor(playlist);
     if (kept) {
-      openDraft(kept.draft, kept.baseline, true);
+      // Whether a library's playlist is published is decided by how it's
+      // stored now, which publishing from the library can have changed
+      // since these edits were kept.
+      const withState = (copy: Playlist): Playlist => {
+        const { draft: _kept, ...rest } = copy;
+        return playlist.draft ? { ...rest, draft: true } : rest;
+      };
+      openDraft(withState(kept.draft), withState(kept.baseline), true);
     } else {
       openDraft(clonePlaylist(playlist), clonePlaylist(playlist), true);
     }
@@ -2640,9 +2647,15 @@ export function createPlaylistManager(
     }
   };
 
-  /** Leaves the playlist being asked about closed, its draft still kept. */
+  /**
+   * Leaves the playlist being asked about closed, its draft still kept, and
+   * goes back to the screen that asked to edit it, which closed to make room
+   * for the editor.
+   */
   const dismissEditorDraftChoice = (): void => {
+    const choice = editorDraftChoice.peek();
     editorDraftChoice.value = null;
+    choice?.onBack?.();
   };
 
   /**

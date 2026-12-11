@@ -432,6 +432,29 @@ describe("CustomizationContentView", () => {
       );
     });
 
+    it("cancels an item opened from the library back to the library, after adding one", async () => {
+      const server = fakeRecordsServer();
+      await renderEditor(server);
+      await createLibrary();
+      await addContent("Add a link");
+      await type(
+        "Link",
+        "https://gracecommunity.org/sermons/the-good-shepherd"
+      );
+      await type("Title", "The Good Shepherd");
+      await type("Passages it covers", "John 10:1-18");
+      await click(button("Publish"));
+      await waitForCondition(() =>
+        container.textContent!.includes("Published")
+      );
+
+      await click(button("The Good Shepherd"));
+      await click(button("Cancel"));
+
+      expect(container.querySelector(".sb-ccl-add-option")).toBeNull();
+      expect(container.textContent).toContain("The Good Shepherd");
+    });
+
     it("lists a draft playlist and publishes it from the list", async () => {
       const server = fakeRecordsServer();
       const { customContent, os } = await renderEditor(server);

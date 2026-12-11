@@ -479,6 +479,10 @@ export function createCustomContentManager(deps: {
   const playlists = signal<readonly Playlist[]>([]);
   const readingPlans = signal<readonly ReadingPlanMetadata[]>([]);
   const collectionsStatus = signal<"loading" | "ready" | "error">("loading");
+  // Bumped by every load (and by closing or creating a library), so when two
+  // loads overlap, a Retry during the first, say, only the newest one's
+  // result is shown, whichever finishes last.
+  let collectionsGeneration = 0;
   const pendingWrites = signal(0);
   const isSaving = computed(() => pendingWrites.value > 0);
   // Bumped after the owner publishes, so their own Discover picks it up.
@@ -865,15 +869,19 @@ export function createCustomContentManager(deps: {
     playlists.value = [];
     readingPlans.value = [];
     collectionsStatus.value = "loading";
+    collectionsGeneration++;
     feedWatchGeneration++;
   };
 
   // --- Playlists and reading plans ---
 
   const loadCollections = async (record: string): Promise<void> => {
+    const generation = ++collectionsGeneration;
+    const isCurrent = () =>
+      generation === collectionsGeneration && recordName.value === record;
     try {
       const loaded = await loadLibraryCollections(store, record);
-      if (recordName.value !== record) {
+      if (!isCurrent()) {
         return;
       }
       playlists.value = loaded.playlists;
@@ -881,7 +889,7 @@ export function createCustomContentManager(deps: {
       collectionsStatus.value = "ready";
     } catch (error) {
       console.error("Failed to load the library's playlists and plans:", error);
-      if (recordName.value === record) {
+      if (isCurrent()) {
         collectionsStatus.value = "error";
       }
     }
@@ -997,6 +1005,7 @@ export function createCustomContentManager(deps: {
       chapterIndex.value = { schemaVersion: 1, chapters: {}, updatedAt: 0 };
       items.value = [];
       // A new library has no playlists or plans to load.
+      collectionsGeneration++;
       playlists.value = [];
       readingPlans.value = [];
       collectionsStatus.value = "ready";

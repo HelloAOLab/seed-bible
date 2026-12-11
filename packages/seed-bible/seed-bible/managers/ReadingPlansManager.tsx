@@ -144,6 +144,12 @@ export const ReadingPlanMetadataSchema = z.object({
   cadenceOptions: z.array(CadenceOptionSchema).min(1),
   defaultCadenceId: z.string().nullable().optional(),
   status: ReadingPlanStatusSchema.default("complete"),
+  /**
+   * When a Custom Branding's plan was first published. Unpublishing keeps
+   * it, so a plan readers may have started is edited as a published one is,
+   * never discarded like a plan still being written.
+   */
+  publishedAtMs: z.number().positive().optional(),
   schemaVersion: z.number().int().default(1),
   createdAtMs: z.number().positive(),
   updatedAtMs: z.number().positive(),
@@ -2913,12 +2919,16 @@ export function createReadingPlansManager(
       clearTimeout(draftSaveTimer);
       draftSaveTimer = null;
     }
+    const now = Date.now();
     const plan: ReadingPlan = {
       ...draft.plan,
       title: draft.plan.title?.trim() || null,
       status: "complete",
+      ...(isContentLibraryRecord(draft.plan.recordName)
+        ? { publishedAtMs: draft.plan.publishedAtMs ?? now }
+        : {}),
       sessions: sessionsFromDraft(draft),
-      updatedAtMs: Date.now(),
+      updatedAtMs: now,
     };
     // Write through the shared chain so it can't land before an earlier
     // in-flight draft save and get overwritten by it. A failure here is the

@@ -195,8 +195,9 @@ export function showReadingPlanDetailView() {
 
 /**
  * Opens an existing plan in the editor, loading its contents if needed. A plan
- * still in draft picks up where it left off; a published one opens in edit
- * mode, where backing out changes nothing.
+ * still in draft picks up where it left off; a published one (or a Custom
+ * Branding's that was published once) opens in edit mode, where backing out
+ * changes nothing.
  *
  * Exported for the same reason as {@link openReadingPlanDetail}.
  */
@@ -232,7 +233,7 @@ export async function openReadingPlanEditor(
     planLoadError.value = planId;
     return;
   }
-  if (full.status === "draft") {
+  if (full.status === "draft" && full.publishedAtMs === undefined) {
     readingPlans.resumeEditingReadingPlan(full);
   } else {
     readingPlans.editExistingReadingPlan(full);

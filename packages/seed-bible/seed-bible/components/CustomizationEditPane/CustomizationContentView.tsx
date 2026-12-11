@@ -510,10 +510,12 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
           if (draftFromAdding.current) {
             adding.value = "choices";
           }
+          draftFromAdding.current = false;
         }}
         onSave={async (input, publish) => {
           if (await run(() => customContent.saveItem(input, { publish }))) {
             draft.value = null;
+            draftFromAdding.current = false;
           }
         }}
       />
@@ -776,6 +778,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
                 busy={busy}
                 run={run}
                 onEdit={(item) => {
+                  draftFromAdding.current = false;
                   draft.value = draftFromItem(item, books);
                 }}
               />
@@ -1079,11 +1082,6 @@ function ItemForm(props: {
 }
 
 /**
- * Bulk import: links pasted one per line, or a CSV. The import service fills
- * in each link's details in the background and adds it for review, so this
- * keeps going after the editor closes.
- */
-/**
  * Everything that can be added to a library, on a page of its own: links
  * shown beside the passages they cover (one by hand, or imported many at
  * once), and playlists and reading plans, which have pages of their own.
@@ -1296,8 +1294,11 @@ function useImportActive(state: SeedBibleState): boolean {
 }
 
 /**
- * One way of importing links. `onStarted` runs once an import is under way,
- * with what to tell the owner about it.
+ * One way of importing links: pasted one per line or from a CSV, a YouTube
+ * playlist, or a website. The import service fills in each link's details in
+ * the background and adds it for review, so it keeps going after the editor
+ * closes. `onStarted` runs once an import is under way, with what to tell the
+ * owner about it.
  */
 function ImportForm(props: {
   state: SeedBibleState;

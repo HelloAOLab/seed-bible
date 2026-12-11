@@ -180,6 +180,7 @@ export async function setLibraryReadingPlanPublished(
   const plan: ReadingPlan = {
     ...parsed.data,
     status: published ? "complete" : "draft",
+    ...(published ? { publishedAtMs: parsed.data.publishedAtMs ?? now } : {}),
     sessions,
     updatedAtMs: now,
   };
