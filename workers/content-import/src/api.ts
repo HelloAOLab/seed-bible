@@ -31,11 +31,8 @@ import type { Env } from "./platform";
 import { startLinks } from "./queue";
 import { getSiteImport, pickSitePages, startSiteImport } from "./siteImports";
 import { deleteCandidates } from "./siteJobs";
-import {
-  encryptSessionKey,
-  sessionKeyFingerprint,
-  sessionKeyUserId,
-} from "./sessionKeys";
+import { importCredential } from "./serviceAccounts";
+import { sessionKeyFingerprint, sessionKeyUserId } from "./sessionKeys";
 import { lookUpPlaylist } from "./youtube";
 import { routeFeeds } from "./feeds/feeds";
 
@@ -180,6 +177,13 @@ async function startImport(
     );
   }
 
+  const credential = await importCredential(
+    env,
+    deps,
+    caller,
+    contentRecordName,
+    parsed.data.studioId
+  );
   const jobId = `import_${crypto.randomUUID()}`;
   try {
     await createJob(
@@ -188,10 +192,8 @@ async function startImport(
         id: jobId,
         user_id: caller.userId,
         content_record_name: contentRecordName,
-        session_key_enc: await encryptSessionKey(
-          caller.sessionKey,
-          env.SESSION_KEY_SECRET
-        ),
+        session_key_enc: credential.sessionKeyEnc,
+        studio_id: credential.studioId,
         default_author: defaultAuthor,
         total: items.length,
         skipped,
@@ -307,9 +309,12 @@ async function route(
         "running",
         now,
         {
-          sessionKeyEnc: await encryptSessionKey(
-            caller.sessionKey,
-            env.SESSION_KEY_SECRET
+          credential: await importCredential(
+            env,
+            deps,
+            caller,
+            job.content_record_name,
+            job.studio_id
           ),
         }
       );

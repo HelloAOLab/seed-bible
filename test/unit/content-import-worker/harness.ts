@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -28,6 +29,7 @@ export function createTestD1(): D1Database & { sqlite: DatabaseSync } {
     "0003_index_blocks.sql",
     "0004_link_dispatch.sql",
     "0005_feeds.sql",
+    "0006_service_accounts.sql",
   ]) {
     sqlite.exec(readFileSync(path.join(MIGRATIONS, file), "utf-8"));
   }
@@ -82,13 +84,25 @@ export function sessionKeyFor(userId: string, sessionId = "session-1"): string {
  * are live, and the data in each record, answering the same procedure calls
  * the worker makes. Records it shares with a browser-side fake can be passed
  * in, so both sides see the same data.
+ *
+ * A record's owner can be a studio, whose members may change it. With
+ * `serviceAccountSecret`, it makes service accounts for requests signed with
+ * that secret, as proposed in casual-simulation/casualos#940; without one,
+ * it doesn't know the procedure, like CasualOS today.
  */
 export function createFakeCasualOS(
-  options: { records?: Map<string, Map<string, StoredEntry>> } = {}
+  options: {
+    records?: Map<string, Map<string, StoredEntry>>;
+    serviceAccountSecret?: string;
+  } = {}
 ) {
   const records =
     options.records ?? new Map<string, Map<string, StoredEntry>>();
   const owners = new Map<string, string>();
+  /** Studio id → member user id → role. */
+  const studios = new Map<string, Map<string, "admin" | "member">>();
+  /** User ids of the service accounts made. */
+  const serviceAccounts: string[] = [];
   const sessions = new Map<string, { userId: string; live: boolean }>();
   const previews = new Map<string, Record<string, string> | string>();
   /** Procedure name → error code to answer the next N calls with. */
@@ -134,7 +148,12 @@ export function createFakeCasualOS(
       return fail("session_expired");
     }
     const user = session?.userId ?? null;
-    const canWrite = (record: string) => owners.get(record) === user;
+    const canWrite = (record: string) => {
+      const owner = owners.get(record);
+      return (
+        !!user && (owner === user || !!(owner && studios.get(owner)?.has(user)))
+      );
+    };
 
     switch (procedure) {
       case "getUserInfo":
@@ -200,6 +219,37 @@ export function createFakeCasualOS(
           totalCount: matching.length,
         };
       }
+      case "listStudioMembers": {
+        const members = studios.get(String(input.studioId));
+        if (!user) {
+          return fail("not_logged_in");
+        }
+        if (!members?.has(user)) {
+          return fail("not_authorized");
+        }
+        return {
+          success: true,
+          members: [...members].map(([userId, role]) => ({
+            userId,
+            role,
+            studioId: input.studioId,
+          })),
+        };
+      }
+      case "addStudioMember": {
+        const members = studios.get(String(input.studioId));
+        if (!user) {
+          return fail("not_logged_in");
+        }
+        if (members?.get(user) !== "admin") {
+          return fail("not_authorized");
+        }
+        members.set(
+          String(input.addedUserId),
+          input.role as "admin" | "member"
+        );
+        return { success: true };
+      }
       case "getLinkPreview": {
         const preview = previews.get(String(input.url));
         if (typeof preview === "string") {
@@ -213,6 +263,33 @@ export function createFakeCasualOS(
       default:
         return fail("unacceptable_request");
     }
+  };
+
+  const createServiceAccount = (
+    rawBody: string,
+    timestamp: string | null,
+    signature: string | null
+  ): unknown => {
+    const secret = options.serviceAccountSecret;
+    if (!secret) {
+      return fail("unacceptable_request");
+    }
+    const expected = Buffer.from(
+      `v1=${createHmac("sha256", secret).update(`${timestamp}.${rawBody}`).digest("hex")}`
+    );
+    const given = Buffer.from(signature ?? "");
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+      return fail("invalid_signature");
+    }
+    const userId = `service-${serviceAccounts.length + 1}`;
+    serviceAccounts.push(userId);
+    return {
+      success: true,
+      userId,
+      sessionKey: signIn(userId, "service"),
+      connectionKey: "connection",
+      expireTimeMs: null,
+    };
   };
 
   const fetchImpl: typeof fetch = async (url, init) => {
@@ -231,6 +308,15 @@ export function createFakeCasualOS(
       input: Record<string, unknown>;
     };
     calls.push(body);
+    if (body.procedure === "createServiceAccount") {
+      return Response.json(
+        createServiceAccount(
+          String(init?.body),
+          headers.get("X-CasualOS-Timestamp"),
+          headers.get("X-CasualOS-Signature")
+        )
+      );
+    }
     return Response.json(
       answer(
         body.procedure,
@@ -243,6 +329,15 @@ export function createFakeCasualOS(
   return {
     records,
     sessions,
+    studios,
+    serviceAccounts,
+    /** A studio, with its members. */
+    createStudio: (
+      studioId: string,
+      members: Record<string, "admin" | "member">
+    ) => {
+      studios.set(studioId, new Map(Object.entries(members)));
+    },
     previews,
     allowedOrigins,
     failures,

@@ -35,6 +35,7 @@ import {
 } from "../jobs";
 import type { Env, FeedCheckMessage, ImportMessage } from "../platform";
 import { sendAll, startLinks } from "../queue";
+import { importCredential } from "../serviceAccounts";
 import { decryptSessionKey, encryptSessionKey } from "../sessionKeys";
 import {
   addSeenEntries,
@@ -286,7 +287,7 @@ async function updateSession(
   for (const job of paused) {
     if (
       await setJobStatus(env.DB, job.id, ["paused_signin"], "running", now, {
-        sessionKeyEnc,
+        credential: { sessionKeyEnc, studioId: null },
       })
     ) {
       try {
@@ -350,6 +351,13 @@ async function addFeed(
     );
   }
   const { lookup } = await lookUpFeed(deps, url);
+  const credential = await importCredential(
+    env,
+    deps,
+    caller,
+    contentRecordName,
+    parsed.data.studioId
+  );
   const id = `feed_${crypto.randomUUID()}`;
   try {
     await insertFeed(env.DB, {
@@ -360,10 +368,8 @@ async function addFeed(
       title: lookup.title.slice(0, 300),
       auto_publish: autoPublish,
       category_id: parsed.data.categoryId ?? null,
-      session_key_enc: await encryptSessionKey(
-        caller.sessionKey,
-        env.SESSION_KEY_SECRET
-      ),
+      session_key_enc: credential.sessionKeyEnc,
+      studio_id: credential.studioId,
       created_at: now,
     });
   } catch (error) {
@@ -633,6 +639,7 @@ async function checkFeed(
         user_id: feed.user_id,
         content_record_name: feed.content_record_name,
         session_key_enc: feed.session_key_enc,
+        studio_id: feed.studio_id,
         default_author: defaultAuthor,
         total: items.length,
         skipped: 0,

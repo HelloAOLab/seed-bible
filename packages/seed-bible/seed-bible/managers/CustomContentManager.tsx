@@ -492,6 +492,18 @@ export function createCustomContentManager(deps: {
     return { record, current, all: items.value };
   };
 
+  /**
+   * The studio a library belongs to when its branding is shared with a team.
+   * Given to the import worker, so imports and feeds there run as the
+   * studio's own account and don't stop when this person's sign-in ends.
+   */
+  const libraryStudioId = (record: string): string | undefined => {
+    const customization = customizations.editingCustomization.value;
+    return customization?.contentRecordName === record
+      ? customization.studioId
+      : undefined;
+  };
+
   const setItemsIfOpen = (record: string, next: readonly ContentItem[]) => {
     if (recordName.value === record) {
       items.value = [...next].sort((a, b) => b.createdAt - a.createdAt);
@@ -1414,6 +1426,7 @@ export function createCustomContentManager(deps: {
     }
     const started = await importService!.startImport(key, {
       contentRecordName: record,
+      studioId: libraryStudioId(record),
       items: inputs,
     });
     watchImport(record, started);
@@ -1474,6 +1487,7 @@ export function createCustomContentManager(deps: {
     const started = await importService.startSiteImport(requireSessionKey(), {
       ...request,
       contentRecordName: record,
+      studioId: libraryStudioId(record),
     });
     siteImport.value = started;
     watchImport(record, started.progress);
@@ -1815,6 +1829,7 @@ export function createCustomContentManager(deps: {
       .map((entry) => entry.url);
     const added = await service.addFeed(key, {
       contentRecordName: record,
+      studioId: libraryStudioId(record),
       url: preview.url,
       autoPublish: settings.autoPublish,
       categoryId: settings.categoryId,

@@ -42,7 +42,7 @@ import {
 } from "./jobs";
 import type { MessageOutcome } from "./consumer";
 import type { Env, ImportMessage, SiteLookupMessage } from "./platform";
-import { encryptSessionKey } from "./sessionKeys";
+import { importCredential } from "./serviceAccounts";
 import {
   addCandidates,
   createSiteJob,
@@ -179,6 +179,7 @@ export async function startSiteImport(
       id: jobId,
       user_id: caller.userId,
       content_record_name: contentRecordName,
+      studio_id: parsed.data.studioId ?? null,
       created_at: now,
       details: {
         site: formatSiteAddress(address),
@@ -269,9 +270,12 @@ export async function pickSitePages(
   const total = await pickCandidates(env.DB, job.id, chosen);
   const started = await startPickedJob(env.DB, job.id, {
     total,
-    sessionKeyEnc: await encryptSessionKey(
-      caller.sessionKey,
-      env.SESSION_KEY_SECRET
+    credential: await importCredential(
+      env,
+      deps,
+      caller,
+      job.content_record_name,
+      job.studio_id
     ),
     defaultAuthor,
     now,

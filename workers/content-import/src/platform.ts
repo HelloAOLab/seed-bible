@@ -102,6 +102,14 @@ export interface Env {
   /** Base64 of 32 random bytes. Encrypts the session keys imports hold. A secret, set with `wrangler secret put`. */
   SESSION_KEY_SECRET: string;
   /**
+   * Signs requests for new service accounts (casual-simulation/casualos#940),
+   * so imports in a studio's libraries run as the studio's own account
+   * instead of with the key of whoever started them, which expires. Shared
+   * with the CasualOS records server. A secret, set with `wrangler secret
+   * put`. Without one, every import uses its starter's session key.
+   */
+  SERVICE_ACCOUNT_SECRET?: string;
+  /**
    * A YouTube Data API key, for listing playlists' videos. A secret, set
    * with `wrangler secret put`. Without one, playlist import is off.
    */
