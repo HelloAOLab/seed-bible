@@ -44,6 +44,10 @@ import {
   type PanesManager,
 } from "../../managers";
 import {
+  findScrollContainer,
+  measureVisibleReaderBounds,
+} from "../BibleReader/readerViewport";
+import {
   parseVerseReference,
   type BookId,
   type VerseRef,
@@ -410,6 +414,61 @@ function AnnotationItem(props: {
   );
 }
 
+/**
+ * Room left between the top of the visible reader and a note too tall to
+ * center, so it doesn't sit flush against the reader's edge.
+ */
+const TALL_NOTE_TOP_GAP_PX = 16;
+
+/**
+ * Centers `element` in the list that scrolls it, or lines its top up with the
+ * list's when it's taller than the list. When that alone would leave it off
+ * screen (the panel stacked below the scripture, or on a phone), also scrolls
+ * the reader to center it in the part of the reader that can be seen, between
+ * the phone header and the bottom toolbar. A tall element counts as on screen
+ * when its top is: one taller than the list or than that visible part has its
+ * top placed just below the visible part's instead, so its start isn't hidden.
+ *
+ * Centering in the reader isn't done otherwise: the compact panel beside the
+ * scripture is sticky inside the reader, so scrolling the reader doesn't move
+ * the note, and every jump would scroll the reader again by the same amount.
+ * `scrollIntoView` isn't used for it either, since it would center the note
+ * on the whole reader, under the header and toolbar too.
+ */
+function scrollToAnnotationElement(
+  element: HTMLElement,
+  behavior: ScrollBehavior = "auto"
+) {
+  const list = findScrollContainer(element);
+  const rect = element.getBoundingClientRect();
+  const tallerThanList = !!list && rect.height > list.clientHeight;
+  let next: number | null = null;
+  let shift = 0;
+  if (list) {
+    const listRect = list.getBoundingClientRect();
+    const offset = tallerThanList
+      ? rect.top - listRect.top
+      : rect.top + rect.height / 2 - (listRect.top + listRect.height / 2);
+    const maxScroll = Math.max(list.scrollHeight - list.clientHeight, 0);
+    next = Math.min(Math.max(list.scrollTop + offset, 0), maxScroll);
+    shift = next - list.scrollTop;
+  }
+
+  const outer = list ? findScrollContainer(list) : null;
+  const { top, bottom } = measureVisibleReaderBounds(element, outer);
+  const landedTop = rect.top - shift;
+  const landedBottom = tallerThanList ? landedTop : rect.bottom - shift;
+  if (list && next !== null) list.scrollTo({ top: next, behavior });
+  if (landedTop >= top && landedBottom <= bottom) return;
+  const tooTall = tallerThanList || rect.height > bottom - top;
+  (outer ?? window).scrollBy({
+    top: tooTall
+      ? landedTop - top - TALL_NOTE_TOP_GAP_PX
+      : landedTop + rect.height / 2 - (top + bottom) / 2,
+    behavior,
+  });
+}
+
 const FLASHED_CLASS = "sb-annotation-item--highlighted";
 const flashTimers = new WeakMap<HTMLElement, number>();
 
@@ -432,7 +491,7 @@ function jumpToAnnotation(from: HTMLElement, annotationId: string) {
   if (!element) {
     return;
   }
-  element.scrollIntoView({ block: "center", behavior: "smooth" });
+  scrollToAnnotationElement(element, "smooth");
   element.focus({ preventScroll: true });
   // Removed and re-added with a reflow between, so a second jump to the same
   // note restarts the flash. Set on the element directly so it doesn't wait
@@ -874,9 +933,8 @@ export function AnnotationsSection(props: {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         frame = 0;
-        document
-          .getElementById(groupElementId(groupKey))
-          ?.scrollIntoView({ block: "center" });
+        const element = document.getElementById(groupElementId(groupKey));
+        if (element) scrollToAnnotationElement(element);
       });
 
       window.clearTimeout(highlightTimer);
