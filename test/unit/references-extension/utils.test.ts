@@ -669,7 +669,9 @@ describe("downloadReferences()", () => {
       chapter: () => chapterPayload([]),
     });
 
-    expect(await downloadReferences(visit())).toEqual({
+    expect(
+      await downloadReferences(visit(createInMemoryDatasetStore()))
+    ).toEqual({
       total: 3,
       downloaded: 3,
       failed: 0,
@@ -687,8 +689,6 @@ describe("downloadReferences()", () => {
     });
     const store = createInMemoryDatasetStore();
     await downloadReferences(visit(store));
-    // The store is written in the background, after each chapter is handed over.
-    await vi.waitFor(() => expect(store.records.size).toBe(3));
     goOffline();
 
     const result = await GetReferences(visit(store), {
@@ -727,10 +727,48 @@ describe("downloadReferences()", () => {
       },
     });
 
-    expect(await downloadReferences(visit())).toEqual({
+    expect(
+      await downloadReferences(visit(createInMemoryDatasetStore()))
+    ).toEqual({
       total: 3,
       downloaded: 2,
       failed: 1,
+    });
+  });
+
+  it("counts a chapter the device couldn't save as failed", async () => {
+    serveApi({
+      books: booksPayload([{ id: "GEN", numberOfChapters: 3 }]),
+      chapter: () => chapterPayload([]),
+    });
+    const memory = createInMemoryDatasetStore();
+    const fullAfterTwo: OfflineDatasetStore = {
+      get: (key) => memory.get(key),
+      put: (key, record) =>
+        // books.json is saved too, so the third write is the second chapter.
+        memory.records.size >= 2
+          ? Promise.reject(new DOMException("No room", "QuotaExceededError"))
+          : memory.put(key, record),
+      prune: (cutoffMs) => memory.prune(cutoffMs),
+    };
+
+    expect(await downloadReferences(visit(fullAfterTwo))).toEqual({
+      total: 3,
+      downloaded: 1,
+      failed: 2,
+    });
+  });
+
+  it("counts every chapter as failed where the device can't keep any", async () => {
+    serveApi({
+      books: booksPayload([{ id: "GEN", numberOfChapters: 2 }]),
+      chapter: () => chapterPayload([]),
+    });
+
+    expect(await downloadReferences(visit(null))).toEqual({
+      total: 2,
+      downloaded: 0,
+      failed: 2,
     });
   });
 
@@ -750,7 +788,9 @@ describe("downloadReferences()", () => {
       },
     });
 
-    expect(await downloadReferences(visit())).toMatchObject({
+    expect(
+      await downloadReferences(visit(createInMemoryDatasetStore()))
+    ).toMatchObject({
       total: 60,
       failed: 0,
     });
@@ -771,7 +811,7 @@ describe("downloadReferences()", () => {
       },
     });
 
-    await downloadReferences(visit());
+    await downloadReferences(visit(createInMemoryDatasetStore()));
 
     expect(peak).toBe(3);
   });

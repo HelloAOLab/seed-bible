@@ -152,6 +152,26 @@ describe("createTheographicClient", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves entities and other sites' files to the device, not memory", async () => {
+    const entity = "/api/d/theographic/people/aaron_1.json";
+    const geojson = "https://maps.example/Erech.geojson";
+    serve({
+      [`${ENDPOINT}api/d/theographic/people/aaron_1.json`]: { id: "aaron_1" },
+      [geojson]: { type: "FeatureCollection" },
+    });
+    const api = new FreeUseBibleAPI(ENDPOINT);
+    const client = createTheographicClient(
+      createBibleDataManager(api, {
+        datasetStore: createInMemoryDatasetStore(),
+      })
+    );
+
+    await client.getEntity(entity);
+    await client.getResource(geojson);
+
+    expect(api.snapshotResponseCache()).toEqual({});
+  });
+
   describe("kept on the device", () => {
     it("serves a later visit without the network while the copy is fresh", async () => {
       serve({ [CHAPTER_URL]: chapter("Adam") });

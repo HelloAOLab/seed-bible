@@ -1566,6 +1566,15 @@ export type ApiResponseCache = PromiseCache<unknown>;
 const SHARED_FETCH_TIMEOUT_MS = 6000;
 
 /**
+ * Ceiling on a request made with `keepInMemory: false`. Those are a bulk
+ * download's, which waits on every one of them, so one that never answers
+ * would hang it for the rest of the session. Longer than the shared ceiling
+ * because nobody is waiting on a render, and a download runs many requests
+ * side by side, so on a slow connection each one gets a thin share of it.
+ */
+export const BULK_FETCH_TIMEOUT_MS = 30_000;
+
+/**
  * Bookkeeping for one in-flight request, shared by every caller of it —
  * across API instances when a shared cache is in use. Looked up by the
  * request's own promise so it travels with the promise through the cache.
@@ -1602,6 +1611,14 @@ export class ApiRequestError extends Error {
     super(`Failed request to ${url}. Status: ${status} ${statusText}`);
     this.name = "ApiRequestError";
   }
+}
+
+/**
+ * Whether the API answered "no such file". For a dataset read that covers a
+ * 404 the app remembered on the device as well as a live one.
+ */
+export function isNotFoundError(error: unknown): error is ApiRequestError {
+  return error instanceof ApiRequestError && error.status === 404;
 }
 
 export class FreeUseBibleAPI {
@@ -2218,11 +2235,36 @@ export class FreeUseBibleAPI {
     url: string,
     signal?: AbortSignal
   ): Promise<T> {
-    const response = await fetch(url, { signal });
-    if (response.status < 200 || response.status >= 300) {
-      throw new ApiRequestError(url, response.status, response.statusText);
+    if (signal?.aborted) {
+      throw this._abortError();
     }
-    return (await response.json()) as T;
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, BULK_FETCH_TIMEOUT_MS);
+    const forwardAbort = () => controller.abort();
+    signal?.addEventListener("abort", forwardAbort, { once: true });
+
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      if (response.status < 200 || response.status >= 300) {
+        throw new ApiRequestError(url, response.status, response.statusText);
+      }
+      return (await response.json()) as T;
+    } catch (error) {
+      // As on the shared path: a timeout is a plain error, so the caller
+      // doesn't mistake it for its own cancellation.
+      throw timedOut
+        ? new Error(
+            `Request to ${url} timed out after ${BULK_FETCH_TIMEOUT_MS} ms`
+          )
+        : error;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", forwardAbort);
+    }
   }
 
   private _abortError(): DOMException {

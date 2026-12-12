@@ -1,5 +1,6 @@
 import {
   ApiRequestError,
+  BULK_FETCH_TIMEOUT_MS,
   FREE_USE_BIBLE_API_ENDPOINT,
   FreeUseBibleAPI,
   type TranslationBookChapter,
@@ -590,6 +591,64 @@ describe("FreeUseBibleAPI", () => {
           keepInMemory: false,
         })
       ).rejects.toMatchObject({ status: 500 });
+    });
+
+    /** A fetch that never answers until its signal aborts. */
+    const stubHungFetch = () => {
+      const signals: AbortSignal[] = [];
+      fetchMock.mockImplementation(
+        (_url: string, init: { signal: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            signals.push(init.signal);
+            init.signal.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError"))
+            );
+          })
+      );
+      return signals;
+    };
+
+    it("gives up on a request asked not to be held in memory that never answers", async () => {
+      vi.useFakeTimers();
+      try {
+        const signals = stubHungFetch();
+        const api = new FreeUseBibleAPI("https://example.com/");
+        const outcome = api
+          .getDatasetBookChapter("open-cross-ref", "JHN", 1, undefined, {
+            keepInMemory: false,
+          })
+          .then(
+            () => null,
+            (e: Error) => e
+          );
+
+        await vi.advanceTimersByTimeAsync(BULK_FETCH_TIMEOUT_MS);
+
+        const error = await outcome;
+        expect(error?.message).toMatch(/timed out/);
+        expect(error?.name).not.toBe("AbortError");
+        expect(signals[0]?.aborted).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("cancels a request asked not to be held in memory when its caller does", async () => {
+      const signals = stubHungFetch();
+      const api = new FreeUseBibleAPI("https://example.com/");
+      const controller = new AbortController();
+      const request = api.getDatasetBookChapter(
+        "open-cross-ref",
+        "JHN",
+        1,
+        undefined,
+        { keepInMemory: false, signal: controller.signal }
+      );
+
+      controller.abort();
+
+      await expect(request).rejects.toMatchObject({ name: "AbortError" });
+      expect(signals[0]?.aborted).toBe(true);
     });
   });
 

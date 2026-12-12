@@ -327,6 +327,9 @@ describe("accepting the offer", () => {
 
     expect(state.modals.modals.value).toHaveLength(0);
     expect(toasts[0]).toBe("Downloading in the background…");
+    // Left running, the download would still be in flight when the next test
+    // accepts, and that one would be skipped as a repeat.
+    await waitForCondition(() => toasts.length > 1);
   });
 
   it("saves the translation before the cross-references", async () => {

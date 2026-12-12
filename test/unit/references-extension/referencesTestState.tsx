@@ -8,6 +8,7 @@ import type { VerseRef } from "@packages/seed-bible/seed-bible/managers/BibleDat
 import type { CrossReference } from "@packages/references-extension/references/manager/interfaces";
 import { createBibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
 import { FreeUseBibleAPI } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
+import { createInMemoryDatasetStore } from "@packages/seed-bible/seed-bible/managers/OfflineDatasetStore";
 import { createResponse } from "../seed-bible/managers/testUtils/mockBibleApiData";
 
 export const API_ENDPOINT = "https://bible.example/";
@@ -27,12 +28,12 @@ export function stubNetwork(): void {
 }
 
 /**
- * The app's real dataset reads over {@link network}, with nothing kept
- * between tests.
+ * The app's real dataset reads over {@link network}, saving to a device store
+ * of their own, so nothing is kept between tests.
  */
 export function createDatasetReads() {
   const data = createBibleDataManager(new FreeUseBibleAPI(API_ENDPOINT), {
-    datasetStore: null,
+    datasetStore: createInMemoryDatasetStore(),
   });
   return {
     getDatasetBooks: data.getDatasetBooks,

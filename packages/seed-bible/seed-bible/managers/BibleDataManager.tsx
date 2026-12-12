@@ -33,6 +33,7 @@ import type { OfflineTranslationStore } from "../managers/OfflineTranslationStor
 import {
   createDatasetCache,
   createIndexedDbDatasetStore,
+  type DatasetCacheReadOptions,
   type OfflineDatasetStore,
 } from "./OfflineDatasetStore";
 import { exactTranslationBook, normalizeBookName } from "./bookNameMatch";
@@ -65,6 +66,10 @@ export interface MergeTranslationsOptions {
    */
   fillOnly?: boolean;
 }
+
+/** Options for the dataset reads `BibleDataManager` keeps on the device. */
+export type DatasetRequestOptions = ApiRequestOptions &
+  Pick<DatasetCacheReadOptions, "persist">;
 
 export interface BibleDataManager {
   endpoints: Signal<string[]>;
@@ -215,13 +220,13 @@ export interface BibleDataManager {
    */
   getDatasetBooks: (
     datasetId: string,
-    options?: ApiRequestOptions
+    options?: DatasetRequestOptions
   ) => Promise<DatasetBooks>;
   getDatasetBookChapter: <D extends string>(
     datasetId: D,
     book: string,
     chapter: number,
-    options?: ApiRequestOptions
+    options?: DatasetRequestOptions
   ) => Promise<DatasetBookChapter<DatasetVerseFor<D>>>;
   /**
    * Gets one entry of a lexicon dataset by its plain Strong's number
@@ -230,14 +235,17 @@ export interface BibleDataManager {
   getDatasetLexiconEntry: (
     datasetId: string,
     id: string,
-    options?: ApiRequestOptions
+    options?: DatasetRequestOptions
   ) => Promise<DatasetLexiconEntry>;
   /**
    * Any other JSON file of a dataset, by its path as the dataset's own links
    * give it ("/api/d/theographic/people/aaron_1.json"), or by full URL for a
    * file it points to on another site (a place's GeoJSON outline).
    */
-  getDatasetFile: <T>(path: string, options?: ApiRequestOptions) => Promise<T>;
+  getDatasetFile: <T>(
+    path: string,
+    options?: DatasetRequestOptions
+  ) => Promise<T>;
 
   /**
    * Gets the API endpoint associated with a given translation. If the translation is not associated with a specific endpoint, it returns the default endpoint.
@@ -1477,7 +1485,10 @@ export function createBibleDataManager(
   const datasetKey = (...parts: (string | number)[]) =>
     JSON.stringify([defaultEndpoint, ...parts]);
 
-  const getDatasetBooks = (datasetId: string, options?: ApiRequestOptions) =>
+  const getDatasetBooks = (
+    datasetId: string,
+    options?: DatasetRequestOptions
+  ) =>
     datasetCache.read(
       datasetKey(datasetId, "books"),
       () => api.getDatasetBooks(datasetId, defaultEndpoint, options),
@@ -1488,7 +1499,7 @@ export function createBibleDataManager(
     datasetId: D,
     book: string,
     chapter: number,
-    options?: ApiRequestOptions
+    options?: DatasetRequestOptions
   ) =>
     datasetCache.read(
       datasetKey(datasetId, "chapter", book, chapter),
@@ -1506,7 +1517,7 @@ export function createBibleDataManager(
   const getDatasetLexiconEntry = (
     datasetId: string,
     id: string,
-    options?: ApiRequestOptions
+    options?: DatasetRequestOptions
   ) =>
     datasetCache.read(
       datasetKey(datasetId, "lexicon", id),
@@ -1514,7 +1525,7 @@ export function createBibleDataManager(
       options
     );
 
-  const getDatasetFile = <T,>(path: string, options?: ApiRequestOptions) =>
+  const getDatasetFile = <T,>(path: string, options?: DatasetRequestOptions) =>
     datasetCache.read(
       datasetKey("file", new URL(path, defaultEndpoint).href),
       () => api.getDatasetFile<T>(path, defaultEndpoint, options),

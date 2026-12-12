@@ -11,7 +11,7 @@ import type {
   VerseRef,
 } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
 import {
-  ApiRequestError,
+  isNotFoundError,
   type Dataset,
   type TranslationBookChapter,
 } from "seed-bible/managers";
@@ -211,7 +211,7 @@ export function theographicChapterPath(
  * the dataset's normal answer when it names no one there.
  */
 export function isTheographicNotFound(error: unknown): boolean {
-  return error instanceof ApiRequestError && error.status === 404;
+  return isNotFoundError(error);
 }
 
 export function createTheographicClient(
@@ -222,8 +222,12 @@ export function createTheographicClient(
       data.getDatasetFile<TheographicBookChapter>(
         theographicChapterPath(book, chapter)
       ),
-    getEntity: <T,>(apiLink: string) => data.getDatasetFile<T>(apiLink),
-    getResource: <T,>(url: string) => data.getDatasetFile<T>(url),
+    // Records and place outlines are many and some outlines are large, so the
+    // device keeps them rather than memory, which would grow all session.
+    getEntity: <T,>(apiLink: string) =>
+      data.getDatasetFile<T>(apiLink, { keepInMemory: false }),
+    getResource: <T,>(url: string) =>
+      data.getDatasetFile<T>(url, { keepInMemory: false }),
   };
 }
 

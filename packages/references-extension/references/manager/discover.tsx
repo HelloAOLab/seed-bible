@@ -12,6 +12,7 @@ import { useSignal } from "@preact/signals";
 import type { Signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import { useI18n } from "seed-bible/i18n";
+import { isNotFoundError } from "seed-bible/managers";
 import type { CrossReference } from "./interfaces";
 import {
   GetReferences,
@@ -54,11 +55,15 @@ export function createReferencesDiscoverProvider(deps: {
       // Independent loads, and Discover waits on every provider before it
       // settles, so they run side by side rather than back to back.
       const [chapterReferences] = await Promise.all([
+        // A chapter the dataset has no file for has no cross-references. Any
+        // other failure (offline, say) rejects, so Discover asks again on the
+        // next visit instead of keeping an empty answer for the session.
         GetReferences(context.bibleData, { bookId: book, chapter }).catch(
           (error: unknown) => {
-            // Failing here would take the other providers' results down too.
-            console.warn("Could not load cross-references for Discover", error);
-            return null;
+            if (isNotFoundError(error)) {
+              return null;
+            }
+            throw error;
           }
         ),
         context.bibleData

@@ -53,6 +53,18 @@ const rememberOffered = (): void => {
 };
 
 /**
+ * Makes the offer again on this device, as if it had never been made: for
+ * when what an earlier download saved has been thrown away.
+ */
+export const forgetReferenceDownloadOffer = (): void => {
+  try {
+    window.localStorage.removeItem(PROMPT_ANSWERED_KEY);
+  } catch {
+    // Storage blocked, so the offer was never remembered either.
+  }
+};
+
+/**
  * The translation on screen, when it's one the offer can usefully add.
  *
  * Null when nothing is being read yet, when the device can't store downloads,

@@ -2,6 +2,7 @@ import { signal } from "@preact/signals";
 import type { DiscoverContentResult } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
 import type { Pane } from "@packages/seed-bible/seed-bible/managers/PanesManager";
 import type { CrossReference } from "@packages/references-extension/references/manager/interfaces";
+import { createResponse } from "../seed-bible/managers/testUtils/mockBibleApiData";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../seed-bible/testUtils/mockI18n");
@@ -83,12 +84,20 @@ describe("the references Discover provider", () => {
     ]);
   });
 
-  it("finds nothing, rather than failing, when the references can't load", async () => {
-    // Discover waits on every provider, so a rejection here would take the
-    // other providers' results down with it.
-    get.mockRejectedValue(new Error("offline"));
+  it("finds nothing for a chapter the dataset has no file for", async () => {
+    vi.stubGlobal("fetch", async () => createResponse(null, 404, "Not Found"));
 
     await expect(discover(createFakeState())).resolves.toEqual([]);
+  });
+
+  it("fails when the references can't load, so the next visit asks again", async () => {
+    // An empty answer would be kept for the session, hiding the cards even
+    // after the connection comes back.
+    get.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await expect(discover(createFakeState())).rejects.toThrow(
+      "Failed to fetch"
+    );
   });
 
   it("falls back to book ids when book names can't load", async () => {

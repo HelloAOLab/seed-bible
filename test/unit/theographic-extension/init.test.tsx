@@ -83,6 +83,24 @@ describe("initTheographicExtension", () => {
     expect(deleteDatabase).toHaveBeenCalledWith("seed-bible-theographic");
   });
 
+  it("still installs where the browser blocks storage", () => {
+    vi.stubGlobal("indexedDB", {
+      deleteDatabase: () => {
+        throw new DOMException("Storage blocked", "SecurityError");
+      },
+    });
+
+    try {
+      const discover = install();
+
+      expect(discover.providers.value.map((provider) => provider.id)).toEqual([
+        "theographic",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("takes its types and provider with it when uninstalled", () => {
     const discover = install();
 

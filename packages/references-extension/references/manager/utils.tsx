@@ -1,5 +1,7 @@
-import type { BibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
-import type { ApiRequestOptions } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
+import type {
+  BibleDataManager,
+  DatasetRequestOptions,
+} from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
 import type {
   ChapterId,
   ChapterReferences,
@@ -38,7 +40,7 @@ export type ReferencesSource = Pick<
 export const GetReferences = async (
   data: ReferencesSource,
   props: ChapterId,
-  options?: ApiRequestOptions
+  options?: DatasetRequestOptions
 ): Promise<ChapterReferences> => {
   const { bookId, chapter } = props;
   const response = await data.getDatasetBookChapter(
@@ -381,8 +383,13 @@ export const downloadReferences = async (
       }
 
       try {
-        // The whole dataset would otherwise also stay in memory until reload.
-        await GetReferences(data, chapter, { keepInMemory: false });
+        // Waiting for each save counts a chapter the device couldn't keep as
+        // failed, and keeps the unsaved backlog to one per worker. Not kept in
+        // memory either, or the whole dataset would stay there until reload.
+        await GetReferences(data, chapter, {
+          keepInMemory: false,
+          persist: true,
+        });
         downloaded += 1;
       } catch (error) {
         failed += 1;
