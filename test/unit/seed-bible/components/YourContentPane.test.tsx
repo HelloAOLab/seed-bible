@@ -634,12 +634,9 @@ describe("YourContentPane", () => {
   let onOpenSavedPlaylist: Mock<(save: unknown) => void>;
   let onEditPlaylist: Mock<(playlist: unknown) => void>;
   let onEditAnnotation: Mock<(annotation: unknown) => void>;
-  let onCreatePlaylist: Mock<() => void>;
   let onOpenReadingPlan: Mock<(plan: unknown) => void>;
   let onEditReadingPlan: Mock<(plan: unknown) => void>;
-  let onCreateReadingPlan: Mock<() => void>;
   let onEditCustomization: Mock<(customizationId: string) => void>;
-  let onCreateCustomization: Mock<() => void>;
 
   beforeEach(() => {
     container = document.createElement("div");
@@ -650,12 +647,9 @@ describe("YourContentPane", () => {
     onOpenSavedPlaylist = vi.fn((_save: unknown) => {});
     onEditPlaylist = vi.fn((_playlist: unknown) => {});
     onEditAnnotation = vi.fn((_annotation: unknown) => {});
-    onCreatePlaylist = vi.fn(() => {});
     onOpenReadingPlan = vi.fn((_plan: unknown) => {});
     onEditReadingPlan = vi.fn((_plan: unknown) => {});
-    onCreateReadingPlan = vi.fn(() => {});
     onEditCustomization = vi.fn((_customizationId: string) => {});
-    onCreateCustomization = vi.fn(() => {});
   });
 
   afterEach(() => {
@@ -677,12 +671,10 @@ describe("YourContentPane", () => {
           onOpenSavedPlaylist={onOpenSavedPlaylist}
           onEditPlaylist={onEditPlaylist}
           onEditAnnotation={onEditAnnotation}
-          onCreatePlaylist={onCreatePlaylist}
           onOpenReadingPlan={onOpenReadingPlan}
           onEditReadingPlan={onEditReadingPlan}
-          onCreateReadingPlan={onCreateReadingPlan}
           onEditCustomization={onEditCustomization}
-          onCreateCustomization={onCreateCustomization}
+          onLeaveToCreate={vi.fn()}
         />,
         container
       );
@@ -2480,7 +2472,7 @@ describe("YourContentPane", () => {
     const dropdown = container.querySelector(".sb-content-filters select");
     if (!create || !dropdown) throw new Error("The toolbar did not render.");
     expect(create.querySelector(".sb-button-label")?.textContent).toBe(
-      "Create"
+      "Createexpand_more"
     );
     expect(
       create.compareDocumentPosition(dropdown) &
@@ -2488,12 +2480,14 @@ describe("YourContentPane", () => {
     ).toBeTruthy();
   });
 
-  it("offers Playlist, Reading Plan and Custom Branding from the Create menu", () => {
+  // The same menu as Discover's.
+  it("offers every kind of content from the Create menu", () => {
     const { state } = createState();
     renderPane(state);
     openCreateMenu();
 
     expect(menuItems().map((item) => item.textContent)).toEqual([
+      "edit_noteAnnotation",
       "queue_musicPlaylist",
       "menu_bookReading Plan",
       "paletteCustom Branding",
@@ -2507,51 +2501,9 @@ describe("YourContentPane", () => {
     openCreateMenu();
 
     expect(menuItems().map((item) => item.textContent)).toEqual([
+      "edit_noteAnnotation",
       "queue_musicPlaylist",
     ]);
-  });
-
-  it("starts a new reading plan from the Create menu", () => {
-    const { state } = createState();
-    renderPane(state);
-    openCreateMenu();
-
-    const item = menuItems()[1];
-    if (!item) throw new Error("Reading Plan was not in the menu.");
-    act(() => {
-      item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-
-    expect(onCreateReadingPlan).toHaveBeenCalledTimes(1);
-    expect(onCreatePlaylist).not.toHaveBeenCalled();
-  });
-
-  it("starts new custom branding from the Create menu", () => {
-    const { state } = createState();
-    renderPane(state);
-    openCreateMenu();
-
-    const item = menuItems()[2];
-    if (!item) throw new Error("Custom Branding was not in the menu.");
-    act(() => {
-      item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-
-    expect(onCreateCustomization).toHaveBeenCalledTimes(1);
-  });
-
-  it("starts a new playlist from the Create menu", () => {
-    const { state } = createState();
-    renderPane(state);
-    openCreateMenu();
-
-    const item = menuItems()[0];
-    if (!item) throw new Error("The Create menu had no items.");
-    act(() => {
-      item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-
-    expect(onCreatePlaylist).toHaveBeenCalledTimes(1);
   });
 
   it("edits a playlist from its options menu", () => {
@@ -3219,12 +3171,10 @@ describe("YourContentPane save options", () => {
           onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
-          onCreatePlaylist={vi.fn()}
           onOpenReadingPlan={vi.fn()}
           onEditReadingPlan={vi.fn()}
-          onCreateReadingPlan={vi.fn()}
           onEditCustomization={vi.fn()}
-          onCreateCustomization={vi.fn()}
+          onLeaveToCreate={vi.fn()}
         />,
         container
       );
@@ -3320,12 +3270,10 @@ describe("YourContentPane save options", () => {
           onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
-          onCreatePlaylist={vi.fn()}
           onOpenReadingPlan={vi.fn()}
           onEditReadingPlan={vi.fn()}
-          onCreateReadingPlan={vi.fn()}
           onEditCustomization={vi.fn()}
-          onCreateCustomization={vi.fn()}
+          onLeaveToCreate={vi.fn()}
         />,
         container
       );
@@ -3374,12 +3322,10 @@ describe("YourContentPane save options", () => {
           onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
-          onCreatePlaylist={vi.fn()}
           onOpenReadingPlan={vi.fn()}
           onEditReadingPlan={vi.fn()}
-          onCreateReadingPlan={vi.fn()}
           onEditCustomization={vi.fn()}
-          onCreateCustomization={vi.fn()}
+          onLeaveToCreate={vi.fn()}
         />,
         container
       );
@@ -3421,12 +3367,10 @@ describe("YourContentPane clearing a highlight", () => {
           onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
-          onCreatePlaylist={vi.fn()}
           onOpenReadingPlan={vi.fn()}
           onEditReadingPlan={vi.fn()}
-          onCreateReadingPlan={vi.fn()}
           onEditCustomization={vi.fn()}
-          onCreateCustomization={vi.fn()}
+          onLeaveToCreate={vi.fn()}
         />,
         container
       );
@@ -3518,12 +3462,10 @@ describe("YourContentPane clearing a highlight", () => {
           onOpenSavedPlaylist={vi.fn()}
           onEditPlaylist={vi.fn()}
           onEditAnnotation={vi.fn()}
-          onCreatePlaylist={vi.fn()}
           onOpenReadingPlan={vi.fn()}
           onEditReadingPlan={vi.fn()}
-          onCreateReadingPlan={vi.fn()}
           onEditCustomization={vi.fn()}
-          onCreateCustomization={vi.fn()}
+          onLeaveToCreate={vi.fn()}
         />,
         container
       );

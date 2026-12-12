@@ -25,17 +25,13 @@ import {
 } from "./FriendPlaylistsSection";
 import { MaterialIcon } from "../icons";
 import { Spinner } from "../Spinner/Spinner";
-import {
-  ContextMenuWithButton,
-  ContextMenuItem,
-} from "../ContextMenu/ContextMenu";
+import { CreateMenu } from "../CreateMenu/CreateMenu";
 import { translateTitle } from "../../app/utils";
 import {
   findScrollContainer,
   readBottomChromeCover,
   readBottomChromeInset,
 } from "../BibleReader/readerViewport";
-import { Button } from "../Button/Button";
 import { FilterPills } from "../FilterPills/FilterPills";
 
 type FilterKey =
@@ -164,40 +160,6 @@ function usePanelViewportMeasures() {
       window.removeEventListener("resize", scheduleMeasure);
     };
   }, []);
-}
-
-/**
- * The full panel's "+ Create" button: a menu offering a new annotation or a
- * new playlist. Looks the same as the compact panel's button, which only
- * creates annotations.
- */
-function DiscoverCreateMenu(props: { state: SeedBibleState }) {
-  const { annotations, playlists } = props.state;
-  const { t } = useI18n();
-
-  return (
-    <ContextMenuWithButton
-      buttonClassName="sb-dcp-create-btn"
-      trigger={(menu) => (
-        <Button {...menu} variant="primary" size="sm" shape="pill" icon="add">
-          {t("create-playlist", { defaultValue: "Create" })}
-        </Button>
-      )}
-    >
-      <ContextMenuItem onClick={() => void annotations.createNewAnnotation()}>
-        <MaterialIcon className="sb-context-menu-item-icon">
-          edit_note
-        </MaterialIcon>
-        {t("create-annotation-menu-item", { defaultValue: "Annotation" })}
-      </ContextMenuItem>
-      <ContextMenuItem onClick={() => void playlists.createNewPlaylist()}>
-        <MaterialIcon className="sb-context-menu-item-icon">
-          queue_music
-        </MaterialIcon>
-        {t("create-playlist-menu-item", { defaultValue: "Playlist" })}
-      </ContextMenuItem>
-    </ContextMenuWithButton>
-  );
 }
 
 type DiscoverPanelVariant = "full" | "compact";
@@ -343,14 +305,13 @@ function SharedSessionHint(props: { onDismiss: () => void }) {
  *   scripture text or below it (the "discover-content-panel" quick tool picks
  *   which). Hides itself entirely when there's no tab or nothing to show for
  *   the chapter, and omits the notes section when the chapter has no notes and
- *   nothing waiting to sync. Its "+ Create" button creates an annotation.
+ *   nothing waiting to sync.
  * - `full`: the Discover side pane's main view (see DiscoverPane). The pane is
  *   opened without its own header, so this one carries the close button and
  *   always renders: without a tab it shows a hint to select one, and for a
  *   chapter with nothing to show, the empty notes section's "Create a note"
  *   prompt stands in as the empty state. Adds friends' playlists (with their
- *   own chip), and its "+ Create" button offers a playlist as well as an
- *   annotation.
+ *   own chip).
  */
 export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   const { state, variant } = props;
@@ -411,6 +372,15 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
     if (slot) state.app.selectSlot(slot.id);
   };
 
+  // The full panel is a side pane, which the reading plans and Custom
+  // Branding editors replace, so backing out of them has to open it again.
+  // The compact panel is part of the reader and comes back by itself.
+  const reopenDiscoverPane = () => {
+    if (!state.discover.view.peek()) {
+      state.app.openDiscover();
+    }
+  };
+
   const panel = (content: ComponentChildren) => {
     const body = (
       <div
@@ -438,22 +408,12 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
             </>
           }
           actions={
-            props.variant === "full" ? (
-              <DiscoverCreateMenu state={state} />
-            ) : (
-              <Button
-                variant="primary"
-                size="sm"
-                shape="pill"
-                icon="add"
-                className="sb-dcp-create-btn"
-                onClick={() => void state.annotations.createNewAnnotation()}
-              >
-                {t("create-playlist", {
-                  defaultValue: "Create",
-                })}
-              </Button>
-            )
+            <CreateMenu
+              state={state}
+              className="sb-dcp-create-btn"
+              returnTo={variant === "full" ? reopenDiscoverPane : undefined}
+              inDiscoverPane={variant === "full"}
+            />
           }
           onClose={props.variant === "full" ? props.onClose : undefined}
         />

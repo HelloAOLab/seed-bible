@@ -69,6 +69,7 @@ import {
   publishedExtensionText,
 } from "./PublishedExtensions";
 import { CustomizationCard } from "../CustomizationEditPane/CustomizationCard";
+import { CreateMenu } from "../CreateMenu/CreateMenu";
 import "./YourContentPane.css";
 import { Button } from "../Button/Button";
 
@@ -94,8 +95,6 @@ export interface YourContentScreenProps {
   onEditPlaylist: (playlist: Playlist) => void;
   /** Opens an annotation in the editor and leaves this screen. */
   onEditAnnotation: (annotation: Annotation) => void;
-  /** Opens a new, empty playlist in the editor and leaves this screen. */
-  onCreatePlaylist: () => void;
   /**
    * Opens a reading plan in the plans pane and leaves this screen. A draft
    * has nothing to read yet, so the caller is expected to open it where the
@@ -104,12 +103,10 @@ export interface YourContentScreenProps {
   onOpenReadingPlan: (plan: ReadingPlanMetadata) => void;
   /** Opens a reading plan in the plan editor and leaves this screen. */
   onEditReadingPlan: (plan: ReadingPlanMetadata) => void;
-  /** Opens the plan editor on a new reading plan and leaves this screen. */
-  onCreateReadingPlan: () => void;
   /** Opens a customization in its editor and leaves this screen. */
   onEditCustomization: (customizationId: string) => void;
-  /** Creates a new customization, opens it in the editor and leaves this screen. */
-  onCreateCustomization: () => void;
+  /** Leaves this screen, so a new item picked from "+ Create" opens in view. */
+  onLeaveToCreate: () => void;
 }
 
 /** Pane header title. A component so it can call `useI18n`. */
@@ -1301,49 +1298,13 @@ export function YourContentPane(props: YourContentScreenProps) {
         />
 
         <div className="sb-content-toolbar">
-          <ContextMenuWithButton
-            buttonClassName="sb-content-create"
-            trigger={(menu) => (
-              <Button
-                {...menu}
-                variant="primary"
-                size="sm"
-                shape="pill"
-                icon="add"
-              >
-                {t("create-playlist", { defaultValue: "Create" })}
-              </Button>
-            )}
-          >
-            <ContextMenuItem onClick={props.onCreatePlaylist}>
-              <MaterialIcon className="sb-context-menu-item-icon">
-                queue_music
-              </MaterialIcon>
-              {t("create-playlist-menu-item", { defaultValue: "Playlist" })}
-            </ContextMenuItem>
-            {/* Both save to the user's account, so a signed-out user can't
-                keep what they make. */}
-            {userId ? (
-              <ContextMenuItem onClick={props.onCreateReadingPlan}>
-                <MaterialIcon className="sb-context-menu-item-icon">
-                  menu_book
-                </MaterialIcon>
-                {t("create-reading-plan-menu-item", {
-                  defaultValue: "Reading Plan",
-                })}
-              </ContextMenuItem>
-            ) : null}
-            {userId ? (
-              <ContextMenuItem onClick={props.onCreateCustomization}>
-                <MaterialIcon className="sb-context-menu-item-icon">
-                  palette
-                </MaterialIcon>
-                {t("create-custom-branding-menu-item", {
-                  defaultValue: "Custom Branding",
-                })}
-              </ContextMenuItem>
-            ) : null}
-          </ContextMenuWithButton>
+          {/* Outside the chip strip so it stays put while the chips scroll. */}
+          <CreateMenu
+            state={state}
+            className="sb-content-create"
+            leave={props.onLeaveToCreate}
+            returnTo={state.openYourContent}
+          />
 
           <span className="sb-content-toolbar-divider" aria-hidden="true" />
 

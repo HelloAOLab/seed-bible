@@ -359,7 +359,11 @@ export function ReadingPlansPaneLeading(props: {
   );
 }
 
-/** Pane header actions: the new-plan button, offered from the list. */
+/**
+ * Pane header actions: the new-plan button, offered from the list. It starts a
+ * plan straight away, so it says "+ New plan" rather than "+ Create", which
+ * opens a menu of every kind of content.
+ */
 export function ReadingPlansPaneActions(props: {
   readingPlans: ReadingPlansManager;
 }) {
@@ -375,12 +379,11 @@ export function ReadingPlansPaneActions(props: {
       icon="add"
       className="sb-reading-plans-create"
       onClick={() => openPlanCreate(props.readingPlans)}
-      aria-label={t("create-reading-plan", {
-        defaultValue: "Create reading plan",
-      })}
+      // No `aria-label`: the visible "New plan" has to be in the button's
+      // name, so voice control can find it by what it says.
       title={t("create-reading-plan", { defaultValue: "Create reading plan" })}
     >
-      {t("create-menu", { defaultValue: "Create" })}
+      {t("new-reading-plan-button", { defaultValue: "New plan" })}
     </Button>
   );
 }
