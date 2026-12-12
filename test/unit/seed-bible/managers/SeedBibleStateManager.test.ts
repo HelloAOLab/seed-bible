@@ -222,11 +222,17 @@ vi.mock(
   })
 );
 
-vi.mock("@packages/seed-bible/seed-bible/managers/SearchManager", () => ({
-  createSearchManager: vi.fn().mockReturnValue({
-    searchVerses: vi.fn(),
-  }),
-}));
+vi.mock(
+  "@packages/seed-bible/seed-bible/managers/SearchManager",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@packages/seed-bible/seed-bible/managers/SearchManager")
+    >()),
+    createSearchManager: vi.fn().mockReturnValue({
+      searchVerses: vi.fn(),
+    }),
+  })
+);
 
 let logSpy: Mock;
 
