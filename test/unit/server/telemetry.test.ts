@@ -342,10 +342,11 @@ describe("with telemetry enabled", () => {
     }
   });
 
-  it("counts cache hits and misses separately", async () => {
-    recordCacheLookup("pointer", true);
-    recordCacheLookup("pointer", true);
-    recordCacheLookup("pointer", false);
+  it("counts cache hits, stale answers and misses separately", async () => {
+    recordCacheLookup("pointer", "hit");
+    recordCacheLookup("pointer", "hit");
+    recordCacheLookup("pointer", "stale");
+    recordCacheLookup("pointer", "miss");
 
     await telemetry.forceFlush();
     const lookups = metricsExporter
@@ -361,6 +362,7 @@ describe("with telemetry enabled", () => {
       ])
     );
     expect(byResult["pointer:hit"]).toBe(2);
+    expect(byResult["pointer:stale"]).toBe(1);
     expect(byResult["pointer:miss"]).toBe(1);
   });
 

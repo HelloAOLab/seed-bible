@@ -5,11 +5,12 @@ import { parsePassages } from "../../managers/customContent/passages";
 import type { ContentItem } from "../../managers/customContent/schema";
 
 /** Where an item came from: an import of each kind, or the item form. */
-export type ItemSource = "site" | "playlist" | "links" | "manual";
+export type ItemSource = "site" | "playlist" | "feed" | "links" | "manual";
 
 export const ITEM_SOURCES: readonly ItemSource[] = [
   "site",
   "playlist",
+  "feed",
   "links",
   "manual",
 ];

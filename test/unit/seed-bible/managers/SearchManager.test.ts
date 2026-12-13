@@ -257,3 +257,107 @@ describe("matchBookReferences", () => {
     expect(matches).toHaveLength(2);
   });
 });
+
+describe("createBibleSearchProviders", () => {
+  type Module =
+    typeof import("@packages/seed-bible/seed-bible/managers/SearchManager");
+  let createBibleSearchProviders: Module["createBibleSearchProviders"];
+  let createDiscoverManager: typeof import("@packages/seed-bible/seed-bible/managers/DiscoverManager").createDiscoverManager;
+
+  beforeAll(async () => {
+    ({ createBibleSearchProviders, createSearchManager } =
+      await import("@packages/seed-bible/seed-bible/managers/SearchManager"));
+    ({ createDiscoverManager } =
+      await import("@packages/seed-bible/seed-bible/managers/DiscoverManager"));
+  });
+
+  beforeEach(async () => {
+    (await getTypesenseMock()).search.mockReset();
+  });
+
+  const genesis = {
+    id: "GEN",
+    name: "Genesis",
+    commonName: "Genesis",
+    title: null,
+    order: 1,
+    firstChapterNumber: 1,
+    lastChapterNumber: 50,
+    numberOfChapters: 50,
+    firstChapterApiLink: "",
+    lastChapterApiLink: "",
+    totalNumberOfVerses: 0,
+  };
+
+  /** Searches through a DiscoverManager holding just the built-in providers. */
+  async function searchAll(query: string, signal?: AbortSignal) {
+    const discover = createDiscoverManager({
+      modals: { openModal: vi.fn() },
+    });
+    for (const provider of createBibleSearchProviders({
+      search: createSearchManager(),
+      getTranslationBooks: async () =>
+        ({ translation: {}, books: [genesis] }) as never,
+    })) {
+      discover.registerDiscoverProvider(provider);
+    }
+    const results = [];
+    for await (const answer of discover.search({
+      query,
+      translationId: "BSB",
+      language: "eng",
+      signal: signal ?? new AbortController().signal,
+    })) {
+      results.push(...answer.results);
+    }
+    return results;
+  }
+
+  it("finds books with the chapter that was typed, and verses from the index", async () => {
+    const typesense = await getTypesenseMock();
+    typesense.search.mockResolvedValue({
+      hits: [
+        {
+          document: {
+            id: "BSB-GEN-2-3",
+            translation: "BSB",
+            book: "GEN",
+            chapter: 2,
+            verse: 3,
+            text: "Then God blessed the seventh day",
+            reference: "Genesis 2:3",
+          },
+        },
+      ],
+    });
+
+    const results = await searchAll("gen 2");
+
+    expect(results).toContainEqual({
+      type: "book",
+      translationId: "BSB",
+      book: "GEN",
+      name: "Genesis",
+      chapter: 2,
+    });
+    expect(results).toContainEqual({
+      type: "verse",
+      translationId: "BSB",
+      reference: { book: "GEN", chapter: 2, verse: 3 },
+      label: "Genesis 2:3",
+      text: "Then God blessed the seventh day",
+    });
+  });
+
+  it("cancels the verse request along with the search", async () => {
+    const typesense = await getTypesenseMock();
+    typesense.search.mockResolvedValue({ hits: [] });
+    const controller = new AbortController();
+
+    await searchAll("light", controller.signal);
+
+    expect(typesense.search).toHaveBeenCalledWith(expect.anything(), {
+      abortSignal: controller.signal,
+    });
+  });
+});

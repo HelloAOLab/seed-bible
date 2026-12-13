@@ -42,7 +42,9 @@ export interface JobRow {
   finished_at: number | null;
   /** When the import last started a link. */
   active_at: number | null;
-  kind: "links" | "site";
+  kind: "links" | "site" | "feed";
+  /** The followed feed a feed import belongs to. */
+  feed_id: string | null;
   /** JSON {@link SiteJobDetails}, for a website import. */
   site: string | null;
   capped: number;
@@ -70,6 +72,8 @@ export interface ItemRow {
   error: string | null;
   /** When a link waiting after a passing failure may be tried again. */
   retry_at: number | null;
+  /** JSON chapter keys, for an item saved as published. */
+  publish_keys: string | null;
 }
 
 export interface NewImportItem {
@@ -103,15 +107,16 @@ export async function createJob(
     | "kind"
     | "site"
     | "capped"
-  >,
+    | "feed_id"
+  > & { feed_id?: string },
   items: readonly NewImportItem[]
 ): Promise<void> {
   await db
     .prepare(
       `INSERT INTO import_jobs
          (id, user_id, content_record_name, status, session_key_enc, default_author,
-          total, skipped, created_at, updated_at, expires_at)
-       VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?)`
+          total, skipped, created_at, updated_at, expires_at, kind, feed_id)
+       VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       job.id,
@@ -123,7 +128,9 @@ export async function createJob(
       job.skipped,
       job.created_at,
       job.created_at,
-      job.expires_at
+      job.expires_at,
+      job.feed_id ? "feed" : "links",
+      job.feed_id ?? null
     )
     .run();
 
@@ -173,7 +180,7 @@ export function findActiveJob(
   return db
     .prepare(
       `SELECT * FROM import_jobs
-       WHERE content_record_name = ?
+       WHERE content_record_name = ? AND feed_id IS NULL
          AND status IN ('listing', 'awaiting_pick', 'running', 'paused_signin')`
     )
     .bind(contentRecordName)
@@ -288,16 +295,21 @@ export async function settleItem(
   db: D1Database,
   jobId: string,
   itemId: string,
-  outcome: { state: "done" } | { state: "failed"; error: string }
+  outcome:
+    | { state: "done"; publishKeys?: readonly string[] }
+    | { state: "failed"; error: string }
 ): Promise<void> {
   await db
     .prepare(
-      `UPDATE import_items SET state = ?, lease_until = NULL, error = ?
+      `UPDATE import_items SET state = ?, lease_until = NULL, error = ?, publish_keys = ?
        WHERE job_id = ? AND item_id = ?`
     )
     .bind(
       outcome.state,
       outcome.state === "failed" ? outcome.error : null,
+      outcome.state === "done" && outcome.publishKeys?.length
+        ? JSON.stringify(outcome.publishKeys)
+        : null,
       jobId,
       itemId
     )

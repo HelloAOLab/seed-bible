@@ -59,8 +59,15 @@ export interface ContentServiceOptions {
   importService?: { client: ContentImportService; sessionKey: string };
 }
 
-/** Items saved at once by a change to many of them. */
-const PARALLEL_ITEM_WRITES = 6;
+/** Items read or saved at once by a change to many of them. */
+const PARALLEL_ITEM_REQUESTS = 6;
+
+/**
+ * Most items read one by one. The records server lists a library a short
+ * page at a time, one page after another, so for a few items asking for
+ * each (several at once) is much quicker; past this, listing wins.
+ */
+const MAX_ITEMS_READ_BY_ID = 50;
 
 async function inParallel<T, R>(
   values: readonly T[],
@@ -79,6 +86,38 @@ async function inParallel<T, R>(
     Array.from({ length: Math.min(limit, values.length) }, lane)
   );
   return results;
+}
+
+/**
+ * Runs `run` on every item, several at once. One that fails doesn't stop the
+ * others (those already running would carry on regardless): it's returned
+ * under `failed`, with why.
+ */
+async function eachItem(
+  items: readonly ContentItem[],
+  run: (item: ContentItem) => Promise<void>
+): Promise<{
+  done: ContentItem[];
+  failed: { item: ContentItem; error: unknown }[];
+}> {
+  const results = await inParallel(
+    items,
+    PARALLEL_ITEM_REQUESTS,
+    async (item) => {
+      try {
+        await run(item);
+        return { item };
+      } catch (error) {
+        return { item, error: error ?? new Error("Something went wrong.") };
+      }
+    }
+  );
+  return {
+    done: results.filter((r) => !("error" in r)).map((r) => r.item),
+    failed: results.flatMap((r) =>
+      "error" in r ? [{ item: r.item, error: r.error }] : []
+    ),
+  };
 }
 
 function cleanText(value: string | undefined, max: number): string | undefined {
@@ -267,6 +306,40 @@ export class ContentService {
     return items.sort((a, b) => b.createdAt - a.createdAt);
   }
 
+  /**
+   * The items a change to `ids` needs. With the import service, publishing
+   * reads the library itself, so only those items are read; without it,
+   * publishing here needs every item, so the whole library is. Ids that
+   * aren't in the library are left out.
+   */
+  async loadItemsFor(
+    recordName: string,
+    ids: readonly string[]
+  ): Promise<ContentItem[]> {
+    const unique = [...new Set(ids)];
+    if (!this.importService || unique.length > MAX_ITEMS_READ_BY_ID) {
+      return this.loadItems(recordName);
+    }
+    const read = await inParallel(unique, PARALLEL_ITEM_REQUESTS, (id) =>
+      this.loadItem(recordName, id)
+    );
+    return read.filter((item): item is ContentItem => item !== null);
+  }
+
+  /** One item, or null when the library has none with this id. */
+  async loadItem(recordName: string, id: string): Promise<ContentItem | null> {
+    const result = await this.client.getData(
+      recordName,
+      contentItemAddress(id)
+    );
+    if (!result.success) {
+      if (result.errorCode === "data_not_found") return null;
+      fail(result, "read the content library");
+    }
+    const parsed = storedContentItemSchema.safeParse(result.data);
+    return parsed.success ? parsed.data : null;
+  }
+
   async chapterIndex(recordName: string): Promise<ContentChapterIndex> {
     try {
       return await readChapterIndex(this.store, recordName);
@@ -275,11 +348,15 @@ export class ContentService {
     }
   }
 
+  /** Saves `items`; those that couldn't be saved are under `failed`. */
   async writeItems(
     recordName: string,
     items: readonly ContentItem[]
-  ): Promise<void> {
-    await inParallel(items, PARALLEL_ITEM_WRITES, async (item) => {
+  ): Promise<{
+    saved: ContentItem[];
+    failed: { item: ContentItem; error: unknown }[];
+  }> {
+    const { done, failed } = await eachItem(items, async (item) => {
       const parsed = storedContentItemSchema.safeParse(item);
       if (!parsed.success) {
         throw new SeedBibleError(
@@ -299,21 +376,34 @@ export class ContentService {
         `save "${item.title || item.url}"`
       );
     });
+    return { saved: done, failed };
   }
 
-  async eraseItem(recordName: string, itemId: string): Promise<void> {
-    const erased = await this.client.eraseData(
-      recordName,
-      contentItemAddress(itemId)
-    );
-    if (!erased.success && erased.errorCode !== "data_not_found") {
-      fail(erased, "delete the item");
-    }
+  /** Deletes `items`; those that couldn't be deleted are under `failed`. */
+  async eraseItems(
+    recordName: string,
+    items: readonly ContentItem[]
+  ): Promise<{
+    erased: ContentItem[];
+    failed: { item: ContentItem; error: unknown }[];
+  }> {
+    const { done, failed } = await eachItem(items, async (item) => {
+      const erased = await this.client.eraseData(
+        recordName,
+        contentItemAddress(item.id)
+      );
+      if (!erased.success && erased.errorCode !== "data_not_found") {
+        fail(erased, `delete "${item.title || item.url}"`);
+      }
+    });
+    return { erased: done, failed };
   }
 
   /**
-   * Rebuilds the chapters readers see. `items` is every item in the
-   * library as it is now; `changes` the items before and after this edit.
+   * Rebuilds the chapters readers see. `changes` are the items before and
+   * after this edit. `items` is every item in the library as it is now; it's
+   * only read when publishing here, without the import service, so with the
+   * service it may hold just the changed ones (see {@link loadItemsFor}).
    */
   async publish(
     library: OpenLibrary,
