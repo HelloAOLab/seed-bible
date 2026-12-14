@@ -63,6 +63,35 @@ describe("getVerseOfTheDay()", () => {
       if (url === `${apiBase}/d/verse-of-the-day/verses.json`) {
         return new Response(JSON.stringify({ verses }));
       }
+      // A New Testament, so it has none of the verses' books.
+      if (url === `${apiBase}/available_translations.json`) {
+        return Response.json({
+          translations: [
+            {
+              id: "jpn_loc",
+              name: "新改訳新約聖書(1965年版)",
+              englishName: "New Japanese NT",
+              language: "jpn",
+              languageEnglishName: "Japanese",
+              textDirection: "ltr",
+              numberOfBooks: 27,
+            },
+          ],
+        });
+      }
+      if (url === `${apiBase}/jpn_loc/books.json`) {
+        return Response.json({
+          books: [
+            {
+              id: "MAT",
+              name: "マタイの福音書",
+              commonName: "マタイの福音書",
+              numberOfChapters: 28,
+              firstChapterNumber: 1,
+            },
+          ],
+        });
+      }
       const m = /\/BSB\/([A-Z0-9]+)\/(\d+)\.simple\.json$/.exec(url);
       const content = m && chapters[`${m[1]}/${m[2]}`];
       return content
@@ -86,7 +115,10 @@ describe("getVerseOfTheDay()", () => {
 
   it("should get a single verse with its text and categories", async () => {
     const date = dateFor(verses[0]!);
-    const result = await getVerseOfTheDay(apiBase, { date });
+    const result = await getVerseOfTheDay(apiBase, {
+      translation: "BSB",
+      date,
+    });
 
     expect(result).toEqual({
       date,
@@ -95,7 +127,8 @@ describe("getVerseOfTheDay()", () => {
       text: "A joyful heart is good medicine, but a broken spirit dries up the bones.",
       categories: ["joy"],
       url: `${apiBase}/BSB/PRO/17.json`,
-      seedBibleUrl: "https://seedbible.org/BSB/PRO/17",
+      seedBibleUrl:
+        "https://seedbible.org/?translation=BSB&book=PRO&chapter=17&verse=22",
       metadata: {
         translation: "BSB",
         book: "PRO",
@@ -146,12 +179,14 @@ describe("getVerseOfTheDay()", () => {
     });
 
     const christmas = await getVerseOfTheDay(apiBase, {
+      translation: "BSB",
       date: "2926-12-25",
     });
     expect(christmas.title).toBe("PRO 17:17 (BSB)");
     expect(christmas.holiday).toBe("Christmas");
 
     const otherDay = await getVerseOfTheDay(apiBase, {
+      translation: "BSB",
       date: "2926-12-26",
     });
     expect(otherDay.holiday).toBeUndefined();
@@ -160,6 +195,7 @@ describe("getVerseOfTheDay()", () => {
 
   it("should number the verses of a passage", async () => {
     const result = await getVerseOfTheDay(apiBase, {
+      translation: "BSB",
       date: dateFor(verses[1]!),
     });
 
@@ -167,10 +203,14 @@ describe("getVerseOfTheDay()", () => {
     expect(result.text).toBe(
       "5. Trust in the LORD with all your heart,\n6. in all your ways acknowledge Him,"
     );
+    expect(result.seedBibleUrl).toBe(
+      "https://seedbible.org/?translation=BSB&book=PRO&chapter=3&verse=5-6"
+    );
   });
 
   it("should explain when the verse is missing from the translation", async () => {
     const result = await getVerseOfTheDay(apiBase, {
+      translation: "BSB",
       date: dateFor(verses[2]!),
     });
 
@@ -181,8 +221,53 @@ describe("getVerseOfTheDay()", () => {
     );
   });
 
+  it("says when the translation doesn’t have the verse’s book", async () => {
+    const result = await getVerseOfTheDay(apiBase, {
+      translation: "jpn_loc",
+      date: dateFor(verses[0]!),
+    });
+
+    expect(result.title).toBe("PRO 17:22 (jpn_loc)");
+    expect(result.text).toBeNull();
+    expect(result.note).toBe(
+      'jpn_loc does not include Proverbs. To read it, find another Japanese translation with listTranslations(language: "jpn") and pass its id as translation.'
+    );
+    expect(result).not.toHaveProperty("url");
+    expect(result).not.toHaveProperty("seedBibleUrl");
+  });
+
+  it("still says the translation lacks the book when the translation list can’t be downloaded", async () => {
+    const serve = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith("/available_translations.json")
+        ? new Response("Unavailable", { status: 503 })
+        : serve(url)
+    );
+
+    const result = await getVerseOfTheDay(apiBase, {
+      translation: "jpn_loc",
+      date: dateFor(verses[0]!),
+    });
+
+    expect(result.title).toBe("PRO 17:22 (jpn_loc)");
+    expect(result.text).toBeNull();
+    expect(result.note).toBe("jpn_loc does not include Proverbs.");
+    expect(result).not.toHaveProperty("url");
+    expect(result).not.toHaveProperty("seedBibleUrl");
+  });
+
+  it("reports the chapter's error when the book list can't be read either", async () => {
+    await expect(
+      getVerseOfTheDay(apiBase, {
+        translation: "XYZ",
+        date: dateFor(verses[0]!),
+      })
+    ).rejects.toThrow("chapter request failed: 404");
+  });
+
   it("should only pick verses from the given category", async () => {
     const result = await getVerseOfTheDay(apiBase, {
+      translation: "BSB",
       date: "2926-01-01",
       category: "faith",
     });
@@ -192,7 +277,11 @@ describe("getVerseOfTheDay()", () => {
 
   it("should list the categories when the category is unknown", async () => {
     await expect(
-      getVerseOfTheDay(apiBase, { date: "2926-01-01", category: "nope" })
+      getVerseOfTheDay(apiBase, {
+        translation: "BSB",
+        date: "2926-01-01",
+        category: "nope",
+      })
     ).rejects.toThrow(
       'Unknown category "nope". Use one of: faith, gratitude, guidance, joy.'
     );
@@ -200,14 +289,14 @@ describe("getVerseOfTheDay()", () => {
 
   it("should reject an invalid date without downloading anything", async () => {
     await expect(
-      getVerseOfTheDay(apiBase, { date: "2926-02-30" })
+      getVerseOfTheDay(apiBase, { translation: "BSB", date: "2926-02-30" })
     ).rejects.toThrow("Invalid date");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("should download the verse list once", async () => {
-    await getVerseOfTheDay(apiBase, { date: "2926-01-01" });
-    await getVerseOfTheDay(apiBase, { date: "2926-01-02" });
+    await getVerseOfTheDay(apiBase, { translation: "BSB", date: "2926-01-01" });
+    await getVerseOfTheDay(apiBase, { translation: "BSB", date: "2926-01-02" });
     const listRequests = fetchMock.mock.calls.filter(([url]) =>
       url.endsWith("/verses.json")
     );

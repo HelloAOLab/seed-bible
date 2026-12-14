@@ -376,6 +376,12 @@ describe("CustomizationsManager", () => {
               email: "not an email",
               phone: "(555) 014-2290",
               address: "412 River Road",
+              officeHours: "x".repeat(201),
+              services: [
+                { name: "Sunday worship", time: "Sundays, 10:30 AM" },
+                { name: "No time" },
+                42,
+              ],
             },
             createdAt: 1,
             updatedAt: 1,
@@ -391,6 +397,7 @@ describe("CustomizationsManager", () => {
       links: [{ label: "Good", url: "https://example.org/" }],
       phone: "(555) 014-2290",
       address: "412 River Road",
+      services: [{ name: "Sunday worship", time: "Sundays, 10:30 AM" }],
     });
   });
 

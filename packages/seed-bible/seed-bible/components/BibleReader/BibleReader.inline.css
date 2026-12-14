@@ -850,32 +850,44 @@
      dropping it mashes them together ("...had your fill.²Do not work..."). It
      has no bearing on the numbers-off case this fix is about: no number is
      rendered then, which is why the space is inserted in the markup instead
-     (see `needsVerseSpacing` in BibleReader.tsx). */
+     (see `needsVerseSpacing` in BibleReader.tsx).
+     The trailing gutter is also where a note's outline is drawn (see
+     `.sb-verse-number-annotated`), so it has to be wide enough to leave a
+     visible gap between that outline and the verse's first word. It's the
+     same with or without a note, so notes loading doesn't move the text. */
   margin-inline-start: 0.625em;
-  margin-inline-end: 0.3125em;
+  margin-inline-end: 0.55em;
   color: inherit;
   opacity: 0.7;
 }
 
-/* Notes load after the chapter is on screen, so this must not change how much
-   room the number takes: the 3px of border + padding on each side comes
-   straight back out of the margins, which keeps the lines from re-wrapping.
-   The margins can go negative at the smallest reader sizes; that lets the box
-   overlap its neighbours by under a pixel rather than push the text. */
+/* Notes load after the chapter is on screen, so the outline must not change
+   how much room the number takes, or lines would re-wrap under the reader.
+   It's drawn as an overlay that sits in the number's margins, and the number
+   keeps exactly the margins of a plain one (prose and poetry alike).
+   Clicks on the overlay reach the number, so the whole outline opens the
+   note.
+   2px out is the least that clears the tops of the digits. The 5px corners
+   are the selection flare's 3px corners grown by those 2px, so the two
+   curves stay parallel when a flare runs on a number with a note. */
 .sb-verse-number-annotated {
-  border: 1px solid var(--sb-verse-font-color);
-  /* stylelint-disable-next-line seed-bible/use-design-tokens -- reader box, sized in px on purpose (see above) */
-  border-radius: 4px;
-  padding: 2px;
-  margin-inline-start: calc(0.625em - 3px);
-  margin-inline-end: calc(0.3125em - 3px);
   cursor: pointer;
 }
 
-/* Poetry lines pull the number into the gutter with a more specific rule
-   (`.sb-verse-line .sb-verse-number`), which would otherwise win. */
-.sb-verse-line .sb-verse-number-annotated {
-  margin-inline-start: calc(-1.2em - 3px);
+.sb-verse-number-annotated::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 1px solid var(--sb-verse-font-color);
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- reader box, sized in px to match the px inset */
+  border-radius: 4px;
+}
+
+/* The focus ring is drawn around the number's own box, which the outline
+   sits 2px outside of; push it clear so the two don't draw over each
+   other. */
+.sb-verse-number-annotated:focus-visible {
+  outline-offset: 3px;
 }
 
 .sb-verse-annotation-icon {

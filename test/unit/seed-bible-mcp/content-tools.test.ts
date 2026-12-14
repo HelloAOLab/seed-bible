@@ -100,6 +100,53 @@ function seedLibrary() {
 
 const chapter = (key: string) => records.get(LIBRARY, `ch.${key}`) as any;
 
+/**
+ * `base`, except saving or deleting the items with these ids fails, the way
+ * CasualOS answers when it's asked too often.
+ */
+function writesFailFor(base: typeof fetch, ...itemIds: string[]): typeof fetch {
+  return async (input, init) => {
+    if (typeof init?.body === "string" && init.body.includes('"item.')) {
+      const { procedure, input: args } = JSON.parse(init.body);
+      if (
+        (procedure === "recordData" || procedure === "eraseData") &&
+        itemIds.some((id) => args.address === `item.${id}`)
+      ) {
+        return Response.json({
+          success: false,
+          errorCode: "rate_limit_exceeded",
+          errorMessage: "Too many requests.",
+        });
+      }
+    }
+    return base(input, init);
+  };
+}
+
+/**
+ * How the MCP server read items since call `since`, before it first wrote
+ * to the library: listing the whole library, or getting items one by one.
+ * (With the import service, the service lists the library after that.)
+ */
+function itemReadsBeforeWriting(since: number) {
+  const calls = records.calls.slice(since);
+  const firstWrite = calls.findIndex(
+    (c) => c.procedure === "recordData" || c.procedure === "eraseData"
+  );
+  const reads = calls.slice(0, firstWrite);
+  return {
+    listings: reads.filter(
+      (c) =>
+        c.procedure === "listData" && c.input.marker === CONTENT_ITEM_MARKER
+    ).length,
+    gets: reads
+      .filter(
+        (c) => c.procedure === "getData" && c.input.address.startsWith("item.")
+      )
+      .map((c) => c.input.address as string),
+  };
+}
+
 beforeEach(async () => {
   records = new FakeRecordsServer();
   records.addStudio("studio_a", { [USER]: "admin" }, "Grace");
@@ -293,6 +340,173 @@ describe("adding and publishing content", () => {
     ).toContain("needs at least one passage");
   });
 
+  it("changes many items in one call, saving the ones it can", async () => {
+    const { items } = await callTool("addContentFromLinks", {
+      branding: "c_lib",
+      links: ["a", "b", "c"].map((name) => ({
+        url: `https://example.org/${name}`,
+        title: name.toUpperCase(),
+        description: "",
+        passages: ["John 3"],
+      })),
+      publish: true,
+    });
+    const [a, b, c] = items.map((item: any) => item.id);
+
+    const result = await callTool("updateContent", {
+      branding: "c_lib",
+      items: [
+        { itemId: a, passages: ["John 5"], categories: ["Sermons", "Poetry"] },
+        { itemId: b, title: "Bee" },
+        { itemId: c, passages: ["Hezekiah 3"] },
+        { itemId: "nope", title: "?" },
+        { itemId: a, title: "Again" },
+      ],
+    });
+    expect(result.updated).toMatchObject([
+      { id: a, passages: ["John 5"], categories: ["Sermons"] },
+      { id: b, title: "Bee", passages: ["John 3"] },
+    ]);
+    expect(result.unknownCategories).toEqual(["Poetry"]);
+    expect(result.failed).toEqual([
+      { itemId: c, error: expect.stringContaining("Hezekiah 3") },
+      {
+        itemId: "nope",
+        error: expect.stringContaining('no item with id "nope"'),
+      },
+      { itemId: a, error: expect.stringContaining("more than once") },
+    ]);
+    expect(
+      chapter("JHN.3")
+        .entries.map((entry: any) => entry.title)
+        .sort()
+    ).toEqual(["Bee", "C"]);
+    expect(chapter("JHN.5").entries).toMatchObject([{ title: "A" }]);
+    expect(records.get(LIBRARY, `item.${c}`)).toMatchObject({
+      references: [{ book: "JHN", chapter: 3 }],
+    });
+  });
+
+  it("saves and publishes the rest of a batch when some items can’t be saved", async () => {
+    const { items } = await callTool("addContentFromLinks", {
+      branding: "c_lib",
+      links: ["a", "b", "c"].map((name) => ({
+        url: `https://example.org/${name}`,
+        title: name.toUpperCase(),
+        description: "",
+        passages: ["John 3"],
+      })),
+      publish: true,
+    });
+    const [a, b, c] = items.map((item: any) => item.id);
+    await connect({ fetch: writesFailFor(records.fetch, b) });
+
+    const result = await callTool("updateContent", {
+      branding: "c_lib",
+      items: [
+        { itemId: a, status: "draft" },
+        { itemId: b, status: "draft" },
+        { itemId: c, passages: ["John 5"] },
+      ],
+    });
+    expect(result.updated.map((item: any) => item.id)).toEqual([a, c]);
+    expect(result.failed).toEqual([
+      { itemId: b, error: expect.stringContaining("Too many requests") },
+    ]);
+    // A is taken down and C moved; B, which couldn't be saved, stays as it was.
+    expect(chapter("JHN.3").entries).toMatchObject([{ title: "B" }]);
+    expect(chapter("JHN.5").entries).toMatchObject([{ title: "C" }]);
+    expect(records.get(LIBRARY, `item.${b}`)).toMatchObject({
+      status: "published",
+    });
+  });
+
+  it("publishes the items that saved before saying one couldn’t be, so trying again finishes the job", async () => {
+    const { items } = await callTool("addContentFromLinks", {
+      branding: "c_lib",
+      links: ["a", "b"].map((name, i) => ({
+        url: `https://example.org/${name}`,
+        title: name.toUpperCase(),
+        description: "",
+        passages: [`John ${i + 3}`],
+      })),
+      publish: true,
+    });
+    const [a, b] = items.map((item: any) => item.id);
+    await connect({ fetch: writesFailFor(records.fetch, b) });
+
+    expect(
+      (
+        await callTool("unpublishContent", {
+          branding: "c_lib",
+          itemIds: [a, b],
+        })
+      ).error
+    ).toContain("Too many requests");
+    expect(chapter("JHN.3")).toBeUndefined();
+    expect(chapter("JHN.4").entries).toMatchObject([{ title: "B" }]);
+
+    await connect();
+    expect(
+      await callTool("unpublishContent", {
+        branding: "c_lib",
+        itemIds: [a, b],
+      })
+    ).toEqual({ unpublished: [b] });
+    expect(chapter("JHN.3")).toBeUndefined();
+    expect(chapter("JHN.4")).toBeUndefined();
+  });
+
+  it("refuses more than 200 items at once, and saves nothing when none can be changed", async () => {
+    expect(
+      (
+        await callTool("updateContent", {
+          branding: "c_lib",
+          items: Array.from({ length: 201 }, (_, i) => ({
+            itemId: `item-${i}`,
+            title: "T",
+          })),
+        })
+      ).error
+    ).toContain("<=200 items");
+
+    const callsBefore = records.calls.length;
+    expect(
+      await callTool("updateContent", {
+        branding: "c_lib",
+        items: [{ itemId: "nope", title: "?" }],
+      })
+    ).toEqual({
+      updated: [],
+      failed: [
+        {
+          itemId: "nope",
+          error: expect.stringContaining('no item with id "nope"'),
+        },
+      ],
+    });
+    expect(
+      records.calls
+        .slice(callsBefore)
+        .filter((c) => c.procedure === "recordData")
+    ).toEqual([]);
+  });
+
+  it("takes one item’s changes or many, not both", async () => {
+    expect(
+      (
+        await callTool("updateContent", {
+          branding: "c_lib",
+          itemId: "x",
+          items: [{ itemId: "y", title: "Y" }],
+        })
+      ).error
+    ).toContain("not both");
+    expect(
+      (await callTool("updateContent", { branding: "c_lib", title: "Y" })).error
+    ).toContain("Say which item");
+  });
+
   it("adds and removes passages, and publishes what’s waiting for review", async () => {
     const { added } = await callTool("addContent", {
       branding: "c_lib",
@@ -340,6 +554,40 @@ describe("adding and publishing content", () => {
     ).toEqual({ deleted: [added.id] });
     expect(records.get(LIBRARY, `item.${added.id}`)).toBeUndefined();
     expect(chapter("ACT.2")).toBeUndefined();
+  });
+
+  it("takes the items it deleted off Seed Bible before saying one couldn’t be, so trying again finishes the job", async () => {
+    const { items } = await callTool("addContentFromLinks", {
+      branding: "c_lib",
+      links: [
+        ["a", "John 3"],
+        ["b", "John 4"],
+        ["c", "John 3"],
+      ].map(([name, passage]) => ({
+        url: `https://example.org/${name}`,
+        title: name!.toUpperCase(),
+        description: "",
+        passages: [passage],
+      })),
+      publish: true,
+    });
+    const [a, b] = items.map((item: any) => item.id);
+    await connect({ fetch: writesFailFor(records.fetch, b) });
+
+    expect(
+      (await callTool("deleteContent", { branding: "c_lib", itemIds: [a, b] }))
+        .error
+    ).toContain("Too many requests");
+    expect(records.get(LIBRARY, `item.${a}`)).toBeUndefined();
+    expect(chapter("JHN.3").entries).toMatchObject([{ title: "C" }]);
+    expect(chapter("JHN.4").entries).toMatchObject([{ title: "B" }]);
+
+    await connect();
+    expect(
+      await callTool("deleteContent", { branding: "c_lib", itemIds: [a, b] })
+    ).toEqual({ deleted: [b], notFound: [a] });
+    expect(chapter("JHN.3").entries).toMatchObject([{ title: "C" }]);
+    expect(chapter("JHN.4")).toBeUndefined();
   });
 
   it("rebuilds everything readers see on request", async () => {
@@ -423,6 +671,7 @@ describe("listing content", () => {
     const [first] = (
       await callTool("listContent", { branding: "c_lib", search: "Love" })
     ).items;
+    const since = records.calls.length;
     const item = await callTool("getContentItem", {
       branding: "c_lib",
       itemId: first.id,
@@ -431,6 +680,23 @@ describe("listing content", () => {
       id: first.id,
       passageDetails: [expect.objectContaining({ source: "owner" })],
     });
+    // It reads just that item, rather than listing the library.
+    expect(
+      records.calls
+        .slice(since)
+        .filter(
+          (c) =>
+            (c.procedure === "listData" &&
+              c.input.marker === CONTENT_ITEM_MARKER) ||
+            (c.procedure === "getData" && c.input.address.startsWith("item."))
+        )
+        .map((c) => c.input.address ?? "listing")
+    ).toEqual([`item.${first.id}`]);
+
+    expect(
+      (await callTool("getContentItem", { branding: "c_lib", itemId: "nope" }))
+        .error
+    ).toContain('no item with id "nope"');
   });
 
   it("edits settings and categories, keeping fields it doesn’t know", async () => {
@@ -599,6 +865,181 @@ describe("with the import service", () => {
       { contentRecordName: LIBRARY, keys: ["MRK.1"] },
     ]);
     expect(chapter("MRK.1").entries).toHaveLength(1);
+  });
+
+  it("rebuilds once for many changed items, reading only those items", async () => {
+    const { items } = await callTool("addContentFromLinks", {
+      branding: "c_lib",
+      links: ["a", "b", "c"].map((name, i) => ({
+        url: `https://example.org/${name}`,
+        title: name.toUpperCase(),
+        description: "",
+        passages: [`Mark ${i + 1}`],
+      })),
+      publish: true,
+    });
+    const [a, b] = items.map((item: any) => item.id);
+    importer.publishCalls.length = 0;
+    const callsBefore = records.calls.length;
+
+    const result = await callTool("updateContent", {
+      branding: "c_lib",
+      items: [
+        { itemId: a, passages: ["Mark 4"] },
+        { itemId: b, status: "draft" },
+      ],
+    });
+    expect(result.updated.map((item: any) => item.id)).toEqual([a, b]);
+    expect(importer.publishCalls).toHaveLength(1);
+    expect(importer.publishCalls[0]!.keys!.sort()).toEqual([
+      "MRK.1",
+      "MRK.2",
+      "MRK.4",
+    ]);
+    expect(chapter("MRK.1")).toBeUndefined();
+    expect(chapter("MRK.2")).toBeUndefined();
+    expect(chapter("MRK.4").entries).toMatchObject([{ title: "A" }]);
+
+    // The import service lists the library to rebuild it; this server
+    // shouldn't have before saving the two items.
+    const calls = records.calls.slice(callsBefore);
+    const firstSave = calls.findIndex((c) => c.procedure === "recordData");
+    expect(
+      calls
+        .slice(0, firstSave)
+        .filter(
+          (c) =>
+            c.procedure === "listData" && c.input.marker === CONTENT_ITEM_MARKER
+        )
+    ).toEqual([]);
+    expect(
+      calls
+        .slice(0, firstSave)
+        .filter((c) => c.procedure === "getData")
+        .map((c) => c.input.address)
+    ).toEqual(expect.arrayContaining([`item.${a}`, `item.${b}`]));
+  });
+
+  it("says when changes were saved but what readers see couldn’t be updated, and how to repair it", async () => {
+    const { items } = await callTool("addContentFromLinks", {
+      branding: "c_lib",
+      links: ["a", "b"].map((name) => ({
+        url: `https://example.org/${name}`,
+        title: name.toUpperCase(),
+        description: "",
+        passages: ["Mark 1"],
+      })),
+      publish: true,
+    });
+    const [a, b] = items.map((item: any) => item.id);
+    let failures = 2;
+    await connect({
+      contentImportUrl: importer.url,
+      fetch: async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url === `${importer.url}/publish` && failures > 0) {
+          failures--;
+          return Response.json(
+            { error: "server_error", message: "CasualOS didn’t answer." },
+            { status: 502 }
+          );
+        }
+        return importer.fetch(input, init);
+      },
+    });
+
+    const batch = await callTool("updateContent", {
+      branding: "c_lib",
+      items: [
+        { itemId: a, status: "draft" },
+        { itemId: b, status: "draft" },
+      ],
+    });
+    expect(batch.updated.map((item: any) => item.id)).toEqual([a, b]);
+    expect(batch.publishError).toContain("CasualOS didn’t answer.");
+    expect(batch.publishError).toContain("rebuildAll");
+    expect(chapter("MRK.1").entries).toHaveLength(2);
+
+    const single = await callTool("updateContent", {
+      branding: "c_lib",
+      itemId: a,
+      status: "published",
+    });
+    expect(single.error).toContain("CasualOS didn’t answer.");
+    expect(single.error).toContain("changes were saved");
+    expect(single.error).toContain("rebuildAll");
+
+    await callTool("publishContent", { branding: "c_lib", rebuildAll: true });
+    expect(chapter("MRK.1").entries).toMatchObject([{ title: "A" }]);
+  });
+
+  it("unpublishes and deletes reading only the items asked for, and says which it can’t find", async () => {
+    const { items } = await callTool("addContentFromLinks", {
+      branding: "c_lib",
+      links: ["a", "b"].map((name, i) => ({
+        url: `https://example.org/${name}`,
+        title: name.toUpperCase(),
+        description: "",
+        passages: [`Mark ${i + 1}`],
+      })),
+      publish: true,
+    });
+    const [a, b] = items.map((item: any) => item.id);
+
+    let since = records.calls.length;
+    expect(
+      await callTool("unpublishContent", {
+        branding: "c_lib",
+        itemIds: [a, "nope"],
+      })
+    ).toEqual({ unpublished: [a], notFound: ["nope"] });
+    expect(itemReadsBeforeWriting(since)).toEqual({
+      listings: 0,
+      gets: [`item.${a}`, "item.nope"],
+    });
+
+    since = records.calls.length;
+    expect(
+      await callTool("deleteContent", {
+        branding: "c_lib",
+        itemIds: [b, "nope"],
+      })
+    ).toEqual({ deleted: [b], notFound: ["nope"] });
+    expect(itemReadsBeforeWriting(since)).toEqual({
+      listings: 0,
+      gets: [`item.${b}`, "item.nope"],
+    });
+
+    expect(chapter("MRK.1")).toBeUndefined();
+    expect(chapter("MRK.2")).toBeUndefined();
+    expect(records.get(LIBRARY, `item.${b}`)).toBeUndefined();
+    expect(importer.publishCalls.slice(-2)).toEqual([
+      { contentRecordName: LIBRARY, keys: ["MRK.1"] },
+      { contentRecordName: LIBRARY, keys: ["MRK.2"] },
+    ]);
+  });
+
+  it("lists the library instead of reading items one by one when many are asked for", async () => {
+    const { added } = await callTool("addContent", {
+      branding: "c_lib",
+      url: "https://example.org/a",
+      title: "A",
+      description: "",
+      passages: ["Mark 1"],
+      publish: true,
+    });
+    const missing = Array.from({ length: 50 }, (_, i) => `missing-${i}`);
+    const since = records.calls.length;
+
+    expect(
+      await callTool("unpublishContent", {
+        branding: "c_lib",
+        itemIds: [added.id, ...missing],
+      })
+    ).toEqual({ unpublished: [added.id], notFound: missing });
+    const reads = itemReadsBeforeWriting(since);
+    expect(reads.listings).toBeGreaterThan(0);
+    expect(reads.gets).toEqual([]);
   });
 
   it("previews and imports a playlist, reading passages from titles", async () => {
