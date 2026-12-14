@@ -7,6 +7,7 @@ import {
   CHAT_PANEL_CENTERED_MAX_WIDTH,
   ChatView,
 } from "@packages/seed-bible/seed-bible/components/ChatView/ChatView";
+import { FloatingChatPanel } from "@packages/seed-bible/seed-bible/components/FloatingReaderPanels/FloatingReaderPanels";
 import { openPersonProfile } from "@packages/seed-bible/seed-bible/components/FriendsPane/PersonCard";
 import { MobileSessionParticipants } from "@packages/seed-bible/seed-bible/components/SessionParticipants/SessionParticipants";
 import { openSessionSettingsModal } from "@packages/seed-bible/seed-bible/components/Tabs/Tabs";
@@ -770,8 +771,7 @@ describe("person profile card", () => {
     };
 
     /** A chat holding one message, written by `authors`. */
-    const renderChat = async (...authors: ChatParticipant[]) => {
-      await friends.refresh();
+    const buildChat = (authors: ChatParticipant[]) => {
       const message: ParsedChatTextMessage = {
         id: "message-1",
         authors: authors.map((author) => author.id),
@@ -799,6 +799,12 @@ describe("person profile card", () => {
         getMessageAuthors: (m: ParsedChatTextMessage) =>
           resolveMessageAuthors(authors, m),
       } as unknown as ChatSession;
+      return chat;
+    };
+
+    const renderChat = async (...authors: ChatParticipant[]) => {
+      await friends.refresh();
+      const chat = buildChat(authors);
       await act(async () =>
         render(<ChatView chat={chat} state={state} />, container)
       );
@@ -935,6 +941,90 @@ describe("person profile card", () => {
       // The picture is the first author's.
       await click(avatar());
       expect(await cardText()).toContain("London");
+    });
+
+    describe("from the chat's list of participants", () => {
+      /** The chat panel, with its list of participants open. */
+      const openParticipantList = async (
+        ...participants: ChatParticipant[]
+      ) => {
+        await friends.refresh();
+        const chat = buildChat(participants);
+        const panelState = {
+          ...state,
+          sidebar: { isChatPanelOpen: signal(true), closeChatPanel: vi.fn() },
+          chats: {
+            selectedChat: signal(chat),
+            chats: signal([chat]),
+            selectChat: vi.fn(),
+            providers: signal([]),
+            activeContexts: signal([]),
+            composerDraft: signal(""),
+          },
+        } as unknown as SeedBibleState;
+        await act(async () =>
+          render(<FloatingChatPanel state={panelState} />, container)
+        );
+        await click(
+          container.querySelector<HTMLButtonElement>(
+            'button[aria-label="Participants"]'
+          ) ?? undefined
+        );
+      };
+      const row = (name: string) =>
+        Array.from(
+          document.querySelectorAll<HTMLButtonElement>(
+            ".sb-floating-chat-members-item"
+          )
+        ).find(
+          (item) =>
+            item.querySelector(".sb-floating-chat-members-name")
+              ?.textContent === name
+        );
+      const listOpen = () =>
+        document.querySelector(".sb-floating-chat-members-item") !== null;
+
+      it("opens a signed-in participant's card and closes the list", async () => {
+        await openParticipantList(ada, me);
+        expect(row("Ada")!.getAttribute("aria-label")).toBe(
+          "View Ada's profile"
+        );
+
+        await click(row("Ada"));
+
+        expect(await cardText()).toContain("London");
+        expect(listOpen()).toBe(false);
+      });
+
+      it("opens your own card from your own row", async () => {
+        await openParticipantList(ada, me);
+        expect(row("You")!.getAttribute("aria-label")).toBe(
+          "View your profile"
+        );
+
+        await click(row("You"));
+
+        expect(await cardText()).toContain("This is you.");
+      });
+
+      it("shows a signed-out guest and an AI as unavailable", async () => {
+        await openParticipantList(visitor, ai);
+
+        expect(row("Visitor")!.getAttribute("aria-disabled")).toBe("true");
+        expect(row("Helper")!.getAttribute("aria-disabled")).toBe("true");
+
+        await click(row("Visitor"));
+        await click(row("Helper"));
+
+        expect(await cardText()).toBeNull();
+        expect(listOpen()).toBe(true);
+      });
+
+      it("doesn't mark someone with a profile as unavailable", async () => {
+        await openParticipantList(ada);
+
+        expect(row("Ada")!.hasAttribute("aria-disabled")).toBe(false);
+      });
     });
 
     describe("on to their full profile page", () => {

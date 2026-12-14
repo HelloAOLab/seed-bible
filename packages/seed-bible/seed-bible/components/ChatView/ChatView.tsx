@@ -351,7 +351,7 @@ function getAuthorLabel(
  * when there's none: they're signed out, or an AI. An AI participant's
  * `userId` is whoever added it to the chat, not the AI's own account.
  */
-function getProfileUserId(participant: ChatParticipant): string | null {
+export function getProfileUserId(participant: ChatParticipant): string | null {
   return participant.isAI ? null : participant.userId;
 }
 
@@ -368,7 +368,7 @@ export const CHAT_PANEL_CENTERED_MAX_WIDTH = 1400;
  * middle of it, full-screen pages included, so there it closes for someone's
  * full profile to be seen. Wider, it stays open beside the page.
  */
-function getProfileDeps(state: SeedBibleState): PersonProfileDeps {
+export function getProfileDeps(state: SeedBibleState): PersonProfileDeps {
   const deps: PersonProfileDeps = state;
   const { login, friends, modals, navigation, app, openFriendProfile } = deps;
   return {
