@@ -1174,6 +1174,43 @@ describe("RecordSyncManager", () => {
         );
       });
 
+      it("is tried again when the connection comes back while a pass that skipped it is still running", async () => {
+        const sync = createSync();
+        await pauseAnn1(sync);
+
+        // The pass has gone past the paused ann-1 and is waiting on ann-2's
+        // push when the browser reports it is back online.
+        let answerAnn2!: () => void;
+        const ann2Answered = new Promise<void>((resolve) => {
+          answerAnn2 = resolve;
+        });
+        recordDataMock.mockImplementation(async (_owner, address) => {
+          if (address === "ann-2") {
+            await ann2Answered;
+          }
+          return { success: true };
+        });
+        await store.put(
+          pendingUpsert(makeAnnotation("ann-2"), null, { updatedAtMs: 10_000 })
+        );
+        const inFlight = sync.sync();
+        await vi.waitFor(() =>
+          expect(recordDataMock).toHaveBeenLastCalledWith(
+            OWNER,
+            "ann-2",
+            expect.anything(),
+            expect.anything()
+          )
+        );
+        window.dispatchEvent(new Event("offline"));
+        window.dispatchEvent(new Event("online"));
+        answerAnn2();
+        await inFlight;
+
+        expect((await store.get(OWNER, "ann-1"))?.pendingOp).toBeNull();
+        expect(sync.stalled.value).toBe(false);
+      });
+
       it("is tried again as soon as the server answers another push with a conflict", async () => {
         const sync = createSync();
         await pauseAnn1(sync);

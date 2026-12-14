@@ -1042,7 +1042,12 @@ export function createRecordSyncManager<T>(
 
   const handleOnline = () => {
     isOnline.value = true;
-    resumePaused();
+    if (paused.size > 0) {
+      resumePaused();
+      // A pass already running skipped them, and would otherwise end as if
+      // the outage were over without ever trying them.
+      dirty = true;
+    }
     void sync();
   };
   const handleOffline = () => {
