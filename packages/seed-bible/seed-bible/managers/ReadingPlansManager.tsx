@@ -25,6 +25,7 @@ import { savePhotoToGallery } from "./UserGalleryManager";
 import type { NavigationManager } from "./NavigationManager";
 import type { TabsManager } from "./TabsManager";
 import { buildSharedPagePath, parseRecordLocator } from "./SharedPagePath";
+import { withCustomizationParam } from "./EmbedMode";
 import {
   createSharedPageLoader,
   type SharedPage,
@@ -150,6 +151,12 @@ export const ReadingPlanMetadataSchema = z.object({
    * never discarded like a plan still being written.
    */
   publishedAtMs: z.number().positive().optional(),
+  /**
+   * The Custom Branding whose content library holds it (`recordName.id`), so
+   * its share link opens in that Custom Branding. Only ever set on a
+   * library's plan.
+   */
+  customizationLocator: z.string().optional(),
   schemaVersion: z.number().int().default(1),
   createdAtMs: z.number().positive(),
   updatedAtMs: z.number().positive(),
@@ -174,7 +181,10 @@ export function getReadingPlanLocator(plan: {
  * the reader starts it.
  */
 export function buildReadingPlanShareUrl(params: {
-  plan: Pick<ReadingPlan, "recordName" | "address" | "title">;
+  plan: Pick<
+    ReadingPlan,
+    "recordName" | "address" | "title" | "customizationLocator"
+  >;
   currentUrl: URL;
   basePath: string;
   language: string;
@@ -1641,16 +1651,22 @@ export function createReadingPlansManager(
 
   /** Gets a shareable URL for the given plan. */
   const getReadingPlanShareUrl = (
-    plan: Pick<ReadingPlan, "recordName" | "address" | "title">
+    plan: Pick<
+      ReadingPlan,
+      "recordName" | "address" | "title" | "customizationLocator"
+    >
   ): string =>
-    toShareableUrl(
-      buildReadingPlanShareUrl({
-        plan,
-        currentUrl: navigation.currentUrl.peek(),
-        basePath: navigation.basePath,
-        language: options.language?.peek() ?? DEFAULT_UI_LANGUAGE,
-      })
-    ).toString();
+    withCustomizationParam(
+      toShareableUrl(
+        buildReadingPlanShareUrl({
+          plan,
+          currentUrl: navigation.currentUrl.peek(),
+          basePath: navigation.basePath,
+          language: options.language?.peek() ?? DEFAULT_UI_LANGUAGE,
+        })
+      ).toString(),
+      plan.customizationLocator
+    );
 
   const readingPlanPageLoader = createSharedPageLoader({
     os,
@@ -2551,7 +2567,11 @@ export function createReadingPlansManager(
    * `recordName` saves the plan somewhere other than the user's own record:
    * a Custom Branding's content library.
    */
-  const startEditingReadingPlan = (options?: { recordName?: string }) => {
+  const startEditingReadingPlan = (options?: {
+    recordName?: string;
+    /** The Custom Branding that library belongs to (`recordName.id`). */
+    customizationLocator?: string;
+  }) => {
     linkPreviews.cancel();
     // A change to the plan open before still waiting to be written is
     // written now, before this one replaces it.
@@ -2561,17 +2581,22 @@ export function createReadingPlansManager(
     const userId = login.userId.value ?? "";
     const now = Date.now();
     editingReadingPlan.value = {
-      plan: createReadingPlan(
-        options?.recordName ?? userId,
-        userId,
-        `plan_${uuid()}`,
-        now,
-        {
-          status: "draft",
-          cadenceOptions: [DEFAULT_CADENCE_OPTIONS[0]!],
-          sessions: [createDraftSession(uuid())],
-        }
-      ),
+      plan: {
+        ...createReadingPlan(
+          options?.recordName ?? userId,
+          userId,
+          `plan_${uuid()}`,
+          now,
+          {
+            status: "draft",
+            cadenceOptions: [DEFAULT_CADENCE_OPTIONS[0]!],
+            sessions: [createDraftSession(uuid())],
+          }
+        ),
+        ...(options?.recordName && options.customizationLocator
+          ? { customizationLocator: options.customizationLocator }
+          : {}),
+      },
       selectedSessionIndex: 0,
       persisted: false,
       isNew: true,

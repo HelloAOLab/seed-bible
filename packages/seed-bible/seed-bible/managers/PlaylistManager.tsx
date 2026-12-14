@@ -63,6 +63,7 @@ import {
   parsePlaylistPagePath,
   parseRecordLocator,
 } from "./SharedPagePath";
+import { withCustomizationParam } from "./EmbedMode";
 import {
   createSharedPageLoader,
   loadSharedPageAuthorName,
@@ -195,6 +196,12 @@ export const PlaylistSchema = z.object({
    * library's owner can open it. Only ever set on a library's playlist.
    */
   draft: z.boolean().optional(),
+  /**
+   * The Custom Branding whose content library holds it (`recordName.id`), so
+   * its share link opens in that Custom Branding. Only ever set on a
+   * library's playlist.
+   */
+  customizationLocator: z.string().optional(),
   createdAtMs: z.number().positive(),
   updatedAtMs: z.number().positive(),
 });
@@ -488,6 +495,8 @@ export type PlaylistEditorOptions = {
    * a Custom Branding's content library, where it starts as a draft.
    */
   recordName?: string;
+  /** The Custom Branding that library belongs to (`recordName.id`). */
+  customizationLocator?: string;
 };
 
 export type PlaylistManager = ReturnType<typeof createPlaylistManager>;
@@ -2543,7 +2552,14 @@ export function createPlaylistManager(
       id: `playlist_${uuid()}`,
       recordName,
       authorUserId: userId,
-      ...(isContentLibraryRecord(recordName) ? { draft: true } : {}),
+      ...(isContentLibraryRecord(recordName)
+        ? {
+            draft: true,
+            ...(options?.customizationLocator
+              ? { customizationLocator: options.customizationLocator }
+              : {}),
+          }
+        : {}),
       title: initial?.title ?? null,
       description: initial?.description ?? null,
       heroImageUrl: null,
@@ -3740,6 +3756,21 @@ export function createPlaylistManager(
         navigation.currentUrl.value
       )
     ).toString();
+
+  /**
+   * The link to share a playlist by: its page, opening in the Custom Branding
+   * whose library it's from, when it is one.
+   */
+  const getPlaylistShareUrl = (
+    playlist: Pick<
+      Playlist,
+      "id" | "recordName" | "title" | "customizationLocator"
+    >
+  ): string =>
+    withCustomizationParam(
+      getPlaylistUrl(playlist),
+      playlist.customizationLocator
+    );
 
   /** The list of steps' back button: leaves the playlist. */
   const goBackFromPlayingView = () => {
@@ -5050,6 +5081,7 @@ export function createPlaylistManager(
     playFromHistory,
     removePlayHistory,
     getPlaylistUrl,
+    getPlaylistShareUrl,
     playlistPage,
     playlistPageStep,
     initialPlaybackPromise,

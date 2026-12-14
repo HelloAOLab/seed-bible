@@ -254,6 +254,8 @@ export function openPlanCreate(
   options: OpenPlanOptions & {
     /** A Custom Branding's content library to save the plan to. */
     recordName?: string;
+    /** The Custom Branding that library belongs to (`recordName.id`). */
+    customizationLocator?: string;
   } = {}
 ) {
   const current = readingPlans.editingReadingPlan.peek();
@@ -264,7 +266,12 @@ export function openPlanCreate(
     (options.recordName ?? current?.plan.authorUserId);
   if (!current?.isNew || !sameRecord) {
     readingPlans.startEditingReadingPlan(
-      options.recordName ? { recordName: options.recordName } : undefined
+      options.recordName
+        ? {
+            recordName: options.recordName,
+            customizationLocator: options.customizationLocator,
+          }
+        : undefined
     );
   }
   showPlan("edit", options);

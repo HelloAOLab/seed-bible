@@ -1496,6 +1496,32 @@ describe("createPlaylistManager", () => {
       expect(onBack).not.toHaveBeenCalled();
     });
 
+    it("shares a library's playlist with a link that opens in its Custom Branding", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      recordDataMock.mockResolvedValue({ success: true });
+      await manager.createNewPlaylist(undefined, {
+        recordName: LIBRARY,
+        customizationLocator: "studio-1.grace",
+      });
+      manager.updateEditingPlaylistMetadata({ title: "Holy Week" });
+      await manager.saveEditingPlaylist();
+
+      const [, , saved] = recordDataMock.mock.calls.at(-1)!;
+      const url = new URL(manager.getPlaylistShareUrl(saved as Playlist));
+      expect(url.pathname).toContain(`/playlist/${LIBRARY}.`);
+      expect(url.searchParams.get("customization")).toBe("studio-1.grace");
+    });
+
+    it("shares a person's own playlist without a Custom Branding", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      const url = new URL(
+        manager.getPlaylistShareUrl(makePlaylist({ title: "Mine" }))
+      );
+      expect(url.searchParams.has("customization")).toBe(false);
+    });
+
     it("can't make a person's own playlist a draft: it's public once saved", async () => {
       const manager = makeManager("user-1");
       await flush();

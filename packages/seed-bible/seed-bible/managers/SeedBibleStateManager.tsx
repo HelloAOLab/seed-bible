@@ -4283,6 +4283,8 @@ export function createSeedBibleState(
    */
   const libraryReturn = (): {
     recordName: string;
+    /** The Custom Branding the library belongs to (`recordName.id`). */
+    customizationLocator: string | undefined;
     reopen: () => void;
   } | null => {
     const id = customizationEditorIdSignal.peek();
@@ -4294,6 +4296,8 @@ export function createSeedBibleState(
     const back = customizationEditorBackSignal.peek();
     return {
       recordName,
+      customizationLocator:
+        customContent.manifest.peek()?.customizationLocator ?? undefined,
       reopen: () => {
         openCustomizationEditor(id, back ? { onBack: back } : undefined);
         showCustomizationEditorSection("content");
@@ -4312,6 +4316,7 @@ export function createSeedBibleState(
       void playlists.createNewPlaylist(undefined, {
         onBack: library.reopen,
         recordName: library.recordName,
+        customizationLocator: library.customizationLocator,
       });
     });
   };
@@ -4346,6 +4351,7 @@ export function createSeedBibleState(
         openPlanCreate(readingPlans, {
           fromAnotherScreen: true,
           recordName: library.recordName,
+          customizationLocator: library.customizationLocator,
         });
       }
     });

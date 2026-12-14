@@ -133,6 +133,49 @@ describe("a content library's playlists and reading plans", () => {
       vi.useRealTimers();
     });
 
+    it("shares a plan with a link that opens in the library's Custom Branding", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const plans = readingPlansFor(owner);
+      const locator = owner.customContent.manifest.value!.customizationLocator;
+      plans.startEditingReadingPlan({
+        recordName: owner.library,
+        customizationLocator: locator,
+      });
+      plans.updateEditingReadingPlan({ title: "Through Mark" });
+      plans.addReadingToEditingPlan({
+        type: "bible-verse",
+        ref: { bookId: "MRK", chapter: 1 },
+      });
+      const saved = (await plans.finishEditingReadingPlan())!;
+      vi.useRealTimers();
+
+      const url = new URL(plans.getReadingPlanShareUrl(saved));
+      expect(url.searchParams.get("customization")).toBe(locator);
+      // The list reads it back from what's stored.
+      await owner.customContent.reloadCollections();
+      expect(
+        owner.customContent.readingPlans.value[0]!.customizationLocator
+      ).toBe(locator);
+    });
+
+    it("gives a playlist saved without its Custom Branding the library's, for its share link", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await owner.os.recordData(
+        owner.library,
+        "playlist_easter",
+        libraryPlaylist(owner.library, false),
+        { marker: PUBLIC_PLAYLIST_MARKER }
+      );
+      await owner.customContent.reloadCollections();
+
+      expect(owner.customContent.playlists.value[0]!.customizationLocator).toBe(
+        owner.customContent.manifest.value!.customizationLocator
+      );
+    });
+
     it("takes a published plan back to a private draft, and publishes it again", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const server = fakeRecordsServer();

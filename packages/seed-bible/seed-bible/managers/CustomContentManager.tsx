@@ -875,6 +875,19 @@ export function createCustomContentManager(deps: {
 
   // --- Playlists and reading plans ---
 
+  /**
+   * `entry` knowing the Custom Branding the library belongs to, for its share
+   * link, when it was saved without it.
+   */
+  const withLibraryLocator = <T extends { customizationLocator?: string }>(
+    entry: T
+  ): T => {
+    const locator = manifest.peek()?.customizationLocator;
+    return entry.customizationLocator || !locator
+      ? entry
+      : { ...entry, customizationLocator: locator };
+  };
+
   const loadCollections = async (record: string): Promise<void> => {
     const generation = ++collectionsGeneration;
     const isCurrent = () =>
@@ -884,8 +897,8 @@ export function createCustomContentManager(deps: {
       if (!isCurrent()) {
         return;
       }
-      playlists.value = loaded.playlists;
-      readingPlans.value = loaded.readingPlans;
+      playlists.value = loaded.playlists.map(withLibraryLocator);
+      readingPlans.value = loaded.readingPlans.map(withLibraryLocator);
       collectionsStatus.value = "ready";
     } catch (error) {
       console.error("Failed to load the library's playlists and plans:", error);
@@ -914,7 +927,9 @@ export function createCustomContentManager(deps: {
       published
     );
     if (recordName.value === record) {
-      playlists.value = playlists.value.map((p) => (p.id === id ? saved : p));
+      playlists.value = playlists.value.map((p) =>
+        p.id === id ? withLibraryLocator(saved) : p
+      );
     }
   };
 
@@ -939,7 +954,7 @@ export function createCustomContentManager(deps: {
     );
     if (recordName.value === record) {
       readingPlans.value = readingPlans.value.map((p) =>
-        p.address === address ? saved : p
+        p.address === address ? withLibraryLocator(saved) : p
       );
     }
   };
