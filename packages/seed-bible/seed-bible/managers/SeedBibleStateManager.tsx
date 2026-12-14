@@ -5090,6 +5090,16 @@ export function createSeedBibleState(
     }
   });
 
+  // Your own ID in `?person=` shows your own Profile instead, once sign-in
+  // says whose it is. The link's history entry is replaced rather than
+  // pushed, or Back would land on it and bounce straight forward again.
+  effect(() => {
+    const userId = friendProfileUserIdSignal.value;
+    if (userId && userId === login.userId.value) {
+      navigation.updateQueryParams({ person: null, profile: "open" }, true);
+    }
+  });
+
   const renderAdminPane = () => <AdminPage state={state} />;
   const renderAdminPaneTitle = () => <AdminPaneTitle />;
 

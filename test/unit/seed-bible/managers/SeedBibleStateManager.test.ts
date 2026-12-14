@@ -5831,6 +5831,24 @@ describe("a friend's full profile", () => {
     expect(paneIds(state)).toContain(FRIEND_PROFILE_PANE_ID);
   });
 
+  it("shows your own Profile for a ?person= link with your own ID, once signed in", async () => {
+    jsdom.reconfigure({
+      url: `https://example.com/?person=${PLAYLIST_USER_ID}`,
+    });
+    const entries = window.history.length;
+
+    const state = await signedInWithAda();
+    await waitFor(() => state.isProfileOpen.value);
+
+    expect(state.friendProfileUserId.value).toBeNull();
+    expect(paneIds(state)).not.toContain(FRIEND_PROFILE_PANE_ID);
+    const query = new URL(window.location.href).searchParams;
+    expect(query.get("profile")).toBe("open");
+    expect(query.has("person")).toBe(false);
+    // Replaced, so Back doesn't return to the link and bounce forward again.
+    expect(window.history.length).toBe(entries);
+  });
+
   it("is reflected in the URL while open, and leaves it once closed", async () => {
     const state = await createState();
 
