@@ -385,12 +385,30 @@ export function FriendshipActions(props: {
 }
 
 /** Whatever the friends lists know about `userId`'s profile right now. */
-function knownProfile(friends: FriendsManager, userId: string): Friend {
-  const known = [
+/**
+ * `userId`'s profile as the friends lists have it: a friend, or someone with
+ * a request either way, once their profile has been read. Undefined for
+ * anyone else, and until then: the lists hold an empty stand-in meanwhile.
+ */
+export function findKnownPerson(
+  friends: Pick<
+    FriendsManager,
+    "friends" | "incomingRequests" | "outgoingRequests" | "hasProfile"
+  >,
+  userId: string
+): Friend | undefined {
+  if (!friends.hasProfile(userId)) {
+    return undefined;
+  }
+  return [
     ...friends.friends.value,
     ...friends.incomingRequests.value,
     ...friends.outgoingRequests.value,
   ].find((person) => person.userId === userId);
+}
+
+function knownProfile(friends: FriendsManager, userId: string): Friend {
+  const known = findKnownPerson(friends, userId);
   return {
     userId,
     name: known?.name ?? null,

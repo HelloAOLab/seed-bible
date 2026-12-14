@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect } from "preact/hooks";
 import { useSignal } from "@preact/signals";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -16,6 +17,7 @@ import { useI18n } from "../../i18n";
 import { ExpandableText } from "../ExpandableText/ExpandableText";
 import { MaterialIcon } from "../icons";
 import { Spinner } from "../Spinner/Spinner";
+import { Skeleton, SkeletonContainer } from "../Skeleton/Skeleton";
 import { Button } from "../Button/Button";
 import { SearchBar } from "../SearchBar/SearchBar";
 import { Select } from "../Select/Select";
@@ -28,6 +30,7 @@ import {
   ReadingPlansCard,
 } from "../ProfilePane/ProfilePane";
 import {
+  findKnownPerson,
   FriendshipActions,
   personIdentityName,
   type PersonProfileDeps,
@@ -75,13 +78,15 @@ export interface FriendProfileScreenProps {
 }
 
 /**
- * Their profile, kept up to date: the friends list's copy while it's all
- * there is, then a fresh read, which may have a newer description.
+ * Their profile, kept up to date: the friends lists' copy while it's all
+ * there is, then a fresh read, which may have a newer description. `known`
+ * says whether there's anything real to show yet: someone the friends lists
+ * don't have is only a guessed name until the read comes back.
  */
 function useFriendProfile(
   state: SeedBibleState,
   userId: string
-): { person: Friend; lookup: ProfileLookup } {
+): { person: Friend; lookup: ProfileLookup; known: boolean } {
   const fetched = useSignal<Friend | null>(null);
   const lookup = useSignal<ProfileLookup>("loading");
 
@@ -111,9 +116,7 @@ function useFriendProfile(
     };
   }, [userId]);
 
-  const listed = state.friends.friends.value.find(
-    (friend) => friend.userId === userId
-  );
+  const listed = findKnownPerson(state.friends, userId);
   const person = fetched.value ??
     listed ?? {
       userId,
@@ -122,7 +125,22 @@ function useFriendProfile(
       location: null,
       description: null,
     };
-  return { person, lookup: lookup.value };
+  return {
+    person,
+    lookup: lookup.value,
+    known: !!(fetched.value ?? listed),
+  };
+}
+
+/** The card at the top of the page, on its own: loading, or no one there. */
+function ProfileTopOnly(props: { children: ComponentChildren }) {
+  return (
+    <div className="sb-content-screen sb-friend-profile">
+      <div className="sb-profile-screen sb-friend-profile-top">
+        <div className="sb-profile-content">{props.children}</div>
+      </div>
+    </div>
+  );
 }
 
 /** Pane header title: the friend's name. */
@@ -156,7 +174,7 @@ export function FriendProfilePane(props: FriendProfileScreenProps) {
   const { state, userId } = props;
   const { friends, login } = state;
   const { t } = useI18n();
-  const { person, lookup } = useFriendProfile(state, userId);
+  const { person, lookup, known } = useFriendProfile(state, userId);
   const name = personIdentityName(person, t);
   const signedIn = !!login.userId.value;
   const isFriend = friends.friendIds.value.includes(userId);
@@ -190,23 +208,35 @@ export function FriendProfilePane(props: FriendProfileScreenProps) {
   // made-up person with nothing to do about them.
   if (lookup === "no_account") {
     return (
-      <div className="sb-content-screen sb-friend-profile">
-        <div className="sb-profile-screen sb-friend-profile-top">
-          <div className="sb-profile-content">
-            <div className="sb-profile-identity">
-              <span className="sb-profile-avatar" aria-hidden="true">
-                <MaterialIcon>person_off</MaterialIcon>
-              </span>
-              <p className="sb-profile-description">
-                {t("person-profile-no-account", {
-                  defaultValue:
-                    "We couldn't find anyone with this user ID. It may have been copied incorrectly.",
-                })}
-              </p>
-            </div>
-          </div>
+      <ProfileTopOnly>
+        <div className="sb-profile-identity">
+          <span className="sb-profile-avatar" aria-hidden="true">
+            <MaterialIcon>person_off</MaterialIcon>
+          </span>
+          <p className="sb-profile-description">
+            {t("person-profile-no-account", {
+              defaultValue:
+                "We couldn't find anyone with this user ID. It may have been copied incorrectly.",
+            })}
+          </p>
         </div>
-      </div>
+      </ProfileTopOnly>
+    );
+  }
+
+  // Someone the friends lists don't have: a guessed name would be shown,
+  // then swapped for theirs, or for "no one has this ID".
+  if (lookup === "loading" && !known) {
+    return (
+      <ProfileTopOnly>
+        <SkeletonContainer
+          className="sb-profile-identity"
+          label={t("loading", { defaultValue: "Loading…" })}
+        >
+          <Skeleton shape="circle" width="4.75rem" height="4.75rem" />
+          <Skeleton shape="line" width="10rem" height="1.5rem" />
+        </SkeletonContainer>
+      </ProfileTopOnly>
     );
   }
 

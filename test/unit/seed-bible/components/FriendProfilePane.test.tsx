@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { signal, type Signal } from "@preact/signals";
+import { computed, signal, type Signal } from "@preact/signals";
 import { FriendProfilePane } from "@packages/seed-bible/seed-bible/components/FriendProfilePane/FriendProfilePane";
 import { getUserAnimalVisual } from "@packages/seed-bible/seed-bible/managers/UserVisual";
 import { openPersonProfile } from "@packages/seed-bible/seed-bible/components/FriendsPane/PersonCard";
@@ -128,6 +128,13 @@ interface Options {
   playlistsRead?: Signal<boolean>;
   /** Ada's playlists as a signal, to change them as a read lands. */
   adaPlaylists?: Signal<Playlist[]>;
+  /** Ada isn't a friend, nor in any request: the app knows nothing of her. */
+  stranger?: boolean;
+  /**
+   * Ada is in the friends list, but her profile hasn't been read yet, as
+   * just after sign-in: her entry has an empty name and picture meanwhile.
+   */
+  adaProfileUnread?: boolean;
 }
 
 /**
@@ -137,7 +144,7 @@ interface Options {
  */
 async function createPage(options: Options = {}) {
   const real = await createRealFriendContent({
-    friendIds: [ADA],
+    friendIds: options.stranger ? [] : [ADA],
     names: { [ADA]: "Ada" },
   });
   const { os, login, friends } = real;
@@ -207,7 +214,19 @@ async function createPage(options: Options = {}) {
     login,
     friends: options.friendsStillLoading
       ? { ...friends, hasLoaded: signal(false) }
-      : friends,
+      : options.adaProfileUnread
+        ? {
+            ...friends,
+            friends: computed(() =>
+              friends.friends.value.map((friend) => ({
+                ...friend,
+                name: null,
+                pictureUrl: null,
+              }))
+            ),
+            hasProfile: () => false,
+          }
+        : friends,
     friendContent,
     modals,
     navigation: {
@@ -530,6 +549,63 @@ describe("FriendProfilePane", () => {
     expect(avatar?.textContent).toBe("AO");
   });
 
+  it("shows a loading card for someone it doesn't know yet, never a guessed name", async () => {
+    let answer!: (profile: unknown) => void;
+    const { container } = await createPage({
+      stranger: true,
+      profile: () => new Promise((resolve) => (answer = resolve)),
+    });
+
+    expect(
+      container.querySelector('[role="status"][aria-busy="true"]')
+    ).not.toBeNull();
+    expect(container.querySelector(".sb-skeleton")).not.toBeNull();
+    expect(container.querySelector(".sb-profile-name")).toBeNull();
+    expect(text(container)).not.toContain("(Anonymous)");
+    expect(
+      container.querySelector('button[aria-label="Profile options"]')
+    ).toBeNull();
+
+    await act(async () => answer({ name: "Ada", pictureUrl: null }));
+
+    await vi.waitFor(() =>
+      expect(container.querySelector(".sb-profile-name")?.textContent).toBe(
+        "Ada"
+      )
+    );
+    expect(container.querySelector(".sb-skeleton")).toBeNull();
+  });
+
+  it("shows a loading card for a friend whose profile hasn't been read yet, not a stand-in name", async () => {
+    let answer!: (profile: unknown) => void;
+    const { container } = await createPage({
+      adaProfileUnread: true,
+      profile: () => new Promise((resolve) => (answer = resolve)),
+    });
+
+    expect(container.querySelector(".sb-skeleton")).not.toBeNull();
+    expect(text(container)).not.toContain("(Anonymous)");
+
+    await act(async () => answer({ name: "Ada", pictureUrl: null }));
+
+    await vi.waitFor(() =>
+      expect(container.querySelector(".sb-profile-name")?.textContent).toBe(
+        "Ada"
+      )
+    );
+  });
+
+  it("shows a friend's name straight away, while their profile is read again", async () => {
+    const { container } = await createPage({
+      profile: () => new Promise(() => {}),
+    });
+
+    expect(container.querySelector(".sb-profile-name")?.textContent).toBe(
+      "Ada"
+    );
+    expect(container.querySelector(".sb-skeleton")).toBeNull();
+  });
+
   it("says so when no account has the ID, with nothing else to show", async () => {
     const { container } = await createPage({
       profile: async () => null,
@@ -568,8 +644,11 @@ describe("FriendProfilePane", () => {
       signedOut: true,
     });
 
-    expect(text(container)).toContain(
-      "Sign in to see what your friends share."
+    // Signed out there are no friends lists, so their profile is read first.
+    await vi.waitFor(() =>
+      expect(text(container)).toContain(
+        "Sign in to see what your friends share."
+      )
     );
     await Promise.resolve();
     expect(text(container)).not.toContain("God so loved");
