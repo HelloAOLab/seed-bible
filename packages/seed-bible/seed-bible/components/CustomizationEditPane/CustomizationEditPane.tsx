@@ -38,7 +38,6 @@ import {
   isDefaultVariant,
   type CustomizationExtensionSet,
   type CustomizationIconId,
-  type CustomizationLogoKind,
   type CustomizationThemeVariant,
   type CustomizationsManager,
   parseWebsiteUrl,
@@ -48,9 +47,7 @@ import {
   type VariantDefaultRole,
 } from "../../managers/CustomizationsManager";
 import {
-  DARK_THEME,
   DEFAULT_HIGHLIGHT_IDS,
-  LIGHT_THEME,
   type BibleTheme,
   type HighlightId,
   type ThemeColorKey,
@@ -1085,15 +1082,16 @@ function SaveConflictBanner(props: { state: SeedBibleState }) {
 }
 
 /**
- * One of a Custom Branding's two logos: its main one, or the one shown in its
- * place on dark themes. An uploaded logo sits on that kind of theme's
- * background, so the author can see whether it reads well there.
+ * A Custom Branding's default logo, or given a `variant`, that theme's own
+ * logo, which replaces the default one while the theme is on. A theme's
+ * logo is shown on the theme's background, so the author can see whether
+ * it reads well there.
  */
 function CustomizationLogoField(props: {
   state: SeedBibleState;
-  kind: CustomizationLogoKind;
+  variant?: CustomizationThemeVariant;
 }) {
-  const { state, kind } = props;
+  const { state, variant } = props;
   const { customizations } = state;
   const { t } = useI18n();
   const isUploading = useSignal(false);
@@ -1101,23 +1099,15 @@ function CustomizationLogoField(props: {
   if (!record) {
     return null;
   }
-  const logoUrl = kind === "dark" ? record.darkLogoUrl : record.logoUrl;
-  const label =
-    kind === "dark"
-      ? t("dark-theme-logo", { defaultValue: "Logo for dark themes" })
-      : t("logo", { defaultValue: "Logo" });
-  const backdrop = (kind === "dark" ? DARK_THEME : LIGHT_THEME).variables
-    .background;
+  const logoUrl = variant ? variant.logoUrl : record.logoUrl;
+  const label = t("logo", { defaultValue: "Logo" });
+  const backdrop = variant
+    ? customizations.resolveEditingVariantTheme(variant).variables.background
+    : undefined;
 
   const handleUpload = () => {
     const modalId = state.modals.openModal({
-      title:
-        kind === "dark"
-          ? {
-              key: "upload-dark-theme-logo",
-              defaultValue: "Upload logo for dark themes",
-            }
-          : { key: "upload-logo", defaultValue: "Upload logo" },
+      title: { key: "upload-logo", defaultValue: "Upload logo" },
       content: () => (
         <Suspense
           fallback={
@@ -1139,7 +1129,7 @@ function CustomizationLogoField(props: {
             onUpload={async (file) => {
               isUploading.value = true;
               try {
-                await customizations.uploadLogo(file, kind);
+                await customizations.uploadLogo(file, variant?.id);
               } catch (error) {
                 console.error("Failed to upload logo.", error);
                 throw error;
@@ -1156,7 +1146,7 @@ function CustomizationLogoField(props: {
   return (
     <div
       className="sb-settings-field-row"
-      data-tutorial={kind === "main" ? "customization-logo" : undefined}
+      data-tutorial={variant ? undefined : "customization-logo"}
     >
       <span className="sb-field-label">{label}</span>
       {logoUrl ? (
@@ -1165,17 +1155,19 @@ function CustomizationLogoField(props: {
             className="sb-cz-logo-image"
             src={logoUrl}
             alt={label}
-            style={{ background: backdrop }}
+            style={backdrop ? { background: backdrop } : undefined}
           />
           <div className="sb-cz-logo-actions">
             <Button onClick={handleUpload} disabled={isUploading.value}>
               {t("replace-logo", { defaultValue: "Replace" })}
             </Button>
             <Button
-              onClick={() => void customizations.removeEditingLogo(kind)}
+              onClick={() => void customizations.removeEditingLogo(variant?.id)}
               disabled={isUploading.value}
             >
-              {t("remove-logo", { defaultValue: "Remove logo" })}
+              {variant
+                ? t("use-default-logo", { defaultValue: "Use default logo" })
+                : t("remove-logo", { defaultValue: "Remove logo" })}
             </Button>
           </div>
         </div>
@@ -1187,23 +1179,21 @@ function CustomizationLogoField(props: {
           disabled={isUploading.value}
         >
           <span className="sb-cz-logo-icon">
-            <span className="material-symbols-outlined">
-              {kind === "dark" ? "dark_mode" : "upload"}
-            </span>
+            <span className="material-symbols-outlined">upload</span>
           </span>
           <span className="sb-cz-logo-text">
             <span className="sb-cz-logo-title">
-              {kind === "dark"
-                ? t("upload-dark-theme-logo-title", {
-                    defaultValue: "Add a logo for dark themes",
+              {variant
+                ? t("upload-theme-logo", {
+                    defaultValue: "Use a different logo for this theme",
                   })
                 : t("upload-a-logo", { defaultValue: "Upload a logo" })}
             </span>
             <span className="sb-cz-logo-hint">
-              {kind === "dark"
-                ? t("upload-dark-theme-logo-hint", {
+              {variant
+                ? t("upload-theme-logo-hint", {
                     defaultValue:
-                      "Optional. Shown instead of your logo when the theme is dark, for a logo that's hard to see on dark backgrounds.",
+                      "Optional. Without one, this theme shows the logo from General.",
                   })
                 : t("upload-logo-hint", {
                     defaultValue: "Square PNG or SVG, at least 256px",
@@ -1216,7 +1206,7 @@ function CustomizationLogoField(props: {
   );
 }
 
-/** The Custom Branding's name, logos and default translation. */
+/** The Custom Branding's name, default logo and default translation. */
 function CustomizationGeneralView(props: { state: SeedBibleState }) {
   const { state } = props;
   const { customizations, bibleData } = state;
@@ -1254,8 +1244,7 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
           />
         </div>
 
-        <CustomizationLogoField state={state} kind="main" />
-        <CustomizationLogoField state={state} kind="dark" />
+        <CustomizationLogoField state={state} />
 
         <CustomizationWebsiteField
           key={`${record.id}:${customizations.draftReplacedCount.value}`}
@@ -2454,6 +2443,8 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
               })}
             </p>
           </div>
+
+          <CustomizationLogoField state={state} variant={variant} />
 
           {CUSTOMIZATION_COLOR_GROUPS.map((group) => (
             <div

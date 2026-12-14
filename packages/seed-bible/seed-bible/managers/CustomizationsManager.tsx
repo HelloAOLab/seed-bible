@@ -54,9 +54,7 @@ import {
   parseCustomization,
   withoutEmptyAboutParts,
   type BrandAbout,
-  type CustomizationLogoKind,
   getCustomizationLogoUrl,
-  isDarkBackground,
 } from "./customizationModel";
 
 export * from "./customizationModel";
@@ -258,9 +256,9 @@ function withFileUrls(
     logoUrl: customization.logoUrl
       ? map(customization.logoUrl)
       : customization.logoUrl,
-    darkLogoUrl: customization.darkLogoUrl
-      ? map(customization.darkLogoUrl)
-      : customization.darkLogoUrl,
+    variants: customization.variants.map((variant) =>
+      variant.logoUrl ? { ...variant, logoUrl: map(variant.logoUrl) } : variant
+    ),
     ...(customization.icons
       ? {
           icons: Object.fromEntries(
@@ -426,11 +424,22 @@ export interface CustomizationsManager {
    */
   activeResolvedTheme: ReadonlySignal<BibleTheme | null>;
   /**
-   * The active customization's logo for the theme on screen: its dark-theme
-   * logo while the active theme's background is dark and it has one, else
-   * its main logo. Null when nothing is active or it has no logo.
+   * The active customization's logo for the theme on screen: `activeVariant`'s
+   * own logo, else the customization's default one. Null when nothing is
+   * active or neither is set.
    */
   activeLogoUrl: ReadonlySignal<string | null>;
+  /**
+   * The active customization's logo for each device color scheme, whatever
+   * the viewer has picked: the logo of its default Light theme and of its
+   * default Dark theme (falling back the way `activeVariant` does for a
+   * viewer who hasn't picked one). Used for the favicon, which the browser
+   * chooses by the device's scheme. Null when nothing is active.
+   */
+  activeSchemeLogoUrls: ReadonlySignal<{
+    light: string | null;
+    dark: string | null;
+  } | null>;
   /** Resolves a variant's `baseTheme` id to the actual preset, falling back to the viewer's current preset if the id is unrecognized (e.g. a preset was removed). */
   resolveVariantBaseTheme: (variant: CustomizationThemeVariant) => BibleTheme;
   /**
@@ -527,12 +536,12 @@ export interface CustomizationsManager {
   /** Rejects, keeping the customization, if it or one of its sensitive proxies can't be erased. */
   remove: (id: string) => Promise<void>;
   /**
-   * Uploads the file as the draft's main logo (`logoUrl`), or with `"dark"`
-   * as its logo for dark themes (`darkLogoUrl`), and immediately persists
-   * the draft (unlike every other draft field, which auto-saves only after
-   * a short debounce).
+   * Uploads the file as the draft's default logo, or given a `variantId` as
+   * that theme's own logo, and immediately persists the draft (unlike every
+   * other draft field, which auto-saves only after a short debounce). Does
+   * nothing if that theme was deleted while the file uploaded.
    */
-  uploadLogo: (file: File, kind?: CustomizationLogoKind) => Promise<void>;
+  uploadLogo: (file: File, variantId?: string) => Promise<void>;
   /**
    * Uploads an SVG as one of the draft's custom icons and immediately
    * persists the draft, like `uploadLogo`. Throws, without uploading, when
@@ -572,8 +581,8 @@ export interface CustomizationsManager {
    * can't wait for the auto-save debounce.
    */
   setEditingContentRecordName: (recordName: string | null) => Promise<void>;
-  /** Clears the draft's main logo, or with `"dark"` its logo for dark themes, and immediately persists it (unlike every other draft field, which auto-saves only after a short debounce). No-op with no open draft. */
-  removeEditingLogo: (kind?: CustomizationLogoKind) => Promise<void>;
+  /** Clears the draft's default logo, or given a `variantId` that theme's own logo (so it goes back to the default one), and immediately persists it (unlike every other draft field, which auto-saves only after a short debounce). No-op with no open draft. */
+  removeEditingLogo: (variantId?: string) => Promise<void>;
   /** Adds a new variant to the draft, based on the viewer's current preset (no overrides of its own yet). */
   addEditingVariant: () => CustomizationThemeVariant | null;
   renameEditingVariant: (variantId: string, name: string) => void;
@@ -1286,12 +1295,22 @@ export function createCustomizationsManager(
 
   const activeLogoUrl = computed<string | null>(() => {
     const customization = activeCustomization.value;
+    return customization
+      ? getCustomizationLogoUrl(customization, activeVariant.value)
+      : null;
+  });
+
+  const activeSchemeLogoUrls = computed(() => {
+    const customization = activeCustomization.value;
     if (!customization) {
       return null;
     }
-    const background = (activeResolvedTheme.value ?? theme.currentTheme.value)
-      .variables.background;
-    return getCustomizationLogoUrl(customization, isDarkBackground(background));
+    const logoFor = (schemeThemeId: string) =>
+      getCustomizationLogoUrl(
+        customization,
+        resolveDefaultVariant(customization, schemeThemeId)
+      );
+    return { light: logoFor(LIGHT_THEME.id), dark: logoFor(DARK_THEME.id) };
   });
 
   /**
@@ -2270,37 +2289,45 @@ export function createCustomizationsManager(
     return { draft, url: result.url };
   };
 
-  const logoField = (kind: CustomizationLogoKind) =>
-    kind === "dark" ? "darkLogoUrl" : "logoUrl";
+  /** `draft` with its default logo, or `variantId`'s, set to `url`. Null when there's no such theme. */
+  const withLogo = (
+    draft: SeedBibleCustomization,
+    variantId: string | undefined,
+    url: string | null
+  ): SeedBibleCustomization | null => {
+    const now = Date.now();
+    if (!variantId) {
+      return { ...draft, logoUrl: url, updatedAt: now };
+    }
+    if (!draft.variants.some((v) => v.id === variantId)) {
+      return null;
+    }
+    return {
+      ...draft,
+      variants: draft.variants.map((v) =>
+        v.id === variantId ? { ...v, logoUrl: url, updatedAt: now } : v
+      ),
+      updatedAt: now,
+    };
+  };
 
-  const uploadLogo = async (
-    file: File,
-    kind: CustomizationLogoKind = "main"
-  ): Promise<void> => {
+  const uploadLogo = async (file: File, variantId?: string): Promise<void> => {
     const uploaded = await uploadCustomizationFile(file, file.type, "logo");
-    if (!uploaded) {
+    const next = uploaded && withLogo(uploaded.draft, variantId, uploaded.url);
+    if (!next) {
       return;
     }
-    editingCustomization.value = {
-      ...uploaded.draft,
-      [logoField(kind)]: uploaded.url,
-      updatedAt: Date.now(),
-    };
+    editingCustomization.value = next;
     await saveEditingCustomization();
   };
 
-  const removeEditingLogo = async (
-    kind: CustomizationLogoKind = "main"
-  ): Promise<void> => {
+  const removeEditingLogo = async (variantId?: string): Promise<void> => {
     const current = editingCustomization.value;
-    if (!current) {
+    const next = current && withLogo(current, variantId, null);
+    if (!next) {
       return;
     }
-    editingCustomization.value = {
-      ...current,
-      [logoField(kind)]: null,
-      updatedAt: Date.now(),
-    };
+    editingCustomization.value = next;
     await saveEditingCustomization();
   };
 
@@ -2831,13 +2858,14 @@ export function createCustomizationsManager(
       }
       const intoStudio = studioId;
 
-      const fileUrls = [
+      // A Set: a theme can reuse the default logo's file.
+      const fileUrls = new Set([
         ...(existing.logoUrl ? [existing.logoUrl] : []),
-        ...(existing.darkLogoUrl ? [existing.darkLogoUrl] : []),
+        ...existing.variants.flatMap((v) => (v.logoUrl ? [v.logoUrl] : [])),
         ...Object.values(existing.icons ?? {}),
-      ];
+      ]);
       await Promise.all(
-        fileUrls.map(async (url) => {
+        [...fileUrls].map(async (url) => {
           copiedFileUrls.set(
             url,
             await copyFileToStudio(url, userId, intoStudio)
@@ -2990,6 +3018,7 @@ export function createCustomizationsManager(
     activeHighlightOverrides,
     activeResolvedTheme,
     activeLogoUrl,
+    activeSchemeLogoUrls,
     resolveVariantBaseTheme,
     getPreviewVariant,
     resolveEditingVariantTheme,

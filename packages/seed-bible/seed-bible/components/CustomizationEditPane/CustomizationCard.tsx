@@ -2,7 +2,6 @@ import "./CustomizationEditPane.css";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import {
   getCustomizationLogoUrl,
-  isDarkBackground,
   type SeedBibleCustomization,
 } from "../../managers/CustomizationsManager";
 import {
@@ -85,10 +84,7 @@ export function CustomizationCard(props: {
         {previewTheme && (
           <CustomizationCardPreview
             theme={previewTheme}
-            logoUrl={getCustomizationLogoUrl(
-              customization,
-              isDarkBackground(previewTheme.variables.background)
-            )}
+            logoUrl={getCustomizationLogoUrl(customization, previewVariant)}
             heading={t("customization-preview-chapter", {
               defaultValue: "John 1",
             })}

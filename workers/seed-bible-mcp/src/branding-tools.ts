@@ -11,11 +11,13 @@ import {
   describeCustomization,
   describeThemeOptions,
   describeVariant,
+  findVariant,
   newCustomization,
   newVariant,
   removeVariant,
   setDefaultVariant,
   summarizeCustomization,
+  type StoredCustomization,
   type ThemeEdit,
 } from "./branding";
 import {
@@ -275,14 +277,15 @@ export function registerBrandingTools(
     "setCustomBrandingLogo",
     {
       description:
-        'Set or remove a Custom Branding’s logo. The image is uploaded to Seed Bible, from a public URL or from base64 data. PNG, JPEG, WebP, GIF or SVG, up to 5 MB. Seed Bible shows the logo in a square, so a square image with some padding looks best. A branding can also have a second logo for dark themes (theme: "dark"), shown instead of the main one whenever the theme’s background is dark; use it when the main logo is hard to see on dark backgrounds, such as dark lettering on a transparent background.',
+        "Set or remove a Custom Branding’s logo. The image is uploaded to Seed Bible, from a public URL or from base64 data. PNG, JPEG, WebP, GIF or SVG, up to 5 MB. Seed Bible shows the logo in a square, so a square image with some padding looks best. Without themeId this is the branding’s default logo, shown on every theme. With themeId it’s that theme’s own logo, shown instead of the default one while the theme is on; use it when the default logo is hard to see on a theme, such as dark lettering on a dark theme. The browser tab icon follows the device’s light or dark setting, using the logo of the branding’s default Light or Dark theme.",
       inputSchema: {
         brandingId,
-        theme: z
-          .enum(["main", "dark"])
+        themeId: z
+          .string()
+          .min(1)
           .optional()
           .describe(
-            'Which logo to set or remove: "main" (the default), shown on every theme unless a dark one is set, or "dark", shown instead on dark themes.'
+            "To set or remove one theme’s own logo instead of the default one: the theme’s id (from getCustomBranding). Its exact name also works. Removing a theme’s logo makes it show the default logo again."
           ),
         imageUrl: z
           .string()
@@ -301,19 +304,33 @@ export function registerBrandingTools(
           .describe("true removes the logo instead of setting one."),
       },
     },
-    ({ brandingId, theme = "main", imageUrl, imageBase64, remove }) =>
+    ({ brandingId, themeId, imageUrl, imageBase64, remove }) =>
       run(async () => {
-        const field = theme === "dark" ? "darkLogoUrl" : "logoUrl";
+        const withLogo = (
+          c: StoredCustomization,
+          url: string | null
+        ): StoredCustomization => {
+          if (!themeId) {
+            return { ...c, logoUrl: url };
+          }
+          const variant = findVariant(c, themeId);
+          const updatedAt = service.timestamp();
+          return {
+            ...c,
+            variants: c.variants.map((v) =>
+              v.id === variant.id ? { ...v, logoUrl: url, updatedAt } : v
+            ),
+          };
+        };
         if (remove) {
           if (imageUrl || imageBase64) {
             throw new BrandingEditError(
               "Pass either remove or an image, not both."
             );
           }
-          const located = await service.update(brandingId, (c) => ({
-            ...c,
-            [field]: null,
-          }));
+          const located = await service.update(brandingId, (c) =>
+            withLogo(c, null)
+          );
           return summarizeCustomization(located);
         }
         const image = await loadImage(
@@ -325,15 +342,18 @@ export function registerBrandingTools(
           }
         );
         const target = await service.get(brandingId);
+        if (themeId) {
+          // Before uploading, so a wrong theme doesn't leave a stray file.
+          findVariant(target.customization, themeId);
+        }
         const url = await service.uploadFile(
           target,
           image.bytes,
           image.mimeType
         );
-        const located = await service.update(target.customization.id, (c) => ({
-          ...c,
-          [field]: url,
-        }));
+        const located = await service.update(target.customization.id, (c) =>
+          withLogo(c, url)
+        );
         return summarizeCustomization(located);
       })
   );
@@ -506,16 +526,7 @@ export function registerBrandingTools(
       run(async () => {
         let editedId = "";
         const located = await service.update(brandingId, (c) => {
-          const variant =
-            c.variants.find((v) => v.id === themeId) ??
-            c.variants.find(
-              (v) => v.name.toLowerCase() === themeId.toLowerCase()
-            );
-          if (!variant) {
-            throw new BrandingEditError(
-              `This Custom Branding has no theme "${themeId}". Its themes: ${c.variants.map((v) => `${v.name} (${v.id})`).join(", ")}.`
-            );
-          }
+          const variant = findVariant(c, themeId);
           editedId = variant.id;
           const edit: ThemeEdit = {
             name,
