@@ -5,7 +5,6 @@ import {
   type Translation,
   type TranslationBookChapter,
   type ChapterVerse,
-  type ChapterFootnote,
 } from "../../managers/FreeUseBibleAPI";
 import {
   Fragment,
@@ -3496,8 +3495,29 @@ export function BibleReader(props: BibleReaderProps) {
     selectFootnote,
   } = readingState;
   const readerRootRef = useRef<HTMLDivElement>(null);
-  /** The footnote whose phone sheet is sliding out, until the slide ends. */
-  const closingFootnoteRef = useRef<ChapterFootnote | null>(null);
+  /**
+   * Set while the phone footnote sheet slides out, noting the passage whose
+   * footnote marker was last tapped meanwhile. The selected note alone can't
+   * say: tapping the same marker again selects the same note and changes
+   * nothing.
+   */
+  const footnoteSheetSlide = useRef<{
+    tappedIn: BibleReadingState | null;
+  } | null>(null);
+  // Forgets the slide if the sheet goes away mid-slide (the chapter changes,
+  // footnotes are turned off), since its `onClose` then never runs. Stable,
+  // so the sheet doesn't detach and reattach it on every render.
+  const setFootnoteSheetEl = useCallback((el: HTMLDivElement | null) => {
+    if (!el) footnoteSheetSlide.current = null;
+  }, []);
+  const selectFootnoteFromMarker = (
+    reading: BibleReadingState,
+    noteId: number | null
+  ) => {
+    if (footnoteSheetSlide.current)
+      footnoteSheetSlide.current.tappedIn = reading;
+    reading.selectFootnote(noteId);
+  };
   // Needed above for presence / highlight author labels; hooks must run before
   // any early return, so this stays with the other hooks at the top.
   const { t, language, isRtl } = useI18n();
@@ -4230,7 +4250,7 @@ export function BibleReader(props: BibleReaderProps) {
                   }}
                   selectFootnote={(noteId) => {
                     focus(readingState);
-                    selectFootnote(noteId);
+                    selectFootnoteFromMarker(readingState, noteId);
                   }}
                   selectVersesFromTextSelection={selectVersesFromTextSelection}
                   justConvertedSelectionRef={justConvertedSelectionRef}
@@ -4274,7 +4294,7 @@ export function BibleReader(props: BibleReaderProps) {
                     }}
                     selectFootnote={(noteId) => {
                       focus(beside);
-                      beside.selectFootnote(noteId);
+                      selectFootnoteFromMarker(beside, noteId);
                     }}
                     selectVersesFromTextSelection={() =>
                       selectVersesFromTextSelectionIn(beside)
@@ -4319,20 +4339,14 @@ export function BibleReader(props: BibleReaderProps) {
     }
   };
   // The sheet reports it closed only once its slide-out ends, and the page
-  // takes taps meanwhile. Clear only the footnote that was closing, so one
-  // opened during the slide stays open. Reads the signals at the end of the
-  // slide, since this callback was captured when the slide began.
+  // takes taps meanwhile. A footnote tapped during the slide, even the one
+  // closing, is the user changing their mind, so it stays open; any other
+  // passage's is cleared, since only one shows.
   const finishClosingFootnoteSheet = () => {
-    const closing = closingFootnoteRef.current;
-    closingFootnoteRef.current = null;
-    if (!closing) {
-      closeFootnote();
-      return;
-    }
+    const tappedIn = footnoteSheetSlide.current?.tappedIn;
+    footnoteSheetSlide.current = null;
     for (const reading of [readingState, ...compareReadingStates]) {
-      if (reading.selectedFootnote.peek()?.note === closing) {
-        reading.selectFootnote(null);
-      }
+      if (reading !== tappedIn) reading.selectFootnote(null);
     }
   };
 
@@ -4525,7 +4539,9 @@ export function BibleReader(props: BibleReaderProps) {
                 hideHighlights={isMinimalEmbed}
                 friends={state?.friends}
                 selectVerse={selectVerse}
-                selectFootnote={selectFootnote}
+                selectFootnote={(noteId) =>
+                  selectFootnoteFromMarker(readingState, noteId)
+                }
                 scriptureElements={scriptureElements}
                 onAnnotationVerseClick={handleAnnotationVerseClick}
                 isMobile={isCompactReader}
@@ -5070,8 +5086,9 @@ export function BibleReader(props: BibleReaderProps) {
               label={title}
               title={title}
               closeLabel={closeLabel}
+              sheetRef={setFootnoteSheetEl}
               onCloseStart={() => {
-                closingFootnoteRef.current = openFootnote.note;
+                footnoteSheetSlide.current = { tappedIn: null };
               }}
               onClose={finishClosingFootnoteSheet}
             >

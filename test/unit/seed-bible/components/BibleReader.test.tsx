@@ -7027,7 +7027,15 @@ describe("BibleReader", () => {
           Object.defineProperty(slid, "propertyName", { value: "transform" });
           sheet()!.dispatchEvent(slid);
         });
-      return { ...fixture, sheet, startClosing, finishSliding };
+      const tapMarker = () =>
+        act(() => {
+          container
+            .querySelector<HTMLButtonElement>(
+              '.sb-inline-footnote-button[aria-label="Open footnote 7"]'
+            )!
+            .click();
+        });
+      return { ...fixture, sheet, startClosing, finishSliding, tapMarker };
     }
 
     it("clears the footnote once the sheet has slid out", () => {
@@ -7049,10 +7057,12 @@ describe("BibleReader", () => {
         sheet,
         startClosing,
         finishSliding,
+        tapMarker,
       } = renderSheetWithFootnote();
 
       startClosing();
       // The chapter stays tappable during the slide: open another footnote.
+      tapMarker();
       act(() => {
         selectedFootnote.value = {
           chapter: chapterData.value!,
@@ -7064,6 +7074,66 @@ describe("BibleReader", () => {
 
       expect(selectFootnote).not.toHaveBeenCalledWith(null);
       expect(sheet()?.textContent).toContain("Second footnote");
+    });
+
+    it("keeps the footnote open when its own marker is tapped again during the slide", () => {
+      const { selectFootnote, sheet, startClosing, finishSliding, tapMarker } =
+        renderSheetWithFootnote();
+
+      startClosing();
+      // The same note is selected again, so the footnote itself doesn't change.
+      tapMarker();
+      finishSliding();
+
+      expect(selectFootnote).toHaveBeenLastCalledWith(7);
+      expect(selectFootnote).not.toHaveBeenCalledWith(null);
+      expect(sheet()?.textContent).toContain("Footnote text");
+    });
+
+    it("closes a footnote opened from its marker when the sheet has no slide", () => {
+      const { selectFootnote, sheet, tapMarker } = renderSheetWithFootnote();
+      sheet()!.style.removeProperty("--sb-bottom-sheet-exit-duration");
+
+      tapMarker();
+      act(() => {
+        sheet()!
+          .querySelector<HTMLButtonElement>(".sb-bottom-sheet-close")!
+          .click();
+      });
+
+      expect(selectFootnote).toHaveBeenLastCalledWith(null);
+    });
+
+    it("forgets a slide cut short when the sheet goes away", () => {
+      const {
+        selectedFootnote,
+        selectFootnote,
+        chapterData,
+        sheet,
+        startClosing,
+        tapMarker,
+      } = renderSheetWithFootnote();
+      const footnote = selectedFootnote.value;
+
+      // The sheet goes away mid-slide, after a tap, so its slide never ends.
+      startClosing();
+      tapMarker();
+      act(() => {
+        selectedFootnote.value = null;
+      });
+      expect(sheet()).toBeNull();
+
+      // Opened again, with no slide this time, its ✕ still closes it.
+      act(() => {
+        selectedFootnote.value = { ...footnote!, chapter: chapterData.value! };
+      });
+      act(() => {
+        sheet()!
+          .querySelector<HTMLButtonElement>(".sb-bottom-sheet-close")!
+          .click();
+      });
+
+      expect(selectFootnote).toHaveBeenLastCalledWith(null);
     });
   });
 
@@ -9469,6 +9539,59 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
           document.querySelector(".sb-footnote-dialog .sb-bottom-sheet-close")
         );
         expect(third.readingState.selectFootnote).toHaveBeenCalledWith(null);
+      });
+
+      it("swaps to a footnote tapped in the second passage while the tab's own slides out", async () => {
+        // Both passages are verse 1, which has a footnote.
+        const second = createFixture();
+        const playing = renderStep(
+          [
+            {
+              ...COMPARE,
+              compare: { ref: { bookId: "GEN", chapter: 1, verse: 1 } },
+            },
+          ],
+          { compact: true, compareReadingState: second.readingState }
+        );
+        await act(async () => {
+          await playing.jumpTo(0);
+        });
+        const own = stepTab.readingState as BibleReadingState & {
+          selectFootnote: Mock;
+          selectedFootnote: Signal<SelectedFootnote | null>;
+        };
+        act(() => {
+          own.selectedFootnote.value = {
+            note: { noteId: 7, text: "Own footnote", caller: "+" },
+            verse: null,
+            chapter: own.chapterData.value!,
+          };
+        });
+        const sheet = () =>
+          document.querySelector<HTMLElement>(
+            ".sb-footnote-dialog.sb-bottom-sheet"
+          )!;
+        sheet().style.setProperty("--sb-bottom-sheet-exit-duration", "200ms");
+
+        click(sheet().querySelector(".sb-bottom-sheet-close"));
+        click(secondColumn().querySelector(".sb-inline-footnote-button"));
+        act(() => {
+          second.selectedFootnote.value = {
+            note: second.chapterData.value!.chapter.footnotes[0]!,
+            verse: null,
+            chapter: second.chapterData.value!,
+          };
+        });
+        act(() => {
+          const slid = new Event("transitionend", { bubbles: true });
+          Object.defineProperty(slid, "propertyName", { value: "transform" });
+          sheet().dispatchEvent(slid);
+        });
+
+        expect(own.selectFootnote).toHaveBeenCalledWith(null);
+        expect(second.readingState.selectFootnote).not.toHaveBeenCalledWith(
+          null
+        );
       });
 
       it("lays out a footnote from its second passage in that passage's direction", async () => {
