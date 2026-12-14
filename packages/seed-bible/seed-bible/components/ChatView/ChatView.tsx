@@ -356,9 +356,17 @@ function getProfileUserId(participant: ChatParticipant): string | null {
 }
 
 /**
+ * Widest window (CSS px) where the chat panel sits in the middle of the
+ * screen, rather than off to the side. Matches the `max-width: 1400px` rule
+ * in FloatingReaderPanels.css, which a test checks.
+ */
+export const CHAT_PANEL_CENTERED_MAX_WIDTH = 1400;
+
+/**
  * What a profile card opened from chat works with. On a phone the chat covers
- * the whole screen, full-screen pages included, so it closes for a friend's
- * full profile to be seen.
+ * the whole screen, and in a window up to a laptop's width it covers the
+ * middle of it, full-screen pages included, so there it closes for someone's
+ * full profile to be seen. Wider, it stays open beside the page.
  */
 function getProfileDeps(state: SeedBibleState): PersonProfileDeps {
   const deps: PersonProfileDeps = state;
@@ -372,7 +380,10 @@ function getProfileDeps(state: SeedBibleState): PersonProfileDeps {
     openFriendProfile:
       openFriendProfile &&
       ((userId) => {
-        if (state.app.isMobile.peek()) {
+        if (
+          state.app.isMobile.peek() ||
+          state.app.viewportWidth.peek() <= CHAT_PANEL_CENTERED_MAX_WIDTH
+        ) {
           state.sidebar.closeChatPanel();
         }
         openFriendProfile(userId);

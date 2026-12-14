@@ -1,16 +1,22 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
 import { signal, type Signal } from "@preact/signals";
-import { ChatView } from "@packages/seed-bible/seed-bible/components/ChatView/ChatView";
+import {
+  CHAT_PANEL_CENTERED_MAX_WIDTH,
+  ChatView,
+} from "@packages/seed-bible/seed-bible/components/ChatView/ChatView";
 import { openPersonProfile } from "@packages/seed-bible/seed-bible/components/FriendsPane/PersonCard";
 import { MobileSessionParticipants } from "@packages/seed-bible/seed-bible/components/SessionParticipants/SessionParticipants";
 import { openSessionSettingsModal } from "@packages/seed-bible/seed-bible/components/Tabs/Tabs";
-import type {
-  AIChatParticipant,
-  ChatParticipant,
-  ChatSession,
-  ParsedChatTextMessage,
-  UserChatParticipant,
+import {
+  resolveMessageAuthors,
+  type AIChatParticipant,
+  type ChatParticipant,
+  type ChatSession,
+  type ParsedChatTextMessage,
+  type UserChatParticipant,
 } from "@packages/seed-bible/seed-bible/managers/ChatsManager";
 import {
   createFriendsManager,
@@ -790,7 +796,8 @@ describe("person profile card", () => {
         availableParticipants: signal([]),
         typingParticipants: signal([]),
         unsentDraft: signal(""),
-        getMessageAuthors: () => authors,
+        getMessageAuthors: (m: ParsedChatTextMessage) =>
+          resolveMessageAuthors(authors, m),
       } as unknown as ChatSession;
       await act(async () =>
         render(<ChatView chat={chat} state={state} />, container)
@@ -847,7 +854,7 @@ describe("person profile card", () => {
       await click(name);
 
       const shown = await cardText();
-      expect(shown).toContain(ADA_ID);
+      expect(shown).toContain("Ada");
       expect(shown).toContain("Add friend");
       expect(shown).not.toContain("Pastor John");
     });
@@ -857,7 +864,8 @@ describe("person profile card", () => {
 
       await click(avatar());
 
-      expect(await cardText()).toContain(ADA_ID);
+      // Her profile's location, which the chat doesn't know.
+      expect(await cardText()).toContain("London");
     });
 
     // Otherwise every message group would be two stops with the same name.
@@ -922,11 +930,91 @@ describe("person profile card", () => {
       expect(names().map((name) => name.textContent)).toEqual(["Ada", "You"]);
 
       await click(names()[1]);
-      expect(await cardText()).toContain(ME);
+      expect(await cardText()).toContain("This is you.");
 
       // The picture is the first author's.
       await click(avatar());
-      expect(await cardText()).toContain(ADA_ID);
+      expect(await cardText()).toContain("London");
+    });
+
+    describe("on to their full profile page", () => {
+      let openFriendProfile: ReturnType<typeof vi.fn>;
+      let chatOpen: Signal<boolean>;
+      beforeEach(() => {
+        openFriendProfile = vi.fn();
+        chatOpen = signal(true);
+        state = {
+          ...state,
+          openFriendProfile,
+          sidebar: {
+            closeChatPanel: () => {
+              chatOpen.value = false;
+            },
+          },
+        } as unknown as SeedBibleState;
+      });
+
+      /** Opens Ada's card from her name in the chat, then her full profile. */
+      const viewFullProfile = async () => {
+        await renderChat(ada);
+        await click(names()[0]);
+        const card = document.createElement("div");
+        act(() => render(modal("person-profile")!.content(), card));
+        await settle();
+        await click(
+          card.querySelector<HTMLButtonElement>(
+            'button[aria-label="View Ada\'s full profile"]'
+          ) ?? undefined
+        );
+        render(null, card);
+      };
+
+      // Where the chat would cover the page: all of it on a phone, its middle
+      // on a laptop.
+      it.each([
+        ["a phone", true, 412],
+        ["a laptop", false, 1280],
+      ])("closes the chat on %s", async (_, isMobile, width) => {
+        Object.assign(state.app, {
+          isMobile: signal(isMobile),
+          viewportWidth: signal(width),
+        });
+
+        await viewFullProfile();
+
+        expect(openFriendProfile).toHaveBeenCalledWith(ADA_ID);
+        expect(chatOpen.value).toBe(false);
+      });
+
+      // The width is written once in the stylesheet and once in ChatView.
+      it("closes it up to the width where the stylesheet centers the chat", () => {
+        const css = readFileSync(
+          resolve(
+            __dirname,
+            "../../../../packages/seed-bible/seed-bible/components/FloatingReaderPanels/FloatingReaderPanels.css"
+          ),
+          "utf8"
+        ).replace(/\/\*[\s\S]*?\*\//g, "");
+        const centeredUpTo = [
+          ...css.matchAll(
+            /@media \(max-width: (\d+)px\) \{\s*\.sb-floating-chat-panel \{([^}]*)\}/g
+          ),
+        ]
+          .filter(([, , rule]) => /left:\s*50%/.test(rule!))
+          .map(([, width]) => Number(width));
+
+        expect(Math.max(...centeredUpTo)).toBe(CHAT_PANEL_CENTERED_MAX_WIDTH);
+      });
+
+      // There it sits off to the side, beside the page.
+      it("leaves the chat open on a wide screen", async () => {
+        Object.assign(state.app, { viewportWidth: signal(1600) });
+
+        await viewFullProfile();
+
+        expect(openFriendProfile).toHaveBeenCalledWith(ADA_ID);
+        expect(chatOpen.value).toBe(true);
+      });
     });
   });
 });
