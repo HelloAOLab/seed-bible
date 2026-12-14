@@ -21,7 +21,7 @@ import { SearchBar } from "../SearchBar/SearchBar";
 import { Select } from "../Select/Select";
 import { PlaylistRow } from "../Discover/PlaylistRow";
 import {
-  getInitials,
+  ProfileAvatar,
   pickActivePlan,
   ReadingPlansCard,
 } from "../ProfilePane/ProfilePane";
@@ -174,17 +174,7 @@ export function FriendProfilePane(props: FriendProfileScreenProps) {
       <div className="sb-profile-screen sb-friend-profile-top">
         <div className="sb-profile-content">
           <div className="sb-profile-identity">
-            <span
-              className="sb-profile-avatar"
-              style={
-                person.pictureUrl
-                  ? { backgroundImage: `url(${person.pictureUrl})` }
-                  : undefined
-              }
-              aria-hidden="true"
-            >
-              {person.pictureUrl ? null : getInitials(name)}
-            </span>
+            <ProfileAvatar pictureUrl={person.pictureUrl} name={name} />
             <span className="sb-profile-name">{name}</span>
             {person.description ? (
               <ExpandableText

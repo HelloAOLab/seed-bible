@@ -334,7 +334,7 @@ describe("ProfilePane", () => {
 
     const avatar = container.querySelector(".sb-profile-avatar");
     expect(avatar?.textContent).toBe("CA");
-    expect((avatar as HTMLElement | null)?.style.backgroundImage).toBe("");
+    expect(avatar?.querySelector("img")).toBeNull();
   });
 
   it("uses one initial for a single-word name", () => {
@@ -352,9 +352,37 @@ describe("ProfilePane", () => {
 
     const avatar = container.querySelector(".sb-profile-avatar") as HTMLElement;
     expect(avatar.textContent).toBe("");
-    expect(avatar.style.backgroundImage).toContain(
+    expect(avatar.querySelector("img")?.getAttribute("src")).toBe(
       "https://example.org/me.png"
     );
+  });
+
+  it("shows a picture whose address has spaces, quotes or brackets", () => {
+    const pictureUrl = `https://example.org/my "best" (photo).png`;
+    const { state } = createState({ pictureUrl });
+    renderPane(state);
+
+    expect(
+      container.querySelector(".sb-profile-avatar img")?.getAttribute("src")
+    ).toBe(pictureUrl);
+  });
+
+  it("falls back to initials when the picture doesn't load", () => {
+    const { state } = createState({
+      name: "Craig Anders",
+      pictureUrl: "https://example.org/gone.png",
+    });
+    renderPane(state);
+
+    act(() => {
+      container
+        .querySelector(".sb-profile-avatar img")
+        ?.dispatchEvent(new Event("error"));
+    });
+
+    const avatar = container.querySelector(".sb-profile-avatar");
+    expect(avatar?.querySelector("img")).toBeNull();
+    expect(avatar?.textContent).toBe("CA");
   });
 
   // The badge says what tapping the avatar will do: add a first picture, or

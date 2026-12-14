@@ -484,6 +484,28 @@ describe("FriendProfilePane", () => {
     expect(text(container)).toContain("Lagos");
   });
 
+  it("shows their picture, and their initials if it doesn't load", async () => {
+    const pictureUrl = `https://example.org/ada "at" (home).png`;
+    const { container } = await createPage({
+      profile: async () => ({ name: "Ada Obi", pictureUrl }),
+    });
+
+    await vi.waitFor(() =>
+      expect(
+        container.querySelector(".sb-profile-avatar img")?.getAttribute("src")
+      ).toBe(pictureUrl)
+    );
+
+    act(() => {
+      container
+        .querySelector(".sb-profile-avatar img")
+        ?.dispatchEvent(new Event("error"));
+    });
+    const avatar = container.querySelector(".sb-profile-avatar");
+    expect(avatar?.querySelector("img")).toBeNull();
+    expect(avatar?.textContent).toBe("AO");
+  });
+
   it("keeps the name from the friends list when their profile can't be read", async () => {
     const { container } = await createPage({
       profile: async () => {

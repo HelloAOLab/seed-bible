@@ -69,6 +69,39 @@ export function getInitials(displayName: string): string {
     .join("");
 }
 
+/**
+ * The large round avatar at the top of a profile: the person's picture, or
+ * their initials when there's none or it doesn't load.
+ */
+export function ProfileAvatar(props: {
+  pictureUrl: string | null;
+  name: string;
+}) {
+  // Keyed by URL so a new picture gets a fresh attempt after an old one failed.
+  const failedUrl = useSignal<string | null>(null);
+  const { pictureUrl } = props;
+  const showPicture = !!pictureUrl && failedUrl.value !== pictureUrl;
+
+  return (
+    <span className="sb-profile-avatar" aria-hidden="true">
+      {showPicture ? (
+        // An <img> rather than a CSS background: an address with a space,
+        // quote or bracket breaks an unquoted `url(...)` and leaves it blank.
+        <img
+          className="sb-profile-avatar-image"
+          src={pictureUrl}
+          alt=""
+          onError={() => {
+            failedUrl.value = pictureUrl;
+          }}
+        />
+      ) : (
+        getInitials(props.name)
+      )}
+    </span>
+  );
+}
+
 /** What the reading-plans card shows, once a plan in progress has been found. */
 export interface ActivePlanSummary {
   plan: ReadingPlan;
@@ -179,14 +212,7 @@ export function ProfileAvatarButton(props: {
         defaultValue: "Change profile picture",
       })}
     >
-      <span
-        className="sb-profile-avatar"
-        style={
-          pictureUrl ? { backgroundImage: `url(${pictureUrl})` } : undefined
-        }
-      >
-        {pictureUrl ? null : getInitials(displayName)}
-      </span>
+      <ProfileAvatar pictureUrl={pictureUrl} name={displayName} />
       <span className="sb-profile-avatar-edit" aria-hidden="true">
         <MaterialIcon>{pictureUrl ? "edit" : "add"}</MaterialIcon>
       </span>

@@ -275,6 +275,39 @@ describe("backfillWholeContentMarkers", () => {
     expect(server.recordData).not.toHaveBeenCalled();
   });
 
+  it("stops at the first failure and finishes the rest next time", async () => {
+    const ids = ["ann-1", "ann-2", "ann-3", "ann-4", "ann-5", "ann-6"];
+    const server = ownRecord(
+      Object.fromEntries(
+        ids.map((id, i) => [
+          id,
+          {
+            data: note(id, "GEN", i + 1),
+            markers: [`publicRead:annotations/GEN/${i + 1}`],
+          },
+        ])
+      )
+    );
+    const storage = memoryStorage();
+    server.failWritesTo("ann-1");
+
+    const first = await backfillWholeContentMarkers(server.os, ME, storage);
+    expect(first).toEqual({ updated: 3, failed: 1, skipped: false });
+    expect(server.recordData).toHaveBeenCalledTimes(4);
+    expect(server.record.get("ann-6")?.markers).not.toContain(
+      "publicRead:annotations"
+    );
+
+    server.failWritesTo(null);
+    const second = await backfillWholeContentMarkers(server.os, ME, storage);
+    expect(second).toEqual({ updated: 3, failed: 0, skipped: false });
+    for (const id of ids) {
+      expect(server.record.get(id)?.markers).toContain(
+        "publicRead:annotations"
+      );
+    }
+  });
+
   it("tries again next time when a record couldn't be read back", async () => {
     const server = ownRecord({
       "ann-1": {

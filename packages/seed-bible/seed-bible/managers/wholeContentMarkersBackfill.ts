@@ -70,7 +70,7 @@ function missingMarkers(item: ListedDataItem): string[] | null {
  * data, so nothing is copied and nothing changes for the user.
  *
  * Runs once per account per device: a finished pass is remembered, and one
- * with failures runs again next time.
+ * with failures stops there and runs again next time.
  *
  * The listing only says which records need the marker. Each is read again
  * just before it's written back, and that copy is the one written, so an
@@ -127,6 +127,12 @@ export async function backfillWholeContentMarkers(
       } else if (result === "failed") {
         failed++;
       }
+    }
+    // The server may be refusing requests (a rate limit, a lost connection),
+    // and those limits also cover the user's own saves, so stop rather than
+    // keep firing. The next run's listing skips what this one marked.
+    if (failed > 0) {
+      break;
     }
   }
 
