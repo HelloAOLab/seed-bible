@@ -162,6 +162,21 @@ function isBrowserOnline(): boolean {
 }
 
 /**
+ * Whether an edit to a year's document would go anywhere now.
+ *
+ * An edit made while it can't is not simply held until the connection returns.
+ * The CasualOS client keeps each one as its own unconfirmed update and, on every
+ * reconnect, sends each separately until the server confirms it. At one edit per
+ * five-second tick, an hour without a connection is hundreds of messages arriving
+ * at once, and a server that falls over under them gets them all again, and
+ * more, on the next reconnect. So nothing is written until this says yes: the
+ * reading waits in the local store, and the replay writes each sitting once.
+ */
+function canWriteToDocument(doc: SharedDocument): boolean {
+  return isBrowserOnline() && isDocumentSynced(doc);
+}
+
+/**
  * How long to wait for a year's document before treating it as unreachable.
  *
  * Long enough that an ordinary sync on a slow connection still wins, short
@@ -223,13 +238,12 @@ function getReadingHistoryDocument(
 /** What a write to a year's document could tell about where it went. */
 export interface WriteReadingEventsResult {
   /**
-   * Whether the document was still reporting itself synced when the events were
-   * written into it.
+   * Whether the events reached a document that was reporting itself synced.
    *
-   * False means the edit is sitting in an in-memory document with no connection
-   * under it. Yjs will carry it up if the connection returns while the page is
-   * still alive, but the page may not last that long — so the row it came from
-   * has to stay queued rather than be marked as the server's problem now.
+   * False means they weren't written at all, because the document had no
+   * connection under it (see {@link writeReadingEventsToDocument}), or that the
+   * connection went while they were being written. Either way the row they came
+   * from has to stay queued rather than be marked as the server's problem now.
    */
   synced: boolean;
 }
@@ -242,6 +256,9 @@ export interface WriteReadingEventsResult {
  * is what makes this safe to call again with the same event, which is what the
  * replay in `ReadingHistorySyncManager` needs. Extending is one-way: `end` only
  * moves forward, so an event pushed twice out of order can't shrink.
+ *
+ * Writes nothing while the document isn't connected (see
+ * {@link canWriteToDocument}); the events stay queued for the replay.
  */
 export async function writeReadingEventsToDocument(
   os: CasualOSManager,
@@ -261,6 +278,9 @@ export async function writeReadingEventsToDocument(
     options.marker,
     options.name
   );
+  if (!canWriteToDocument(doc)) {
+    return { synced: false };
+  }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const array = doc.getArray("events") as YjsSharedArray<SharedMap<any>>;
 
@@ -314,10 +334,9 @@ export async function writeReadingEventsToDocument(
     array.push(map);
   }
 
-  // Read after the write, not before: a connection that dropped part-way
-  // through is one this write did not get out on either. Both signals have to
-  // agree before an edit counts as delivered.
-  return { synced: isBrowserOnline() && isDocumentSynced(doc) };
+  // Asked again after the write: a connection that dropped part-way through is
+  // one this write did not get out on either.
+  return { synced: canWriteToDocument(doc) };
 }
 
 /** Options for {@link saveReadingHistory}. */
@@ -543,6 +562,12 @@ export async function saveReadingHistorySpan(
     marker,
     name
   );
+  if (!canWriteToDocument(doc)) {
+    // With nowhere to queue it, this span is dropped. Reading that goes on is
+    // not: the first span written once the document is back extends the event
+    // across the gap, as long as the gap is within the join threshold.
+    return { awaitingReplay: false };
+  }
   const array = doc.getArray("events");
   const event = findMostRecentReadingEvent(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
