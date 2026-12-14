@@ -230,19 +230,32 @@ export function responseFinished(
   });
 }
 
+/** Whether a streaming error only means the client went away mid-response. */
+function isClientDisconnect(err: NodeJS.ErrnoException): boolean {
+  return (
+    err.code === "ERR_STREAM_PREMATURE_CLOSE" ||
+    err.code === "ERR_STREAM_UNABLE_TO_PIPE"
+  );
+}
+
 /** Logs a streaming response failure; `pipeline` has already torn down every stage. */
 function logStreamFailure(
   context: string,
   err: NodeJS.ErrnoException | null
 ): void {
-  // Both codes mean the client went away mid-response, not a server fault.
-  if (
-    err &&
-    err.code !== "ERR_STREAM_PREMATURE_CLOSE" &&
-    err.code !== "ERR_STREAM_UNABLE_TO_PIPE"
-  ) {
+  if (err && !isClientDisconnect(err)) {
     console.error(`${context}:`, err);
   }
+}
+
+/**
+ * Whether the client already closed the connection, e.g. by reloading or
+ * navigating away during a long render. Under Bun, writing to such a response
+ * throws instead of failing quietly. Bun also leaves `res.destroyed` unset
+ * after a disconnect and only destroys the socket, hence the socket check.
+ */
+function clientGone(res: ServerResponse): boolean {
+  return res.writableEnded || res.destroyed || res.socket?.destroyed === true;
 }
 
 /**
@@ -293,16 +306,13 @@ function sendHtml(
   html: string,
   extraHeaders: Record<string, string> = {}
 ): void {
-  // A client that left while the page rendered (a reload, an HMR refresh,
-  // navigating away) has already closed the connection. Under Bun, piping into
-  // it throws instead of failing quietly, and the caller's error fallback then
-  // tries to send a second response on the same request.
-  if (
-    res.headersSent ||
-    res.writableEnded ||
-    res.destroyed ||
-    res.socket?.destroyed === true
-  ) {
+  // A response already started must not get a second one, e.g. from a
+  // caller's error fallback after the first write failed.
+  if (res.headersSent) return;
+  if (clientGone(res)) {
+    // Nothing is written, but the request is still recorded with the status
+    // it would have had rather than the default 200.
+    res.statusCode = statusCode;
     return;
   }
 
@@ -329,6 +339,9 @@ function sendHtml(
     } catch (err) {
       source.destroy();
       gzip.destroy();
+      // Headers are already out, so the response can't be answered any other
+      // way. Closing it frees the client and lets `responseFinished` settle.
+      res.destroy(err as Error);
       logStreamFailure(
         "gzip HTML response failed",
         err as NodeJS.ErrnoException
@@ -572,6 +585,10 @@ export async function renderAndRespond(
   }
 
   if (typeof result === "object" && result !== null && "redirectTo" in result) {
+    if (clientGone(res)) {
+      res.statusCode = result.redirectStatus ?? 301;
+      return;
+    }
     res.writeHead(result.redirectStatus ?? 301, {
       location: result.redirectTo,
       ...(result.vary ? { vary: result.vary } : {}),
@@ -715,7 +732,7 @@ async function proxyAsset(
         // A client that navigates away mid-download aborts the stream. That is
         // normal browser behaviour, not a server fault, so it should not mark
         // the span as an error.
-        if (streamErr.code !== "ERR_STREAM_PREMATURE_CLOSE") {
+        if (!isClientDisconnect(streamErr)) {
           recordError(span, err);
         }
       } finally {
@@ -1182,6 +1199,7 @@ async function startDevServer(): Promise<void> {
       // URLs being migrated to path-based routes, or a 404 for an
       // unrecognized book that couldn't be corrected).
       if (typeof result === "object" && result && "redirectTo" in result) {
+        if (clientGone(res)) return;
         if (result.vary) {
           res.set("Vary", result.vary);
         }

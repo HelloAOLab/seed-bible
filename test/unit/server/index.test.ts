@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -7,6 +8,29 @@ import {
   type RenderFn,
   type Route,
 } from "../../../server/index";
+
+/**
+ * Lets a test make `pipeline` throw the way Bun does when its destination is
+ * already closed. Node reports that through the callback instead, so the
+ * case can't be produced for real under Vitest.
+ */
+const pipelineThrows = vi.hoisted(() => ({ error: null as Error | null }));
+function mockPipeline(actual: typeof import("node:stream")) {
+  return {
+    ...actual,
+    pipeline: (...args: Parameters<typeof actual.pipeline>) => {
+      if (pipelineThrows.error) throw pipelineThrows.error;
+      return actual.pipeline(...args);
+    },
+  };
+}
+vi.mock("node:stream", async (importOriginal) =>
+  mockPipeline(await importOriginal<typeof import("node:stream")>())
+);
+
+afterEach(() => {
+  pipelineThrows.error = null;
+});
 
 function makeReq(headers: Record<string, string> = {}): IncomingMessage {
   return {
@@ -33,14 +57,20 @@ function makeRes() {
   const calls: {
     writeHead: [number, Record<string, unknown>?][];
     end: unknown[];
-  } = { writeHead: [], end: [] };
+    destroy: unknown[];
+  } = { writeHead: [], end: [], destroy: [] };
   const res = {
+    statusCode: 200,
     writeHead: (status: number, headers?: Record<string, unknown>) => {
       calls.writeHead.push([status, headers]);
       return res;
     },
     end: (body?: unknown) => {
       calls.end.push(body);
+      return res;
+    },
+    destroy: (err?: unknown) => {
+      calls.destroy.push(err);
       return res;
     },
   };
@@ -234,6 +264,65 @@ describe("renderAndRespond", () => {
 
     expect(calls.writeHead).toHaveLength(0);
     expect(calls.end).toHaveLength(0);
+  });
+
+  it("writes nothing when only the socket is destroyed, as Bun leaves it after a disconnect", async () => {
+    const { res, calls } = makeRes();
+    const render: RenderFn = async () => {
+      Object.assign(res, { socket: { destroyed: true } });
+      return { html: "<html>not found</html>", notFound: true };
+    };
+
+    await renderAndRespond(makeReq(), res, render, ROUTE, html);
+
+    expect(calls.writeHead).toHaveLength(0);
+    expect(calls.end).toHaveLength(0);
+    // Still recorded as the 404 it was, not the default 200.
+    expect(res.statusCode).toBe(404);
+  });
+
+  it("writes no redirect when the client disconnected while the page rendered", async () => {
+    const { res, calls } = makeRes();
+    const render: RenderFn = async () => {
+      Object.assign(res, { socket: { destroyed: true } });
+      return { redirectTo: "/en/AAB/john/3", redirectStatus: 302 };
+    };
+
+    await renderAndRespond(makeReq(), res, render, ROUTE, html);
+
+    expect(calls.writeHead).toHaveLength(0);
+    expect(calls.end).toHaveLength(0);
+    expect(res.statusCode).toBe(302);
+  });
+
+  it("closes a gzipped response quietly when piping into it fails because the client left", async () => {
+    const { res, calls } = makeRes();
+    const render: RenderFn = async () =>
+      "<html>" + "x".repeat(4096) + "</html>";
+    const disconnect = Object.assign(
+      new Error("Cannot pipe to a closed or destroyed stream"),
+      { code: "ERR_STREAM_UNABLE_TO_PIPE" }
+    );
+    pipelineThrows.error = disconnect;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      await renderAndRespond(
+        makeReq({ "accept-encoding": "gzip" }),
+        res,
+        render,
+        ROUTE,
+        html
+      );
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+
+    expect(calls.writeHead[0]![1]).toMatchObject({
+      "content-encoding": "gzip",
+    });
+    expect(calls.destroy).toEqual([disconnect]);
   });
 
   it("passes Accept-Language and mobile detection through to render()'s config", async () => {
