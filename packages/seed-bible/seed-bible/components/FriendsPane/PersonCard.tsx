@@ -188,6 +188,16 @@ export function FriendshipActions(props: {
   person: Friend;
   lookup: ProfileLookup;
   deps: PersonProfileDeps;
+  /**
+   * Says nothing while they're friends, for a page that offers Remove friend
+   * in its own menu.
+   */
+  quietWhenFriends?: boolean;
+  /**
+   * A removal started from that menu is still running. Nothing here can be
+   * pressed until it ends, for the same reason as a removal started here.
+   */
+  removing?: boolean;
 }) {
   const { person, lookup, deps } = props;
   const { friends, login, modals, navigation } = deps;
@@ -195,6 +205,7 @@ export function FriendshipActions(props: {
   const { t } = useI18n();
   // Which action is in flight, so only that button spins while the rest wait.
   const busy = useSignal<FriendAction | null>(null);
+  const waiting = busy.value !== null || !!props.removing;
 
   const me = login.userId.value;
   const { userId } = person;
@@ -228,6 +239,9 @@ export function FriendshipActions(props: {
   let message: string | null = null;
   let actions: ComponentChildren = null;
   if (friends.friendIds.value.includes(userId)) {
+    if (props.quietWhenFriends) {
+      return null;
+    }
     message = t("person-profile-friends", {
       name,
       defaultValue: "You're friends with {{name}}.",
@@ -262,7 +276,7 @@ export function FriendshipActions(props: {
       <>
         <Button
           loading={busy.value === "decline"}
-          disabled={busy.value !== null}
+          disabled={waiting}
           aria-label={t("decline-friend-user", {
             name,
             defaultValue: "Decline {{name}}'s friend request",
@@ -278,7 +292,7 @@ export function FriendshipActions(props: {
         <Button
           variant="primary"
           loading={busy.value === "accept"}
-          disabled={busy.value !== null}
+          disabled={waiting}
           aria-label={t("accept-friend-user", {
             name,
             defaultValue: "Accept {{name}}'s friend request",
@@ -313,7 +327,7 @@ export function FriendshipActions(props: {
         />
         <Button
           loading={busy.value === "cancel"}
-          disabled={busy.value !== null}
+          disabled={waiting}
           aria-label={t("cancel-friend-request-user", {
             name,
             defaultValue: "Cancel your friend request to {{name}}",
@@ -343,7 +357,7 @@ export function FriendshipActions(props: {
       <Button
         variant="primary"
         loading={busy.value === "send"}
-        disabled={busy.value !== null}
+        disabled={waiting}
         aria-label={t("add-friend-user", {
           name,
           defaultValue: "Add {{name}} as a friend",
@@ -456,22 +470,6 @@ function PersonProfile(props: { userId: string; deps: PersonProfileDeps }) {
             : undefined
         }
       />
-      <div className="sb-person-profile-user-id">
-        <span className="sb-person-profile-user-id-label">
-          {t("user-id", { defaultValue: "User ID" })}
-        </span>
-        <code className="sb-person-profile-user-id-value">{userId}</code>
-        <CopyButton
-          size="sm"
-          toast={deps.app.toast}
-          text={userId}
-          label={t("copy-user-id", { defaultValue: "Copy" })}
-          ariaLabel={t("copy-user-id-of", {
-            name: personIdentityName(shown, t),
-            defaultValue: "Copy {{name}}'s user ID",
-          })}
-        />
-      </div>
       <FriendshipActions person={shown} lookup={lookup.value} deps={deps} />
     </div>
   );

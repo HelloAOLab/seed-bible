@@ -66,8 +66,7 @@ describe("person profile card", () => {
       .forEach((hidden) => hidden.remove());
     return copy.textContent;
   };
-  // Friendship actions only — the always-on "Copy" for the user ID sits
-  // outside `.sb-confirm-delete-actions` and isn't part of these assertions.
+  // Friendship actions only, not the way to their full profile in the card.
   const buttonLabels = (root: ParentNode = container) =>
     Array.from(root.querySelectorAll(".sb-confirm-delete-actions button")).map(
       visibleLabel
@@ -520,6 +519,15 @@ describe("person profile card", () => {
     });
   });
 
+  // Their user ID is copied from the menu on their full profile page.
+  it("doesn't show their user ID", async () => {
+    await openCard(ADA_ID);
+
+    expect(text()).toContain("Ada");
+    expect(text()).not.toContain(ADA_ID);
+    expect(text()).not.toContain("User ID");
+  });
+
   it("says it's you on your own profile, and offers nothing", async () => {
     profiles[ME] = { name: "Me" };
     await openCard(ME);
@@ -563,7 +571,6 @@ describe("person profile card", () => {
     await openCard(ADA_ID);
     // No name yet → Color + Icon from the avatar keyed on their userId.
     expect(text()).toContain("Rose Grass (Anonymous)");
-    expect(text()).toContain(ADA_ID);
 
     // Their request brings their profile into the lists.
     server.requestFrom(ADA_ID);

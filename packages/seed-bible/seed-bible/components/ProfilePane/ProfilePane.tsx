@@ -14,6 +14,7 @@ import {
   playlistPlayHistoryPercent,
 } from "../../managers/PlaylistManager";
 import { getSelfDisplayName } from "../Tabs/Tabs";
+import { getUserAnimalVisual } from "../../managers/UserVisual";
 import { ExpandableText } from "../ExpandableText/ExpandableText";
 import { MaterialIcon } from "../icons";
 import { Spinner } from "../Spinner/Spinner";
@@ -22,6 +23,7 @@ import { friendsRowSubtitle } from "../FriendsPane/FriendsPane";
 import "./ProfilePane.css";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
+import { ProfileMenu } from "./ProfileMenu";
 
 export const PROFILE_PANE_ID = "profile-screen-pane";
 
@@ -29,8 +31,6 @@ export interface ProfileScreenProps {
   state: SeedBibleState;
   /** Opens the "Edit profile" screen (name, location, description). */
   onEditProfile: () => void;
-  /** Opens the picture cropper straight away, without an intermediate screen. */
-  onEditPicture: () => void;
   /** Opens the reading plans pane. */
   onOpenReadingPlans: () => void;
   /** Opens the playlist history screen. */
@@ -71,19 +71,27 @@ export function getInitials(displayName: string): string {
 
 /**
  * The large round avatar at the top of a profile: the person's picture, or
- * their initials when there's none or it doesn't load.
+ * their initials when there's none or it doesn't load. Ringed in their color,
+ * the same one their small avatar has everywhere else.
  */
 export function ProfileAvatar(props: {
   pictureUrl: string | null;
   name: string;
+  /** Whose it is, which decides the ring's color. Null: no ring. */
+  userId: string | null;
 }) {
   // Keyed by URL so a new picture gets a fresh attempt after an old one failed.
   const failedUrl = useSignal<string | null>(null);
-  const { pictureUrl } = props;
+  const { pictureUrl, userId } = props;
   const showPicture = !!pictureUrl && failedUrl.value !== pictureUrl;
+  const ring = userId ? getUserAnimalVisual(userId).color : null;
 
   return (
-    <span className="sb-profile-avatar" aria-hidden="true">
+    <span
+      className="sb-profile-avatar"
+      style={ring ? { "--sb-profile-avatar-ring": ring } : undefined}
+      aria-hidden="true"
+    >
       {showPicture ? (
         // An <img> rather than a CSS background: an address with a space,
         // quote or bracket breaks an unquoted `url(...)` and leaves it blank.
@@ -212,7 +220,11 @@ export function ProfileAvatarButton(props: {
         defaultValue: "Change profile picture",
       })}
     >
-      <ProfileAvatar pictureUrl={pictureUrl} name={displayName} />
+      <ProfileAvatar
+        pictureUrl={pictureUrl}
+        name={displayName}
+        userId={props.state.login.userId.value}
+      />
       <span className="sb-profile-avatar-edit" aria-hidden="true">
         <MaterialIcon>{pictureUrl ? "edit" : "add"}</MaterialIcon>
       </span>
@@ -485,7 +497,6 @@ export function ProfilePane(props: ProfileScreenProps) {
   const {
     state,
     onEditProfile,
-    onEditPicture,
     onOpenReadingPlans,
     onOpenPlaylistHistory,
     onContinuePlaylist,
@@ -542,17 +553,24 @@ export function ProfilePane(props: ProfileScreenProps) {
         <div className="sb-profile-identity">
           {/*
            * Editing is a pencil in the corner of the card rather than a
-           * labelled button, so the card stays about the person. The inset is
-           * logical, which puts the pencil top-left under an RTL language.
+           * labelled button, so the card stays about the person.
            */}
-          <IconButton
-            className="sb-profile-card-edit"
-            icon="edit"
-            label={t("edit-profile", { defaultValue: "Edit profile" })}
-            onClick={onEditProfile}
-          />
+          <div className="sb-profile-card-actions">
+            <IconButton
+              className="sb-profile-card-edit"
+              icon="edit"
+              label={t("edit-profile", { defaultValue: "Edit profile" })}
+              onClick={onEditProfile}
+            />
+            <ProfileMenu state={state} userId={userId} name={displayName} />
+          </div>
 
-          <ProfileAvatarButton state={state} onEdit={onEditPicture} />
+          {/* Changing the picture is part of editing, on the edit screen. */}
+          <ProfileAvatar
+            pictureUrl={state.login.profile.value?.pictureUrl ?? null}
+            name={displayName}
+            userId={userId}
+          />
 
           {/* The name is the second way in to the edit screen. */}
           <button

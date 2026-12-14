@@ -2,6 +2,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { FriendProfilePane } from "@packages/seed-bible/seed-bible/components/FriendProfilePane/FriendProfilePane";
+import { getUserAnimalVisual } from "@packages/seed-bible/seed-bible/managers/UserVisual";
 import { openPersonProfile } from "@packages/seed-bible/seed-bible/components/FriendsPane/PersonCard";
 import {
   createFriendContentManager,
@@ -205,8 +206,16 @@ async function createPage(options: Options = {}) {
       : friends,
     friendContent,
     modals,
-    navigation: { linkToBareRoot: () => "https://seedbible.org/" },
-    app: { toast: vi.fn() },
+    navigation: {
+      linkToBareRoot: (query: Record<string, string>) =>
+        `https://seedbible.org/?${new URLSearchParams(query)}`,
+    },
+    // What the share sheet reads to leave out what an embed can't do.
+    app: {
+      toast: vi.fn(),
+      isMinimalEmbed: signal(false),
+      siteName: signal("Seed Bible"),
+    },
     bibleData,
     today: {
       bookNames: signal(
@@ -303,7 +312,6 @@ describe("FriendProfilePane", () => {
     expect(container.querySelector(".sb-profile-name")?.textContent).toBe(
       "Ada"
     );
-    expect(text(container)).toContain("You're friends with Ada.");
     expect(text(container)).toContain("Genesis 1:1");
     expect(text(container)).toContain("Morning psalms");
   });
@@ -484,6 +492,15 @@ describe("FriendProfilePane", () => {
     expect(text(container)).toContain("Lagos");
   });
 
+  it("rings their avatar in their color, as their small avatar elsewhere", async () => {
+    const { container } = await createPage();
+
+    const avatar = container.querySelector<HTMLElement>(".sb-profile-avatar")!;
+    expect(avatar.style.getPropertyValue("--sb-profile-avatar-ring")).toBe(
+      getUserAnimalVisual(ADA).color
+    );
+  });
+
   it("shows their picture, and their initials if it doesn't load", async () => {
     const pictureUrl = `https://example.org/ada "at" (home).png`;
     const { container } = await createPage({
@@ -627,6 +644,156 @@ describe("FriendProfilePane", () => {
     });
 
     expect(text(container)).toContain(message);
+  });
+});
+
+describe("the menu in the corner of their card", () => {
+  let writeText: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function openMenu(container: HTMLElement) {
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Profile options"]'
+    );
+    expect(trigger).not.toBeNull();
+    act(() => trigger!.click());
+  }
+  const menuItem = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (item) => item.textContent?.includes(label)
+    );
+  /** Each item's words, without the name of its icon. */
+  const menuLabels = () =>
+    [...document.querySelectorAll('[role="menuitem"]')].map((item) => {
+      const copy = item.cloneNode(true) as Element;
+      copy.querySelectorAll(".sb-context-menu-item-icon").forEach((icon) => {
+        icon.remove();
+      });
+      return copy.textContent;
+    });
+
+  /** Renders the modal `id` the page opened, as the app's modal host would. */
+  function renderModal(state: SeedBibleState, id: string) {
+    const modal = state.modals.modals.value.find((m) => m.id === id);
+    expect(modal, `the ${id} modal`).toBeDefined();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    act(() => render(<>{(modal!.content as () => preact.VNode)()}</>, host));
+    onTestFinished(() => {
+      act(() => render(null, host));
+      host.remove();
+    });
+    return host;
+  }
+
+  it("offers sharing, their user ID and removing them, in place of the friendship line", async () => {
+    const { container } = await createPage();
+    await vi.waitFor(() =>
+      expect(text(container)).toContain("Ada hasn't shared")
+    );
+
+    expect(text(container)).not.toContain("You're friends with Ada.");
+    expect(
+      [...container.querySelectorAll("button")].some(
+        (b) => b.textContent === "Remove"
+      )
+    ).toBe(false);
+
+    openMenu(container);
+    expect(menuLabels()).toEqual([
+      "Share profile",
+      "Copy user ID",
+      "Remove friend",
+    ]);
+  });
+
+  it("copies their user ID", async () => {
+    const { container, state } = await createPage();
+    openMenu(container);
+
+    await act(async () => menuItem("Copy user ID")!.click());
+
+    expect(writeText).toHaveBeenCalledWith(ADA);
+    expect(state.app.toast).toHaveBeenCalledWith("User ID copied to clipboard");
+  });
+
+  it("says so when their user ID can't be copied", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    writeText.mockRejectedValue(new Error("denied"));
+    const { container, state } = await createPage();
+    openMenu(container);
+
+    await act(async () => menuItem("Copy user ID")!.click());
+
+    expect(state.app.toast).toHaveBeenCalledWith(
+      "Couldn't copy to your clipboard."
+    );
+  });
+
+  it("shares a link to their profile page", async () => {
+    const { container, state } = await createPage();
+    openMenu(container);
+
+    act(() => menuItem("Share profile")!.click());
+    const sheet = renderModal(state, `share-person-${ADA}`);
+    const shareLink = [...sheet.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Share a link")
+    );
+    await act(async () => shareLink!.click());
+
+    expect(writeText).toHaveBeenCalledWith(
+      `https://seedbible.org/?person=${ADA}`
+    );
+  });
+
+  it("removes them after asking, and offers Add friend once that's done", async () => {
+    const { container, state } = await createPage();
+    await vi.waitFor(() =>
+      expect(text(container)).toContain("Ada hasn't shared")
+    );
+    openMenu(container);
+
+    act(() => menuItem("Remove friend")!.click());
+    const confirm = renderModal(state, `remove-friend-${ADA}`);
+    const remove = [...confirm.querySelectorAll("button")].find(
+      (b) => b.textContent === "Remove"
+    )!;
+    await act(async () => remove.click());
+
+    await vi.waitFor(() =>
+      expect(text(container)).toContain(
+        "You'll see Ada's notes, highlights and playlists here once you're friends."
+      )
+    );
+    const addFriend = await vi.waitFor(() => {
+      const found = [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Add friend"
+      );
+      expect(found?.disabled).toBe(false);
+      return found;
+    });
+    expect(addFriend).toBeDefined();
+  });
+
+  it("leaves out Remove friend for someone who isn't a friend", async () => {
+    const { container, friends } = await createPage();
+    await act(async () => {
+      await friends.unfriend(ADA);
+    });
+    await vi.waitFor(() => expect(text(container)).toContain("Add friend"));
+
+    openMenu(container);
+
+    expect(menuLabels()).toEqual(["Share profile", "Copy user ID"]);
   });
 });
 

@@ -20,6 +20,8 @@ import { Button } from "../Button/Button";
 import { SearchBar } from "../SearchBar/SearchBar";
 import { Select } from "../Select/Select";
 import { PlaylistRow } from "../Discover/PlaylistRow";
+import { openRemoveFriendConfirm } from "../FriendsPane/friendActions";
+import { ProfileMenu } from "../ProfilePane/ProfileMenu";
 import {
   ProfileAvatar,
   pickActivePlan,
@@ -158,6 +160,21 @@ export function FriendProfilePane(props: FriendProfileScreenProps) {
   const name = personIdentityName(person, t);
   const signedIn = !!login.userId.value;
   const isFriend = friends.friendIds.value.includes(userId);
+  // A removal started from the menu, still saving.
+  const removing = useSignal(false);
+  const removeFriend = () =>
+    openRemoveFriendConfirm(
+      { friends, modals: state.modals, toast: state.app.toast },
+      person,
+      async (run) => {
+        removing.value = true;
+        try {
+          await run();
+        } finally {
+          removing.value = false;
+        }
+      }
+    );
 
   // The friendship card's own deps, without the way to this page it would
   // otherwise offer.
@@ -174,7 +191,21 @@ export function FriendProfilePane(props: FriendProfileScreenProps) {
       <div className="sb-profile-screen sb-friend-profile-top">
         <div className="sb-profile-content">
           <div className="sb-profile-identity">
-            <ProfileAvatar pictureUrl={person.pictureUrl} name={name} />
+            {lookup === "no_account" ? null : (
+              <div className="sb-profile-card-actions">
+                <ProfileMenu
+                  state={state}
+                  userId={userId}
+                  name={name}
+                  onRemoveFriend={isFriend ? removeFriend : undefined}
+                />
+              </div>
+            )}
+            <ProfileAvatar
+              pictureUrl={person.pictureUrl}
+              name={name}
+              userId={userId}
+            />
             <span className="sb-profile-name">{name}</span>
             {person.description ? (
               <ExpandableText
@@ -194,7 +225,13 @@ export function FriendProfilePane(props: FriendProfileScreenProps) {
               </p>
             ) : null}
             <div className="sb-friend-profile-friendship">
-              <FriendshipActions person={person} lookup={lookup} deps={deps} />
+              <FriendshipActions
+                person={person}
+                lookup={lookup}
+                deps={deps}
+                quietWhenFriends
+                removing={removing.value}
+              />
             </div>
           </div>
 

@@ -903,7 +903,10 @@ import {
   type FriendLinkPreviewLoader,
   type FriendLinkSeed,
 } from "./FriendLinkPreviewLoader";
-import { ADD_FRIEND_PARAM } from "../components/FriendsPane/friendLinks";
+import {
+  ADD_FRIEND_PARAM,
+  PERSON_PARAM,
+} from "../components/FriendsPane/friendLinks";
 
 /**
  * Creates and wires the full Seed Bible application state graph.
@@ -1444,7 +1447,7 @@ export function createSeedBibleState(
   const friendProfileUserIdSignal = signal<string | null>(
     import.meta.env.SSR
       ? null
-      : navigation.currentUrl.value.searchParams.get("person")
+      : navigation.currentUrl.value.searchParams.get(PERSON_PARAM)
   );
   const friendProfileUserId = computed(() => friendProfileUserIdSignal.value);
   // Whether its back button returns to Friends, which it was opened over.
@@ -1667,7 +1670,7 @@ export function createSeedBibleState(
         friendsOpen.value = newValue === "open";
       },
     },
-    person: {
+    [PERSON_PARAM]: {
       get value() {
         return friendProfileUserIdSignal.value;
       },
@@ -4728,7 +4731,6 @@ export function createSeedBibleState(
     <ProfilePane
       state={state}
       onEditProfile={openEditProfile}
-      onEditPicture={editProfilePicture}
       onOpenReadingPlans={openReadingPlansFromProfile}
       onOpenPlaylistHistory={openPlaylistHistory}
       onContinuePlaylist={continuePlaylistFromProfile}
@@ -5096,7 +5098,10 @@ export function createSeedBibleState(
   effect(() => {
     const userId = friendProfileUserIdSignal.value;
     if (userId && userId === login.userId.value) {
-      navigation.updateQueryParams({ person: null, profile: "open" }, true);
+      navigation.updateQueryParams(
+        { [PERSON_PARAM]: null, profile: "open" },
+        true
+      );
     }
   });
 

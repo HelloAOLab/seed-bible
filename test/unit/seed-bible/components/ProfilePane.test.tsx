@@ -3,6 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal, type Signal } from "@preact/signals";
 import { ProfilePane } from "@packages/seed-bible/seed-bible/components/ProfilePane/ProfilePane";
+import { getUserAnimalVisual } from "@packages/seed-bible/seed-bible/managers/UserVisual";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type {
   ReadingPlan,
@@ -179,6 +180,7 @@ function createState(options: StateOptions = {}) {
       userPlaylistHistory: signal(options.playlistHistory ?? []),
     },
     os: { connectionId: "conn-1" },
+    app: { toast: vi.fn() },
     admin: { hasAccess: signal(options.isAdmin ?? false) },
     friends: {
       friendIds: signal(options.friendIds ?? []),
@@ -197,7 +199,6 @@ function createState(options: StateOptions = {}) {
 describe("ProfilePane", () => {
   let container: HTMLDivElement;
   let onEditProfile: Mock<() => void>;
-  let onEditPicture: Mock<() => void>;
   let onOpenReadingPlans: Mock<() => void>;
   let onOpenPlaylistHistory: Mock<() => void>;
   let onContinuePlaylist: Mock<
@@ -211,7 +212,6 @@ describe("ProfilePane", () => {
     container = document.createElement("div");
     document.body.appendChild(container);
     onEditProfile = vi.fn(() => {});
-    onEditPicture = vi.fn(() => {});
     onOpenReadingPlans = vi.fn(() => {});
     onOpenPlaylistHistory = vi.fn(() => {});
     onContinuePlaylist = vi.fn(() => {});
@@ -231,7 +231,6 @@ describe("ProfilePane", () => {
         <ProfilePane
           state={state}
           onEditProfile={onEditProfile}
-          onEditPicture={onEditPicture}
           onOpenReadingPlans={onOpenReadingPlans}
           onOpenPlaylistHistory={onOpenPlaylistHistory}
           onContinuePlaylist={onContinuePlaylist}
@@ -385,41 +384,25 @@ describe("ProfilePane", () => {
     expect(avatar?.textContent).toBe("CA");
   });
 
-  // The badge says what tapping the avatar will do: add a first picture, or
-  // change the one that is already there.
-  it("badges the avatar with a plus when there is no picture yet", () => {
-    const { state } = createState({ pictureUrl: null });
+  // Changing the picture is part of editing, on the edit screen; the card
+  // keeps one way in, its pencil.
+  it("rings your avatar in your color, as your small avatar elsewhere", () => {
+    const { state } = createState({ userId: "user-7" });
     renderPane(state);
 
-    expect(
-      container.querySelector(".sb-profile-avatar-edit")?.textContent
-    ).toBe("add");
+    const avatar = container.querySelector<HTMLElement>(".sb-profile-avatar")!;
+    expect(avatar.style.getPropertyValue("--sb-profile-avatar-ring")).toBe(
+      getUserAnimalVisual("user-7").color
+    );
   });
 
-  it("badges the avatar with a pencil once a picture is set", () => {
+  it("offers no picture editing on the profile card itself", () => {
     const { state } = createState({ pictureUrl: "https://example.org/me.png" });
     renderPane(state);
 
-    expect(
-      container.querySelector(".sb-profile-avatar-edit")?.textContent
-    ).toBe("edit");
-  });
-
-  it("opens the picture cropper straight from the avatar", () => {
-    const { state } = createState();
-    renderPane(state);
-
-    act(() => {
-      (
-        container.querySelector(
-          ".sb-profile-avatar-button"
-        ) as HTMLButtonElement
-      ).click();
-    });
-
-    expect(onEditPicture).toHaveBeenCalledTimes(1);
-    // No detour through another screen on the way to the cropper.
-    expect(onEditProfile).not.toHaveBeenCalled();
+    expect(container.querySelector(".sb-profile-avatar-button")).toBeNull();
+    expect(container.querySelector(".sb-profile-avatar-edit")).toBeNull();
+    expect(container.querySelector(".sb-profile-avatar img")).not.toBeNull();
   });
 
   it("opens the edit screen from the pencil on the profile card", () => {
@@ -433,6 +416,52 @@ describe("ProfilePane", () => {
     });
 
     expect(onEditProfile).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the menu beside the pencil", () => {
+    let writeText: ReturnType<typeof vi.fn>;
+    beforeEach(() => {
+      writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText },
+        configurable: true,
+      });
+    });
+
+    const openMenu = () => {
+      const trigger = container.querySelector<HTMLButtonElement>(
+        '.sb-profile-card-actions button[aria-label="Profile options"]'
+      );
+      expect(trigger).not.toBeNull();
+      act(() => trigger!.click());
+    };
+    const menuItems = () => [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ];
+
+    it("offers sharing your profile and copying your user ID, and nothing to remove", () => {
+      const { state } = createState();
+      renderPane(state);
+      openMenu();
+
+      const labels = menuItems().map((item) => item.textContent ?? "");
+      expect(labels).toHaveLength(2);
+      expect(labels[0]).toContain("Share profile");
+      expect(labels[1]).toContain("Copy user ID");
+    });
+
+    it("copies your own user ID", async () => {
+      const { state } = createState({ userId: "user-7" });
+      renderPane(state);
+      openMenu();
+
+      await act(async () => menuItems()[1]!.click());
+
+      expect(writeText).toHaveBeenCalledWith("user-7");
+      expect(state.app.toast).toHaveBeenCalledWith(
+        "User ID copied to clipboard"
+      );
+    });
   });
 
   it("opens the edit screen from the name too", () => {

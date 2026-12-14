@@ -95,7 +95,10 @@
   justify-content: center;
   width: 76px;
   height: 76px;
+  /* Their color, as the ring on their small avatar elsewhere. */
+  border: 3px solid var(--sb-profile-avatar-ring, transparent);
   border-radius: 50%;
+  box-sizing: border-box;
   overflow: hidden;
   background: var(--sb-profile-accent-tint);
   color: var(--sb-profile-accent);
@@ -355,10 +358,15 @@ button.sb-profile-plans-link {
 }
 
 /* Two classes, to outrank IconButton's own position. */
-.sb-icon-button.sb-profile-card-edit {
+/* The card's corner buttons: Edit and ⋮ on yours, ⋮ on someone else's. The
+   inset is logical, which puts them top-left under an RTL language. */
+.sb-profile-card-actions {
   position: absolute;
   top: 10px;
   inset-inline-end: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .sb-profile-avatar-button {
