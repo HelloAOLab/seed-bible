@@ -1,9 +1,24 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
 import { signal, type Signal } from "@preact/signals";
+import {
+  CHAT_PANEL_CENTERED_MAX_WIDTH,
+  ChatView,
+} from "@packages/seed-bible/seed-bible/components/ChatView/ChatView";
+import { FloatingChatPanel } from "@packages/seed-bible/seed-bible/components/FloatingReaderPanels/FloatingReaderPanels";
 import { openPersonProfile } from "@packages/seed-bible/seed-bible/components/FriendsPane/PersonCard";
 import { MobileSessionParticipants } from "@packages/seed-bible/seed-bible/components/SessionParticipants/SessionParticipants";
 import { openSessionSettingsModal } from "@packages/seed-bible/seed-bible/components/Tabs/Tabs";
+import {
+  resolveMessageAuthors,
+  type AIChatParticipant,
+  type ChatParticipant,
+  type ChatSession,
+  type ParsedChatTextMessage,
+  type UserChatParticipant,
+} from "@packages/seed-bible/seed-bible/managers/ChatsManager";
 import {
   createFriendsManager,
   type FriendsManager,
@@ -714,6 +729,382 @@ describe("person profile card", () => {
       // Closing the profile goes back to the list it was opened from.
       act(() => modal("person-profile")!.onDismiss!());
       expect(nameButton(document.body, "Ada")).toBeDefined();
+    });
+  });
+
+  describe("from a chat", () => {
+    const person = (
+      id: string,
+      overrides: Partial<UserChatParticipant> = {}
+    ): UserChatParticipant => ({
+      id,
+      userId: id,
+      connectionId: `${id}-connection`,
+      name: id,
+      visual: getUserAnimalVisual(id),
+      isSelf: false,
+      isAI: false,
+      isRemote: true,
+      isActive: true,
+      joinTimeMs: 0,
+      ...overrides,
+    });
+    const ada = person(ADA_ID, { name: "Ada" });
+    const me = person(ME, { name: "Me", isSelf: true, isRemote: false });
+    const visitor = person("visitor-connection", {
+      name: "Visitor",
+      userId: null,
+    });
+    // Added to the chat by Ada, so it carries her user ID.
+    const ai: AIChatParticipant = {
+      id: "ai-1",
+      userId: ADA_ID,
+      connectionId: null,
+      ownerParticipantId: ADA_ID,
+      providerId: "provider-1",
+      name: "Helper",
+      isSelf: false,
+      isAI: true,
+      isRemote: true,
+      isActive: true,
+      joinTimeMs: 0,
+    };
+
+    /** A chat holding one message, written by `authors`. */
+    const buildChat = (authors: ChatParticipant[]) => {
+      const message: ParsedChatTextMessage = {
+        id: "message-1",
+        authors: authors.map((author) => author.id),
+        timeMs: 1,
+        targets: [],
+        type: "text",
+        text: "Hello",
+        parts: ["Hello"],
+      };
+      const chat = {
+        id: "chat-1",
+        messages: signal([message]),
+        parsedMessages: signal([message]),
+        unreadMessages: signal([]),
+        lastMessageRead: signal(null),
+        markAsRead: vi.fn(),
+        setTypingStatus: vi.fn(),
+        translationSuggestion: signal(null),
+        participants: signal(authors),
+        totalParticipants: signal(authors),
+        inactiveParticipants: signal([]),
+        availableParticipants: signal([]),
+        typingParticipants: signal([]),
+        unsentDraft: signal(""),
+        getMessageAuthors: (m: ParsedChatTextMessage) =>
+          resolveMessageAuthors(authors, m),
+      } as unknown as ChatSession;
+      return chat;
+    };
+
+    const renderChat = async (...authors: ChatParticipant[]) => {
+      await friends.refresh();
+      const chat = buildChat(authors);
+      await act(async () =>
+        render(<ChatView chat={chat} state={state} />, container)
+      );
+    };
+
+    const authorLine = () =>
+      container.querySelector<HTMLElement>(".sb-chat-view-message-author")!;
+    const names = () =>
+      Array.from(authorLine().querySelectorAll<HTMLButtonElement>("button"));
+    const avatar = () =>
+      container.querySelector<HTMLElement>(
+        ".sb-chat-view-message-avatar-shell .sb-tab-user-icon"
+      )!;
+    /** What the card that opened says; null when none did. */
+    const cardText = async () => {
+      const opened = modal("person-profile");
+      if (!opened) return null;
+      const card = document.createElement("div");
+      act(() => render(opened.content(), card));
+      await settle();
+      const shown = card.textContent;
+      render(null, card);
+      return shown;
+    };
+
+    beforeEach(() => {
+      Object.assign(login, { profile: signal(null), localConfig: signal({}) });
+      Object.assign(state.app, { isMobile: signal(false) });
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        }
+      );
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("opens from a signed-in author's name, by their profile rather than their chat name", async () => {
+      await renderChat(person(ADA_ID, { name: "Pastor John" }));
+      expect(authorLine().textContent).toBe("Pastor John");
+      const name = names()[0]!;
+      expect(name.getAttribute("aria-label")).toBe(
+        "View Pastor John's profile"
+      );
+      // A real, focusable button, so Enter and Space press it too.
+      expect(name.tabIndex).toBe(0);
+
+      await click(name);
+
+      const shown = await cardText();
+      expect(shown).toContain("Ada");
+      expect(shown).toContain("Add friend");
+      expect(shown).not.toContain("Pastor John");
+    });
+
+    it("opens from a signed-in author's picture", async () => {
+      await renderChat(ada);
+
+      await click(avatar());
+
+      // Her profile's location, which the chat doesn't know.
+      expect(await cardText()).toContain("London");
+    });
+
+    // Otherwise every message group would be two stops with the same name.
+    it("keeps the picture out of the way of the keyboard and screen readers", async () => {
+      await renderChat(ada);
+
+      const picture = avatar().closest("button")!;
+      expect(picture.tabIndex).toBe(-1);
+      expect(picture.getAttribute("aria-hidden")).toBe("true");
+      // A press would otherwise put focus on something hidden.
+      const press = new MouseEvent("mousedown", {
+        bubbles: true,
+        cancelable: true,
+      });
+      picture.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
+    });
+
+    it("opens your own card from your own messages, with no friendship actions", async () => {
+      await renderChat(me);
+      expect(authorLine().textContent).toBe("You");
+      expect(names()[0]!.getAttribute("aria-label")).toBe("View your profile");
+
+      await click(names()[0]);
+
+      const shown = await cardText();
+      expect(shown).toContain("This is you.");
+      expect(shown).not.toContain("Add friend");
+    });
+
+    it("leaves a signed-out author as plain text", async () => {
+      await renderChat(visitor);
+      expect(authorLine().textContent).toBe("Visitor");
+      expect(names()).toEqual([]);
+
+      await click(avatar());
+
+      expect(await cardText()).toBeNull();
+    });
+
+    it("leaves an AI author as plain text, not its owner's profile", async () => {
+      await renderChat(ai);
+      expect(authorLine().textContent).toBe("Helper");
+      expect(names()).toEqual([]);
+
+      await click(avatar());
+
+      expect(await cardText()).toBeNull();
+    });
+
+    it("leaves a message whose author is unknown as plain text", async () => {
+      await renderChat();
+
+      expect(authorLine().textContent).toBe("Anonymous");
+      expect(names()).toEqual([]);
+      expect(avatar().closest("button")).toBeNull();
+    });
+
+    it("opens each person's own card when a message has several authors", async () => {
+      await renderChat(ada, visitor, me);
+      expect(authorLine().textContent).toBe("Ada, Visitor, You");
+      expect(names().map((name) => name.textContent)).toEqual(["Ada", "You"]);
+
+      await click(names()[1]);
+      expect(await cardText()).toContain("This is you.");
+
+      // The picture is the first author's.
+      await click(avatar());
+      expect(await cardText()).toContain("London");
+    });
+
+    describe("from the chat's list of participants", () => {
+      /** The chat panel, with its list of participants open. */
+      const openParticipantList = async (
+        ...participants: ChatParticipant[]
+      ) => {
+        await friends.refresh();
+        const chat = buildChat(participants);
+        const panelState = {
+          ...state,
+          sidebar: { isChatPanelOpen: signal(true), closeChatPanel: vi.fn() },
+          chats: {
+            selectedChat: signal(chat),
+            chats: signal([chat]),
+            selectChat: vi.fn(),
+            providers: signal([]),
+            activeContexts: signal([]),
+            composerDraft: signal(""),
+          },
+        } as unknown as SeedBibleState;
+        await act(async () =>
+          render(<FloatingChatPanel state={panelState} />, container)
+        );
+        await click(
+          container.querySelector<HTMLButtonElement>(
+            'button[aria-label="Participants"]'
+          ) ?? undefined
+        );
+      };
+      const row = (name: string) =>
+        Array.from(
+          document.querySelectorAll<HTMLButtonElement>(
+            ".sb-floating-chat-members-item"
+          )
+        ).find(
+          (item) =>
+            item.querySelector(".sb-floating-chat-members-name")
+              ?.textContent === name
+        );
+      const listOpen = () =>
+        document.querySelector(".sb-floating-chat-members-item") !== null;
+
+      it("opens a signed-in participant's card and closes the list", async () => {
+        await openParticipantList(ada, me);
+        expect(row("Ada")!.getAttribute("aria-label")).toBe(
+          "View Ada's profile"
+        );
+
+        await click(row("Ada"));
+
+        expect(await cardText()).toContain("London");
+        expect(listOpen()).toBe(false);
+      });
+
+      it("opens your own card from your own row", async () => {
+        await openParticipantList(ada, me);
+        expect(row("You")!.getAttribute("aria-label")).toBe(
+          "View your profile"
+        );
+
+        await click(row("You"));
+
+        expect(await cardText()).toContain("This is you.");
+      });
+
+      it("shows a signed-out guest and an AI as unavailable", async () => {
+        await openParticipantList(visitor, ai);
+
+        expect(row("Visitor")!.getAttribute("aria-disabled")).toBe("true");
+        expect(row("Helper")!.getAttribute("aria-disabled")).toBe("true");
+
+        await click(row("Visitor"));
+        await click(row("Helper"));
+
+        expect(await cardText()).toBeNull();
+        expect(listOpen()).toBe(true);
+      });
+
+      it("doesn't mark someone with a profile as unavailable", async () => {
+        await openParticipantList(ada);
+
+        expect(row("Ada")!.hasAttribute("aria-disabled")).toBe(false);
+      });
+    });
+
+    describe("on to their full profile page", () => {
+      let openFriendProfile: ReturnType<typeof vi.fn>;
+      let chatOpen: Signal<boolean>;
+      beforeEach(() => {
+        openFriendProfile = vi.fn();
+        chatOpen = signal(true);
+        state = {
+          ...state,
+          openFriendProfile,
+          sidebar: {
+            closeChatPanel: () => {
+              chatOpen.value = false;
+            },
+          },
+        } as unknown as SeedBibleState;
+      });
+
+      /** Opens Ada's card from her name in the chat, then her full profile. */
+      const viewFullProfile = async () => {
+        await renderChat(ada);
+        await click(names()[0]);
+        const card = document.createElement("div");
+        act(() => render(modal("person-profile")!.content(), card));
+        await settle();
+        await click(
+          card.querySelector<HTMLButtonElement>(
+            'button[aria-label="View Ada\'s full profile"]'
+          ) ?? undefined
+        );
+        render(null, card);
+      };
+
+      // Where the chat would cover the page: all of it on a phone, its middle
+      // on a laptop.
+      it.each([
+        ["a phone", true, 412],
+        ["a laptop", false, 1280],
+      ])("closes the chat on %s", async (_, isMobile, width) => {
+        Object.assign(state.app, {
+          isMobile: signal(isMobile),
+          viewportWidth: signal(width),
+        });
+
+        await viewFullProfile();
+
+        expect(openFriendProfile).toHaveBeenCalledWith(ADA_ID);
+        expect(chatOpen.value).toBe(false);
+      });
+
+      // The width is written once in the stylesheet and once in ChatView.
+      it("closes it up to the width where the stylesheet centers the chat", () => {
+        const css = readFileSync(
+          resolve(
+            __dirname,
+            "../../../../packages/seed-bible/seed-bible/components/FloatingReaderPanels/FloatingReaderPanels.css"
+          ),
+          "utf8"
+        ).replace(/\/\*[\s\S]*?\*\//g, "");
+        const centeredUpTo = [
+          ...css.matchAll(
+            /@media \(max-width: (\d+)px\) \{\s*\.sb-floating-chat-panel \{([^}]*)\}/g
+          ),
+        ]
+          .filter(([, , rule]) => /left:\s*50%/.test(rule!))
+          .map(([, width]) => Number(width));
+
+        expect(Math.max(...centeredUpTo)).toBe(CHAT_PANEL_CENTERED_MAX_WIDTH);
+      });
+
+      // There it sits off to the side, beside the page.
+      it("leaves the chat open on a wide screen", async () => {
+        Object.assign(state.app, { viewportWidth: signal(1600) });
+
+        await viewFullProfile();
+
+        expect(openFriendProfile).toHaveBeenCalledWith(ADA_ID);
+        expect(chatOpen.value).toBe(true);
+      });
     });
   });
 });

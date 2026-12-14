@@ -649,6 +649,7 @@
   color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
 }
 
+/* Kept in step with CHAT_PANEL_CENTERED_MAX_WIDTH in ChatView.tsx. */
 @media (max-width: 1400px) {
   .sb-floating-chat-panel {
     left: 50%;

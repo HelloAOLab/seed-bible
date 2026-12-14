@@ -2012,5 +2012,6 @@
   "published-extensions-load-failed": "Couldn't load your published extensions. Please try again.",
   "unpublish": "Unpublish",
   "app-version-native": "v{{version}} · build {{build}} · {{commit}}",
-  "person-profile-load-failed": "Couldn't load this profile. Check your connection and try again."
+  "person-profile-load-failed": "Couldn't load this profile. Check your connection and try again.",
+  "view-your-profile": "View your profile"
 }
