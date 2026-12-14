@@ -148,6 +148,8 @@ export const BACKFILL_DELAY_MS = 10_000;
 /**
  * Runs {@link backfillWholeContentMarkers} for whoever signs in, a little
  * after they do. Signing out or switching account before then cancels it.
+ * A pass already running isn't stopped, so signing back in while it works
+ * doesn't start a second one for the same account.
  * `storage` may throw (storage blocked), and then the pass runs without
  * remembering it finished, so it runs again next time. Returns a function
  * that stops watching.
@@ -158,6 +160,7 @@ export function scheduleWholeContentMarkersBackfill(
   storage: () => Pick<Storage, "getItem" | "setItem">
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const running = new Set<string>();
   const stopWatching = effect(() => {
     const signedIn = userId.value;
     clearTimeout(timer);
@@ -165,22 +168,30 @@ export function scheduleWholeContentMarkersBackfill(
       return;
     }
     timer = setTimeout(() => {
+      if (running.has(signedIn)) {
+        return;
+      }
+      running.add(signedIn);
       let store: Pick<Storage, "getItem" | "setItem"> | null = null;
       try {
         store = storage();
       } catch {
         // Blocked: the pass still runs.
       }
-      backfillWholeContentMarkers(os, signedIn, store).then(
-        (result) => {
-          if (!result.skipped) {
-            console.info("Added the whole-Bible markers:", result);
+      backfillWholeContentMarkers(os, signedIn, store)
+        .then(
+          (result) => {
+            if (!result.skipped) {
+              console.info("Added the whole-Bible markers:", result);
+            }
+          },
+          (error) => {
+            console.warn("Couldn't add the whole-Bible markers:", error);
           }
-        },
-        (error) => {
-          console.warn("Couldn't add the whole-Bible markers:", error);
-        }
-      );
+        )
+        .finally(() => {
+          running.delete(signedIn);
+        });
     }, BACKFILL_DELAY_MS);
   });
   return () => {

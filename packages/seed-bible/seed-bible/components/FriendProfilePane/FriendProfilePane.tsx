@@ -23,6 +23,7 @@ import { SearchBar } from "../SearchBar/SearchBar";
 import { Select } from "../Select/Select";
 import { PlaylistRow } from "../Discover/PlaylistRow";
 import { openRemoveFriendConfirm } from "../FriendsPane/friendActions";
+import { parseUserId } from "../FriendsPane/friendLinks";
 import { ProfileMenu } from "../ProfilePane/ProfileMenu";
 import {
   ProfileAvatar,
@@ -86,13 +87,26 @@ export interface FriendProfileScreenProps {
 function useFriendProfile(
   state: SeedBibleState,
   userId: string
-): { person: Friend; lookup: ProfileLookup; known: boolean } {
+): {
+  person: Friend;
+  lookup: ProfileLookup;
+  known: boolean;
+  retry: () => void;
+} {
   const fetched = useSignal<Friend | null>(null);
   const lookup = useSignal<ProfileLookup>("loading");
+  // Bumped by Try again, to read the profile once more.
+  const attempt = useSignal(0);
 
   useEffect(() => {
     let cancelled = false;
     fetched.value = null;
+    // A link cut short or mangled in copying can't name an account, so it's
+    // answered without asking the server, as a friend link is.
+    if (!parseUserId(userId)) {
+      lookup.value = "no_account";
+      return;
+    }
     lookup.value = "loading";
     state.login.getPublicProfile(userId).then(
       (profile) => {
@@ -114,7 +128,7 @@ function useFriendProfile(
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, attempt.value]);
 
   const listed = findKnownPerson(state.friends, userId);
   const person = fetched.value ??
@@ -129,6 +143,9 @@ function useFriendProfile(
     person,
     lookup: lookup.value,
     known: !!(fetched.value ?? listed),
+    retry: () => {
+      attempt.value++;
+    },
   };
 }
 
@@ -146,7 +163,9 @@ function ProfileTopOnly(props: { children: ComponentChildren }) {
 /**
  * Pane header title: their name once the friends lists have their profile,
  * "Profile" until then, as the card below shows a loading card rather than a
- * stand-in name.
+ * stand-in name. Someone the lists don't have keeps "Profile": the page's
+ * own read of their profile isn't shared with the title, and their name is
+ * in the card just below.
  */
 export function FriendProfilePaneTitle(props: {
   state: SeedBibleState;
@@ -176,7 +195,7 @@ export function FriendProfilePane(props: FriendProfileScreenProps) {
   const { state, userId } = props;
   const { friends, login } = state;
   const { t } = useI18n();
-  const { person, lookup, known } = useFriendProfile(state, userId);
+  const { person, lookup, known, retry } = useFriendProfile(state, userId);
   const name = personIdentityName(person, t);
   const signedIn = !!login.userId.value;
   const isFriend = friends.friendIds.value.includes(userId);
@@ -221,6 +240,29 @@ export function FriendProfilePane(props: FriendProfileScreenProps) {
                 "We couldn't find anyone with this user ID. It may have been copied incorrectly.",
             })}
           </p>
+        </div>
+      </ProfileTopOnly>
+    );
+  }
+
+  // Their profile couldn't be read, and the friends lists don't have them:
+  // anything shown would be a guessed name. Offer to read it again instead.
+  if (lookup === "failed" && !known) {
+    return (
+      <ProfileTopOnly>
+        <div className="sb-profile-identity">
+          <span className="sb-profile-avatar" aria-hidden="true">
+            <MaterialIcon>cloud_off</MaterialIcon>
+          </span>
+          <p className="sb-profile-description">
+            {t("person-profile-load-failed", {
+              defaultValue:
+                "Couldn't load this profile. Check your connection and try again.",
+            })}
+          </p>
+          <Button shape="pill" onClick={retry}>
+            {t("try-again", { defaultValue: "Try again" })}
+          </Button>
         </div>
       </ProfileTopOnly>
     );

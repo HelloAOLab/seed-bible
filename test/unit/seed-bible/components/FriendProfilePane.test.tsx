@@ -27,7 +27,7 @@ vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   return mockI18nManager();
 });
 
-const ADA = "ada";
+const ADA = "ada0ada0-0000-4000-8000-000000000ada";
 
 function note(id: string, bookId: string, chapterNumber: number, html: string) {
   return {
@@ -138,6 +138,8 @@ interface Options {
    * just after sign-in: her entry has an empty name and picture meanwhile.
    */
   adaProfileUnread?: boolean;
+  /** Opens the page for this ID instead of Ada's, as a `?person=` link would. */
+  openAs?: string;
 }
 
 /**
@@ -282,7 +284,7 @@ async function createPage(options: Options = {}) {
     render(
       <FriendProfilePane
         state={state}
-        userId={ADA}
+        userId={options.openAs ?? ADA}
         onOpenPassage={onOpenPassage}
         onOpenAnnotationThread={onOpenAnnotationThread}
         onPlayPlaylist={vi.fn()}
@@ -301,6 +303,7 @@ async function createPage(options: Options = {}) {
   return {
     container,
     state,
+    login,
     friends,
     modals,
     onOpenPassage,
@@ -624,6 +627,47 @@ describe("FriendProfilePane", () => {
       "Ada"
     );
     expect(container.querySelector(".sb-skeleton")).toBeNull();
+  });
+
+  it("says a mangled ID matches no one, without asking the server", async () => {
+    const { container, login } = await createPage({ openAs: "ada0ada0-00" });
+
+    expect(text(container)).toContain(
+      "We couldn't find anyone with this user ID."
+    );
+    expect(login.getPublicProfile).not.toHaveBeenCalledWith("ada0ada0-00");
+  });
+
+  it("offers to try again when a stranger's profile can't be read, not a guessed name", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let failing = true;
+    const { container } = await createPage({
+      stranger: true,
+      profile: async () => {
+        if (failing) throw new Error("offline");
+        return { name: "Ada", pictureUrl: null };
+      },
+    });
+
+    await vi.waitFor(() =>
+      expect(text(container)).toContain("Couldn't load this profile.")
+    );
+    expect(text(container)).not.toContain("(Anonymous)");
+    expect(
+      container.querySelector('button[aria-label="Profile options"]')
+    ).toBeNull();
+
+    failing = false;
+    const retry = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Try again"
+    )!;
+    await act(async () => retry.click());
+
+    await vi.waitFor(() =>
+      expect(container.querySelector(".sb-profile-name")?.textContent).toBe(
+        "Ada"
+      )
+    );
   });
 
   it("says so when no account has the ID, with nothing else to show", async () => {

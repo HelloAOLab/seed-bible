@@ -458,6 +458,45 @@ describe("scheduleWholeContentMarkersBackfill", () => {
     expect(sweptRecords(server)).toEqual([ME]);
   });
 
+  it("doesn't start a second pass while one is still running for the account", async () => {
+    const server = unmarkedNote();
+    const listAllData = server.os.listAllData as ReturnType<typeof vi.fn>;
+    const list = listAllData.getMockImplementation() as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    listAllData.mockImplementationOnce(async (...args: unknown[]) => {
+      await held;
+      return list(...args);
+    });
+    const userId = signal<string | null>(ME);
+    // Blocked storage, so a finished pass isn't remembered and could run again.
+    schedule(server, userId, () => {
+      throw new Error("SecurityError: storage is blocked");
+    });
+    await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS);
+    expect(sweptRecords(server)).toEqual([ME]);
+
+    // Back in while the first pass is still listing.
+    userId.value = null;
+    userId.value = ME;
+    await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS);
+    expect(sweptRecords(server)).toEqual([ME]);
+
+    // Once it's done, the next sign-in can run one again.
+    release();
+    await vi.waitFor(() =>
+      expect(server.record.get("ann-1")?.markers).toContain(
+        "publicRead:annotations"
+      )
+    );
+    userId.value = null;
+    userId.value = ME;
+    await vi.advanceTimersByTimeAsync(BACKFILL_DELAY_MS);
+    expect(sweptRecords(server)).toEqual([ME, ME]);
+  });
+
   it("stops when told to, even with a pass waiting to start", async () => {
     const server = unmarkedNote();
     const stop = schedule(server, signal<string | null>(ME));
