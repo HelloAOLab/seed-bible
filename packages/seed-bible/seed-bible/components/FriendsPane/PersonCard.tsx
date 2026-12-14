@@ -83,7 +83,12 @@ export function hasEmptyProfile(person: Friend): boolean {
  * a name. `note` adds a line inside the card, for when there's something to
  * say about the profile itself.
  */
-export function PersonCard(props: { person: Friend; note?: string }) {
+export function PersonCard(props: {
+  person: Friend;
+  note?: string;
+  /** Opens their full profile page. Left out, the card offers no way there. */
+  onViewFullProfile?: () => void;
+}) {
   const { t } = useI18n();
   const { location, description } = props.person;
   return (
@@ -111,7 +116,42 @@ export function PersonCard(props: { person: Friend; note?: string }) {
         </ExpandableText>
       ) : null}
       {props.note ? <p className="sb-friend-link-note">{props.note}</p> : null}
+      {props.onViewFullProfile ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          icon="arrow_forward"
+          iconPosition="end"
+          className="sb-friend-link-full-profile"
+          aria-label={t("view-full-profile-of", {
+            name: personIdentityName(props.person, t),
+            defaultValue: "View {{name}}'s full profile",
+          })}
+          onClick={props.onViewFullProfile}
+        >
+          {t("view-full-profile", { defaultValue: "View full profile" })}
+        </Button>
+      ) : null}
     </div>
+  );
+}
+
+/**
+ * Whether a card about `userId` should offer their full profile page: there
+ * is a way there, they aren't the viewer, and the account isn't known to be
+ * missing. Offered whether or not they're a friend, so the page is in place
+ * for anything they make public.
+ */
+export function offersFullProfile(
+  openFriendProfile: ((userId: string) => void) | undefined,
+  userId: string,
+  viewerId: string | null,
+  lookup: ProfileLookup
+): openFriendProfile is (userId: string) => void {
+  return (
+    !!openFriendProfile &&
+    userId !== viewerId &&
+    (lookup === "found" || lookup === "failed")
   );
 }
 
@@ -130,8 +170,8 @@ export interface PersonProfileDeps {
   navigation: Pick<NavigationManager, "linkToBareRoot">;
   app: { toast: (message: string) => void };
   /**
-   * Opens a friend's full profile page. Without it, the card has no way
-   * there and offers none.
+   * Opens someone's full profile page, friend or not. Without it, the card
+   * has no way there and offers none.
    */
   openFriendProfile?: (userId: string) => void;
 }
@@ -196,40 +236,22 @@ export function FriendshipActions(props: {
     // card has already moved on by the time it would spin. Tracking it keeps
     // Add friend disabled until it's done: a request sent meanwhile would be
     // ended along with the friendship.
-    const openFriendProfile = deps.openFriendProfile;
     actions = (
-      <>
-        {openFriendProfile ? (
-          <Button
-            variant="primary"
-            aria-label={t("view-full-profile-of", {
-              name,
-              defaultValue: "View {{name}}'s full profile",
-            })}
-            onClick={() => {
-              modals.closeModal(PERSON_PROFILE_MODAL_ID);
-              openFriendProfile(userId);
-            }}
-          >
-            {t("view-full-profile", { defaultValue: "View full profile" })}
-          </Button>
-        ) : null}
-        <Button
-          aria-label={t("remove-friend-user", {
-            name,
-            defaultValue: "Remove {{name}} as a friend",
-          })}
-          onClick={() =>
-            openRemoveFriendConfirm(
-              { friends, modals, toast },
-              person,
-              (remove) => run("remove", remove)
-            )
-          }
-        >
-          {t("remove", { defaultValue: "Remove" })}
-        </Button>
-      </>
+      <Button
+        aria-label={t("remove-friend-user", {
+          name,
+          defaultValue: "Remove {{name}} as a friend",
+        })}
+        onClick={() =>
+          openRemoveFriendConfirm(
+            { friends, modals, toast },
+            person,
+            (remove) => run("remove", remove)
+          )
+        }
+      >
+        {t("remove", { defaultValue: "Remove" })}
+      </Button>
     );
   } else if (incoming) {
     message = t("friend-request-link-confirm", {
@@ -377,6 +399,7 @@ function PersonProfile(props: { userId: string; deps: PersonProfileDeps }) {
   const fetched = useSignal<Friend | null>(null);
   const lookup = useSignal<ProfileLookup>("loading");
   const shown = fetched.value ?? knownProfile(deps.friends, userId);
+  const openFullProfile = deps.openFriendProfile;
 
   useEffect(() => {
     let cancelled = false;
@@ -416,7 +439,23 @@ function PersonProfile(props: { userId: string; deps: PersonProfileDeps }) {
 
   return (
     <div className="sb-confirm-delete" aria-busy={lookup.value === "loading"}>
-      <PersonCard person={shown} note={note} />
+      <PersonCard
+        person={shown}
+        note={note}
+        onViewFullProfile={
+          offersFullProfile(
+            openFullProfile,
+            userId,
+            login.userId.value,
+            lookup.value
+          )
+            ? () => {
+                deps.modals.closeModal(PERSON_PROFILE_MODAL_ID);
+                openFullProfile(userId);
+              }
+            : undefined
+        }
+      />
       <div className="sb-person-profile-user-id">
         <span className="sb-person-profile-user-id-label">
           {t("user-id", { defaultValue: "User ID" })}

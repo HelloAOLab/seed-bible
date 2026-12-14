@@ -747,9 +747,9 @@ export interface SeedBibleState {
   friendContent: FriendContentManager;
   /** Whose full profile is showing, or null when none is. */
   friendProfileUserId: ReadonlySignal<string | null>;
-  /** Opens a friend's full profile (reflected in the URL as `?friend-profile={userId}`). */
+  /** Opens a friend's full profile (reflected in the URL as `?person={userId}`). */
   openFriendProfile: (userId: string) => void;
-  /** Closes a friend's full profile (clears `friend-profile` from the URL). */
+  /** Closes a friend's full profile (clears `person` from the URL). */
   closeFriendProfile: () => void;
 
   /** True when the full-screen Admin page is showing. */
@@ -1440,11 +1440,11 @@ export function createSeedBibleState(
   };
 
   // A friend's full profile, opened from their profile card. Bound to
-  // `?friend-profile={userId}` on the same terms as Friends above.
+  // `?person={userId}` on the same terms as Friends above.
   const friendProfileUserIdSignal = signal<string | null>(
     import.meta.env.SSR
       ? null
-      : navigation.currentUrl.value.searchParams.get("friend-profile")
+      : navigation.currentUrl.value.searchParams.get("person")
   );
   const friendProfileUserId = computed(() => friendProfileUserIdSignal.value);
   // Whether its back button returns to Friends, which it was opened over.
@@ -1667,7 +1667,7 @@ export function createSeedBibleState(
         friendsOpen.value = newValue === "open";
       },
     },
-    "friend-profile": {
+    person: {
       get value() {
         return friendProfileUserIdSignal.value;
       },
@@ -4240,6 +4240,7 @@ export function createSeedBibleState(
     modals,
     toast,
     friendLinkPreview,
+    openFriendProfile,
   });
 
   // A shared `?readingPlan=` link loads the plan, then opens the pane once a

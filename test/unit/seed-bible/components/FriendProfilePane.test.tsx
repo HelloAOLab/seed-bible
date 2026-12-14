@@ -662,24 +662,15 @@ describe("the profile card's way to a friend's full profile", () => {
     const { container, modals, openFriendProfile } = await openCard(ADA);
 
     const button = await vi.waitFor(() => {
-      const found = [...container.querySelectorAll("button")].find(
-        (b) => b.textContent === "View full profile"
+      const found = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="View Ada\'s full profile"]'
       );
-      expect(found).toBeDefined();
+      expect(found).not.toBeNull();
       return found!;
     });
     act(() => button.click());
 
     expect(openFriendProfile).toHaveBeenCalledWith(ADA);
     expect(modals.modals.value).toEqual([]);
-  });
-
-  it("isn't offered for someone who isn't a friend", async () => {
-    const { container } = await openCard("stranger");
-
-    await vi.waitFor(() =>
-      expect(container.textContent).toContain("Add friend")
-    );
-    expect(container.textContent).not.toContain("View full profile");
   });
 });

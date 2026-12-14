@@ -471,6 +471,55 @@ describe("person profile card", () => {
     });
   });
 
+  describe("the way to their full profile", () => {
+    let openFriendProfile: ReturnType<typeof vi.fn>;
+    beforeEach(() => {
+      openFriendProfile = vi.fn();
+      state = { ...state, openFriendProfile } as SeedBibleState;
+    });
+    const fullProfileButton = () =>
+      container.querySelector<HTMLButtonElement>(
+        'button[aria-label="View Ada\'s full profile"]'
+      ) ?? undefined;
+
+    it.each([
+      ["a friend", () => server.friendsWith(ADA_ID)],
+      ["someone who sent you a request", () => server.requestFrom(ADA_ID)],
+      ["someone you sent a request", () => server.requestTo(ADA_ID)],
+      ["someone you're not connected with", () => {}],
+    ])("is offered for %s, and closes the card", async (_, connect) => {
+      connect();
+      await openCard(ADA_ID);
+
+      await click(fullProfileButton());
+
+      expect(openFriendProfile).toHaveBeenCalledWith(ADA_ID);
+      expect(state.modals.closeModal).toHaveBeenCalledWith("person-profile");
+    });
+
+    it("is offered while signed out", async () => {
+      userId.value = null;
+      await openCard(ADA_ID);
+
+      expect(fullProfileButton()).toBeDefined();
+    });
+
+    it("isn't offered on your own card", async () => {
+      profiles[ME] = { name: "Me" };
+      await openCard(ME);
+
+      expect(text()).toContain("This is you.");
+      expect(text()).not.toContain("View full profile");
+    });
+
+    it("isn't offered for a user ID no account has", async () => {
+      profiles[NOBODY_ID] = null;
+      await openCard(NOBODY_ID);
+
+      expect(text()).not.toContain("View full profile");
+    });
+  });
+
   it("says it's you on your own profile, and offers nothing", async () => {
     profiles[ME] = { name: "Me" };
     await openCard(ME);

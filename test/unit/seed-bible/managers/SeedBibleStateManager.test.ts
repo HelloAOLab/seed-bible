@@ -5821,8 +5821,8 @@ describe("a friend's full profile", () => {
     });
   }
 
-  it("opens from a ?friend-profile= link", async () => {
-    jsdom.reconfigure({ url: `https://example.com/?friend-profile=${ADA}` });
+  it("opens from a ?person= link", async () => {
+    jsdom.reconfigure({ url: `https://example.com/?person=${ADA}` });
 
     const state = await createState();
     await Promise.resolve();
@@ -5836,16 +5836,14 @@ describe("a friend's full profile", () => {
 
     state.openFriendProfile(ADA);
     await waitFor(() =>
-      new URL(window.location.href).searchParams.has("friend-profile")
+      new URL(window.location.href).searchParams.has("person")
     );
-    expect(
-      new URL(window.location.href).searchParams.get("friend-profile")
-    ).toBe(ADA);
+    expect(new URL(window.location.href).searchParams.get("person")).toBe(ADA);
     expect(paneIds(state)).toEqual([FRIEND_PROFILE_PANE_ID]);
 
     state.panes.closePane(FRIEND_PROFILE_PANE_ID);
     await waitFor(
-      () => !new URL(window.location.href).searchParams.has("friend-profile")
+      () => !new URL(window.location.href).searchParams.has("person")
     );
     expect(state.friendProfileUserId.value).toBeNull();
   });
