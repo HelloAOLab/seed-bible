@@ -6370,6 +6370,81 @@ describe("BibleReader", () => {
       });
     });
 
+    it("leaves out a verse hidden under the header until a scroll brings it out", async () => {
+      const observed: Element[] = [];
+      let fire: ((entries: unknown[]) => void) | null = null;
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          constructor(callback: IntersectionObserverCallback) {
+            fire = (entries) =>
+              callback(
+                entries as IntersectionObserverEntry[],
+                this as unknown as IntersectionObserver
+              );
+          }
+          observe(el: Element) {
+            observed.push(el);
+          }
+          unobserve() {}
+          disconnect() {}
+          takeRecords() {
+            return [];
+          }
+        }
+      );
+
+      const fixture = createFixture();
+      act(() => {
+        render(
+          <BibleReader
+            currentSlot={fixture.slot}
+            selectorState={fixture.selectorState}
+            readingState={fixture.readingState}
+            state={createMobileState()}
+          />,
+          container
+        );
+      });
+
+      const place = (el: Element, top: number, bottom: number) => {
+        el.getBoundingClientRect = () =>
+          ({ top, bottom, left: 0, right: 300 }) as DOMRect;
+      };
+      const header = container.querySelector(".sb-bible-reader-mobile-header")!;
+      const verseOne = observed[0]!;
+      const verseTwo = observed[1]!;
+      place(header, 0, 60);
+      // Verse 1 is still in the viewport, but only behind the header.
+      place(verseOne, 10, 50);
+      place(verseTwo, 70, 130);
+
+      act(() => {
+        fire?.([
+          { target: verseOne, isIntersecting: true },
+          { target: verseTwo, isIntersecting: true },
+        ]);
+      });
+      expect(fixture.readingState.visibleVerseRange.value).toEqual({
+        first: 2,
+        last: 2,
+      });
+
+      // Scrolling up a little brings verse 1 out from under the header without
+      // it crossing the viewport's edge, so the observer has nothing to say.
+      place(verseOne, 40, 90);
+      place(verseTwo, 100, 160);
+      act(() => {
+        window.dispatchEvent(new Event("scroll"));
+      });
+      await vi.waitFor(() =>
+        expect(fixture.readingState.visibleVerseRange.value).toEqual({
+          first: 1,
+          last: 2,
+        })
+      );
+    });
+
     // Highlighting a verse re-parents its span into a run wrapper, so Preact
     // throws away the element the observer was watching and builds a new one.
     // The reader used to keep watching the detached element — which duly
