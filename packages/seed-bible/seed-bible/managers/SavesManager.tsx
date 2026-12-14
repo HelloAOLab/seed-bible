@@ -1158,8 +1158,8 @@ export function createSavesManager(
     // change can go straight on top of it. Waiting for a reload here would
     // hold every change on the network after each reconnect, and the reload
     // already leaves a row changed since it started alone.
-    const signedIn = login.userId.value;
-    if (signedIn && loadedUserId.value === signedIn) {
+    const signedIn = login.userId.peek();
+    if (signedIn && loadedUserId.peek() === signedIn) {
       return true;
     }
     const pending = loadPromise;
