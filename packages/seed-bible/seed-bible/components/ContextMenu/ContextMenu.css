@@ -49,6 +49,16 @@
   background: var(--sb-secondary-color);
 }
 
+/* Still reachable, so a screen reader can announce it as unavailable, but not
+   something to press: no highlight or hand pointer to suggest otherwise. */
+.sb-context-menu-item[aria-disabled="true"] {
+  cursor: default;
+}
+
+.sb-context-menu-item[aria-disabled="true"]:hover {
+  background: transparent;
+}
+
 .sb-context-menu-item-icon {
   font-size: 1.125rem;
   flex-shrink: 0;
