@@ -12,6 +12,7 @@ import type {
   WorkerRequest,
 } from "./ssrWorker";
 import type { RenderTiming } from "../standalone/ssrRenderTimings";
+import type { CustomDomainAppConfig } from "./customDomains";
 
 export type RenderFn = (opts: {
   path: string;
@@ -22,6 +23,7 @@ export type RenderFn = (opts: {
     renderedAsWebKit: boolean;
     acceptedLanguages: string[];
     branding?: BrandingConfig;
+    customDomain?: CustomDomainAppConfig;
   };
   html: string;
 }) => Promise<

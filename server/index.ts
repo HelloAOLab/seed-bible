@@ -13,6 +13,11 @@
  *      - GET /healthz                     → liveness probe
  *      - POST /__invalidate?branch=       → drop the cached pointer for a branch
  *      - POST /api/customization-analytics → a Custom Branding's visitor numbers
+ *      - GET /api/tls-allowed?domain=     → on-demand TLS check for the proxy
+ *    A request on a Custom Branding's own domain (see `customDomains.ts`)
+ *    always gets the root branch, with that branding fixed in place; a host
+ *    that is neither Seed Bible's own nor a verified branding domain gets a
+ *    "this site isn't set up" page.
  *    Per request it resolves the branch's live build. Only branches in the
  *    `ALLOWED_SSR_BRANCHES` whitelist are server-side rendered by their own
  *    bundle: for those, the branch's latest SSR bundle is lazily loaded into
@@ -52,6 +57,19 @@ import Bowser from "bowser";
 import { PointerCache } from "./pointerCache";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
+import {
+  CustomDomains,
+  PRIMARY_SITE,
+  TLS_ALLOWED_PATH,
+  WEB_MANIFEST_PATH,
+  customDomainAppConfig,
+  customDomainsConfigFromEnv,
+  handleTlsAllowed,
+  siteNotSetUpPage,
+  type BrandedDomain,
+  type CustomDomainAppConfig,
+  type SiteResolution,
+} from "./customDomains";
 import {
   CUSTOMIZATION_ANALYTICS_PATH,
   createCustomizationAnalyticsService,
@@ -113,6 +131,20 @@ const APP_LINKS = appLinksConfigFromEnv(process.env);
 const customizationAnalytics = createCustomizationAnalyticsService(
   customizationAnalyticsConfigFromEnv(process.env)
 );
+const customDomainsConfig = customDomainsConfigFromEnv(process.env, {
+  allowOverrides: !IS_PRODUCTION,
+});
+/** `null` while custom domains are off (no `PRIMARY_HOSTS`): every host is then Seed Bible's own. */
+const customDomains = customDomainsConfig
+  ? new CustomDomains(customDomainsConfig)
+  : null;
+
+/** How a request's host is served; every host is primary while custom domains are off. */
+function resolveSite(req: IncomingMessage): Promise<SiteResolution> {
+  return customDomains
+    ? customDomains.resolveSite(req.headers.host)
+    : Promise.resolve(PRIMARY_SITE);
+}
 
 /**
  * Comma-separated whitelist of branches that are server-side rendered by their
@@ -451,7 +483,6 @@ export interface Route {
  */
 function resolveRoute(rawUrl: string): Route {
   const parsed = new URL(rawUrl, "http://localhost");
-  const appUrl = `${parsed.pathname}${parsed.search}`;
   const segments = parsed.pathname.split("/").filter(Boolean);
 
   if (segments[0] === "b" && segments.length >= 2) {
@@ -467,15 +498,24 @@ function resolveRoute(rawUrl: string): Route {
     return {
       branch: decodeURIComponent(branchSeg),
       basePath,
-      appUrl,
+      appUrl: `${parsed.pathname}${parsed.search}`,
       patternVersion,
     };
   }
 
+  return rootRoute(rawUrl);
+}
+
+/**
+ * The root branch, whatever the path. Custom domains always get this, so a
+ * `/b/<branch>` preview can't be opened under a church's address.
+ */
+function rootRoute(rawUrl: string): Route {
+  const parsed = new URL(rawUrl, "http://localhost");
   return {
     branch: ROOT_BRANCH,
     basePath: "",
-    appUrl,
+    appUrl: `${parsed.pathname}${parsed.search}`,
     patternVersion: undefined,
   };
 }
@@ -491,7 +531,8 @@ export async function renderAndRespond(
   res: ServerResponse,
   render: RenderFn,
   route: Route,
-  preRenderedHtml: string
+  preRenderedHtml: string,
+  customDomain?: CustomDomainAppConfig
 ): Promise<void> {
   const { renderedAsMobile, renderedAsWebKit, acceptedLanguages } =
     clientConfigFromHeaders(req.headers);
@@ -517,6 +558,7 @@ export async function renderAndRespond(
             renderedAsMobile,
             renderedAsWebKit,
             acceptedLanguages,
+            ...(customDomain ? { customDomain } : {}),
           },
           html: preRenderedHtml,
         });
@@ -695,6 +737,41 @@ async function proxyAsset(
 }
 
 /**
+ * A branded domain's web app manifest: Seed Bible's own from the asset host,
+ * renamed after the branding (see `CustomDomains.brandedManifest`). Falls
+ * back to proxying the plain manifest when either can't be read, since a
+ * page without a manifest can't be installed at all.
+ */
+async function serveBrandedManifest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  domains: CustomDomains,
+  domain: BrandedDomain
+): Promise<void> {
+  try {
+    const upstream = await fetch(`${ASSET_HOST}${WEB_MANIFEST_PATH}`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    const base: unknown = upstream.ok ? await upstream.json() : null;
+    const manifest =
+      base && typeof base === "object" && !Array.isArray(base)
+        ? await domains.brandedManifest(domain, base as Record<string, unknown>)
+        : null;
+    if (manifest) {
+      res.writeHead(200, {
+        "content-type": "application/manifest+json",
+        "cache-control": "public, max-age=0, must-revalidate",
+      });
+      res.end(JSON.stringify(manifest));
+      return;
+    }
+  } catch (err) {
+    console.error(`Branded manifest failed for ${domain.hostname}:`, err);
+  }
+  await proxyAsset(req, res, WEB_MANIFEST_PATH);
+}
+
+/**
  * Entry point for every request. Opens the server span, then delegates to
  * `dispatch` for the actual routing.
  */
@@ -715,11 +792,25 @@ async function handle(
 
   const parsedUrl = new URL(url, "http://localhost");
 
+  // Asked by the reverse proxy, under its own host name rather than the
+  // domain in question, so it comes before anything that depends on the host.
+  if (parsedUrl.pathname === TLS_ALLOWED_PATH) {
+    await handleTlsAllowed(res, parsedUrl, customDomains);
+    return;
+  }
+
   // Also answered untraced: only Apple's and Google's verifiers fetch these.
   // Must come before the asset proxy, which would otherwise claim
   // `assetlinks.json` by its extension and forward it to the CDN.
   const appLinksFile = appLinksFileFor(parsedUrl.pathname, APP_LINKS);
   if (appLinksFile !== null) {
+    // On a custom domain they would let the native apps claim the church's
+    // address and open its links in Seed Bible's own app.
+    if (customDomains && !customDomains.isPrimaryHost(req.headers.host)) {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("Not found");
+      return;
+    }
     res.writeHead(200, {
       "content-type": "application/json",
       "cache-control": "public, max-age=3600",
@@ -736,11 +827,7 @@ async function handle(
   const routeName = isAssetRequest
     ? "asset-proxy"
     : routeLabel(parsedUrl.pathname);
-  // Resolved once here and handed to dispatch, which needs the same value for
-  // actual routing — deriving it twice risks the two copies drifting apart.
-  const route = resolveRoute(url);
-  const metricBranch =
-    isAssetRequest || routeName === "/__invalidate" ? "" : route.branch;
+  let metricBranch = "";
   const start = performance.now();
   recordRequestTiming(req, { start });
 
@@ -766,7 +853,26 @@ async function handle(
     },
     async (span) => {
       try {
-        await dispatch(req, res, url, parsedUrl, route, isAssetRequest, span);
+        // Inside the span, so a slow custom domain lookup shows in the trace.
+        const site = await resolveSite(req);
+        // Resolved once here and handed to dispatch, which needs the same
+        // value for actual routing — deriving it twice risks the two copies
+        // drifting apart.
+        const route =
+          site.kind === "primary" ? resolveRoute(url) : rootRoute(url);
+        if (!isAssetRequest && routeName !== "/__invalidate") {
+          metricBranch = route.branch;
+        }
+        await dispatch(
+          req,
+          res,
+          url,
+          parsedUrl,
+          route,
+          site,
+          isAssetRequest,
+          span
+        );
         // Gzipped and proxied responses stream after dispatch returns; wait for
         // the body to be flushed so the recorded duration covers it.
         await responseFinished(req, res);
@@ -789,9 +895,19 @@ async function dispatch(
   url: string,
   parsedUrl: URL,
   route: Route,
+  site: SiteResolution,
   isAssetRequest: boolean,
   span: Span
 ): Promise<void> {
+  if (site.kind === "unknown" || site.kind === "unavailable") {
+    const page = siteNotSetUpPage(
+      site,
+      customDomains?.config.publicOrigin ?? ""
+    );
+    sendHtml(req, res, page.status, page.html, page.headers);
+    return;
+  }
+
   if (parsedUrl.pathname === CUSTOMIZATION_ANALYTICS_PATH) {
     await handleCustomizationAnalytics(req, res, customizationAnalytics);
     return;
@@ -805,7 +921,7 @@ async function dispatch(
     return;
   }
 
-  if (url.startsWith("/__invalidate")) {
+  if (url.startsWith("/__invalidate") && site.kind === "primary") {
     if (
       INVALIDATION_SECRET &&
       req.headers["x-invalidation-secret"] !== INVALIDATION_SECRET
@@ -836,8 +952,30 @@ async function dispatch(
   // registerSW.js, the web manifest). Without an asset host configured there is
   // nowhere to forward them, so let them fall through to the app router (and 404).
   if (isAssetRequest) {
+    if (
+      site.kind === "branded" &&
+      parsedUrl.pathname === WEB_MANIFEST_PATH &&
+      customDomains
+    ) {
+      await serveBrandedManifest(req, res, customDomains, site.domain);
+      return;
+    }
     await proxyAsset(req, res, `${parsedUrl.pathname}${parsedUrl.search}`);
     return;
+  }
+
+  let customDomain: CustomDomainAppConfig | undefined;
+  if (site.kind === "branded" && customDomains) {
+    const redirectTo = await customDomains.customizationRedirect(
+      site.domain,
+      parsedUrl
+    );
+    if (redirectTo !== null) {
+      res.writeHead(302, { location: redirectTo });
+      res.end();
+      return;
+    }
+    customDomain = customDomainAppConfig(site.domain);
   }
 
   const ssrAllowed = ALLOWED_SSR_BRANCHES.has(route.branch);
@@ -919,7 +1057,8 @@ async function dispatch(
             res,
             held.build.render,
             route,
-            preRenderedHtml
+            preRenderedHtml,
+            customDomain
           );
         } finally {
           held.release();
@@ -948,7 +1087,8 @@ async function dispatch(
             res,
             build.render,
             route,
-            preRenderedHtml
+            preRenderedHtml,
+            customDomain
           );
         } finally {
           release();
@@ -1080,6 +1220,28 @@ async function startDevServer(): Promise<void> {
       return;
     }
 
+    const site = await resolveSite(req);
+    if (site.kind === "unknown" || site.kind === "unavailable") {
+      const page = siteNotSetUpPage(
+        site,
+        customDomains?.config.publicOrigin ?? ""
+      );
+      sendHtml(req, res, page.status, page.html, page.headers);
+      return;
+    }
+    let customDomain: CustomDomainAppConfig | undefined;
+    if (site.kind === "branded" && customDomains) {
+      const redirectTo = await customDomains.customizationRedirect(
+        site.domain,
+        url
+      );
+      if (redirectTo !== null) {
+        res.redirect(302, redirectTo);
+        return;
+      }
+      customDomain = customDomainAppConfig(site.domain);
+    }
+
     // 1. Read index.html. A failure here means there's nothing to fall back
     //    to, so it's a genuine error.
     let template: string;
@@ -1133,6 +1295,7 @@ async function startDevServer(): Promise<void> {
                 renderedAsMobile,
                 renderedAsWebKit,
                 acceptedLanguages,
+                ...(customDomain ? { customDomain } : {}),
               },
               html: transformed,
             });

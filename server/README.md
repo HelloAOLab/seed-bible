@@ -35,6 +35,7 @@ NODE_ENV=production bun run server/dist/index.js
 | `POST /__invalidate?branch=<branch>`              | Drops the cached pointer + builds for one branch. |
 | `POST /__invalidate`                              | Drops every cached pointer.                       |
 | `POST /api/customization-analytics`               | A Custom Branding's visitor numbers (see below).  |
+| `GET /api/tls-allowed?domain=<host>`              | Certificate check for the HTTPS proxy (below).    |
 
 Hashed assets are **not** served here. Each deployment's chunks are namespaced
 per branch/build (`branches/<name>/<buildId>/assets/...`) and referenced at the
@@ -100,6 +101,68 @@ caches each result for 15 minutes, and the server keeps it for another 5.
 | `POSTHOG_API_HOST`         | `https://us.posthog.com`     | PostHog's API host (not the `i.seedbible.org` ingestion proxy).                                                                                           |
 | `RECORDS_ENDPOINT`         | `https://auth.seedbible.org` | The CasualOS records server that checks the caller's session key.                                                                                         |
 | `RECORDS_ORIGIN`           | `https://seedbible.org`      | The site the server says its CasualOS requests come from. CasualOS refuses signed-in requests that name no site it trusts, so this must be one it allows. |
+
+### Custom domains
+
+A Custom Branding can have its own address, such as `bible.church.org`
+([customDomains.ts](customDomains.ts)). The branding's CasualOS studio owns the
+domain: CasualOS checks the studio controls it (a DNS TXT record) and stores a
+small public `appConfig` on it, `{ "customization": "<studioId>.<id>" }`, naming
+the branding the domain shows. The branding must live in that studio's own
+record, so a studio can't put another studio's branding on its domain.
+
+Each request's `Host` is one of three things:
+
+- **One of `PRIMARY_HOSTS`:** served as before.
+- **A verified domain whose `appConfig` names a branding:** always the root
+  branch, with the branding passed to the app as `customDomain` in its config.
+  The web app manifest is renamed after the branding and uses its logo. A
+  `?customization=` link for the domain's own branding drops the parameter; one
+  for another branding redirects to that branding's verified domain if it has
+  one (saved on the branding as `customDomain`, and checked with CasualOS),
+  otherwise to the same page on `PUBLIC_ORIGIN`. Branch previews
+  (`/b/<branch>`), `/__invalidate` and the native app-link files aren't
+  available there.
+- **Anything else:** a "This site isn't set up" page (404), or 503 while
+  CasualOS can't be reached and nothing is cached for the host. That includes
+  domains still waiting for verification and domains CasualOS has unverified
+  after failed checks.
+
+Lookups are cached for `CUSTOM_DOMAIN_CACHE_TTL_MS`, and a domain stays served
+from the cache while CasualOS is down.
+
+**HTTPS.** Custom domains need a proxy in front of this server that gets
+certificates on demand, such as Caddy. Point its `ask` check at
+`/api/tls-allowed`, which allows `PRIMARY_HOSTS` and verified branding domains
+only, so nobody can make it request certificates for names that merely point
+here:
+
+```caddy
+{
+    on_demand_tls {
+        ask http://seed-bible-host:3002/api/tls-allowed
+    }
+}
+https:// {
+    tls {
+        on_demand
+    }
+    reverse_proxy seed-bible-host:3002
+}
+```
+
+| Variable                     | Default                      | Description                                                                                                                                                                      |
+| ---------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PRIMARY_HOSTS`              | `""`                         | Comma-separated host names that are Seed Bible itself, e.g. `seedbible.org,www.seedbible.org`. **Custom domains are off until this is set**, and every host is served as before. |
+| `PUBLIC_ORIGIN`              | `https://seedbible.org`      | Where visitors go from a custom domain for anything it doesn't serve.                                                                                                            |
+| `RECORDS_ENDPOINT`           | `https://auth.seedbible.org` | The CasualOS records server that owns the domains (shared with analytics above).                                                                                                 |
+| `CUSTOM_DOMAIN_CACHE_TTL_MS` | `60000`                      | How long a domain or branding lookup is cached.                                                                                                                                  |
+| `CUSTOM_DOMAIN_OVERRIDES`    | `""`                         | Dev server only. `host=<recordName>.<id>` pairs, comma-separated, that act as branded domains without CasualOS, e.g. `bible.localhost=<studioId>.customization_<uuid>`.          |
+
+To try a branded domain locally, run the dev server with
+`PRIMARY_HOSTS=localhost` and `CUSTOM_DOMAIN_OVERRIDES=bible.localhost=<locator>`,
+then open `http://bible.localhost:3002` (browsers send `*.localhost` to your own
+machine).
 
 ### SSR workers
 

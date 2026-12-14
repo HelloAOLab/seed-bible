@@ -55,6 +55,18 @@ export interface AppConfig {
   branding?: BrandingConfig;
 
   /**
+   * Set when the page is served on a Custom Branding's own domain (e.g.
+   * `bible.church.org`): the domain, and the `{recordName}.{id}` locator of
+   * the branding it always shows. Absent on Seed Bible's own hosts. Filled
+   * in by the host server (`server/customDomains.ts`), which has already
+   * checked that CasualOS verified the domain for the branding's studio.
+   */
+  customDomain?: {
+    hostname: string;
+    customization: string;
+  };
+
+  /**
    * Origin to put in links meant for other people (share links, invites,
    * links saved into notes), e.g. "https://seedbible.org". Absent on the
    * website, whose own origin already works for everyone. Set by the native
