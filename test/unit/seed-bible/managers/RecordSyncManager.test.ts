@@ -53,7 +53,7 @@ const testDomain: SyncDomain<Annotation> = {
       : canonicalize({ ...a, data: { ...a.data, updatedAtMs: undefined } }) ===
         canonicalize({ ...b, data: { ...b.data, updatedAtMs: undefined } }),
   collection: () => COLLECTION,
-  markers: (_address, a) => [
+  marker: (_address, a) => [
     `publicRead:annotations/${a.bookId}/${a.chapterNumber}`,
     `publicRead:annotations/BSB/${a.bookId}/${a.chapterNumber}`,
   ],
@@ -329,7 +329,7 @@ describe("RecordSyncManager", () => {
       await createSync().sync();
 
       expect(recordDataMock).toHaveBeenCalledWith(OWNER, "ann-1", mine, {
-        markers: [
+        marker: [
           "publicRead:annotations/GEN/1",
           "publicRead:annotations/BSB/GEN/1",
         ],
@@ -349,7 +349,7 @@ describe("RecordSyncManager", () => {
       await createSync().sync();
 
       expect(recordDataMock).toHaveBeenCalledWith(OWNER, "ann-1", mine, {
-        markers: [
+        marker: [
           "publicRead:annotations/GEN/1",
           "publicRead:annotations/BSB/GEN/1",
         ],
@@ -543,7 +543,7 @@ describe("RecordSyncManager", () => {
       await sync.resolveConflict(conflictId, "keep_mine");
 
       expect(recordDataMock).toHaveBeenCalledWith(OWNER, "ann-1", mine, {
-        markers: [
+        marker: [
           "publicRead:annotations/GEN/1",
           "publicRead:annotations/BSB/GEN/1",
         ],
@@ -1192,7 +1192,7 @@ describe("RecordSyncManager", () => {
       await sync.sync();
 
       expect(recordDataMock).toHaveBeenCalledWith(OWNER, "ann-1", mine, {
-        markers: [
+        marker: [
           "publicRead:annotations/GEN/1",
           "publicRead:annotations/BSB/GEN/1",
         ],

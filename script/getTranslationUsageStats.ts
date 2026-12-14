@@ -196,12 +196,53 @@ function hasObjectProperty(
   return false;
 }
 
-function getToolTitleTranslationKey(node: Node): {
+/**
+ * A bare `t("...")`, or `i18n.t("...")` on any `i18n` object (`sb.i18n.t`,
+ * `state.i18n.t`), which code outside components uses since it has no hook.
+ *
+ * Exported for tests.
+ */
+export function getTranslationCallKey(callExpression: CallExpression): {
   key: string;
   namespace: string | null;
 } | null {
-  if (!node.isKind(SyntaxKind.ObjectLiteralExpression)) {
+  const expression = callExpression.getExpression();
+  const isBareT =
+    expression.isKind(SyntaxKind.Identifier) && expression.getText() === "t";
+  const isI18nT =
+    expression.isKind(SyntaxKind.PropertyAccessExpression) &&
+    expression.getName() === "t" &&
+    /(^|\.)i18n$/.test(expression.getExpression().getText());
+  if (!isBareT && !isI18nT) {
     return null;
+  }
+
+  const key = getStaticString(callExpression.getArguments()[0]);
+  if (!key) {
+    return null;
+  }
+
+  const optionsNs = getNsFromOptions(callExpression);
+  const namespace = optionsNs.hasNsProperty
+    ? optionsNs.namespace
+    : isBareT
+      ? getNsFromLocalUseI18n(expression as Identifier)
+      : null;
+  return { key, namespace };
+}
+
+/**
+ * The `title: { key, ns }` of a tool or modal. A title that picks one of two
+ * such objects (`cond ? { key: "a" } : { key: "b" }`) yields both keys.
+ *
+ * Exported for tests.
+ */
+export function getToolTitleTranslationKeys(node: Node): {
+  key: string;
+  namespace: string | null;
+}[] {
+  if (!node.isKind(SyntaxKind.ObjectLiteralExpression)) {
+    return [];
   }
 
   let titleObject: Node | undefined;
@@ -219,17 +260,30 @@ function getToolTitleTranslationKey(node: Node): {
     break;
   }
 
-  if (!titleObject || !titleObject.isKind(SyntaxKind.ObjectLiteralExpression)) {
-    return null;
-  }
+  const candidates: Node[] = [];
+  const collect = (value: Node | undefined): void => {
+    if (!value) {
+      return;
+    }
+    if (value.isKind(SyntaxKind.ParenthesizedExpression)) {
+      collect(value.getExpression());
+    } else if (value.isKind(SyntaxKind.ConditionalExpression)) {
+      collect(value.getWhenTrue());
+      collect(value.getWhenFalse());
+    } else if (value.isKind(SyntaxKind.ObjectLiteralExpression)) {
+      candidates.push(value);
+    }
+  };
+  collect(titleObject);
 
-  const key = getObjectPropertyStaticString(titleObject, "key");
-  if (!key) {
-    return null;
-  }
-
-  const namespace = getObjectPropertyStaticString(titleObject, "ns");
-  return { key, namespace };
+  return candidates.flatMap((titleObject) => {
+    const key = getObjectPropertyStaticString(titleObject, "key");
+    if (!key) {
+      return [];
+    }
+    const namespace = getObjectPropertyStaticString(titleObject, "ns");
+    return [{ key, namespace }];
+  });
 }
 
 /**
@@ -269,7 +323,7 @@ export function getTutorialStepTranslationKeys(node: Node): string[] {
 }
 
 /**
- * Parses the TypeScript project and returns usage stats for t("...") translation calls.
+ * Parses the TypeScript project and returns usage stats for t("...") and i18n.t("...") translation calls.
  * Keys are formatted as "ns:key" when a namespace can be determined.
  */
 export function getTranslationUsageStats(
@@ -289,38 +343,17 @@ export function getTranslationUsageStats(
     for (const node of sourceFile.getDescendantsOfKind(
       SyntaxKind.CallExpression
     )) {
-      const callExpression = node;
-      const expression = callExpression.getExpression();
-
-      if (!expression || !expression.isKind(SyntaxKind.Identifier)) {
+      const translation = getTranslationCallKey(node);
+      if (!translation) {
         continue;
       }
-      if (expression.getText() !== "t") {
-        continue;
-      }
-
-      const firstArg = callExpression.getArguments()[0];
-      if (!firstArg) {
-        continue;
-      }
-
-      const key = getStaticString(firstArg);
-
-      if (!key) {
-        continue;
-      }
-
-      const optionsNs = getNsFromOptions(callExpression);
-      const namespace = optionsNs.hasNsProperty
-        ? optionsNs.namespace
-        : getNsFromLocalUseI18n(expression);
 
       totalTranslationCalls += 1;
       recordTranslationUsage(
         usage,
         translationKeysByNamespace,
-        key,
-        namespace,
+        translation.key,
+        translation.namespace,
         filePath
       );
     }
@@ -339,19 +372,16 @@ export function getTranslationUsageStats(
         );
       }
 
-      const titleTranslation = getToolTitleTranslationKey(node);
-      if (!titleTranslation) {
-        continue;
+      for (const titleTranslation of getToolTitleTranslationKeys(node)) {
+        totalTranslationCalls += 1;
+        recordTranslationUsage(
+          usage,
+          translationKeysByNamespace,
+          titleTranslation.key,
+          titleTranslation.namespace,
+          filePath
+        );
       }
-
-      totalTranslationCalls += 1;
-      recordTranslationUsage(
-        usage,
-        translationKeysByNamespace,
-        titleTranslation.key,
-        titleTranslation.namespace,
-        filePath
-      );
     }
   }
 

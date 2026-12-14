@@ -254,7 +254,7 @@ describe("HighlightsManager", () => {
         ],
       },
       {
-        markers: ["publicRead:highlights/BSB"],
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -308,7 +308,7 @@ describe("HighlightsManager", () => {
         ],
       },
       {
-        markers: ["publicRead:highlights/BSB"],
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -427,7 +427,7 @@ describe("HighlightsManager", () => {
         ],
       },
       {
-        markers: ["publicRead:highlights/BSB"],
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -454,7 +454,7 @@ describe("HighlightsManager", () => {
         highlights: [{ colorId: "color-6", verse: [1, 4] }],
       },
       {
-        markers: ["publicRead:highlights/BSB"],
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -499,7 +499,7 @@ describe("HighlightsManager", () => {
         ],
       },
       {
-        markers: ["publicRead:highlights/BSB"],
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -526,7 +526,7 @@ describe("HighlightsManager", () => {
         ],
       },
       {
-        markers: ["publicRead:highlights/BSB"],
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -550,7 +550,7 @@ describe("HighlightsManager", () => {
         highlights: [],
       },
       {
-        markers: ["publicRead:highlights/BSB"],
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -582,7 +582,7 @@ describe("HighlightsManager", () => {
         ],
       },
       {
-        markers: ["publicRead:highlights/BSB"],
+        marker: ["publicRead:highlights/BSB", "publicRead:highlights"],
       }
     );
   });
@@ -1000,7 +1000,7 @@ describe("HighlightsManager", () => {
         "user-1",
         "highlights:BSB/GEN/1",
         { highlights: [{ colorId: "c1", verse: 3 }] },
-        { markers: ["publicRead:highlights/BSB"] }
+        { marker: ["publicRead:highlights/BSB", "publicRead:highlights"] }
       );
       expect(
         (await store.get("user-1", "highlights:BSB/GEN/1"))?.pendingOp
@@ -1052,7 +1052,7 @@ describe("HighlightsManager", () => {
             { colorId: "theirs", verse: 7 },
           ],
         },
-        { markers: ["publicRead:highlights/BSB"] }
+        { marker: ["publicRead:highlights/BSB", "publicRead:highlights"] }
       );
       expect(manager.getChapterHighlights("BSB", "GEN", 1).value).toEqual({
         highlights: [
@@ -1101,7 +1101,7 @@ describe("HighlightsManager", () => {
             { colorId: "c1", verse: 9 },
           ],
         },
-        { markers: ["publicRead:highlights/BSB"] }
+        { marker: ["publicRead:highlights/BSB", "publicRead:highlights"] }
       );
     });
 
@@ -1153,7 +1153,7 @@ describe("HighlightsManager", () => {
             { colorId: "c1", verse: 9 },
           ],
         },
-        { markers: ["publicRead:highlights/BSB"] }
+        { marker: ["publicRead:highlights/BSB", "publicRead:highlights"] }
       );
     });
   });
@@ -1663,10 +1663,10 @@ describe("mergeChapterHighlights()", () => {
 });
 
 describe("highlightsSyncDomain", () => {
-  it("derives the marker from the translation in the address", () => {
+  it("marks a chapter by its translation, and with every other chapter's highlights", () => {
     expect(
-      highlightsSyncDomain.markers("highlights:BSB/GEN/1", { highlights: [] })
-    ).toEqual(["publicRead:highlights/BSB"]);
+      highlightsSyncDomain.marker("highlights:BSB/GEN/1", { highlights: [] })
+    ).toEqual(["publicRead:highlights/BSB", "publicRead:highlights"]);
   });
 
   it("treats two payloads as the same version when they normalize equal", () => {

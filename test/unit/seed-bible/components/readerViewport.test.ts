@@ -1,4 +1,7 @@
-import { revealReadAlongVerse } from "@packages/seed-bible/seed-bible/components/BibleReader/readerViewport";
+import {
+  alignVerseToReaderTop,
+  revealReadAlongVerse,
+} from "@packages/seed-bible/seed-bible/components/BibleReader/readerViewport";
 
 /** Gives `element` the on-screen box a browser would lay it out at. */
 function placeAt(element: HTMLElement, top: number, bottom: number) {
@@ -332,6 +335,72 @@ describe("revealReadAlongVerse", () => {
 
     expect(scrollBy).toHaveBeenCalledExactlyOnceWith({
       top: 634,
+      behavior: "auto",
+    });
+  });
+});
+
+describe("alignVerseToReaderTop", () => {
+  let reader: HTMLDivElement;
+  let scroller: HTMLDivElement;
+  let verse: HTMLSpanElement;
+  let scrollTo: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    reader = document.createElement("div");
+    reader.className = "sb-bible-reader";
+    scroller = document.createElement("div");
+    verse = document.createElement("span");
+    scroller.appendChild(verse);
+    reader.appendChild(scroller);
+    document.body.appendChild(reader);
+    placeAt(scroller, 0, 800);
+    scroller.scrollTop = 500;
+    scrollTo = vi.fn();
+    scroller.scrollTo = scrollTo as unknown as HTMLElement["scrollTo"];
+  });
+
+  afterEach(() => {
+    reader.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it("glides a verse that is already on screen up to the top", () => {
+    placeAt(verse, 300, 340);
+
+    alignVerseToReaderTop(verse, scroller);
+
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({
+      top: 500 + 300 - 16,
+      behavior: "smooth",
+    });
+  });
+
+  it("glides back up to a verse above the screen", () => {
+    placeAt(verse, -200, -160);
+
+    alignVerseToReaderTop(verse, scroller);
+
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({
+      top: 500 - 200 - 16,
+      behavior: "smooth",
+    });
+  });
+
+  it("jumps instead of gliding for someone who prefers reduced motion", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({
+          matches: query === "(prefers-reduced-motion: reduce)",
+        }) as MediaQueryList
+    );
+    placeAt(verse, 300, 340);
+
+    alignVerseToReaderTop(verse, scroller);
+
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({
+      top: 784,
       behavior: "auto",
     });
   });

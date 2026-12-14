@@ -10,6 +10,7 @@
     "test:watch": "vitest watch",
     "test:coverage": "vitest run --coverage",
     "dev": "bun server/index.ts",
+    "mcp:dev": "tsx script/mcp-dev.ts",
     "build": "pnpm build:client && pnpm build:ssr && pnpm build:server && pnpm sitemap && pnpm build:extension-tools && pnpm build:seed-bible-package",
     "build:client": "vite build && tsx script/check-dev-tools-bundle.ts",
     "build:native": "vite build --mode native && tsx script/check-dev-tools-bundle.ts --native",

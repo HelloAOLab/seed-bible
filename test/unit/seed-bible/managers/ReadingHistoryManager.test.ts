@@ -297,6 +297,10 @@ describe("ReadingHistoryManager", () => {
       disconnect: () => {
         onStatusUpdated.next({ type: "sync", synced: false });
       },
+      /** Reports the connection coming back and the document syncing again. */
+      reconnect: () => {
+        onStatusUpdated.next({ type: "sync", synced: true });
+      },
       /** Puts an event in the document without going through a save. */
       seed: (event: ReadingEvent) => {
         const map = createMap();
@@ -1139,6 +1143,109 @@ describe("ReadingHistoryManager", () => {
       ).toEqual(["EXO"]);
     });
 
+    // Each edit to a disconnected document becomes an update the CasualOS
+    // client resends, one message apiece, on every reconnect.
+    it("writes nothing into the document while it's disconnected", async () => {
+      vi.spyOn(os, "getSharedDocument").mockResolvedValue(fakeDoc.doc);
+      const span = (bookId: string, chapter: number, from: number) =>
+        saveReadingHistorySpan(
+          os,
+          "user-1",
+          "user-1",
+          bookId,
+          chapter,
+          from,
+          from + 5,
+          { store }
+        );
+
+      await span("GEN", 1, NOON);
+      fakeDoc.disconnect();
+      await span("GEN", 1, NOON + 5);
+      await span("EXO", 2, NOON + 100);
+
+      expect(fakeDoc.events()).toEqual([
+        {
+          userId: "user-1",
+          bookId: "GEN",
+          chapter: 1,
+          start: NOON,
+          end: NOON + 5,
+        },
+      ]);
+      expect(
+        (await store.listPending("user-1")).map((row) => [row.bookId, row.end])
+      ).toEqual([
+        ["GEN", NOON + 10],
+        ["EXO", NOON + 105],
+      ]);
+    });
+
+    it("writes nothing into the document while the device is offline", async () => {
+      vi.spyOn(os, "getSharedDocument").mockResolvedValue(fakeDoc.doc);
+      await saveReadingHistorySpan(
+        os,
+        "user-1",
+        "user-1",
+        "GEN",
+        1,
+        NOON,
+        NOON + 5,
+        { store }
+      );
+
+      // The document still says synced; only the device knows better.
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+      await saveReadingHistorySpan(
+        os,
+        "user-1",
+        "user-1",
+        "EXO",
+        2,
+        NOON + 100,
+        NOON + 105,
+        { store }
+      );
+
+      expect(fakeDoc.events().map((event) => event.bookId)).toEqual(["GEN"]);
+      expect(
+        (await store.listPending("user-1")).map((row) => row.bookId)
+      ).toEqual(["EXO"]);
+    });
+
+    it("writes nothing into a disconnected document when there's no local store either", async () => {
+      vi.spyOn(os, "getSharedDocument").mockResolvedValue(fakeDoc.doc);
+      const span = (from: number) =>
+        saveReadingHistorySpan(
+          os,
+          "user-1",
+          "user-1",
+          "GEN",
+          1,
+          from,
+          from + 5,
+          { store: null }
+        );
+
+      await span(NOON);
+      fakeDoc.disconnect();
+      await span(NOON + 5);
+      expect(fakeDoc.events().map((event) => event.end)).toEqual([NOON + 5]);
+
+      // Once it's back, the next span carries the event across the gap.
+      fakeDoc.reconnect();
+      await span(NOON + 60);
+      expect(fakeDoc.events()).toEqual([
+        {
+          userId: "user-1",
+          bookId: "GEN",
+          chapter: 1,
+          start: NOON,
+          end: NOON + 65,
+        },
+      ]);
+    });
+
     it("still records reading when this device can't keep a local store", async () => {
       vi.spyOn(os, "getSharedDocument").mockResolvedValue(fakeDoc.doc);
       const broken: OfflineReadingHistoryStore = {
@@ -1370,6 +1477,37 @@ describe("ReadingHistoryManager", () => {
       expect(fake.events()).toHaveLength(1);
       expect(await flaky.listPending("user-1")).toHaveLength(1);
       expect(manager.sync.pendingCount.value).toBe(1);
+
+      manager.dispose();
+    });
+
+    it("writes what waited while the document was disconnected once it's back", async () => {
+      const fake = createFakeSharedDocument();
+      vi.spyOn(os, "getSharedDocument").mockResolvedValue(fake.doc);
+      const manager = createReadingHistoryManager(os, login, { store });
+      const noon = NOON_MS / 1000;
+      const settle = async () => {
+        for (let i = 0; i < 10; i++) {
+          await vi.advanceTimersByTimeAsync(0);
+        }
+      };
+      const books = () => fake.events().map((event) => event.bookId);
+
+      manager.saveReadingSpan("GEN", 1, noon, noon + 5);
+      await settle();
+      fake.disconnect();
+      manager.saveReadingSpan("EXO", 2, noon + 100, noon + 105);
+      await settle();
+      expect(books()).toEqual(["GEN"]);
+
+      // The first span written after it syncs again brings the rest with it.
+      fake.reconnect();
+      manager.saveReadingSpan("LEV", 3, noon + 200, noon + 205);
+      await settle();
+
+      expect(books().sort()).toEqual(["EXO", "GEN", "LEV"]);
+      expect(await store.listPending("user-1")).toEqual([]);
+      expect(manager.sync.pendingCount.value).toBe(0);
 
       manager.dispose();
     });

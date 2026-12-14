@@ -29,12 +29,20 @@ function referenceNumbers(rangeMark: string): string {
 }
 
 /**
- * Chapter/verse/range for a deliberately typed reference (playlist /
- * reading-plan input). Space around the range mark is tolerated, since a
- * spaced "Gen 1 - 3" typed into a reference field is unambiguously a range.
- * Hyphen, en dash, and em dash are all accepted as the mark.
+ * The mark between the two ends of a typed range. Space around it is
+ * tolerated, since a spaced "Gen 1 - 3" typed into a reference field is
+ * unambiguously a range. Hyphen, en dash, and em dash are all accepted.
  */
-export const REFERENCE_NUMBERS_PATTERN = referenceNumbers("\\s*[-–—]\\s*");
+export const TYPED_RANGE_MARK_PATTERN = "\\s*[-–—]\\s*";
+
+/**
+ * Chapter/verse/range for a deliberately typed reference (playlist /
+ * reading-plan input), with {@link TYPED_RANGE_MARK_PATTERN} between the ends
+ * of a range.
+ */
+export const REFERENCE_NUMBERS_PATTERN = referenceNumbers(
+  TYPED_RANGE_MARK_PATTERN
+);
 
 /**
  * Chapter/verse/range in free prose (chat, footnotes, annotation bodies). The

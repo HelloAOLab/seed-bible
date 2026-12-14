@@ -415,7 +415,7 @@ describe("BookmarksManager", () => {
       "user-1",
       "readingBookmarks",
       { bookmarks: [created] },
-      { markers: ["publicRead"] }
+      { marker: "publicRead" }
     );
   });
 

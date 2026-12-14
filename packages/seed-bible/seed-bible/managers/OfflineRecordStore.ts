@@ -142,8 +142,8 @@ export interface SyncDomain<T> {
   /** Whether two server versions are the same version. */
   sameVersion(a: T, b: T): boolean;
   collection(address: string, payload: T): string;
-  /** Every marker the record is filed under; the server replaces the set on each write. */
-  markers(address: string, payload: T): string[];
+  /** The record's marker, or several when it should be listable under each. */
+  marker(address: string, payload: T): string | string[];
   /**
    * Resolves a row whose base no longer matches the server without asking the
    * user. Absent, the engine raises a conflict instead. Returning null means
