@@ -1,7 +1,10 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { computed, signal, type Signal } from "@preact/signals";
-import { FriendProfilePane } from "@packages/seed-bible/seed-bible/components/FriendProfilePane/FriendProfilePane";
+import {
+  FriendProfilePane,
+  FriendProfilePaneTitle,
+} from "@packages/seed-bible/seed-bible/components/FriendProfilePane/FriendProfilePane";
 import { getUserAnimalVisual } from "@packages/seed-bible/seed-bible/managers/UserVisual";
 import { openPersonProfile } from "@packages/seed-bible/seed-bible/components/FriendsPane/PersonCard";
 import {
@@ -593,6 +596,23 @@ describe("FriendProfilePane", () => {
         "Ada"
       )
     );
+  });
+
+  it.each([
+    ["their name once their profile is known", false, "Ada"],
+    ["Profile while their profile hasn't been read yet", true, "Profile"],
+  ])("titles the page with %s", async (_, adaProfileUnread, title) => {
+    const { state } = await createPage({
+      adaProfileUnread,
+      profile: () => new Promise(() => {}),
+    });
+    const header = document.createElement("div");
+    act(() =>
+      render(<FriendProfilePaneTitle state={state} userId={ADA} />, header)
+    );
+    onTestFinished(() => act(() => render(null, header)));
+
+    expect(header.textContent).toBe(title);
   });
 
   it("shows a friend's name straight away, while their profile is read again", async () => {

@@ -143,15 +143,17 @@ function ProfileTopOnly(props: { children: ComponentChildren }) {
   );
 }
 
-/** Pane header title: the friend's name. */
+/**
+ * Pane header title: their name once the friends lists have their profile,
+ * "Profile" until then, as the card below shows a loading card rather than a
+ * stand-in name.
+ */
 export function FriendProfilePaneTitle(props: {
   state: SeedBibleState;
   userId: string;
 }) {
   const { t } = useI18n();
-  const listed = props.state.friends.friends.value.find(
-    (friend) => friend.userId === props.userId
-  );
+  const listed = findKnownPerson(props.state.friends, props.userId);
   return (
     <>
       {listed

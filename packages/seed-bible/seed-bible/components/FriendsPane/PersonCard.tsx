@@ -384,7 +384,6 @@ export function FriendshipActions(props: {
   );
 }
 
-/** Whatever the friends lists know about `userId`'s profile right now. */
 /**
  * `userId`'s profile as the friends lists have it: a friend, or someone with
  * a request either way, once their profile has been read. Undefined for
@@ -407,6 +406,7 @@ export function findKnownPerson(
   ].find((person) => person.userId === userId);
 }
 
+/** Whatever the friends lists know about `userId`'s profile right now. */
 function knownProfile(friends: FriendsManager, userId: string): Friend {
   const known = findKnownPerson(friends, userId);
   return {
