@@ -1454,7 +1454,15 @@ export function createSeedBibleState(
   let friendProfileReturnsToFriends = false;
   const showFriendProfile = (userId: string, returnsToFriends: boolean) => {
     friendProfileReturnsToFriends = returnsToFriends;
-    friendProfileUserIdSignal.value = userId;
+    // Leaves Today first, as `openProfile` does, so `?person=` lands on the
+    // reader's URL rather than Today's, and as one history entry: Back from
+    // the page returns to Today.
+    navigation.batchWrites(() => {
+      if (today.isOpen.peek()) {
+        today.close();
+      }
+      friendProfileUserIdSignal.value = userId;
+    });
   };
   const openFriendProfile = (userId: string) => {
     showFriendProfile(userId, friendsOpen.peek());

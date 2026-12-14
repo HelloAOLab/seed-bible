@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { signal } from "@preact/signals";
+import { signal, type Signal } from "@preact/signals";
 import { FriendProfilePane } from "@packages/seed-bible/seed-bible/components/FriendProfilePane/FriendProfilePane";
 import { getUserAnimalVisual } from "@packages/seed-bible/seed-bible/managers/UserVisual";
 import { openPersonProfile } from "@packages/seed-bible/seed-bible/components/FriendsPane/PersonCard";
@@ -124,6 +124,10 @@ interface Options {
   chapters?: Record<string, string[]>;
   /** The app has no reader to open a plan beside, so it gives no way to. */
   plansCantOpen?: boolean;
+  /** Whether Ada's playlists have been read yet; true when left out. */
+  playlistsRead?: Signal<boolean>;
+  /** Ada's playlists as a signal, to change them as a read lands. */
+  adaPlaylists?: Signal<Playlist[]>;
 }
 
 /**
@@ -229,7 +233,10 @@ async function createPage(options: Options = {}) {
     },
     playlists: {
       getUserPlaylists: (userId: string) =>
-        signal(userId === ADA ? (options.playlists ?? []) : []),
+        userId === ADA && options.adaPlaylists
+          ? options.adaPlaylists
+          : signal(userId === ADA ? (options.playlists ?? []) : []),
+      hasReadUserPlaylists: () => options.playlistsRead ?? signal(true),
     },
     readingPlans: {
       getUserReadingPlanProgresses: (userId: string) =>
@@ -523,6 +530,23 @@ describe("FriendProfilePane", () => {
     expect(avatar?.textContent).toBe("AO");
   });
 
+  it("says so when no account has the ID, with nothing else to show", async () => {
+    const { container } = await createPage({
+      profile: async () => null,
+    });
+
+    await vi.waitFor(() =>
+      expect(text(container)).toContain(
+        "We couldn't find anyone with this user ID."
+      )
+    );
+    expect(text(container)).not.toContain("once you're friends");
+    expect(text(container)).not.toContain("Add friend");
+    expect(
+      container.querySelector('button[aria-label="Profile options"]')
+    ).toBeNull();
+  });
+
   it("keeps the name from the friends list when their profile can't be read", async () => {
     const { container } = await createPage({
       profile: async () => {
@@ -623,6 +647,30 @@ describe("FriendProfilePane", () => {
     });
 
     await vi.waitFor(() => expect(text(container)).toContain("John 3:2"));
+  });
+
+  it("waits for their playlists before saying they haven't shared anything", async () => {
+    const playlistsRead = signal(false);
+    const adaPlaylists = signal<Playlist[]>([]);
+    const { container } = await createPage({ playlistsRead, adaPlaylists });
+    // Let the read of her notes and highlights (there are none) finish.
+    for (let i = 0; i < 5; i++) {
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    }
+
+    expect(text(container)).toContain("Gathering Ada's content…");
+    expect(text(container)).not.toContain("Ada hasn't shared");
+
+    act(() => {
+      adaPlaylists.value = [playlist("p1", "Morning psalms")];
+      playlistsRead.value = true;
+    });
+
+    await vi.waitFor(() =>
+      expect(text(container)).not.toContain("Gathering Ada's content…")
+    );
+    expect(text(container)).toContain("Morning psalms");
+    expect(text(container)).not.toContain("Ada hasn't shared");
   });
 
   it.each([

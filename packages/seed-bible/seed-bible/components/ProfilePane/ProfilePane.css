@@ -357,7 +357,6 @@ button.sb-profile-plans-link {
   text-align: center;
 }
 
-/* Two classes, to outrank IconButton's own position. */
 /* The card's corner buttons: Edit and ⋮ on yours, ⋮ on someone else's. The
    inset is logical, which puts them top-left under an RTL language. */
 .sb-profile-card-actions {

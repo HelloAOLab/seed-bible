@@ -5752,8 +5752,10 @@ describe("a friend's full profile", () => {
    * Signed in as a friend of Ada's, who has one note and one playlist. The
    * records server is the one thing stood in for.
    */
-  async function signedInWithAda() {
-    const state = await createState();
+  async function signedInWithAda(
+    options: CreateTestSeedBibleStateOptions = {}
+  ) {
+    const state = await createTestSeedBibleState(options);
     active = state;
     fakeSharedPermissions(state.os, () =>
       state.login.userId.peek()
@@ -5847,6 +5849,64 @@ describe("a friend's full profile", () => {
     expect(query.has("person")).toBe(false);
     // Replaced, so Back doesn't return to the link and bounce forward again.
     expect(window.history.length).toBe(entries);
+  });
+
+  // A shared profile link carries no reading position. Bounced through Today
+  // first, it left a Today entry behind the profile for Back to land on.
+  it("opens a shared ?person= link over the reader, not through Today", async () => {
+    jsdom.reconfigure({ url: `https://example.com/?person=${ADA}` });
+    const entries = window.history.length;
+
+    const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+    for (let i = 0; i < 5; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    expect(state.friendProfileUserId.value).toBe(ADA);
+    expect(state.today.isOpen.value).toBe(false);
+    expect(window.location.pathname).not.toContain("/today");
+    expect(window.history.length).toBe(entries);
+  });
+
+  it("shows your own Profile for your own shared ?person= link, with nothing to bounce back to", async () => {
+    jsdom.reconfigure({
+      url: `https://example.com/?person=${PLAYLIST_USER_ID}`,
+    });
+    const entries = window.history.length;
+
+    const state = await signedInWithAda({ todayOpen: "fromUrl" });
+    await waitFor(() => state.isProfileOpen.value);
+
+    expect(window.location.pathname).not.toContain("/today");
+    expect(new URL(window.location.href).searchParams.has("person")).toBe(
+      false
+    );
+    expect(window.history.length).toBe(entries);
+  });
+
+  it("leaves Today when opened from it, and Back returns there", async () => {
+    const state = await createTestSeedBibleState({ todayOpen: true });
+    await waitFor(() => state.today.isOpen.value);
+    const entries = window.history.length;
+
+    state.openFriendProfile(ADA);
+    await waitFor(
+      () => new URL(window.location.href).searchParams.get("person") === ADA
+    );
+    for (let i = 0; i < 5; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(state.today.isOpen.value).toBe(false);
+    expect(window.location.pathname).not.toContain("/today");
+    // One step, so one Back undoes it: no Today-with-the-profile in between.
+    expect(window.history.length).toBe(entries + 1);
+
+    window.history.back();
+    await waitFor(() => state.today.isOpen.value);
+    expect(window.location.pathname).toContain("/today");
+    expect(new URL(window.location.href).searchParams.has("person")).toBe(
+      false
+    );
   });
 
   it("is reflected in the URL while open, and leaves it once closed", async () => {

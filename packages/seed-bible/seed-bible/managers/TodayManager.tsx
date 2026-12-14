@@ -35,6 +35,7 @@ import {
   type ReadingHistoryState,
   type Timespan,
 } from "./TodayReadingHistory";
+import { PERSON_PARAM } from "../components/FriendsPane/friendLinks";
 
 /**
  * Id of the Today pane. Exported because `readerVisible` and the toolbar both
@@ -108,8 +109,9 @@ const READING_ONLY_PARAMS = [
  * Today surface. Otherwise the legacy `?today=` param wins when present
  * (`open` lands on Today, anything else stays put), and with no param only a
  * URL that points nowhere in particular lands there: not a reading position,
- * a static page such as "/en/about", a shared playlist page, or a
- * shared-session invite.
+ * a static page such as "/en/about", a shared playlist page, a
+ * shared-session invite, or a shared profile (`?person=`), which opens over
+ * the reader and would otherwise leave Today behind it in the history.
  *
  * Shared by the server (which answers with a redirect) and the client (which
  * rewrites the address before the app is built, for a page the service
@@ -129,7 +131,8 @@ export function shouldRedirectToTodayPage(url: URL, basePath: string): boolean {
     // folds into a reading path before this is asked.
     url.searchParams.has("book") ||
     isNonReadingPagePath(url.pathname, basePath) ||
-    url.searchParams.has("sessionId")
+    url.searchParams.has("sessionId") ||
+    url.searchParams.has(PERSON_PARAM)
   );
 }
 

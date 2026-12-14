@@ -186,21 +186,43 @@ export function FriendProfilePane(props: FriendProfileScreenProps) {
     app: state.app,
   };
 
+  // A link with a mistyped or made-up ID: say so, rather than drawing a
+  // made-up person with nothing to do about them.
+  if (lookup === "no_account") {
+    return (
+      <div className="sb-content-screen sb-friend-profile">
+        <div className="sb-profile-screen sb-friend-profile-top">
+          <div className="sb-profile-content">
+            <div className="sb-profile-identity">
+              <span className="sb-profile-avatar" aria-hidden="true">
+                <MaterialIcon>person_off</MaterialIcon>
+              </span>
+              <p className="sb-profile-description">
+                {t("person-profile-no-account", {
+                  defaultValue:
+                    "We couldn't find anyone with this user ID. It may have been copied incorrectly.",
+                })}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="sb-content-screen sb-friend-profile">
       <div className="sb-profile-screen sb-friend-profile-top">
         <div className="sb-profile-content">
           <div className="sb-profile-identity">
-            {lookup === "no_account" ? null : (
-              <div className="sb-profile-card-actions">
-                <ProfileMenu
-                  state={state}
-                  userId={userId}
-                  name={name}
-                  onRemoveFriend={isFriend ? removeFriend : undefined}
-                />
-              </div>
-            )}
+            <div className="sb-profile-card-actions">
+              <ProfileMenu
+                state={state}
+                userId={userId}
+                name={name}
+                onRemoveFriend={isFriend ? removeFriend : undefined}
+              />
+            </div>
             <ProfileAvatar
               pictureUrl={person.pictureUrl}
               name={name}
@@ -389,12 +411,20 @@ function FriendContentList(props: {
     highlights: highlights.length,
     playlists: playlists.length,
   };
-  const nothingToShow =
+  const empty =
     status === "ready" &&
     !stillSearching &&
     (selected === "all"
       ? Object.values(counts).every((count) => count === 0)
       : counts[selected] === 0);
+  // Their playlists are a read of their own: until it's back, an empty list
+  // there doesn't yet mean they have none.
+  const waitingOnPlaylists =
+    (selected === "all" || selected === "playlists") &&
+    !state.playlists.hasReadUserPlaylists(props.userId).value;
+  const nothingToShow = empty && !waitingOnPlaylists;
+  const gathering =
+    status === "loading" || stillSearching || (empty && waitingOnPlaylists);
 
   const emptyMessage = (): string => {
     if (searching) {
@@ -463,7 +493,7 @@ function FriendContentList(props: {
         </Select>
       </div>
 
-      {status === "loading" || stillSearching ? (
+      {gathering ? (
         <p className="sb-content-status sb-content-status--loading">
           <Spinner />
           {t("loading-friend-content", {
