@@ -9,6 +9,10 @@ import type {
 } from "./DiscoverManager";
 import type { BibleDataManager } from "./BibleDataManager";
 import type { ReaderTab } from "./TabsManager";
+import {
+  findReusableTab,
+  showReusedTab,
+} from "../components/Tabs/openReaderLocation";
 import type { SeedBibleState } from "./SeedBibleStateManager";
 import {
   getReadingHistoryEvents,
@@ -567,7 +571,8 @@ export interface TodayPassageTarget {
 }
 
 /**
- * Opens a passage in the reader and leaves Today.
+ * Opens a passage in the reader and leaves Today, switching to an open tab
+ * already on that chapter (see `findReusableTab`) rather than opening another.
  *
  * Every Today card that navigates wants both halves, so they are one action —
  * a card that opened a chapter without closing Today would leave the reader
@@ -584,12 +589,24 @@ export function openTodayPassage(
   // First, so leaving Today pushes a history entry that selecting the new tab
   // below then rewrites in place: Back returns to Today instead of skipping it.
   today.close();
-  const tab = state.tabs.addTab(undefined, {
-    initialBookId: bookId,
-    initialChapterNumber: chapter,
-    initialTranslationId: translationId ?? today.getDefaultTranslation(),
-    scrollToVerse: verse,
-  });
+  const resolvedTranslationId = translationId ?? today.getDefaultTranslation();
+  const location =
+    resolvedTranslationId === undefined
+      ? undefined
+      : {
+          translationId: resolvedTranslationId,
+          bookId,
+          chapterNumber: chapter,
+        };
+  const existing = location && findReusableTab(state.tabs.tabs.value, location);
+  const tab =
+    existing ??
+    state.tabs.addTab(undefined, {
+      initialBookId: bookId,
+      initialChapterNumber: chapter,
+      initialTranslationId: resolvedTranslationId,
+      scrollToVerse: verse,
+    });
   // `scrollToVerse` only scrolls; the highlight is a separate decoration
   // (same pattern as the reader's search panel).
   if (verse !== undefined) {
@@ -598,6 +615,10 @@ export function openTodayPassage(
       containerClassName: "sb-chapter-decoration-diminish",
       removeAfterMs: 3000,
     });
+  }
+  if (existing && location) {
+    showReusedTab(state, existing, location, verse);
+    return tab;
   }
   const slotId = state.tabsLayout.selectedSlotId.value;
   if (slotId) {

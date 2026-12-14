@@ -4,12 +4,15 @@ import {
   openTodayPassage,
 } from "@packages/seed-bible/seed-bible/managers/TodayManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
+import type { ReaderTab } from "@packages/seed-bible/seed-bible/managers/TabsManager";
+import { TABS_STORAGE_KEY } from "@packages/seed-bible/seed-bible/managers/TabsPersistence";
 import {
   createTestSeedBibleState,
   waitFor,
 } from "../testUtils/createTestSeedBibleState";
 import { clearReadingHistoryDocs } from "@packages/seed-bible/seed-bible/managers/ReadingHistoryManager";
 import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
 import { formatV1SessionKey } from "@casual-simulation/aux-common";
 import type { SharedDocument } from "@casual-simulation/aux-common/documents/SharedDocument";
 import { fakeSharedPermissions, ME } from "../testUtils/fakeSharedPermissions";
@@ -92,6 +95,173 @@ describe("Today pane wiring", () => {
     window.history.back();
     await waitFor(() => paneIsOpen(state));
     expect(window.location.pathname).toBe("/en/today");
+  });
+
+  describe("openTodayPassage tab reuse", () => {
+    type State = Awaited<ReturnType<typeof createTestSeedBibleState>>;
+
+    // Open tabs are saved and restored on load, so one test's tabs would
+    // otherwise come back in the next.
+    beforeEach(() => {
+      localStorage.removeItem(TABS_STORAGE_KEY);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const openGenesis1 = (state: State) =>
+      openTodayPassage(state, state.today, {
+        bookId: "GEN",
+        chapter: 1,
+        translationId: "AAB",
+      });
+
+    it("switches to a tab already on that chapter instead of opening another", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      const [readerTab] = state.tabs.tabs.value;
+
+      const opened = openGenesis1(state);
+      openGenesis1(state);
+
+      expect(opened.id).toBe(readerTab!.id);
+      expect(state.tabs.tabs.value).toHaveLength(1);
+      expect(state.tabs.selectedTabId.value).toBe(readerTab!.id);
+    });
+
+    it("opens a new tab when the open one is on another chapter", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+
+      const opened = openTodayPassage(state, state.today, {
+        bookId: "EXO",
+        chapter: 2,
+        translationId: "AAB",
+      });
+
+      expect(state.tabs.tabs.value).toHaveLength(2);
+      expect(state.tabs.selectedTabId.value).toBe(opened.id);
+    });
+
+    it("scrolls a reused tab to the card's verse", async () => {
+      // `useFreeBibleAPI` points the app at the endpoint the mocked chapters
+      // are keyed by; the scroll waits for the chapter's text.
+      window.history.replaceState(
+        null,
+        "",
+        "/en/AAB/genesis/1?useFreeBibleAPI"
+      );
+      const state = await createTestSeedBibleState();
+      const [readerTab] = state.tabs.tabs.value;
+      await waitFor(() => !!readerTab!.readingState.chapterData.value);
+
+      const opened = openTodayPassage(state, state.today, {
+        bookId: "GEN",
+        chapter: 1,
+        verse: 3,
+        translationId: "AAB",
+      });
+
+      expect(opened.id).toBe(readerTab!.id);
+      expect(state.tabs.tabs.value).toHaveLength(1);
+      await waitFor(() => opened.readingState.scrollToVerse.value === 3);
+    });
+
+    it("keeps Today one Back press away after a verse card reuses a tab", async () => {
+      window.history.replaceState(
+        null,
+        "",
+        "/en/AAB/genesis/1?useFreeBibleAPI"
+      );
+      const state = await createTestSeedBibleState();
+      const [readerTab] = state.tabs.tabs.value;
+      await waitFor(() => !!readerTab!.readingState.chapterData.value);
+      state.today.open();
+      await waitFor(() => paneIsOpen(state));
+      // In use, the tab loaded long before the card is tapped. Moves made in
+      // quick succession share one history entry, so without this a stray
+      // extra entry from the verse scroll would go unnoticed.
+      const now = performance.now.bind(performance);
+      vi.spyOn(performance, "now").mockImplementation(() => now() + 60_000);
+
+      openTodayPassage(state, state.today, {
+        bookId: "GEN",
+        chapter: 1,
+        verse: 3,
+        translationId: "AAB",
+      });
+      // The verse lands after a lookup; wait for it so its history write has
+      // happened before pressing Back.
+      await waitFor(() => readerTab!.readingState.scrollToVerse.value === 3);
+      await act(async () => {});
+
+      window.history.back();
+      await waitFor(() => paneIsOpen(state));
+      expect(window.location.pathname).toBe("/en/today");
+    });
+
+    it("focuses the pane already showing the chapter instead of moving it into the focused pane", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      const [genesisTab] = state.tabs.tabs.value;
+      const exodusTab = state.tabs.addTab(undefined, {
+        initialTranslationId: "AAB",
+        initialBookId: "EXO",
+        initialChapterNumber: 2,
+      });
+      state.tabsLayout.setLayout("split-2v");
+      const [firstSlot, secondSlot] = state.tabsLayout.slots.value;
+      state.tabsLayout.openTabInSlot(firstSlot!.id, genesisTab!.id);
+      state.tabsLayout.openTabInSlot(secondSlot!.id, exodusTab.id);
+      state.tabsLayout.selectSlot(secondSlot!.id);
+
+      openGenesis1(state);
+
+      const tabIdIn = (slotId: string) =>
+        state.tabsLayout.slots.value.find((slot) => slot.id === slotId)?.tab
+          ?.id;
+      expect(tabIdIn(firstSlot!.id)).toBe(genesisTab!.id);
+      expect(tabIdIn(secondSlot!.id)).toBe(exodusTab.id);
+      expect(state.tabsLayout.selectedSlotId.value).toBe(firstSlot!.id);
+      expect(state.tabs.selectedTabId.value).toBe(genesisTab!.id);
+    });
+
+    it("never reuses a tab that is playing a playlist", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      const [playlistTab] = state.tabs.tabs.value;
+      playlistTab!.readingState.enableExtension("playlist");
+      expect(playlistTab!.readingState.isExtensionEnabled("playlist")).toBe(
+        true
+      );
+
+      const opened = openGenesis1(state);
+
+      expect(opened.id).not.toBe(playlistTab!.id);
+      expect(state.tabs.tabs.value).toHaveLength(2);
+    });
+
+    it("never reuses a tab in a shared session", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      const [sessionTab] = state.tabs.tabs.value;
+      // The session itself lives in CasualOS. Reuse only looks at whether the
+      // tab has one; the rest is what the app's session effects read.
+      sessionTab!.sharedSession = {
+        id: "session-1",
+        readingState: sessionTab!.readingState,
+        options: signal({ endedAt: null, hostUserId: null }),
+        connectedUsers: signal([]),
+        allUsers: signal([]),
+        dispose: () => undefined,
+      } as unknown as ReaderTab["sharedSession"];
+
+      const opened = openGenesis1(state);
+
+      expect(opened.id).not.toBe(sessionTab!.id);
+      expect(state.tabs.tabs.value).toHaveLength(2);
+    });
   });
 
   describe("openTodayAnnotationThread", () => {
