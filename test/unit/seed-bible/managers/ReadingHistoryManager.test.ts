@@ -1144,8 +1144,7 @@ describe("ReadingHistoryManager", () => {
     });
 
     // Each edit to a disconnected document becomes an update the CasualOS
-    // client resends, one message apiece, on every reconnect. A tab left on a
-    // chapter all day while the server was down sent it thousands at once.
+    // client resends, one message apiece, on every reconnect.
     it("writes nothing into the document while it's disconnected", async () => {
       vi.spyOn(os, "getSharedDocument").mockResolvedValue(fakeDoc.doc);
       const span = (bookId: string, chapter: number, from: number) =>

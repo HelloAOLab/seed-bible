@@ -563,9 +563,14 @@ export async function saveReadingHistorySpan(
     name
   );
   if (!canWriteToDocument(doc)) {
-    // With nowhere to queue it, this span is dropped. Reading that goes on is
-    // not: the first span written once the document is back extends the event
-    // across the gap, as long as the gap is within the join threshold.
+    // With nowhere to queue it, this span is dropped. If reading on this
+    // chapter goes on, the first span written once the document is back
+    // extends the event across the gap (within the join threshold); a span
+    // that's the last one for its chapter, such as a listen saved when
+    // playback ends, is lost.
+    console.warn(
+      `Reading history for ${bookId} ${chapter} wasn't saved: the document isn't connected and this device can't queue it.`
+    );
     return { awaitingReplay: false };
   }
   const array = doc.getArray("events");
