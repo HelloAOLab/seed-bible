@@ -16,13 +16,23 @@ import {
   parseVerseListCandidates,
   splitTypedVerseReference,
 } from "../../../packages/seed-bible/seed-bible/managers/parseVerseReference";
+import {
+  DEFAULT_TRANSLATIONS_BY_LANGUAGE,
+  FALLBACK_TRANSLATION,
+  UI_TO_BIBLE_LANGUAGE_CODES,
+  bibleLanguageToUiLocale,
+  getNearestBibleTranslationForUiLanguage,
+} from "../../../packages/seed-bible/seed-bible/managers/defaultTranslation";
+import { LANG_META } from "../../../packages/seed-bible/seed-bible/i18n/languageMeta";
 
 export const DEFAULT_BIBLE_API_BASE = "https://bible.helloao.org/api";
 
-const DEFAULT_TRANSLATION = "BSB";
+/** Seed Bible's English default, used when no language is given. */
+export const DEFAULT_TRANSLATION = FALLBACK_TRANSLATION.id;
 
 // Map user-friendly mentions to API translation IDs
 const TRANSLATION_ALIASES: Record<string, string> = {
+  AAB: "AAB",
   BSB: "BSB",
   WEB: "ENGWEBP",
   ENGWEBP: "ENGWEBP",
@@ -34,14 +44,44 @@ const TRANSLATION_ALIASES: Record<string, string> = {
   GREEK: "grc_sbl",
 };
 
+// Licensed translations Seed Bible offers that aren't in the Free Use Bible
+// API, so their text can't be read here, but links can open them.
+const LINK_ONLY_TRANSLATIONS = ["NASB95", "NASB2020", "AMP"];
+
+/** The id of a licensed translation, if the name is one, as Seed Bible writes it. */
+export function linkOnlyTranslation(name: string): string | undefined {
+  const wanted = name.trim().toUpperCase();
+  return LINK_ONLY_TRANSLATIONS.find((id) => id === wanted);
+}
+
 // A translation named as a word of its own, so "Hebrews" isn't the Hebrew
 // Old Testament and "website" isn't the WEB. A leading "in" goes with it
 // ("John 1:1 in Greek"), and so do brackets around it ("Jude 3 (WEB)").
-const TRANSLATION_NAMES = Object.keys(TRANSLATION_ALIASES).join("|");
+const TRANSLATION_NAMES = [
+  ...Object.keys(TRANSLATION_ALIASES),
+  ...LINK_ONLY_TRANSLATIONS,
+].join("|");
 const TRANSLATION_NAME_RE = new RegExp(
   `[([]\\s*(?:in\\s+)?(${TRANSLATION_NAMES})\\s*[)\\]]|(?:\\bin\\s+)?\\b(${TRANSLATION_NAMES})\\b`,
-  "i"
+  "gi"
 );
+
+/**
+ * Whether a name the regex found is a translation's. "amp" is an English
+ * word (and "&amp;" an escaped "&"), so it's the AMP only in capitals or
+ * where a translation name goes: in brackets, after "in", or last
+ * ("Ps 23 amp").
+ */
+function namesTranslation(match: RegExpMatchArray, query: string): boolean {
+  const name = (match[1] ?? match[2])!;
+  if (name === "AMP" || name.toUpperCase() !== "AMP") return true;
+  const after = query.slice(match.index! + match[0].length);
+  return (
+    match[1] !== undefined ||
+    /^in\s/i.test(match[0]) ||
+    /^[\s?.!]*$/.test(after)
+  );
+}
 
 const optionalString = z.string().optional().catch(undefined);
 
@@ -56,29 +96,48 @@ const bookSchema = z.looseObject({
 
 const booksSchema = z.object({ books: z.array(z.unknown()).catch([]) });
 
+/**
+ * `load()`'s result, downloaded once per key. The download itself is kept,
+ * so requests made while it's under way share it instead of each starting
+ * their own (a Worker request may only make so many). A failed download is
+ * dropped, so a later call can try again.
+ */
+export function cachedDownload<T>(
+  cache: Map<string, Promise<T>>,
+  key: string,
+  load: () => Promise<T>
+): Promise<T> {
+  let cached = cache.get(key);
+  if (!cached) {
+    cached = load();
+    cached.catch(() => cache.delete(key));
+    cache.set(key, cached);
+  }
+  return cached;
+}
+
 // Module-level cache. On Workers this lives for the lifetime of the isolate.
-const booksCache = new Map<string, TranslationBook[]>();
+const booksCache = new Map<string, Promise<TranslationBook[]>>();
 
-/** The translation's books, from the API's books.json endpoint. */
-async function getBooks(
+/**
+ * The translation's books, from the API's books.json endpoint. A licensed
+ * translation, which the API doesn't have, gets the English default's.
+ */
+export function getBooks(
   apiBase: string,
-  translation: string
+  name: string
 ): Promise<TranslationBook[]> {
-  const cacheKey = `${apiBase}|${translation}`;
-  const cached = booksCache.get(cacheKey);
-  if (cached) return cached;
-
-  const res = await fetch(`${apiBase}/${translation}/books.json`);
-  if (!res.ok) throw new Error(`books.json request failed: ${res.status}`);
-  const books = booksSchema.parse(await res.json()).books.flatMap((book) => {
-    const parsed = bookSchema.safeParse(book);
-    // Checked for the fields the parser reads; the rest is the API's
-    // TranslationBook as sent.
-    return parsed.success ? [parsed.data as unknown as TranslationBook] : [];
+  const translation = linkOnlyTranslation(name) ? DEFAULT_TRANSLATION : name;
+  return cachedDownload(booksCache, `${apiBase}|${translation}`, async () => {
+    const res = await fetch(`${apiBase}/${translation}/books.json`);
+    if (!res.ok) throw new Error(`books.json request failed: ${res.status}`);
+    return booksSchema.parse(await res.json()).books.flatMap((book) => {
+      const parsed = bookSchema.safeParse(book);
+      // Checked for the fields the parser reads; the rest is the API's
+      // TranslationBook as sent.
+      return parsed.success ? [parsed.data as unknown as TranslationBook] : [];
+    });
   });
-
-  booksCache.set(cacheKey, books);
-  return books;
 }
 
 export interface TranslationSummary {
@@ -111,27 +170,23 @@ const translationsSchema = z.object({
     .catch([]),
 });
 
-const translationsCache = new Map<string, TranslationSummary[]>();
+const translationsCache = new Map<string, Promise<TranslationSummary[]>>();
 
 /**
  * Fetches the list of translations from the API's available_translations.json endpoint.
  */
-export async function getAvailableTranslations(
+export function getAvailableTranslations(
   apiBase: string
 ): Promise<TranslationSummary[]> {
-  const cached = translationsCache.get(apiBase);
-  if (cached) return cached;
-
-  const res = await fetch(`${apiBase}/available_translations.json`);
-  if (!res.ok) {
-    throw new Error(
-      `available_translations.json request failed: ${res.status}`
-    );
-  }
-  const translations = translationsSchema.parse(await res.json()).translations;
-
-  translationsCache.set(apiBase, translations);
-  return translations;
+  return cachedDownload(translationsCache, apiBase, async () => {
+    const res = await fetch(`${apiBase}/available_translations.json`);
+    if (!res.ok) {
+      throw new Error(
+        `available_translations.json request failed: ${res.status}`
+      );
+    }
+    return translationsSchema.parse(await res.json()).translations;
+  });
 }
 
 function includesIgnoreCase(
@@ -238,11 +293,14 @@ async function translationSuggestions(
  */
 async function namesUnknownTranslation(
   apiBase: string,
-  last: { word: string; before: string }
+  last: { word: string; before: string },
+  translation: string
 ): Promise<boolean> {
+  // The books of the translation the query would otherwise be read in, so
+  // "Juan 3:16 RVR" is caught when the default is Spanish.
   const before = findPassages(
     last.before,
-    await getBooks(apiBase, DEFAULT_TRANSLATION)
+    await getBooks(apiBase, translation)
   );
   if (before.candidates.length === 0) return false;
   const idLike = looksLikeTranslationId(last.word);
@@ -251,11 +309,17 @@ async function namesUnknownTranslation(
   return (await translationSuggestions(apiBase, last.word)).length > 0;
 }
 
+function licensedMessage(translation: string): string {
+  return `${translation} is licensed, so its text isn't in the Free Use Bible API. getSeedBibleLink() can still open it on Seed Bible.`;
+}
+
 /** "Unknown translation …", with {@link translationSuggestions}. */
 export async function unknownTranslationMessage(
   apiBase: string,
   translation: string
 ): Promise<string> {
+  const linkOnly = linkOnlyTranslation(translation);
+  if (linkOnly) return licensedMessage(linkOnly);
   const suggestions = await translationSuggestions(apiBase, translation);
   const didYouMean =
     suggestions.length > 0
@@ -269,12 +333,16 @@ function takeTranslationName(query: string): {
   translation?: string;
   rest: string;
 } {
-  const match = TRANSLATION_NAME_RE.exec(query);
+  const match = [...query.matchAll(TRANSLATION_NAME_RE)].find((found) =>
+    namesTranslation(found, query)
+  );
   if (!match) return { rest: query };
   return {
-    translation: TRANSLATION_ALIASES[(match[1] ?? match[2])!.toUpperCase()],
+    translation:
+      TRANSLATION_ALIASES[(match[1] ?? match[2])!.toUpperCase()] ??
+      linkOnlyTranslation((match[1] ?? match[2])!),
     rest:
-      query.slice(0, match.index) + query.slice(match.index + match[0].length),
+      query.slice(0, match.index) + query.slice(match.index! + match[0].length),
   };
 }
 
@@ -393,6 +461,8 @@ export interface Passage extends PassageSection {
 export interface ReadPassage {
   passage: Passage;
   note?: string;
+  /** Set when the query itself named the translation ("Ps 23 WEB"). */
+  namedTranslation?: true;
 }
 
 const VERSE_ITEM = /\d+(?:-(?:\d+:)?\d+)?/.source;
@@ -400,13 +470,17 @@ const VERSES_RE = new RegExp(`^${VERSE_ITEM}(?:,${VERSE_ITEM})*$`);
 const VERSE_ITEM_RE = /^(\d+)(?:-(?:(\d+):)?(\d+))?$/;
 const SECTION_RE = /^(\d+)(?:-(\d+))?(?::(.*))?$/;
 
-function sectionsOf(passage: Passage): PassageSection[] {
+export function sectionsOf(passage: Passage): PassageSection[] {
   const { chapter, endChapter, verses, more = [] } = passage;
   return [{ chapter, ...(endChapter ? { endChapter } : {}), verses }, ...more];
 }
 
 /** A section as a reference writes it: "3:16", "1-16", "8:38-9:2". */
-function sectionNumbers({ chapter, endChapter, verses }: PassageSection) {
+export function sectionNumbers({
+  chapter,
+  endChapter,
+  verses,
+}: PassageSection) {
   return `${chapter}${endChapter ? "-" + endChapter : ""}${verses ? ":" + verses : ""}`;
 }
 
@@ -629,19 +703,6 @@ export function chapterUrl(
   return `${apiBase}/${translation}/${book}/${chapter}.json`;
 }
 
-export const SEED_BIBLE_BASE = "https://seedbible.org";
-
-/**
- * Builds a link to a chapter on Seed Bible, e.g. https://seedbible.org/BSB/JHN/3
- */
-export function seedBibleUrl(
-  translation: string,
-  book: string,
-  chapter: number
-): string {
-  return `${SEED_BIBLE_BASE}/${encodeURIComponent(translation)}/${encodeURIComponent(book)}/${chapter}`;
-}
-
 export function passageTitle(passage: Passage): string {
   return `${passage.book} ${passageNumbers(passage)} (${passage.translation})`;
 }
@@ -667,6 +728,125 @@ export async function resolveTranslationId(
   return match?.id ?? null;
 }
 
+export interface LanguageDefault {
+  translation: string;
+  /** Set when Seed Bible has no default for the language, saying which translation was used instead. */
+  note?: string;
+}
+
+function englishLanguageName(code: string): string {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+// Standard language codes the app names differently. Kept out of the app's
+// own tables, which its sitemap and page addresses also read.
+const STANDARD_TO_APP_LOCALE: Record<string, string> = { id: "ind" };
+
+/** A language code as the app writes it: "pt-BR" → "pt", "ID" → "ind". */
+function appLanguageCode(language: string): string {
+  const base =
+    language.trim().toLowerCase().replace(/_/g, "-").split("-")[0] ?? "";
+  return Object.hasOwn(STANDARD_TO_APP_LOCALE, base)
+    ? STANDARD_TO_APP_LOCALE[base]!
+    : base;
+}
+
+/**
+ * The language Seed Bible's menus show for a language code, the app's ("es")
+ * or the API's ("spa"). Null when the menus aren't in that language.
+ */
+export function uiLanguageFor(language: string): string | null {
+  const code = appLanguageCode(language);
+  if (Object.hasOwn(LANG_META, code)) return code;
+  const locale = bibleLanguageToUiLocale(code);
+  return locale && Object.hasOwn(LANG_META, locale) ? locale : null;
+}
+
+/**
+ * Seed Bible's default translation for a language, picked the way the app
+ * picks it (see `getDefaultTranslationForLanguage`): the language's preferred
+ * translation, else another in that language, else a related language's
+ * default, else the English default. Takes the app's language codes ("es")
+ * or the API's ("spa"); without one, gives the English default. Null when
+ * neither Seed Bible nor the API knows the code.
+ */
+export async function defaultTranslationFor(
+  apiBase: string,
+  language?: string
+): Promise<LanguageDefault | null> {
+  if (!language) return { translation: DEFAULT_TRANSLATION };
+  const code = appLanguageCode(language);
+  // The catalog only refines the choice (as in the app, which picks before
+  // it loads), so a failed download doesn't fail the request.
+  let catalog: TranslationSummary[] | null = null;
+  let catalogError: unknown;
+  try {
+    catalog = await getAvailableTranslations(apiBase);
+  } catch (err) {
+    catalogError = err;
+  }
+  const knownLocale =
+    Object.hasOwn(LANG_META, code) ||
+    Object.hasOwn(UI_TO_BIBLE_LANGUAGE_CODES, code) ||
+    DEFAULT_TRANSLATIONS_BY_LANGUAGE.has(code);
+  const locale = knownLocale ? code : bibleLanguageToUiLocale(code);
+  if (!locale) {
+    // A language the API has but Seed Bible has no locale for.
+    if (!catalog) throw catalogError;
+    const inLanguage = catalog.find((t) => t.language.toLowerCase() === code);
+    return inLanguage ? { translation: inLanguage.id } : null;
+  }
+  const nearest = getNearestBibleTranslationForUiLanguage(locale, catalog);
+  const { id } = nearest.translation;
+  if (!nearest.usedFallback) return { translation: id };
+  const used = catalog?.find((t) => t.id === id);
+  const name = englishLanguageName(locale);
+  // Seed Bible may have no default for a language the API still has
+  // translations in, so this doesn't say there are none.
+  return {
+    translation: id,
+    note: `Seed Bible has no default translation for ${name}, so this is the ${used?.englishName ?? id} (${id}). To look for a ${name} one, use listTranslations(language: "${name}").`,
+  };
+}
+
+/**
+ * When the translation doesn't have the book (Genesis in a New Testament),
+ * a message saying so and where to find a translation that has it; null when
+ * it has the book.
+ */
+export async function missingBookMessage(
+  apiBase: string,
+  translation: string,
+  book: string
+): Promise<string | null> {
+  const books = await getBooks(apiBase, translation);
+  if (books.some(({ id }) => id === book)) return null;
+  // The catalog only adds the listTranslations hint; if it can't be
+  // downloaded, still report that the translation lacks the book.
+  const entry = (await getAvailableTranslations(apiBase).catch(() => [])).find(
+    (t) => t.id === translation
+  );
+  const language = entry?.languageEnglishName ?? entry?.language;
+  const hint =
+    entry && language
+      ? ` To read it, find another ${language} translation with listTranslations(language: "${entry.language}") and pass its id as translation.`
+      : "";
+  return `${translation} does not include ${contentBookName(book, books)}.${hint}`;
+}
+
+export interface ParseOptions {
+  /**
+   * Reading the reference for a link: licensed translations (NASB2020) are
+   * allowed, and a book on its own isn't told to ask for the whole book,
+   * which links can't open at once.
+   */
+  forLink?: boolean;
+}
+
 /**
  * Reads the passages a query names, such as "John 3:16", "Ps 23 WEB" or
  * "What does Jude 3 mean?", using the app's reference parser with the
@@ -678,11 +858,15 @@ export async function resolveTranslationId(
  * the book or the chapters.
  *
  * @param translation An API translation id to use instead of picking one from the query.
+ * @param fallback The translation for a query that names none, and a note to
+ * give only when it's used.
  */
 export async function parseQueryToPassages(
   apiBase: string,
   query: string,
-  translation?: string
+  translation?: string,
+  fallback: LanguageDefault = { translation: DEFAULT_TRANSLATION },
+  options: ParseOptions = {}
 ): Promise<ReadPassage[]> {
   let { translation: named, rest } = takeTranslationName(query);
   const lastWord = named ? null : trailingWord(rest);
@@ -693,19 +877,31 @@ export async function parseQueryToPassages(
       rest = lastWord.before;
     } else if (
       !translation &&
-      (await namesUnknownTranslation(apiBase, lastWord))
+      (await namesUnknownTranslation(apiBase, lastWord, fallback.translation))
     ) {
       // "John 3:16 KJV": read in another translation, the reader would get
       // the wrong text without knowing it.
       throw new Error(await unknownTranslationMessage(apiBase, lastWord.word));
     }
   }
-  const translationId = translation ?? named ?? DEFAULT_TRANSLATION;
+  const translationId = translation ?? named ?? fallback.translation;
   const books = await getBooks(apiBase, translationId);
   const found = findPassages(rest, books);
+  // Only once there's a passage, so "Tell me about an amp" names none.
+  if (
+    !options.forLink &&
+    linkOnlyTranslation(translationId) &&
+    found.candidates.length > 0
+  ) {
+    throw new Error(licensedMessage(translationId));
+  }
+  const fallbackNote = translation || named ? undefined : fallback.note;
+  const namedTranslation =
+    !translation && named ? { namedTranslation: true as const } : {};
 
-  const othersNote =
+  const sharedNote =
     [
+      fallbackNote,
       found.leftOut
         ? `"${found.leftOut}" was not understood and was left out.`
         : "",
@@ -737,13 +933,33 @@ export async function parseQueryToPassages(
       const last = book.firstChapterNumber + book.numberOfChapters - 1;
       read.push({
         passage,
-        note: `${name} has ${book.numberOfChapters} chapters; this is chapter ${passage.chapter}. For the whole book, ask for "${name} ${book.firstChapterNumber}-${last}".`,
+        ...namedTranslation,
+        note: [
+          fallbackNote,
+          options.forLink
+            ? `${name} has ${book.numberOfChapters} chapters; this link opens chapter ${passage.chapter}.`
+            : `${name} has ${book.numberOfChapters} chapters; this is chapter ${passage.chapter}. For the whole book, ask for "${name} ${book.firstChapterNumber}-${last}".`,
+        ]
+          .filter(Boolean)
+          .join(" "),
       });
     } else {
-      read.push(othersNote ? { passage, note: othersNote } : { passage });
+      read.push({
+        passage,
+        ...namedTranslation,
+        ...(sharedNote ? { note: sharedNote } : {}),
+      });
     }
   }
-  if (read.length === 0 && firstError) throw firstError;
+  if (read.length === 0 && firstError) {
+    const [only] = found.candidates;
+    const missing =
+      found.candidates.length === 1 &&
+      (await missingBookMessage(apiBase, translationId, only![0]!.book).catch(
+        () => null
+      ));
+    throw missing ? new Error(missing) : firstError;
+  }
   return read;
 }
 
@@ -754,9 +970,17 @@ export async function parseQueryToPassages(
 export async function parseQueryToPassage(
   apiBase: string,
   query: string,
-  translation?: string
+  translation?: string,
+  fallback?: LanguageDefault,
+  parseOptions?: ParseOptions
 ): Promise<ReadPassage | null> {
-  const found = await parseQueryToPassages(apiBase, query, translation);
+  const found = await parseQueryToPassages(
+    apiBase,
+    query,
+    translation,
+    fallback,
+    parseOptions
+  );
   if (found.length <= 1) return found[0] ?? null;
 
   const books = await getBooks(apiBase, found[0]!.passage.translation);

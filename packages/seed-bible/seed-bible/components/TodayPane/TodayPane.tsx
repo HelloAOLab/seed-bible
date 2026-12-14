@@ -2,6 +2,7 @@ import type { ReadonlySignal } from "@preact/signals";
 import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
 import type { LoginManager } from "../../managers/LoginManager";
 import type { BibleTheme } from "../../managers/ThemeManager";
+import type { DiscoverManager } from "../../managers/DiscoverManager";
 import type {
   TodayManager,
   TodayPassageTarget,
@@ -31,6 +32,8 @@ import { useSignal } from "@preact/signals";
  */
 export interface TodayScreenProps {
   today: TodayManager;
+  /** The search providers and content types search results are laid out by. */
+  discover: Pick<DiscoverManager, "providers" | "contentTypes">;
   login: LoginManager;
   theme: ReadonlySignal<BibleTheme>;
   isMobile: ReadonlySignal<boolean>;
@@ -146,6 +149,7 @@ function TodayContent(props: TodayScreenProps) {
       )}
       <SearchSection
         today={props.today}
+        discover={props.discover}
         isMobile={props.isMobile}
         onOpenBookSelector={props.onOpenBookSelector}
         onOpenPassage={props.onOpenPassage}
