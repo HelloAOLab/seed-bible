@@ -8,10 +8,14 @@
   - Each feed can publish new entries straight away when they name a Bible passage, and leave the rest for your review; or leave everything for review.
   - The library lists its feeds, with when each was last checked, what it last added, and whether it needs attention. You can change a feed's settings, check it now, or stop following it.
   - A feed is checked with the sign-in of the person who added it, and pauses if they don't open Seed Bible for about two weeks.
+- Add office hours and service times (like "Sunday worship — Sundays, 10:30 AM") to a Custom Branding's About card, in the General section of the editor. Readers see them under Hours when they tap the logo and on the About page.
 
 ### 🔧 Changed
 
 ### 🐛 Fixed
+
+- A sandboxed extension's web workers and the files in its `public/` folder are now built into its single module, as its CSS and imported images already were, instead of being written beside it where the sandbox could never load them. A build that would still write another file now fails, naming it.
+- Let extension authors import every type the extension SDK uses in its own functions and components, such as `SandboxErrorCode`, `SandboxPanePlacement`, `CloseButtonProps` and, for tests, `SandboxState` and `SandboxMethods`.
 
 ### 🗑️ Removed
 
