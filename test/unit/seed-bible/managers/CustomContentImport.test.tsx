@@ -8,6 +8,8 @@ import {
   parsePastedLinks,
 } from "@packages/seed-bible/seed-bible/managers/customContent/importEntries";
 import { contentChapterAddress } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
+import { runCleanup } from "../../../../workers/content-import/src/cleanup";
+import { FEED_CHECK_INTERVAL_MS } from "../../../../workers/content-import/src/feeds/feedStore";
 import {
   APP_ORIGIN,
   createFakeCasualOS,
@@ -509,6 +511,157 @@ describe("importing into a content library", () => {
       expect(owner.customContent.siteImport.value).toBeNull();
       await owner.customContent.openLibrary(recordName);
       expect(owner.customContent.siteImport.value?.candidates).toHaveLength(1);
+    });
+  });
+
+  describe("from a feed", () => {
+    const FEED = "https://church.web.test/feed.xml";
+
+    function serveFeed(
+      context: Awaited<ReturnType<typeof setup>>,
+      episodes: { slug: string; title: string }[]
+    ) {
+      context.worker.web.set(
+        FEED,
+        () =>
+          new Response(
+            `<rss><channel><title>Grace Sermons</title>${episodes
+              .map(
+                (e) =>
+                  `<item><title>${e.title}</title><link>https://church.web.test/${e.slug}</link></item>`
+              )
+              .join("")}</channel></rss>`
+          )
+      );
+    }
+
+    it("follows a feed, importing only what the library doesn't have, and publishing entries that name a passage", async () => {
+      const context = await setup();
+      const { owner, worker, server, recordName } = context;
+      await owner.customContent.saveItem({
+        url: "https://church.web.test/old",
+        title: "Already here",
+        description: "",
+        categoryIds: [],
+        references: [],
+      });
+      serveFeed(context, [
+        { slug: "shepherd", title: "The Good Shepherd (John 10)" },
+        { slug: "welcome", title: "Welcome" },
+        { slug: "old", title: "Old sermon" },
+      ]);
+
+      const preview = await owner.customContent.findFeed(FEED);
+      expect(preview.title).toBe("Grace Sermons");
+      expect(
+        preview.entries.map((entry) => [entry.title, entry.alreadyInLibrary])
+      ).toEqual([
+        ["The Good Shepherd (John 10)", false],
+        ["Welcome", false],
+        ["Old sermon", true],
+      ]);
+
+      await owner.customContent.addFeed(preview, {
+        autoPublish: "with_passage",
+        categoryId: null,
+        importExisting: true,
+      });
+      expect(owner.customContent.feeds.value).toMatchObject([
+        { title: "Grace Sermons", mine: true },
+      ]);
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.items.value.length === 3
+      );
+      expect(
+        owner.customContent.items.value
+          .map((item) => [item.title, item.status])
+          .sort()
+      ).toEqual([
+        ["Already here", "draft"],
+        ["The Good Shepherd (John 10)", "published"],
+        ["Welcome", "needs_review"],
+      ]);
+      expect(
+        server.records.get(recordName)!.get(contentChapterAddress("JHN", 10))
+      ).toBeDefined();
+      await waitForCondition(
+        () => owner.customContent.feeds.value[0]?.lastImport?.published === 1
+      );
+    });
+
+    it("only takes entries published from now on when asked to", async () => {
+      const context = await setup();
+      const { owner, worker } = context;
+      serveFeed(context, [{ slug: "a", title: "Romans 1" }]);
+      await owner.customContent.addFeed(
+        await owner.customContent.findFeed(FEED),
+        { autoPublish: "off", categoryId: null, importExisting: false }
+      );
+      await worker.drain();
+      expect(owner.customContent.items.value).toHaveLength(0);
+
+      serveFeed(context, [
+        { slug: "b", title: "Romans 2" },
+        { slug: "a", title: "Romans 1" },
+      ]);
+      await owner.customContent.checkFeed(
+        owner.customContent.feeds.value[0]!.id
+      );
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.items.value.length === 1
+      );
+      expect(owner.customContent.items.value[0]).toMatchObject({
+        title: "Romans 2",
+        status: "needs_review",
+      });
+    });
+
+    it("hands the worker each new sign-in, so a feed paused by the old one carries on", async () => {
+      const store = new Map<string, string>();
+      vi.stubGlobal("localStorage", {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key),
+      });
+      const context = await setup();
+      const { owner, worker, casualos } = context;
+      serveFeed(context, [{ slug: "a", title: "Psalm 1" }]);
+      await owner.customContent.addFeed(
+        await owner.customContent.findFeed(FEED),
+        { autoPublish: "with_passage", categoryId: null, importExisting: true }
+      );
+      await worker.drain();
+
+      // The app replaces its session; the old key the feed had stops working.
+      casualos.endSession(owner.os.sessionKey.value!);
+      serveFeed(context, [
+        { slug: "b", title: "Psalm 2" },
+        { slug: "a", title: "Psalm 1" },
+      ]);
+      worker.clock.now += FEED_CHECK_INTERVAL_MS;
+      await runCleanup(worker.env, worker.deps);
+      await worker.drain();
+      expect(
+        worker.db.sqlite.prepare("SELECT status FROM feeds").get()
+      ).toEqual({ status: "paused_signin" });
+
+      owner.os.sessionKey.value = casualos.signIn(OWNER, "session-2");
+      await waitForCondition(
+        () =>
+          (
+            worker.db.sqlite.prepare("SELECT status FROM feeds").get() as {
+              status: string;
+            }
+          ).status === "active"
+      );
+      await worker.drain();
+      await owner.customContent.openLibrary(context.recordName);
+      expect(
+        owner.customContent.items.value.find((i) => i.title === "Psalm 2")
+      ).toMatchObject({ status: "published" });
+      vi.unstubAllGlobals();
     });
   });
 });

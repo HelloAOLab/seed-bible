@@ -111,6 +111,14 @@ export function measureReaderViewport(
 /** Breathing room left above a verse scrolled to the top of the reader. */
 const READ_ALONG_TOP_GAP_PX = 16;
 
+/** Smooth, unless the user has asked their system for reduced motion. */
+function readerScrollBehavior(): ScrollBehavior {
+  const reduceMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return reduceMotion ? "auto" : "smooth";
+}
+
 /**
  * Glides `verse` to the top of the visible reader, unless it is already
  * entirely on screen — so a listener following the narration never has to
@@ -132,10 +140,7 @@ export function revealReadAlongVerse(
   };
   if (rect.top >= top && rect.bottom <= bottom) return;
 
-  const reduceMotion =
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const behavior: ScrollBehavior = reduceMotion ? "auto" : "smooth";
+  const behavior = readerScrollBehavior();
   const target = scroller ?? window;
 
   const isFirstVerse =
@@ -158,6 +163,53 @@ export function revealReadAlongVerse(
     top: rect.top - landingTop - READ_ALONG_TOP_GAP_PX,
     behavior,
   });
+}
+
+/**
+ * Puts `verse` at the top of the visible reader, including when it is already
+ * somewhere on screen. Follow uses this so a reader's view starts where the
+ * view of the person they follow starts, instead of merely keeping that
+ * verse in view.
+ *
+ * Smooth unless the user asks for reduced motion. A newer request retargets
+ * a scroll still in flight rather than queueing behind it, and the scroll
+ * events it fires don't count as the user leaving: follow only listens to
+ * scrolls that start from a wheel, touch, key or pointer.
+ */
+export function alignVerseToReaderTop(
+  verse: HTMLElement,
+  scroller: HTMLElement | null
+): void {
+  const { top } = measureVisibleReaderBounds(verse, scroller);
+  const isFirstVerse =
+    verse
+      .closest(".sb-chapter-content")
+      ?.querySelector(".sb-verse[data-verse-number]") === verse;
+  const target = scroller ?? document.scrollingElement;
+  if (!(target instanceof HTMLElement)) {
+    return;
+  }
+  const behavior = readerScrollBehavior();
+  if (isFirstVerse) {
+    if (target.scrollTop !== 0) {
+      target.scrollTo({ top: 0, behavior });
+    }
+    return;
+  }
+
+  const rectTop = (headingAbove(verse) ?? verse).getBoundingClientRect().top;
+  let landingTop = top;
+  if (rectTop < top) {
+    landingTop = Math.max(
+      landingTop,
+      headerTopAfterScrollingUp(verse, scroller)
+    );
+  }
+  const delta = rectTop - landingTop - READ_ALONG_TOP_GAP_PX;
+  if (Math.abs(delta) < 2) {
+    return;
+  }
+  target.scrollTo({ top: target.scrollTop + delta, behavior });
 }
 
 /**

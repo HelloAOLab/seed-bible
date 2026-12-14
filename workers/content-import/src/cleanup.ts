@@ -15,6 +15,7 @@ import {
 import type { Env } from "./platform";
 import { startLinks } from "./queue";
 import { decryptSessionKey } from "./sessionKeys";
+import { finishFeedImport, scheduleDueFeeds } from "./feeds/feeds";
 import {
   failQueuedLookups,
   finishListingIfComplete,
@@ -55,6 +56,10 @@ async function finishIfLast(
       job.session_key_enc,
       env.SESSION_KEY_SECRET
     );
+    if (job.feed_id) {
+      await finishFeedImport(env, sessionKey, jobId, now);
+      return;
+    }
     await writeImportStatus(
       createCasualOSClient(env, sessionKey, deps.fetch).store,
       await jobProgress(env.DB, (await getJob(env.DB, jobId))!),
@@ -77,7 +82,8 @@ async function finishIfLast(
  *   gives up on the lookups left and offers the pages it found, so it
  *   can't hold the library's one import slot forever;
  * - finished imports' rows are deleted after a while. The library keeps its
- *   own record of the import in `importStatus`.
+ *   own record of the import in `importStatus`;
+ * - followed feeds that are due a check are sent to be checked.
  */
 export async function runCleanup(env: Env, deps: WorkerDeps): Promise<void> {
   const now = deps.now();
@@ -115,6 +121,11 @@ export async function runCleanup(env: Env, deps: WorkerDeps): Promise<void> {
     ) {
       continue;
     }
+    if (job.feed_id) {
+      // Its entries come back at the feed's next check.
+      await finishFeedImport(env, null, job.id, now);
+      continue;
+    }
     if (!job.session_key_enc) {
       continue;
     }
@@ -143,4 +154,6 @@ export async function runCleanup(env: Env, deps: WorkerDeps): Promise<void> {
   }
 
   await deleteFinishedJobs(env.DB, now - FINISHED_JOB_RETENTION_MS);
+
+  await scheduleDueFeeds(env, now);
 }
