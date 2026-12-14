@@ -19,7 +19,11 @@ import {
   MAX_CONTENT_URL_LENGTH,
 } from "../../../../packages/seed-bible/seed-bible/managers/customContent/schema";
 import { trimSiteName } from "../../../../packages/seed-bible/seed-bible/managers/customContent/titles";
-import { createCasualOSClient, isFatalSessionError } from "../casualos";
+import {
+  CasualOSError,
+  createCasualOSClient,
+  isFatalSessionError,
+} from "../casualos";
 import type { MessageOutcome } from "../consumer";
 import type { WorkerDeps } from "../deps";
 import { HttpError, checkLibraryAccess, readBody, type Caller } from "../http";
@@ -35,8 +39,12 @@ import {
 } from "../jobs";
 import type { Env, FeedCheckMessage, ImportMessage } from "../platform";
 import { sendAll, startLinks } from "../queue";
-import { importCredential } from "../serviceAccounts";
-import { decryptSessionKey, encryptSessionKey } from "../sessionKeys";
+import {
+  credentialSessionKey,
+  hasCredential,
+  importCredential,
+} from "../serviceAccounts";
+import { encryptSessionKey } from "../sessionKeys";
 import {
   addSeenEntries,
   deleteFeed,
@@ -536,7 +544,7 @@ async function checkFeed(
   if (
     !feed ||
     feed.status !== "active" ||
-    !feed.session_key_enc ||
+    !hasCredential(feed) ||
     (await hasActiveFeedImport(env.DB, feed.id))
   ) {
     return false;
@@ -594,18 +602,18 @@ async function checkFeed(
     return false;
   }
 
-  const sessionKey = await decryptSessionKey(
-    feed.session_key_enc,
-    env.SESSION_KEY_SECRET
-  );
-  const client = createCasualOSClient(env, sessionKey, deps.fetch);
   let defaultAuthor: string | null = null;
   try {
+    const sessionKey = (await credentialSessionKey(env, deps, feed))!;
+    const client = createCasualOSClient(env, sessionKey, deps.fetch);
     defaultAuthor =
       (await readLibraryManifest(client.store, feed.content_record_name))
         .defaultAuthor ?? null;
   } catch (error) {
-    const code = error instanceof ContentLibraryError ? error.code : "";
+    const code =
+      error instanceof ContentLibraryError || error instanceof CasualOSError
+        ? error.code
+        : "";
     if (isFatalSessionError(code)) {
       await pauseFeedForSignIn(env.DB, feed.id, now);
       return false;

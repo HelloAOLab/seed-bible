@@ -14,7 +14,7 @@ import {
 } from "./jobs";
 import type { Env } from "./platform";
 import { startLinks } from "./queue";
-import { decryptSessionKey } from "./sessionKeys";
+import { credentialSessionKey, hasCredential } from "./serviceAccounts";
 import { finishFeedImport, scheduleDueFeeds } from "./feeds/feeds";
 import {
   failQueuedLookups,
@@ -48,14 +48,15 @@ async function finishIfLast(
   now: number
 ): Promise<void> {
   const job = await getJob(env.DB, jobId);
-  if (!job?.session_key_enc || !(await finishIfComplete(env.DB, jobId, now))) {
+  if (
+    !job ||
+    !hasCredential(job) ||
+    !(await finishIfComplete(env.DB, jobId, now))
+  ) {
     return;
   }
   try {
-    const sessionKey = await decryptSessionKey(
-      job.session_key_enc,
-      env.SESSION_KEY_SECRET
-    );
+    const sessionKey = (await credentialSessionKey(env, deps, job))!;
     if (job.feed_id) {
       await finishFeedImport(env, sessionKey, jobId, now);
       return;
@@ -126,14 +127,11 @@ export async function runCleanup(env: Env, deps: WorkerDeps): Promise<void> {
       await finishFeedImport(env, null, job.id, now);
       continue;
     }
-    if (!job.session_key_enc) {
+    if (!hasCredential(job)) {
       continue;
     }
     try {
-      const sessionKey = await decryptSessionKey(
-        job.session_key_enc,
-        env.SESSION_KEY_SECRET
-      );
+      const sessionKey = (await credentialSessionKey(env, deps, job))!;
       const expired = (await getJob(env.DB, job.id))!;
       await writeImportStatus(
         createCasualOSClient(env, sessionKey, deps.fetch).store,

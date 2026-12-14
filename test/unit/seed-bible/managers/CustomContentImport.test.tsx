@@ -13,6 +13,7 @@ import { FEED_CHECK_INTERVAL_MS } from "../../../../workers/content-import/src/f
 import {
   APP_ORIGIN,
   createFakeCasualOS,
+  createServiceKey,
   createTestWorker,
 } from "../../content-import-worker/harness";
 import {
@@ -29,13 +30,14 @@ import {
  */
 async function setup(options: { serviceAccounts?: boolean } = {}) {
   const server = fakeRecordsServer();
-  const secret = options.serviceAccounts ? "service-secret" : undefined;
+  const key = options.serviceAccounts ? createServiceKey() : null;
   const casualos = createFakeCasualOS({
     records: server.records,
-    serviceAccountSecret: secret,
+    serviceKey: key?.config,
   });
   const worker = createTestWorker(casualos);
-  worker.env.SERVICE_ACCOUNT_SECRET = secret;
+  worker.env.SERVICE_KEY_ID = key?.keyId;
+  worker.env.SERVICE_PRIVATE_KEY = key?.privateKey;
   const importService = createContentImportClient(
     "https://import.test",
     (url, init) =>

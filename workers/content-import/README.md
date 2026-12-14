@@ -56,16 +56,17 @@ wrangler secret put YOUTUBE_API_KEY --env production
 
 Each page of 50 videos costs one unit of the key's free daily quota of 10,000, so even a 1,000-video playlist costs 21 units.
 
-**Studio service accounts (optional).** Without this, every import and feed runs with the session key of the person who started it. That key expires after two weeks, so a long import pauses and a feed stops until that person signs in again. With it, work in a studio's library runs as the studio's own account instead, whose key doesn't expire. The worker makes one account per studio the first time someone there imports, and adds it to the studio as a member when that person is a studio admin.
+**Studio service accounts (optional).** Without this, every import and feed runs with the session key of the person who started it. That key expires after two weeks, so a long import pauses and a feed stops until that person signs in again. With it, work in a studio's library runs as the studio's own CasualOS account instead. The worker makes one account per studio the first time someone there imports, and adds it to the studio as a member when that person is a studio admin. It then asks CasualOS for a session for that account whenever it needs one; each lasts about an hour.
 
-CasualOS makes these accounts only for requests signed with a secret it shares with the worker (casual-simulation/casualos#940). Set the same random secret on the records server (`serviceAccounts.hmacSecrets`) and on each worker:
+CasualOS takes those requests only when they're signed with a key whose public half is in its config (`serviceAccounts.keys`; casual-simulation/casualos#940). The private half stays with the worker; CasualOS never sees it. Make a key for each environment with:
 
 ```bash
-openssl rand -base64 32 | wrangler secret put SERVICE_ACCOUNT_SECRET --env alpha
-openssl rand -base64 32 | wrangler secret put SERVICE_ACCOUNT_SECRET --env production
+pnpm tsx workers/content-import/scripts/generateServiceKey.ts seed-bible-alpha-2026-12
 ```
 
-Until both sides have it, the worker uses the starter's key as before, so the order doesn't matter. The accounts' keys are stored encrypted with `SESSION_KEY_SECRET`: changing that secret loses them, and the worker then makes new accounts, leaving the old ones in their studios (remove them from the studio's member list).
+It prints the two `wrangler secret put` commands to run (`SERVICE_KEY_ID`, `SERVICE_PRIVATE_KEY`) and the entry to add to that environment's CasualOS config. Signatures name an audience, which must match the config's `serviceAccounts.audience`; the worker uses the origin of `CASUALOS_ENDPOINT` unless `CASUALOS_SERVICE_AUDIENCE` says otherwise.
+
+Until both sides have the key, the worker uses the starter's key as before, so the order doesn't matter. To shut the worker out (a leaked key, say), take its entry out of CasualOS's config: requests and sessions under it stop at once, and the worker's studio imports pause until their starters continue them with their own sign-in. To change keys without a gap, add the new key's entry with the same `serviceId`, switch the worker's secrets, then remove the old entry; accounts belong to the service, not the key, so nothing has to be made again.
 
 Then in the GitHub repository settings:
 

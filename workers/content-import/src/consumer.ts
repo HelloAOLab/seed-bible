@@ -44,7 +44,7 @@ import type {
 import { processLookupDeadLetter, processLookupMessage } from "./siteImports";
 import { finishFeedImport, processFeedMessage } from "./feeds/feeds";
 import { pauseFeedForSignIn } from "./feeds/feedStore";
-import { decryptSessionKey } from "./sessionKeys";
+import { credentialSessionKey, hasCredential } from "./serviceAccounts";
 import type { WorkerDeps } from "./deps";
 
 export type MessageOutcome =
@@ -242,26 +242,31 @@ async function importOne(
 
 async function finishJob(
   env: Env,
-  client: CasualOSClient,
-  sessionKey: string,
+  deps: WorkerDeps,
+  sessionKey: string | null,
   job: JobRow,
   now: number
 ): Promise<void> {
-  if (await finishIfComplete(env.DB, job.id, now)) {
-    if (job.feed_id) {
-      // A feed's imports aren't the owner's: they leave the library's
-      // import summary alone, and report on the feed instead.
-      await finishFeedImport(env, sessionKey, job.id, now);
-      return;
-    }
-    const finished = await getJob(env.DB, job.id);
-    if (finished) {
-      await writeImportStatus(
-        client.store,
-        await jobProgress(env.DB, finished),
-        now
-      );
-    }
+  if (!(await finishIfComplete(env.DB, job.id, now))) {
+    return;
+  }
+  // A last link that failed before it had a key leaves finding one to here.
+  const key =
+    sessionKey ??
+    (await credentialSessionKey(env, deps, job).catch(() => null));
+  if (job.feed_id) {
+    // A feed's imports aren't the owner's: they leave the library's
+    // import summary alone, and report on the feed instead.
+    await finishFeedImport(env, key, job.id, now);
+    return;
+  }
+  const finished = await getJob(env.DB, job.id);
+  if (finished && key) {
+    await writeImportStatus(
+      createCasualOSClient(env, key, deps.fetch).store,
+      await jobProgress(env.DB, finished),
+      now
+    );
   }
 }
 
@@ -284,7 +289,7 @@ export async function processImportMessage(
   const job = await getJob(env.DB, message.jobId);
   // Paused imports start new messages when they resume; cancelled and
   // expired ones are over. Either way this message has nothing to do.
-  if (!job || job.status !== "running" || !job.session_key_enc) {
+  if (!job || job.status !== "running" || !hasCredential(job)) {
     return ACK;
   }
   const claim = await claimNextItem(env.DB, job.id, now);
@@ -299,13 +304,15 @@ export async function processImportMessage(
   }
   const row = claim.item;
 
-  const sessionKey = await decryptSessionKey(
-    job.session_key_enc,
-    env.SESSION_KEY_SECRET
-  );
-  const client = createCasualOSClient(env, sessionKey, deps.fetch);
-
+  let sessionKey: string | null = null;
   try {
+    sessionKey = await credentialSessionKey(env, deps, job);
+    if (!sessionKey) {
+      // It ended or paused since it was read; the link waits for it.
+      await releaseItem(env.DB, job.id, row.item_id, { notATry: true });
+      return ACK;
+    }
+    const client = createCasualOSClient(env, sessionKey, deps.fetch);
     const item = await importOne(client, deps.fetch, job, row, now);
     await settleItem(env.DB, job.id, row.item_id, {
       state: "done",
@@ -348,7 +355,7 @@ export async function processImportMessage(
     }
   }
 
-  await finishJob(env, client, sessionKey, job, now);
+  await finishJob(env, deps, sessionKey, job, now);
   return (await countQueued(env.DB, job.id)) > 0
     ? { kind: "later", delaySeconds: 0 }
     : ACK;

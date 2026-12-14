@@ -15,6 +15,9 @@ export const FATAL_SESSION_ERROR_CODES: readonly string[] = [
   "session_expired",
   "invalid_key",
   "user_is_banned",
+  // The worker's own: a studio's service account can't get a session
+  // (`serviceAccounts.ts`), so its work pauses like an ended sign-in.
+  "service_account_unavailable",
 ];
 
 /** Failures worth retrying: the same call may well work in a moment. */

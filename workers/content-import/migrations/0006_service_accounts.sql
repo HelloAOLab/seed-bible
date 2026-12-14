@@ -4,12 +4,14 @@
 CREATE TABLE service_accounts (
   studio_id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
-  -- Its session key, encrypted. It doesn't expire.
-  session_key_enc TEXT NOT NULL,
+  -- Its latest session, encrypted. Sessions last about an hour; a new one
+  -- is asked for, signed with the worker's service key, as this one ends.
+  session_key_enc TEXT,
+  session_expires_at INTEGER,
   created_at INTEGER NOT NULL
 );
 
--- Set when an import or feed runs as its studio's service account rather
--- than with the session key of the person who started it.
+-- Set when an import or feed runs as its studio's service account, which
+-- it then holds instead of a session key of its own (session_key_enc).
 ALTER TABLE import_jobs ADD COLUMN studio_id TEXT;
 ALTER TABLE feeds ADD COLUMN studio_id TEXT;

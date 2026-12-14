@@ -359,8 +359,9 @@ export function gaveUpReason(lastError: string | null | undefined): string {
 
 /**
  * Moves an import between statuses, but only from one of `from`, so two
- * callers racing to end it can't both think they did. `clearKey` erases the
- * stored session key in the same statement; `credential` replaces it.
+ * callers racing to end it can't both think they did. `clearKey` erases who
+ * it runs as (its key, or its studio's account) in the same statement;
+ * `credential` replaces it.
  */
 export async function setJobStatus(
   db: D1Database,
@@ -375,7 +376,7 @@ export async function setJobStatus(
   const keySql = credential
     ? ", session_key_enc = ?, studio_id = ?"
     : options.clearKey
-      ? ", session_key_enc = NULL"
+      ? ", session_key_enc = NULL, studio_id = NULL"
       : "";
   const result = await db
     .prepare(
@@ -407,7 +408,8 @@ export async function finishIfComplete(
   const result = await db
     .prepare(
       `UPDATE import_jobs
-       SET status = 'done', session_key_enc = NULL, updated_at = ?, finished_at = ?
+       SET status = 'done', session_key_enc = NULL, studio_id = NULL,
+           updated_at = ?, finished_at = ?
        WHERE id = ? AND status = 'running'
          AND NOT EXISTS (SELECT 1 FROM import_items
                          WHERE job_id = ? AND state IN ('queued', 'running'))`

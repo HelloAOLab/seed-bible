@@ -210,7 +210,8 @@ export async function takeDueFeeds(
     .prepare(
       `UPDATE feeds SET next_check_at = ?
        WHERE id IN (SELECT id FROM feeds
-                    WHERE status = 'active' AND session_key_enc IS NOT NULL
+                    WHERE status = 'active'
+                      AND (session_key_enc IS NOT NULL OR studio_id IS NOT NULL)
                       AND next_check_at <= ?
                     ORDER BY next_check_at LIMIT ?)
        RETURNING id`
@@ -280,7 +281,7 @@ export async function pauseFeedForSignIn(
 ): Promise<void> {
   await db
     .prepare(
-      `UPDATE feeds SET status = 'paused_signin', session_key_enc = NULL, updated_at = ?
+      `UPDATE feeds SET status = 'paused_signin', session_key_enc = NULL, studio_id = NULL, updated_at = ?
        WHERE id = ?`
     )
     .bind(now, id)

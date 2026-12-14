@@ -15,6 +15,7 @@ import type {
 import {
   APP_ORIGIN,
   createFakeCasualOS,
+  createServiceKey,
   createTestWorker,
   type FakeCasualOS,
   type TestWorker,
@@ -24,23 +25,25 @@ const ADMIN = "admin-1";
 const MEMBER = "member-1";
 const STUDIO = "studio-1";
 const LIBRARY = "seedbible-content-team";
-const SECRET = "shared-service-account-secret";
 const FEED_URL = "https://church.web.test/feed.xml";
+const HOUR = 60 * 60 * 1000;
 
 /**
- * A library that belongs to a studio, with CasualOS and the worker sharing
- * the service-account secret unless told otherwise.
+ * A library that belongs to a studio, with the worker holding the service
+ * key whose public half CasualOS has, unless told otherwise.
  */
 function setup(
   options: {
-    casualosSecret?: string;
-    workerSecret?: string | null;
+    /** CasualOS isn't set up for service accounts. */
+    casualosWithoutKey?: boolean;
+    /** What the worker signs with: the right key, another one, or none. */
+    workerKey?: "right" | "other" | "none";
     libraryOwner?: string;
   } = {}
 ) {
+  const key = createServiceKey();
   const casualos = createFakeCasualOS({
-    serviceAccountSecret:
-      "casualosSecret" in options ? options.casualosSecret : SECRET,
+    serviceKey: options.casualosWithoutKey ? undefined : key.config,
   });
   casualos.createStudio(STUDIO, { [ADMIN]: "admin", [MEMBER]: "member" });
   casualos.createRecord(LIBRARY, options.libraryOwner ?? STUDIO);
@@ -55,10 +58,11 @@ function setup(
     markers: [CONTENT_LIBRARY_MARKER],
   });
   const worker = createTestWorker(casualos);
-  const workerSecret =
-    options.workerSecret === undefined ? SECRET : options.workerSecret;
-  if (workerSecret) {
-    worker.env.SERVICE_ACCOUNT_SECRET = workerSecret;
+  const workerKey = options.workerKey ?? "right";
+  if (workerKey !== "none") {
+    worker.env.SERVICE_KEY_ID = key.keyId;
+    worker.env.SERVICE_PRIVATE_KEY =
+      workerKey === "right" ? key.privateKey : createServiceKey().privateKey;
   }
   return {
     casualos,
@@ -176,6 +180,59 @@ describe("studio service accounts", () => {
     ).toMatchObject({ status: "done" });
   });
 
+  it("gets a new session as the last one runs out, so an import can outlast an hour", async () => {
+    const { casualos, worker, adminKey } = setup();
+    const started = await startImport(worker, adminKey, [
+      "https://example.org/a",
+      "https://example.org/b",
+    ]);
+    casualos.endSession(adminKey);
+    // Every session given so far has ended by the time the links run.
+    worker.clock.now += 2 * HOUR;
+    await worker.drain();
+
+    expect(libraryItems(casualos)).toHaveLength(2);
+    expect(
+      await progressOf(worker, casualos.signIn(ADMIN, "s2"), started.id)
+    ).toMatchObject({ status: "done", done: 2 });
+  });
+
+  it.each([
+    // Its stored session stops working at once.
+    ["straight away", 0],
+    // CasualOS won't sign a new session.
+    ["once its session has run out", 2 * HOUR],
+  ])(
+    "pauses a studio import when its key is taken out of CasualOS's config (%s), and the starter can carry it on with their own sign-in",
+    async (_when, later) => {
+      const { casualos, worker, adminKey } = setup();
+      const started = await startImport(worker, adminKey, [
+        "https://example.org/a",
+      ]);
+      casualos.removeServiceKey();
+      worker.clock.now += later;
+      await worker.drain();
+      expect(await progressOf(worker, adminKey, started.id)).toMatchObject({
+        status: "paused_signin",
+      });
+
+      const resumed = await call(
+        worker,
+        "POST",
+        `/imports/${started.id}/resume`,
+        {
+          key: adminKey,
+        }
+      );
+      expect(resumed.status).toBe(200);
+      await worker.drain();
+      expect(libraryItems(casualos)).toHaveLength(1);
+      expect(await progressOf(worker, adminKey, started.id)).toMatchObject({
+        status: "done",
+      });
+    }
+  );
+
   it("uses a member's own key while the account isn't in the studio, since only an admin can add it", async () => {
     const { casualos, worker, memberKey } = setup();
     const started = await startImport(worker, memberKey, [
@@ -192,11 +249,14 @@ describe("studio service accounts", () => {
 
   it.each([
     [
-      "CasualOS doesn't make service accounts yet",
-      { casualosSecret: undefined },
+      "CasualOS isn't set up for service accounts",
+      { casualosWithoutKey: true },
     ],
-    ["the worker's secret doesn't match CasualOS's", { workerSecret: "wrong" }],
-    ["the worker has no secret", { workerSecret: null }],
+    [
+      "the worker signs with a key CasualOS doesn't have",
+      { workerKey: "other" as const },
+    ],
+    ["the worker has no service key", { workerKey: "none" as const }],
     ["the library isn't the studio's", { libraryOwner: ADMIN }],
   ])(
     "falls back to the starter's key when %s",

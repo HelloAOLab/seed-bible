@@ -1,7 +1,9 @@
 import {
+  CasualOSError,
   createCasualOSClient,
+  isTransientError,
   parseProcedureResponse,
-  type CasualOSClient,
+  type ProcedureResult,
 } from "./casualos";
 import type { WorkerDeps } from "./deps";
 import { checkLibraryAccess, type Caller } from "./http";
@@ -11,105 +13,234 @@ import { decryptSessionKey, encryptSessionKey } from "./sessionKeys";
 /** How a studio's account is listed among its members. */
 export const SERVICE_ACCOUNT_NAME = "Seed Bible importer";
 
-interface ServiceAccount {
-  userId: string;
-  sessionKey: string;
-}
+/** A session is replaced once less than this is left of it, so no call is made with one about to end. */
+const SESSION_RENEW_MARGIN_MS = 5 * 60 * 1000;
+
+/** Fixed first line of every signed message (CasualOS `ServiceAccountUtils.ts`). */
+const SIGNATURE_LABEL = "casualos-service-request-v1";
+
+/** DER header that makes a 32-byte Ed25519 seed a PKCS #8 private key, the form Web Crypto imports. */
+const ED25519_PKCS8_PREFIX = [
+  0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04,
+  0x22, 0x04, 0x20,
+];
 
 interface ServiceAccountRow {
   studio_id: string;
   user_id: string;
-  session_key_enc: string;
+  session_key_enc: string | null;
+  session_expires_at: number | null;
   created_at: number;
 }
 
-async function hmacHex(secret: string, message: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const signature = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(message)
-  );
-  return [...new Uint8Array(signature)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
+/** Who an import or feed runs as: a session key of its own, or its studio's account. */
+export type ImportCredential =
+  | { sessionKeyEnc: string; studioId: null }
+  | { sessionKeyEnc: null; studioId: string };
+
+interface ServiceKey {
+  keyId: string;
+  audience: string;
+  privateKey: CryptoKey;
+}
+
+const importedKeys = new Map<string, Promise<CryptoKey>>();
+
+function importPrivateKey(base64: string): Promise<CryptoKey> {
+  let imported = importedKeys.get(base64);
+  if (!imported) {
+    const raw = Uint8Array.from(atob(base64.trim()), (c) => c.charCodeAt(0));
+    if (raw.length !== 32 && raw.length !== 64) {
+      throw new Error(
+        "SERVICE_PRIVATE_KEY must be base64 of a 32-byte Ed25519 seed or a 64-byte secret key."
+      );
+    }
+    // A 64-byte (NaCl) secret key is the seed followed by the public key.
+    const pkcs8 = new Uint8Array([
+      ...ED25519_PKCS8_PREFIX,
+      ...raw.slice(0, 32),
+    ]);
+    imported = crypto.subtle.importKey("pkcs8", pkcs8, "Ed25519", false, [
+      "sign",
+    ]);
+    importedKeys.set(base64, imported);
+  }
+  return imported;
+}
+
+/** The worker's service key, or null when service accounts aren't set up. */
+async function serviceKey(env: Env): Promise<ServiceKey | null> {
+  if (!env.SERVICE_KEY_ID || !env.SERVICE_PRIVATE_KEY) {
+    return null;
+  }
+  return {
+    keyId: env.SERVICE_KEY_ID,
+    audience:
+      env.CASUALOS_SERVICE_AUDIENCE ?? new URL(env.CASUALOS_ENDPOINT).origin,
+    privateKey: await importPrivateKey(env.SERVICE_PRIVATE_KEY),
+  };
 }
 
 /**
- * Asks CasualOS for a new account whose session never expires. CasualOS
- * takes the request on the strength of an HMAC of it made with the secret
- * the two share (casual-simulation/casualos#940), not a session key. Null
- * when CasualOS doesn't make one, including when it doesn't support this.
+ * Calls a CasualOS service-account procedure. CasualOS takes these on the
+ * strength of an Ed25519 signature over the request, checked against the
+ * public key it holds for `SERVICE_KEY_ID` (casual-simulation/casualos#940),
+ * not a session key.
  */
-async function requestServiceAccount(
+async function signedCall(
   env: Env,
   deps: WorkerDeps,
-  secret: string
-): Promise<ServiceAccount | null> {
+  key: ServiceKey,
+  procedure: string,
+  input: Record<string, unknown>
+): Promise<ProcedureResult> {
   const body = JSON.stringify({
-    procedure: "createServiceAccount",
-    input: { name: SERVICE_ACCOUNT_NAME, requestId: crypto.randomUUID() },
+    procedure,
+    input: { ...input, requestId: crypto.randomUUID() },
   });
   const timestamp = String(deps.now());
-  let response: Response;
+  const message = [
+    SIGNATURE_LABEL,
+    key.audience,
+    key.keyId,
+    procedure,
+    timestamp,
+    body,
+  ].join("\n");
+  const signature = new Uint8Array(
+    await crypto.subtle.sign(
+      "Ed25519",
+      key.privateKey,
+      new TextEncoder().encode(message)
+    )
+  );
   try {
-    response = await deps.fetch(
-      `${env.CASUALOS_ENDPOINT.replace(/\/+$/, "")}/api/v3/callProcedure`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json;charset=UTF-8",
-          Accept: "application/json",
-          Origin: env.CASUALOS_ORIGIN,
-          "X-CasualOS-Timestamp": timestamp,
-          "X-CasualOS-Signature": `v1=${await hmacHex(secret, `${timestamp}.${body}`)}`,
-        },
-        body,
-      }
+    return await parseProcedureResponse(
+      await deps.fetch(
+        `${env.CASUALOS_ENDPOINT.replace(/\/+$/, "")}/api/v3/callProcedure`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json;charset=UTF-8",
+            Accept: "application/json",
+            Origin: env.CASUALOS_ORIGIN,
+            "X-CasualOS-Key-Id": key.keyId,
+            "X-CasualOS-Timestamp": timestamp,
+            "X-CasualOS-Signature": `vS1.${btoa(String.fromCharCode(...signature))}`,
+          },
+          body,
+        }
+      )
     );
   } catch (error) {
-    console.warn("Couldn't reach CasualOS for a service account:", error);
-    return null;
+    return {
+      success: false,
+      errorCode: "network_error",
+      errorMessage: String(error),
+    };
   }
-  const result = await parseProcedureResponse(response);
-  if (
-    !result.success ||
-    typeof result.userId !== "string" ||
-    typeof result.sessionKey !== "string"
-  ) {
-    console.warn(
-      "CasualOS didn't make a service account:",
-      result.success ? "invalid_response" : result.errorCode
-    );
-    return null;
-  }
-  return { userId: result.userId, sessionKey: result.sessionKey };
 }
 
-async function getStoredAccount(
+async function getAccountRow(
   env: Env,
   studioId: string
-): Promise<ServiceAccount | null> {
-  const row = await env.DB.prepare(
-    `SELECT * FROM service_accounts WHERE studio_id = ?`
-  )
+): Promise<ServiceAccountRow | null> {
+  return env.DB.prepare(`SELECT * FROM service_accounts WHERE studio_id = ?`)
     .bind(studioId)
     .first<ServiceAccountRow>();
-  return row
-    ? {
-        userId: row.user_id,
-        sessionKey: await decryptSessionKey(
-          row.session_key_enc,
-          env.SESSION_KEY_SECRET
-        ),
-      }
-    : null;
+}
+
+/**
+ * A session for the studio's account: the stored one while it has a while
+ * left, otherwise a new one from CasualOS. Throws a `CasualOSError` when
+ * there's none: with CasualOS's code when trying again soon may work, or
+ * `service_account_unavailable` when it won't (the key was removed, the
+ * account is gone), which pauses the work like an ended sign-in.
+ */
+export async function serviceAccountSession(
+  env: Env,
+  deps: WorkerDeps,
+  studioId: string
+): Promise<string> {
+  const unavailable = (why: string) => {
+    console.warn(`No service account session for studio ${studioId}:`, why);
+    return new CasualOSError(
+      "service_account_unavailable",
+      "The studio's service account can't be used."
+    );
+  };
+  const row = await getAccountRow(env, studioId);
+  if (!row) {
+    throw unavailable("no_account");
+  }
+  const now = deps.now();
+  if (
+    row.session_key_enc &&
+    row.session_expires_at !== null &&
+    row.session_expires_at - now > SESSION_RENEW_MARGIN_MS
+  ) {
+    return decryptSessionKey(row.session_key_enc, env.SESSION_KEY_SECRET);
+  }
+  const key = await serviceKey(env);
+  if (!key) {
+    throw unavailable("not_configured");
+  }
+  const issued = await signedCall(
+    env,
+    deps,
+    key,
+    "issueServiceAccountSession",
+    {
+      userId: row.user_id,
+    }
+  );
+  if (!issued.success) {
+    if (isTransientError(issued.errorCode)) {
+      throw new CasualOSError(issued.errorCode, "Couldn't get a session.");
+    }
+    throw unavailable(issued.errorCode);
+  }
+  const sessionKey = issued.sessionKey;
+  const expiresAt = issued.expireTimeMs;
+  if (typeof sessionKey !== "string" || typeof expiresAt !== "number") {
+    throw new CasualOSError("invalid_response", "Couldn't get a session.");
+  }
+  // Several links can renew at once; each uses its own session, and the
+  // last one stored is kept for the next.
+  await env.DB.prepare(
+    `UPDATE service_accounts SET session_key_enc = ?, session_expires_at = ?
+     WHERE studio_id = ?`
+  )
+    .bind(
+      await encryptSessionKey(sessionKey, env.SESSION_KEY_SECRET),
+      expiresAt,
+      studioId
+    )
+    .run();
+  return sessionKey;
+}
+
+/**
+ * The session key a job or feed acts with: its own, or a current session
+ * of its studio's account. Null when it holds neither (it ended, or paused
+ * and lost its key). See {@link serviceAccountSession} for what it throws.
+ */
+export async function credentialSessionKey(
+  env: Env,
+  deps: WorkerDeps,
+  row: { session_key_enc: string | null; studio_id: string | null }
+): Promise<string | null> {
+  if (row.session_key_enc) {
+    return decryptSessionKey(row.session_key_enc, env.SESSION_KEY_SECRET);
+  }
+  return row.studio_id ? serviceAccountSession(env, deps, row.studio_id) : null;
+}
+
+export function hasCredential(row: {
+  session_key_enc: string | null;
+  studio_id: string | null;
+}): boolean {
+  return !!row.session_key_enc || !!row.studio_id;
 }
 
 /**
@@ -124,69 +255,63 @@ async function studioServiceAccount(
   deps: WorkerDeps,
   caller: Caller,
   studioId: string,
-  secret: string
-): Promise<ServiceAccount | null> {
+  key: ServiceKey
+): Promise<string | null> {
   const members = await caller.client.listStudioMembers(studioId);
   const callerRole = members?.find((m) => m.userId === caller.userId)?.role;
   if (!members || !callerRole) {
     return null;
   }
-  let account = await getStoredAccount(env, studioId);
-  if (!account) {
-    const created = await requestServiceAccount(env, deps, secret);
-    if (!created) {
+  let row = await getAccountRow(env, studioId);
+  if (!row) {
+    const created = await signedCall(env, deps, key, "createServiceAccount", {
+      name: SERVICE_ACCOUNT_NAME,
+    });
+    if (!created.success || typeof created.userId !== "string") {
+      console.warn(
+        "CasualOS didn't make a service account:",
+        created.success ? "invalid_response" : created.errorCode
+      );
       return null;
     }
     // Two imports starting at once can both make one; the first stored is
     // kept, and the other account is left unused, in no studio.
     await env.DB.prepare(
-      `INSERT OR IGNORE INTO service_accounts
-         (studio_id, user_id, session_key_enc, created_at)
-       VALUES (?, ?, ?, ?)`
+      `INSERT OR IGNORE INTO service_accounts (studio_id, user_id, created_at)
+       VALUES (?, ?, ?)`
     )
-      .bind(
-        studioId,
-        created.userId,
-        await encryptSessionKey(created.sessionKey, env.SESSION_KEY_SECRET),
-        deps.now()
-      )
+      .bind(studioId, created.userId, deps.now())
       .run();
-    account = await getStoredAccount(env, studioId);
+    row = await getAccountRow(env, studioId);
   }
-  if (!account) {
+  if (!row) {
     return null;
   }
-  if (members.some((m) => m.userId === account.userId)) {
-    return account;
+  if (members.some((m) => m.userId === row.user_id)) {
+    return row.user_id;
   }
   if (callerRole !== "admin") {
     return null;
   }
   const added = await caller.client.addStudioMember(
     studioId,
-    account.userId,
+    row.user_id,
     "member"
   );
   if (!added.success) {
     console.warn("Couldn't add the service account to its studio:", added);
     return null;
   }
-  return account;
-}
-
-/** Who an import or feed runs as: the encrypted key it holds, and the studio when that's the studio's account. */
-export interface ImportCredential {
-  sessionKeyEnc: string;
-  studioId: string | null;
+  return row.user_id;
 }
 
 /**
- * Picks the key an import or feed in `contentRecordName` runs with. In a
- * studio's library that's the studio's service account, so the work
- * doesn't stop when the caller's session ends; otherwise, or when the
- * account can't be used or can't change this library, it's the caller's
- * own key, as before there were service accounts. The caller's own access
- * to the library is checked separately, before this.
+ * Picks who an import or feed in `contentRecordName` runs as. In a studio's
+ * library that's the studio's service account, so the work doesn't stop
+ * when the caller's session ends; otherwise, or when the account can't be
+ * used or can't change this library, it's the caller's own key, as before
+ * there were service accounts. The caller's own access to the library is
+ * checked separately, before this.
  */
 export async function importCredential(
   env: Env,
@@ -195,26 +320,14 @@ export async function importCredential(
   contentRecordName: string,
   studioId: string | null | undefined
 ): Promise<ImportCredential> {
-  const secret = env.SERVICE_ACCOUNT_SECRET;
-  if (studioId && secret) {
-    const account = await studioServiceAccount(
-      env,
-      deps,
-      caller,
-      studioId,
-      secret
-    );
+  const key = studioId ? await serviceKey(env) : null;
+  if (studioId && key) {
+    const userId = await studioServiceAccount(env, deps, caller, studioId, key);
     if (
-      account &&
-      (await canChangeLibrary(env, deps, account, contentRecordName))
+      userId &&
+      (await canChangeLibrary(env, deps, userId, studioId, contentRecordName))
     ) {
-      return {
-        sessionKeyEnc: await encryptSessionKey(
-          account.sessionKey,
-          env.SESSION_KEY_SECRET
-        ),
-        studioId,
-      };
+      return { sessionKeyEnc: null, studioId };
     }
   }
   return {
@@ -229,17 +342,18 @@ export async function importCredential(
 async function canChangeLibrary(
   env: Env,
   deps: WorkerDeps,
-  account: ServiceAccount,
+  userId: string,
+  studioId: string,
   contentRecordName: string
 ): Promise<boolean> {
-  const client: CasualOSClient = createCasualOSClient(
-    env,
-    account.sessionKey,
-    deps.fetch
-  );
   try {
+    const sessionKey = await serviceAccountSession(env, deps, studioId);
     await checkLibraryAccess(
-      { userId: account.userId, sessionKey: account.sessionKey, client },
+      {
+        userId,
+        sessionKey,
+        client: createCasualOSClient(env, sessionKey, deps.fetch),
+      },
       contentRecordName,
       deps.now()
     );
