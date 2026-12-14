@@ -1,5 +1,5 @@
 import { render as ssrRender } from "../../../standalone/entry-ssr";
-import { hydrate, render } from "preact";
+import { hydrate, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
 import { Main } from "@packages/seed-bible/seed-bible/app/main";
 import {
@@ -51,6 +51,25 @@ vi.mock(
     };
   }
 );
+
+/**
+ * Every container a test hydrated an app into, so the app can be taken down
+ * after the test. Left mounted, its timers and loads go on after the file
+ * ends, and a redraw they set off once the environment is torn down throws
+ * "document is not defined", which fails the whole run.
+ */
+const mountedContainers: Element[] = [];
+
+function hydrateApp(app: ComponentChild, container: Element) {
+  mountedContainers.push(container);
+  hydrate(app, container);
+}
+
+afterEach(() => {
+  for (const container of mountedContainers.splice(0)) {
+    render(null, container);
+  }
+});
 
 const TEMPLATE = [
   "<!doctype html><html><head>",
@@ -242,7 +261,7 @@ describe("client hydration", () => {
     });
     expect(decision).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(<Main initialState={state} config={config} />, container);
 
     // Preact does not warn on a hydration mismatch — it silently patches the
     // DOM to match what it thinks it should render. This is the actual
@@ -316,7 +335,7 @@ describe("client hydration", () => {
       })
     ).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(<Main initialState={state} config={config} />, container);
 
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
       normalizeKnownSsrClientDivergences(beforeHtml)
@@ -340,7 +359,7 @@ describe("client hydration", () => {
     expect(isInert(".sb-reader-toolbar-button")).toBe(false);
 
     const { config, state } = await createClientState();
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(<Main initialState={state} config={config} />, container);
 
     act(() => {
       state.today.close();
@@ -372,7 +391,7 @@ describe("client hydration", () => {
       })
     ).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(<Main initialState={state} config={config} />, container);
 
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
@@ -405,7 +424,7 @@ describe("client hydration", () => {
       })
     ).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(<Main initialState={state} config={config} />, container);
 
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
       normalizeKnownSsrClientDivergences(beforeHtml)
@@ -438,7 +457,7 @@ describe("client hydration", () => {
     expect(state.tabs.tabs.value).toHaveLength(1);
     expect(countTabRows(container)).toBe(1);
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(<Main initialState={state} config={config} />, container);
 
     // The DOM the server sent is still exactly the DOM we have.
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
@@ -548,7 +567,7 @@ describe("client hydration", () => {
     );
 
     await act(async () => {
-      hydrate(<Main initialState={state} config={config} />, container);
+      hydrateApp(<Main initialState={state} config={config} />, container);
     });
 
     const pictures = Array.from(
@@ -580,7 +599,7 @@ describe("client hydration", () => {
       })
     ).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(<Main initialState={state} config={config} />, container);
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
       normalizeKnownSsrClientDivergences(beforeHtml)
     );
@@ -854,7 +873,7 @@ describe("client hydration", () => {
       const { config, state } = await createClientState();
 
       await act(async () => {
-        hydrate(<Main initialState={state} config={config} />, container);
+        hydrateApp(<Main initialState={state} config={config} />, container);
       });
 
       const expected = `--sb-background: ${expectedTheme.variables.background};`;
@@ -961,7 +980,7 @@ describe("client hydration with a shared customization link", () => {
     ]);
 
     await act(async () => {
-      hydrate(<Main initialState={state} config={config} />, container);
+      hydrateApp(<Main initialState={state} config={config} />, container);
     });
 
     const inTreeCss = Array.from(container.querySelectorAll("style"))
