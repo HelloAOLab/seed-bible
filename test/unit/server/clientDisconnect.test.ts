@@ -80,6 +80,11 @@ describe("production host: clients that leave before their response", () => {
           res.write(chunk);
         }, 10);
         res.on("close", () => clearInterval(timer));
+      } else if (req.url?.startsWith("/broken.js")) {
+        // The asset host itself fails partway through.
+        res.writeHead(200, { "content-type": "application/javascript" });
+        res.write(chunk);
+        setTimeout(() => res.socket?.destroy(), 50);
       } else {
         res.writeHead(200, { "content-type": "application/javascript" });
         res.end("console.log('ok');");
@@ -329,6 +334,41 @@ describe("production host: clients that leave before their response", () => {
       expect(proxy!.events.map((e) => e.name)).not.toContain("exception");
       expect(disconnectNoise()).toEqual([]);
     });
+
+    it.each([
+      ["a gzip-compressed", "gzip", "?gzip"],
+      ["an uncompressed", "identity", "?identity"],
+    ])(
+      "flags the asset host failing mid-way through %s download as an error",
+      async (_kind, acceptEncoding, query) => {
+        // Reads until the server ends or cuts the response, as a browser does.
+        await new Promise<void>((resolve) => {
+          const req = http.get(`${baseUrl}/broken.js${query}`, {
+            headers: { "accept-encoding": acceptEncoding },
+          });
+          req.on("error", () => resolve());
+          req.on("response", (res) => {
+            res.on("data", () => {});
+            res.on("end", resolve);
+            res.on("error", () => resolve());
+            res.on("aborted", resolve);
+          });
+        });
+        const span = await serverSpanFor("/broken.js");
+        const [proxy] = await finishedSpans(
+          "asset.proxy",
+          span.spanContext().traceId
+        );
+
+        expect(proxy!.status.code).toBe(SpanStatusCode.ERROR);
+        expect(proxy!.events.map((e) => e.name)).toContain("exception");
+        expect(
+          errorSpy.mock.calls.filter((args) =>
+            /^Asset proxy( gzip)? failed for \/broken\.js/.test(String(args[0]))
+          )
+        ).toHaveLength(1);
+      }
+    );
 
     it("serves a complete download normally", async () => {
       const res = await fetch(`${baseUrl}/ok.js`);

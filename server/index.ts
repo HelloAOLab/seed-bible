@@ -711,33 +711,47 @@ async function proxyAsset(
       const upstreamBody = Readable.fromWeb(
         upstream.body as NodeReadableStream<Uint8Array>
       );
+      const gzip = shouldGzip ? createGzip() : null;
+      // When the asset host fails mid-body, `pipeline` closes the response as
+      // it tears down, so `disconnected` below wins the race and the failure
+      // would pass for a client that left. Watching the stages themselves
+      // catches it. Attached before streaming starts so no error is missed.
+      let stageError: NodeJS.ErrnoException | undefined;
+      const noteStageError = (err: NodeJS.ErrnoException): void => {
+        stageError ??= err;
+      };
+      upstreamBody.on("error", noteStageError);
+      gzip?.on("error", noteStageError);
       // Listeners are attached before streaming starts, so a disconnect that
       // happens immediately is not missed.
       const disconnected = responseFinished(req, res);
-      const streaming = shouldGzip
-        ? streamPipeline(upstreamBody, createGzip(), res)
+      const streaming = gzip
+        ? streamPipeline(upstreamBody, gzip, res)
         : streamPipeline(upstreamBody, res);
       // Under Bun this promise never settles when the client goes away, hence
       // the race below. Marking it handled here keeps a late rejection from
       // surfacing as an unhandled one; `race` still sees the original.
       void streaming.catch(() => {});
+      let failure: NodeJS.ErrnoException | undefined;
       try {
         await Promise.race([streaming, disconnected]);
       } catch (err) {
-        const streamErr = err as NodeJS.ErrnoException;
+        failure = err as NodeJS.ErrnoException;
+      }
+      failure ??= stageError;
+      if (failure) {
         logStreamFailure(
           `Asset proxy${shouldGzip ? " gzip" : ""} failed for ${pathAndQuery}`,
-          streamErr
+          failure
         );
         // A client that navigates away mid-download aborts the stream. That is
         // normal browser behaviour, not a server fault, so it should not mark
         // the span as an error.
-        if (!isClientDisconnect(streamErr)) {
-          recordError(span, err);
+        if (!isClientDisconnect(failure)) {
+          recordError(span, failure);
         }
-      } finally {
-        recordAssetProxy(proxyStart, upstream.status);
       }
+      recordAssetProxy(proxyStart, upstream.status);
     }
   );
 }
