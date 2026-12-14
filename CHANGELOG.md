@@ -4,6 +4,16 @@
 
 ### ✨ Added
 
+### 🔧 Changed
+
+### 🐛 Fixed
+
+### 🗑️ Removed
+
+## v1.23.0 — 2026-12-14
+
+### ✨ Added
+
 - Follow an RSS or Atom feed (a podcast, blog or video channel) from a Custom Branding's content library; new entries are added by themselves about every hour. ([#2311](https://github.com/HelloAOLab/seed-bible/pull/2311))
   - Each feed can publish new entries straight away when they name a Bible passage, and leave the rest for your review; or leave everything for review.
   - The library lists its feeds and whether each needs attention. You can change a feed's settings, check it now, or stop following it.
@@ -38,8 +48,6 @@
 - Fix pages sometimes taking several seconds to load while the server refreshed its cache. ([#2320](https://github.com/HelloAOLab/seed-bible/pull/2320))
 - Stop reading history piling up while a tab is offline, which could crash the server when the tab reconnected. ([#2423](https://github.com/HelloAOLab/seed-bible/pull/2423))
 - Fix the MCP server misreading or refusing common references, such as "Hebrews 11:1", "Ps 23" and "Romans 8:38-9:2". ([#2344](https://github.com/HelloAOLab/seed-bible/pull/2344))
-
-### 🗑️ Removed
 
 ## v1.22.0 — 2026-12-07
 
