@@ -89,7 +89,7 @@ function visit(
 
 function readChapter(
   store: OfflineDatasetStore | null,
-  options?: { refresh?: boolean; signal?: AbortSignal }
+  options?: { refresh?: boolean; signal?: AbortSignal; persist?: boolean }
 ) {
   return visit(store).getDatasetBookChapter(
     "bsb-interlinear",
@@ -134,6 +134,31 @@ describe("dataset files kept on the device", () => {
     expect(books.books[0]?.id).toBe("JHN");
     expect(entry.entry.id).toBe("G3056");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps any other dataset file, read by its path or by URL", async () => {
+    const geojson = "https://other.example/Erech.geojson";
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(
+        url === geojson
+          ? createResponse({ type: "Feature" })
+          : url === `${EXAMPLE_API_ENDPOINT}/api/d/theographic/people/a.json`
+            ? createResponse({ person: { id: "a" } })
+            : createResponse(null, 404, "Not Found")
+      )
+    );
+    const store = createInMemoryDatasetStore();
+    await visit(store).getDatasetFile("/api/d/theographic/people/a.json");
+    await visit(store).getDatasetFile(geojson);
+    goOffline();
+
+    // The same file whether its path is written with a leading slash or not.
+    expect(
+      await visit(store).getDatasetFile("api/d/theographic/people/a.json")
+    ).toEqual({ person: { id: "a" } });
+    expect(await visit(store).getDatasetFile(geojson)).toEqual({
+      type: "Feature",
+    });
   });
 
   it("downloads a file again once the kept copy has expired", async () => {
@@ -285,6 +310,57 @@ describe("dataset files kept on the device", () => {
     expect(result.chapter.content[0]).toEqual({
       verse: 1,
       words: [{ gloss: "In" }],
+    });
+  });
+
+  describe("a read that must end up on the device", () => {
+    it("settles only once the file is saved", async () => {
+      serve({ [CHAPTER_PATH]: chapter("In") });
+      const memory = createInMemoryDatasetStore();
+      let finishSave!: () => void;
+      const slowToSave: OfflineDatasetStore = {
+        get: (key) => memory.get(key),
+        put: (key, record) =>
+          new Promise<void>((resolve) => {
+            finishSave = () => void memory.put(key, record).then(resolve);
+          }),
+        prune: (cutoffMs) => memory.prune(cutoffMs),
+      };
+      let settled = false;
+
+      const read = readChapter(slowToSave, { persist: true }).then(() => {
+        settled = true;
+      });
+      await waitForCondition(() => finishSave !== undefined);
+      await Promise.resolve();
+      expect(settled).toBe(false);
+
+      finishSave();
+      await read;
+      expect(memory.records.size).toBe(1);
+    });
+
+    it("rejects with the save's error when the device can't keep the file", async () => {
+      serve({ [CHAPTER_PATH]: chapter("In") });
+      const full: OfflineDatasetStore = {
+        get: () => Promise.resolve(null),
+        put: () =>
+          Promise.reject(new DOMException("No room", "QuotaExceededError")),
+        prune: () => Promise.resolve(),
+      };
+
+      await expect(readChapter(full, { persist: true })).rejects.toMatchObject({
+        name: "QuotaExceededError",
+      });
+    });
+
+    it("rejects without the network where nothing can be kept", async () => {
+      serve({ [CHAPTER_PATH]: chapter("In") });
+
+      await expect(readChapter(null, { persist: true })).rejects.toThrow(
+        "This device can't keep dataset files."
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 

@@ -48,19 +48,6 @@ export interface ChapterReferences {
   references: VerseReferences[];
 }
 
-/** A cached chapter, under the key it was saved with. */
-export interface CacheEntry {
-  key: string;
-  data: unknown;
-}
-
-/** One book, as much of `books.json` as the extension reads. */
-export interface BookReference {
-  id: string;
-  numberOfChapters: number;
-  totalNumberOfReferences: number;
-}
-
 /** Identifies one chapter of the cross-reference dataset. */
 export interface ChapterId {
   bookId: string;

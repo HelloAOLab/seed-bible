@@ -12,8 +12,18 @@
 
 ### 🔧 Changed
 
+- Keep cross-references and Theographic people, places and events in the same on-device storage as other study data.
+  - Theographic people, places and events show an older saved copy when you're offline, instead of an error.
+  - Data saved by earlier versions is cleared once, so readers who used cross-references before are offered the offline download again.
+  - The offer to download every cross-reference now estimates about 19 MB instead of 18 MB.
+
 ### 🐛 Fixed
 
+- Fix cross-references never picking up corrections to the dataset once a chapter was saved on the device.
+- Fix cross-reference and Theographic cards loading forever on some iOS Safari versions when the device's storage doesn't open.
+- Fix the offline cross-reference download saying it finished when the device couldn't save it, for example when storage was full.
+- Fix the offline cross-reference download never finishing when one chapter's request stalled.
+- Fix cross-reference cards in Discover staying hidden until reload after a brief loss of connection.
 - A sandboxed extension's web workers and the files in its `public/` folder are now built into its single module, as its CSS and imported images already were, instead of being written beside it where the sandbox could never load them. A build that would still write another file now fails, naming it.
 - Let extension authors import every type the extension SDK uses in its own functions and components, such as `SandboxErrorCode`, `SandboxPanePlacement`, `CloseButtonProps` and, for tests, `SandboxState` and `SandboxMethods`.
 

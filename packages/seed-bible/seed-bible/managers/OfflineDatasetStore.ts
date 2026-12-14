@@ -13,7 +13,7 @@
  * holding the old connection, breaking a feature that didn't change (see
  * `OfflineRecordStore`).
  */
-import { ApiRequestError } from "./FreeUseBibleAPI";
+import { ApiRequestError, isNotFoundError } from "./FreeUseBibleAPI";
 import { requestToPromise, transactionToPromise } from "./indexedDbUtils";
 
 export const DATASET_DB_NAME = "seed-bible-datasets";
@@ -212,6 +212,13 @@ export interface DatasetCacheReadOptions {
   refresh?: boolean;
   /** When aborted, a failed request rejects instead of falling back. */
   signal?: AbortSignal;
+  /**
+   * Settle only once the file is on the device, and reject when it can't be
+   * saved (storage full, blocked, or missing), for a download that promises
+   * the reader offline access. A plain read hands the file over at once and
+   * saves it in the background.
+   */
+  persist?: boolean;
 }
 
 export interface DatasetCache {
@@ -240,7 +247,12 @@ export function createDatasetCache(
   store: OfflineDatasetStore | null
 ): DatasetCache {
   if (!store) {
-    return { read: (_key, load) => load() };
+    return {
+      read: (_key, load, options) =>
+        options?.persist
+          ? Promise.reject(new Error("This device can't keep dataset files."))
+          : load(),
+    };
   }
   const files: OfflineDatasetStore = store;
 
@@ -307,7 +319,7 @@ export function createDatasetCache(
     try {
       value = await load();
     } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 404) {
+      if (isNotFoundError(error)) {
         void remember(key, {
           outcome: "not-found",
           url: error.url,
@@ -321,9 +333,18 @@ export function createDatasetCache(
       throw error;
     }
 
+    const record: DatasetFileRecord = {
+      outcome: "found",
+      value,
+      fetchedAtMs: Date.now(),
+    };
+    if (options?.persist) {
+      await files.put(key, record);
+      return value;
+    }
     // Saved in the background: the reader already has the file, and a large
     // one (Psalm 119) can take a while to write on slow phone storage.
-    void remember(key, { outcome: "found", value, fetchedAtMs: Date.now() });
+    void remember(key, record);
     return value;
   };
 
@@ -333,10 +354,10 @@ export function createDatasetCache(
       load: () => Promise<T>,
       options?: DatasetCacheReadOptions
     ): Promise<T> {
-      // A read that refreshes or can be cancelled settles differently from a
-      // plain one, so only plain reads share. The API still shares the request
-      // itself either way.
-      if (options?.refresh || options?.signal) {
+      // A read that refreshes, can be cancelled or waits for the save settles
+      // differently from a plain one, so only plain reads share. The API still
+      // shares the request itself either way.
+      if (options?.refresh || options?.signal || options?.persist) {
         return readThrough(key, load, options).finally(pruneOnce);
       }
 
