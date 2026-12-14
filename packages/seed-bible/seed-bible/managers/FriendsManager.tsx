@@ -124,6 +124,13 @@ export interface FriendsManager {
   hasLoaded: ReadonlySignal<boolean>;
 
   /**
+   * Whether `userId`'s profile has been read. Until then, their entry in the
+   * lists has an empty name and picture, which doesn't mean they have none.
+   * Read inside a render or `computed` to follow it.
+   */
+  hasProfile: (userId: string) => boolean;
+
+  /**
    * Re-reads friends and requests from the server. Profiles are only fetched
    * for people not seen yet unless `reloadProfiles` is set.
    */
@@ -736,6 +743,7 @@ export function createFriendsManager(
   return {
     friends,
     friendIds,
+    hasProfile: (userId) => profiles.value.has(userId),
     incomingRequests,
     outgoingRequests,
     isLoading,
