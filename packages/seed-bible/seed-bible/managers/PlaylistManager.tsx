@@ -76,7 +76,13 @@ import {
   LinkPreviewSchema,
 } from "./linkPreview";
 import { toShareableUrl } from "../app/publicLinks";
-import { isContentLibraryRecord, playlistMarker } from "./customContent/schema";
+import {
+  collectionPassagesSchema,
+  isContentLibraryRecord,
+  playlistMarker,
+} from "./customContent/schema";
+import { contentStoreFor } from "./customContent/osStore";
+import { saveCollection } from "./customContent/publish";
 
 export const VerseRefSchema = z.object({
   bookId: z.string(),
@@ -196,6 +202,11 @@ export const PlaylistSchema = z.object({
    * library's owner can open it. Only ever set on a library's playlist.
    */
   draft: z.boolean().optional(),
+  /**
+   * The passages Discover shows it beside once it's published. Only ever
+   * set on a library's playlist.
+   */
+  passages: collectionPassagesSchema,
   /**
    * The Custom Branding whose content library holds it (`recordName.id`), so
    * its share link opens in that Custom Branding. Only ever set on a
@@ -2000,19 +2011,33 @@ export function createPlaylistManager(
   };
 
   const savePlaylist = async (playlist: Playlist) => {
-    const result = await os.recordData(
+    const write = async () => {
+      const result = await os.recordData(
+        playlist.recordName,
+        playlist.id,
+        playlist,
+        {
+          marker: playlistMarker(playlist),
+        }
+      );
+      // A library's playlist is saved from its screen, which reports a
+      // refused write instead of showing it as saved.
+      if (isContentLibraryRecord(playlist.recordName) && !result.success) {
+        throw new Error(`Failed to save playlist: ${result.errorCode}`);
+      }
+    };
+    if (!isContentLibraryRecord(playlist.recordName)) {
+      await write();
+      return;
+    }
+    // Discover shows it beside its passages, so their chapters follow.
+    await saveCollection(
+      contentStoreFor(os),
       playlist.recordName,
       playlist.id,
       playlist,
-      {
-        marker: playlistMarker(playlist),
-      }
+      write
     );
-    // A library's playlist is saved from its screen, which reports a refused
-    // write instead of showing it as saved.
-    if (isContentLibraryRecord(playlist.recordName) && !result.success) {
-      throw new Error(`Failed to save playlist: ${result.errorCode}`);
-    }
   };
 
   const savePlayHistory = async (entry: PlaylistPlayHistory) => {

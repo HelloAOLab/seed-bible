@@ -9,6 +9,7 @@ import {
 import {
   ContentLibraryError,
   assertStored,
+  saveCollection,
   type ContentRecordStore,
 } from "./publish";
 import {
@@ -20,6 +21,7 @@ import {
   PUBLIC_READING_PLAN_METADATA_MARKER,
   playlistMarker,
   readingPlanMarkers,
+  type ContentPassage,
 } from "./schema";
 
 /**
@@ -125,6 +127,20 @@ export async function setLibraryPlaylistPublished(
   published: boolean,
   now = Date.now()
 ): Promise<Playlist> {
+  const { draft: _stored, ...rest } = await readPlaylist(store, recordName, id);
+  return writePlaylist(
+    store,
+    recordName,
+    { ...rest, ...(published ? {} : { draft: true }), updatedAtMs: now },
+    published ? "publish the playlist" : "unpublish the playlist"
+  );
+}
+
+async function readPlaylist(
+  store: ContentRecordStore,
+  recordName: string,
+  id: string
+): Promise<Playlist> {
   const parsed = PlaylistSchema.safeParse(
     await readEntry(store, recordName, id, "playlist")
   );
@@ -134,15 +150,26 @@ export async function setLibraryPlaylistPublished(
       "The playlist is invalid."
     );
   }
-  const { draft: _stored, ...rest } = parsed.data;
-  const playlist: Playlist = {
-    ...rest,
-    ...(published ? {} : { draft: true }),
-    updatedAtMs: now,
-  };
-  assertStored(
-    await store.recordData(recordName, id, playlist, playlistMarker(playlist)),
-    published ? "publish the playlist" : "unpublish the playlist"
+  return parsed.data;
+}
+
+/** Saves a library's playlist, and the chapters Discover shows it on. */
+async function writePlaylist(
+  store: ContentRecordStore,
+  recordName: string,
+  playlist: Playlist,
+  what: string
+): Promise<Playlist> {
+  await saveCollection(store, recordName, playlist.id, playlist, async () =>
+    assertStored(
+      await store.recordData(
+        recordName,
+        playlist.id,
+        playlist,
+        playlistMarker(playlist)
+      ),
+      what
+    )
   );
   return playlist;
 }
@@ -159,6 +186,35 @@ export async function setLibraryReadingPlanPublished(
   published: boolean,
   now = Date.now()
 ): Promise<ReadingPlanMetadata> {
+  const stored = await readReadingPlan(store, recordName, address);
+  const sessions = published
+    ? stored.sessions.filter((session) => session.readings.length > 0)
+    : stored.sessions;
+  if (published && (!stored.title?.trim() || sessions.length === 0)) {
+    throw new ContentLibraryError(
+      "reading_plan_incomplete",
+      "Give the plan a title and at least one reading before publishing it."
+    );
+  }
+  return writeReadingPlan(
+    store,
+    recordName,
+    {
+      ...stored,
+      status: published ? "complete" : "draft",
+      ...(published ? { publishedAtMs: stored.publishedAtMs ?? now } : {}),
+      sessions,
+      updatedAtMs: now,
+    },
+    published ? "publish the reading plan" : "unpublish the reading plan"
+  );
+}
+
+async function readReadingPlan(
+  store: ContentRecordStore,
+  recordName: string,
+  address: string
+): Promise<ReadingPlan> {
   const parsed = ReadingPlanSchema.safeParse(
     await readEntry(store, recordName, address, "reading plan")
   );
@@ -168,40 +224,93 @@ export async function setLibraryReadingPlanPublished(
       "The reading plan is invalid."
     );
   }
-  const sessions = published
-    ? parsed.data.sessions.filter((session) => session.readings.length > 0)
-    : parsed.data.sessions;
-  if (published && (!parsed.data.title?.trim() || sessions.length === 0)) {
-    throw new ContentLibraryError(
-      "reading_plan_incomplete",
-      "Give the plan a title and at least one reading before publishing it."
-    );
-  }
-  const plan: ReadingPlan = {
-    ...parsed.data,
-    status: published ? "complete" : "draft",
-    ...(published ? { publishedAtMs: parsed.data.publishedAtMs ?? now } : {}),
-    sessions,
-    updatedAtMs: now,
-  };
+  return parsed.data;
+}
+
+/**
+ * Saves a library's reading plan, and the chapters Discover shows it on.
+ * The plan first, then the metadata lists read, as the plan editor saves
+ * them: a failure between the two leaves the list behind, never ahead.
+ */
+async function writeReadingPlan(
+  store: ContentRecordStore,
+  recordName: string,
+  plan: ReadingPlan,
+  what: string
+): Promise<ReadingPlanMetadata> {
   const markers = readingPlanMarkers(plan);
-  // The plan first, then the metadata lists read, as the plan editor saves
-  // them: a failure between the two leaves the list behind, never ahead.
-  assertStored(
-    await store.recordData(recordName, address, plan, markers.plan),
-    published ? "publish the reading plan" : "unpublish the reading plan"
-  );
   const metadata = omit(plan, ["sessions"]);
-  assertStored(
-    await store.recordData(
-      recordName,
-      `${address}_metadata`,
-      metadata,
-      markers.metadata
-    ),
-    published ? "publish the reading plan" : "unpublish the reading plan"
+  await saveCollection(
+    store,
+    recordName,
+    `${plan.address}_metadata`,
+    metadata,
+    async () => {
+      assertStored(
+        await store.recordData(recordName, plan.address, plan, markers.plan),
+        what
+      );
+      assertStored(
+        await store.recordData(
+          recordName,
+          `${plan.address}_metadata`,
+          metadata,
+          markers.metadata
+        ),
+        what
+      );
+    }
   );
   return metadata;
+}
+
+/**
+ * Sets the passages Discover shows a library's playlist beside once it's
+ * published. An empty list shows it beside none.
+ */
+export async function setLibraryPlaylistPassages(
+  store: ContentRecordStore,
+  recordName: string,
+  id: string,
+  passages: readonly ContentPassage[],
+  now = Date.now()
+): Promise<Playlist> {
+  const { passages: _old, ...rest } = await readPlaylist(store, recordName, id);
+  return writePlaylist(
+    store,
+    recordName,
+    {
+      ...rest,
+      ...(passages.length > 0 ? { passages: [...passages] } : {}),
+      updatedAtMs: now,
+    },
+    "save the passages"
+  );
+}
+
+/** The same for a library's reading plan. */
+export async function setLibraryReadingPlanPassages(
+  store: ContentRecordStore,
+  recordName: string,
+  address: string,
+  passages: readonly ContentPassage[],
+  now = Date.now()
+): Promise<ReadingPlanMetadata> {
+  const { passages: _old, ...rest } = await readReadingPlan(
+    store,
+    recordName,
+    address
+  );
+  return writeReadingPlan(
+    store,
+    recordName,
+    {
+      ...rest,
+      ...(passages.length > 0 ? { passages: [...passages] } : {}),
+      updatedAtMs: now,
+    },
+    "save the passages"
+  );
 }
 
 async function eraseEntry(
@@ -216,12 +325,15 @@ async function eraseEntry(
   }
 }
 
+/** Erases a library's playlist, and takes it off Discover's chapters. */
 export async function deleteLibraryPlaylist(
   store: ContentRecordStore,
   recordName: string,
   id: string
 ): Promise<void> {
-  await eraseEntry(store, recordName, id, "playlist");
+  await saveCollection(store, recordName, id, null, () =>
+    eraseEntry(store, recordName, id, "playlist")
+  );
 }
 
 /** Erases the plan's metadata first, so no list shows a plan that's gone. */
@@ -230,6 +342,19 @@ export async function deleteLibraryReadingPlan(
   recordName: string,
   address: string
 ): Promise<void> {
-  await eraseEntry(store, recordName, `${address}_metadata`, "reading plan");
-  await eraseEntry(store, recordName, address, "reading plan");
+  await saveCollection(
+    store,
+    recordName,
+    `${address}_metadata`,
+    null,
+    async () => {
+      await eraseEntry(
+        store,
+        recordName,
+        `${address}_metadata`,
+        "reading plan"
+      );
+      await eraseEntry(store, recordName, address, "reading plan");
+    }
+  );
 }

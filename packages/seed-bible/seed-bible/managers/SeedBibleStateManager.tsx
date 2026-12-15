@@ -1185,6 +1185,15 @@ export function createSeedBibleState(
     discover,
     chats,
     uiLanguage: i18n.language,
+    openSharedPage: (kind, locator, title) =>
+      navigation.push(
+        buildSharedPagePath({
+          kind,
+          language: i18n.language.peek(),
+          locator,
+          title,
+        })
+      ),
     // Set at build time; without it bulk import is off and publishing
     // happens in the browser.
     importService:

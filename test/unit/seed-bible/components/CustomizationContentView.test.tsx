@@ -9,6 +9,7 @@ import type { ChatProvider } from "@packages/seed-bible/seed-bible/managers/Chat
 import {
   CONTENT_ITEM_MARKER,
   CONTENT_PLAYLIST_DRAFT_MARKER,
+  PUBLIC_PLAYLIST_MARKER,
   contentItemAddress,
   type ContentItem,
 } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
@@ -639,6 +640,93 @@ describe("CustomizationContentView", () => {
       expect(
         server.records.get(library)!.get("playlist_easter")!.markers
       ).toEqual(["publicRead:playlists"]);
+    });
+
+    it("shows a published playlist in Discover beside the passages it reads", async () => {
+      const server = fakeRecordsServer();
+      const { customContent, os } = await renderEditor(server);
+      await createLibrary();
+      const library = customContent.recordName.value!;
+      await os.recordData(
+        library,
+        "playlist_shepherd",
+        {
+          id: "playlist_shepherd",
+          recordName: library,
+          authorUserId: OWNER,
+          title: "The Good Shepherd",
+          description: null,
+          items: [
+            {
+              type: "bible-verse",
+              ref: { bookId: "JHN", chapter: 10, verse: 1, endVerse: 18 },
+            },
+          ],
+          createdAtMs: 1,
+          updatedAtMs: 1,
+        },
+        { marker: PUBLIC_PLAYLIST_MARKER }
+      );
+      await act(() => customContent.reloadCollections());
+
+      await click(button("Show it in Discover beside passages"));
+      await click(button("Use the passages it reads"));
+      expect(container.textContent).toContain("Shows on: John 10:1-18");
+      await click(button("Save"));
+      await waitForCondition(() =>
+        container.textContent!.includes("In Discover beside John 10:1-18")
+      );
+
+      const chapter = server.records
+        .get(library)!
+        .get(contentChapterAddress("JHN", 10))!.data as {
+        entries: { title: string; collection?: unknown }[];
+      };
+      expect(chapter.entries).toEqual([
+        expect.objectContaining({
+          title: "The Good Shepherd",
+          collection: {
+            kind: "playlist",
+            locator: `${library}.playlist_shepherd`,
+          },
+        }),
+      ]);
+    });
+
+    it("won't save a passage it doesn't recognize for Discover", async () => {
+      const server = fakeRecordsServer();
+      const { customContent, os } = await renderEditor(server);
+      await createLibrary();
+      const library = customContent.recordName.value!;
+      await os.recordData(
+        library,
+        "playlist_x",
+        {
+          id: "playlist_x",
+          recordName: library,
+          authorUserId: OWNER,
+          title: "Holy Week",
+          description: null,
+          items: [],
+          draft: true,
+          createdAtMs: 1,
+          updatedAtMs: 1,
+        },
+        { marker: CONTENT_PLAYLIST_DRAFT_MARKER }
+      );
+      await act(() => customContent.reloadCollections());
+
+      await click(button("Show it in Discover beside passages"));
+      await type("Passages to show it beside in Discover", "John 99");
+      expect(container.textContent).toContain(
+        "Not a passage we recognize: John 99"
+      );
+      expect(button("Save").disabled).toBe(true);
+
+      await type("Passages to show it beside in Discover", "Psalm 23");
+      expect(container.textContent).toContain(
+        "Shows on Psalms 23 once it's published."
+      );
     });
   });
 

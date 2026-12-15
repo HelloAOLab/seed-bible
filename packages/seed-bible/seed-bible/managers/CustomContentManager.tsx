@@ -8,7 +8,9 @@ import type {
 } from "./DiscoverManager";
 import type { Translation, TranslationBook } from "./FreeUseBibleAPI";
 import type { LoginManager } from "./LoginManager";
+import i18n from "i18next";
 import type { CasualOSManager } from "./OsManager";
+import { contentStoreFor } from "./customContent/osStore";
 import type { ChatProvider, ChatsManager } from "./ChatsManager";
 import type { ContentClassificationResult } from "./customContent/classify";
 import type { Playlist } from "./PlaylistManager";
@@ -18,7 +20,9 @@ import {
   deleteLibraryPlaylist,
   deleteLibraryReadingPlan,
   loadLibraryCollections,
+  setLibraryPlaylistPassages,
   setLibraryPlaylistPublished,
+  setLibraryReadingPlanPassages,
   setLibraryReadingPlanPublished,
 } from "./customContent/libraryCollections";
 import {
@@ -58,7 +62,6 @@ import {
   publishChapters,
   readChapterIndex,
   readLibraryManifest,
-  type ContentRecordStore,
 } from "./customContent/publish";
 import {
   CONTENT_CHAPTER_INDEX_ADDRESS,
@@ -81,6 +84,8 @@ import {
   type ContentCategory,
   type ContentChapterEntry,
   type ContentChapterIndex,
+  type ContentCollectionRef,
+  type ContentPassage,
   type ContentItem,
   type ContentItemFilter,
   type ContentItemMetadata,
@@ -386,6 +391,18 @@ export interface CustomContentManager {
     published: boolean
   ) => Promise<void>;
   deleteReadingPlan: (address: string) => Promise<void>;
+  /**
+   * Sets the passages Discover shows a playlist or reading plan beside once
+   * it's published; an empty list takes it off Discover.
+   */
+  setPlaylistPassages: (
+    id: string,
+    passages: readonly ContentPassage[]
+  ) => Promise<void>;
+  setReadingPlanPassages: (
+    address: string,
+    passages: readonly ContentPassage[]
+  ) => Promise<void>;
 
   /** Chat providers that can suggest categories and passages (they implement `classifyContent`). */
   classifierProviders: ReadonlySignal<readonly ChatProvider[]>;
@@ -479,34 +496,16 @@ export function customContentTypeId(
 /** Where items with no category, or a deleted one, are listed. */
 export const UNCATEGORIZED_ID = "other";
 
-/** The SDK's data calls, in the shape the shared publishing code expects. */
-function storeFor(os: CasualOSManager): ContentRecordStore {
-  const result = (value: {
-    success: boolean;
-    errorCode?: unknown;
-    errorMessage?: unknown;
-    data?: unknown;
-  }) =>
-    value.success
-      ? { success: true as const, data: value.data }
-      : {
-          success: false as const,
-          errorCode: String(value.errorCode ?? "server_error"),
-          errorMessage:
-            typeof value.errorMessage === "string"
-              ? value.errorMessage
-              : undefined,
-        };
-  return {
-    getData: async (record, address) =>
-      result(await os.getData(record, address)),
-    recordData: async (record, address, data, marker) =>
-      result(await os.recordData(record, address, data, { marker })),
-    eraseData: async (record, address) =>
-      result(await os.eraseData(record, address)),
-    listByMarker: async (record, marker) =>
-      (await os.listAllDataByMarker(record, marker)).items,
-  };
+/**
+ * Where the library's playlists and reading plans are listed in Discover.
+ * Category ids are generated, so this one can't clash with any.
+ */
+export const COLLECTIONS_ID = "collections";
+
+function collectionFallbackTitle(kind: ContentCollectionRef["kind"]): string {
+  return kind === "playlist"
+    ? i18n.t("untitled-playlist", { defaultValue: "Untitled playlist" })
+    : i18n.t("untitled-reading-plan", { defaultValue: "Untitled plan" });
 }
 
 export function createCustomContentManager(deps: {
@@ -532,12 +531,21 @@ export function createCustomContentManager(deps: {
    * matches neither this nor the Bible translation being read.
    */
   uiLanguage?: ReadonlySignal<string>;
+  /**
+   * Opens a playlist's or reading plan's page in Seed Bible, for the
+   * library's ones Discover shows. Without it they aren't shown there.
+   */
+  openSharedPage?: (
+    kind: ContentCollectionRef["kind"],
+    locator: string,
+    title: string
+  ) => void;
   importPollMs?: number;
 }): CustomContentManager {
   const { os, login, customizations, discover, chats } = deps;
   const importService = deps.importService ?? null;
   const importPollMs = deps.importPollMs ?? DEFAULT_IMPORT_POLL_MS;
-  const store = storeFor(os);
+  const store = contentStoreFor(os);
 
   const recordName = signal<string | null>(null);
   const status = signal<ContentLibraryStatus>("closed");
@@ -986,23 +994,60 @@ export function createCustomContentManager(deps: {
     }
   };
 
-  const setPlaylistPublished = async (
-    id: string,
-    published: boolean
-  ): Promise<void> => {
-    const { record } = requireOpen();
-    const saved = await setLibraryPlaylistPublished(
-      store,
-      record,
-      id,
-      published
-    );
-    if (recordName.value === record) {
-      playlists.value = playlists.value.map((p) =>
-        p.id === id ? withLibraryLocator(saved) : p
-      );
+  /**
+   * After a playlist or reading plan changes how Discover shows it: the
+   * owner's own Discover and the library's coverage catch up.
+   */
+  const collectionShownChanged = async (record: string): Promise<void> => {
+    publishedVersion.value++;
+    try {
+      const index = await readChapterIndex(store, record);
+      if (recordName.value === record) {
+        chapterIndex.value = index;
+      }
+    } catch (error) {
+      console.warn("Could not reload the library's chapter index", error);
     }
   };
+
+  const updatePlaylist = async (
+    change: (record: string) => Promise<Playlist>
+  ): Promise<void> => {
+    const { record } = requireOpen();
+    const saved = await change(record);
+    if (recordName.value === record) {
+      playlists.value = playlists.value.map((p) =>
+        p.id === saved.id ? withLibraryLocator(saved) : p
+      );
+    }
+    await collectionShownChanged(record);
+  };
+
+  const updateReadingPlan = async (
+    change: (record: string) => Promise<ReadingPlanMetadata>
+  ): Promise<void> => {
+    const { record } = requireOpen();
+    const saved = await change(record);
+    if (recordName.value === record) {
+      readingPlans.value = readingPlans.value.map((p) =>
+        p.address === saved.address ? withLibraryLocator(saved) : p
+      );
+    }
+    await collectionShownChanged(record);
+  };
+
+  const setPlaylistPublished = (id: string, published: boolean) =>
+    updatePlaylist((record) =>
+      setLibraryPlaylistPublished(store, record, id, published)
+    );
+
+  const setPlaylistPassages = (
+    id: string,
+    passages: readonly ContentPassage[]
+  ) =>
+    updatePlaylist((record) =>
+      setLibraryPlaylistPassages(store, record, id, passages)
+    );
 
   const deletePlaylist = async (id: string): Promise<void> => {
     const { record } = requireOpen();
@@ -1010,25 +1055,21 @@ export function createCustomContentManager(deps: {
     if (recordName.value === record) {
       playlists.value = playlists.value.filter((p) => p.id !== id);
     }
+    await collectionShownChanged(record);
   };
 
-  const setReadingPlanPublished = async (
-    address: string,
-    published: boolean
-  ): Promise<void> => {
-    const { record } = requireOpen();
-    const saved = await setLibraryReadingPlanPublished(
-      store,
-      record,
-      address,
-      published
+  const setReadingPlanPublished = (address: string, published: boolean) =>
+    updateReadingPlan((record) =>
+      setLibraryReadingPlanPublished(store, record, address, published)
     );
-    if (recordName.value === record) {
-      readingPlans.value = readingPlans.value.map((p) =>
-        p.address === address ? withLibraryLocator(saved) : p
-      );
-    }
-  };
+
+  const setReadingPlanPassages = (
+    address: string,
+    passages: readonly ContentPassage[]
+  ) =>
+    updateReadingPlan((record) =>
+      setLibraryReadingPlanPassages(store, record, address, passages)
+    );
 
   const deleteReadingPlan = async (address: string): Promise<void> => {
     const { record } = requireOpen();
@@ -1038,6 +1079,7 @@ export function createCustomContentManager(deps: {
         (p) => p.address !== address
       );
     }
+    await collectionShownChanged(record);
   };
 
   // Signing out (or in as someone else) closes the library, so the last
@@ -2559,7 +2601,16 @@ export function createCustomContentManager(deps: {
         title: { key: "custom-content-other", defaultValue: "Other" },
         priority: 100 + library.categories.length,
       }),
+      discover.registerContentType({
+        id: customContentTypeId(record, COLLECTIONS_ID),
+        title: {
+          key: "custom-content-collections",
+          defaultValue: "Playlists & reading plans",
+        },
+        priority: 100 + library.categories.length + 1,
+      }),
     ];
+    const openSharedPage = deps.openSharedPage;
 
     const provider: DiscoverProvider = {
       id: `custom-content:${record}`,
@@ -2587,8 +2638,28 @@ export function createCustomContentManager(deps: {
         const entries = pages
           .flat()
           .filter((entry) => !seen.has(entry.itemId) && seen.add(entry.itemId))
-          .filter((entry) => isShownToReader(entry, reader));
+          .filter((entry) => isShownToReader(entry, reader))
+          .filter((entry) => !entry.collection || openSharedPage);
         return entries.map((entry): DiscoverContentResult => {
+          const collection = entry.collection;
+          if (collection && openSharedPage) {
+            return {
+              type: "content",
+              contentType: customContentTypeId(record, COLLECTIONS_ID),
+              verses: entry.verses.length > 0 ? entry.verses : undefined,
+              title: entry.title || collectionFallbackTitle(collection.kind),
+              description: entry.description,
+              reference: entry.reference,
+              author: entry.author,
+              image: entry.image,
+              onClick: () =>
+                openSharedPage(
+                  collection.kind,
+                  collection.locator,
+                  entry.title
+                ),
+            };
+          }
           const primary = entry.categoryIds.find((id) => known.has(id));
           return {
             type: "content",
@@ -2694,6 +2765,8 @@ export function createCustomContentManager(deps: {
     deletePlaylist,
     setReadingPlanPublished,
     deleteReadingPlan,
+    setPlaylistPassages,
+    setReadingPlanPassages,
     findFeed,
     addFeed,
     updateFeed,

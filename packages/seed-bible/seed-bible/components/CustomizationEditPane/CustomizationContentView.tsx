@@ -800,7 +800,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
               <SuggestedCategories state={state} run={run} />
             </>
           )}
-          <LibraryCollectionsList state={state} run={run} />
+          <LibraryCollectionsList state={state} run={run} books={books} />
           <div className="sb-ccl-items">
             {items.length > 0 && hasCollections && (
               <h4 className="sb-ccl-list-heading">

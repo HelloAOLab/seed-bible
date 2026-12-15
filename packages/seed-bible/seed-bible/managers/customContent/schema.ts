@@ -240,6 +240,38 @@ export const contentReferenceSchema = z.object({
 
 export type ContentReference = z.infer<typeof contentReferenceSchema>;
 
+/** A passage something is about, as the owner gave it. */
+export const contentPassageSchema = contentReferenceSchema.pick({
+  book: true,
+  chapter: true,
+  endChapter: true,
+  verse: true,
+  endVerse: true,
+});
+
+export type ContentPassage = z.infer<typeof contentPassageSchema>;
+
+/** Most passages one playlist or reading plan can be shown beside. */
+export const MAX_COLLECTION_PASSAGES = 50;
+
+/**
+ * The passages a library's playlist or reading plan is shown beside in
+ * Discover, once it's published. Absent: none.
+ */
+export const collectionPassagesSchema = z
+  .array(contentPassageSchema)
+  .max(MAX_COLLECTION_PASSAGES)
+  .optional();
+
+/** Which of a library's playlists or reading plans a chapter entry is. */
+export const contentCollectionRefSchema = z.object({
+  kind: z.enum(["playlist", "readingPlan"]),
+  /** Its `recordName.id` locator, as its page's address has it. */
+  locator: z.string().min(1),
+});
+
+export type ContentCollectionRef = z.infer<typeof contentCollectionRefSchema>;
+
 /**
  * `draft` is an item the owner hasn't published. The others belong to
  * automatic imports: `pending` while it's being fetched and classified,
@@ -355,6 +387,12 @@ export const contentChapterEntrySchema = z.object({
    * (see `isShownToReader`) rather than reject the chapter it's in.
    */
   filter: z.string().optional(),
+  /**
+   * Set when the entry is one of the library's playlists or reading plans,
+   * which Discover opens in Seed Bible rather than as a link. `url` is its
+   * page then, for copies of the app from before these were shown.
+   */
+  collection: contentCollectionRefSchema.optional(),
   /** The verses of this chapter the item covers. Empty means the whole chapter. */
   verses: z.array(z.number().int().positive()),
   /** Clipped to this chapter: Discover drops results whose reference is another chapter. */

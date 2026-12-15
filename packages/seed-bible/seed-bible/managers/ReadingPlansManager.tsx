@@ -41,9 +41,12 @@ import {
 import { createLinkPreviewLoader } from "./linkPreview";
 import { toShareableUrl } from "../app/publicLinks";
 import {
+  collectionPassagesSchema,
   isContentLibraryRecord,
   readingPlanMarkers,
 } from "./customContent/schema";
+import { contentStoreFor } from "./customContent/osStore";
+import { saveCollection } from "./customContent/publish";
 
 // ---------------------------------------------------------------------------
 // Cadence
@@ -157,6 +160,11 @@ export const ReadingPlanMetadataSchema = z.object({
    * library's plan.
    */
   customizationLocator: z.string().optional(),
+  /**
+   * The passages Discover shows it beside once it's published. Only ever
+   * set on a library's plan.
+   */
+  passages: collectionPassagesSchema,
   schemaVersion: z.number().int().default(1),
   createdAtMs: z.number().positive(),
   updatedAtMs: z.number().positive(),
@@ -1717,6 +1725,22 @@ export function createReadingPlansManager(
   // the list may briefly describe the previous version, but it can't advertise
   // a plan (say, as "complete") that the content record doesn't back up.
   const saveReadingPlan = async (plan: ReadingPlan) => {
+    if (!isContentLibraryRecord(plan.recordName)) {
+      await writeReadingPlan(plan);
+      return;
+    }
+    // Discover shows a library's plan beside its passages, so their
+    // chapters follow.
+    await saveCollection(
+      contentStoreFor(os),
+      plan.recordName,
+      `${plan.address}_metadata`,
+      omit(plan, ["sessions"]),
+      () => writeReadingPlan(plan)
+    );
+  };
+
+  const writeReadingPlan = async (plan: ReadingPlan) => {
     const metadata = omit(plan, ["sessions"]);
     const markers = readingPlanMarkers(plan);
     const results = [
