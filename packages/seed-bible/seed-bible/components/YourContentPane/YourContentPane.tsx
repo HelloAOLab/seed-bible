@@ -1383,6 +1383,13 @@ export function YourContentPane(props: YourContentScreenProps) {
         defaultValue: "Nothing matches that search.",
       });
     }
+    // The account wasn't read, so "you make will show up here" would tell
+    // someone with content in it that they have none.
+    if (userId && source !== "account") {
+      return t("your-content-empty-account-not-on-device", {
+        defaultValue: "Nothing from your account is saved on this device yet.",
+      });
+    }
     switch (filter) {
       case "annotations":
         return t("your-content-empty-annotations", {

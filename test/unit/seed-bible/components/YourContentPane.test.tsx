@@ -1953,6 +1953,58 @@ describe("YourContentPane", () => {
     expect(options).toContain("bookmarks");
   });
 
+  describe("signed in, with the account not read and nothing on this device", () => {
+    const emptyStatus = () =>
+      container.querySelector(".sb-content-status")?.textContent;
+
+    it("says nothing from the account is here, not that the user has made nothing", async () => {
+      const { state } = createState({ source: "device" });
+      renderPane(state);
+      await act(async () => {});
+
+      expect(emptyStatus()).toBe(
+        "Nothing from your account is saved on this device yet."
+      );
+      expect(container.textContent).not.toContain("will show up here");
+    });
+
+    it("says the same on a single section", async () => {
+      const { state, filter } = createState({ source: "device" });
+      renderPane(state);
+      await act(async () => {});
+
+      act(() => {
+        filter.value = "playlists";
+      });
+
+      expect(emptyStatus()).toBe(
+        "Nothing from your account is saved on this device yet."
+      );
+    });
+
+    it("says the same when online but the account couldn't be reached", async () => {
+      const { state } = createState({ source: "device-unreachable" });
+      renderPane(state);
+      await act(async () => {});
+
+      expect(emptyStatus()).toBe(
+        "Nothing from your account is saved on this device yet."
+      );
+    });
+
+    it("still says a search matched nothing", async () => {
+      const { state, query } = createState({ source: "device" });
+      renderPane(state);
+      await act(async () => {});
+
+      act(() => {
+        query.value = "psalm";
+      });
+
+      expect(emptyStatus()).toBe("Nothing matches that search.");
+    });
+  });
+
   describe("online, with the account unreachable", () => {
     const retryButton = () =>
       container.querySelector<HTMLButtonElement>(".sb-content-device-retry");
