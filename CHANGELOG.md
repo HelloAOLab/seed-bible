@@ -8,7 +8,7 @@
   - Add the church's own sections: an announcement (with an optional button and the days it shows), recent sermons and videos from the content library, and a featured reading plan with each person's progress.
   - The church's sections sit together under a heading ("From {name}" unless you write one), which visitors can fold away; visitors can also dismiss an announcement.
   - First-time visitors see the church's sections under the Welcome screen.
- 
+
 ### 🔧 Changed
 
 ### 🐛 Fixed
