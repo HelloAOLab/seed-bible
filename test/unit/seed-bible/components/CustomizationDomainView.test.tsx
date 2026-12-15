@@ -347,6 +347,49 @@ describe("CustomizationDomainView", () => {
     expect(view.saved().customDomain).toBeUndefined();
   });
 
+  it("walks through the chosen DNS provider's steps while waiting, with the names to type", async () => {
+    const view = await renderDomain(makeCustomization({ studioId: STUDIO }));
+    cleanup = view.cleanup;
+    await view.typeDomain("bible.grace.test");
+    await view.submit();
+    const select = view.container.querySelector<HTMLSelectElement>(
+      "#sb-customization-dns-provider"
+    )!;
+    const steps = () =>
+      Array.from(
+        view.container.querySelectorAll(".sb-cz-domain-guide-steps li")
+      ).map((li) => li.textContent);
+
+    expect(steps()).toEqual([]);
+
+    await act(async () => {
+      select.value = "cloudflare";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    // Names as Cloudflare wants them typed: without the domain on the end.
+    expect(steps().join(" ")).toContain('"_casualos-verification.bible"');
+    expect(steps().join(" ")).toContain(
+      `"bible", and for Target enter "${TARGET}"`
+    );
+    expect(steps().join(" ")).toContain("DNS only");
+    expect(
+      view.container.querySelector<HTMLAnchorElement>(
+        ".sb-cz-domain-guide-link"
+      )?.href
+    ).toBe("https://dash.cloudflare.com/");
+
+    await act(async () => {
+      select.value = "route53";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(steps().join(" ")).toContain("inside double quotes");
+
+    // Once live, there's nothing left to add.
+    view.fake.txtInPlace.add("bible.grace.test");
+    await view.click(view.buttonNamed("refreshCheck now"));
+    expect(view.container.querySelector(".sb-cz-domain-guide")).toBeNull();
+  });
+
   it("says so when the plan doesn't include a domain", async () => {
     const view = await renderDomain(makeCustomization({ studioId: STUDIO }));
     cleanup = view.cleanup;

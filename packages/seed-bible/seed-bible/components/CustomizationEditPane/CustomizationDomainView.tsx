@@ -15,6 +15,7 @@ import { Button } from "../Button/Button";
 import { TextInput } from "../TextField/TextField";
 import { CopyButton } from "../FriendsPane/friendActions";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
+import { DnsProviderGuide } from "./DnsProviderGuide";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -458,7 +459,13 @@ function DomainStatus(props: {
           <DnsRecordList state={state} records={setup.records} />
         </details>
       ) : (
-        <DnsRecordList state={state} records={setup.records} />
+        <>
+          <DnsRecordList state={state} records={setup.records} />
+          <DnsProviderGuide
+            domainName={setup.domainName}
+            records={setup.records}
+          />
+        </>
       )}
 
       {checkError.value && (
