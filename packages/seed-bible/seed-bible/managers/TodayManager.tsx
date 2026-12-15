@@ -9,10 +9,7 @@ import type {
 } from "./DiscoverManager";
 import type { BibleDataManager } from "./BibleDataManager";
 import type { ReaderTab } from "./TabsManager";
-import {
-  findReusableTab,
-  showReusedTab,
-} from "../components/Tabs/openReaderLocation";
+import { findReusableTab, showReusedTab } from "./readerTabReuse";
 import type { SeedBibleState } from "./SeedBibleStateManager";
 import {
   getReadingHistoryEvents,
@@ -566,7 +563,11 @@ export interface TodayPassageTarget {
   bookId: string;
   chapter: number;
   verse?: number;
-  /** Defaults to the reader's default translation when omitted. */
+  /**
+   * Left out, an open tab on the chapter is reused in whatever translation it
+   * is in (one in the reader's default translation first), and a new tab
+   * opens in the default translation.
+   */
   translationId?: string;
 }
 
@@ -584,27 +585,32 @@ export interface TodayPassageTarget {
 export function openTodayPassage(
   state: SeedBibleState,
   today: TodayManager,
-  { bookId, chapter, verse, translationId }: TodayPassageTarget
+  target: TodayPassageTarget
 ): ReaderTab {
+  return showTodayPassage(state, today, target).tab;
+}
+
+function showTodayPassage(
+  state: SeedBibleState,
+  today: TodayManager,
+  { bookId, chapter, verse, translationId }: TodayPassageTarget
+): { tab: ReaderTab; reused: boolean } {
   // First, so leaving Today pushes a history entry that selecting the new tab
   // below then rewrites in place: Back returns to Today instead of skipping it.
   today.close();
-  const resolvedTranslationId = translationId ?? today.getDefaultTranslation();
-  const location =
-    resolvedTranslationId === undefined
-      ? undefined
-      : {
-          translationId: resolvedTranslationId,
-          bookId,
-          chapterNumber: chapter,
-        };
-  const existing = location && findReusableTab(state.tabs.tabs.value, location);
+  const defaultTranslationId = today.getDefaultTranslation();
+  const existing = findReusableTab(state, {
+    translationId,
+    preferredTranslationId: defaultTranslationId,
+    bookId,
+    chapterNumber: chapter,
+  });
   const tab =
     existing ??
     state.tabs.addTab(undefined, {
       initialBookId: bookId,
       initialChapterNumber: chapter,
-      initialTranslationId: resolvedTranslationId,
+      initialTranslationId: translationId ?? defaultTranslationId,
       scrollToVerse: verse,
     });
   // `scrollToVerse` only scrolls; the highlight is a separate decoration
@@ -616,16 +622,16 @@ export function openTodayPassage(
       removeAfterMs: 3000,
     });
   }
-  if (existing && location) {
-    showReusedTab(state, existing, location, verse);
-    return tab;
+  if (existing) {
+    showReusedTab(state, existing, verse);
+    return { tab, reused: true };
   }
   const slotId = state.tabsLayout.selectedSlotId.value;
   if (slotId) {
     state.tabsLayout.openTabInSlot(slotId, tab.id);
   }
   state.app.selectTab(tab.id);
-  return tab;
+  return { tab, reused: false };
 }
 
 /**
@@ -640,7 +646,7 @@ export function openTodayAnnotationThread(
 ): void {
   const { bookId, chapterNumber } = annotation;
   const verseNumber = annotationVerseNumbers(annotation)[0];
-  const tab = openTodayPassage(state, today, {
+  const { tab, reused } = showTodayPassage(state, today, {
     bookId,
     chapter: chapterNumber,
     verse: verseNumber,
@@ -651,7 +657,11 @@ export function openTodayAnnotationThread(
     true
   );
   if (state.settings.settings.value.discoveredContent.showContent) {
-    tab.readingState.discoverContentPanelInline.value = true;
+    // Only on a tab opened for the note: a reader's own tab keeps the panel
+    // the way they left it.
+    if (!reused) {
+      tab.readingState.discoverContentPanelInline.value = true;
+    }
   } else if (state.discover.view.peek() !== "create_annotation") {
     // Switching away from the note editor would throw away what's being
     // written. The thread is still unfolded and targeted, so it shows once
