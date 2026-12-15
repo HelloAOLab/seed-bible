@@ -376,24 +376,32 @@ export function getTutorialStepTranslationKeys(node: Node): string[] {
   return keys;
 }
 
+/**
+ * Whether the file has an `import ... from` or `export ... from`
+ * `"seed-bible/extensions"`, the test `isSandboxedExtensionDir` in
+ * `script/lib/vite-plugin-extensions.ts` makes. A side-effect-only
+ * `import "seed-bible/extensions"` doesn't count there, so it mustn't here:
+ * the build would give that extension the app's strings, and filing its calls
+ * elsewhere could get live app keys deleted from en.json.
+ */
 function importsSandboxSdk(sourceFile: SourceFile): boolean {
-  return [
-    ...sourceFile.getImportDeclarations(),
-    ...sourceFile.getExportDeclarations(),
-  ].some(
-    (declaration) =>
-      declaration.getModuleSpecifierValue() === "seed-bible/extensions"
+  return (
+    sourceFile
+      .getImportDeclarations()
+      .some(
+        (declaration) =>
+          declaration.getModuleSpecifierValue() === "seed-bible/extensions" &&
+          declaration.getImportClause() !== undefined
+      ) ||
+    sourceFile
+      .getExportDeclarations()
+      .some(
+        (declaration) =>
+          declaration.getModuleSpecifierValue() === "seed-bible/extensions"
+      )
   );
 }
 
-/**
- * Returns a lookup from a source file to the id of the sandboxed extension it
- * belongs to: the `id` in the nearest `extension.json` above it, when that
- * extension is written against `seed-bible/extensions` (the same test
- * `isSandboxedExtensionDir` in `script/lib/vite-plugin-extensions.ts` makes).
- * Built-in extensions get the app's own i18next, so their calls read the
- * app's strings and aren't given a namespace here.
- */
 /**
  * A manifest that won't parse gives no id, so its extension's calls count as
  * the app's, rather than stopping every i18n lint rule.
@@ -424,6 +432,27 @@ export function getSourceFileGlob(
   return `${projectRoot.split(pathApi.sep).join("/")}/packages/**/*.ts{,x}`;
 }
 
+/**
+ * Whether `dir` is `root` or inside it. `path.relative` evens out `/` against
+ * `\`: ts-morph writes Windows paths with `/`, while the root ESLint passes
+ * in uses `\`.
+ */
+function isWithin(root: string, dir: string): boolean {
+  const relative = path.relative(root, dir);
+  return (
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  );
+}
+
+/**
+ * Returns a lookup from a source file to the id of the sandboxed extension it
+ * belongs to: the `id` in the nearest `extension.json` above it, inside
+ * `projectRoot`, when that extension imports from `seed-bible/extensions`.
+ * Built-in extensions get the app's own i18next, so their calls read the
+ * app's strings and aren't given a namespace here.
+ */
 function createSandboxExtensionIdFinder(
   projectRoot: string,
   sourceFiles: SourceFile[]
@@ -435,11 +464,13 @@ function createSandboxExtensionIdFinder(
       return cached;
     }
     const parent = path.dirname(dir);
-    const found = fs.existsSync(path.join(dir, "extension.json"))
-      ? dir
-      : dir === projectRoot || parent === dir
-        ? null
-        : findExtensionDir(parent);
+    const found = !isWithin(projectRoot, dir)
+      ? null
+      : fs.existsSync(path.join(dir, "extension.json"))
+        ? dir
+        : parent === dir
+          ? null
+          : findExtensionDir(parent);
     extensionDirs.set(dir, found);
     return found;
   };

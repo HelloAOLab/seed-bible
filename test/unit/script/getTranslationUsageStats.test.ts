@@ -354,6 +354,40 @@ describe("getTranslationUsageStats", () => {
       "close",
     ]);
   });
+
+  // The build only sandboxes an extension with an `import ... from` the SDK.
+  it("counts keys as the app's when the SDK is only imported for side effects", () => {
+    write("packages/builtin/extension.json", JSON.stringify({ id: "bi" }));
+    write(
+      "packages/builtin/init.tsx",
+      `import "seed-bible/extensions";
+       export const init = (state: any) => state.i18n.t("close");`
+    );
+
+    expect(getTranslationUsageStats(root).uniqueTranslationKeys).toEqual([
+      "close",
+    ]);
+  });
+
+  it("ignores an extension.json above the project folder", () => {
+    write("extension.json", JSON.stringify({ id: "outside" }));
+    write(
+      "project/tsconfig.json",
+      JSON.stringify({
+        compilerOptions: { strict: true },
+        include: ["packages"],
+      })
+    );
+    write(
+      "project/packages/app/main.ts",
+      `import { defineExtension } from "seed-bible/extensions";
+       export default defineExtension((sb: any) => sb.i18n.t("close"));`
+    );
+
+    expect(
+      getTranslationUsageStats(path.join(root, "project")).uniqueTranslationKeys
+    ).toEqual(["close"]);
+  });
 });
 
 function extractTitleKeys(source: string): string[] {
