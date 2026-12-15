@@ -2307,6 +2307,13 @@ interface ChapterContentProps {
    * embed so the page does not show highlights the visitor does not have.
    */
   hideHighlights?: boolean;
+  /**
+   * Leave out the reader's saved highlights while the page is still the
+   * server's. They come from the device or the account, which the server
+   * never sees, so drawing them during hydration would put them on elements
+   * the server rendered without them, where Preact doesn't add them.
+   */
+  hideSavedHighlights?: boolean;
 }
 
 /**
@@ -2509,6 +2516,7 @@ function ChapterContent(props: ChapterContentProps) {
     prefersReducedMotionValue,
     highlightAuthors,
     hideHighlights = false,
+    hideSavedHighlights = false,
     selectedVerseEl,
   } = props;
 
@@ -3434,7 +3442,7 @@ function ChapterContent(props: ChapterContentProps) {
         },
         selectedVerses.value,
         (noteId) => selectFootnote(noteId),
-        highlights.value.highlights,
+        hideSavedHighlights ? [] : highlights.value.highlights,
         decorations.value,
         chapterAnnotations,
         scriptureElements,
@@ -3575,6 +3583,8 @@ export function BibleReader(props: BibleReaderProps) {
   const mobileHeaderHidden = !isMinimalEmbed && !!mobileChrome?.isScrolled;
   const isCompactReader =
     state?.app.isCompactReader?.value ?? state?.app.isMobile.value ?? false;
+  // Without app state there's no server render to hydrate onto.
+  const hideSavedHighlights = !(state?.app.hydrated?.value ?? true);
 
   // Where the other people in this session are (#1692). Only participants
   // reading the same chapter can be placed against verses on this page, and
@@ -4226,6 +4236,7 @@ export function BibleReader(props: BibleReaderProps) {
       scriptureElements,
       isMobile: isCompactReader,
       hideHighlights: isMinimalEmbed,
+      hideSavedHighlights,
       verseSelectionEffects:
         state?.settings.settings.value.verseSelectionEffects ?? "default",
       prefersReducedMotionValue,
@@ -4533,6 +4544,7 @@ export function BibleReader(props: BibleReaderProps) {
                 decorations={decorations}
                 annotations={state?.annotations}
                 hideHighlights={isMinimalEmbed}
+                hideSavedHighlights={hideSavedHighlights}
                 friends={state?.friends}
                 selectVerse={selectVerse}
                 selectFootnote={selectFootnote}

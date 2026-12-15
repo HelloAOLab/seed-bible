@@ -440,6 +440,15 @@ export interface AppState {
   hydrateFromStorage: () => void;
 
   /**
+   * True once {@link hydrateFromStorage} has run, which is after the client's
+   * first commit. Anything the server can't know about (it has no device
+   * storage and no signed-in user) has to stay out of the markup until then:
+   * Preact's hydration doesn't add attributes the server's HTML lacks, so a
+   * difference in that first render is never painted.
+   */
+  hydrated: ReadonlySignal<boolean>;
+
+  /**
    * Whether the app uses its mobile layout: the window is at or below the
    * mobile breakpoint (480px), or the device is a phone, held either way (see
    * `isMobileViewport` in `app/viewport.ts`).
@@ -4475,6 +4484,7 @@ export function createSeedBibleState(
       viewportHeight,
       applyViewport,
       hydrateFromStorage,
+      hydrated: tabsRestored,
       isMobile,
       isMinimalEmbed,
       isCompactReader,
