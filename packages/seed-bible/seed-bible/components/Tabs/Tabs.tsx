@@ -95,6 +95,7 @@ import {
   BookmarkStackIcon,
   BookmarksPanel,
   bookmarkButtonLabel,
+  DASHED_OUTLINE_OPACITY,
   DASHED_OUTLINE_STROKE,
 } from "../Bookmarks/Bookmarks";
 import { CloseButton } from "../CloseButton/CloseButton";
@@ -1278,15 +1279,17 @@ export function SaveStarIcon(props: {
   const size = props.size ?? 22;
   // `pathLength` makes each of the star's ten edges 2 units long, so the
   // offset puts a dash on every point and inner corner and halfway along each
-  // edge. The dash ends stay flat and the line thin for the same reasons as
-  // the bookmark's (`dashedOutlinePaint` in Bookmarks.tsx).
+  // edge. The dash ends stay flat, and the line's width and strength match,
+  // for the same reasons as the bookmark's (`dashedOutlinePaint` and
+  // `DASHED_OUTLINE_OPACITY` in Bookmarks.tsx).
   const dash =
     props.dashedWhenEmpty && !props.isSaved
       ? {
           "stroke-width": DASHED_OUTLINE_STROKE,
+          "stroke-opacity": DASHED_OUTLINE_OPACITY,
           pathLength: 20,
-          "stroke-dasharray": "0.7 0.3",
-          "stroke-dashoffset": 0.35,
+          "stroke-dasharray": "0.65 0.35",
+          "stroke-dashoffset": 0.325,
         }
       : {};
   return (

@@ -83,10 +83,15 @@ const BOOKMARK_VIEWBOX = 24;
 const BOOKMARK_EDGE_STROKE = 1.5;
 
 /**
- * Line width of a dashed "nothing here yet" outline, on the empty bookmark and
- * the unsaved star alike, so the two dashed icons match side by side.
+ * Line width and strength of a dashed "nothing here yet" outline, on the empty
+ * bookmark and the unsaved star alike, so the two dashed icons match side by
+ * side. Drawn fainter than the header's other icons, the empty icon recedes, so
+ * even a White bookmark (or a Black one in the dark theme) stands out from it
+ * at a glance. Much fainter and the light theme's dashes fall below 3:1
+ * contrast with the page.
  */
-export const DASHED_OUTLINE_STROKE = 1.05;
+export const DASHED_OUTLINE_STROKE = 1.4;
+export const DASHED_OUTLINE_OPACITY = 0.7;
 
 /**
  * The woven look of a filled ribbon: fine diagonal ribs like grosgrain. It
@@ -360,16 +365,16 @@ function outlinePaint() {
  * dash on the notch, which with this count also lands dashes on the two bottom
  * corners and the top middle. The dash ends stay flat (the default `butt`
  * cap): a `round` or `square` cap extends each dash into the gaps, and at 1x
- * pixel density the outline then blurs back to solid. The line is thinner than
- * the solid outline's, which at full weight makes the dashes look busy.
+ * pixel density the outline then blurs back to solid.
  */
 function dashedOutlinePaint() {
   return {
     ...outlinePaint(),
     "stroke-width": DASHED_OUTLINE_STROKE,
+    "stroke-opacity": DASHED_OUTLINE_OPACITY,
     pathLength: 16,
-    "stroke-dasharray": "0.7 0.3",
-    "stroke-dashoffset": 0.453,
+    "stroke-dasharray": "0.65 0.35",
+    "stroke-dashoffset": 0.428,
   } as const;
 }
 
