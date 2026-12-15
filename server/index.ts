@@ -57,7 +57,8 @@ import Bowser from "bowser";
 import { PointerCache } from "./pointerCache";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
-import { BRANDING_ICON_PATH_PREFIX } from "../packages/seed-bible/seed-bible/app/brandingIcons";
+import { BRANDING_ICONS_API_PATH } from "../packages/seed-bible/seed-bible/app/brandingIcons";
+import { handleBrandingIconsRequest } from "./brandingIcons";
 import {
   CustomDomains,
   PRIMARY_SITE,
@@ -65,7 +66,6 @@ import {
   WEB_MANIFEST_PATH,
   customDomainsConfigFromEnv,
   handleTlsAllowed,
-  serveBrandingIcon,
   siteNotSetUpPage,
   type BrandedDomain,
   siteAppConfig,
@@ -911,6 +911,10 @@ async function dispatch(
     return;
   }
 
+  if (parsedUrl.pathname === BRANDING_ICONS_API_PATH) {
+    await handleBrandingIconsRequest(req, res);
+    return;
+  }
   if (parsedUrl.pathname === CUSTOMIZATION_ANALYTICS_PATH) {
     await handleCustomizationAnalytics(req, res, customizationAnalytics);
     return;
@@ -954,14 +958,6 @@ async function dispatch(
   // backstops root-scoped same-origin files like the PWA shell (sw.js,
   // registerSW.js, the web manifest). Without an asset host configured there is
   // nowhere to forward them, so let them fall through to the app router (and 404).
-  if (
-    site.kind === "branded" &&
-    customDomains &&
-    parsedUrl.pathname.startsWith(BRANDING_ICON_PATH_PREFIX)
-  ) {
-    await serveBrandingIcon(res, customDomains, site.domain, parsedUrl);
-    return;
-  }
 
   if (isAssetRequest) {
     if (
@@ -1202,6 +1198,10 @@ async function startDevServer(): Promise<void> {
   // Registered ahead of Vite's middleware so it wraps the whole chain. No-op
   // unless an OTLP endpoint is configured.
   app.use(expressSpanMiddleware(ROOT_BRANCH));
+
+  app.use(BRANDING_ICONS_API_PATH, (req, res) => {
+    void handleBrandingIconsRequest(req, res);
+  });
 
   app.use(CUSTOMIZATION_ANALYTICS_PATH, (req, res) => {
     void handleCustomizationAnalytics(req, res, customizationAnalytics);

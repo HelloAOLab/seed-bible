@@ -1,18 +1,20 @@
 // @vitest-environment node
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { Readable } from "node:stream";
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  BrandingIcons,
+  Limiter,
   MAX_LOGO_BYTES,
   fetchLogo,
+  handleBrandingIconsRequest,
   isFetchableLogoUrl,
   logoBackground,
   renderBrandingIcons,
 } from "../../../server/brandingIcons";
 import {
   BRANDING_ICONS,
-  brandingIconUrl,
-  brandingLogoVersion,
+  requestBrandingIcons,
 } from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
 
 type Rgba = { r: number; g: number; b: number; alpha: number };
@@ -83,21 +85,6 @@ function pngResponse(bytes: Uint8Array): Response {
     headers: { "content-type": "image/png" },
   });
 }
-
-describe("brandingIconUrl", () => {
-  it("names the logo's version, so a new logo is a new address", () => {
-    const first = brandingIconUrl("icon-192.png", "https://cdn.test/a.png");
-    const second = brandingIconUrl("icon-192.png", "https://cdn.test/b.png");
-
-    expect(first).toBe(
-      `/branding-icons/icon-192.png?v=${brandingLogoVersion("https://cdn.test/a.png")}`
-    );
-    expect(first).not.toBe(second);
-    expect(brandingIconUrl("icon-192.png", "https://cdn.test/a.png")).toBe(
-      first
-    );
-  });
-});
 
 describe("isFetchableLogoUrl", () => {
   it.each([
@@ -311,72 +298,227 @@ describe("renderBrandingIcons", () => {
   });
 });
 
-describe("BrandingIcons", () => {
+describe("Limiter", () => {
+  it("runs only so many tasks at once, queues some more, and turns the rest away", async () => {
+    const limiter = new Limiter(1, 1);
+    const started: string[] = [];
+    let finishFirst!: () => void;
+    const first = limiter.run(async () => {
+      started.push("first");
+      await new Promise<void>((resolve) => (finishFirst = resolve));
+      return "first";
+    });
+    const second = limiter.run(async () => {
+      started.push("second");
+      return "second";
+    });
+    const third = await limiter.run(async () => "third");
+
+    expect(third).toBeNull();
+    expect(started).toEqual(["first"]);
+    finishFirst();
+    await expect(first).resolves.toBe("first");
+    await expect(second).resolves.toBe("second");
+    expect(started).toEqual(["first", "second"]);
+  });
+
+  it("frees a turn when a task fails", async () => {
+    const limiter = new Limiter(1, 0);
+    await expect(
+      limiter.run(async () => {
+        throw new Error("boom");
+      })
+    ).rejects.toThrow("boom");
+    await expect(limiter.run(async () => "next")).resolves.toBe("next");
+  });
+});
+
+describe("handleBrandingIconsRequest", () => {
+  const LOGO_URL = "https://files.example.com/logo.png";
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("makes a logo's icons once and keeps them", async () => {
+  function request(
+    body: string,
+    { method = "POST", origin }: { method?: string; origin?: string } = {}
+  ): IncomingMessage {
+    const req = Readable.from([
+      Buffer.from(body),
+    ]) as unknown as IncomingMessage;
+    req.method = method;
+    req.headers = origin ? { origin } : {};
+    return req;
+  }
+
+  function response() {
+    const sent: {
+      status?: number;
+      headers: Record<string, string>;
+      body?: string;
+    } = { headers: {} };
+    const res = {
+      setHeader: (name: string, value: string) => {
+        sent.headers[name] = value;
+      },
+      writeHead: (status: number, headers: Record<string, string> = {}) => {
+        sent.status = status;
+        Object.assign(sent.headers, headers);
+      },
+      end: (body?: string) => {
+        sent.body = body;
+      },
+    };
+    return { res: res as unknown as ServerResponse, sent };
+  }
+
+  async function call(
+    req: IncomingMessage,
+    fetchImpl: typeof fetch,
+    limiter = new Limiter(2, 2)
+  ) {
+    const { res, sent } = response();
+    await handleBrandingIconsRequest(req, res, { fetchImpl, limiter });
+    return sent;
+  }
+
+  it("draws a logo's icons and sends each as a PNG", async () => {
     const bytes = await logo(300, 300, CLEAR, RED);
     const fetchImpl = fakeFetch(() => pngResponse(bytes));
-    const icons = new BrandingIcons(fetchImpl);
 
-    const [first, second] = await Promise.all([
-      icons.get("https://cdn.example.com/logo.png"),
-      icons.get("https://cdn.example.com/logo.png"),
-    ]);
-    const third = await icons.get("https://cdn.example.com/logo.png");
+    const sent = await call(
+      request(JSON.stringify({ logoUrl: LOGO_URL })),
+      fetchImpl
+    );
 
-    expect(first?.get("icon-192.png")).toBeInstanceOf(Buffer);
-    expect(second).toBe(first);
-    expect(third).toBe(first);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(sent.status).toBe(200);
+    expect(sent.headers["cache-control"]).toBe("no-store");
+    const body = JSON.parse(sent.body!) as {
+      success: boolean;
+      icons: { file: string; png: string }[];
+    };
+    expect(body.success).toBe(true);
+    expect(body.icons.map((icon) => icon.file)).toEqual(
+      BRANDING_ICONS.map((icon) => icon.file)
+    );
+    for (const spec of BRANDING_ICONS) {
+      const png = body.icons.find((icon) => icon.file === spec.file)!.png;
+      const meta = await sharp(Buffer.from(png, "base64")).metadata();
+      expect([meta.format, meta.width, meta.height]).toEqual([
+        "png",
+        spec.size,
+        spec.size,
+      ]);
+    }
   });
 
-  it("gives null for a logo that can't be made into icons, and tries again a few minutes later", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    let now = 1_000_000;
-    let answer: Response = new Response("down", { status: 503 });
-    const fetchImpl = fakeFetch(() => answer);
-    const icons = new BrandingIcons(fetchImpl, () => now);
-    const url = "https://cdn.example.com/logo.png";
+  it("is read back by the app's own client", async () => {
+    const bytes = await logo(300, 300, CLEAR, RED);
+    const logoFetch = fakeFetch(() => pngResponse(bytes));
+    const clientFetch = (async (_input: string | URL | Request, init) => {
+      const sent = await call(request(String(init?.body)), logoFetch);
+      return new Response(sent.body, { status: sent.status });
+    }) as typeof fetch;
 
-    await expect(icons.get(url)).resolves.toBeNull();
-    now += 60_000;
-    await expect(icons.get(url)).resolves.toBeNull();
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const icons = await requestBrandingIcons(
+      "https://seedbible.test/api/branding-icons",
+      LOGO_URL,
+      clientFetch
+    );
 
-    answer = pngResponse(await logo(300, 300, CLEAR, RED));
-    now += 5 * 60_000;
-    const recovered = await icons.get(url);
-
-    expect(recovered?.get("icon-512.png")).toBeInstanceOf(Buffer);
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(icons.map((icon) => icon.file)).toEqual(
+      BRANDING_ICONS.map((icon) => icon.file)
+    );
+    const meta = await sharp(icons[1]!.png).metadata();
+    expect([meta.width, meta.height]).toEqual([512, 512]);
   });
 
-  it("never fetches an address it may not fetch", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
+  it.each([
+    ["no logo address", "{}"],
+    [
+      "an address it may not fetch",
+      JSON.stringify({ logoUrl: "https://10.0.0.1/a.png" }),
+    ],
+    ["a body that isn't JSON", "logo"],
+    [
+      "a body that's too big",
+      JSON.stringify({ logoUrl: LOGO_URL, pad: "x".repeat(10_000) }),
+    ],
+  ])("refuses %s without fetching anything", async (_name, body) => {
     const fetchImpl = fakeFetch(() => pngResponse(new Uint8Array([1])));
-    const icons = new BrandingIcons(fetchImpl);
 
-    await expect(icons.get("https://10.0.0.1/logo.png")).resolves.toBeNull();
+    const sent = await call(request(body), fetchImpl);
+
+    expect(sent.status).toBe(400);
+    expect(JSON.parse(sent.body!)).toEqual({
+      success: false,
+      errorCode: "invalid_request",
+    });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it("drops the least recently used logo once it holds as many as it may", async () => {
-    const bytes = await logo(100, 100, CLEAR, RED);
-    const fetchImpl = fakeFetch(() => pngResponse(bytes));
-    const icons = new BrandingIcons(fetchImpl, Date.now, 2);
+  it("says so when the logo can't be downloaded or read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const missing = fakeFetch(() => new Response("gone", { status: 404 }));
+    const notImage = fakeFetch(() =>
+      pngResponse(new TextEncoder().encode("<html>"))
+    );
 
-    await icons.get("https://cdn.example.com/a.png");
-    await icons.get("https://cdn.example.com/b.png");
-    await icons.get("https://cdn.example.com/a.png");
-    await icons.get("https://cdn.example.com/c.png");
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    for (const fetchImpl of [missing, notImage]) {
+      const sent = await call(
+        request(JSON.stringify({ logoUrl: LOGO_URL })),
+        fetchImpl
+      );
+      expect(sent.status).toBe(422);
+      expect(JSON.parse(sent.body!).errorCode).toBe("logo_unavailable");
+    }
+  });
 
-    await icons.get("https://cdn.example.com/a.png");
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
-    await icons.get("https://cdn.example.com/b.png");
-    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  it("asks callers to come back later while it's drawing as much as it may", async () => {
+    const limiter = new Limiter(1, 0);
+    let release!: () => void;
+    const busy = limiter.run(
+      () => new Promise<void>((resolve) => (release = resolve))
+    );
+    const fetchImpl = fakeFetch(() => pngResponse(new Uint8Array([1])));
+
+    const sent = await call(
+      request(JSON.stringify({ logoUrl: LOGO_URL })),
+      fetchImpl,
+      limiter
+    );
+    release();
+    await busy;
+
+    expect(sent.status).toBe(503);
+    expect(sent.headers["retry-after"]).toBe("5");
+    expect(JSON.parse(sent.body!).errorCode).toBe("busy");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("only takes POST", async () => {
+    const sent = await call(
+      request("", { method: "GET" }),
+      fakeFetch(() => new Response())
+    );
+    expect(sent.status).toBe(405);
+  });
+
+  it("lets the native apps ask, and no other site", async () => {
+    const native = await call(
+      request("", { method: "OPTIONS", origin: "capacitor://localhost" }),
+      fakeFetch(() => new Response())
+    );
+    expect(native.status).toBe(204);
+    expect(native.headers["access-control-allow-origin"]).toBe(
+      "capacitor://localhost"
+    );
+
+    const other = await call(
+      request("", { method: "OPTIONS", origin: "https://evil.example" }),
+      fakeFetch(() => new Response())
+    );
+    expect(other.headers["access-control-allow-origin"]).toBeUndefined();
   });
 });

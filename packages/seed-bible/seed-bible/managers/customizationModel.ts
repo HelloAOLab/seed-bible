@@ -1,6 +1,7 @@
 import * as z from "zod/v4";
 import { parseTypedUrl } from "./typedUrl";
 import type { ExtensionSettingValue } from "./ExtensionManager";
+import type { AppIcons } from "../app/brandingIcons";
 import {
   sensitiveProxyPointerSchema,
   type SensitiveProxyPointer,
@@ -607,6 +608,19 @@ export const customizationSchema = z
      */
     customDomain: z.string().min(1).max(253).optional().catch(undefined),
     /**
+     * Square PNG app icons made from the logo when it was set (see
+     * `app/brandingIcons.ts`): the domain's web manifest lists them and the
+     * page uses them as its favicon. Only good while `logoUrl` is the logo
+     * they name. A bad value drops just the icons.
+     */
+    appIcons: z
+      .object({
+        logoUrl: z.string().min(1),
+        files: z.record(z.string(), z.string().min(1)),
+      })
+      .optional()
+      .catch(undefined),
+    /**
      * The CasualOS studio this customization belongs to. Its record (named
      * after the studio) holds the customization, its files and its proxies,
      * and every member of the studio can edit it. Absent means it lives in
@@ -789,6 +803,8 @@ export interface SeedBibleCustomization {
   contentRecordName?: string;
   /** Its own verified domain, if it has one. Check it with CasualOS before trusting it. */
   customDomain?: string;
+  /** App icons made from the logo. Only good while `logoUrl` is the one they name. */
+  appIcons?: AppIcons;
   /** The studio this customization belongs to. Absent means it's in its creator's own record. */
   studioId?: string;
   /** The record a shared customization lived in before it moved into its studio. */

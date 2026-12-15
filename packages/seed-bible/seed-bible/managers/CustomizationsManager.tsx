@@ -30,6 +30,12 @@ import {
   type ThemeOverrides,
 } from "./ThemeManager";
 import { toShareableUrl } from "../app/publicLinks";
+import {
+  BRANDING_ICONS_API_PATH,
+  currentAppIcons,
+  makeAppIcons,
+  type AppIcons,
+} from "../app/brandingIcons";
 import type { AppConfig } from "../app/appConfig";
 import {
   CUSTOMIZATION_MARKER,
@@ -253,6 +259,18 @@ function withFileUrls(
     logoUrl: customization.logoUrl
       ? map(customization.logoUrl)
       : customization.logoUrl,
+    ...(customization.appIcons
+      ? {
+          appIcons: {
+            logoUrl: map(customization.appIcons.logoUrl),
+            files: Object.fromEntries(
+              Object.entries(customization.appIcons.files).map(
+                ([file, url]) => [file, map(url)]
+              )
+            ),
+          },
+        }
+      : {}),
     ...(customization.icons
       ? {
           icons: Object.fromEntries(
@@ -1609,6 +1627,72 @@ export function createCustomizationsManager(
     }
   };
 
+  /**
+   * App icons being made or made this session, by record and logo. A logo
+   * whose icons couldn't be made isn't tried again until the next session,
+   * so each auto-save doesn't ask again.
+   */
+  const appIconsByLogo = new Map<string, Promise<AppIcons | null>>();
+
+  const appIconsFor = (
+    logoUrl: string,
+    recordName: string
+  ): Promise<AppIcons | null> => {
+    const key = `${recordName} ${logoUrl}`;
+    let making = appIconsByLogo.get(key);
+    if (!making) {
+      // The site's own server draws them. The native apps have no server of
+      // their own, so they ask the public site's.
+      const endpoint = toShareableUrl(
+        new URL(BRANDING_ICONS_API_PATH, window.location.href)
+      );
+      making = makeAppIcons(endpoint, logoUrl, async (png) => {
+        const uploaded = await os.recordFile(
+          recordName,
+          new Blob([png], { type: "image/png" }),
+          { mimeType: "image/png", marker: CUSTOMIZATION_MARKER }
+        );
+        if (!uploaded.success) {
+          throw new Error("Failed to upload an app icon.");
+        }
+        return uploaded.url;
+      }).catch((error: unknown) => {
+        console.warn("Couldn't make app icons from the logo:", error);
+        return null;
+      });
+      appIconsByLogo.set(key, making);
+    }
+    return making;
+  };
+
+  /**
+   * The customization with app icons for its current logo, made now if it
+   * has none (a new logo, or one set before icons existed), and without
+   * icons once it has no logo. Saving goes ahead without them if they can't
+   * be made: the domain then keeps Seed Bible's own icons.
+   */
+  const withCurrentAppIcons = async (
+    customization: SeedBibleCustomization,
+    userId: string
+  ): Promise<SeedBibleCustomization> => {
+    const { logoUrl } = customization;
+    if (!logoUrl) {
+      if (!customization.appIcons) {
+        return customization;
+      }
+      const { appIcons: _stale, ...rest } = customization;
+      return rest;
+    }
+    if (currentAppIcons(customization)) {
+      return customization;
+    }
+    const appIcons = await appIconsFor(
+      logoUrl,
+      customizationRecordName(customization, userId)
+    );
+    return appIcons ? { ...customization, appIcons } : customization;
+  };
+
   const saveEditingCustomization = async (): Promise<void> => {
     if (autoSaveTimer !== null) {
       clearTimeout(autoSaveTimer);
@@ -1620,7 +1704,10 @@ export function createCustomizationsManager(
       return;
     }
 
-    let saved: SeedBibleCustomization = { ...current, updatedAt: Date.now() };
+    let saved: SeedBibleCustomization = await withCurrentAppIcons(
+      { ...current, updatedAt: Date.now() },
+      userId
+    );
     await queueWrite(async () => {
       saved = rehomedAfterShare(saved);
       await checkForSaveConflict(saved);
@@ -2936,6 +3023,7 @@ export function createCustomizationsManager(
       const fileUrls = [
         ...(existing.logoUrl ? [existing.logoUrl] : []),
         ...Object.values(existing.icons ?? {}),
+        ...Object.values(existing.appIcons?.files ?? {}),
       ];
       await Promise.all(
         fileUrls.map(async (url) => {

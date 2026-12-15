@@ -1,14 +1,19 @@
 /**
- * Makes a Custom Branding's app icons from its logo, for its own domain's
+ * Draws a Custom Branding's app icons from its logo, for its own domain's
  * web app manifest and home-screen icon. A logo can be any shape, size or
  * format, and may be transparent; installable apps need square PNGs of set
  * sizes, a "maskable" one Android can crop to a circle, and an opaque one
  * for iOS. Which icons there are is in `app/brandingIcons.ts`.
+ *
+ * Nothing is kept: whoever sets a logo asks for its icons once
+ * (`BRANDING_ICONS_API_PATH`) and saves them to the branding's files.
  */
+import type { IncomingMessage, ServerResponse } from "node:http";
 import sharp from "sharp";
 import {
   BRANDING_ICONS,
   type BrandingIconSpec,
+  type BrandingIconsErrorCode,
 } from "../packages/seed-bible/seed-bible/app/brandingIcons";
 
 /** The largest logo fetched, as for logo uploads in the editor. */
@@ -18,10 +23,16 @@ const MAX_INPUT_PIXELS = 40_000_000;
 /** Logos are worked on at no more than this, which is plenty for 512px icons. */
 const WORKING_SIZE = 1024;
 const FETCH_TIMEOUT_MS = 10_000;
-/** How long a logo that couldn't be made into icons is left before trying again. */
-const FAILURE_RETRY_MS = 5 * 60_000;
-/** Logos whose icons are kept in memory, about 100 KB each. */
-const MAX_CACHED_LOGOS = 100;
+/**
+ * Logos drawn at once. Drawing takes a fraction of a second but tens of MB
+ * of memory, so a burst of requests waits its turn rather than all drawing
+ * together.
+ */
+const MAX_RENDERING = 2;
+/** Requests that may wait for a turn; any more are told to try later. */
+const MAX_WAITING = 8;
+/** The largest request body: a JSON object with one address in it. */
+const MAX_BODY_BYTES = 8 * 1024;
 
 type Rgba = { r: number; g: number; b: number; alpha: number };
 
@@ -314,66 +325,143 @@ export async function renderBrandingIcons(
 }
 
 /**
- * Branding icons by logo address, made once and kept in memory. A logo's
- * file doesn't change at the same address (uploads are named by their
- * contents), so icons that were made are kept; a logo that couldn't be made
- * into icons is tried again after a few minutes.
+ * Lets at most `running` tasks run at once, with up to `waiting` more queued
+ * behind them. Null from `run` means the queue was full.
  */
-export class BrandingIcons {
-  private readonly made = new Map<
-    string,
-    { icons: Map<string, Buffer> | null; at: number }
-  >();
-  private readonly inFlight = new Map<
-    string,
-    Promise<Map<string, Buffer> | null>
-  >();
+export class Limiter {
+  private active = 0;
+  private readonly queue: (() => void)[] = [];
 
   constructor(
-    private readonly fetchImpl: typeof fetch = fetch,
-    private readonly now: () => number = Date.now,
-    private readonly maxLogos = MAX_CACHED_LOGOS
+    private readonly running: number,
+    private readonly waiting: number
   ) {}
 
-  /** The icons for the logo at `logoUrl`, or null when it can't be made into icons. */
-  async get(logoUrl: string): Promise<Map<string, Buffer> | null> {
-    const cached = this.made.get(logoUrl);
-    if (
-      cached &&
-      (cached.icons !== null || this.now() - cached.at < FAILURE_RETRY_MS)
-    ) {
-      // Most recently used last, so the oldest is the one dropped.
-      this.made.delete(logoUrl);
-      this.made.set(logoUrl, cached);
-      return cached.icons;
+  async run<T>(task: () => Promise<T>): Promise<T | null> {
+    if (this.active >= this.running) {
+      if (this.queue.length >= this.waiting) return null;
+      await new Promise<void>((resolve) => this.queue.push(resolve));
     }
-    const pending = this.inFlight.get(logoUrl);
-    if (pending) return pending;
+    this.active++;
+    try {
+      return await task();
+    } finally {
+      this.active--;
+      this.queue.shift()?.();
+    }
+  }
+}
 
-    const making = this.make(logoUrl).finally(() => {
-      this.inFlight.delete(logoUrl);
+const NATIVE_APP_ORIGINS = new Set([
+  "capacitor://localhost",
+  "https://localhost",
+  "http://localhost",
+]);
+
+async function readBody(req: IncomingMessage): Promise<string | null> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY_BYTES) return null;
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+export interface BrandingIconsHandlerOptions {
+  fetchImpl?: typeof fetch;
+  limiter?: Limiter;
+}
+
+const defaultLimiter = new Limiter(MAX_RENDERING, MAX_WAITING);
+
+/**
+ * `POST /api/branding-icons` with `{ "logoUrl": "https://..." }`: draws that
+ * logo's icons and answers `{ success: true, icons: [{ file, png }] }`, each
+ * PNG as base64. Open to anyone, like the logos themselves; the logo rules
+ * of {@link fetchLogo} and the queue keep it from being turned against the
+ * server.
+ */
+export async function handleBrandingIconsRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  {
+    fetchImpl = fetch,
+    limiter = defaultLimiter,
+  }: BrandingIconsHandlerOptions = {}
+): Promise<void> {
+  const origin =
+    typeof req.headers.origin === "string" ? req.headers.origin : "";
+  // The native apps have no server of their own, so they ask the public
+  // site's. Pages on Seed Bible's own hosts ask their own.
+  const cors: Record<string, string> = NATIVE_APP_ORIGINS.has(origin)
+    ? {
+        "access-control-allow-origin": origin,
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-headers": "content-type",
+        "access-control-max-age": "600",
+        vary: "Origin",
+      }
+    : {};
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, cors);
+    res.end();
+    return;
+  }
+  const send = (status: number, body: unknown) => {
+    res.writeHead(status, {
+      ...cors,
+      "content-type": "application/json",
+      "cache-control": "no-store",
     });
-    this.inFlight.set(logoUrl, making);
-    return making;
+    res.end(JSON.stringify(body));
+  };
+  const fail = (status: number, errorCode: BrandingIconsErrorCode) =>
+    send(status, { success: false, errorCode });
+  if (req.method !== "POST") {
+    res.setHeader("allow", "POST, OPTIONS");
+    fail(405, "invalid_request");
+    return;
   }
 
-  private async make(logoUrl: string): Promise<Map<string, Buffer> | null> {
-    let icons: Map<string, Buffer> | null;
+  let logoUrl: unknown;
+  try {
+    const body = await readBody(req);
+    logoUrl =
+      body === null
+        ? null
+        : (JSON.parse(body) as { logoUrl?: unknown })?.logoUrl;
+  } catch {
+    logoUrl = null;
+  }
+  if (typeof logoUrl !== "string" || !isFetchableLogoUrl(logoUrl)) {
+    fail(400, "invalid_request");
+    return;
+  }
+
+  const result = await limiter.run(async () => {
     try {
-      icons = await renderBrandingIcons(
-        await fetchLogo(logoUrl, this.fetchImpl)
-      );
+      return await renderBrandingIcons(await fetchLogo(logoUrl, fetchImpl));
     } catch (err) {
       console.error(`Couldn't make icons from the logo at ${logoUrl}:`, err);
-      icons = null;
+      return "failed" as const;
     }
-    this.made.delete(logoUrl);
-    this.made.set(logoUrl, { icons, at: this.now() });
-    while (this.made.size > this.maxLogos) {
-      const oldest = this.made.keys().next().value;
-      if (oldest === undefined) break;
-      this.made.delete(oldest);
-    }
-    return icons;
+  });
+  if (result === null) {
+    res.setHeader("retry-after", "5");
+    fail(503, "busy");
+    return;
   }
+  if (result === "failed") {
+    fail(422, "logo_unavailable");
+    return;
+  }
+  send(200, {
+    success: true,
+    icons: [...result].map(([file, png]) => ({
+      file,
+      png: png.toString("base64"),
+    })),
+  });
 }

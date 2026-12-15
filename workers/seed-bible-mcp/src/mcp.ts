@@ -656,6 +656,7 @@ export function createBibleMcpServer(
     });
     registerBrandingTools(server, {
       apiBase,
+      seedBibleOrigin: options.seedBibleOrigin,
       service: brandings,
       fetchImpl: options.fetch,
     });

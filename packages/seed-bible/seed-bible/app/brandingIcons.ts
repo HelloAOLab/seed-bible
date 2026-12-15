@@ -1,12 +1,14 @@
 /**
- * The app icons a Custom Branding's own domain serves, made by the host
- * server from the branding's logo (`server/brandingIcons.ts`). Shared with
- * the page, which links the favicon and apple-touch-icon to them, so both
- * name the same files.
+ * A Custom Branding's app icons: square PNGs made from its logo, which its
+ * own domain's web app manifest lists so it can be installed, and which the
+ * page uses as its favicon and home-screen icon. The host server draws them
+ * (`server/brandingIcons.ts`) when asked; whoever sets the logo (the editor,
+ * or the MCP server) asks it, uploads the PNGs to the branding's files and
+ * saves their addresses on the branding as `appIcons`.
  */
 
-/** Where a branded domain serves its icons. */
-export const BRANDING_ICON_PATH_PREFIX = "/branding-icons/";
+/** The host server's endpoint that draws a logo's icons. */
+export const BRANDING_ICONS_API_PATH = "/api/branding-icons";
 
 export type BrandingIconPurpose = "any" | "maskable" | "apple-touch";
 
@@ -34,22 +36,114 @@ export const BRANDING_ICONS: readonly BrandingIconSpec[] = [
 export const BRANDING_FAVICON_FILE = "icon-192.png";
 export const BRANDING_APPLE_TOUCH_ICON_FILE = "apple-touch-icon.png";
 
-/**
- * A short fingerprint of the logo's address. It goes in each icon's URL so
- * a new logo gets new URLs: the service worker and browsers keep same-origin
- * images for weeks, and an installed app would otherwise keep the old icon.
- */
-export function brandingLogoVersion(logoUrl: string): string {
-  // FNV-1a: tiny, and only has to tell one logo address from the next.
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < logoUrl.length; i++) {
-    hash ^= logoUrl.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(36);
+/** A branding's saved icons, as stored on it. */
+export interface AppIcons {
+  /** The logo they were made from. Icons for any other logo are out of date. */
+  logoUrl: string;
+  /** Each icon's uploaded address, by `BrandingIconSpec.file`. */
+  files: Record<string, string>;
 }
 
-/** A branded domain's icon, for a branding whose logo is `logoUrl`. */
-export function brandingIconUrl(file: string, logoUrl: string): string {
-  return `${BRANDING_ICON_PATH_PREFIX}${file}?v=${brandingLogoVersion(logoUrl)}`;
+/**
+ * The branding's icons by file name, or null when it has none for its
+ * current logo: no logo, never made, made from an earlier logo, or missing
+ * one.
+ */
+export function currentAppIcons(branding: {
+  logoUrl?: string | null;
+  appIcons?: AppIcons;
+}): Record<string, string> | null {
+  const { logoUrl, appIcons } = branding;
+  if (!logoUrl || !appIcons || appIcons.logoUrl !== logoUrl) {
+    return null;
+  }
+  return BRANDING_ICONS.every((icon) => appIcons.files[icon.file])
+    ? appIcons.files
+    : null;
+}
+
+/** Why icons couldn't be made, as the endpoint reports it. */
+export type BrandingIconsErrorCode =
+  | "invalid_request"
+  | "logo_unavailable"
+  | "busy"
+  | "network_error";
+
+export class BrandingIconsError extends Error {
+  constructor(readonly errorCode: BrandingIconsErrorCode) {
+    super(`Couldn't make app icons from the logo: ${errorCode}`);
+    this.name = "BrandingIconsError";
+  }
+}
+
+export interface RenderedBrandingIcon {
+  file: string;
+  png: Uint8Array<ArrayBuffer>;
+}
+
+function fromBase64(base64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+/**
+ * Asks the host server at `endpoint` (its {@link BRANDING_ICONS_API_PATH}) to
+ * draw the icons for the logo at `logoUrl`. Throws a
+ * {@link BrandingIconsError} when it can't.
+ */
+export async function requestBrandingIcons(
+  endpoint: string | URL,
+  logoUrl: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<RenderedBrandingIcon[]> {
+  let body: unknown;
+  try {
+    const response = await fetchImpl(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ logoUrl }),
+    });
+    body = await response.json();
+  } catch {
+    throw new BrandingIconsError("network_error");
+  }
+  const result = body as
+    | { success: true; icons: { file: string; png: string }[] }
+    | { success: false; errorCode?: BrandingIconsErrorCode }
+    | null;
+  if (result?.success !== true) {
+    throw new BrandingIconsError(result?.errorCode ?? "network_error");
+  }
+  const byFile = new Map(result.icons.map((icon) => [icon.file, icon.png]));
+  return BRANDING_ICONS.map((spec) => {
+    const png = byFile.get(spec.file);
+    if (typeof png !== "string") {
+      throw new BrandingIconsError("network_error");
+    }
+    return { file: spec.file, png: fromBase64(png) };
+  });
+}
+
+/**
+ * Makes the icons for the logo at `logoUrl` and uploads each with `upload`
+ * (into the branding's own files), returning what to save as its
+ * `appIcons`.
+ */
+export async function makeAppIcons(
+  endpoint: string | URL,
+  logoUrl: string,
+  upload: (png: Uint8Array<ArrayBuffer>, file: string) => Promise<string>,
+  fetchImpl: typeof fetch = fetch
+): Promise<AppIcons> {
+  const rendered = await requestBrandingIcons(endpoint, logoUrl, fetchImpl);
+  const uploaded = await Promise.all(
+    rendered.map(
+      async ({ file, png }) => [file, await upload(png, file)] as const
+    )
+  );
+  return { logoUrl, files: Object.fromEntries(uploaded) };
 }

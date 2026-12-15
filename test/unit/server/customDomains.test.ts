@@ -1,15 +1,11 @@
 // @vitest-environment node
 import type { ServerResponse } from "node:http";
-import sharp from "sharp";
-import { describe, expect, it, vi } from "vitest";
-import { brandingIconUrl } from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
+import { describe, expect, it } from "vitest";
 import {
   CustomDomains,
-  DEFAULT_APP_ICON_PATH,
   customDomainsConfigFromEnv,
   handleTlsAllowed,
   normalizeHostname,
-  serveBrandingIcon,
   siteNotSetUpPage,
   type CustomDomainsConfig,
 } from "../../../server/customDomains";
@@ -39,8 +35,6 @@ interface FakeCasualOS {
   records: Record<string, unknown>;
   /** When set, every request fails with this status. */
   failWith?: number;
-  /** Files elsewhere on the web (brandings' logos), by full address. */
-  files?: Record<string, Uint8Array>;
 }
 
 /**
@@ -57,14 +51,6 @@ function fakeCasualOS(state: FakeCasualOS) {
         status,
         headers: { "content-type": "application/json" },
       });
-    if (url.origin !== RECORDS) {
-      const file = state.files?.[url.href];
-      return file
-        ? new Response(new Uint8Array(file), {
-            headers: { "content-type": "image/png" },
-          })
-        : new Response("not found", { status: 404 });
-    }
     if (state.failWith) return json(state.failWith, { success: false });
 
     if (url.pathname === "/api/v2/domains") {
@@ -117,7 +103,6 @@ function setup(state: Partial<FakeCasualOS> = {}, config = CONFIG) {
       ...state.records,
     },
     failWith: state.failWith,
-    files: state.files,
   };
   const { fetchImpl, requests } = fakeCasualOS(casualos);
   const domains = new CustomDomains(config, fetchImpl, () => now);
@@ -605,33 +590,6 @@ describe("CustomDomains.customizationRedirect", () => {
   });
 });
 
-/** A transparent logo with a red box in it. */
-const LOGO = (async () => {
-  const box = await sharp({
-    create: {
-      width: 100,
-      height: 50,
-      channels: 4,
-      background: { r: 200, g: 30, b: 40, alpha: 1 },
-    },
-  })
-    .png()
-    .toBuffer();
-  return new Uint8Array(
-    await sharp({
-      create: {
-        width: 200,
-        height: 100,
-        channels: 4,
-        background: { r: 0, g: 0, b: 0, alpha: 0 },
-      },
-    })
-      .composite([{ input: box, gravity: "center" }])
-      .png()
-      .toBuffer()
-  );
-})();
-
 describe("CustomDomains.brandedManifest", () => {
   const BASE = {
     name: "Seed Bible",
@@ -640,39 +598,53 @@ describe("CustomDomains.brandedManifest", () => {
     icons: [{ src: "https://favicon.test/pwa-192.png", sizes: "192x192" }],
   };
 
-  it("renames the manifest after the branding and lists icons made from its logo", async () => {
-    const logoUrl = "https://files.test/logo.png";
+  const LOGO = "https://files.test/logo.png";
+  const ICONS = {
+    "icon-192.png": "https://files.test/i192.png",
+    "icon-512.png": "https://files.test/i512.png",
+    "maskable-192.png": "https://files.test/m192.png",
+    "maskable-512.png": "https://files.test/m512.png",
+    "apple-touch-icon.png": "https://files.test/apple.png",
+  };
+
+  async function manifestFor(extra: Record<string, unknown>) {
     const { domains } = setup({
-      records: { [OWN]: customization(OWN_ID, { logoUrl }) },
-      files: { [logoUrl]: await LOGO },
+      records: { [OWN]: customization(OWN_ID, extra) },
     });
+    return domains.brandedManifest(await ownDomain(domains), BASE);
+  }
+
+  it("renames the manifest after the branding and lists the icons saved for its logo", async () => {
     await expect(
-      domains.brandedManifest(await ownDomain(domains), BASE)
+      manifestFor({
+        logoUrl: LOGO,
+        appIcons: { logoUrl: LOGO, files: ICONS },
+      })
     ).resolves.toEqual({
       name: "Grace Church",
       short_name: "Grace Church",
       start_url: "/",
       icons: [
         {
-          src: brandingIconUrl("icon-192.png", logoUrl),
+          src: ICONS["icon-192.png"],
           type: "image/png",
           sizes: "192x192",
           purpose: "any",
         },
         {
-          src: brandingIconUrl("icon-512.png", logoUrl),
+          src: ICONS["icon-512.png"],
           type: "image/png",
           sizes: "512x512",
           purpose: "any",
         },
         {
-          src: brandingIconUrl("maskable-192.png", logoUrl),
+          src: ICONS["maskable-192.png"],
           type: "image/png",
           sizes: "192x192",
           purpose: "maskable",
         },
         {
-          src: brandingIconUrl("maskable-512.png", logoUrl),
+          src: ICONS["maskable-512.png"],
           type: "image/png",
           sizes: "512x512",
           purpose: "maskable",
@@ -681,48 +653,43 @@ describe("CustomDomains.brandedManifest", () => {
     });
   });
 
-  it("keeps Seed Bible's icons when the branding has no usable logo", async () => {
-    const { domains } = setup({
-      records: {
-        [OWN]: customization(OWN_ID, { logoUrl: "javascript:alert(1)" }),
-      },
+  it("keeps Seed Bible's icons when the branding's icons are for an earlier logo", async () => {
+    const manifest = await manifestFor({
+      logoUrl: "https://files.test/new-logo.png",
+      appIcons: { logoUrl: LOGO, files: ICONS },
     });
-    const manifest = await domains.brandedManifest(
-      await ownDomain(domains),
-      BASE
-    );
+    expect(manifest!.name).toBe("Grace Church");
     expect(manifest!.icons).toEqual(BASE.icons);
   });
 
-  it("keeps Seed Bible's icons when the logo can't be downloaded or isn't an image", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const missing = setup({
-      records: {
-        [OWN]: customization(OWN_ID, {
-          logoUrl: "https://files.test/gone.png",
-        }),
-      },
-    });
-    const notImage = setup({
-      records: {
-        [OWN]: customization(OWN_ID, {
-          logoUrl: "https://files.test/page.png",
-        }),
-      },
-      files: {
-        "https://files.test/page.png": new TextEncoder().encode("<html>"),
-      },
-    });
+  it("keeps Seed Bible's icons when the branding has a logo but no icons yet", async () => {
+    const manifest = await manifestFor({ logoUrl: LOGO });
+    expect(manifest!.icons).toEqual(BASE.icons);
+  });
 
-    for (const { domains } of [missing, notImage]) {
-      const manifest = await domains.brandedManifest(
-        await ownDomain(domains),
-        BASE
-      );
-      expect(manifest!.name).toBe("Grace Church");
-      expect(manifest!.icons).toEqual(BASE.icons);
-    }
-    vi.restoreAllMocks();
+  it("keeps Seed Bible's icons when one of the saved icons is missing or not https", async () => {
+    const { "maskable-512.png": _missing, ...incomplete } = ICONS;
+    const missing = await manifestFor({
+      logoUrl: LOGO,
+      appIcons: { logoUrl: LOGO, files: incomplete },
+    });
+    const insecure = await manifestFor({
+      logoUrl: LOGO,
+      appIcons: {
+        logoUrl: LOGO,
+        files: { ...ICONS, "icon-512.png": "http://files.test/i512.png" },
+      },
+    });
+    expect(missing!.icons).toEqual(BASE.icons);
+    expect(insecure!.icons).toEqual(BASE.icons);
+  });
+
+  it("keeps Seed Bible's icons when the branding has no usable logo", async () => {
+    const manifest = await manifestFor({
+      logoUrl: "javascript:alert(1)",
+      appIcons: { logoUrl: "javascript:alert(1)", files: ICONS },
+    });
+    expect(manifest!.icons).toEqual(BASE.icons);
   });
 
   it("gives up when the branding can't be read", async () => {
@@ -731,108 +698,6 @@ describe("CustomDomains.brandedManifest", () => {
     delete casualos.records[OWN];
     await expect(domains.brandedManifest(domain, BASE)).resolves.toBeNull();
   });
-});
-
-describe("serveBrandingIcon", () => {
-  const LOGO_URL = "https://files.test/logo.png";
-
-  function makeRes() {
-    const sent: {
-      status?: number;
-      headers?: Record<string, string>;
-      body?: unknown;
-    } = {};
-    const res = {
-      writeHead: (status: number, headers?: Record<string, string>) => {
-        sent.status = status;
-        sent.headers = headers;
-        return res;
-      },
-      end: (body?: unknown) => {
-        sent.body = body;
-        return res;
-      },
-    };
-    return { res: res as unknown as ServerResponse, sent };
-  }
-
-  async function request(
-    path: string,
-    state: Partial<FakeCasualOS> = {}
-  ): Promise<ReturnType<typeof makeRes>["sent"]> {
-    const { domains } = setup({
-      records: { [OWN]: customization(OWN_ID, { logoUrl: LOGO_URL }) },
-      files: { [LOGO_URL]: await LOGO },
-      ...state,
-    });
-    const { res, sent } = makeRes();
-    await serveBrandingIcon(
-      res,
-      domains,
-      await ownDomain(domains),
-      new URL(`https://bible.grace.test${path}`)
-    );
-    return sent;
-  }
-
-  it("serves the icon made from the branding's logo, cached for good at the logo's own version", async () => {
-    const sent = await request(brandingIconUrl("icon-512.png", LOGO_URL));
-
-    expect(sent.status).toBe(200);
-    expect(sent.headers).toMatchObject({
-      "content-type": "image/png",
-      "cache-control": "public, max-age=31536000, immutable",
-    });
-    const meta = await sharp(sent.body as Buffer).metadata();
-    expect([meta.format, meta.width, meta.height]).toEqual(["png", 512, 512]);
-  });
-
-  it("serves the iOS home-screen icon at its own size", async () => {
-    const sent = await request(
-      brandingIconUrl("apple-touch-icon.png", LOGO_URL)
-    );
-
-    const meta = await sharp(sent.body as Buffer).metadata();
-    expect([meta.width, meta.height]).toEqual([180, 180]);
-  });
-
-  it("only caches briefly when asked for an older logo's version, so the new icon shows soon", async () => {
-    const sent = await request(
-      brandingIconUrl("icon-192.png", "https://files.test/old-logo.png")
-    );
-
-    expect(sent.status).toBe(200);
-    expect(sent.headers!["cache-control"]).toBe("public, max-age=300");
-  });
-
-  it("sends the browser to Seed Bible's own icon when the branding's logo can't be made into icons", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const sent = await request("/branding-icons/icon-192.png", { files: {} });
-    vi.restoreAllMocks();
-
-    expect(sent.status).toBe(302);
-    expect(sent.headers).toMatchObject({
-      location: DEFAULT_APP_ICON_PATH,
-      "cache-control": "public, max-age=300",
-    });
-  });
-
-  it("sends the browser to Seed Bible's own icon when the branding has no logo", async () => {
-    const sent = await request("/branding-icons/icon-192.png", {
-      records: { [OWN]: customization(OWN_ID) },
-    });
-
-    expect(sent.status).toBe(302);
-    expect(sent.headers!.location).toBe(DEFAULT_APP_ICON_PATH);
-  });
-
-  it.each(["/branding-icons/other.png", "/branding-icons/../index.html"])(
-    "answers 404 for %s, which isn't one of the icons",
-    async (path) => {
-      const sent = await request(path);
-      expect(sent.status).toBe(404);
-    }
-  );
 });
 
 describe("siteNotSetUpPage", () => {

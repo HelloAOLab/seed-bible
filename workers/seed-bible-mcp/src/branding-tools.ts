@@ -25,6 +25,12 @@ import {
 import { DEFAULT_HIGHLIGHT_IDS } from "../../../packages/seed-bible/seed-bible/managers/ThemeManager";
 import { SeedBibleError, type BrandingService } from "./branding-service";
 import { ImageInputError, LOGO_MIME_TYPES, loadImage } from "./images";
+import { DEFAULT_SEED_BIBLE_ORIGIN } from "./seed-bible-records";
+import {
+  BRANDING_ICONS_API_PATH,
+  makeAppIcons,
+  type AppIcons,
+} from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
 
 function json(value: unknown) {
   return {
@@ -110,6 +116,8 @@ const baseThemeParam = z
 
 export interface BrandingToolsOptions {
   apiBase: string;
+  /** The Seed Bible site whose host server draws app icons from logos. */
+  seedBibleOrigin?: string;
   /** The signed-in user's branding service. */
   service: BrandingService;
   fetchImpl?: typeof fetch;
@@ -275,7 +283,7 @@ export function registerBrandingTools(
     "setCustomBrandingLogo",
     {
       description:
-        "Set or remove a Custom Branding’s logo. The image is uploaded to Seed Bible, from a public URL or from base64 data. PNG, JPEG, WebP, GIF or SVG, up to 5 MB. Seed Bible shows the logo in a square, so a square image with some padding looks best.",
+        "Set or remove a Custom Branding’s logo. The image is uploaded to Seed Bible, from a public URL or from base64 data. PNG, JPEG, WebP, GIF or SVG, up to 5 MB. Seed Bible shows the logo in a square, so a square image with some padding looks best. App icons for installing the branding’s domain as an app are made from it too.",
       inputSchema: {
         brandingId,
         imageUrl: z
@@ -303,10 +311,11 @@ export function registerBrandingTools(
               "Pass either remove or an image, not both."
             );
           }
-          const located = await service.update(brandingId, (c) => ({
-            ...c,
-            logoUrl: null,
-          }));
+          const located = await service.update(brandingId, (c) => {
+            const next = { ...c, logoUrl: null };
+            delete next.appIcons;
+            return next;
+          });
           return summarizeCustomization(located);
         }
         const image = await loadImage(
@@ -323,11 +332,33 @@ export function registerBrandingTools(
           image.bytes,
           image.mimeType
         );
-        const located = await service.update(target.customization.id, (c) => ({
-          ...c,
-          logoUrl: url,
-        }));
-        return summarizeCustomization(located);
+        // The same icons the editor makes, so the branding's domain can be
+        // installed as an app. The logo is set either way.
+        let appIcons: AppIcons | null = null;
+        try {
+          appIcons = await makeAppIcons(
+            new URL(
+              BRANDING_ICONS_API_PATH,
+              options.seedBibleOrigin ?? DEFAULT_SEED_BIBLE_ORIGIN
+            ),
+            url,
+            (png) => service.uploadFile(target, png, "image/png"),
+            options.fetchImpl
+          );
+        } catch (error) {
+          console.warn("Couldn't make app icons from the logo:", error);
+        }
+        const located = await service.update(target.customization.id, (c) => {
+          const next = { ...c, logoUrl: url };
+          delete next.appIcons;
+          return appIcons ? { ...next, appIcons } : next;
+        });
+        return {
+          ...summarizeCustomization(located),
+          appIcons: appIcons
+            ? "Made from the logo, for installing the branding's domain as an app."
+            : "Couldn't be made from this logo right now. Its domain uses Seed Bible's own icons until the logo is set again here or the branding is next saved in the editor.",
+        };
       })
   );
 

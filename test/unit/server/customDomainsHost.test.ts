@@ -10,7 +10,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
-import { brandingIconUrl } from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
+import { BRANDING_ICONS } from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
 
 /**
  * Drives the real production host over HTTP with custom domains turned on.
@@ -28,6 +28,10 @@ const STUDIO = "studio-1";
 const OWN = `${STUDIO}.customization_own`;
 const OTHER = "studio-2.customization_other";
 const LOGO_URL = "https://files.test/grace.png";
+/** The icons saved on the branding when its logo was set. */
+const SAVED_ICONS = Object.fromEntries(
+  BRANDING_ICONS.map((icon) => [icon.file, `https://files.test/${icon.file}`])
+);
 
 function listen(server: Server): Promise<string> {
   return new Promise((resolve) => {
@@ -70,6 +74,7 @@ function fakeCasualOS(): Server {
             id: "customization_own",
             name: "Grace Church",
             logoUrl: LOGO_URL,
+            appIcons: { logoUrl: LOGO_URL, files: SAVED_ICONS },
           },
         });
       }
@@ -112,10 +117,11 @@ describe("production host: custom domains", () => {
   const savedEnv = { ...process.env };
   const realFetch = globalThis.fetch;
 
-  /** A GET with a chosen Host header, which `fetch` won't send. */
+  /** A request with a chosen Host header, which `fetch` won't send. */
   function get(
     host: string,
-    pathname: string
+    pathname: string,
+    { method = "GET", body }: { method?: string; body?: string } = {}
   ): Promise<{
     status: number;
     headers: IncomingMessage["headers"];
@@ -123,7 +129,13 @@ describe("production host: custom domains", () => {
   }> {
     return new Promise((resolve, reject) => {
       const req = httpRequest(
-        { host: "127.0.0.1", port, path: pathname, headers: { host } },
+        {
+          host: "127.0.0.1",
+          port,
+          path: pathname,
+          method,
+          headers: { host, "content-type": "application/json" },
+        },
         (res) => {
           let body = "";
           res.setEncoding("utf8");
@@ -134,7 +146,7 @@ describe("production host: custom domains", () => {
         }
       );
       req.on("error", reject);
-      req.end();
+      req.end(body);
     });
   }
 
@@ -170,8 +182,8 @@ describe("production host: custom domains", () => {
       APPLE_TEAM_ID: "TEAM123",
       INVALIDATION_SECRET: "",
     });
-    // The branding's logo lives elsewhere on the web, over https, which a
-    // stand-in server here can't be.
+    // A logo lives elsewhere on the web, over https, which a stand-in server
+    // here can't be.
     const logo = await sharp({
       create: {
         width: 200,
@@ -287,7 +299,7 @@ describe("production host: custom domains", () => {
         ["maskable-192.png", 192, "maskable"],
         ["maskable-512.png", 512, "maskable"],
       ].map(([file, size, purpose]) => ({
-        src: brandingIconUrl(file as string, LOGO_URL),
+        src: SAVED_ICONS[file as string],
         type: "image/png",
         sizes: `${size}x${size}`,
         purpose,
@@ -298,19 +310,27 @@ describe("production host: custom domains", () => {
     expect(JSON.parse(plain.body).name).toBe("Seed Bible");
   });
 
-  it("serves the icons its manifest lists itself, not from the asset host", async () => {
-    const icon = await get(
-      "bible.grace.test",
-      brandingIconUrl("icon-512.png", LOGO_URL)
-    );
-    expect(icon.status).toBe(200);
-    expect(icon.headers["content-type"]).toBe("image/png");
-    expect(icon.headers["cache-control"]).toContain("immutable");
+  it("draws a logo's icons when asked, on Seed Bible's own host and a branded one", async () => {
+    for (const host of ["seedbible.test", "bible.grace.test"]) {
+      const drawn = await get(host, "/api/branding-icons", {
+        method: "POST",
+        body: JSON.stringify({ logoUrl: LOGO_URL }),
+      });
+      expect(drawn.status).toBe(200);
+      const body = JSON.parse(drawn.body) as {
+        icons: { file: string }[];
+      };
+      expect(body.icons.map((icon) => icon.file)).toEqual(
+        BRANDING_ICONS.map((icon) => icon.file)
+      );
+    }
 
-    // Seed Bible's own host has no branding icons; the path is just a
-    // missing file there.
-    const plain = await get("seedbible.test", "/branding-icons/icon-512.png");
-    expect(plain.status).toBe(404);
+    // Hosts that aren't set up get nothing, as for every other path.
+    const unknown = await get("unknown.test", "/api/branding-icons", {
+      method: "POST",
+      body: JSON.stringify({ logoUrl: LOGO_URL }),
+    });
+    expect(unknown.status).toBe(404);
   });
 
   it("serves the native app-link files on Seed Bible's own host only", async () => {

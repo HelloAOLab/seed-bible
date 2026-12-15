@@ -130,9 +130,8 @@ Each request's `Host` is one of three things:
 - **One of `PRIMARY_HOSTS`:** served as before.
 - **A verified domain whose `appConfig` names a branding:** always the root
   branch, with the branding passed to the app as `customDomain` in its config.
-  The web app manifest is renamed after the branding, and its icons are made
-  from the branding's logo ([brandingIcons.ts](brandingIcons.ts), served at
-  `/branding-icons/`; see below). A
+  The web app manifest is renamed after the branding and lists the app icons
+  saved on it (`appIcons`; see below). A
   `?customization=` link for the domain's own branding drops the parameter; one
   for another branding redirects to that branding's verified domain if it has
   one (saved on the branding as `customDomain`, and checked with CasualOS),
@@ -157,17 +156,23 @@ Lookups are cached for `CUSTOM_DOMAIN_CACHE_TTL_MS`, and a domain stays served
 from the cache while CasualOS is down.
 
 **App icons.** An installable app needs square PNG icons, which a branding's
-logo rarely is, so the server makes them: it downloads the logo, trims its
-margins, and centres it on the logo's own background colour (or white, or
-near-black for a light logo), in the sizes `app/brandingIcons.ts` lists. It
-uses [sharp](https://sharp.pixelplumbing.com/), a native image library, which
-is why `build:server` and the `Dockerfile` keep it out of the bundle and it
-ships in `node_modules`. Icons are kept in memory per logo address (up to 100
-logos); a logo that can't be made into icons is tried again after 5 minutes,
-and until then the icon addresses redirect to Seed Bible's own icon. Logos
-are only fetched from public `https` host names, without redirects, up to
-5 MB, so the server needs outbound HTTPS to wherever brandings' logos are
-stored (normally the CasualOS file storage).
+logo rarely is. When a branding's logo is set, the editor or the MCP server
+posts its address to `POST /api/branding-icons`
+([brandingIcons.ts](brandingIcons.ts)) on any host this server answers. The
+server downloads the logo, trims its margins, centres it on the logo's own
+background colour (or white, or near-black for a light logo), and sends back
+the PNGs `app/brandingIcons.ts` lists, as base64. It keeps nothing: the caller
+uploads them to the branding's files and saves their addresses on the branding
+as `appIcons`, which the branded manifest then lists.
+
+The endpoint draws at most two logos at once, with up to eight requests
+waiting, and answers 503 to the rest. Logos are only fetched from public
+`https` host names, without redirects, up to 5 MB, so the server needs outbound
+HTTPS to wherever brandings' logos are stored (normally the CasualOS file
+storage). The native apps call the public site's endpoint, which allows their
+origins. It uses [sharp](https://sharp.pixelplumbing.com/), a native image
+library, which is why `build:server` and the `Dockerfile` keep it out of the
+bundle and it ships in `node_modules`.
 
 **Setting one up.** Managers of a shared branding set up its domain on the
 branding editor's Domain screen, on Seed Bible's own site (CasualOS refuses

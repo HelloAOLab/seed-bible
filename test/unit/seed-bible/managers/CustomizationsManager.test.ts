@@ -48,6 +48,7 @@ import {
   type NavigationManager,
 } from "@packages/seed-bible/seed-bible/managers/NavigationManager";
 import { signal, type Signal } from "@preact/signals";
+import { BRANDING_ICONS } from "@packages/seed-bible/seed-bible/app/brandingIcons";
 import type { Mock, Mocked } from "vitest";
 import { stubColorScheme } from "../testUtils/stubColorScheme";
 import { injectNativeAppConfig } from "../testUtils/nativeAppConfig";
@@ -72,6 +73,8 @@ describe("CustomizationsManager", () => {
   let getDataMock: Mock;
   let listStudiosMock: Mock;
   let warnSpy: Mock;
+  /** The host server's icon endpoint; it can't draw anything unless a test says so. */
+  let iconsFetch: Mock;
   let login: Mocked<LoginManager>;
   let os: CasualOSManager;
   let settings: Mocked<SettingsManager>;
@@ -106,6 +109,14 @@ describe("CustomizationsManager", () => {
       url: "https://files.example.com/logo.png",
     });
     warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    iconsFetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ success: false, errorCode: "logo_unavailable" }),
+          { status: 422 }
+        )
+    );
+    vi.stubGlobal("fetch", iconsFetch);
 
     login = {
       authBot: signal(null),
@@ -156,7 +167,24 @@ describe("CustomizationsManager", () => {
 
   afterEach(() => {
     warnSpy.mockRestore();
+    vi.unstubAllGlobals();
   });
+
+  /** Lets the icon endpoint draw icons, as the real host server would. */
+  function iconsDrawn() {
+    iconsFetch.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            icons: BRANDING_ICONS.map((icon) => ({
+              file: icon.file,
+              png: btoa(`png ${icon.file}`),
+            })),
+          })
+        )
+    );
+  }
 
   function createManager(
     nav: NavigationManager = navigation,
@@ -2348,6 +2376,172 @@ describe("CustomizationsManager", () => {
     expect(manager.editingCustomization.value?.logoUrl).toBeNull();
     expect(recordDataMock).toHaveBeenCalledTimes(1);
     expect(manager.customizations.value[0]?.logoUrl).toBeNull();
+  });
+
+  describe("app icons", () => {
+    const LOGO = "https://files.example.com/logo.png";
+
+    /** Each upload gets its own address, named after its order. */
+    function numberedUploads() {
+      let count = 0;
+      recordFileMock.mockImplementation(async () => ({
+        success: true,
+        url:
+          count++ === 0
+            ? LOGO
+            : `https://files.example.com/icon-${count - 1}.png`,
+      }));
+    }
+
+    it("uploadLogo() makes the logo's app icons, saves them to the branding's files and records them on it", async () => {
+      iconsDrawn();
+      numberedUploads();
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+
+      const [endpoint, init] = iconsFetch.mock.calls[0]!;
+      expect(String(endpoint)).toBe(
+        new URL("/api/branding-icons", window.location.href).href
+      );
+      expect(init).toMatchObject({ method: "POST" });
+      expect(JSON.parse(init.body)).toEqual({ logoUrl: LOGO });
+
+      const iconUploads = recordFileMock.mock.calls.slice(1);
+      expect(iconUploads).toHaveLength(BRANDING_ICONS.length);
+      for (const [recordName, blob, options] of iconUploads) {
+        expect(recordName).toBe("studio-1");
+        expect(options).toEqual({
+          mimeType: "image/png",
+          marker: CUSTOMIZATION_MARKER,
+        });
+        expect(await (blob as Blob).text()).toMatch(/^png .*\.png$/);
+      }
+
+      const saved = manager.customizations.value[0]!;
+      expect(saved.logoUrl).toBe(LOGO);
+      expect(saved.appIcons?.logoUrl).toBe(LOGO);
+      expect(Object.keys(saved.appIcons!.files).sort()).toEqual(
+        BRANDING_ICONS.map((icon) => icon.file).sort()
+      );
+      expect(new Set(Object.values(saved.appIcons!.files)).size).toBe(
+        BRANDING_ICONS.length
+      );
+      expect(recordDataMock).toHaveBeenLastCalledWith(
+        "studio-1",
+        created.id,
+        expect.objectContaining({ appIcons: saved.appIcons }),
+        expect.anything()
+      );
+    });
+
+    it("still saves the logo when its icons can't be made, and doesn't ask again on every save", async () => {
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+      manager.updateEditingName("Renamed");
+      await manager.saveEditingCustomization();
+
+      const saved = manager.customizations.value[0]!;
+      expect(saved.logoUrl).toBe(LOGO);
+      expect(saved.name).toBe("Renamed");
+      expect(saved.appIcons).toBeUndefined();
+      expect(iconsFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("saves no icons when one of them fails to upload", async () => {
+      iconsDrawn();
+      let count = 0;
+      recordFileMock.mockImplementation(async () =>
+        count++ === 3
+          ? { success: false }
+          : { success: true, url: `https://files.example.com/${count}.png` }
+      );
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+
+      expect(manager.customizations.value[0]!.logoUrl).toBe(
+        "https://files.example.com/1.png"
+      );
+      expect(manager.customizations.value[0]!.appIcons).toBeUndefined();
+    });
+
+    it("makes the icons for a logo set before icons existed on the branding's next save", async () => {
+      iconsDrawn();
+      numberedUploads();
+      recordFileMock.mockImplementationOnce(async () => ({
+        success: true,
+        url: "https://files.example.com/icon-a.png",
+      }));
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      // As opened from an earlier save: a logo, and no icons.
+      manager.editingCustomization.value = {
+        ...manager.editingCustomization.value!,
+        logoUrl: LOGO,
+      };
+
+      manager.updateEditingName("Renamed later");
+      await manager.saveEditingCustomization();
+
+      const saved = manager.customizations.value[0]!;
+      expect(saved.name).toBe("Renamed later");
+      expect(saved.appIcons?.logoUrl).toBe(LOGO);
+      expect(Object.keys(saved.appIcons!.files)).toHaveLength(
+        BRANDING_ICONS.length
+      );
+    });
+
+    it("doesn't make the icons again once the branding has them for its logo", async () => {
+      iconsDrawn();
+      numberedUploads();
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+      iconsFetch.mockClear();
+      recordFileMock.mockClear();
+
+      manager.updateEditingName("Renamed");
+      await manager.saveEditingCustomization();
+
+      expect(iconsFetch).not.toHaveBeenCalled();
+      expect(recordFileMock).not.toHaveBeenCalled();
+      expect(manager.customizations.value[0]!.appIcons?.logoUrl).toBe(LOGO);
+    });
+
+    it("removeEditingLogo() takes the icons off too", async () => {
+      iconsDrawn();
+      numberedUploads();
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+
+      await manager.removeEditingLogo();
+
+      const saved = manager.customizations.value[0]!;
+      expect(saved.logoUrl).toBeNull();
+      expect(saved.appIcons).toBeUndefined();
+    });
   });
 
   it("uploadLogo() persists the whole draft, including other unsaved edits, not just the logo", async () => {
@@ -5413,6 +5607,31 @@ describe("CustomizationsManager", () => {
         expect(manager.activeCustomizationLocator.value).toBe(
           `studio-new.${own.id}`
         );
+      });
+
+      it("copies the app icons into the studio along with the logo", async () => {
+        iconsDrawn();
+        const { manager } = createManager();
+        const own = await createOwn(manager);
+        manager.startEditing(own.id);
+        recordFileMock.mockResolvedValueOnce({
+          success: true,
+          url: "https://files.example.com/user-1/logo.png",
+        });
+        await manager.uploadLogo(
+          new File(["logo"], "logo.png", { type: "image/png" })
+        );
+        expect(manager.customizations.value[0]!.appIcons).toBeDefined();
+
+        const moved = await manager.shareWithOthers(own.id);
+
+        expect(moved.appIcons?.logoUrl).toBe(moved.logoUrl);
+        expect(Object.values(moved.appIcons!.files)).toHaveLength(
+          BRANDING_ICONS.length
+        );
+        for (const url of Object.values(moved.appIcons!.files)) {
+          expect(url).toMatch(/^https:\/\/files\.example\.com\/studio-new\//);
+        }
       });
 
       it("lists the moved customization once after a reload", async () => {
