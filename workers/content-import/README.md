@@ -61,8 +61,13 @@ Each page of 50 videos costs one unit of the key's free daily quota of 10,000, s
 CasualOS takes those requests only when they're signed with a key whose public half is in its config (`serviceAccounts.keys`; casual-simulation/casualos#940). The private half stays with the worker; CasualOS never sees it. Make a key for each environment with:
 
 ```bash
-pnpm tsx workers/content-import/scripts/generateServiceKey.ts seed-bible-alpha-2026-12
+pnpm tsx workers/content-import/scripts/generateServiceKey.ts seed-bible-alpha-2026-12 seed-bible-alpha
 ```
+
+The first argument is the key's id; use a new one each time you make a key. The second is the service id, which owns the studio accounts the worker makes: a key can only get sessions for accounts made under its own service id. Two rules for it:
+
+- **Give each environment its own service id and its own key** (`seed-bible-alpha`, `seed-bible-production`). Alpha and production share one CasualOS server, so with a shared id, alpha's key could act as every production studio's account, and a leaked alpha key would reach production libraries.
+- **Never change an environment's service id once it's in use.** The studio accounts belong to the id, not the key, so a new id can't get sessions for them; every studio would need a new account added. To rotate, make a new key with the same service id (below).
 
 It prints the two `wrangler secret put` commands to run (`SERVICE_KEY_ID`, `SERVICE_PRIVATE_KEY`) and the entry to add to that environment's CasualOS config. Signatures name an audience, which must match the config's `serviceAccounts.audience`; the worker uses the origin of `CASUALOS_ENDPOINT` unless `CASUALOS_SERVICE_AUDIENCE` says otherwise.
 

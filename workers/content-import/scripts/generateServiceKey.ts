@@ -3,15 +3,17 @@
  * service-account requests with (casual-simulation/casualos#940), and
  * prints where each half goes. See the worker's README.
  *
- *   pnpm tsx workers/content-import/scripts/generateServiceKey.ts <keyId> [serviceId]
+ *   pnpm tsx workers/content-import/scripts/generateServiceKey.ts <keyId> <serviceId>
  */
 import { generateKeyPairSync } from "node:crypto";
 
-const [keyId, serviceId = "seed-bible"] = process.argv.slice(2);
-if (!keyId) {
+const [keyId, serviceId] = process.argv.slice(2);
+if (!keyId || !serviceId) {
   console.error(
-    "Usage: generateServiceKey.ts <keyId> [serviceId]\n" +
-      "keyId names this key in CasualOS's config, e.g. seed-bible-2026-12."
+    "Usage: generateServiceKey.ts <keyId> <serviceId>\n" +
+      "keyId names this key in CasualOS's config, e.g. seed-bible-alpha-2026-12.\n" +
+      "serviceId owns the studio accounts this key reaches, e.g. seed-bible-alpha.\n" +
+      "Give each environment its own serviceId, and never change one once it's in use."
   );
   process.exit(1);
 }
