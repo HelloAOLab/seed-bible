@@ -650,9 +650,11 @@ describe("DiscoverContentPanel", () => {
       );
     });
 
-    expect(
-      container.querySelector(".sb-discover-panel-header-title")?.textContent
-    ).toContain("Discover GEN");
+    const title = container.querySelector(
+      ".sb-discover-panel-header-title"
+    )?.textContent;
+    expect(title).toContain("Discover");
+    expect(title).not.toContain("GEN");
     expect(
       container.querySelector(".sb-discover-panel-header-close")
     ).not.toBeNull();

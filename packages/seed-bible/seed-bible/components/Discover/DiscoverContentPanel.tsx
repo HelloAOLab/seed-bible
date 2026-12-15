@@ -443,13 +443,6 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
   });
   const panelRef = usePanelViewportMeasures();
 
-  const chapterBook = tab?.readingState.chapterData.value?.book;
-  const bookName =
-    chapterBook?.commonName ??
-    chapterBook?.name ??
-    tab?.readingState.bookId.value ??
-    null;
-
   // Each side of a split view selects its tab when clicked, but only once the
   // click bubbles up to the side, after an item's own click has already run
   // against whichever side was selected before. Selecting it on the way down
@@ -479,14 +472,7 @@ export function DiscoverContentPanel(props: DiscoverContentPanelProps) {
               <MaterialIcon className="sb-dcp-header-icon">
                 explore
               </MaterialIcon>
-              <span>
-                {bookName
-                  ? t("discover-book-title", {
-                      defaultValue: "Discover {{book}}",
-                      book: bookName,
-                    })
-                  : t("discover", { defaultValue: "Discover" })}
-              </span>
+              <span>{t("discover", { defaultValue: "Discover" })}</span>
             </>
           }
           actions={
