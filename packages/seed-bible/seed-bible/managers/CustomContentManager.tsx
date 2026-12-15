@@ -46,6 +46,9 @@ import {
 import {
   CONTENT_CHAPTER_INDEX_ADDRESS,
   CONTENT_CHAPTER_MARKER,
+  CONTENT_RECENT_ADDRESS,
+  contentRecentRecordSchema,
+  type ContentRecentEntry,
   CONTENT_IMPORT_ACCESS_ADDRESS,
   CONTENT_IMPORT_STATUS_ADDRESS,
   CONTENT_ITEM_MARKER,
@@ -118,6 +121,14 @@ export interface PlaylistPreview extends Pick<
   })[];
 }
 
+/** What the Today screen reads from the active branding's library. */
+export interface ActiveContentLibrary {
+  recordName: string;
+  categories: readonly ContentCategory[];
+  /** Newest first; empty until something has been published since this existed. */
+  recent: readonly ContentRecentEntry[];
+}
+
 /** A feed looked up before it's added, with the entries the library already has marked. */
 export interface FeedPreview extends Omit<FeedLookup, "entries"> {
   entries: (FeedEntrySummary & { alreadyInLibrary: boolean })[];
@@ -139,6 +150,11 @@ export interface CustomContentManager {
   chapterIndex: ReadonlySignal<ContentChapterIndex | null>;
   /** Every item in the open library, newest first. */
   items: ReadonlySignal<readonly ContentItem[]>;
+  /**
+   * The active Custom Branding's library as visitors read it: its categories
+   * and newest published items. Null while loading, or with no library.
+   */
+  activeLibrary: ReadonlySignal<ActiveContentLibrary | null>;
   /** True while a write to the open library is in flight. */
   isSaving: ReadonlySignal<boolean>;
   /**
@@ -914,6 +930,7 @@ export function createCustomContentManager(deps: {
         }
         for (const address of [
           CONTENT_CHAPTER_INDEX_ADDRESS,
+          CONTENT_RECENT_ADDRESS,
           CONTENT_IMPORT_STATUS_ADDRESS,
           CONTENT_IMPORT_ACCESS_ADDRESS,
         ]) {
@@ -2178,6 +2195,35 @@ export function createCustomContentManager(deps: {
 
   // --- Reading: Discover for the active Customization's library ---
 
+  const activeLibrary = signal<ActiveContentLibrary | null>(null);
+
+  /** The library's newest published items; empty when they can't be read. */
+  const readRecent = async (
+    record: string
+  ): Promise<readonly ContentRecentEntry[]> => {
+    let result: Awaited<ReturnType<typeof os.getData>>;
+    try {
+      result = await os.getData(record, CONTENT_RECENT_ADDRESS);
+    } catch (error) {
+      // Only Today's recent sections need this; the rest of the library
+      // still loads without it.
+      console.warn("Could not load the library's recent items", error);
+      return [];
+    }
+    if (!result.success) {
+      if (result.errorCode !== "data_not_found") {
+        console.warn("Could not load the library's recent items", result);
+      }
+      return [];
+    }
+    const parsed = contentRecentRecordSchema.safeParse(result.data);
+    if (!parsed.success) {
+      console.warn("Invalid recent items record:", parsed.error);
+      return [];
+    }
+    return parsed.data.entries;
+  };
+
   /** One page of a chapter's entries; empty when it can't be read. */
   const readChapterPage = async (
     record: string,
@@ -2294,14 +2340,19 @@ export function createCustomContentManager(deps: {
     if (!record) {
       unregisterActive?.();
       unregisterActive = null;
+      activeLibrary.value = null;
       return;
     }
     void (async () => {
       let loaded: [ContentLibraryManifest, ContentChapterIndex] | null = null;
+      let recent: readonly ContentRecentEntry[] = [];
       try {
-        loaded = await Promise.all([
-          readLibraryManifest(store, record),
-          readChapterIndex(store, record),
+        [loaded, recent] = await Promise.all([
+          Promise.all([
+            readLibraryManifest(store, record),
+            readChapterIndex(store, record),
+          ]),
+          readRecent(record),
         ]);
       } catch (error) {
         console.warn("Could not load the content library", error);
@@ -2313,6 +2364,9 @@ export function createCustomContentManager(deps: {
       unregisterActive = loaded
         ? registerLibrary(record, loaded[0], loaded[1])
         : null;
+      activeLibrary.value = loaded
+        ? { recordName: record, categories: loaded[0].categories, recent }
+        : null;
     })();
   });
 
@@ -2322,6 +2376,7 @@ export function createCustomContentManager(deps: {
     manifest,
     chapterIndex,
     items,
+    activeLibrary,
     isSaving,
     isPublishing,
     canImport: importService !== null,

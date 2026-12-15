@@ -1,0 +1,46 @@
+/*
+ * A friend's profile page (issue #2004): the Profile screen's header and
+ * reading-plans card above the Your content screen's list. The page scrolls
+ * as one, so the header here is a block in the list's scroll container rather
+ * than a screen of its own.
+ */
+.sb-profile-screen.sb-friend-profile-top {
+  height: auto;
+  overflow: visible;
+  padding-bottom: 0;
+  background: none;
+}
+
+/* As wide as the cards above it, rather than as Your content. The list insets
+   its rows by its padding, so that is added back for the edges to line up. */
+.sb-content-inner.sb-friend-profile-content {
+  max-width: calc(var(--sb-profile-max-width) + 2 * var(--sb-content-padding));
+}
+
+/* Set apart from who they are above it: this part is about you and them. */
+.sb-friend-profile-friendship {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  text-align: center;
+}
+
+/* Signed out there's nothing to say about the friendship, so no gap for it. */
+.sb-friend-profile-friendship:empty {
+  display: none;
+}
+
+.sb-friend-profile-friendship .sb-confirm-delete-message {
+  margin: 0;
+  font-size: var(--sb-font-size-14);
+  line-height: 1.5;
+}
+
+.sb-friend-profile-friendship .sb-confirm-delete-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}

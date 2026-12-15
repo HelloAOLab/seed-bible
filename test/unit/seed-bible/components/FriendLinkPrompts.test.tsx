@@ -43,6 +43,7 @@ describe("friend links", () => {
   let toast: Mock<(message: string) => void>;
   let openModalId: string | null;
   let friendLinkPreview: FriendLinkDeps["friendLinkPreview"];
+  let openFriendProfile: Mock<(userId: string) => void>;
 
   const deps = (): FriendLinkDeps => ({
     navigation: {
@@ -53,6 +54,7 @@ describe("friend links", () => {
     friends,
     toast,
     friendLinkPreview,
+    openFriendProfile,
     // Renders whichever prompt is open into `dialog`, as the app's modal host
     // would, so tests can read it and click it.
     modals: {
@@ -125,6 +127,7 @@ describe("friend links", () => {
     updateQueryParams = vi.fn();
     toast = vi.fn<(message: string) => void>();
     openModalId = null;
+    openFriendProfile = vi.fn<(userId: string) => void>();
     // A loader with nothing loaded, so the prompt reads the profile itself.
     friendLinkPreview = {
       result: signal<FriendLinkSeed | null>(null),
@@ -529,6 +532,58 @@ describe("friend links", () => {
         expect(text()).toContain("Send Ada Lovelace a friend request?");
         expect(login.getPublicProfile).not.toHaveBeenCalledWith(ADA_ID);
       });
+    });
+  });
+
+  describe("the way to their full profile", () => {
+    const fullProfileButton = () =>
+      dialog.querySelector<HTMLButtonElement>(
+        'button[aria-label="View Ada\'s full profile"]'
+      );
+
+    it.each([
+      ["someone you could send a request", () => {}],
+      ["a friend", () => server.friendsWith(ADA_ID)],
+      ["someone who already asked you", () => server.requestFrom(ADA_ID)],
+      ["someone you already asked", () => server.requestTo(ADA_ID)],
+    ])(
+      "is offered from an add-friend link for %s, and closes the prompt",
+      async (_, connect) => {
+        connect();
+        await openWith(`?addFriend=${ADA_ID}`);
+
+        await act(async () => fullProfileButton()?.click());
+
+        expect(openFriendProfile).toHaveBeenCalledWith(ADA_ID);
+        expect(openModalId).toBeNull();
+      }
+    );
+
+    it("isn't offered from the user's own add-friend link", async () => {
+      await openWith(`?addFriend=${ME}`);
+
+      expect(text()).toContain("This is your own friend link.");
+      expect(text()).not.toContain("View full profile");
+    });
+
+    it("is offered from a friend request link, to whoever sent it", async () => {
+      const request = server.requestFrom(ADA_ID);
+      await openWith(`?friendRequest=${request.id}`);
+
+      await act(async () => fullProfileButton()?.click());
+
+      expect(openFriendProfile).toHaveBeenCalledWith(ADA_ID);
+      expect(openModalId).toBeNull();
+    });
+
+    it("is offered to the sender opening their own request link", async () => {
+      const request = server.requestTo(ADA_ID);
+      await openWith(`?friendRequest=${request.id}`);
+      await vi.waitFor(() => expect(fullProfileButton()).not.toBeNull());
+
+      await act(async () => fullProfileButton()?.click());
+
+      expect(openFriendProfile).toHaveBeenCalledWith(ADA_ID);
     });
   });
 
