@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   ABOUT_PANE_ID,
   MOBILE_BREAKPOINT,

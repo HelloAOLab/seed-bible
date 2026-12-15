@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import { checkPermissions } from "@packages/seed-bible-extension-scripts/src/commands/check";
