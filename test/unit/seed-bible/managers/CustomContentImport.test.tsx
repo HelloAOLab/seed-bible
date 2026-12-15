@@ -14,6 +14,7 @@ import { FEED_CHECK_INTERVAL_MS } from "../../../../workers/content-import/src/f
 import {
   APP_ORIGIN,
   createFakeCasualOS,
+  createServiceKey,
   createTestWorker,
 } from "../../content-import-worker/harness";
 import {
@@ -28,10 +29,16 @@ import {
  * browser side talks to the worker's real request handler, and both sides
  * read and write one in-memory CasualOS.
  */
-async function setup() {
+async function setup(options: { serviceAccounts?: boolean } = {}) {
   const server = fakeRecordsServer();
-  const casualos = createFakeCasualOS({ records: server.records });
+  const key = options.serviceAccounts ? createServiceKey() : null;
+  const casualos = createFakeCasualOS({
+    records: server.records,
+    serviceKey: key?.config,
+  });
   const worker = createTestWorker(casualos);
+  worker.env.SERVICE_KEY_ID = key?.keyId;
+  worker.env.SERVICE_PRIVATE_KEY = key?.privateKey;
   const importService = createContentImportClient(
     "https://import.test",
     (url, init) =>
@@ -57,8 +64,11 @@ async function setup() {
   owner.customizations.startEditing(created.id);
   await owner.customContent.createLibrary();
   const recordName = owner.customContent.recordName.value!;
-  // The browser-side fake made the record; the worker's side needs to know who owns it.
-  casualos.createRecord(recordName, OWNER);
+  // The browser-side fake made the record; the worker's side needs to know
+  // who owns it: the branding's studio, where the owner is the admin.
+  const studioId = owner.customizations.editingCustomization.value!.studioId!;
+  casualos.createStudio(studioId, { [OWNER]: "admin" });
+  casualos.createRecord(recordName, studioId);
   return {
     server,
     casualos,
@@ -293,6 +303,55 @@ describe("importing into a content library", () => {
     );
     await owner.customContent.resumeImport();
     await worker.drain();
+    await waitForCondition(
+      () => owner.customContent.importProgress.value?.status === "done"
+    );
+    await waitForCondition(() => owner.customContent.items.value.length === 2);
+  });
+
+  it("finishes without the owner when the worker can run it as the branding's studio account", async () => {
+    const { owner, worker, casualos } = await setup({ serviceAccounts: true });
+    await owner.customContent.importEntries([
+      { url: "https://example.org/a" },
+      { url: "https://example.org/b" },
+    ]);
+    casualos.endSession(owner.os.sessionKey.value!);
+    await worker.drain();
+
+    owner.os.sessionKey.value = casualos.signIn(OWNER, "again");
+    await waitForCondition(
+      () => owner.customContent.importProgress.value?.status === "done"
+    );
+    await waitForCondition(() => owner.customContent.items.value.length === 2);
+  });
+
+  it("finds the importer taken out of the team, and putting it back carries the paused import on", async () => {
+    const { owner, worker, casualos } = await setup({ serviceAccounts: true });
+    const studioId = owner.customizations.editingCustomization.value!.studioId!;
+    await owner.customContent.importEntries([
+      { url: "https://example.org/a" },
+      { url: "https://example.org/b" },
+    ]);
+    casualos.studios.get(studioId)!.delete("service-1");
+    await worker.drain();
+    await waitForCondition(
+      () => owner.customContent.importProgress.value?.status === "paused_signin"
+    );
+
+    await owner.customContent.checkStudioImporter(studioId);
+    expect(owner.customContent.studioImporters.value.get(studioId)).toBe(
+      "removed"
+    );
+
+    await owner.customContent.restoreStudioImporter(studioId);
+    expect(owner.customContent.studioImporters.value.get(studioId)).toBe(
+      "active"
+    );
+    expect(casualos.studios.get(studioId)!.get("service-1")).toBe("member");
+    expect(owner.customContent.importProgress.value?.status).toBe("running");
+    casualos.endSession(owner.os.sessionKey.value!);
+    await worker.drain();
+    owner.os.sessionKey.value = casualos.signIn(OWNER, "again");
     await waitForCondition(
       () => owner.customContent.importProgress.value?.status === "done"
     );

@@ -6,6 +6,7 @@ import {
   importProgressSchema,
   playlistLookupSchema,
   siteImportSchema,
+  studioImporterSchema,
   type AddFeedRequest,
   type ContentFeed,
   type FeedLookup,
@@ -16,6 +17,7 @@ import {
   type SiteImport,
   type StartImportRequest,
   type StartSiteImportRequest,
+  type StudioImporter,
 } from "./importApi";
 import { ContentLibraryError } from "./publish";
 import { contentChapterIndexSchema, type ContentChapterIndex } from "./schema";
@@ -80,6 +82,19 @@ export interface ContentImportService {
    * added keep being checked after their old key is replaced.
    */
   updateFeedSession: (sessionKey: string) => Promise<void>;
+  /** Whether the studio's "Seed Bible importer" account is in the studio. */
+  getStudioImporter: (
+    sessionKey: string,
+    studioId: string
+  ) => Promise<StudioImporter>;
+  /**
+   * Puts the importer back in the studio (a manager only), carrying on the
+   * studio's imports and feeds that paused without it.
+   */
+  restoreStudioImporter: (
+    sessionKey: string,
+    studioId: string
+  ) => Promise<StudioImporter>;
 }
 
 /** The import worker's HTTP API, at `baseUrl`. */
@@ -126,6 +141,17 @@ export function createContentImportClient(
 
   const progress = (json: unknown): ImportProgress => {
     const parsed = importProgressSchema.safeParse(json);
+    if (!parsed.success) {
+      throw new ContentLibraryError(
+        "invalid_response",
+        "The import service sent an unexpected answer."
+      );
+    }
+    return parsed.data;
+  };
+
+  const studioImporter = (json: unknown): StudioImporter => {
+    const parsed = studioImporterSchema.safeParse(json);
     if (!parsed.success) {
       throw new ContentLibraryError(
         "invalid_response",
@@ -210,6 +236,22 @@ export function createContentImportClient(
     updateFeedSession: async (sessionKey) => {
       await call(sessionKey, "POST", "/feeds/session");
     },
+    getStudioImporter: async (sessionKey, studioId) =>
+      studioImporter(
+        await call(
+          sessionKey,
+          "GET",
+          `/studios/${encodeURIComponent(studioId)}/importer`
+        )
+      ),
+    restoreStudioImporter: async (sessionKey, studioId) =>
+      studioImporter(
+        await call(
+          sessionKey,
+          "POST",
+          `/studios/${encodeURIComponent(studioId)}/importer`
+        )
+      ),
     getPlaylist: async (sessionKey, playlistId) =>
       playlist(
         await call(
