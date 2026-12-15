@@ -441,6 +441,17 @@ export interface AppState {
   hydrateFromStorage: () => void;
 
   /**
+   * True once {@link hydrateFromStorage} has run, which is after the client's
+   * first commit. Anything the server can't know about (it has no device
+   * storage and no signed-in user) has to stay out of the markup until then:
+   * Preact's hydration doesn't add attributes the server's HTML lacks, so a
+   * difference in that first render is never painted. The reader's saved
+   * highlights wait for this; other client-only data that changes verse
+   * markup should too.
+   */
+  hydrated: ReadonlySignal<boolean>;
+
+  /**
    * Whether the app uses its mobile layout: the window is at or below the
    * mobile breakpoint (480px), or the device is a phone, held either way (see
    * `isMobileViewport` in `app/viewport.ts`).
@@ -2405,6 +2416,9 @@ export function createSeedBibleState(
   // visitor's saved tabs with a one-tab state before anything ever restored
   // them — the saved session would be destroyed by the act of loading the page.
   const tabsRestored = signal(false);
+  // Separate from `tabsRestored`, and set even when a restore step throws, so
+  // a failure there can't hide the reader's highlights for the whole visit.
+  const hydrated = signal(false);
   const joinsInProgress = signal(0);
   // The initial URL is available during SSR and client initialization.
   const initialSessionId =
@@ -2550,6 +2564,7 @@ export function createSeedBibleState(
       });
     } finally {
       restoringStoredState = false;
+      hydrated.value = true;
     }
     // Restoring can replace the tab a playing playlist's URL started playback
     // on; start it again on whichever tab is active now.
@@ -4019,48 +4034,74 @@ export function createSeedBibleState(
     syncAnnotationConflictModal(modals, annotations.sync, toast);
   });
 
-  // Say something when a note can't be saved to the account. The composer now
-  // closes as soon as the note is on the device, so without this a server
-  // refusal would only ever appear in the console — the note would look saved.
-  let reportedSyncErrors = 0;
-  effect(() => {
-    const count = annotations.sync.syncErrors.value.size;
-    const isNew = count > reportedSyncErrors;
-    reportedSyncErrors = count;
-    if (!isNew || typeof window === "undefined") {
-      return;
-    }
-    // Destructured for the translation lint rules, which only recognise a bare
-    // `t` — see the sign-out toast above.
+  // Say something each time the server refuses a change to notes, highlights
+  // or bookmarks. Each saves on the device and closes its editor right away, so
+  // without this a refusal would only ever appear in the console — the change
+  // would look saved. Counted per refusal, so the same note refused twice is
+  // reported twice. Server errors get the single "couldn't reach" message
+  // below instead: those changes stay queued and are sent later.
+  const toastOnRefusal = (
+    refusals: ReadonlySignal<number>,
+    message: () => string
+  ): void => {
+    let reported = refusals.peek();
+    effect(() => {
+      const count = refusals.value;
+      const isNew = count > reported;
+      reported = count;
+      if (isNew && typeof window !== "undefined") {
+        toast(message());
+      }
+    });
+  };
+  // Destructured for the translation lint rules, which only recognise a bare
+  // `t` — see the sign-out toast above.
+  toastOnRefusal(annotations.sync.refusals, () => {
     const { t } = i18n;
-    toast(
-      t("annotation-sync-failed", {
-        defaultValue:
-          "Couldn't save a note to your account. It's still on this device.",
-      })
-    );
+    return t("annotation-sync-failed", {
+      defaultValue:
+        "Couldn't save a note to your account. It's still on this device.",
+    });
+  });
+  toastOnRefusal(highlights.sync.refusals, () => {
+    const { t } = i18n;
+    return t("highlight-sync-failed", {
+      defaultValue:
+        "Couldn't save a highlight to your account. It's still on this device.",
+    });
+  });
+  toastOnRefusal(bookmarks.sync.refusals, () => {
+    const { t } = i18n;
+    return t("bookmark-sync-failed", {
+      defaultValue:
+        "Couldn't save a bookmark to your account. It's still on this device.",
+    });
   });
 
-  // The same for bookmarks, which also close their editor once saved on the
-  // device. All of them are one record, so the error list never grows past
-  // one entry and a count can't tell a second refusal from the first. A
-  // refusal always swaps in a new list, even for a record already failing,
-  // and the list only shrinks when an error clears.
-  let reportedBookmarkSyncErrors = bookmarks.sync.syncErrors.peek();
+  // Say something once when the server keeps failing, so a highlight or
+  // bookmark doesn't look saved to the account when it isn't yet. One message
+  // for all three features, shown when the first of them stalls: an outage
+  // hits them together, and the retry every 15 minutes would otherwise repeat
+  // it for as long as the outage lasts.
+  const anySyncStalled = computed(
+    () =>
+      annotations.sync.stalled.value ||
+      highlights.sync.stalled.value ||
+      bookmarks.sync.stalled.value
+  );
+  let reportedStall = anySyncStalled.peek();
   effect(() => {
-    const errors = bookmarks.sync.syncErrors.value;
-    const isNew =
-      errors !== reportedBookmarkSyncErrors &&
-      errors.size >= reportedBookmarkSyncErrors.size;
-    reportedBookmarkSyncErrors = errors;
+    const stalledNow = anySyncStalled.value;
+    const isNew = stalledNow && !reportedStall;
+    reportedStall = stalledNow;
     if (!isNew || typeof window === "undefined") {
       return;
     }
     const { t } = i18n;
     toast(
-      t("bookmark-sync-failed", {
+      t("sync-stalled", {
         defaultValue:
-          "Couldn't save a bookmark to your account. It's still on this device.",
+          "Couldn't reach your account. Your changes are saved on this device and will be sent when it's back.",
       })
     );
   });
@@ -4554,6 +4595,7 @@ export function createSeedBibleState(
       viewportHeight,
       applyViewport,
       hydrateFromStorage,
+      hydrated,
       isMobile,
       isMinimalEmbed,
       isCompactReader,

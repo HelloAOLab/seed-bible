@@ -2097,5 +2097,7 @@
   "today-editor-group-detail_other": "Church group · {{count}} sections",
   "today-editor-add-church-section": "Add a section for your church",
   "today-editor-added-group-end": "Added at the end of “{{heading}}”",
-  "today-editor-full": "The Today screen can have up to {{count}} of your sections. Remove one to add another."
+  "today-editor-full": "The Today screen can have up to {{count}} of your sections. Remove one to add another.",
+  "highlight-sync-failed": "Couldn't save a highlight to your account. It's still on this device.",
+  "sync-stalled": "Couldn't reach your account. Your changes are saved on this device and will be sent when it's back."
 }
