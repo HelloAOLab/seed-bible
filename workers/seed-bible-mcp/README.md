@@ -24,6 +24,9 @@ A second endpoint, `/account/mcp`, signs people in with their [Seed Bible](https
 - `updateCustomBranding`: changes its name and default translation.
 - `setCustomBrandingLogo`: uploads a logo (PNG, JPEG, WebP, GIF, or SVG, up to 5 MB) from a public URL or base64, or removes it. Without `themeId` it's the branding's default logo; with one it's that theme's own logo, shown instead of the default while the theme is on (for example a white logo for a dark theme).
 - `setCustomBrandingIcon`: replaces a navigation icon (`books`, `search`, `today`, `share`, `chat`, `discover`) with an SVG, or restores the app's own.
+- `updateCustomBrandingAbout`: sets the website the sidebar logo links to and the About card (description, up to six links, email, phone, address, office hours, service times), with the app editor's limits. Only the parts passed change; `null` clears one.
+- `listAvailableExtensions`: lists the extensions built into Seed Bible; with `brandingId`, also the extensions from that branding's extension links and how the branding offers each one (`available`, `auto` or `hidden`).
+- `setCustomBrandingExtensions`: sets extensions by id, adds or removes extension links (hosted extension sets, fetched with the same private-address checks as logo downloads), and sets the default for every extension without its own setting. The built-in list is copied into `src/built-in-extensions.ts`; a unit test fails when it drifts from `packages/`.
 - `getThemeOptions`: lists the color keys, fonts, presets, highlight colors, and the Light and Dark base themes' values.
 - `addCustomBrandingTheme`, `updateCustomBrandingTheme`, `deleteCustomBrandingTheme`: add, configure, and delete a branding's themes. Setting `primaryColor` moves `secondaryColor` and `tertiaryColor` along with it unless they were set by hand, as in the app's editor.
 
