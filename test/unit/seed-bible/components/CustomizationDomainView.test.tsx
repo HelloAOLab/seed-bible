@@ -203,12 +203,17 @@ async function renderDomain(
     });
     await settle();
   };
-  /** Shows the open confirmation modal and presses its Delete button. */
-  const confirm = async () => {
+  /** Shows the open confirmation modal and answers with its text. */
+  const showModal = () => {
     if (!modalContent) throw new Error("No modal open");
     act(() => {
       render(<>{modalContent!()}</>, modal);
     });
+    return modal.textContent ?? "";
+  };
+  /** Shows the open confirmation modal and presses its Delete button. */
+  const confirm = async () => {
+    showModal();
     await click(
       modal.querySelector<HTMLButtonElement>(".sb-delete-button") ?? undefined
     );
@@ -221,12 +226,14 @@ async function renderDomain(
   return {
     container,
     fake,
+    toast: state.app.toast as ReturnType<typeof vi.fn>,
     section,
     buttonNamed,
     click,
     typeDomain,
     submit,
     confirm,
+    showModal,
     saved,
     cleanup: () => {
       render(null, container);
@@ -444,5 +451,206 @@ describe("CustomizationDomainView", () => {
     );
     // Opening the screen also puts the live domain on the branding.
     expect(view.saved().customDomain).toBe("bible.grace.test");
+  });
+
+  describe("when things go wrong", () => {
+    const pendingDomain = (
+      customization: SeedBibleCustomization,
+      fake: ReturnType<typeof fakeCustomDomains>,
+      overrides: { verified?: boolean; lastCheckedAtMs?: number | null } = {}
+    ) => {
+      fake.domains.push({
+        id: "domain-0001",
+        studioId: STUDIO,
+        domainName: "bible.grace.test",
+        verified: false,
+        lastCheckedAtMs: null,
+        consecutiveFailedChecks: 0,
+        appConfig: { customization: `${STUDIO}.${customization.id}` },
+        ...overrides,
+      });
+    };
+
+    it.each([
+      [
+        "domain_already_verified",
+        "That domain is already in use somewhere else.",
+      ],
+      [
+        "subscription_limit_reached",
+        "This Custom Branding's plan doesn't allow any more domains. Remove one you don't use, or contact us.",
+      ],
+      ["server_error", "Something went wrong. Please try again."],
+    ])(
+      "explains CasualOS refusing a domain with %s, and keeps what was typed",
+      async (code, message) => {
+        const view = await renderDomain(
+          makeCustomization({ studioId: STUDIO })
+        );
+        cleanup = view.cleanup;
+        view.fake.failAdd = code;
+
+        await view.typeDomain("bible.grace.test");
+        await view.submit();
+
+        expect(
+          view.container.querySelector('[role="alert"]')?.textContent
+        ).toBe(message);
+        expect(
+          view.container.querySelector<HTMLInputElement>(
+            "#sb-customization-domain-name"
+          )?.value
+        ).toBe("bible.grace.test");
+      }
+    );
+
+    it("clears the error once the domain is edited, and adds it on a second try", async () => {
+      const view = await renderDomain(makeCustomization({ studioId: STUDIO }));
+      cleanup = view.cleanup;
+      view.fake.failAdd = "server_error";
+      await view.typeDomain("bible.grace.test");
+      await view.submit();
+      expect(view.container.querySelector('[role="alert"]')).not.toBeNull();
+
+      await view.typeDomain("read.grace.test");
+      expect(view.container.querySelector('[role="alert"]')).toBeNull();
+
+      view.fake.failAdd = null;
+      await view.submit();
+      expect(view.container.textContent).toContain("Waiting for DNS");
+      expect(view.fake.domains.map((d) => d.domainName)).toEqual([
+        "read.grace.test",
+      ]);
+    });
+
+    it("explains a failed check that isn't about the records", async () => {
+      const view = await renderDomain(makeCustomization({ studioId: STUDIO }));
+      cleanup = view.cleanup;
+      await view.typeDomain("bible.grace.test");
+      await view.submit();
+      view.fake.failVerify = "server_error";
+
+      await view.click(view.buttonNamed("refreshCheck now"));
+
+      expect(view.container.querySelector('[role="alert"]')?.textContent).toBe(
+        "Something went wrong. Please try again."
+      );
+      expect(view.container.textContent).toContain("Waiting for DNS");
+    });
+
+    it("can't check a domain whose TXT record was lost, and says to add it again", async () => {
+      const customization = makeCustomization({ studioId: STUDIO });
+      // Added before, but its saved records are gone.
+      const view = await renderDomain(customization, {
+        seed: (fake) => pendingDomain(customization, fake),
+      });
+      cleanup = view.cleanup;
+
+      expect(view.container.textContent).toContain(
+        "The TXT record for this domain wasn't saved."
+      );
+      expect(
+        (view.buttonNamed("refreshCheck now") as HTMLButtonElement).disabled
+      ).toBe(true);
+      // Only the CNAME record is left to show.
+      expect(view.container.textContent).toContain(TARGET);
+      expect(view.container.textContent).not.toContain(
+        "_casualos-verification"
+      );
+
+      await view.click(view.buttonNamed("link_offRemove domain"));
+      await view.confirm();
+      await view.typeDomain("bible.grace.test");
+      await view.submit();
+      expect(view.container.textContent).toContain(
+        "_casualos-verification.bible.grace.test"
+      );
+    });
+
+    it("offers to try again when the domain can't be loaded", async () => {
+      const view = await renderDomain(makeCustomization({ studioId: STUDIO }), {
+        seed: (fake) => {
+          fake.failList = "server_error";
+        },
+      });
+      cleanup = view.cleanup;
+
+      expect(view.container.querySelector('[role="alert"]')?.textContent).toBe(
+        "Couldn't load this Custom Branding's domain."
+      );
+      expect(view.container.querySelector("form")).toBeNull();
+
+      view.fake.failList = null;
+      await view.click(view.buttonNamed("refreshTry again"));
+      expect(view.container.querySelector('[role="alert"]')).toBeNull();
+      expect(view.container.querySelector("form")).not.toBeNull();
+    });
+
+    it("keeps the domain and says so when it can't be removed", async () => {
+      const view = await renderDomain(makeCustomization({ studioId: STUDIO }));
+      cleanup = view.cleanup;
+      await view.typeDomain("bible.grace.test");
+      await view.submit();
+      view.fake.failDelete = "server_error";
+
+      await view.click(view.buttonNamed("link_offRemove domain"));
+      await view.confirm();
+
+      expect(view.toast).toHaveBeenCalledWith("Couldn't remove the domain.");
+      expect(view.fake.domains).toHaveLength(1);
+      expect(view.container.textContent).toContain("Waiting for DNS");
+    });
+
+    it("asks before removing a domain still being set up, and removes nothing until confirmed", async () => {
+      const view = await renderDomain(makeCustomization({ studioId: STUDIO }));
+      cleanup = view.cleanup;
+      await view.typeDomain("bible.grace.test");
+      await view.submit();
+
+      await view.click(view.buttonNamed("link_offRemove domain"));
+
+      expect(view.showModal()).toContain("Stop setting up bible.grace.test?");
+      expect(view.fake.domains).toHaveLength(1);
+      expect(view.container.textContent).toContain("Waiting for DNS");
+    });
+
+    it("warns that removing a live domain takes it down at once", async () => {
+      const customization = makeCustomization({ studioId: STUDIO });
+      const view = await renderDomain(customization, {
+        seed: (fake) =>
+          pendingDomain(customization, fake, {
+            verified: true,
+            lastCheckedAtMs: 1_700_000_000_000,
+          }),
+      });
+      cleanup = view.cleanup;
+
+      // Live: the records are tucked away, and there's nothing to check.
+      expect(
+        view.container.querySelector("details.sb-cz-domain-details")
+      ).not.toBeNull();
+      expect(view.buttonNamed("refreshCheck now")).toBeUndefined();
+      expect(view.container.textContent).toContain("Last checked");
+
+      await view.click(view.buttonNamed("link_offRemove domain"));
+      expect(view.showModal()).toContain(
+        "bible.grace.test will stop showing this Custom Branding right away."
+      );
+      await view.confirm();
+      expect(view.fake.domains).toEqual([]);
+      expect(view.saved().customDomain).toBeUndefined();
+    });
+
+    it("says custom domains aren't available where this site has no target", async () => {
+      const view = await renderDomain(makeCustomization({ studioId: STUDIO }), {
+        target: null,
+      });
+      cleanup = view.cleanup;
+
+      expect(view.container.textContent).toContain(
+        "Custom domains aren't available here."
+      );
+      expect(view.container.querySelector("form")).toBeNull();
+    });
   });
 });

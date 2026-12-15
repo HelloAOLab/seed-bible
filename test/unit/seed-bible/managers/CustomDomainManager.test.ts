@@ -11,7 +11,10 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/CustomDomainManager";
 import { createCustomizationVariantSelectionsManager } from "@packages/seed-bible/seed-bible/managers/CustomizationVariantSelectionsManager";
 import { createCustomizationExtensionPreferencesManager } from "@packages/seed-bible/seed-bible/managers/CustomizationExtensionPreferencesManager";
-import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
+import {
+  CasualOSManager,
+  type CustomDomainDnsRecord,
+} from "@packages/seed-bible/seed-bible/managers/OsManager";
 import { createNavigationManager } from "@packages/seed-bible/seed-bible/managers/NavigationManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import type { SettingsManager } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
@@ -391,5 +394,439 @@ describe("CustomDomainManager", () => {
     await customizations.remove(customization.id);
 
     expect(customizations.customizations.value).toEqual([]);
+  });
+});
+
+describe("CustomDomainManager edge cases", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** CasualOS adds the domain as usual, but hands out these records for it. */
+  const withRecords = (
+    os: ReturnType<typeof CasualOSManager>,
+    records: (domainName: string) => CustomDomainDnsRecord[]
+  ) => {
+    const realAdd = vi.mocked(os.addCustomDomain).getMockImplementation()!;
+    vi.mocked(os.addCustomDomain).mockImplementation(
+      async (studioId, domainName) => {
+        const added = await realAdd(studioId, domainName);
+        return added.success
+          ? { success: true, records: records(domainName) }
+          : added;
+      }
+    );
+  };
+
+  const domainEntry = (
+    id: string,
+    overrides: Partial<{
+      domainName: string;
+      verified: boolean;
+      appConfig: Record<string, unknown> | null;
+      studioId: string;
+    }> = {}
+  ) => ({
+    id,
+    studioId: STUDIO,
+    domainName: "bible.grace.test",
+    verified: false,
+    lastCheckedAtMs: null,
+    consecutiveFailedChecks: 0,
+    appConfig: { customization: `${STUDIO}.customization_1` },
+    ...overrides,
+  });
+
+  describe("which domain is the branding's", () => {
+    it("prefers the live domain over a newer attempt that never finished", async () => {
+      const { fake, domains, customization } = await setUp();
+      fake.domains.push(
+        domainEntry("domain-0001", {
+          domainName: "bible.grace.test",
+          verified: true,
+        }),
+        domainEntry("domain-0009", { domainName: "read.grace.test" })
+      );
+
+      const setup = await domains.getDomain(customization);
+
+      expect(setup?.domainName).toBe("bible.grace.test");
+    });
+
+    it("takes the newest when none is live", async () => {
+      const { fake, domains, customization } = await setUp();
+      fake.domains.push(
+        domainEntry("domain-0001", { domainName: "old.grace.test" }),
+        domainEntry("domain-0005", { domainName: "new.grace.test" })
+      );
+
+      expect((await domains.getDomain(customization))?.domainName).toBe(
+        "new.grace.test"
+      );
+    });
+
+    it("still finds a domain through its saved records when its app config is gone", async () => {
+      const { fake, domains, customization } = await setUp();
+      const added = await domains.addDomain(customization, "bible.grace.test");
+      fake.domains[0]!.appConfig = null;
+
+      const setup = await domains.getDomain(customization);
+
+      expect(setup?.id).toBe(added.id);
+      expect(setup?.records).toEqual(added.records);
+    });
+
+    it("doesn't show another domain's saved records", async () => {
+      const { fake, domains, customization } = await setUp();
+      await domains.addDomain(customization, "bible.grace.test");
+      // A newer domain for the branding, added without its records saved.
+      fake.domains.push(
+        domainEntry("domain-9999", { domainName: "read.grace.test" })
+      );
+
+      const setup = await domains.getDomain(customization);
+
+      expect(setup?.domainName).toBe("read.grace.test");
+      expect(setup?.records.map((record) => record.recordType)).toEqual([
+        "CNAME",
+      ]);
+      expect(setup?.records[0]?.name).toBe("read.grace.test");
+    });
+
+    it("ignores saved records it can't read", async () => {
+      const { fake, domains, customization } = await setUp();
+      const added = await domains.addDomain(customization, "bible.grace.test");
+      fake.data.set(`${STUDIO}/customDomainSetup_${customization.id}`, {
+        customDomainId: added.id,
+        records: "not a list",
+      });
+
+      const setup = await domains.getDomain(customization);
+
+      expect(setup?.id).toBe(added.id);
+      expect(setup?.records.map((record) => record.recordType)).toEqual([
+        "CNAME",
+      ]);
+    });
+
+    it("still answers when the saved records can't be fetched", async () => {
+      const { fake, domains, customization } = await setUp();
+      await domains.addDomain(customization, "bible.grace.test");
+      fake.failRead = "server_error";
+
+      const setup = await domains.getDomain(customization);
+
+      expect(setup?.domainName).toBe("bible.grace.test");
+      expect(setup?.records.map((record) => record.recordType)).toEqual([
+        "CNAME",
+      ]);
+    });
+  });
+
+  describe("the DNS records", () => {
+    it("gives only the TXT record where this site has no CNAME target", async () => {
+      const { os, customizations, customization } = await setUp();
+      const domains = createCustomDomainManager(os, customizations, null);
+
+      const setup = await domains.addDomain(customization, "bible.grace.test");
+
+      expect(setup.records.map((record) => record.recordType)).toEqual(["TXT"]);
+      expect(domains.target).toBeNull();
+    });
+
+    it("keeps CasualOS's CNAME name and TTL, changing only where it points", async () => {
+      const { os, domains, customization } = await setUp();
+      withRecords(os, (domainName) => [
+        {
+          recordType: "TXT",
+          name: `_casualos-verification.${domainName}`,
+          value: "key",
+          ttlSeconds: 120,
+          purpose: "verification",
+        },
+        {
+          recordType: "CNAME",
+          name: `${domainName}.`,
+          value: "auth.casualos.test",
+          ttlSeconds: 900,
+          purpose: "routing",
+        },
+      ]);
+
+      const setup = await domains.addDomain(customization, "bible.grace.test");
+
+      expect(setup.records[1]).toEqual({
+        recordType: "CNAME",
+        name: "bible.grace.test.",
+        value: TARGET,
+        ttlSeconds: 900,
+        purpose: "routing",
+      });
+    });
+
+    it("makes up a CNAME record when CasualOS gives none", async () => {
+      const { os, domains, customization } = await setUp();
+      withRecords(os, (domainName) => [
+        {
+          recordType: "TXT",
+          name: `_casualos-verification.${domainName}`,
+          value: "key",
+          ttlSeconds: 300,
+          purpose: "verification",
+        },
+      ]);
+
+      const setup = await domains.addDomain(customization, "bible.grace.test");
+
+      expect(setup.records[1]).toEqual({
+        recordType: "CNAME",
+        name: "bible.grace.test",
+        value: TARGET,
+        ttlSeconds: 3600,
+        purpose: "routing",
+      });
+    });
+
+    it("sets up a domain in another script under its ASCII name", async () => {
+      const { fake, domains, customization } = await setUp();
+
+      const setup = await domains.addDomain(customization, "bíblia.graça.test");
+
+      expect(setup.domainName).toBe("xn--bblia-zsa.xn--graa-2oa.test");
+      expect(fake.domains[0]?.domainName).toBe(
+        "xn--bblia-zsa.xn--graa-2oa.test"
+      );
+    });
+  });
+
+  describe("adding", () => {
+    it("points the domain it just added at the branding, not a leftover attempt", async () => {
+      const { fake, domains, customization } = await setUp();
+      fake.domains.push(domainEntry("domain-0000", { appConfig: null }));
+
+      const setup = await domains.addDomain(customization, "bible.grace.test");
+
+      expect(setup.id).not.toBe("domain-0000");
+      expect(fake.domains.find((d) => d.id === setup.id)?.appConfig).toEqual({
+        customization: `${STUDIO}.${customization.id}`,
+      });
+      expect(
+        fake.domains.find((d) => d.id === "domain-0000")?.appConfig
+      ).toBeNull();
+    });
+
+    it("never takes over another branding's attempt at the same name, even a newer one", async () => {
+      const { os, fake, domains, customization } = await setUp();
+      const other = { customization: `${STUDIO}.customization_other` };
+      // Another branding in the studio starts on the same name just after.
+      const realAdd = vi.mocked(os.addCustomDomain).getMockImplementation()!;
+      vi.mocked(os.addCustomDomain).mockImplementationOnce(
+        async (studioId, domainName) => {
+          const added = await realAdd(studioId, domainName);
+          fake.domains.push(domainEntry("domain-9999", { appConfig: other }));
+          return added;
+        }
+      );
+
+      const setup = await domains.addDomain(customization, "bible.grace.test");
+
+      expect(setup.id).not.toBe("domain-9999");
+      expect(
+        fake.domains.find((d) => d.id === "domain-9999")?.appConfig
+      ).toEqual(other);
+      expect(fake.domains.find((d) => d.id === setup.id)?.appConfig).toEqual({
+        customization: `${STUDIO}.${customization.id}`,
+      });
+    });
+
+    it("says so when CasualOS added the domain but doesn't list it", async () => {
+      const { os, fake, domains, customization } = await setUp();
+      const realList = vi.mocked(os.listCustomDomains).getMockImplementation()!;
+      vi.mocked(os.listCustomDomains).mockImplementation(async (studioId) => {
+        const listed = await realList(studioId);
+        return listed.success ? { ...listed, domains: [] } : listed;
+      });
+
+      await expect(
+        domains.addDomain(customization, "bible.grace.test")
+      ).rejects.toMatchObject({ code: "not_found" });
+      // Nothing was saved for a domain it couldn't find.
+      expect(
+        fake.data.has(`${STUDIO}/customDomainSetup_${customization.id}`)
+      ).toBe(false);
+    });
+
+    it("still gives the records when they can't be saved, though a later visit won't have them", async () => {
+      const { fake, domains, customization } = await setUp();
+      fake.failSave = "server_error";
+
+      const setup = await domains.addDomain(customization, "bible.grace.test");
+      expect(setup.records.map((record) => record.recordType)).toEqual([
+        "TXT",
+        "CNAME",
+      ]);
+
+      fake.failSave = null;
+      const later = await domains.getDomain(customization);
+      expect(later?.records.map((record) => record.recordType)).toEqual([
+        "CNAME",
+      ]);
+    });
+
+    it("refuses when the studio's plan has no domains left", async () => {
+      const { os, domains, customization } = await setUp();
+      vi.mocked(os.addCustomDomain).mockResolvedValueOnce({
+        success: false,
+        errorCode: "subscription_limit_reached",
+        errorMessage: "limit",
+      });
+
+      await expect(
+        domains.addDomain(customization, "bible.grace.test")
+      ).rejects.toMatchObject({ code: "subscription_limit_reached" });
+    });
+  });
+
+  describe("refusals before asking CasualOS", () => {
+    it.each(["getDomain", "addDomain"] as const)(
+      "%s refuses a branding that isn't shared",
+      async (method) => {
+        const { os, domains } = await setUp();
+        const unshared = makeCustomization({ studioId: undefined });
+
+        const error = await (
+          method === "getDomain"
+            ? domains.getDomain(unshared)
+            : domains.addDomain(unshared, "bible.grace.test")
+        ).catch((e: unknown) => e);
+
+        expect(error).toMatchObject({ code: "not_shared" });
+        expect(os.listCustomDomains).not.toHaveBeenCalled();
+        expect(os.addCustomDomain).not.toHaveBeenCalled();
+      }
+    );
+  });
+
+  describe("reading", () => {
+    it("passes on why CasualOS wouldn't list the studio's domains", async () => {
+      const { fake, domains, customization } = await setUp();
+      fake.adminOf.clear();
+
+      const error = await domains.getDomain(customization).catch((e) => e);
+
+      expect(error).toBeInstanceOf(CustomDomainError);
+      expect(error.code).toBe("not_authorized");
+    });
+  });
+
+  describe("checking", () => {
+    it("passes on a failed check that isn't about the records", async () => {
+      const { fake, domains, customization } = await setUp();
+      const setup = await domains.addDomain(customization, "bible.grace.test");
+      fake.failVerify = "server_error";
+
+      await expect(
+        domains.checkDomain(customization, setup)
+      ).rejects.toMatchObject({ code: "server_error" });
+    });
+
+    it("says the domain was removed when another admin took it out meanwhile", async () => {
+      const { os, fake, domains, customization } = await setUp();
+      const setup = await domains.addDomain(customization, "bible.grace.test");
+      fake.domains = [];
+      // Even if CasualOS answers the check, the domain isn't listed any more.
+      vi.mocked(os.verifyCustomDomain).mockResolvedValue({ success: true });
+
+      const error = await domains
+        .checkDomain(customization, setup)
+        .catch((e: unknown) => e);
+
+      expect(error).toMatchObject({ code: "not_found" });
+    });
+
+    it("answers with the domain as it now stands, failed checks cleared", async () => {
+      const { fake, domains, customization } = await setUp();
+      const setup = await domains.addDomain(customization, "bible.grace.test");
+      fake.txtInPlace.add("bible.grace.test");
+
+      const live = await domains.checkDomain(customization, setup);
+
+      expect(live).toMatchObject({
+        id: setup.id,
+        verified: true,
+        records: setup.records,
+      });
+    });
+  });
+
+  describe("removing", () => {
+    it("tidies up when CasualOS already dropped the domain", async () => {
+      const { fake, domains, customization } = await setUp();
+      const setup = await domains.addDomain(customization, "bible.grace.test");
+      fake.domains = [];
+
+      await domains.removeDomain(customization, setup);
+
+      expect(
+        fake.data.has(`${STUDIO}/customDomainSetup_${customization.id}`)
+      ).toBe(false);
+    });
+
+    it("keeps everything when CasualOS refuses to remove it", async () => {
+      const { fake, domains, customization } = await setUp();
+      const setup = await domains.addDomain(customization, "bible.grace.test");
+      fake.failDelete = "not_authorized";
+
+      await expect(
+        domains.removeDomain(customization, setup)
+      ).rejects.toMatchObject({ code: "not_authorized" });
+
+      expect(fake.domains).toHaveLength(1);
+      expect((await domains.getDomain(customization))?.records).toEqual(
+        setup.records
+      );
+    });
+
+    it("leaves the studio's other domains alone", async () => {
+      const { fake, domains, customization } = await setUp();
+      fake.domains.push(
+        domainEntry("domain-0000", {
+          domainName: "other.grace.test",
+          verified: true,
+          appConfig: { customization: `${STUDIO}.customization_other` },
+        })
+      );
+      const setup = await domains.addDomain(customization, "bible.grace.test");
+
+      await domains.removeDomain(customization, setup);
+
+      expect(fake.domains.map((d) => d.domainName)).toEqual([
+        "other.grace.test",
+      ]);
+    });
+  });
+
+  describe("keeping the branding in step", () => {
+    it("only changes the branding open in the editor", async () => {
+      const { domains, customization, saved } = await setUp();
+      const other = makeCustomization({ id: "customization_other" });
+
+      await domains.syncBrandingDomain(other, {
+        id: "domain-0001",
+        domainName: "bible.grace.test",
+        verified: true,
+        lastCheckedAtMs: 1,
+        consecutiveFailedChecks: 0,
+        records: [],
+      });
+
+      expect(saved().customDomain).toBeUndefined();
+      expect(customization.customDomain).toBeUndefined();
+    });
   });
 });

@@ -326,6 +326,86 @@ describe("CustomDomains.resolveSite", () => {
   });
 });
 
+describe("CustomDomains: domains changing over time", () => {
+  it("starts serving a domain verified after it was first asked about, within one cache period", async () => {
+    const { domains, casualos, advance } = setup();
+    expect((await domains.resolveSite("new.grace.test")).kind).toBe("unknown");
+    casualos.domains["new.grace.test"] = {
+      studioId: STUDIO,
+      appConfig: { customization: OWN },
+    };
+
+    // Still the cached answer until the period is up.
+    advance(CONFIG.cacheTtlMs - 1);
+    expect((await domains.resolveSite("new.grace.test")).kind).toBe("unknown");
+
+    advance(2);
+    await domains.resolveSite("new.grace.test");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect((await domains.resolveSite("new.grace.test")).kind).toBe("branded");
+  });
+
+  it("follows a domain moved to another of its studio's brandings", async () => {
+    const { domains, casualos, advance } = setup();
+    expect((await ownDomain(domains)).customization.id).toBe(OWN_ID);
+    casualos.domains["bible.grace.test"]!.appConfig = {
+      customization: `${STUDIO}.customization_second`,
+    };
+
+    advance(CONFIG.cacheTtlMs + 1);
+    await domains.resolveSite("bible.grace.test");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect((await ownDomain(domains)).customization.id).toBe(
+      "customization_second"
+    );
+  });
+
+  it("asks CasualOS once when several visitors arrive at the same time", async () => {
+    const { domains, requests } = setup();
+
+    const sites = await Promise.all(
+      Array.from({ length: 5 }, () => domains.resolveSite("bible.grace.test"))
+    );
+
+    expect(sites.every((site) => site.kind === "branded")).toBe(true);
+    expect(requests).toHaveLength(1);
+  });
+
+  it.each([
+    ["a number", { customization: 42 }],
+    ["a name with no record", { customization: "customization_own" }],
+    ["an empty name", { customization: "" }],
+    ["a list", ["customization", OWN]],
+  ])(
+    "treats an appConfig naming %s as no branding",
+    async (_case, appConfig) => {
+      const { domains } = setup({
+        domains: { "odd.grace.test": { studioId: STUDIO, appConfig } },
+      });
+      expect((await domains.resolveSite("odd.grace.test")).kind).toBe(
+        "unknown"
+      );
+    }
+  );
+});
+
+describe("customDomainsConfigFromEnv: cache period", () => {
+  it.each([
+    ["30000", 30_000],
+    ["", 60_000],
+    ["soon", 60_000],
+    ["-5", 60_000],
+    ["0", 60_000],
+  ])("reads CUSTOM_DOMAIN_CACHE_TTL_MS=%j as %d", (value, expected) => {
+    const config = customDomainsConfigFromEnv(
+      { PRIMARY_HOSTS: "seedbible.org", CUSTOM_DOMAIN_CACHE_TTL_MS: value },
+      { allowOverrides: false }
+    );
+    expect(config!.cacheTtlMs).toBe(expected);
+  });
+});
+
 describe("CustomDomains.isTlsAllowed", () => {
   it("allows Seed Bible's own hosts and verified branding domains only", async () => {
     const { domains } = setup();

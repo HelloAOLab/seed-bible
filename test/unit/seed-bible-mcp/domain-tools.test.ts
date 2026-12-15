@@ -353,4 +353,212 @@ describe("custom branding domain tools", () => {
     });
     expect(result.error).toContain("no domain to check");
   });
+
+  describe("more situations", () => {
+    const addDomain = (domain = "bible.grace.org") =>
+      callTool("setCustomBrandingDomain", { brandingId: "c_a", domain });
+
+    it("finds a branding by its exact name", async () => {
+      await addDomain();
+      const result = await callTool("getCustomBrandingDomain", {
+        brandingId: "Branding c_a",
+      });
+      expect(result.brandingId).toBe("c_a");
+      expect(result.domain.domainName).toBe("bible.grace.org");
+    });
+
+    it("says a branding the user can't see doesn't exist", async () => {
+      const result = await callTool("getCustomBrandingDomain", {
+        brandingId: "c_nobody",
+      });
+      expect(result.error).toContain("no Custom Branding");
+    });
+
+    it("asks the user to reconnect when their sign-in has ended", async () => {
+      await addDomain();
+      records.sessions.clear();
+
+      const result = await callTool("checkCustomBrandingDomain", {
+        brandingId: "c_a",
+      });
+
+      expect(result.error).toContain("Reconnect");
+    });
+
+    it.each([
+      ["  BIBLE.Grace.org  ", "bible.grace.org"],
+      ["bible.grace.org.", "bible.grace.org"],
+      ["http://bible.grace.org/", "bible.grace.org"],
+    ])("accepts %j as %j", async (input, expected) => {
+      const result = await addDomain(input);
+      expect(result.domain.domainName).toBe(expected);
+    });
+
+    it.each(["bible.grace.org:8443", "bible.grace.org/read", "*.grace.org"])(
+      "refuses %j without asking CasualOS",
+      async (input) => {
+        const result = await addDomain(input);
+        expect(result.error).toContain("isn't a domain name");
+        expect(
+          records.calls.some((c) => c.procedure === "addCustomDomain")
+        ).toBe(false);
+      }
+    );
+
+    it("says to add the domain again when its TXT record was lost", async () => {
+      await addDomain();
+      records.records.get("studio_a")!.delete("customDomainSetup_c_a");
+
+      const result = await callTool("getCustomBrandingDomain", {
+        brandingId: "c_a",
+      });
+
+      expect(result.dnsRecords.map((r: any) => r.type)).toEqual(["CNAME"]);
+      expect(result.nextStep).toContain("was lost");
+    });
+
+    it("brings a domain with failing checks back once the TXT record is in place again", async () => {
+      const added = await addDomain();
+      publishTxt(added);
+      await callTool("checkCustomBrandingDomain", { brandingId: "c_a" });
+      [...records.customDomains.values()][0]!.consecutiveFailedChecks = 2;
+
+      const checked = await callTool("checkCustomBrandingDomain", {
+        brandingId: "c_a",
+      });
+
+      expect(checked.result).toBe("verified");
+      expect(checked.domain).toMatchObject({
+        status: "live",
+        consecutiveFailedChecks: 0,
+      });
+    });
+
+    it("takes a live domain off the branding once CasualOS stops vouching for it", async () => {
+      const added = await addDomain();
+      publishTxt(added);
+      await callTool("checkCustomBrandingDomain", { brandingId: "c_a" });
+      expect(savedBranding().customDomain).toBe("bible.grace.org");
+      // CasualOS gave up on it after its daily checks kept failing.
+      [...records.customDomains.values()][0]!.verified = false;
+      records.dnsTxt.clear();
+
+      const checked = await callTool("checkCustomBrandingDomain", {
+        brandingId: "c_a",
+      });
+
+      expect(checked.result).toBe("records_not_found");
+      expect(savedBranding().customDomain).toBeUndefined();
+    });
+
+    it("puts a domain another Manager finished in the app on the branding when checked", async () => {
+      await addDomain();
+      [...records.customDomains.values()][0]!.verified = true;
+      records.dnsTxt.add(
+        `_casualos-verification.bible.grace.org casualos-verification=${[...records.customDomains.values()][0]!.verificationKey}`
+      );
+
+      const checked = await callTool("checkCustomBrandingDomain", {
+        brandingId: "c_a",
+      });
+
+      expect(checked.result).toBe("verified");
+      expect(savedBranding().customDomain).toBe("bible.grace.org");
+    });
+
+    it("only looks when asked for the domain's state, writing nothing", async () => {
+      const added = await addDomain();
+      publishTxt(added);
+      // Verified behind the branding's back, so the branding is out of step.
+      [...records.customDomains.values()][0]!.verified = true;
+      const before = records.calls.length;
+
+      const result = await callTool("getCustomBrandingDomain", {
+        brandingId: "c_a",
+      });
+
+      expect(result.domain.status).toBe("live");
+      const writes = records.calls
+        .slice(before)
+        .map((c) => c.procedure)
+        .filter(
+          (p) =>
+            ![
+              "listData",
+              "listStudios",
+              "getData",
+              "listCustomDomains",
+            ].includes(p)
+        );
+      expect(writes).toEqual([]);
+      expect(savedBranding().customDomain).toBeUndefined();
+    });
+
+    it("removing when there's no domain changes nothing", async () => {
+      const result = await callTool("setCustomBrandingDomain", {
+        brandingId: "c_a",
+        domain: null,
+      });
+      expect(result.changed).toBe(false);
+      expect(
+        records.calls.some((c) => c.procedure === "deleteCustomDomain")
+      ).toBe(false);
+    });
+
+    it("keeps the new domain's records after a replace, not the old one's", async () => {
+      await addDomain("bible.grace.org");
+      const replaced = await callTool("setCustomBrandingDomain", {
+        brandingId: "c_a",
+        domain: "read.grace.org",
+        replace: true,
+      });
+
+      const later = await callTool("getCustomBrandingDomain", {
+        brandingId: "c_a",
+      });
+
+      expect(later.dnsRecords).toEqual(replaced.dnsRecords);
+      expect(later.dnsRecords[0].name).toBe(
+        "_casualos-verification.read.grace.org"
+      );
+    });
+
+    it("tells Cloudflare users to leave the CNAME unproxied, and gives no CNAME without a target", async () => {
+      const added = await addDomain();
+      expect(added.notes.join(" ")).toContain("DNS only");
+
+      await connect("");
+      const withoutTarget = await callTool("getCustomBrandingDomain", {
+        brandingId: "c_a",
+      });
+      expect(withoutTarget.dnsRecords.map((r: any) => r.type)).toEqual(["TXT"]);
+      expect(withoutTarget.notes).toBeUndefined();
+    });
+
+    it("lists the tools only when signed in, marked as reading or removing", async () => {
+      const { tools } = await client.listTools();
+      const byName = new Map(tools.map((tool) => [tool.name, tool]));
+      expect(byName.get("getCustomBrandingDomain")?.annotations).toMatchObject({
+        readOnlyHint: true,
+      });
+      expect(byName.get("setCustomBrandingDomain")?.annotations).toMatchObject({
+        destructiveHint: true,
+      });
+      expect(byName.has("checkCustomBrandingDomain")).toBe(true);
+
+      await client.close();
+      const server = createBibleMcpServer({
+        recordsEndpoint: records.endpoint,
+        fetch: records.fetch,
+        customDomainTarget: TARGET,
+      });
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      client = new Client({ name: "test", version: "1.0.0" });
+      await client.connect(clientTransport);
+      const signedOut = (await client.listTools()).tools.map((t) => t.name);
+      expect(signedOut).not.toContain("getCustomBrandingDomain");
+    });
+  });
 });

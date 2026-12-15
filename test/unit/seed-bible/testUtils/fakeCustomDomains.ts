@@ -31,6 +31,16 @@ export interface FakeCustomDomains {
   comIdRequests: string[];
   /** Set to make `requestStudioComId` fail with this code. */
   failComId: string | null;
+  /** Set to make `addCustomDomain` fail with this code. */
+  failAdd: string | null;
+  /** Set to make `verifyCustomDomain` fail with this code. */
+  failVerify: string | null;
+  /** Set to make `deleteCustomDomain` fail with this code. */
+  failDelete: string | null;
+  /** Set to make saving a data record fail with this code. */
+  failSave: string | null;
+  /** Set to make reading a data record fail with this code. */
+  failRead: string | null;
 }
 
 const failure = (errorCode: string) => ({
@@ -51,6 +61,11 @@ export function fakeCustomDomains(os: CasualOSManager): FakeCustomDomains {
     comIds: new Map(),
     comIdRequests: [],
     failComId: null,
+    failAdd: null,
+    failVerify: null,
+    failDelete: null,
+    failSave: null,
+    failRead: null,
   };
   let nextId = 1;
   const byId = (id: string) => fake.domains.find((d) => d.id === id);
@@ -71,6 +86,7 @@ export function fakeCustomDomains(os: CasualOSManager): FakeCustomDomains {
   });
   vi.spyOn(os, "addCustomDomain").mockImplementation(
     async (studioId, domainName) => {
+      if (fake.failAdd) return failure(fake.failAdd);
       if (!fake.adminOf.has(studioId) || !fake.withPlan.has(studioId)) {
         return failure("not_authorized");
       }
@@ -113,6 +129,7 @@ export function fakeCustomDomains(os: CasualOSManager): FakeCustomDomains {
     }
   );
   vi.spyOn(os, "verifyCustomDomain").mockImplementation(async (id) => {
+    if (fake.failVerify) return failure(fake.failVerify);
     const domain = byId(id);
     if (!domain) return failure("not_found");
     if (!fake.adminOf.has(domain.studioId)) return failure("not_authorized");
@@ -123,6 +140,7 @@ export function fakeCustomDomains(os: CasualOSManager): FakeCustomDomains {
     return { success: true };
   });
   vi.spyOn(os, "deleteCustomDomain").mockImplementation(async (id) => {
+    if (fake.failDelete) return failure(fake.failDelete);
     const domain = byId(id);
     if (!domain) return failure("not_found");
     if (!fake.adminOf.has(domain.studioId)) return failure("not_authorized");
@@ -155,6 +173,7 @@ export function fakeCustomDomains(os: CasualOSManager): FakeCustomDomains {
     }
   );
   vi.spyOn(os, "getData").mockImplementation(async (recordName, address) => {
+    if (fake.failRead) return failure(fake.failRead) as never;
     const key = `${recordName}/${address}`;
     return fake.data.has(key)
       ? ({ success: true, data: structuredClone(fake.data.get(key)) } as never)
@@ -166,6 +185,7 @@ export function fakeCustomDomains(os: CasualOSManager): FakeCustomDomains {
   });
   vi.spyOn(os, "recordData").mockImplementation(
     async (recordName, address, data) => {
+      if (fake.failSave) return failure(fake.failSave) as never;
       fake.data.set(`${recordName}/${address}`, structuredClone(data));
       return { success: true } as never;
     }
