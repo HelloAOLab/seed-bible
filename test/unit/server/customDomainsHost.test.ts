@@ -199,7 +199,11 @@ describe("production host: custom domains", () => {
     expect(page.status).toBe(200);
     expect(JSON.parse(page.body)).toEqual({
       path: "/en/AAB/john/3",
-      customDomain: { hostname: "bible.grace.test", customization: OWN },
+      customDomain: {
+        hostname: "bible.grace.test",
+        customization: OWN,
+        mainSiteOrigin: "https://seedbible.test",
+      },
     });
   });
 

@@ -594,6 +594,34 @@ export function CasualOSManager(
     sessionInvalidated,
     setSessionReplacementResolver,
 
+    /**
+     * The studio that owns a verified custom domain, and the public
+     * `appConfig` its admins stored on it; `null` for a domain CasualOS
+     * doesn't have verified. Throws when CasualOS can't be asked. A plain
+     * request because the SDK in use predates `GET /api/v2/domains`.
+     */
+    getCustomDomain: async (
+      hostname: string
+    ): Promise<{ studioId: string; appConfig: unknown } | null> => {
+      const url = new URL("/api/v2/domains", endpoint);
+      url.searchParams.set("hostname", hostname);
+      const response = await fetch(url);
+      if (response.status === 404) {
+        return null;
+      }
+      if (!response.ok) {
+        throw new Error(`Custom domain lookup answered ${response.status}`);
+      }
+      const body = (await response.json()) as {
+        success?: boolean;
+        studioId?: unknown;
+        appConfig?: unknown;
+      };
+      return body.success === true && typeof body.studioId === "string"
+        ? { studioId: body.studioId, appConfig: body.appConfig ?? null }
+        : null;
+    },
+
     getData: async (recordName: string, address: string) => {
       const result = await client.getData({
         recordName,

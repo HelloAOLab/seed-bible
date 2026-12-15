@@ -1030,7 +1030,10 @@ export function createSeedBibleState(
     translationsCache: options.translationsCache,
   });
   const os = CasualOSManager();
-  const login = createLoginManager({ os });
+  const login = createLoginManager({
+    os,
+    onCustomDomain: Boolean(options.config?.customDomain),
+  });
   const modals = createModalManager();
   // Every manager asks through the same prompt, so one sign-in raises one
   // dialog even when the device holds highlights, notes and bookmarks.
@@ -1093,7 +1096,8 @@ export function createSeedBibleState(
     customizationVariantSelections,
     customizationExtensionPreferences,
     options.initialCustomizationSeed,
-    options.revalidateInitialCustomizationSeed
+    options.revalidateInitialCustomizationSeed,
+    options.config?.customDomain ?? null
   );
   // The active Customization's chosen default translation, if any — see
   // `createTabs`'s `activeCustomizationDefaultTranslationId` parameter for how

@@ -591,6 +591,14 @@ export const customizationSchema = z
      */
     contentRecordName: z.string().min(1).optional(),
     /**
+     * The branding's own domain (e.g. `bible.church.org`), saved once
+     * CasualOS has verified it. Links to the branding from another branding's
+     * domain go there. Not trusted by itself, since anyone who can edit the
+     * branding can write it: readers check it with CasualOS first. A bad
+     * value drops just the domain.
+     */
+    customDomain: z.string().min(1).max(253).optional().catch(undefined),
+    /**
      * The CasualOS studio this customization belongs to. Its record (named
      * after the studio) holds the customization, its files and its proxies,
      * and every member of the studio can edit it. Absent means it lives in
@@ -771,6 +779,8 @@ export interface SeedBibleCustomization {
   defaultTranslationId?: string;
   /** The record holding this customization's content library. Absent means it has none. */
   contentRecordName?: string;
+  /** Its own verified domain, if it has one. Check it with CasualOS before trusting it. */
+  customDomain?: string;
   /** The studio this customization belongs to. Absent means it's in its creator's own record. */
   studioId?: string;
   /** The record a shared customization lived in before it moved into its studio. */

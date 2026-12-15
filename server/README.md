@@ -128,6 +128,14 @@ Each request's `Host` is one of three things:
   domains still waiting for verification and domains CasualOS has unverified
   after failed checks.
 
+In the app, `customDomain` fixes the branding in place of a `?customization=`
+link, signs people in to the accounts of the studio that owns the domain
+(separate from their seedbible.org account), sends "Create → Custom Branding"
+to `PUBLIC_ORIGIN`, and repeats the `?customization=` redirect itself for pages
+the service worker answers without asking this server. The service worker saves
+the branded manifest when it installs, so a later change to the branding's name
+or logo reaches installed copies with the next deploy.
+
 Lookups are cached for `CUSTOM_DOMAIN_CACHE_TTL_MS`, and a domain stays served
 from the cache while CasualOS is down.
 

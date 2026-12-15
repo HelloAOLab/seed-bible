@@ -64,6 +64,8 @@ export interface AppConfig {
   customDomain?: {
     hostname: string;
     customization: string;
+    /** Seed Bible's own site, e.g. `https://seedbible.org`, for what a branded domain doesn't offer. */
+    mainSiteOrigin: string;
   };
 
   /**

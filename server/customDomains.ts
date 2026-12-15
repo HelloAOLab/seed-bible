@@ -51,6 +51,8 @@ export interface CustomDomainAppConfig {
   hostname: string;
   /** The branding the domain shows, as a `{recordName}.{id}` locator. */
   customization: string;
+  /** Seed Bible's own site (`PUBLIC_ORIGIN`), for what a branded domain doesn't offer. */
+  mainSiteOrigin: string;
 }
 
 export interface BrandedDomain {
@@ -484,11 +486,13 @@ export class CustomDomains {
 
 /** Builds the pass-through config for the app from a resolved branded domain. */
 export function customDomainAppConfig(
-  domain: BrandedDomain
+  domain: BrandedDomain,
+  mainSiteOrigin: string
 ): CustomDomainAppConfig {
   return {
     hostname: domain.hostname,
     customization: formatCustomizationLocator(domain.customization),
+    mainSiteOrigin,
   };
 }
 

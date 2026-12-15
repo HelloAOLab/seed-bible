@@ -30,6 +30,7 @@ import {
   type ThemeOverrides,
 } from "./ThemeManager";
 import { toShareableUrl } from "../app/publicLinks";
+import type { AppConfig } from "../app/appConfig";
 import {
   CUSTOMIZATION_MARKER,
   lightenColor,
@@ -529,6 +530,15 @@ export interface CustomizationsManager {
   /** A shareable link that auto-loads this customization via `loadByLocator`. */
   getShareLink: (customization: SeedBibleCustomization) => string;
   /**
+   * On a Custom Branding's own domain, where a page whose address carries a
+   * `?customization=` link should go instead, or null when it should stay:
+   * the same page without the link for the domain's own branding, another
+   * branding's verified domain, or otherwise the same page on Seed Bible's
+   * own site. The host server redirects these itself; this covers pages the
+   * service worker answered without asking it.
+   */
+  customDomainLinkTarget: (url: URL) => Promise<string | null>;
+  /**
    * Visitor numbers for one of the signed-in user's customizations, counting
    * people who opened its share link. Throws a `CustomizationAnalyticsError`.
    */
@@ -727,6 +737,12 @@ export interface InitialCustomizationSeed {
   customization: SeedBibleCustomization | null;
 }
 
+/** A saved custom domain as a bare host name, or null when it isn't one. */
+function normalizeCustomDomain(value: string | undefined): string | null {
+  const host = value?.trim().toLowerCase().replace(/\.$/, "");
+  return host && /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(host) ? host : null;
+}
+
 export function createCustomizationsManager(
   os: CasualOSManager,
   login: LoginManager,
@@ -736,7 +752,12 @@ export function createCustomizationsManager(
   extensionPreferences: CustomizationExtensionPreferencesManager,
   initialCustomizationSeed?: InitialCustomizationSeed,
   /** Apply the seed for the first paint, then download the record again anyway. */
-  revalidateInitialCustomizationSeed = false
+  revalidateInitialCustomizationSeed = false,
+  /**
+   * Set on a Custom Branding's own domain. Its branding takes the place of
+   * the `?customization=` link, so the branding can't be swapped from the URL.
+   */
+  customDomain: AppConfig["customDomain"] | null = null
 ): CustomizationsManager {
   const customizations = signal<SeedBibleCustomization[]>([]);
   const isLoading = signal(false);
@@ -846,6 +867,7 @@ export function createCustomizationsManager(
   };
 
   const initialLocator =
+    customDomain?.customization ??
     navigation.initialUrl.searchParams.get("customization");
 
   let initialCustomizationLoadTimer: ReturnType<typeof setTimeout> | null =
@@ -2666,6 +2688,62 @@ export function createCustomizationsManager(
     ).toString();
   };
 
+  // Mirrors `CustomDomains.customizationRedirect` in `server/customDomains.ts`;
+  // the server bundle can't import app code, so a change to one belongs in both.
+  const customDomainLinkTarget = async (url: URL): Promise<string | null> => {
+    const requested = url.searchParams.get("customization");
+    if (!customDomain || requested === null) {
+      return null;
+    }
+    const withoutLink = new URL(url);
+    withoutLink.searchParams.delete("customization");
+    const ownLocator = customDomain.customization;
+    if (requested === ownLocator) {
+      return withoutLink.toString();
+    }
+    const mainSitePage = new URL(
+      `${url.pathname}${url.search}${url.hash}`,
+      customDomain.mainSiteOrigin
+    ).toString();
+
+    const found = await findByLocator(requested, true);
+    if (!found) {
+      return mainSitePage;
+    }
+    // A link from before the domain's branding moved into its studio.
+    if (found.locator === ownLocator) {
+      return withoutLink.toString();
+    }
+    const hostname = normalizeCustomDomain(found.customization.customDomain);
+    if (hostname && (await domainShows(hostname, found.locator))) {
+      return `https://${hostname}${withoutLink.pathname}${withoutLink.search}${withoutLink.hash}`;
+    }
+    return mainSitePage;
+  };
+
+  /**
+   * Whether CasualOS has `hostname` verified for the studio holding the
+   * customization at `locator`, and set to show it. The domain saved on a
+   * customization proves nothing by itself: its editors can write anything.
+   */
+  const domainShows = async (
+    hostname: string,
+    locator: string
+  ): Promise<boolean> => {
+    try {
+      const domain = await os.getCustomDomain(hostname);
+      const config = domain?.appConfig as { customization?: unknown } | null;
+      return (
+        !!domain &&
+        config?.customization === locator &&
+        locator.slice(0, locator.lastIndexOf(".")) === domain.studioId
+      );
+    } catch (error) {
+      console.error("Custom domain lookup failed:", hostname, error);
+      return false;
+    }
+  };
+
   const getAnalytics = async (
     customization: SeedBibleCustomization,
     days: CustomizationAnalyticsRange
@@ -2978,6 +3056,7 @@ export function createCustomizationsManager(
     removeEditingIcon,
     activeIcons,
     getShareLink,
+    customDomainLinkTarget,
     getAnalytics,
     updateEditingName,
     updateEditingDefaultTranslationId,

@@ -975,7 +975,10 @@ async function dispatch(
       res.end();
       return;
     }
-    customDomain = customDomainAppConfig(site.domain);
+    customDomain = customDomainAppConfig(
+      site.domain,
+      customDomains.config.publicOrigin
+    );
   }
 
   const ssrAllowed = ALLOWED_SSR_BRANCHES.has(route.branch);
@@ -1239,7 +1242,10 @@ async function startDevServer(): Promise<void> {
         res.redirect(302, redirectTo);
         return;
       }
-      customDomain = customDomainAppConfig(site.domain);
+      customDomain = customDomainAppConfig(
+        site.domain,
+        customDomains.config.publicOrigin
+      );
     }
 
     // 1. Read index.html. A failure here means there's nothing to fall back
