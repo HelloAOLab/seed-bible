@@ -196,6 +196,16 @@ export function createCasualOSClient(
       const result = await call("listStudioMembers", { studioId });
       return result.success ? ((result.members ?? []) as StudioMember[]) : null;
     },
+    /** Names of the records the studio owns. Null unless the caller is in it. */
+    listStudioRecords: async (studioId: string): Promise<string[] | null> => {
+      const result = await call("listRecords", { studioId });
+      if (!result.success || !Array.isArray(result.records)) {
+        return null;
+      }
+      return (result.records as { name?: unknown }[]).flatMap((record) =>
+        typeof record.name === "string" ? [record.name] : []
+      );
+    },
     /** Only a studio admin may. */
     addStudioMember: (
       studioId: string,

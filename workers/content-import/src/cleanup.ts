@@ -11,10 +11,15 @@ import {
   requeueExpiredLeases,
   setJobStatus,
   stalledJobs,
+  unfinishedJobs,
 } from "./jobs";
 import type { Env } from "./platform";
 import { startLinks } from "./queue";
-import { credentialSessionKey, hasCredential } from "./serviceAccounts";
+import {
+  credentialSessionKey,
+  hasCredential,
+  keyForFinishing,
+} from "./serviceAccounts";
 import { finishFeedImport, scheduleDueFeeds } from "./feeds/feeds";
 import {
   failQueuedLookups,
@@ -48,17 +53,19 @@ async function finishIfLast(
   now: number
 ): Promise<void> {
   const job = await getJob(env.DB, jobId);
-  if (
-    !job ||
-    !hasCredential(job) ||
-    !(await finishIfComplete(env.DB, jobId, now))
-  ) {
+  if (!job || job.status !== "running" || !hasCredential(job)) {
+    return;
+  }
+  const sessionKey = await keyForFinishing(env, deps, job);
+  if (sessionKey === "later" || !(await finishIfComplete(env.DB, jobId, now))) {
     return;
   }
   try {
-    const sessionKey = (await credentialSessionKey(env, deps, job))!;
     if (job.feed_id) {
       await finishFeedImport(env, sessionKey, jobId, now);
+      return;
+    }
+    if (!sessionKey) {
       return;
     }
     await writeImportStatus(
@@ -107,6 +114,9 @@ export async function runCleanup(env: Env, deps: WorkerDeps): Promise<void> {
     if (!links.has(jobId)) {
       await finishIfLast(env, deps, jobId, now);
     }
+  }
+  for (const jobId of await unfinishedJobs(env.DB, now)) {
+    await finishIfLast(env, deps, jobId, now);
   }
   for (const job of await stalledJobs(env.DB, now)) {
     if (!restarted.has(job.id)) {

@@ -7,6 +7,7 @@ import {
   credentialSessionKey,
 } from "../../../workers/content-import/src/serviceAccounts";
 import {
+  CONTENT_IMPORT_STATUS_ADDRESS,
   CONTENT_ITEM_MARKER,
   CONTENT_LIBRARY_MARKER,
   CONTENT_MANIFEST_ADDRESS,
@@ -918,10 +919,46 @@ describe("the importer's status, and putting it back", () => {
     await worker.drain();
     casualos.studios.get(STUDIO)!.delete("service-1");
 
-    expect((await importer(worker, memberKey, "POST")).status).toBe(409);
+    expect(await importer(worker, memberKey, "POST")).toMatchObject({
+      status: 403,
+      body: { error: "not_authorized" },
+    });
     expect(accountsInStudio(casualos)).toEqual([]);
     expect((await importer(worker, memberKey)).body).toEqual({
       status: "removed",
+    });
+  });
+
+  it("keeps the account marked removed when putting it back fails, and doesn't add it later by itself", async () => {
+    const { casualos, worker, adminKey } = setup();
+    await startImport(worker, adminKey, ["https://example.org/a"]);
+    await worker.drain();
+    casualos.studios.get(STUDIO)!.delete("service-1");
+    casualos.failures.set("addStudioMember", {
+      code: "server_error",
+      times: 1,
+    });
+
+    expect(await importer(worker, adminKey, "POST")).toMatchObject({
+      status: 502,
+      body: { error: "importer_not_restored" },
+    });
+    expect((await importer(worker, adminKey)).body).toEqual({
+      status: "removed",
+    });
+    const later = await startImport(worker, adminKey, [
+      "https://example.org/b",
+    ]);
+    expect(accountsInStudio(casualos)).toEqual([]);
+    expect(storedJob(worker, later.id).studio_id).toBeNull();
+  });
+
+  it("says when the import service has no service key to put the account back with", async () => {
+    const { worker, adminKey } = setup({ workerKey: "none" });
+
+    expect(await importer(worker, adminKey, "POST")).toMatchObject({
+      status: 409,
+      body: { error: "importer_not_configured" },
     });
   });
 
@@ -932,5 +969,160 @@ describe("the importer's status, and putting it back", () => {
       status: "active",
     });
     expect(accountsInStudio(casualos)).toEqual([["service-1", "member"]]);
+  });
+});
+
+describe("a broken service key setting", () => {
+  it.each([
+    ["isn't base64", "not base64!"],
+    ["is the wrong length", Buffer.alloc(20, 1).toString("base64")],
+  ])(
+    "falls back to the starter's key when the private key %s",
+    async (_case, privateKey) => {
+      const { casualos, worker, adminKey } = setup();
+      worker.env.SERVICE_PRIVATE_KEY = privateKey;
+      const started = await startImport(worker, adminKey, [
+        "https://example.org/a",
+      ]);
+
+      expect(storedJob(worker, started.id).studio_id).toBeNull();
+      expect(accountRequests(casualos)).toHaveLength(0);
+      expect(
+        (
+          await call(worker, "GET", `/studios/${STUDIO}/importer`, {
+            key: adminKey,
+          })
+        ).status
+      ).toBe(200);
+      await worker.drain();
+      expect(libraryItems(casualos)).toHaveLength(1);
+    }
+  );
+
+  it("pauses a studio import, rather than failing its links, when the key breaks while it runs", async () => {
+    const { casualos, worker, adminKey } = setup();
+    const started = await startImport(worker, adminKey, [
+      "https://example.org/a",
+    ]);
+    worker.env.SERVICE_PRIVATE_KEY = "not base64!";
+    worker.clock.now += 2 * HOUR;
+    await worker.drain();
+
+    expect(await progressOf(worker, adminKey, started.id)).toMatchObject({
+      status: "paused_signin",
+      failed: 0,
+    });
+    expect(libraryItems(casualos)).toHaveLength(0);
+  });
+});
+
+describe("when CasualOS can't give the studio a session for a while", () => {
+  it("doesn't use up a link's tries waiting, however long it takes", async () => {
+    const { casualos, worker, adminKey } = setup();
+    const started = await startImport(worker, adminKey, [
+      "https://example.org/a",
+      "https://example.org/b",
+    ]);
+    casualos.endSession(adminKey);
+    worker.clock.now += 2 * HOUR;
+    // Far more failures than a link has tries.
+    casualos.failures.set("issueServiceAccountSession", {
+      code: "server_error",
+      times: 20,
+    });
+    await worker.drain();
+
+    expect(libraryItems(casualos)).toHaveLength(2);
+    expect(
+      await progressOf(worker, casualos.signIn(ADMIN, "s2"), started.id)
+    ).toMatchObject({ status: "done", done: 2, failed: 0 });
+  });
+
+  it("finishes the import, summary and all, once a session can be had again", async () => {
+    const { casualos, worker, adminKey } = setup();
+    const started = await startImport(worker, adminKey, [
+      "https://example.org/a",
+    ]);
+    // Its only link died mid-way on its last try.
+    worker.db.sqlite
+      .prepare(
+        "UPDATE import_items SET state = 'running', attempts = 5, lease_until = ?"
+      )
+      .run(worker.clock.now - 1);
+    worker.clock.now += 2 * HOUR;
+    // Cleanup tries twice in one run: settling the link, then finishing
+    // what's left.
+    casualos.failures.set("issueServiceAccountSession", {
+      code: "server_error",
+      times: 2,
+    });
+    await runCleanup(worker.env, worker.deps);
+    expect(await progressOf(worker, adminKey, started.id)).toMatchObject({
+      status: "running",
+    });
+
+    worker.clock.now += 30 * 60 * 1000;
+    await runCleanup(worker.env, worker.deps);
+    expect(await progressOf(worker, adminKey, started.id)).toMatchObject({
+      status: "done",
+      failed: 1,
+    });
+    expect(
+      casualos.records.get(LIBRARY)!.get(CONTENT_IMPORT_STATUS_ADDRESS)?.data
+    ).toMatchObject({ jobId: started.id, status: "done" });
+  });
+});
+
+describe("a library the studio doesn't own", () => {
+  it("doesn't make or add the account for it", async () => {
+    const { casualos, worker, adminKey } = setup({ libraryOwner: ADMIN });
+    const started = await startImport(worker, adminKey, [
+      "https://example.org/a",
+    ]);
+
+    expect(accountRequests(casualos)).toHaveLength(0);
+    expect(accountsInStudio(casualos)).toEqual([]);
+    expect(storedJob(worker, started.id).studio_id).toBeNull();
+  });
+});
+
+describe("a member list CasualOS fails to give", () => {
+  it("doesn't mark the account removed on a failed second look", async () => {
+    const { casualos, worker, adminKey } = setup();
+    await startImport(worker, adminKey, ["https://example.org/a"]);
+    await worker.drain();
+    // The first list misses the account (read before it was added); the
+    // second look fails.
+    const real = casualos.fetch;
+    let listings = 0;
+    worker.deps.fetch = async (url, init) => {
+      const body = JSON.parse(String(init?.body)) as { procedure: string };
+      if (body.procedure === "listStudioMembers" && ++listings === 1) {
+        const response = await real(url, init);
+        const json = (await response.json()) as {
+          members: { userId: string }[];
+        };
+        return Response.json({
+          ...json,
+          members: json.members.filter((m) => m.userId !== "service-1"),
+        });
+      }
+      if (body.procedure === "listStudioMembers" && listings === 2) {
+        return Response.json({ success: false, errorCode: "server_error" });
+      }
+      return real(url, init);
+    };
+    const during = await startImport(worker, adminKey, [
+      "https://example.org/b",
+    ]);
+    worker.deps.fetch = real;
+
+    expect(storedJob(worker, during.id).studio_id).toBeNull();
+    // Still in the studio, and not taken for removed: the next import
+    // uses it.
+    const account = worker.db.sqlite
+      .prepare("SELECT removed_at FROM service_accounts WHERE studio_id = ?")
+      .get(STUDIO) as { removed_at: number | null };
+    expect(account.removed_at).toBeNull();
   });
 });

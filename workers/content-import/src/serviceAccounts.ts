@@ -77,6 +77,8 @@ function importPrivateKey(base64: string): Promise<CryptoKey> {
       "sign",
     ]);
     importedKeys.set(base64, imported);
+    // A key that won't import isn't kept, so fixing the secret is enough.
+    imported.catch(() => importedKeys.delete(base64));
   }
   return imported;
 }
@@ -194,7 +196,10 @@ export async function serviceAccountSession(
   ) {
     return decryptSessionKey(row.session_key_enc, env.SESSION_KEY_SECRET);
   }
-  const key = await serviceKey(env);
+  const key = await serviceKey(env).catch((error: unknown) => {
+    console.error("The worker's service key can't be used:", error);
+    return null;
+  });
   if (!key) {
     throw unavailable("not_configured");
   }
@@ -313,6 +318,26 @@ export async function credentialFailure(
   return "retry";
 }
 
+/**
+ * The key to write a finished import's summary with, found before the
+ * import is marked finished: null when it has none to use, `later` when
+ * CasualOS can't give one right now, so the import is left running for
+ * cleanup to finish once it can.
+ */
+export async function keyForFinishing(
+  env: Env,
+  deps: WorkerDeps,
+  row: { session_key_enc: string | null; studio_id: string | null }
+): Promise<string | null | "later"> {
+  try {
+    return await credentialSessionKey(env, deps, row);
+  } catch (error) {
+    return error instanceof CasualOSError && isTransientError(error.code)
+      ? "later"
+      : null;
+  }
+}
+
 export function hasCredential(row: {
   session_key_enc: string | null;
   studio_id: string | null;
@@ -350,17 +375,20 @@ async function accountState(
   caller: Caller,
   row: ServiceAccountRow,
   members: StudioMember[]
-): Promise<"active" | "removed" | "not_added"> {
-  const isMember = (list: StudioMember[] | null) =>
-    !!list?.some((m) => m.userId === row.user_id);
+): Promise<"active" | "removed" | "not_added" | "unknown"> {
+  const isMember = (list: StudioMember[]) =>
+    list.some((m) => m.userId === row.user_id);
+  let inStudio = isMember(members);
   // A list read before another import added it misses it: read it again
-  // before calling it removed.
-  if (
-    isMember(members) ||
-    (row.joined_at !== null &&
-      row.removed_at === null &&
-      isMember(await caller.client.listStudioMembers(row.studio_id)))
-  ) {
+  // before calling it removed. A read that fails decides nothing.
+  if (!inStudio && row.joined_at !== null && row.removed_at === null) {
+    const again = await caller.client.listStudioMembers(row.studio_id);
+    if (!again) {
+      return "unknown";
+    }
+    inStudio = isMember(again);
+  }
+  if (inStudio) {
     if (row.joined_at === null || row.removed_at !== null) {
       await markJoined(env, row.studio_id, deps.now());
     }
@@ -380,14 +408,16 @@ async function accountState(
  * and added to the studio by the caller when it isn't a member yet. Null
  * when it can't be used: the caller isn't in the studio, CasualOS won't
  * make accounts, or it isn't a member and either the caller isn't an admin
- * who could add it or the studio took it out.
+ * who could add it or the studio took it out. With `restore`, an admin
+ * adds it back even then; it stays marked removed unless that works.
  */
 async function studioServiceAccount(
   env: Env,
   deps: WorkerDeps,
   caller: Caller,
   studioId: string,
-  key: ServiceKey
+  key: ServiceKey,
+  options: { restore?: boolean } = {}
 ): Promise<string | null> {
   const members = await caller.client.listStudioMembers(studioId);
   const callerRole = members?.find((m) => m.userId === caller.userId)?.role;
@@ -423,7 +453,11 @@ async function studioServiceAccount(
   if (state === "active") {
     return row.user_id;
   }
-  if (state === "removed" || callerRole !== "admin") {
+  if (
+    state === "unknown" ||
+    (state === "removed" && !options.restore) ||
+    callerRole !== "admin"
+  ) {
     return null;
   }
   const added = await caller.client.addStudioMember(
@@ -455,47 +489,66 @@ export async function studioImporterStatus(
   if (!members?.some((m) => m.userId === caller.userId)) {
     return null;
   }
-  const row = (await serviceKey(env))
-    ? await getAccountRow(env, studioId)
-    : null;
-  if (!row) {
+  try {
+    const row = (await serviceKey(env))
+      ? await getAccountRow(env, studioId)
+      : null;
+    if (!row) {
+      return "none";
+    }
+    const state = await accountState(env, deps, caller, row, members);
+    // Not knowing isn't a reason to warn.
+    return state === "removed"
+      ? "removed"
+      : state === "not_added"
+        ? "none"
+        : "active";
+  } catch (error) {
+    console.error("Couldn't read the studio's service account:", error);
     return "none";
   }
-  const state = await accountState(env, deps, caller, row, members);
-  return state === "not_added" ? "none" : state;
 }
 
 /**
  * Puts the studio's account back in the studio, as the caller, who must
  * be one of its admins: the way a studio undoes taking it out. Makes it
  * first if the studio never had one, and carries on the studio's work that
- * paused without it. False when it couldn't.
+ * paused without it.
  */
 export async function restoreStudioImporter(
   env: Env,
   deps: WorkerDeps,
   caller: Caller,
   studioId: string
-): Promise<boolean> {
-  const key = await serviceKey(env);
-  if (!key) {
-    return false;
-  }
+): Promise<"restored" | "not_admin" | "not_configured" | "failed"> {
   const members = await caller.client.listStudioMembers(studioId);
   if (members?.find((m) => m.userId === caller.userId)?.role !== "admin") {
-    return false;
+    return "not_admin";
   }
-  await env.DB.prepare(
-    `UPDATE service_accounts SET joined_at = NULL, removed_at = NULL
-     WHERE studio_id = ?`
-  )
-    .bind(studioId)
-    .run();
-  if (!(await studioServiceAccount(env, deps, caller, studioId, key))) {
-    return false;
+  try {
+    const key = await serviceKey(env);
+    if (!key) {
+      return "not_configured";
+    }
+    const userId = await studioServiceAccount(
+      env,
+      deps,
+      caller,
+      studioId,
+      key,
+      {
+        restore: true,
+      }
+    );
+    if (!userId) {
+      return "failed";
+    }
+    await resumeStudioWork(env, studioId, deps.now());
+    return "restored";
+  } catch (error) {
+    console.error("Couldn't put the studio's service account back:", error);
+    return "failed";
   }
-  await resumeStudioWork(env, studioId, deps.now());
-  return true;
 }
 
 /** Carries on the studio's imports and feeds that paused without its account. */
@@ -529,12 +582,12 @@ async function resumeStudioWork(env: Env, studioId: string, now: number) {
 }
 
 /**
- * Picks who an import or feed in `contentRecordName` runs as. In a studio's
- * library that's the studio's service account, so the work doesn't stop
- * when the caller's session ends; otherwise, or when the account can't be
- * used or can't change this library, it's the caller's own key, as before
- * there were service accounts. The caller's own access to the library is
- * checked separately, before this.
+ * Picks who an import or feed in `contentRecordName` runs as. In a library
+ * the studio owns that's the studio's service account, so the work doesn't
+ * stop when the caller's session ends; otherwise, or when the account
+ * can't be used or can't change this library, it's the caller's own key.
+ * The caller's own access to the library is checked separately, before
+ * this.
  */
 export async function importCredential(
   env: Env,
@@ -543,15 +596,11 @@ export async function importCredential(
   contentRecordName: string,
   studioId: string | null | undefined
 ): Promise<ImportCredential> {
-  const key = studioId ? await serviceKey(env) : null;
-  if (studioId && key) {
-    const userId = await studioServiceAccount(env, deps, caller, studioId, key);
-    if (
-      userId &&
-      (await canChangeLibrary(env, deps, userId, studioId, contentRecordName))
-    ) {
-      return { sessionKeyEnc: null, studioId };
-    }
+  if (
+    studioId &&
+    (await studioCanRun(env, deps, caller, contentRecordName, studioId))
+  ) {
+    return { sessionKeyEnc: null, studioId };
   }
   return {
     sessionKeyEnc: await encryptSessionKey(
@@ -560,6 +609,37 @@ export async function importCredential(
     ),
     studioId: null,
   };
+}
+
+/** Whether the studio's account can do this work, making and adding it if need be. */
+async function studioCanRun(
+  env: Env,
+  deps: WorkerDeps,
+  caller: Caller,
+  contentRecordName: string,
+  studioId: string
+): Promise<boolean> {
+  try {
+    const key = await serviceKey(env);
+    // A library kept in someone's own account, as sharing a branding
+    // leaves it, is no use to the account: it isn't made or added for one.
+    if (
+      !key ||
+      !(await caller.client.listStudioRecords(studioId))?.includes(
+        contentRecordName
+      )
+    ) {
+      return false;
+    }
+    const userId = await studioServiceAccount(env, deps, caller, studioId, key);
+    return (
+      !!userId &&
+      (await canChangeLibrary(env, deps, userId, studioId, contentRecordName))
+    );
+  } catch (error) {
+    console.error("The studio's service account can't be used:", error);
+    return false;
+  }
 }
 
 async function canChangeLibrary(

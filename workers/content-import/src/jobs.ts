@@ -428,6 +428,28 @@ export async function finishIfComplete(
 }
 
 /**
+ * Running imports with no links left waiting or running, quiet for
+ * {@link STALLED_AFTER_MS}: their last link couldn't get a key to write
+ * the import's summary with, and left finishing it to cleanup.
+ */
+export async function unfinishedJobs(
+  db: D1Database,
+  now: number
+): Promise<string[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT j.id AS id FROM import_jobs j
+       WHERE j.status = 'running'
+         AND MAX(COALESCE(j.active_at, 0), j.updated_at) <= ?
+         AND NOT EXISTS (SELECT 1 FROM import_items i
+                         WHERE i.job_id = j.id AND i.state IN ('queued', 'running'))`
+    )
+    .bind(now - STALLED_AFTER_MS)
+    .all<{ id: string }>();
+  return results.map((row) => row.id);
+}
+
+/**
  * Running imports that have links waiting, none running, and haven't
  * started one in {@link STALLED_AFTER_MS}: nothing on the queue will carry
  * them on.

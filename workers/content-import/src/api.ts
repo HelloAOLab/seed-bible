@@ -362,11 +362,26 @@ async function route(
   if (importerMatch) {
     const studioId = decodeURIComponent(importerMatch[1]!);
     if (request.method === "POST") {
-      if (!(await restoreStudioImporter(env, deps, caller, studioId))) {
+      const restored = await restoreStudioImporter(env, deps, caller, studioId);
+      if (restored === "not_admin") {
+        throw new HttpError(
+          403,
+          "not_authorized",
+          "Only a Manager of this team can add the importer."
+        );
+      }
+      if (restored === "not_configured") {
         throw new HttpError(
           409,
+          "importer_not_configured",
+          "This import service isn't set up with a service key."
+        );
+      }
+      if (restored === "failed") {
+        throw new HttpError(
+          502,
           "importer_not_restored",
-          "The importer couldn't be added to this team. Only a Manager can add it."
+          "The importer couldn't be added to this team. Please try again."
         );
       }
     }

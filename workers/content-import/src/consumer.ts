@@ -47,6 +47,7 @@ import {
   credentialFailure,
   credentialSessionKey,
   hasCredential,
+  keyForFinishing,
 } from "./serviceAccounts";
 import type { WorkerDeps } from "./deps";
 
@@ -243,6 +244,9 @@ async function importOne(
   return item;
 }
 
+/** How long a link waits when CasualOS can't give its studio a session. */
+const SESSION_WAIT_SECONDS = 60;
+
 async function finishJob(
   env: Env,
   deps: WorkerDeps,
@@ -250,13 +254,11 @@ async function finishJob(
   job: JobRow,
   now: number
 ): Promise<void> {
-  if (!(await finishIfComplete(env.DB, job.id, now))) {
+  // A last link that failed before it had a key leaves finding one to here.
+  const key = sessionKey ?? (await keyForFinishing(env, deps, job));
+  if (key === "later" || !(await finishIfComplete(env.DB, job.id, now))) {
     return;
   }
-  // A last link that failed before it had a key leaves finding one to here.
-  const key =
-    sessionKey ??
-    (await credentialSessionKey(env, deps, job).catch(() => null));
   if (job.feed_id) {
     // A feed's imports aren't the owner's: they leave the library's
     // import summary alone, and report on the feed instead.
@@ -309,7 +311,21 @@ export async function processImportMessage(
 
   let sessionKey: string | null = null;
   try {
-    sessionKey = await credentialSessionKey(env, deps, job);
+    try {
+      sessionKey = await credentialSessionKey(env, deps, job);
+    } catch (error) {
+      if (error instanceof CasualOSError && isTransientError(error.code)) {
+        // The link was never tried, so waiting for a session doesn't use
+        // up its tries.
+        await releaseItem(env.DB, job.id, row.item_id, {
+          notATry: true,
+          lastError: error.code,
+          retryAt: now + SESSION_WAIT_SECONDS * 1000,
+        });
+        return { kind: "later", delaySeconds: SESSION_WAIT_SECONDS };
+      }
+      throw error;
+    }
     if (!sessionKey) {
       // It ended or paused since it was read; the link waits for it.
       await releaseItem(env.DB, job.id, row.item_id, { notATry: true });

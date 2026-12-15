@@ -252,6 +252,21 @@ export function createFakeCasualOS(
           })),
         };
       }
+      case "listRecords": {
+        const studioId = String(input.studioId ?? "");
+        if (!user) {
+          return fail("not_logged_in");
+        }
+        if (!studios.get(studioId)?.has(user)) {
+          return fail("not_authorized");
+        }
+        return {
+          success: true,
+          records: [...owners]
+            .filter(([, owner]) => owner === studioId)
+            .map(([name]) => ({ name, ownerId: null, studioId })),
+        };
+      }
       case "addStudioMember": {
         const members = studios.get(String(input.studioId));
         if (!user) {
