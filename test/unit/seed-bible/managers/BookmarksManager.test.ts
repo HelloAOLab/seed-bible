@@ -204,6 +204,7 @@ describe("BookmarksManager", () => {
         adoptLocalRows: fail,
         discardLocalRows: fail,
         clearSynced: fail,
+        requeue: fail,
       };
     };
 

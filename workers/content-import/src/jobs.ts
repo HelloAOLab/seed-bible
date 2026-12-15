@@ -1,5 +1,6 @@
 import {
   ACTIVE_IMPORT_STATUSES,
+  type ImportAudience,
   type ImportItemInput,
   type ImportJobStatus,
   type ImportProgress,
@@ -59,6 +60,10 @@ export interface SiteJobDetails {
   exclude: string[];
   sourceId: string;
   crawls: { id: string; name: string }[];
+  /** The language the owner gave every page, instead of each page's own. */
+  language?: string;
+  /** Who sees every page imported. Absent: the default. */
+  audience?: ImportAudience;
 }
 
 export interface ItemRow {

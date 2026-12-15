@@ -14,6 +14,11 @@ export const CONTENT_MANIFEST_ADDRESS = "manifest";
 export const CONTENT_CHAPTER_INDEX_ADDRESS = "chapters";
 
 export const CONTENT_LIBRARY_MARKER = "publicRead:seedBibleContentLibrary";
+/**
+ * The newest published items, for the Today screen's "Recent" sections.
+ * Written by publishing alongside the chapter index, so it's public too.
+ */
+export const CONTENT_RECENT_ADDRESS = "recent";
 /** Where the import worker reports on the library's latest import. */
 export const CONTENT_IMPORT_STATUS_ADDRESS = "importStatus";
 /**
@@ -90,6 +95,22 @@ export const contentCategorySchema = z.object({
 
 export type ContentCategory = z.infer<typeof contentCategorySchema>;
 
+/**
+ * Who an item is shown to, reading its passages:
+ * - `default`: readers whose app language or Bible translation is in the
+ *   item's language (everyone, when it has none);
+ * - `translation`: only readers of the item's translation (`metadata.translation`),
+ *   whatever its language;
+ * - `always`: everyone.
+ */
+export const CONTENT_ITEM_FILTERS = [
+  "default",
+  "always",
+  "translation",
+] as const;
+
+export type ContentItemFilter = (typeof CONTENT_ITEM_FILTERS)[number];
+
 export const contentSiteSourceSchema = z.object({
   id: z.string().min(1),
   /** As the owner typed it, e.g. `gracecommunity.org/sermons/`. */
@@ -99,6 +120,12 @@ export const contentSiteSourceSchema = z.object({
   lastImportedAt: z.number(),
   /** The newest crawl looked at, so the next check only needs newer ones. */
   newestCrawlId: z.string().min(1).max(100),
+  /** The language given to every page imported from it. Absent: each page's own. */
+  language: z.string().min(2).max(20).optional(),
+  /** Who sees the pages imported from it (an item `filter`). Absent: the default. */
+  filter: z.enum(CONTENT_ITEM_FILTERS).optional(),
+  /** The translation, when `filter` is `translation`. */
+  translation: z.string().min(1).max(100).optional(),
 });
 
 export type ContentSiteSource = z.infer<typeof contentSiteSourceSchema>;
@@ -195,6 +222,16 @@ export const contentItemOriginSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/** Facts about an item itself, as opposed to where it shows. */
+export const contentItemMetadataSchema = z.object({
+  /** A UI language code (`"es"`), or an ISO 639-3 one (`"spa"`). */
+  language: z.string().min(2).max(20).optional(),
+  /** A Bible translation id (`"BSB"`), for the `translation` filter. */
+  translation: z.string().min(1).max(100).optional(),
+});
+
+export type ContentItemMetadata = z.infer<typeof contentItemMetadataSchema>;
+
 export const contentItemSchema = z.object({
   id: z.string().min(1),
   url: z.string().min(1).max(MAX_CONTENT_URL_LENGTH),
@@ -208,6 +245,9 @@ export const contentItemSchema = z.object({
   references: z.array(contentReferenceSchema),
   /** A video embedded in the page, opened instead of the page itself. */
   mediaUrl: z.string().max(MAX_CONTENT_URL_LENGTH).optional(),
+  metadata: contentItemMetadataSchema.optional(),
+  /** Absent means `default`. */
+  filter: z.enum(CONTENT_ITEM_FILTERS).optional(),
   /** `false` opens a video in a pop-up instead of playing it in the reader. */
   playInline: z.boolean().optional(),
   /** Where an imported item came from. Absent for items added by hand. */
@@ -249,6 +289,17 @@ export const contentChapterEntrySchema = z.object({
   image: z.string().optional(),
   author: z.string().optional(),
   categoryIds: z.array(z.string()),
+  /** The item's language, so Discover can leave out items in other languages. */
+  language: z.string().optional(),
+  /** The item's translation id, when its filter is `translation`. */
+  translation: z.string().optional(),
+  /**
+   * Absent means `default`. Any string is accepted, not just
+   * {@link CONTENT_ITEM_FILTERS}: chapter records are read by every copy of
+   * the app, and one built before a filter existed must hide that one entry
+   * (see `isShownToReader`) rather than reject the chapter it's in.
+   */
+  filter: z.string().optional(),
   /** The verses of this chapter the item covers. Empty means the whole chapter. */
   verses: z.array(z.number().int().positive()),
   /** Clipped to this chapter: Discover drops results whose reference is another chapter. */
@@ -271,3 +322,43 @@ export const contentChapterRecordSchema = z.object({
 });
 
 export type ContentChapterRecord = z.infer<typeof contentChapterRecordSchema>;
+
+export const contentRecentEntrySchema = z.object({
+  itemId: z.string().min(1),
+  // Shown as a link on every visitor's Today screen, and the record can be
+  // written without the editor, so only a web address will do.
+  url: z.url({ protocol: /^https?$/ }),
+  mediaUrl: z.string().optional(),
+  mediaKind: z.enum(CONTENT_MEDIA_KINDS),
+  title: z.string(),
+  image: z.string().optional(),
+  author: z.string().optional(),
+  categoryIds: z.array(z.string()),
+  /** The first passage it's about. Absent for an item with none. */
+  reference: z
+    .object({
+      book: z.string(),
+      chapter: z.number().int().positive(),
+      endChapter: z.number().int().positive().optional(),
+      verse: z.number().int().positive().optional(),
+      endVerse: z.number().int().positive().optional(),
+    })
+    .optional(),
+  createdAt: z.number(),
+});
+
+export type ContentRecentEntry = z.infer<typeof contentRecentEntrySchema>;
+
+export const contentRecentRecordSchema = z.object({
+  schemaVersion: z.literal(1),
+  /** Newest first. An entry that isn't valid drops out, not the whole list. */
+  entries: z.array(z.unknown()).transform((entries) =>
+    entries.flatMap((entry) => {
+      const parsed = contentRecentEntrySchema.safeParse(entry);
+      return parsed.success ? [parsed.data] : [];
+    })
+  ),
+  updatedAt: z.number(),
+});
+
+export type ContentRecentRecord = z.infer<typeof contentRecentRecordSchema>;
