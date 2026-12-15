@@ -98,6 +98,7 @@ import {
 } from "./CustomizationPeopleView";
 import { CustomizationAnalyticsView } from "./CustomizationAnalyticsView";
 import { CustomizationAboutFields } from "./CustomizationAboutFields";
+import { TodayLayoutEditor, todayLayoutSummary } from "./TodayLayoutEditor";
 import { TextField, TextInput } from "../TextField/TextField";
 import "../Field/Field.css";
 
@@ -372,6 +373,7 @@ const SECTION_LIST: {
   { section: "general", icon: "tune" },
   { section: "themes", icon: "palette" },
   { section: "icons", icon: "category" },
+  { section: "today", icon: "dashboard_customize" },
   { section: "extensions", icon: "extension" },
   { section: "content", icon: "video_library" },
   { section: "people", icon: "group" },
@@ -389,6 +391,8 @@ function sectionLabel(
       return t("variants", { defaultValue: "Themes" });
     case "icons":
       return t("customization-icons", { defaultValue: "Icons" });
+    case "today":
+      return t("customization-today", { defaultValue: "Today screen" });
     case "extensions":
       return t("customization-extensions", { defaultValue: "Extensions" });
     case "content":
@@ -893,6 +897,8 @@ function CustomizationSectionView(props: {
       return <CustomizationEditVariantView state={state} />;
     case "icons":
       return <CustomizationEditIconsView state={state} />;
+    case "today":
+      return <TodayLayoutEditor state={state} />;
     case "extensions":
       return <CustomizationEditExtensionsView state={state} />;
     case "content":
@@ -940,6 +946,7 @@ function CustomizationSectionList(props: {
       total: CUSTOMIZATION_ICON_IDS.length,
       defaultValue: "{{count}} of {{total}} customized",
     }),
+    today: todayLayoutSummary(t, record),
     extensions: t("customization-extensions-summary", {
       available: availabilityCounts.available,
       auto: availabilityCounts["auto-installed"],
