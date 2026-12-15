@@ -12,7 +12,12 @@ import type { NavigationManager } from "../../managers/NavigationManager";
 import { displayNameOf } from "../../managers/Utils";
 import { useI18n } from "../../i18n/I18nManager";
 import { answerFriendRequest, sendFriendRequestTo } from "./friendActions";
-import { emptyProfileNote, hasEmptyProfile, PersonCard } from "./PersonCard";
+import {
+  emptyProfileNote,
+  hasEmptyProfile,
+  offersFullProfile,
+  PersonCard,
+} from "./PersonCard";
 import {
   ADD_FRIEND_PARAM,
   FRIEND_REQUEST_PARAM,
@@ -40,6 +45,28 @@ export interface FriendLinkDeps {
     FriendLinkPreviewLoader,
     "result" | "initialLoadPromise"
   >;
+  /** Opens someone's full profile page. Without it, the prompts offer none. */
+  openFriendProfile?: (userId: string) => void;
+}
+
+/**
+ * Closes the prompt and opens `userId`'s full profile, for the prompt's card
+ * to offer; undefined when it shouldn't (see `offersFullProfile`).
+ */
+function fullProfileOpener(
+  deps: FriendLinkDeps,
+  modalId: string,
+  userId: string,
+  lookup: ProfileLookup
+): (() => void) | undefined {
+  const open = deps.openFriendProfile;
+  if (!offersFullProfile(open, userId, deps.login.userId.value, lookup)) {
+    return undefined;
+  }
+  return () => {
+    deps.modals.closeModal(modalId);
+    open(userId);
+  };
 }
 
 function PromptActions(props: { children: ComponentChildren }) {
@@ -212,6 +239,12 @@ function AddFriendLinkPrompt(props: {
             ? emptyProfileNote(t)
             : undefined
         }
+        onViewFullProfile={fullProfileOpener(
+          deps,
+          ADD_FRIEND_MODAL_ID,
+          person.userId,
+          lookup
+        )}
       />
       <p className="sb-confirm-delete-message">{message}</p>
       <PromptActions>
@@ -276,7 +309,15 @@ function FriendRequestLinkPrompt(props: {
   if (sent) {
     return (
       <div className="sb-confirm-delete">
-        <PersonCard person={sent} />
+        <PersonCard
+          person={sent}
+          onViewFullProfile={fullProfileOpener(
+            deps,
+            FRIEND_REQUEST_MODAL_ID,
+            sent.userId,
+            "found"
+          )}
+        />
         <p className="sb-confirm-delete-message">
           {t("friend-request-link-own", {
             name: displayNameOf(sent, t),
@@ -340,7 +381,15 @@ function FriendRequestLinkPrompt(props: {
 
   return (
     <div className="sb-confirm-delete">
-      <PersonCard person={request} />
+      <PersonCard
+        person={request}
+        onViewFullProfile={fullProfileOpener(
+          deps,
+          FRIEND_REQUEST_MODAL_ID,
+          request.userId,
+          "found"
+        )}
+      />
       <p className="sb-confirm-delete-message">
         {t("friend-request-link-confirm", {
           name,

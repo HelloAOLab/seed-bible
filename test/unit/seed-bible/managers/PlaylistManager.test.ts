@@ -1162,6 +1162,34 @@ describe("createPlaylistManager", () => {
       expect(view.value).toEqual([]);
       expect(errorSpy).toHaveBeenCalled();
     });
+
+    it("says when an account's first read is done, so empty means none", async () => {
+      mockPerUserPlaylists();
+      const manager = makeManager("user-1");
+      await flush();
+
+      const read = manager.hasReadUserPlaylists("friend-user");
+      expect(read.value).toBe(false);
+      manager.getUserPlaylists("friend-user");
+      await flush();
+
+      expect(read.value).toBe(true);
+    });
+
+    it("counts a failed first read as done, rather than loading forever", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      listDataByMarkerMock.mockResolvedValueOnce({
+        success: false,
+        errorCode: "not_authorized",
+        errorMessage: "nope",
+      });
+
+      manager.getUserPlaylists("broken-user");
+      await flush();
+
+      expect(manager.hasReadUserPlaylists("broken-user").value).toBe(true);
+    });
   });
 
   it("loadPlaylist fetches by locator and parses the record on success", async () => {

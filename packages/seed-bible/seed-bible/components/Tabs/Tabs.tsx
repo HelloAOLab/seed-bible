@@ -95,6 +95,8 @@ import {
   BookmarkStackIcon,
   BookmarksPanel,
   bookmarkButtonLabel,
+  DASHED_OUTLINE_OPACITY,
+  DASHED_OUTLINE_STROKE,
 } from "../Bookmarks/Bookmarks";
 import { CloseButton } from "../CloseButton/CloseButton";
 import { Button } from "../Button/Button";
@@ -1266,14 +1268,37 @@ export function SaveStarIcon(props: {
   isSaved: boolean;
   size?: number;
   className?: string;
+  /**
+   * Dashes the unsaved outline, for a button that shows whether something is
+   * saved (rather than one that opens the saves list). A dashed outline means
+   * "not saved or bookmarked yet" wherever it appears, as on the reader's
+   * bookmark button.
+   */
+  dashedWhenEmpty?: boolean;
 }) {
   const size = props.size ?? 22;
+  // `pathLength` makes each of the star's ten edges 2 units long, so the
+  // offset puts a dash on every point and inner corner and halfway along each
+  // edge. The dash ends stay flat, and the line's width and strength match,
+  // for the same reasons as the bookmark's (`dashedOutlinePaint` and
+  // `DASHED_OUTLINE_OPACITY` in Bookmarks.tsx).
+  const dash =
+    props.dashedWhenEmpty && !props.isSaved
+      ? {
+          "stroke-width": DASHED_OUTLINE_STROKE,
+          "stroke-opacity": DASHED_OUTLINE_OPACITY,
+          pathLength: 20,
+          "stroke-dasharray": "0.65 0.35",
+          "stroke-dashoffset": 0.325,
+        }
+      : {};
   return (
     <StarIcon
       width={size}
       height={size}
       fill={props.isSaved ? "currentColor" : "none"}
       stroke-width="1.5"
+      {...dash}
       className={props.className}
       aria-hidden="true"
     />
@@ -1643,6 +1668,7 @@ function TabRow(props: TabRowProps) {
             <SaveStarIcon
               isSaved={isChapterSaved}
               size={20}
+              dashedWhenEmpty
               className="sb-context-menu-item-icon"
             />
             <span>{saveChapterLabel(t, isChapterSaved)}</span>
