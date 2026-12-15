@@ -4850,8 +4850,8 @@ describe("BibleReaderToolbar — mobile verse sheet discovered content", () => {
     expect(discovered()?.textContent).not.toContain("Chapter overview");
   });
 
-  it("shows the reader's notes before the discovered content", async () => {
-    await setUp();
+  /** Gives the first verse one of the reader's own notes. */
+  async function addNote() {
     const { readingState, chapter, firstVerse } = getFirstVerse();
     const annotationsSignal = signal<Annotation[]>([
       {
@@ -4870,21 +4870,111 @@ describe("BibleReaderToolbar — mobile verse sheet discovered content", () => {
         chapter.chapter.number
       );
     });
+  }
+
+  const notes = () => container.querySelector(".sb-verse-toolbar-annotations");
+  const pills = () =>
+    Array.from(
+      container.querySelectorAll<HTMLButtonElement>(
+        ".sb-verse-toolbar-filters .sb-filter-pill"
+      )
+    );
+  const pick = (label: string) =>
+    act(async () => {
+      pills()
+        .find((pill) => pill.textContent === label)!
+        .click();
+    });
+
+  it("shows the reader's notes before the discovered content", async () => {
+    await setUp();
+    await addNote();
     await provideContent();
     const handle = await renderSheet();
 
     await expand(handle);
 
-    const notes = container.querySelector(".sb-verse-toolbar-annotations");
-    expect(notes).not.toBeNull();
+    expect(notes()).not.toBeNull();
     expect(discovered()).not.toBeNull();
     expect(
-      notes!.compareDocumentPosition(discovered()!) &
+      notes()!.compareDocumentPosition(discovered()!) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });
 
-  it("shows nothing when the reader has turned discovered content off", async () => {
+  it("narrows the sheet to the reader's notes or to one kind of content with its pills", async () => {
+    await setUp();
+    await addNote();
+    await provideContent();
+    const handle = await renderSheet();
+    await expand(handle);
+
+    expect(pills().map((pill) => pill.textContent)).toEqual([
+      "All",
+      "Notes",
+      "Test references",
+    ]);
+
+    await pick("Notes");
+    expect(notes()?.textContent).toContain("My note");
+    expect(discovered()).toBeNull();
+
+    await pick("Test references");
+    expect(notes()).toBeNull();
+    expect(discovered()?.textContent).toContain("First verse card");
+
+    await pick("All");
+    expect(notes()).not.toBeNull();
+    expect(discovered()).not.toBeNull();
+  });
+
+  it("starts the next verse's sheet on All", async () => {
+    await setUp();
+    await addNote();
+    await provideContent();
+    const handle = await renderSheet();
+    await expand(handle);
+    await pick("Test references");
+
+    const { readingState, chapter, firstVerse } = getFirstVerse();
+    await act(async () => {
+      readingState.clearSelectedVerses();
+    });
+    await act(async () => {
+      readingState.selectVerse(
+        {
+          bookId: chapter.book.id,
+          chapterNumber: chapter.chapter.number,
+          verse: firstVerse,
+          translationId: chapter.translation.id,
+        },
+        10,
+        10
+      );
+    });
+    await expand(
+      container.querySelector<HTMLElement>(".sb-bottom-sheet-handle-area")!
+    );
+
+    expect(
+      pills().find((pill) => pill.getAttribute("aria-selected") === "true")
+        ?.textContent
+    ).toBe("All");
+    expect(notes()).not.toBeNull();
+  });
+
+  it("has no pills when the verse has content but none of the reader's notes", async () => {
+    await setUp();
+    await provideContent();
+    const handle = await renderSheet();
+
+    await expand(handle);
+
+    expect(discovered()).not.toBeNull();
+    expect(pills()).toHaveLength(0);
+  });
+
+  it("still shows a verse's content when the compact panel is hidden", async () => {
     await setUp();
     await provideContent();
     await act(async () => {
@@ -4894,7 +4984,7 @@ describe("BibleReaderToolbar — mobile verse sheet discovered content", () => {
 
     await expand(handle);
 
-    expect(discovered()).toBeNull();
+    expect(discovered()?.textContent).toContain("First verse card");
   });
 
   it("isn't shown in a compact embed at phone width", async () => {

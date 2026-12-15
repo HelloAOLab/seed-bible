@@ -1698,6 +1698,7 @@
   "pause-audio-for-playlist-title": "Pause Audio Reader?",
   "pause-audio-for-playlist-message": "Playing this playlist will pause Audio Reader. When the playlist ends, its controls come back paused where you left off.",
   "discover-filters": "Filter discovered content",
+  "verse-content-filters": "Filter this verse's notes and content",
   "your-content-filters": "Filter your content",
   "feed-filters": "Filter activity",
   "docs-link-label": "Docs",

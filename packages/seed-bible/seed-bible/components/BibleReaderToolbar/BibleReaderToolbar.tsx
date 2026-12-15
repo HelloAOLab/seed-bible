@@ -86,6 +86,7 @@ import {
 } from "../Discover/AnnotationsSection";
 import {
   VerseTaggedResultsSections,
+  type VerseTaggedResultGroup,
   verseTaggedResultsFor,
 } from "../Discover/DiscoveredResultsSections";
 import type { TabsManager } from "../../managers/TabsManager";
@@ -98,6 +99,7 @@ import {
   preloadColorPicker,
 } from "../ColorPicker/LazyColorPicker";
 import { IconButton } from "../IconButton/IconButton";
+import { FilterPills } from "../FilterPills/FilterPills";
 
 /** Shared always-true visibility for Chat when `?chatFirst=true`. */
 const CHAT_FIRST_VISIBLE = signal(true);
@@ -1246,12 +1248,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
   const selectionDiscoveredContent = useComputed(() => {
     const rs = selectionState.value;
-    if (
-      !rs ||
-      !props.state.app.isMobile.value ||
-      isMinimalEmbed.value ||
-      !settings.settings.value.discoveredContent.showContent
-    ) {
+    if (!rs || !props.state.app.isMobile.value || isMinimalEmbed.value) {
       return [];
     }
     return verseTaggedResultsFor(rs, props.state.discover.contentTypes.value);
@@ -2128,6 +2125,12 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
    */
   const verseSheetNoteScrollKeyRef = useRef<string | null>(null);
 
+  /** The verse sheet's pill filter: "all", "annotations" or a content group. */
+  const verseSheetFilter = useSignal<string>("all");
+  useEffect(() => {
+    verseSheetFilter.value = "all";
+  }, [verseSheetSelectionKey.value]);
+
   useEffect(() => {
     const placedSelection = verseSheetNoteScrollKeyRef.current;
     verseSheetNoteScrollKeyRef.current = null;
@@ -2162,6 +2165,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
       );
       if (!group) return;
 
+      verseSheetFilter.value = "all";
       isVerseSheetExpanded.value = true;
       verseSheetNoteScrollKeyRef.current = verseSheetSelectionKey.peek();
       const groupKey =
@@ -2933,6 +2937,38 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
 
     return getReaderNavLabel();
   };
+
+  // A verse with notes and content gets pills to narrow the sheet to one:
+  // Notes, or one kind of content (named as its section is).
+  const contentGroupKey = (group: VerseTaggedResultGroup) =>
+    group.definition ? `type:${group.definition.id}` : "content";
+  const showVerseSheetFilters =
+    selectionAnnotations.value.length > 0 &&
+    selectionDiscoveredContent.value.length > 0;
+  const verseSheetFilterOptions = showVerseSheetFilters
+    ? [
+        { value: "all", label: t("all", { defaultValue: "All" }) },
+        { value: "annotations", label: t("notes", { defaultValue: "Notes" }) },
+        ...selectionDiscoveredContent.value.map((group) => ({
+          value: contentGroupKey(group),
+          label: group.definition
+            ? translateTitle(t, group.definition.title)
+            : t("content", { defaultValue: "Content" }),
+        })),
+      ]
+    : [];
+  // Back to All when the chosen kind is gone (another verse, say).
+  const activeVerseSheetFilter = verseSheetFilterOptions.some(
+    (option) => option.value === verseSheetFilter.value
+  )
+    ? verseSheetFilter.value
+    : "all";
+  const visibleVerseSheetContent =
+    activeVerseSheetFilter === "all"
+      ? selectionDiscoveredContent.value
+      : selectionDiscoveredContent.value.filter(
+          (group) => contentGroupKey(group) === activeVerseSheetFilter
+        );
 
   return (
     <>
@@ -4148,44 +4184,62 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                               {pinnedCards}
                             </div>
                           )}
-                          {selectionAnnotations.value.length > 0 && (
-                            <div className="sb-verse-toolbar-annotations">
-                              {groupAnnotationsByVerseRange(
-                                selectionAnnotations.value
-                              ).map((group) => {
-                                const groupKey =
-                                  group.annotations[0]?.id ??
-                                  `${group.startVerseNumber}-${group.endVerseNumber}`;
-                                return (
-                                  <VerseToolbarAnnotationGroup
-                                    key={groupKey}
-                                    id={`sb-verse-toolbar-annotation-group-${groupKey}`}
-                                    group={group}
-                                    ownAnnotations={
-                                      ownSelectionAnnotations.value
-                                    }
-                                    tabs={tabs}
-                                    login={props.state.login}
-                                    annotations={props.state.annotations}
-                                    modals={props.state.modals}
-                                    toast={props.state.app.toast}
-                                    openDiscover={props.state.app.openDiscover}
-                                    onReferenceClick={
-                                      props.state.app.openVerseReference
-                                    }
-                                    otherPeoplePresent={annotationListHasOtherAuthors(
-                                      selectionAnnotations.value,
-                                      props.state.login.userId.value
-                                    )}
-                                  />
-                                );
+                          {showVerseSheetFilters && (
+                            <FilterPills
+                              className="sb-verse-toolbar-filters"
+                              aria-label={t("verse-content-filters", {
+                                defaultValue:
+                                  "Filter this verse's notes and content",
                               })}
-                            </div>
+                              options={verseSheetFilterOptions}
+                              value={activeVerseSheetFilter}
+                              onChange={(value) => {
+                                verseSheetFilter.value = value;
+                              }}
+                            />
                           )}
-                          {selectionDiscoveredContent.value.length > 0 && (
+                          {selectionAnnotations.value.length > 0 &&
+                            (activeVerseSheetFilter === "all" ||
+                              activeVerseSheetFilter === "annotations") && (
+                              <div className="sb-verse-toolbar-annotations">
+                                {groupAnnotationsByVerseRange(
+                                  selectionAnnotations.value
+                                ).map((group) => {
+                                  const groupKey =
+                                    group.annotations[0]?.id ??
+                                    `${group.startVerseNumber}-${group.endVerseNumber}`;
+                                  return (
+                                    <VerseToolbarAnnotationGroup
+                                      key={groupKey}
+                                      id={`sb-verse-toolbar-annotation-group-${groupKey}`}
+                                      group={group}
+                                      ownAnnotations={
+                                        ownSelectionAnnotations.value
+                                      }
+                                      tabs={tabs}
+                                      login={props.state.login}
+                                      annotations={props.state.annotations}
+                                      modals={props.state.modals}
+                                      toast={props.state.app.toast}
+                                      openDiscover={
+                                        props.state.app.openDiscover
+                                      }
+                                      onReferenceClick={
+                                        props.state.app.openVerseReference
+                                      }
+                                      otherPeoplePresent={annotationListHasOtherAuthors(
+                                        selectionAnnotations.value,
+                                        props.state.login.userId.value
+                                      )}
+                                    />
+                                  );
+                                })}
+                              </div>
+                            )}
+                          {visibleVerseSheetContent.length > 0 && (
                             <div className="sb-verse-toolbar-discovered">
                               <VerseTaggedResultsSections
-                                groups={selectionDiscoveredContent.value}
+                                groups={visibleVerseSheetContent}
                               />
                             </div>
                           )}
