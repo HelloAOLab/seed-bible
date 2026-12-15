@@ -2057,5 +2057,7 @@
   "your-content-empty-extensions": "Extensions you publish to your account will show up here.",
   "published-extensions-load-failed": "Couldn't load your published extensions. Please try again.",
   "unpublish": "Unpublish",
-  "app-version-native": "v{{version}} · build {{build}} · {{commit}}"
+  "app-version-native": "v{{version}} · build {{build}} · {{commit}}",
+  "customization-translation-not-on-custom-domain": "Not on custom domain",
+  "customization-translation-not-on-custom-domain-hint": "This translation isn't available on a branding's own domain, which reads Bible text from the Free Use Bible API. If this branding has its own domain, choose another translation."
 }

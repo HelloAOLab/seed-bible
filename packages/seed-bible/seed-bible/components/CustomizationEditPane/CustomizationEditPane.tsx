@@ -60,7 +60,10 @@ import {
   type TranslationViewMode,
 } from "../../managers/translationGrouping";
 import { UI_TO_BIBLE_LANGUAGE_CODES } from "../../managers/BibleReadingManager";
-import type { Translation } from "../../managers/FreeUseBibleAPI";
+import {
+  isUnavailableOnCustomDomain,
+  type Translation,
+} from "../../managers/FreeUseBibleAPI";
 import { i18n } from "../../i18n";
 import { useI18n, type I18nHook } from "../../i18n/I18nManager";
 import {
@@ -1259,6 +1262,15 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
         >
           <DefaultTranslationPickerMenuContent state={state} />
         </ContextMenuWithButton>
+        {record.defaultTranslationId &&
+          isUnavailableOnCustomDomain(record.defaultTranslationId) && (
+            <p className="sb-cz-hint sb-cz-translation-domain-note">
+              {t("customization-translation-not-on-custom-domain-hint", {
+                defaultValue:
+                  "This translation isn't available on a branding's own domain, which reads Bible text from the Free Use Bible API. If this branding has its own domain, choose another translation.",
+              })}
+            </p>
+          )}
 
         <CustomizationAboutFields
           key={`${record.id}:${customizations.draftReplacedCount.value}`}
@@ -2238,6 +2250,15 @@ function DefaultTranslationPickerMenuContent(props: { state: SeedBibleState }) {
         }
         expandedLanguage={selectedTranslation?.language?.toLowerCase() ?? null}
         onPick={pick}
+        renderActions={(translation) =>
+          isUnavailableOnCustomDomain(translation.id) ? (
+            <span className="sb-cz-translation-domain-tag">
+              {t("customization-translation-not-on-custom-domain", {
+                defaultValue: "Not on custom domain",
+              })}
+            </span>
+          ) : null
+        }
         onShowAllTranslations={() => {
           viewMode.value = "all";
         }}

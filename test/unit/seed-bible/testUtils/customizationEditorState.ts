@@ -12,6 +12,7 @@ import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/Logi
 import type { SettingsManager } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
+import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { CustomizationEditorSection } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/customizationEditorSections";
 
 /**
@@ -26,6 +27,8 @@ export function createCustomizationEditorState(
     isMobile?: boolean;
     /** Where branding domains point; the Domain screen is offered only with one. */
     customDomainTarget?: string | null;
+    /** The Bible catalog the default-translation picker lists. */
+    availableTranslations?: Translation[];
   } = {}
 ): SeedBibleState {
   const os = CasualOSManager();
@@ -69,7 +72,9 @@ export function createCustomizationEditorState(
       options.customDomainTarget ?? null
     ),
     theme,
-    bibleData: { availableTranslations: signal([]) },
+    bibleData: {
+      availableTranslations: signal(options.availableTranslations ?? []),
+    },
     extensions: { extensions: signal([]) },
     app: { toast: vi.fn(), isMobile: signal(options.isMobile ?? false) },
     customizationEditorSection: section,
