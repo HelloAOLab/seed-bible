@@ -361,6 +361,8 @@ export function gaveUpReason(lastError: string | null | undefined): string {
  * Moves an import between statuses, but only from one of `from`, so two
  * callers racing to end it can't both think they did. `clearKey` erases who
  * it runs as (its key, or its studio's account) in the same statement;
+ * `forgetSessionKey` erases only its own key, keeping its studio, so a
+ * paused import can go back to running as the studio's account;
  * `credential` replaces it.
  */
 export async function setJobStatus(
@@ -369,7 +371,11 @@ export async function setJobStatus(
   from: readonly ImportJobStatus[],
   to: ImportJobStatus,
   now: number,
-  options: { clearKey?: boolean; credential?: ImportCredential } = {}
+  options: {
+    clearKey?: boolean;
+    forgetSessionKey?: boolean;
+    credential?: ImportCredential;
+  } = {}
 ): Promise<boolean> {
   const ended = ACTIVE_IMPORT_STATUSES.includes(to) ? null : now;
   const { credential } = options;
@@ -377,7 +383,9 @@ export async function setJobStatus(
     ? ", session_key_enc = ?, studio_id = ?"
     : options.clearKey
       ? ", session_key_enc = NULL, studio_id = NULL"
-      : "";
+      : options.forgetSessionKey
+        ? ", session_key_enc = NULL"
+        : "";
   const result = await db
     .prepare(
       `UPDATE import_jobs SET status = ?, updated_at = ?, finished_at = ?${keySql}

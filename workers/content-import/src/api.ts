@@ -3,6 +3,7 @@ import {
   publishRequestSchema,
   startImportRequestSchema,
   type ImportItemInput,
+  type StudioImporter,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import { normalizeContentUrl } from "../../../packages/seed-bible/seed-bible/managers/customContent/normalizeUrl";
 import { isPlaylistId } from "../../../packages/seed-bible/seed-bible/managers/customContent/youtubePlaylist";
@@ -31,7 +32,11 @@ import type { Env } from "./platform";
 import { startLinks } from "./queue";
 import { getSiteImport, pickSitePages, startSiteImport } from "./siteImports";
 import { deleteCandidates } from "./siteJobs";
-import { importCredential } from "./serviceAccounts";
+import {
+  importCredential,
+  restoreStudioImporter,
+  studioImporterStatus,
+} from "./serviceAccounts";
 import { sessionKeyFingerprint, sessionKeyUserId } from "./sessionKeys";
 import { lookUpPlaylist } from "./youtube";
 import { routeFeeds } from "./feeds/feeds";
@@ -351,6 +356,28 @@ async function route(
       throw new HttpError(400, "invalid_playlist", "That isn't a playlist.");
     }
     return { body: await lookUpPlaylist(env, deps, id), status: 200 };
+  }
+
+  const importerMatch = path.match(/^\/studios\/([^/]+)\/importer$/);
+  if (importerMatch) {
+    const studioId = decodeURIComponent(importerMatch[1]!);
+    if (request.method === "POST") {
+      if (!(await restoreStudioImporter(env, deps, caller, studioId))) {
+        throw new HttpError(
+          409,
+          "importer_not_restored",
+          "The importer couldn't be added to this team. Only a Manager can add it."
+        );
+      }
+    }
+    const status = await studioImporterStatus(env, deps, caller, studioId);
+    if (status === null) {
+      throw new HttpError(403, "not_authorized");
+    }
+    return {
+      body: { status } satisfies StudioImporter,
+      status: 200,
+    };
   }
 
   const feedRoute = await routeFeeds(request, env, deps, caller, url, path);

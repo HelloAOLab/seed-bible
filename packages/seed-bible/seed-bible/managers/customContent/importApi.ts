@@ -325,3 +325,14 @@ export const contentFeedSchema = z.object({
 });
 
 export type ContentFeed = z.infer<typeof contentFeedSchema>;
+
+/**
+ * Whether a studio's "Seed Bible importer" account, which its imports and
+ * feeds run as, is in the studio. `removed` when the studio took it out:
+ * the app then offers its managers to add it back.
+ */
+export const studioImporterSchema = z.object({
+  status: z.enum(["active", "removed", "none"]),
+});
+
+export type StudioImporter = z.infer<typeof studioImporterSchema>;

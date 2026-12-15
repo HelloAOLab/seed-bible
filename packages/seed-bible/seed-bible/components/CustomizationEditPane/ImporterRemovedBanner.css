@@ -1,0 +1,36 @@
+/* Warns that a team took the "Seed Bible importer" out of its studio, on
+   the content library and People screens (`ImporterRemovedBanner`). */
+.sb-importer-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--sb-danger-color), transparent 60%);
+  border-radius: var(--sb-radius-md);
+  background: color-mix(in srgb, var(--sb-danger-color), transparent 90%);
+  font-size: var(--sb-font-size-13);
+  line-height: 1.45;
+}
+
+.sb-importer-banner-icon {
+  color: var(--sb-danger-color);
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 1.25rem;
+}
+
+.sb-importer-banner-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.sb-importer-banner-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.sb-importer-banner-text {
+  margin: 0;
+}

@@ -60,6 +60,7 @@ import {
   siteFolder,
 } from "../../managers/customContent/siteImport";
 import { parsePlaylistId } from "../../managers/customContent/youtubePlaylist";
+import { ImporterRemovedBanner } from "./ImporterRemovedBanner";
 
 type TFunction = ReturnType<typeof useI18n>["t"];
 
@@ -444,6 +445,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
   const manifest = customContent.manifest.value;
   const items = customContent.items.value;
   const busy = customContent.isSaving.value;
+  const editing = state.customizations.editingCustomization.value;
   const books =
     state.app.selectedTab.value?.readingState.translationBooks.value?.books;
 
@@ -507,6 +509,7 @@ function ContentLibraryEditor(props: { state: SeedBibleState }) {
   return (
     <div className="sb-settings-page sb-cz-page sb-ccl-page">
       <section className="sb-settings-section sb-cz-body">
+        {editing && <ImporterRemovedBanner state={state} record={editing} />}
         <p className="sb-cz-intro">
           {t("custom-content-summary", {
             published: publishedCount,

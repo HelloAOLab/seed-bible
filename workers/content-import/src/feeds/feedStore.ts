@@ -273,7 +273,11 @@ export async function recordCheckFailure(
     .run();
 }
 
-/** The feed's sign-in has ended: stop checking until the owner signs in again. */
+/**
+ * The feed's sign-in has ended: stop checking until the owner signs in
+ * again. A studio feed keeps its studio, so putting the studio's account
+ * back carries it on too.
+ */
 export async function pauseFeedForSignIn(
   db: D1Database,
   id: string,
@@ -281,7 +285,7 @@ export async function pauseFeedForSignIn(
 ): Promise<void> {
   await db
     .prepare(
-      `UPDATE feeds SET status = 'paused_signin', session_key_enc = NULL, studio_id = NULL, updated_at = ?
+      `UPDATE feeds SET status = 'paused_signin', session_key_enc = NULL, updated_at = ?
        WHERE id = ?`
     )
     .bind(now, id)

@@ -803,3 +803,134 @@ describe("when a studio takes its account's access away", () => {
     expect(await feedStatus(worker, adminKey)).toBe("active");
   });
 });
+
+describe("the importer's status, and putting it back", () => {
+  async function importer(
+    worker: TestWorker,
+    key: string,
+    method: "GET" | "POST" = "GET"
+  ) {
+    const response = await call(worker, method, `/studios/${STUDIO}/importer`, {
+      key,
+    });
+    return { status: response.status, body: await response.json() };
+  }
+
+  it("says whether the studio has the account, to anyone in the studio", async () => {
+    const { casualos, worker, adminKey, memberKey } = setup();
+    expect(await importer(worker, memberKey)).toEqual({
+      status: 200,
+      body: { status: "none" },
+    });
+
+    await startImport(worker, adminKey, ["https://example.org/a"]);
+    expect((await importer(worker, memberKey)).body).toEqual({
+      status: "active",
+    });
+    expect((await importer(worker, casualos.signIn("outsider"))).status).toBe(
+      403
+    );
+  });
+
+  it("says nothing of an account when service accounts aren't set up", async () => {
+    const { worker, adminKey } = setup({ workerKey: "none" });
+    await startImport(worker, adminKey, ["https://example.org/a"]);
+
+    expect((await importer(worker, adminKey)).body).toEqual({
+      status: "none",
+    });
+  });
+
+  it("finds the account taken out from the studio's members, before any import meets it, and doesn't add it back", async () => {
+    const { casualos, worker, adminKey, memberKey } = setup();
+    await startImport(worker, adminKey, ["https://example.org/a"]);
+    await worker.drain();
+    casualos.studios.get(STUDIO)!.delete("service-1");
+
+    expect((await importer(worker, memberKey)).body).toEqual({
+      status: "removed",
+    });
+    const later = await startImport(worker, adminKey, [
+      "https://example.org/b",
+    ]);
+    expect(accountsInStudio(casualos)).toEqual([]);
+    expect(storedJob(worker, later.id).studio_id).toBeNull();
+  });
+
+  it("lets a manager put the account back, which carries on the import that paused without it", async () => {
+    const { casualos, worker, adminKey } = setup();
+    const started = await startImport(worker, adminKey, [
+      "https://example.org/a",
+    ]);
+    casualos.studios.get(STUDIO)!.delete("service-1");
+    await worker.drain();
+    expect(await progressOf(worker, adminKey, started.id)).toMatchObject({
+      status: "paused_signin",
+    });
+
+    expect(await importer(worker, adminKey, "POST")).toEqual({
+      status: 200,
+      body: { status: "active" },
+    });
+    expect(accountsInStudio(casualos)).toEqual([["service-1", "member"]]);
+    expect(callsTo(casualos, "addStudioMember").at(-1)?.sessionKey).toBe(
+      adminKey
+    );
+
+    // The paused import carries on by itself, as the account.
+    expect(storedJob(worker, started.id)).toEqual({
+      session_key_enc: null,
+      studio_id: STUDIO,
+    });
+    casualos.endSession(adminKey);
+    await worker.drain();
+    expect(
+      await progressOf(worker, casualos.signIn(ADMIN, "s2"), started.id)
+    ).toMatchObject({ status: "done" });
+  });
+
+  it("carries on a studio feed that paused without the account once a manager puts it back", async () => {
+    const { casualos, worker, adminKey } = setup();
+    let episodes = ["first"];
+    sermonFeed(worker, () => episodes);
+    await addStudioFeed(worker, adminKey);
+    await worker.drain();
+    casualos.studios.get(STUDIO)!.delete("service-1");
+    episodes = ["second", ...episodes];
+    worker.clock.now += FEED_CHECK_INTERVAL_MS;
+    await runCleanup(worker.env, worker.deps);
+    await worker.drain();
+    expect(await feedStatus(worker, adminKey)).toBe("paused_signin");
+
+    await importer(worker, adminKey, "POST");
+    casualos.endSession(adminKey);
+    await runCleanup(worker.env, worker.deps);
+    await worker.drain();
+    expect(libraryItems(casualos)).toHaveLength(2);
+    expect(await feedStatus(worker, casualos.signIn(ADMIN, "s2"))).toBe(
+      "active"
+    );
+  });
+
+  it("won't let a member who isn't a manager put it back", async () => {
+    const { casualos, worker, adminKey, memberKey } = setup();
+    await startImport(worker, adminKey, ["https://example.org/a"]);
+    await worker.drain();
+    casualos.studios.get(STUDIO)!.delete("service-1");
+
+    expect((await importer(worker, memberKey, "POST")).status).toBe(409);
+    expect(accountsInStudio(casualos)).toEqual([]);
+    expect((await importer(worker, memberKey)).body).toEqual({
+      status: "removed",
+    });
+  });
+
+  it("makes and adds the account when a manager asks before anyone has imported", async () => {
+    const { casualos, worker, adminKey } = setup();
+
+    expect((await importer(worker, adminKey, "POST")).body).toEqual({
+      status: "active",
+    });
+    expect(accountsInStudio(casualos)).toEqual([["service-1", "member"]]);
+  });
+});

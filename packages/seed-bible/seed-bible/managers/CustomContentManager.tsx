@@ -27,6 +27,7 @@ import {
   type PlaylistLookup,
   type SiteCandidate,
   type SiteImport,
+  type StudioImporter,
   type StartSiteImportRequest,
 } from "./customContent/importApi";
 import type { ContentImportService } from "./customContent/importClient";
@@ -236,6 +237,22 @@ export interface CustomContentManager {
   cancelImport: () => Promise<void>;
   /** Continues an import that paused because the session it started with ended. */
   resumeImport: () => Promise<void>;
+  /**
+   * Whether each studio's "Seed Bible importer" account, which its imports
+   * and feeds run as, is in the studio, as last checked. `removed` when
+   * the studio took it out, so its work falls back to people's own
+   * sign-ins.
+   */
+  studioImporters: ReadonlySignal<
+    ReadonlyMap<string, StudioImporter["status"]>
+  >;
+  /** Checks the studio's importer. Does nothing without an import worker or sign-in. */
+  checkStudioImporter: (studioId: string) => Promise<void>;
+  /**
+   * Puts the importer back in the studio (a Manager only). The studio's
+   * imports and feeds that paused without it carry on.
+   */
+  restoreStudioImporter: (studioId: string) => Promise<void>;
 
   /**
    * The open library's website import while it looks pages up in Common
@@ -1465,6 +1482,56 @@ export function createCustomContentManager(deps: {
     await reloadItems(record);
   };
 
+  const studioImporters = signal<ReadonlyMap<string, StudioImporter["status"]>>(
+    new Map()
+  );
+  const setStudioImporter = (
+    studioId: string,
+    importer: StudioImporter
+  ): void => {
+    studioImporters.value = new Map(studioImporters.value).set(
+      studioId,
+      importer.status
+    );
+  };
+
+  const checkStudioImporter = async (studioId: string): Promise<void> => {
+    const key = os.sessionKey.value;
+    if (!importService || !key) {
+      return;
+    }
+    try {
+      setStudioImporter(
+        studioId,
+        await importService.getStudioImporter(key, studioId)
+      );
+    } catch (error) {
+      console.warn("Couldn't check the studio's importer:", error);
+    }
+  };
+
+  const restoreStudioImporter = async (studioId: string): Promise<void> => {
+    setStudioImporter(
+      studioId,
+      await requireImportService().restoreStudioImporter(
+        requireSessionKey(),
+        studioId
+      )
+    );
+    // The open library's paused import, if any, is running again.
+    const paused = importProgress.value;
+    const record = recordName.value;
+    if (paused?.status === "paused_signin" && record) {
+      watchImport(
+        record,
+        await requireImportService().getImport(requireSessionKey(), paused.id)
+      );
+    }
+    if (record) {
+      await loadFeeds(record);
+    }
+  };
+
   const resumeImport = async (): Promise<void> => {
     const paused = importProgress.value;
     const record = recordName.value;
@@ -2413,6 +2480,9 @@ export function createCustomContentManager(deps: {
     importEntries,
     cancelImport,
     resumeImport,
+    studioImporters,
+    checkStudioImporter,
+    restoreStudioImporter,
     classifierProviders,
     classifier,
     classifyQueue,

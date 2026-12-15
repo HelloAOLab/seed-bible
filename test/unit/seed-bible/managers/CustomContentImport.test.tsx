@@ -211,6 +211,39 @@ describe("importing into a content library", () => {
     await waitForCondition(() => owner.customContent.items.value.length === 2);
   });
 
+  it("finds the importer taken out of the team, and putting it back carries the paused import on", async () => {
+    const { owner, worker, casualos } = await setup({ serviceAccounts: true });
+    const studioId = owner.customizations.editingCustomization.value!.studioId!;
+    await owner.customContent.importEntries([
+      { url: "https://example.org/a" },
+      { url: "https://example.org/b" },
+    ]);
+    casualos.studios.get(studioId)!.delete("service-1");
+    await worker.drain();
+    await waitForCondition(
+      () => owner.customContent.importProgress.value?.status === "paused_signin"
+    );
+
+    await owner.customContent.checkStudioImporter(studioId);
+    expect(owner.customContent.studioImporters.value.get(studioId)).toBe(
+      "removed"
+    );
+
+    await owner.customContent.restoreStudioImporter(studioId);
+    expect(owner.customContent.studioImporters.value.get(studioId)).toBe(
+      "active"
+    );
+    expect(casualos.studios.get(studioId)!.get("service-1")).toBe("member");
+    expect(owner.customContent.importProgress.value?.status).toBe("running");
+    casualos.endSession(owner.os.sessionKey.value!);
+    await worker.drain();
+    owner.os.sessionKey.value = casualos.signIn(OWNER, "again");
+    await waitForCondition(
+      () => owner.customContent.importProgress.value?.status === "done"
+    );
+    await waitForCondition(() => owner.customContent.items.value.length === 2);
+  });
+
   it("trims an over-long CSV title instead of failing the whole import", async () => {
     const { owner, worker } = await setup();
     await owner.customContent.importEntries([

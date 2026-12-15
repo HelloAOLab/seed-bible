@@ -5,9 +5,12 @@ import {
   isTransientError,
   parseProcedureResponse,
   type ProcedureResult,
+  type StudioMember,
 } from "./casualos";
 import type { WorkerDeps } from "./deps";
 import { checkLibraryAccess, type Caller } from "./http";
+import { countQueued, setJobStatus } from "./jobs";
+import { startLinks } from "./queue";
 import type { Env } from "./platform";
 import { decryptSessionKey, encryptSessionKey } from "./sessionKeys";
 
@@ -38,6 +41,7 @@ interface ServiceAccountRow {
   session_key_enc: string | null;
   session_expires_at: number | null;
   session_issued_at: number | null;
+  joined_at: number | null;
   removed_at: number | null;
   created_at: number;
 }
@@ -272,13 +276,7 @@ export async function credentialFailure(
   const now = deps.now();
   if (code === "not_authorized") {
     console.warn(`Studio ${studioId}'s service account was refused access.`);
-    await env.DB.prepare(
-      `UPDATE service_accounts
-       SET removed_at = ?, session_key_enc = NULL, session_expires_at = NULL
-       WHERE studio_id = ?`
-    )
-      .bind(now, studioId)
-      .run();
+    await markRemoved(env, studioId, now);
     return "pause";
   }
   if (code === "service_account_unavailable") {
@@ -322,12 +320,67 @@ export function hasCredential(row: {
   return !!row.session_key_enc || !!row.studio_id;
 }
 
+async function markJoined(env: Env, studioId: string, now: number) {
+  await env.DB.prepare(
+    `UPDATE service_accounts SET joined_at = COALESCE(joined_at, ?), removed_at = NULL
+     WHERE studio_id = ?`
+  )
+    .bind(now, studioId)
+    .run();
+}
+
+async function markRemoved(env: Env, studioId: string, now: number) {
+  await env.DB.prepare(
+    `UPDATE service_accounts
+     SET removed_at = COALESCE(removed_at, ?), session_key_enc = NULL, session_expires_at = NULL
+     WHERE studio_id = ?`
+  )
+    .bind(now, studioId)
+    .run();
+}
+
+/**
+ * Whether the account has been taken out of the studio, as the caller's
+ * view of its members shows: once in it, it's removed when missing. It's
+ * also removed when CasualOS refused it access ({@link credentialFailure}).
+ */
+async function accountState(
+  env: Env,
+  deps: WorkerDeps,
+  caller: Caller,
+  row: ServiceAccountRow,
+  members: StudioMember[]
+): Promise<"active" | "removed" | "not_added"> {
+  const isMember = (list: StudioMember[] | null) =>
+    !!list?.some((m) => m.userId === row.user_id);
+  // A list read before another import added it misses it: read it again
+  // before calling it removed.
+  if (
+    isMember(members) ||
+    (row.joined_at !== null &&
+      row.removed_at === null &&
+      isMember(await caller.client.listStudioMembers(row.studio_id)))
+  ) {
+    if (row.joined_at === null || row.removed_at !== null) {
+      await markJoined(env, row.studio_id, deps.now());
+    }
+    return "active";
+  }
+  if (row.joined_at === null && row.removed_at === null) {
+    return "not_added";
+  }
+  if (row.removed_at === null) {
+    await markRemoved(env, row.studio_id, deps.now());
+  }
+  return "removed";
+}
+
 /**
  * The studio's account, made the first time anyone in the studio imports,
  * and added to the studio by the caller when it isn't a member yet. Null
  * when it can't be used: the caller isn't in the studio, CasualOS won't
  * make accounts, or it isn't a member and either the caller isn't an admin
- * who could add it or the studio took it out (see {@link credentialFailure}).
+ * who could add it or the studio took it out.
  */
 async function studioServiceAccount(
   env: Env,
@@ -366,10 +419,11 @@ async function studioServiceAccount(
   if (!row) {
     return null;
   }
-  if (members.some((m) => m.userId === row.user_id)) {
+  const state = await accountState(env, deps, caller, row, members);
+  if (state === "active") {
     return row.user_id;
   }
-  if (callerRole !== "admin" || row.removed_at !== null) {
+  if (state === "removed" || callerRole !== "admin") {
     return null;
   }
   const added = await caller.client.addStudioMember(
@@ -381,7 +435,97 @@ async function studioServiceAccount(
     console.warn("Couldn't add the service account to its studio:", added);
     return null;
   }
+  await markJoined(env, studioId, deps.now());
   return row.user_id;
+}
+
+/**
+ * Whether the studio's account is in the studio, for the app's banner:
+ * `removed` when the studio took it out. Null when the caller isn't in the
+ * studio. `none` when there's no account to speak of: service accounts
+ * aren't set up, or no one in the studio has imported yet.
+ */
+export async function studioImporterStatus(
+  env: Env,
+  deps: WorkerDeps,
+  caller: Caller,
+  studioId: string
+): Promise<"active" | "removed" | "none" | null> {
+  const members = await caller.client.listStudioMembers(studioId);
+  if (!members?.some((m) => m.userId === caller.userId)) {
+    return null;
+  }
+  const row = (await serviceKey(env))
+    ? await getAccountRow(env, studioId)
+    : null;
+  if (!row) {
+    return "none";
+  }
+  const state = await accountState(env, deps, caller, row, members);
+  return state === "not_added" ? "none" : state;
+}
+
+/**
+ * Puts the studio's account back in the studio, as the caller, who must
+ * be one of its admins: the way a studio undoes taking it out. Makes it
+ * first if the studio never had one, and carries on the studio's work that
+ * paused without it. False when it couldn't.
+ */
+export async function restoreStudioImporter(
+  env: Env,
+  deps: WorkerDeps,
+  caller: Caller,
+  studioId: string
+): Promise<boolean> {
+  const key = await serviceKey(env);
+  if (!key) {
+    return false;
+  }
+  const members = await caller.client.listStudioMembers(studioId);
+  if (members?.find((m) => m.userId === caller.userId)?.role !== "admin") {
+    return false;
+  }
+  await env.DB.prepare(
+    `UPDATE service_accounts SET joined_at = NULL, removed_at = NULL
+     WHERE studio_id = ?`
+  )
+    .bind(studioId)
+    .run();
+  if (!(await studioServiceAccount(env, deps, caller, studioId, key))) {
+    return false;
+  }
+  await resumeStudioWork(env, studioId, deps.now());
+  return true;
+}
+
+/** Carries on the studio's imports and feeds that paused without its account. */
+async function resumeStudioWork(env: Env, studioId: string, now: number) {
+  const { results: paused } = await env.DB.prepare(
+    `SELECT id FROM import_jobs
+     WHERE studio_id = ? AND session_key_enc IS NULL AND status = 'paused_signin'`
+  )
+    .bind(studioId)
+    .all<{ id: string }>();
+  for (const { id } of paused) {
+    if (
+      await setJobStatus(env.DB, id, ["paused_signin"], "running", now, {
+        credential: { sessionKeyEnc: null, studioId },
+      })
+    ) {
+      try {
+        await startLinks(env, id, await countQueued(env.DB, id));
+      } catch (error) {
+        // Cleanup restarts an import no message carries on.
+        console.error("Couldn't restart a studio's import:", error);
+      }
+    }
+  }
+  await env.DB.prepare(
+    `UPDATE feeds SET status = 'active', next_check_at = ?, updated_at = ?
+     WHERE studio_id = ? AND session_key_enc IS NULL AND status = 'paused_signin'`
+  )
+    .bind(now, now, studioId)
+    .run();
 }
 
 /**

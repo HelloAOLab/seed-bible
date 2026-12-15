@@ -9,9 +9,11 @@ CREATE TABLE service_accounts (
   session_key_enc TEXT,
   session_expires_at INTEGER,
   session_issued_at INTEGER,
-  -- When work running as the account was refused by CasualOS: the studio
-  -- took it out, or its library left the studio. The worker won't add it
-  -- back; an admin can, from the studio's members.
+  -- When it was first seen in, or added to, the studio.
+  joined_at INTEGER,
+  -- When the worker found it taken out of the studio again (missing from
+  -- the members, or refused access while working). The worker won't add it
+  -- back by itself; a manager can, from the app's banner.
   removed_at INTEGER,
   created_at INTEGER NOT NULL
 );
