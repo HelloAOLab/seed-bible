@@ -123,13 +123,18 @@ function createAnnotation(overrides: Partial<Annotation> = {}): Annotation {
   };
 }
 
-function createMockAnnotationsManager(editing: Annotation | null) {
+function createMockAnnotationsManager(
+  editing: Annotation | null,
+  { isNewDraft = false }: { isNewDraft?: boolean } = {}
+) {
   const editingAnnotation = signal(editing);
+  const isDraftingNewAnnotation = signal(isNewDraft);
   const saveEditingAnnotation = vi.fn().mockResolvedValue(undefined);
   const cancelEditingAnnotation = vi.fn();
   const setAnnotationEditorDirtyCheck = vi.fn();
   const annotations = {
     editingAnnotation,
+    isDraftingNewAnnotation,
     saveEditingAnnotation,
     cancelEditingAnnotation,
     setAnnotationEditorDirtyCheck,
@@ -257,8 +262,12 @@ describe("CreateAnnotationForm", () => {
         data: { type: "comment", html: "<p>The parent note</p>", userId },
       });
 
-    async function renderReply(visibleNotes: Annotation[], draft = reply) {
-      const mock = createMockAnnotationsManager(draft);
+    async function renderReply(
+      visibleNotes: Annotation[],
+      draft = reply,
+      { isNewDraft = true }: { isNewDraft?: boolean } = {}
+    ) {
+      const mock = createMockAnnotationsManager(draft, { isNewDraft });
       Object.assign(mock.annotations, {
         visibleAnnotationsForChapter: () => visibleNotes,
       });
@@ -310,6 +319,18 @@ describe("CreateAnnotationForm", () => {
       });
 
       expect(headerTitle()).toBe("Reply to Ana • BSB");
+    });
+
+    it("says Save, not Reply, when editing a reply that was already posted", async () => {
+      await renderReply(
+        [parentBy("friend-user")],
+        { ...reply, data: { ...reply.data, html: "<p>Agreed</p>" } },
+        { isNewDraft: false }
+      );
+
+      expect(
+        container.querySelector(".sb-settings-save-button")?.textContent
+      ).toBe("Save");
     });
 
     it("is just 'Reply' when answering your own note", async () => {

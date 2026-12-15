@@ -378,7 +378,7 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
         >
           {saving
             ? t("saving", { defaultValue: "Saving…" })
-            : replyTo
+            : replyTo && annotations.isDraftingNewAnnotation.value
               ? t("reply", { defaultValue: "Reply" })
               : t("save", { defaultValue: "Save" })}
         </Button>
