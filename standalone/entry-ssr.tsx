@@ -776,7 +776,7 @@ async function renderState(
   // Read once — used both in the meta block below and to decide whether
   // `options.html`'s default `og:image` tags need stripping first (see
   // `stripDefaultOgImageMeta`).
-  const customizationLogoUrl = state.app.customizationLogoUrl.value;
+  const customizationFavicons = state.app.customizationFavicons.value;
   const socialImage = state.app.socialImage.value;
 
   const metaHtml = await renderToStringAsync(
@@ -823,13 +823,17 @@ async function renderState(
       {/* Only emitted when a customization with an uploaded logo is active.
           `stripDefaultFaviconLinks` has already removed index.html's own
           `<link rel="icon">`/`<link rel="apple-touch-icon">` from `baseHtml`
-          below in that case, so there is exactly one tag of each `rel`
-          either way — see that function for why an override can't just be
-          appended after the default. */}
-      {customizationLogoUrl && (
+          below in that case, so no default is left beside an override —
+          see that function for why an override can't just be appended
+          after the default. Two icons only when the customization's default
+          Light and Dark themes show different logos, each with the `media`
+          query for its device color scheme. */}
+      {customizationFavicons && (
         <>
-          <link rel="icon" href={customizationLogoUrl} />
-          <link rel="apple-touch-icon" href={customizationLogoUrl} />
+          {customizationFavicons.map((favicon) => (
+            <link rel="icon" href={favicon.href} media={favicon.media} />
+          ))}
+          <link rel="apple-touch-icon" href={customizationFavicons[0]!.href} />
         </>
       )}
       <title>{state.app.title.value}</title>
@@ -915,7 +919,7 @@ async function renderState(
   const withSocialImage = socialImage
     ? stripDefaultOgImageMeta(options.html)
     : options.html;
-  const baseHtml = customizationLogoUrl
+  const baseHtml = customizationFavicons
     ? stripDefaultFaviconLinks(withSocialImage)
     : withSocialImage;
 

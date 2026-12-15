@@ -54,7 +54,7 @@ wrangler secret put YOUTUBE_API_KEY --env alpha
 wrangler secret put YOUTUBE_API_KEY --env production
 ```
 
-Each page of 50 videos costs one unit of the key's free daily quota of 10,000, so even a 1,000-video playlist costs 21 units.
+Each page of 50 videos costs one unit of the key's free daily quota of 10,000, and looking up those 50 videos' languages costs one more, so even a 1,000-video playlist costs 41 units.
 
 **Studio service accounts (optional).** Without this, every import and feed runs with the session key of the person who started it. That key expires after two weeks, so a long import pauses and a feed stops until that person signs in again. With it, work in a studio's library runs as the studio's own CasualOS account instead. The worker makes one account per studio the first time someone there imports, and adds it to the studio as a member when that person is a studio admin. It then asks CasualOS for a session for that account whenever it needs one; each lasts about an hour. If a studio admin takes the account out of the studio, its imports and feeds pause and the worker won't add it back by itself. The app then shows a warning on the content library and People screens, with a button for Managers that adds it back and restarts what paused.
 

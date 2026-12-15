@@ -150,6 +150,7 @@ describe("Today screen reactivity", () => {
           isMobile={isMobile}
           bookmarks={signal([])}
           customization={signal(null)}
+          customizationLogoUrl={signal(null)}
           customizationPending={signal(false)}
           onOpenPassage={vi.fn()}
           onOpenBookSelector={vi.fn()}

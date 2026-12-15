@@ -6,6 +6,9 @@ import {
   useCustomizationLinkOverrides,
   FAVICON_LINK_REL,
   APPLE_TOUCH_ICON_LINK_REL,
+  DARK_SCHEME_MEDIA,
+  LIGHT_SCHEME_MEDIA,
+  type CustomizationFavicon,
 } from "@packages/seed-bible/seed-bible/app/customizationLinkOverrides";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 
@@ -69,21 +72,43 @@ describe("useCustomizationLinkOverrides", () => {
     return null;
   }
 
-  function mountWithLogo(logoUrl: string | null) {
-    const customizationLogoUrl = signal(logoUrl);
+  function mountWithFavicons(favicons: CustomizationFavicon[] | null) {
+    const customizationFavicons = signal(favicons);
     const state = {
-      app: { customizationLogoUrl },
+      app: { customizationFavicons },
     } as unknown as SeedBibleState;
 
     act(() => {
       render(<TestHost state={state} />, container);
     });
 
-    // Returned separately from `state`, whose `customizationLogoUrl` is typed
-    // as a `ReadonlySignal` — this is the same underlying signal, just with
-    // its `.value` writable for the test to drive.
-    return customizationLogoUrl;
+    // Returned separately from `state`, whose `customizationFavicons` is
+    // typed as a `ReadonlySignal` — this is the same underlying signal, just
+    // with its `.value` writable for the test to drive.
+    return customizationFavicons;
   }
+
+  /** A single logo for every device, as a customization with one logo gives. */
+  function mountWithLogo(logoUrl: string | null) {
+    const favicons = mountWithFavicons(logoUrl ? [{ href: logoUrl }] : null);
+    return {
+      set value(url: string | null) {
+        favicons.value = url ? [{ href: url }] : null;
+      },
+    };
+  }
+
+  const faviconLinks = () =>
+    Array.from(
+      document.querySelectorAll<HTMLLinkElement>(
+        `link[rel="${FAVICON_LINK_REL}"]`
+      )
+    );
+
+  const SCHEME_FAVICONS: CustomizationFavicon[] = [
+    { href: "https://example.com/light.png", media: LIGHT_SCHEME_MEDIA },
+    { href: "https://example.com/dark.png", media: DARK_SCHEME_MEDIA },
+  ];
 
   beforeEach(() => {
     container = document.createElement("div");
@@ -104,7 +129,7 @@ describe("useCustomizationLinkOverrides", () => {
   afterEach(() => {
     render(null, container);
     container.remove();
-    faviconLink.remove();
+    faviconLinks().forEach((link) => link.remove());
     touchIconLink.remove();
   });
 
@@ -169,5 +194,40 @@ describe("useCustomizationLinkOverrides", () => {
     expect(touchIconLink.href).toContain(
       "/standalone/img/apple-touch-icon.png"
     );
+  });
+
+  it("gives each device color scheme its own favicon, and the home-screen icon the light one", () => {
+    mountWithFavicons(SCHEME_FAVICONS);
+
+    expect(faviconLinks().map((link) => [link.href, link.media])).toEqual([
+      ["https://example.com/light.png", LIGHT_SCHEME_MEDIA],
+      ["https://example.com/dark.png", DARK_SCHEME_MEDIA],
+    ]);
+    expect(faviconLinks()[0]).toBe(faviconLink);
+    expect(touchIconLink.href).toBe("https://example.com/light.png");
+  });
+
+  it("goes back to one favicon for every device when the logos become the same, or the customization goes away", () => {
+    const favicons = mountWithFavicons(SCHEME_FAVICONS);
+
+    act(() => {
+      favicons.value = [{ href: "https://example.com/logo.png" }];
+    });
+
+    expect(faviconLinks().map((link) => [link.href, link.media])).toEqual([
+      ["https://example.com/logo.png", ""],
+    ]);
+    expect(faviconLink.hasAttribute("media")).toBe(false);
+
+    act(() => {
+      favicons.value = SCHEME_FAVICONS;
+    });
+    act(() => {
+      favicons.value = null;
+    });
+
+    expect(faviconLinks()).toHaveLength(1);
+    expect(faviconLink.href).toContain("/standalone/img/favicon.ico");
+    expect(faviconLink.hasAttribute("media")).toBe(false);
   });
 });
