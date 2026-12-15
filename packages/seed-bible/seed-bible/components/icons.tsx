@@ -1725,6 +1725,10 @@ const BookmarkIcon = (props: any) => {
  *
  * `pathLength` is the exception: it isn't inherited, so it goes on the path,
  * where a dash pattern passed on the `<svg>` is measured against it.
+ *
+ * The path starts halfway along an edge rather than at the top point: a dash
+ * that crosses the start is drawn as two flat-ended halves with no join, which
+ * on a point would clip its rounded corner but on a straight edge can't show.
  */
 const StarIcon = ({ pathLength, ...props }: any) => {
   return (
@@ -1739,7 +1743,7 @@ const StarIcon = ({ pathLength, ...props }: any) => {
       {...props}
     >
       <path
-        d="M12 2.5L15.09 8.76L22 9.77L17 14.64L18.18 21.52L12 18.27L5.82 21.52L7 14.64L2 9.77L8.91 8.76L12 2.5Z"
+        d="M13.545 5.63L15.09 8.76L22 9.77L17 14.64L18.18 21.52L12 18.27L5.82 21.52L7 14.64L2 9.77L8.91 8.76L12 2.5Z"
         stroke-linejoin="round"
         pathLength={pathLength}
       />

@@ -73,6 +73,12 @@ const BOOKMARK_VIEWBOX = 24;
  */
 const BOOKMARK_EDGE_STROKE = 1.5;
 
+/**
+ * Line width of a dashed "nothing here yet" outline, on the empty bookmark and
+ * the unsaved star alike, so the two dashed icons match side by side.
+ */
+export const DASHED_OUTLINE_STROKE = 1.05;
+
 /** Safe fragment for SVG url(#…) ids from Preact's useId(). */
 function svgIdFragment(id: string): string {
   return id.replace(/[^\w-]/g, "");
@@ -281,14 +287,16 @@ function outlinePaint(scale = 1) {
  * dash on the notch, which with this count also lands dashes on the two bottom
  * corners and the top middle. The dash ends stay flat (the default `butt`
  * cap): a `round` or `square` cap extends each dash into the gaps, and at 1x
- * pixel density the outline then blurs back to solid.
+ * pixel density the outline then blurs back to solid. The line is thinner than
+ * the solid outline's, which at full weight makes the dashes look busy.
  */
 function dashedOutlinePaint() {
   return {
     ...outlinePaint(),
+    "stroke-width": DASHED_OUTLINE_STROKE,
     pathLength: 16,
-    "stroke-dasharray": "0.6 0.4",
-    "stroke-dashoffset": 0.548,
+    "stroke-dasharray": "0.7 0.3",
+    "stroke-dashoffset": 0.597,
   } as const;
 }
 
