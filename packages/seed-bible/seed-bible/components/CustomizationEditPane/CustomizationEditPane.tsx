@@ -112,6 +112,10 @@ import {
   CustomizationPeopleView,
   studioRoleLabel,
 } from "./CustomizationPeopleView";
+import {
+  CustomizationDomainView,
+  canSetUpCustomDomain,
+} from "./CustomizationDomainView";
 import { CustomizationAnalyticsView } from "./CustomizationAnalyticsView";
 import { CustomizationAboutFields } from "./CustomizationAboutFields";
 import { TextField, TextInput } from "../TextField/TextField";
@@ -391,8 +395,19 @@ const SECTION_LIST: {
   { section: "extensions", icon: "extension" },
   { section: "content", icon: "video_library" },
   { section: "people", icon: "group" },
+  { section: "domain", icon: "language" },
   { section: "analytics", icon: "bar_chart" },
 ];
+
+/** The sections this viewer gets for this Custom Branding. */
+function sectionsFor(
+  state: SeedBibleState,
+  record: SeedBibleCustomization
+): typeof SECTION_LIST {
+  return SECTION_LIST.filter(
+    (item) => item.section !== "domain" || canSetUpCustomDomain(state, record)
+  );
+}
 
 function sectionLabel(
   t: I18nHook["t"],
@@ -411,6 +426,8 @@ function sectionLabel(
       return t("custom-content-library", { defaultValue: "Content library" });
     case "people":
       return t("customization-people", { defaultValue: "People" });
+    case "domain":
+      return t("customization-domain", { defaultValue: "Domain" });
     case "analytics":
       return t("customization-analytics", { defaultValue: "Analytics" });
   }
@@ -839,7 +856,7 @@ export function CustomizationEditPane(props: { state: SeedBibleState }) {
       mainClassName="sb-cz-editor-main"
       nav={
         <>
-          {SECTION_LIST.map((item) => (
+          {sectionsFor(state, record).map((item) => (
             <SectionNavItem
               key={item.section}
               icon={item.icon}
@@ -919,6 +936,8 @@ function CustomizationSectionView(props: {
       );
     case "people":
       return <CustomizationPeopleView state={state} />;
+    case "domain":
+      return <CustomizationDomainView state={state} />;
     case "analytics":
       return <CustomizationAnalyticsView state={state} />;
   }
@@ -978,6 +997,11 @@ function CustomizationSectionList(props: {
       : t("customization-people-row-hint-private", {
           defaultValue: "Only you can edit this",
         }),
+    domain: record.customDomain
+      ? record.customDomain
+      : t("customization-domain-row-hint", {
+          defaultValue: "Give it its own web address",
+        }),
     analytics: t("customization-analytics-row-hint", {
       defaultValue: "Page views, visitors and time spent",
     }),
@@ -986,7 +1010,7 @@ function CustomizationSectionList(props: {
   return (
     <div className="sb-settings-page sb-cz-page">
       <section className="sb-settings-section sb-cz-body">
-        {SECTION_LIST.map((item) => (
+        {sectionsFor(state, record).map((item) => (
           <button
             key={item.section}
             type="button"

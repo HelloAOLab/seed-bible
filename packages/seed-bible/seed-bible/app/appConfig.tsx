@@ -69,6 +69,15 @@ export interface AppConfig {
   };
 
   /**
+   * The host name a Custom Branding's own domain points its CNAME record at
+   * to reach this deployment, e.g. `domains.seedbible.org`. Only set on Seed
+   * Bible's own hosts, and only when the host server serves custom domains
+   * (`CUSTOM_DOMAIN_TARGET`); without it the editor's Domain screen is
+   * hidden.
+   */
+  customDomainTarget?: string;
+
+  /**
    * Origin to put in links meant for other people (share links, invites,
    * links saved into notes), e.g. "https://seedbible.org". Absent on the
    * website, whose own origin already works for everyone. Set by the native

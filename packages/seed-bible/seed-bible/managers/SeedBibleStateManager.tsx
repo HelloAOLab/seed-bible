@@ -172,6 +172,10 @@ import {
 } from "../managers/CustomContentManager";
 import { createContentImportClient } from "../managers/customContent/importClient";
 import {
+  createCustomDomainManager,
+  type CustomDomainManager,
+} from "../managers/CustomDomainManager";
+import {
   createCustomizationsManager,
   CUSTOMIZATION_FONT_FIELDS,
   CUSTOMIZATION_FONT_PRESETS,
@@ -611,6 +615,8 @@ export interface SeedBibleState {
   };
   /** Saved, named "look and feel" color profiles the user can create/activate. */
   customizations: CustomizationsManager;
+  /** Sets up Custom Brandings' own domains (the editor's Domain screen). */
+  customDomains: CustomDomainManager;
   /** Sidebar/settings visibility manager. */
   sidebar: SidebarManager;
   /** Reader tab lifecycle manager. */
@@ -1098,6 +1104,11 @@ export function createSeedBibleState(
     options.initialCustomizationSeed,
     options.revalidateInitialCustomizationSeed,
     options.config?.customDomain ?? null
+  );
+  const customDomains = createCustomDomainManager(
+    os,
+    customizations,
+    options.config?.customDomainTarget ?? null
   );
   // The active Customization's chosen default translation, if any — see
   // `createTabs`'s `activeCustomizationDefaultTranslationId` parameter for how
@@ -4281,6 +4292,7 @@ export function createSeedBibleState(
       googleFontFamiliesToLoad,
     },
     customizations,
+    customDomains,
     sidebar,
     tabs,
     tabsLayout,

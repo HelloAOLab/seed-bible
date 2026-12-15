@@ -5,6 +5,7 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import { createCustomizationVariantSelectionsManager } from "@packages/seed-bible/seed-bible/managers/CustomizationVariantSelectionsManager";
 import { createCustomizationExtensionPreferencesManager } from "@packages/seed-bible/seed-bible/managers/CustomizationExtensionPreferencesManager";
+import { createCustomDomainManager } from "@packages/seed-bible/seed-bible/managers/CustomDomainManager";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import { createNavigationManager } from "@packages/seed-bible/seed-bible/managers/NavigationManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
@@ -23,6 +24,8 @@ export function createCustomizationEditorState(
   options: {
     section?: CustomizationEditorSection | null;
     isMobile?: boolean;
+    /** Where branding domains point; the Domain screen is offered only with one. */
+    customDomainTarget?: string | null;
   } = {}
 ): SeedBibleState {
   const os = CasualOSManager();
@@ -60,6 +63,11 @@ export function createCustomizationEditorState(
   );
   return {
     customizations,
+    customDomains: createCustomDomainManager(
+      os,
+      customizations,
+      options.customDomainTarget ?? null
+    ),
     theme,
     bibleData: { availableTranslations: signal([]) },
     extensions: { extensions: signal([]) },

@@ -55,6 +55,17 @@ export interface CustomDomainAppConfig {
   mainSiteOrigin: string;
 }
 
+/**
+ * What the host server tells the app about the site a page is served on,
+ * merged into the page's app config.
+ */
+export interface SiteAppConfig {
+  /** Set on a branding's own domain. */
+  customDomain?: CustomDomainAppConfig;
+  /** Set on Seed Bible's own hosts when brandings can have their own domains. */
+  customDomainTarget?: string;
+}
+
 export interface BrandedDomain {
   hostname: string;
   studioId: string;
@@ -78,6 +89,12 @@ export interface CustomDomainsConfig {
   recordsEndpoint: string;
   /** Where visitors are sent for anything a custom domain doesn't serve, e.g. `https://seedbible.org`. */
   publicOrigin: string;
+  /**
+   * The host name a branding's domain points its CNAME record at to reach
+   * this server (`CUSTOM_DOMAIN_TARGET`). Without it, admins aren't offered
+   * a way to set up a domain, though domains set up already keep working.
+   */
+  routingTarget: string | null;
   cacheTtlMs: number;
   /**
    * Host names mapped straight to a customization without asking CasualOS,
@@ -133,6 +150,7 @@ export function customDomainsConfigFromEnv(
       env.PUBLIC_ORIGIN?.trim() || "https://seedbible.org"
     ),
     cacheTtlMs: Number.isFinite(ttl) && ttl > 0 ? ttl : DEFAULT_CACHE_TTL_MS,
+    routingTarget: normalizeHostname(env.CUSTOM_DOMAIN_TARGET ?? ""),
   };
 }
 
@@ -494,6 +512,31 @@ export function customDomainAppConfig(
     customization: formatCustomizationLocator(domain.customization),
     mainSiteOrigin,
   };
+}
+
+/**
+ * The site part of a page's app config: which branding a branded domain
+ * shows, or on Seed Bible's own hosts, where a branding's domain should point.
+ */
+export function siteAppConfig(
+  site: SiteResolution,
+  customDomains: CustomDomains | null
+): SiteAppConfig {
+  if (!customDomains) {
+    return {};
+  }
+  if (site.kind === "branded") {
+    return {
+      customDomain: customDomainAppConfig(
+        site.domain,
+        customDomains.config.publicOrigin
+      ),
+    };
+  }
+  const target = customDomains.config.routingTarget;
+  return site.kind === "primary" && target
+    ? { customDomainTarget: target }
+    : {};
 }
 
 const escapeHtml = (value: string): string =>

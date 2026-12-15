@@ -25,6 +25,7 @@ const CONFIG: CustomDomainsConfig = {
   publicOrigin: PUBLIC,
   cacheTtlMs: 60_000,
   overrides: new Map(),
+  routingTarget: "domains.seedbible.test",
 };
 
 interface FakeCasualOS {
@@ -147,6 +148,18 @@ describe("customDomainsConfigFromEnv", () => {
     ]);
     expect(config!.recordsEndpoint).toBe("https://auth.seedbible.org");
     expect(config!.publicOrigin).toBe("https://seedbible.org");
+    expect(config!.routingTarget).toBeNull();
+  });
+
+  it("reads where branding domains should point", () => {
+    const config = customDomainsConfigFromEnv(
+      {
+        PRIMARY_HOSTS: "seedbible.org",
+        CUSTOM_DOMAIN_TARGET: " Domains.SeedBible.org. ",
+      },
+      { allowOverrides: false }
+    );
+    expect(config!.routingTarget).toBe("domains.seedbible.org");
   });
 
   it("reads CUSTOM_DOMAIN_OVERRIDES only when allowed", () => {

@@ -62,12 +62,12 @@ import {
   PRIMARY_SITE,
   TLS_ALLOWED_PATH,
   WEB_MANIFEST_PATH,
-  customDomainAppConfig,
   customDomainsConfigFromEnv,
   handleTlsAllowed,
   siteNotSetUpPage,
   type BrandedDomain,
-  type CustomDomainAppConfig,
+  siteAppConfig,
+  type SiteAppConfig,
   type SiteResolution,
 } from "./customDomains";
 import {
@@ -532,7 +532,7 @@ export async function renderAndRespond(
   render: RenderFn,
   route: Route,
   preRenderedHtml: string,
-  customDomain?: CustomDomainAppConfig
+  siteConfig: SiteAppConfig = {}
 ): Promise<void> {
   const { renderedAsMobile, renderedAsWebKit, acceptedLanguages } =
     clientConfigFromHeaders(req.headers);
@@ -558,7 +558,7 @@ export async function renderAndRespond(
             renderedAsMobile,
             renderedAsWebKit,
             acceptedLanguages,
-            ...(customDomain ? { customDomain } : {}),
+            ...siteConfig,
           },
           html: preRenderedHtml,
         });
@@ -964,7 +964,6 @@ async function dispatch(
     return;
   }
 
-  let customDomain: CustomDomainAppConfig | undefined;
   if (site.kind === "branded" && customDomains) {
     const redirectTo = await customDomains.customizationRedirect(
       site.domain,
@@ -975,11 +974,8 @@ async function dispatch(
       res.end();
       return;
     }
-    customDomain = customDomainAppConfig(
-      site.domain,
-      customDomains.config.publicOrigin
-    );
   }
+  const siteConfig = siteAppConfig(site, customDomains);
 
   const ssrAllowed = ALLOWED_SSR_BRANCHES.has(route.branch);
 
@@ -1061,7 +1057,7 @@ async function dispatch(
             held.build.render,
             route,
             preRenderedHtml,
-            customDomain
+            siteConfig
           );
         } finally {
           held.release();
@@ -1091,7 +1087,7 @@ async function dispatch(
             build.render,
             route,
             preRenderedHtml,
-            customDomain
+            siteConfig
           );
         } finally {
           release();
@@ -1232,7 +1228,6 @@ async function startDevServer(): Promise<void> {
       sendHtml(req, res, page.status, page.html, page.headers);
       return;
     }
-    let customDomain: CustomDomainAppConfig | undefined;
     if (site.kind === "branded" && customDomains) {
       const redirectTo = await customDomains.customizationRedirect(
         site.domain,
@@ -1242,11 +1237,8 @@ async function startDevServer(): Promise<void> {
         res.redirect(302, redirectTo);
         return;
       }
-      customDomain = customDomainAppConfig(
-        site.domain,
-        customDomains.config.publicOrigin
-      );
     }
+    const siteConfig = siteAppConfig(site, customDomains);
 
     // 1. Read index.html. A failure here means there's nothing to fall back
     //    to, so it's a genuine error.
@@ -1301,7 +1293,7 @@ async function startDevServer(): Promise<void> {
                 renderedAsMobile,
                 renderedAsWebKit,
                 acceptedLanguages,
-                ...(customDomain ? { customDomain } : {}),
+                ...siteConfig,
               },
               html: transformed,
             });

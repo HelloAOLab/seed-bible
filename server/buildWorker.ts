@@ -12,18 +12,17 @@ import type {
   WorkerRequest,
 } from "./ssrWorker";
 import type { RenderTiming } from "../standalone/ssrRenderTimings";
-import type { CustomDomainAppConfig } from "./customDomains";
+import type { SiteAppConfig } from "./customDomains";
 
 export type RenderFn = (opts: {
   path: string;
-  config: {
+  config: SiteAppConfig & {
     basePath: string;
     assetHost: string;
     renderedAsMobile: boolean;
     renderedAsWebKit: boolean;
     acceptedLanguages: string[];
     branding?: BrandingConfig;
-    customDomain?: CustomDomainAppConfig;
   };
   html: string;
 }) => Promise<

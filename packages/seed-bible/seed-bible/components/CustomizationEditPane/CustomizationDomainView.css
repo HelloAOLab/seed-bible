@@ -1,0 +1,119 @@
+.sb-cz-domain {
+  font-size: var(--sb-font-size-14);
+}
+
+.sb-cz-domain-text {
+  margin: 0;
+}
+
+.sb-cz-domain-note {
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--sb-radius-md);
+  background: color-mix(in srgb, var(--sb-primary-color), transparent 90%);
+  font-size: var(--sb-font-size-13);
+}
+
+.sb-cz-domain-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sb-cz-domain-hint {
+  margin: 0;
+  font-size: var(--sb-font-size-13);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 25%);
+}
+
+.sb-cz-domain-hint[data-invalid] {
+  color: var(--sb-danger-color);
+}
+
+.sb-cz-domain-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.sb-cz-domain-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.sb-cz-domain-name {
+  font-size: var(--sb-font-size-16);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sb-cz-domain-name a {
+  color: inherit;
+}
+
+.sb-cz-domain-badge {
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--sb-radius-full);
+  background: color-mix(in srgb, var(--sb-font-color), transparent 90%);
+  font-size: var(--sb-font-size-12);
+}
+
+.sb-cz-domain-badge[data-state="live"] {
+  background: color-mix(in srgb, var(--sb-primary-color), transparent 80%);
+}
+
+.sb-cz-domain-records {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-cz-domain-record {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-radius: var(--sb-radius-md);
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- hairline border */
+  border: 1px solid color-mix(in srgb, var(--sb-font-color), transparent 85%);
+}
+
+.sb-cz-domain-record-type {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.sb-cz-domain-record-type .sb-cz-row-hint {
+  font-weight: normal;
+}
+
+.sb-cz-domain-field {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sb-cz-domain-field-label {
+  font-size: var(--sb-font-size-13);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 25%);
+}
+
+.sb-cz-domain-field-value {
+  overflow-wrap: anywhere;
+  font-size: var(--sb-font-size-13);
+}
+
+.sb-cz-domain-details summary {
+  cursor: pointer;
+  margin-bottom: 0.5rem;
+}

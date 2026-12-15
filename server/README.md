@@ -139,6 +139,17 @@ or logo reaches installed copies with the next deploy.
 Lookups are cached for `CUSTOM_DOMAIN_CACHE_TTL_MS`, and a domain stays served
 from the cache while CasualOS is down.
 
+**Setting one up.** Managers of a shared branding set up its domain on the
+branding editor's Domain screen, on Seed Bible's own site (CasualOS refuses
+domain changes made from a custom domain). The app calls CasualOS directly with
+the signed-in Manager's session; this server takes no part. The screen shows
+CasualOS's TXT record and, in place of CasualOS's own CNAME, one pointing at
+`CUSTOM_DOMAIN_TARGET`, which this server passes to the app as
+`customDomainTarget` on `PRIMARY_HOSTS`. The screen is hidden until it's set.
+CasualOS only hands out a domain's records once, so the app keeps a copy in a
+private record in the branding's studio. The branding's studio needs a CasualOS
+plan that includes custom domains; without one, the screen says so.
+
 **HTTPS.** Custom domains need a proxy in front of this server that gets
 certificates on demand, such as Caddy. Point its `ask` check at
 `/api/tls-allowed`, which allows `PRIMARY_HOSTS` and verified branding domains
@@ -159,13 +170,14 @@ https:// {
 }
 ```
 
-| Variable                     | Default                      | Description                                                                                                                                                                      |
-| ---------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PRIMARY_HOSTS`              | `""`                         | Comma-separated host names that are Seed Bible itself, e.g. `seedbible.org,www.seedbible.org`. **Custom domains are off until this is set**, and every host is served as before. |
-| `PUBLIC_ORIGIN`              | `https://seedbible.org`      | Where visitors go from a custom domain for anything it doesn't serve.                                                                                                            |
-| `RECORDS_ENDPOINT`           | `https://auth.seedbible.org` | The CasualOS records server that owns the domains (shared with analytics above).                                                                                                 |
-| `CUSTOM_DOMAIN_CACHE_TTL_MS` | `60000`                      | How long a domain or branding lookup is cached.                                                                                                                                  |
-| `CUSTOM_DOMAIN_OVERRIDES`    | `""`                         | Dev server only. `host=<recordName>.<id>` pairs, comma-separated, that act as branded domains without CasualOS, e.g. `bible.localhost=<studioId>.customization_<uuid>`.          |
+| Variable                     | Default                      | Description                                                                                                                                                                                                                          |
+| ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PRIMARY_HOSTS`              | `""`                         | Comma-separated host names that are Seed Bible itself, e.g. `seedbible.org,www.seedbible.org`. **Custom domains are off until this is set**, and every host is served as before.                                                     |
+| `PUBLIC_ORIGIN`              | `https://seedbible.org`      | Where visitors go from a custom domain for anything it doesn't serve.                                                                                                                                                                |
+| `RECORDS_ENDPOINT`           | `https://auth.seedbible.org` | The CasualOS records server that owns the domains (shared with analytics above).                                                                                                                                                     |
+| `CUSTOM_DOMAIN_CACHE_TTL_MS` | `60000`                      | How long a domain or branding lookup is cached.                                                                                                                                                                                      |
+| `CUSTOM_DOMAIN_TARGET`       | `""`                         | The host name branding domains point their CNAME record at to reach this server (through the HTTPS proxy), e.g. `domains.seedbible.org`. Without it, Managers aren't offered the Domain screen; domains already set up keep working. |
+| `CUSTOM_DOMAIN_OVERRIDES`    | `""`                         | Dev server only. `host=<recordName>.<id>` pairs, comma-separated, that act as branded domains without CasualOS, e.g. `bible.localhost=<studioId>.customization_<uuid>`.                                                              |
 
 To try a branded domain locally, run the dev server with
 `PRIMARY_HOSTS=localhost` and `CUSTOM_DOMAIN_OVERRIDES=bible.localhost=<locator>`,

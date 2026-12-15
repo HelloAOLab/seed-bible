@@ -143,7 +143,10 @@ export function getExtensionSettingDefault(
 /** PostHog event/person property holding the `recordName.id` locator of the customization the viewer arrived through. */
 export const POSTHOG_CUSTOMIZATION_PROPERTY = "customization_id";
 
-function buildCustomizationLocator(recordName: string, id: string): string {
+export function buildCustomizationLocator(
+  recordName: string,
+  id: string
+): string {
   return `${recordName}.${id}`;
 }
 
@@ -527,7 +530,10 @@ export interface CustomizationsManager {
   removeEditingIcon: (iconId: CustomizationIconId) => Promise<void>;
   /** The active customization's custom icons, limited to ids this build knows. Empty when nothing is active. */
   activeIcons: ReadonlySignal<CustomizationIcons>;
-  /** A shareable link that auto-loads this customization via `loadByLocator`. */
+  /**
+   * A shareable link to this customization: its own verified domain when it
+   * has one, otherwise a Seed Bible link that loads it via `loadByLocator`.
+   */
   getShareLink: (customization: SeedBibleCustomization) => string;
   /**
    * On a Custom Branding's own domain, where a page whose address carries a
@@ -567,6 +573,12 @@ export interface CustomizationsManager {
   setEditingContentRecordName: (recordName: string | null) => Promise<void>;
   /** Clears the draft's logo and immediately persists it (unlike every other draft field, which auto-saves only after a short debounce). No-op with no open draft. */
   removeEditingLogo: () => Promise<void>;
+  /**
+   * Sets (or, given null, clears) the draft's verified custom domain and
+   * immediately persists it. Share links use the domain once it's set.
+   * No-op with no open draft, or when the draft already has this domain.
+   */
+  updateEditingCustomDomain: (domain: string | null) => Promise<void>;
   /** Adds a new variant to the draft, based on the viewer's current preset (no overrides of its own yet). */
   addEditingVariant: () => CustomizationThemeVariant | null;
   renameEditingVariant: (variantId: string, name: string) => void;
@@ -2209,6 +2221,10 @@ export function createCustomizationsManager(
       }
     }
 
+    if (existing.studioId) {
+      await removeCustomDomains(existing.studioId, id);
+    }
+
     // A studio stays behind once its customization is gone: CasualOS has no
     // way to delete one.
     const result = await os.eraseData(
@@ -2221,6 +2237,34 @@ export function createCustomizationsManager(
     customizations.value = customizations.value.filter((c) => c.id !== id);
     if (editingCustomization.value?.id === id) {
       editingCustomization.value = null;
+    }
+  };
+
+  /**
+   * Takes a deleted customization's own domains out of CasualOS, so they
+   * stop pointing at nothing and their names can be used again. Only studio
+   * admins can see a studio's domains; anyone else's delete goes ahead
+   * without, as does one on a server that has no custom domains.
+   */
+  const removeCustomDomains = async (
+    studioId: string,
+    id: string
+  ): Promise<void> => {
+    const listed = await os.listCustomDomains(studioId);
+    if (!listed.success) {
+      return;
+    }
+    const locator = buildCustomizationLocator(studioId, id);
+    for (const domain of listed.domains) {
+      if (domain.appConfig?.customization !== locator) {
+        continue;
+      }
+      const deleted = await os.deleteCustomDomain(domain.id);
+      if (!deleted.success && deleted.errorCode !== "not_found") {
+        throw new Error(
+          `Failed to remove a customization's domain: ${deleted.errorCode}`
+        );
+      }
     }
   };
 
@@ -2273,6 +2317,22 @@ export function createCustomizationsManager(
     editingCustomization.value = {
       ...uploaded.draft,
       logoUrl: uploaded.url,
+      updatedAt: Date.now(),
+    };
+    await saveEditingCustomization();
+  };
+
+  const updateEditingCustomDomain = async (
+    domain: string | null
+  ): Promise<void> => {
+    const current = editingCustomization.value;
+    if (!current || (current.customDomain ?? null) === domain) {
+      return;
+    }
+    const { customDomain: _previous, ...rest } = current;
+    editingCustomization.value = {
+      ...rest,
+      ...(domain ? { customDomain: domain } : {}),
       updatedAt: Date.now(),
     };
     await saveEditingCustomization();
@@ -2677,6 +2737,11 @@ export function createCustomizationsManager(
   };
 
   const getShareLink = (customization: SeedBibleCustomization): string => {
+    // Set only once CasualOS verified the domain, which then always shows
+    // this branding, so the link needs nothing more than the domain.
+    if (customization.customDomain) {
+      return `https://${customization.customDomain}/`;
+    }
     const recordName = customizationRecordName(
       customization,
       login.userId.value ?? ""
@@ -3064,6 +3129,7 @@ export function createCustomizationsManager(
     updateEditingAbout,
     setEditingContentRecordName,
     removeEditingLogo,
+    updateEditingCustomDomain,
     addEditingVariant,
     applyPresetToEditingVariant,
     renameEditingVariant,

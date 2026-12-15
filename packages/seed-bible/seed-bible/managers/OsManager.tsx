@@ -203,6 +203,53 @@ interface ProxyProcedures {
   >;
 }
 
+/** A DNS record CasualOS asks a domain's owner to add. */
+export interface CustomDomainDnsRecord {
+  recordType: "TXT" | "CNAME";
+  name: string;
+  value: string;
+  ttlSeconds: number;
+  /** `verification` proves who owns the domain; `routing` sends its visitors to the app. */
+  purpose: "verification" | "routing";
+}
+
+/** One of a studio's custom domains, as CasualOS lists them. */
+export interface StudioCustomDomain {
+  id: string;
+  domainName: string;
+  verified: boolean;
+  lastCheckedAtMs: number | null;
+  /** Daily re-checks failed in a row; CasualOS stops serving the domain after three. */
+  consecutiveFailedChecks: number;
+  appConfig: Record<string, unknown> | null;
+}
+
+/**
+ * CasualOS's custom-domain procedures. They answer with `genericResult`, so
+ * a list comes back as `items`. `updateCustomDomainAppConfig` is newer than
+ * the SDK version this app pins; the client forwards any method name as a
+ * procedure call, so it works all the same.
+ */
+interface CustomDomainProcedures {
+  listCustomDomains(input: {
+    studioId: string;
+  }): Promise<ProxyResult<{ domains: StudioCustomDomain[] }>>;
+  addCustomDomain(input: {
+    studioId: string;
+    domain: string;
+  }): Promise<ProxyResult<{ items: CustomDomainDnsRecord[] }>>;
+  verifyCustomDomain(input: {
+    customDomainId: string;
+  }): Promise<ProxyResult<object>>;
+  deleteCustomDomain(input: {
+    customDomainId: string;
+  }): Promise<ProxyResult<object>>;
+  updateCustomDomainAppConfig(input: {
+    customDomainId: string;
+    appConfig: Record<string, unknown> | null;
+  }): Promise<ProxyResult<object>>;
+}
+
 /**
  * Collects every page of a listing that pages by number from 0 and reports a
  * total, as the shared-permission listings do (unlike `listData`, which pages
@@ -736,6 +783,75 @@ export function CasualOSManager(
     ): Promise<StudioResult<object>> =>
       toStudioResult(
         await client.removeStudioMember({ studioId, removedUserId: userId }),
+        () => ({})
+      ),
+
+    /** A studio's custom domains. Studio admins only. */
+    listCustomDomains: async (
+      studioId: string
+    ): Promise<StudioResult<{ domains: StudioCustomDomain[] }>> =>
+      toStudioResult(
+        await (client as unknown as CustomDomainProcedures).listCustomDomains({
+          studioId,
+        }),
+        (result) => ({ domains: result.domains })
+      ),
+
+    /**
+     * Starts setting up a custom domain for a studio, answering with the DNS
+     * records its owner has to add. Studio admins only, and the studio's plan
+     * must include custom domains: without it CasualOS answers
+     * `not_authorized`, the same as for someone who isn't an admin.
+     */
+    addCustomDomain: async (
+      studioId: string,
+      domain: string
+    ): Promise<StudioResult<{ records: CustomDomainDnsRecord[] }>> =>
+      toStudioResult(
+        await (client as unknown as CustomDomainProcedures).addCustomDomain({
+          studioId,
+          domain,
+        }),
+        (result) => ({ records: result.items })
+      ),
+
+    /**
+     * Asks CasualOS to look up a domain's DNS records now. Fails with
+     * `not_found` while the records it asked for aren't there yet.
+     */
+    verifyCustomDomain: async (
+      customDomainId: string
+    ): Promise<StudioResult<object>> =>
+      toStudioResult(
+        await (client as unknown as CustomDomainProcedures).verifyCustomDomain({
+          customDomainId,
+        }),
+        () => ({})
+      ),
+
+    deleteCustomDomain: async (
+      customDomainId: string
+    ): Promise<StudioResult<object>> =>
+      toStudioResult(
+        await (client as unknown as CustomDomainProcedures).deleteCustomDomain({
+          customDomainId,
+        }),
+        () => ({})
+      ),
+
+    /**
+     * Sets the public settings apps on the domain read from CasualOS's
+     * domain lookup; `null` clears them. Anyone can read them, so they must
+     * never hold anything secret.
+     */
+    updateCustomDomainAppConfig: async (
+      customDomainId: string,
+      appConfig: Record<string, unknown> | null
+    ): Promise<StudioResult<object>> =>
+      toStudioResult(
+        await (
+          client as unknown as CustomDomainProcedures
+        ).updateCustomDomainAppConfig({ customDomainId, appConfig }),
         () => ({})
       ),
 

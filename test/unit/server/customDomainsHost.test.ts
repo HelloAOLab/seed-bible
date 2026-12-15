@@ -18,7 +18,7 @@ import path from "node:path";
  */
 const BUNDLE = `
 export async function render(opts) {
-  return { html: JSON.stringify({ path: opts.path, customDomain: opts.config.customDomain ?? null }) };
+  return { html: JSON.stringify({ path: opts.path, customDomain: opts.config.customDomain ?? null, customDomainTarget: opts.config.customDomainTarget ?? null }) };
 }
 `;
 
@@ -161,6 +161,7 @@ describe("production host: custom domains", () => {
       ASSET_HOST: assetHost,
       PRIMARY_HOSTS: "seedbible.test",
       PUBLIC_ORIGIN: "https://seedbible.test",
+      CUSTOM_DOMAIN_TARGET: "domains.seedbible.test",
       RECORDS_ENDPOINT: recordsEndpoint,
       APPLE_TEAM_ID: "TEAM123",
       INVALIDATION_SECRET: "",
@@ -188,6 +189,7 @@ describe("production host: custom domains", () => {
     expect(JSON.parse(page.body)).toEqual({
       path: "/en/AAB/john/3",
       customDomain: null,
+      customDomainTarget: "domains.seedbible.test",
     });
 
     const preview = await get("seedbible.test", "/b/preview/b1/en/AAB/john/3");
@@ -204,6 +206,8 @@ describe("production host: custom domains", () => {
         customization: OWN,
         mainSiteOrigin: "https://seedbible.test",
       },
+      // Domains are set up on Seed Bible's own site, never on a branded one.
+      customDomainTarget: null,
     });
   });
 
