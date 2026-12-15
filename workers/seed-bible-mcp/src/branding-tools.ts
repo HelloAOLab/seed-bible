@@ -7,7 +7,9 @@ import {
   COLOR_KEYS,
   FONT_KEYS,
   MAX_LOGO_BYTES,
+  applyAboutEdit,
   applyThemeEdit,
+  describeAbout,
   describeCustomization,
   describeThemeOptions,
   describeVariant,
@@ -21,11 +23,20 @@ import {
   type ThemeEdit,
 } from "./branding";
 import {
+  BRAND_ABOUT_LIMITS,
   CUSTOMIZATION_ICON_IDS,
+  DEFAULT_EXTENSION_AVAILABILITY_VALUES,
   MAX_CUSTOM_ICON_BYTES,
 } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import { DEFAULT_HIGHLIGHT_IDS } from "../../../packages/seed-bible/seed-bible/managers/ThemeManager";
 import { SeedBibleError, type BrandingService } from "./branding-service";
+import {
+  EXTENSION_MODES,
+  applyExtensionsEdit,
+  describeExtensions,
+  fetchExtensionSet,
+  type LinkedExtension,
+} from "./extensions";
 import { ImageInputError, LOGO_MIME_TYPES, loadImage } from "./images";
 
 function json(value: unknown) {
@@ -43,8 +54,20 @@ function error(message: string) {
 
 /** Runs a tool, turning the errors meant for people into tool errors. */
 async function run(body: () => Promise<unknown>) {
+  return runWith(body, json);
+}
+
+/** `run` for a tool with an outputSchema: the result goes out as structuredContent too. */
+async function runStructured(body: () => Promise<Record<string, unknown>>) {
+  return runWith(body, (value) => ({
+    ...json(value),
+    structuredContent: value,
+  }));
+}
+
+async function runWith<T, R>(body: () => Promise<T>, respond: (value: T) => R) {
   try {
-    return json(await body());
+    return respond(await body());
   } catch (err) {
     if (
       err instanceof SeedBibleError ||
@@ -109,6 +132,53 @@ const baseThemeParam = z
   .describe(
     "The built-in theme this theme starts from. Anything the theme doesn’t set comes from it, and it decides whether this is a Light or a Dark theme."
   );
+
+const webUrl = z.url({ protocol: /^https?$/ }).max(1024);
+
+const aboutOutput = z.object({
+  description: z.string().optional(),
+  links: z.array(z.object({ label: z.string(), url: z.string() })).optional(),
+  email: z.string().optional(),
+  phone: z.string().optional(),
+  address: z.string().optional(),
+  officeHours: z.string().optional(),
+  services: z
+    .array(z.object({ name: z.string(), time: z.string() }))
+    .optional(),
+});
+
+const optionalText = (max: number, what: string) =>
+  z
+    .string()
+    .max(max)
+    .nullable()
+    .optional()
+    .describe(`${what} Up to ${max} characters. null clears it.`);
+
+const extensionModeParam = z
+  .enum(EXTENSION_MODES)
+  .describe(
+    '"available": readers can install it themselves from Settings → Extensions. "auto": installed for every reader while the branding is on. "hidden": not offered.'
+  );
+
+const extensionsOutput = {
+  extensions: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string().nullable(),
+      description: z.string().nullable(),
+      builtIn: z.boolean(),
+      link: z.string().optional(),
+      mode: z.enum(EXTENSION_MODES).optional(),
+      followsDefault: z.boolean().optional(),
+    })
+  ),
+  defaultMode: z.enum(DEFAULT_EXTENSION_AVAILABILITY_VALUES).optional(),
+  links: z
+    .array(z.object({ url: z.string(), error: z.string().optional() }))
+    .optional(),
+  notes: z.array(z.string()),
+};
 
 export interface BrandingToolsOptions {
   apiBase: string;
@@ -416,6 +486,229 @@ export function registerBrandingTools(
           icons: { ...c.icons, [icon]: url },
         }));
         return describeCustomization(located).icons;
+      })
+  );
+
+  server.registerTool(
+    "updateCustomBrandingAbout",
+    {
+      description:
+        "Fill in a Custom Branding’s website and About card: the description, links, contact details and service times readers see when they tap the branding’s logo, as in the Customize panel’s About section. The sidebar logo links to the website. Only the parts you pass change; null clears one. links and services replace the whole list.",
+      inputSchema: {
+        brandingId,
+        website: webUrl
+          .nullable()
+          .optional()
+          .describe(
+            "The ministry’s own website (http or https), which the sidebar logo links to. null removes it."
+          ),
+        description: optionalText(
+          BRAND_ABOUT_LIMITS.description,
+          "What the ministry says about itself, such as its mission, in its own words."
+        ),
+        links: z
+          .array(
+            z.object({
+              label: z
+                .string()
+                .max(BRAND_ABOUT_LIMITS.linkLabel)
+                .optional()
+                .describe(
+                  'What the link is called, e.g. "Give" or "YouTube". Leave it out to show the site’s name.'
+                ),
+              url: webUrl.describe("The link (http or https)."),
+            })
+          )
+          .max(BRAND_ABOUT_LIMITS.links)
+          .nullable()
+          .optional()
+          .describe(
+            `Up to ${BRAND_ABOUT_LIMITS.links} links, such as giving, social media, podcast or app pages, in the order to show them. Replaces the current links; [] or null removes them.`
+          ),
+        email: z
+          .email()
+          .nullable()
+          .optional()
+          .describe("A contact email address. null clears it."),
+        phone: optionalText(
+          BRAND_ABOUT_LIMITS.phone,
+          "A contact phone number, as the ministry writes it."
+        ),
+        address: optionalText(
+          BRAND_ABOUT_LIMITS.address,
+          "The street address of the church or office."
+        ),
+        officeHours: optionalText(
+          BRAND_ABOUT_LIMITS.officeHours,
+          'Office hours, as the ministry writes them, e.g. "Mon–Fri, 9 AM–5 PM".'
+        ),
+        services: z
+          .array(
+            z.object({
+              name: z
+                .string()
+                .max(BRAND_ABOUT_LIMITS.serviceName)
+                .optional()
+                .describe(
+                  'e.g. "Sunday Worship". Leave it out to call it a service.'
+                ),
+              time: z
+                .string()
+                .min(1)
+                .max(BRAND_ABOUT_LIMITS.serviceTime)
+                .describe('e.g. "Sundays, 9 AM and 11 AM".'),
+            })
+          )
+          .max(BRAND_ABOUT_LIMITS.services)
+          .nullable()
+          .optional()
+          .describe(
+            `Up to ${BRAND_ABOUT_LIMITS.services} regular gatherings, such as Sunday services. Replaces the current list; [] or null removes them.`
+          ),
+      },
+      outputSchema: {
+        brandingId: z.string(),
+        name: z.string(),
+        website: z.string().nullable(),
+        about: aboutOutput,
+      },
+      annotations: { idempotentHint: true },
+    },
+    ({ brandingId, ...edit }) =>
+      runStructured(async () => {
+        if (Object.values(edit).every((value) => value === undefined)) {
+          throw new BrandingEditError(
+            "Nothing to change: pass the website or a part of the About card."
+          );
+        }
+        const located = await service.update(brandingId, (c) =>
+          applyAboutEdit(c, edit)
+        );
+        return describeAbout(located);
+      })
+  );
+
+  server.registerTool(
+    "listAvailableExtensions",
+    {
+      description:
+        "List the extensions a Custom Branding can offer its readers: every extension built into Seed Bible, with its id, name and description. With brandingId, also each extension from that branding’s extension links, and how the branding offers each one (available, auto or hidden). Use the ids with setCustomBrandingExtensions().",
+      inputSchema: {
+        brandingId: brandingId
+          .optional()
+          .describe(
+            "A Custom Branding’s id, to see how it offers each extension and the extensions from its links."
+          ),
+      },
+      outputSchema: extensionsOutput,
+      annotations: { readOnlyHint: true },
+    },
+    ({ brandingId }) =>
+      runStructured(async () => {
+        const located = brandingId ? await service.get(brandingId) : null;
+        return {
+          ...(await describeExtensions(
+            located?.customization ?? null,
+            new Map(),
+            options.fetchImpl
+          )),
+        };
+      })
+  );
+
+  server.registerTool(
+    "setCustomBrandingExtensions",
+    {
+      description:
+        "Choose which extensions a Custom Branding offers its readers, as in the Customize panel’s Extensions section. Each entry sets one extension by id (from listAvailableExtensions) or adds an extension link (a hosted extension set, https) and sets its extensions. Only the extensions you list change. Readers still approve each extension’s permissions, and the iPhone and Android apps only offer built-in extensions.",
+      inputSchema: {
+        brandingId,
+        extensions: z
+          .array(
+            z.union([
+              z.object({
+                id: z
+                  .string()
+                  .min(1)
+                  .describe(
+                    "The extension’s id, from listAvailableExtensions()."
+                  ),
+                mode: z
+                  .enum([...EXTENSION_MODES, "default"])
+                  .describe(
+                    `${extensionModeParam.description} "default": follow the branding’s defaultMode.`
+                  ),
+              }),
+              z.object({
+                url: z
+                  .url({ protocol: /^https$/ })
+                  .max(1024)
+                  .describe(
+                    "An extension link: the https address of a hosted extension set. It’s added to the branding, and its extensions can then be set by id."
+                  ),
+                mode: extensionModeParam
+                  .optional()
+                  .describe(
+                    `How to offer every extension from the link. Leave it out to make each available, keeping any mode already set. ${extensionModeParam.description}`
+                  ),
+              }),
+            ])
+          )
+          .max(50)
+          .optional()
+          .describe("The extensions to set, applied in order."),
+        removeLinks: z
+          .array(z.string())
+          .max(20)
+          .optional()
+          .describe(
+            "Extension links to remove from the branding. What was set for their extensions is removed too."
+          ),
+        defaultMode: z
+          .enum(DEFAULT_EXTENSION_AVAILABILITY_VALUES)
+          .optional()
+          .describe(
+            'How to offer every extension the branding has no setting for, including ones added to Seed Bible later: "available" or "hidden". "auto" isn’t allowed here, so nothing installs for readers without being chosen.'
+          ),
+      },
+      outputSchema: extensionsOutput,
+      annotations: { idempotentHint: true },
+    },
+    ({ brandingId, extensions = [], removeLinks = [], defaultMode }) =>
+      runStructured(async () => {
+        if (
+          extensions.length === 0 &&
+          removeLinks.length === 0 &&
+          !defaultMode
+        ) {
+          throw new BrandingEditError(
+            "Nothing to change: pass extensions, removeLinks or defaultMode."
+          );
+        }
+        // Fetched before saving, so a link that doesn't load changes nothing.
+        const fetched = new Map<string, LinkedExtension[]>();
+        for (const change of extensions) {
+          if ("url" in change && !fetched.has(change.url)) {
+            fetched.set(
+              change.url,
+              await fetchExtensionSet(change.url, options.fetchImpl)
+            );
+          }
+        }
+        const located = await service.update(brandingId, (c) =>
+          applyExtensionsEdit(
+            c,
+            { changes: extensions, removeLinks, defaultMode },
+            fetched
+          )
+        );
+        return {
+          ...(await describeExtensions(
+            located.customization,
+            fetched,
+            options.fetchImpl
+          )),
+        };
       })
   );
 
