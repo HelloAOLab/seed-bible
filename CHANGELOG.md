@@ -20,6 +20,8 @@
 
 ### 🔧 Changed
 
+- Imports into a Custom Branding's content library (pasted links, CSV files, YouTube playlists and websites) now run as the branding's team, so a long import no longer pauses when the person who started it is signed out. An admin's first import adds a "Seed Bible importer" member to the team for this; until it's added, imports run with the starter's own sign-in as before. If you remove that member from the team, its imports and feeds pause and Seed Bible won't add it back by itself; the content library and People screens then show a warning, with an "Add it back" button for Managers that also carries on what paused.
+
 ### 🐛 Fixed
 
 ### 🗑️ Removed

@@ -43,6 +43,7 @@ import {
   type PlaylistLookup,
   type SiteCandidate,
   type SiteImport,
+  type StudioImporter,
   type StartSiteImportRequest,
 } from "./customContent/importApi";
 import type { ContentImportService } from "./customContent/importClient";
@@ -289,6 +290,22 @@ export interface CustomContentManager {
   cancelImport: () => Promise<void>;
   /** Continues an import that paused because the session it started with ended. */
   resumeImport: () => Promise<void>;
+  /**
+   * Whether each studio's "Seed Bible importer" account, which its imports
+   * and feeds run as, is in the studio, as last checked. `removed` when
+   * the studio took it out, so its work falls back to people's own
+   * sign-ins.
+   */
+  studioImporters: ReadonlySignal<
+    ReadonlyMap<string, StudioImporter["status"]>
+  >;
+  /** Checks the studio's importer. Does nothing without an import worker or sign-in. */
+  checkStudioImporter: (studioId: string) => Promise<void>;
+  /**
+   * Puts the importer back in the studio (a Manager only). The studio's
+   * imports and feeds that paused without it carry on.
+   */
+  restoreStudioImporter: (studioId: string) => Promise<void>;
 
   /**
    * The open library's website import while it looks pages up in Common
@@ -612,6 +629,18 @@ export function createCustomContentManager(deps: {
       );
     }
     return { record, current, all: items.value };
+  };
+
+  /**
+   * The studio a library belongs to when its branding is shared with a team.
+   * Given to the import worker, so imports and feeds there run as the
+   * studio's own account and don't stop when this person's sign-in ends.
+   */
+  const libraryStudioId = (record: string): string | undefined => {
+    const customization = customizations.editingCustomization.value;
+    return customization?.contentRecordName === record
+      ? customization.studioId
+      : undefined;
   };
 
   const setItemsIfOpen = (record: string, next: readonly ContentItem[]) => {
@@ -1748,6 +1777,7 @@ export function createCustomContentManager(deps: {
     }
     const started = await importService!.startImport(key, {
       contentRecordName: record,
+      studioId: libraryStudioId(record),
       items: inputs,
     });
     watchImport(record, started);
@@ -1767,6 +1797,56 @@ export function createCustomContentManager(deps: {
     importProgress.value = cancelled;
     siteImport.value = null;
     await reloadItems(record);
+  };
+
+  const studioImporters = signal<ReadonlyMap<string, StudioImporter["status"]>>(
+    new Map()
+  );
+  const setStudioImporter = (
+    studioId: string,
+    importer: StudioImporter
+  ): void => {
+    studioImporters.value = new Map(studioImporters.value).set(
+      studioId,
+      importer.status
+    );
+  };
+
+  const checkStudioImporter = async (studioId: string): Promise<void> => {
+    const key = os.sessionKey.value;
+    if (!importService || !key) {
+      return;
+    }
+    try {
+      setStudioImporter(
+        studioId,
+        await importService.getStudioImporter(key, studioId)
+      );
+    } catch (error) {
+      console.warn("Couldn't check the studio's importer:", error);
+    }
+  };
+
+  const restoreStudioImporter = async (studioId: string): Promise<void> => {
+    setStudioImporter(
+      studioId,
+      await requireImportService().restoreStudioImporter(
+        requireSessionKey(),
+        studioId
+      )
+    );
+    // The open library's paused import, if any, is running again.
+    const paused = importProgress.value;
+    const record = recordName.value;
+    if (paused?.status === "paused_signin" && record) {
+      watchImport(
+        record,
+        await requireImportService().getImport(requireSessionKey(), paused.id)
+      );
+    }
+    if (record) {
+      await loadFeeds(record);
+    }
   };
 
   const resumeImport = async (): Promise<void> => {
@@ -1808,6 +1888,7 @@ export function createCustomContentManager(deps: {
     const started = await importService.startSiteImport(requireSessionKey(), {
       ...request,
       contentRecordName: record,
+      studioId: libraryStudioId(record),
     });
     siteImport.value = started;
     watchImport(record, started.progress);
@@ -2176,6 +2257,7 @@ export function createCustomContentManager(deps: {
       .map((entry) => entry.url);
     const added = await service.addFeed(key, {
       contentRecordName: record,
+      studioId: libraryStudioId(record),
       url: preview.url,
       autoPublish: settings.autoPublish,
       categoryId: settings.categoryId,
@@ -2791,6 +2873,9 @@ export function createCustomContentManager(deps: {
     importEntries,
     cancelImport,
     resumeImport,
+    studioImporters,
+    checkStudioImporter,
+    restoreStudioImporter,
     classifierProviders,
     classifier,
     classifyQueue,

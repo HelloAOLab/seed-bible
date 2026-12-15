@@ -15,7 +15,6 @@ import {
 import {
   CasualOSError,
   createCasualOSClient,
-  isFatalSessionError,
   isTransientError,
   type CasualOSClient,
 } from "./casualos";
@@ -51,7 +50,12 @@ import type {
 import { processLookupDeadLetter, processLookupMessage } from "./siteImports";
 import { finishFeedImport, processFeedMessage } from "./feeds/feeds";
 import { pauseFeedForSignIn } from "./feeds/feedStore";
-import { decryptSessionKey } from "./sessionKeys";
+import {
+  credentialFailure,
+  credentialSessionKey,
+  hasCredential,
+  keyForFinishing,
+} from "./serviceAccounts";
 import type { WorkerDeps } from "./deps";
 
 export type MessageOutcome =
@@ -270,28 +274,34 @@ async function importOne(
   return item;
 }
 
+/** How long a link waits when CasualOS can't give its studio a session. */
+const SESSION_WAIT_SECONDS = 60;
+
 async function finishJob(
   env: Env,
-  client: CasualOSClient,
-  sessionKey: string,
+  deps: WorkerDeps,
+  sessionKey: string | null,
   job: JobRow,
   now: number
 ): Promise<void> {
-  if (await finishIfComplete(env.DB, job.id, now)) {
-    if (job.feed_id) {
-      // A feed's imports aren't the owner's: they leave the library's
-      // import summary alone, and report on the feed instead.
-      await finishFeedImport(env, sessionKey, job.id, now);
-      return;
-    }
-    const finished = await getJob(env.DB, job.id);
-    if (finished) {
-      await writeImportStatus(
-        client.store,
-        await jobProgress(env.DB, finished),
-        now
-      );
-    }
+  // A last link that failed before it had a key leaves finding one to here.
+  const key = sessionKey ?? (await keyForFinishing(env, deps, job));
+  if (key === "later" || !(await finishIfComplete(env.DB, job.id, now))) {
+    return;
+  }
+  if (job.feed_id) {
+    // A feed's imports aren't the owner's: they leave the library's
+    // import summary alone, and report on the feed instead.
+    await finishFeedImport(env, key, job.id, now);
+    return;
+  }
+  const finished = await getJob(env.DB, job.id);
+  if (finished && key) {
+    await writeImportStatus(
+      createCasualOSClient(env, key, deps.fetch).store,
+      await jobProgress(env.DB, finished),
+      now
+    );
   }
 }
 
@@ -314,7 +324,7 @@ export async function processImportMessage(
   const job = await getJob(env.DB, message.jobId);
   // Paused imports start new messages when they resume; cancelled and
   // expired ones are over. Either way this message has nothing to do.
-  if (!job || job.status !== "running" || !job.session_key_enc) {
+  if (!job || job.status !== "running" || !hasCredential(job)) {
     return ACK;
   }
   const claim = await claimNextItem(env.DB, job.id, now);
@@ -329,13 +339,29 @@ export async function processImportMessage(
   }
   const row = claim.item;
 
-  const sessionKey = await decryptSessionKey(
-    job.session_key_enc,
-    env.SESSION_KEY_SECRET
-  );
-  const client = createCasualOSClient(env, sessionKey, deps.fetch);
-
+  let sessionKey: string | null = null;
   try {
+    try {
+      sessionKey = await credentialSessionKey(env, deps, job);
+    } catch (error) {
+      if (error instanceof CasualOSError && isTransientError(error.code)) {
+        // The link was never tried, so waiting for a session doesn't use
+        // up its tries.
+        await releaseItem(env.DB, job.id, row.item_id, {
+          notATry: true,
+          lastError: error.code,
+          retryAt: now + SESSION_WAIT_SECONDS * 1000,
+        });
+        return { kind: "later", delaySeconds: SESSION_WAIT_SECONDS };
+      }
+      throw error;
+    }
+    if (!sessionKey) {
+      // It ended or paused since it was read; the link waits for it.
+      await releaseItem(env.DB, job.id, row.item_id, { notATry: true });
+      return ACK;
+    }
+    const client = createCasualOSClient(env, sessionKey, deps.fetch);
     const item = await importOne(client, deps.fetch, job, row, now);
     await settleItem(env.DB, job.id, row.item_id, {
       state: "done",
@@ -348,11 +374,16 @@ export async function processImportMessage(
         : error instanceof SyntaxError || (error as Error)?.name === "ZodError"
           ? "invalid_item"
           : "server_error";
-    if (isFatalSessionError(code)) {
+    const failure = await credentialFailure(env, deps, job, code, sessionKey);
+    if (failure === "retry") {
+      await releaseItem(env.DB, job.id, row.item_id, { notATry: true });
+      return { kind: "later", delaySeconds: 0 };
+    }
+    if (failure === "pause") {
       // Never retry with a dead key: pause, and let the owner sign in again.
       await releaseItem(env.DB, job.id, row.item_id, { notATry: true });
       await setJobStatus(env.DB, job.id, ["running"], "paused_signin", now, {
-        clearKey: true,
+        forgetSessionKey: true,
       });
       if (job.feed_id) {
         await pauseFeedForSignIn(env.DB, job.feed_id, now);
@@ -378,7 +409,7 @@ export async function processImportMessage(
     }
   }
 
-  await finishJob(env, client, sessionKey, job, now);
+  await finishJob(env, deps, sessionKey, job, now);
   return (await countQueued(env.DB, job.id)) > 0
     ? { kind: "later", delaySeconds: 0 }
     : ACK;

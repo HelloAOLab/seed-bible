@@ -101,6 +101,8 @@ function stubFeedService(
       feeds.splice(feeds.indexOf(find(id)), 1);
     }),
     updateFeedSession: vi.fn(async () => undefined),
+    getStudioImporter: vi.fn(async () => ({ status: "none" as const })),
+    restoreStudioImporter: vi.fn(async () => ({ status: "active" as const })),
   };
 }
 
@@ -2311,6 +2313,83 @@ describe("CustomizationContentView", () => {
     expect(container.querySelector("#sb-ccl-classifier")).toBeNull();
     expect(container.textContent).not.toContain("AI suggestions");
     expect(container.textContent).not.toContain("Suggest with");
+  });
+
+  describe("importer removed from the team", () => {
+    const REMOVED = "Seed Bible importer was removed from this team";
+
+    function importerService(status: "active" | "removed" | "none") {
+      const service = {
+        ...stubFeedService({ url: "", title: "", entries: [] }),
+        findActiveImport: vi.fn(async () => null),
+      } as unknown as ContentImportService;
+      vi.mocked(service.getStudioImporter).mockResolvedValue({ status });
+      return service;
+    }
+
+    it("warns a Manager the importer was taken out of the team, and adds it back", async () => {
+      const service = importerService("removed");
+      const { toast, customizations } = await renderEditor(
+        fakeRecordsServer(),
+        { importService: service }
+      );
+      await createLibrary();
+      await waitForCondition(() => container.textContent!.includes(REMOVED));
+      const studioId = customizations.editingCustomization.value!.studioId!;
+      expect(service.getStudioImporter).toHaveBeenCalledWith(
+        "vSK1.owner-session",
+        studioId
+      );
+      expect(container.querySelector("[role=alert]")?.textContent).toContain(
+        "Add the importer back to let them run on their own."
+      );
+
+      await click(button("Add it back"));
+      await waitForCondition(() => !container.textContent!.includes(REMOVED));
+      expect(service.restoreStudioImporter).toHaveBeenCalledWith(
+        "vSK1.owner-session",
+        studioId
+      );
+      await waitForCondition(() => toast.mock.calls.length > 0);
+      expect(toast).toHaveBeenCalledWith(
+        "The importer is back. Paused imports and feeds will carry on."
+      );
+    });
+
+    it("keeps the warning and says so when the importer can't be added back", async () => {
+      const service = importerService("removed");
+      vi.mocked(service.restoreStudioImporter).mockRejectedValue(
+        new ContentLibraryError("importer_not_restored", "No.")
+      );
+      const { toast } = await renderEditor(fakeRecordsServer(), {
+        importService: service,
+      });
+      await createLibrary();
+      await waitForCondition(() => container.textContent!.includes(REMOVED));
+
+      await click(button("Add it back"));
+      await waitForCondition(() => toast.mock.calls.length > 0);
+      expect(toast).toHaveBeenCalledWith(
+        "Couldn't add the importer back. Please try again."
+      );
+      expect(container.textContent).toContain(REMOVED);
+    });
+
+    it.each(["active" as const, "none" as const])(
+      "shows no warning when the importer is %s",
+      async (status) => {
+        const service = importerService(status);
+        await renderEditor(fakeRecordsServer(), { importService: service });
+        await createLibrary();
+        await waitForCondition(
+          () => vi.mocked(service.getStudioImporter).mock.calls.length > 0
+        );
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(container.textContent).not.toContain(REMOVED);
+      }
+    );
   });
 
   describe("RSS feeds", () => {

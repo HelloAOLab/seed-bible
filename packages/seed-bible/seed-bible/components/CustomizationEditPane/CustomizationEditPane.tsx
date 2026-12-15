@@ -1072,16 +1072,31 @@ function SaveConflictBanner(props: { state: SeedBibleState }) {
   );
 }
 
-/** The Custom Branding's name, logo and default translation. */
-function CustomizationGeneralView(props: { state: SeedBibleState }) {
-  const { state } = props;
-  const { customizations, bibleData } = state;
+/**
+ * A Custom Branding's default logo, or given a `variant`, that theme's own
+ * logo, which replaces the default one while the theme is on. A theme's
+ * logo is shown on the theme's background, so the author can see whether
+ * it reads well there.
+ */
+function CustomizationLogoField(props: {
+  state: SeedBibleState;
+  variant?: CustomizationThemeVariant;
+}) {
+  const { state, variant } = props;
+  const { customizations } = state;
   const { t } = useI18n();
-  const isUploadingLogo = useSignal(false);
-
+  const isUploading = useSignal(false);
   const record = customizations.editingCustomization.value;
+  if (!record) {
+    return null;
+  }
+  const logoUrl = variant ? variant.logoUrl : record.logoUrl;
+  const label = t("logo", { defaultValue: "Logo" });
+  const backdrop = variant
+    ? customizations.resolveEditingVariantTheme(variant).variables.background
+    : undefined;
 
-  const handleUploadLogo = () => {
+  const handleUpload = () => {
     const modalId = state.modals.openModal({
       title: { key: "upload-logo", defaultValue: "Upload logo" },
       content: () => (
@@ -1103,14 +1118,14 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
           <LogoCropModalContent
             onClose={() => state.modals.closeModal(modalId)}
             onUpload={async (file) => {
-              isUploadingLogo.value = true;
+              isUploading.value = true;
               try {
-                await customizations.uploadLogo(file);
+                await customizations.uploadLogo(file, variant?.id);
               } catch (error) {
                 console.error("Failed to upload logo.", error);
                 throw error;
               } finally {
-                isUploadingLogo.value = false;
+                isUploading.value = false;
               }
             }}
           />
@@ -1118,6 +1133,77 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
       ),
     });
   };
+
+  return (
+    <div
+      className="sb-settings-field-row"
+      data-tutorial={variant ? undefined : "customization-logo"}
+    >
+      <span className="sb-field-label">{label}</span>
+      {logoUrl ? (
+        <div className="sb-cz-logo sb-cz-logo-filled">
+          <img
+            className="sb-cz-logo-image"
+            src={logoUrl}
+            alt={label}
+            style={backdrop ? { background: backdrop } : undefined}
+          />
+          <div className="sb-cz-logo-actions">
+            <Button onClick={handleUpload} disabled={isUploading.value}>
+              {t("replace-logo", { defaultValue: "Replace" })}
+            </Button>
+            <Button
+              onClick={() => void customizations.removeEditingLogo(variant?.id)}
+              disabled={isUploading.value}
+            >
+              {variant
+                ? t("use-default-logo", { defaultValue: "Use default logo" })
+                : t("remove-logo", { defaultValue: "Remove logo" })}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="sb-cz-logo"
+          onClick={handleUpload}
+          disabled={isUploading.value}
+        >
+          <span className="sb-cz-logo-icon">
+            <span className="material-symbols-outlined">upload</span>
+          </span>
+          <span className="sb-cz-logo-text">
+            <span className="sb-cz-logo-title">
+              {variant
+                ? t("upload-theme-logo", {
+                    defaultValue: "Use a different logo for this theme",
+                  })
+                : t("upload-a-logo", { defaultValue: "Upload a logo" })}
+            </span>
+            <span className="sb-cz-logo-hint">
+              {variant
+                ? t("upload-theme-logo-hint", {
+                    defaultValue:
+                      "Optional. Without one, this theme shows the logo from General.",
+                  })
+                : t("upload-logo-hint", {
+                    defaultValue: "Square PNG or SVG, at least 256px",
+                  })}
+            </span>
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The Custom Branding's name, default logo and default translation. */
+function CustomizationGeneralView(props: { state: SeedBibleState }) {
+  const { state } = props;
+  const { customizations, bibleData } = state;
+  const { t } = useI18n();
+
+  const record = customizations.editingCustomization.value;
 
   if (!record) {
     return <CustomizationNotFound />;
@@ -1149,58 +1235,7 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
           />
         </div>
 
-        <div
-          className="sb-settings-field-row"
-          data-tutorial="customization-logo"
-        >
-          <span className="sb-field-label">
-            {t("logo", { defaultValue: "Logo" })}
-          </span>
-          {record.logoUrl ? (
-            <div className="sb-cz-logo sb-cz-logo-filled">
-              <img
-                className="sb-cz-logo-image"
-                src={record.logoUrl}
-                alt={t("logo", { defaultValue: "Logo" })}
-              />
-              <div className="sb-cz-logo-actions">
-                <Button
-                  onClick={handleUploadLogo}
-                  disabled={isUploadingLogo.value}
-                >
-                  {t("replace-logo", { defaultValue: "Replace" })}
-                </Button>
-                <Button
-                  onClick={() => void customizations.removeEditingLogo()}
-                  disabled={isUploadingLogo.value}
-                >
-                  {t("remove-logo", { defaultValue: "Remove logo" })}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="sb-cz-logo"
-              onClick={handleUploadLogo}
-              disabled={isUploadingLogo.value}
-            >
-              <span className="sb-cz-logo-icon">
-                <span className="material-symbols-outlined">upload</span>
-              </span>
-              <span className="sb-cz-logo-text">
-                <span className="sb-cz-logo-title">
-                  {t("upload-a-logo", { defaultValue: "Upload a logo" })}
-                </span>
-                <span className="sb-cz-logo-hint">
-                  {t("upload-logo-hint", {
-                    defaultValue: "Square PNG or SVG, at least 256px",
-                  })}
-                </span>
-              </span>
-            </button>
-          )}
-        </div>
+        <CustomizationLogoField state={state} />
 
         <CustomizationWebsiteField
           key={`${record.id}:${customizations.draftReplacedCount.value}`}
@@ -2241,6 +2276,8 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
               })}
             </p>
           </div>
+
+          <CustomizationLogoField state={state} variant={variant} />
 
           {CUSTOMIZATION_COLOR_GROUPS.map((group) => (
             <div

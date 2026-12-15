@@ -110,8 +110,16 @@ export const importItemInputSchema = z.object({
 
 export type ImportItemInput = z.infer<typeof importItemInputSchema>;
 
+/**
+ * The studio a library belongs to, for a branding shared with a team. Work
+ * in it then runs as the studio's own account, which the worker adds to the
+ * studio, instead of with the starter's session key, which expires.
+ */
+const studioIdSchema = z.string().min(1).max(200).optional();
+
 export const startImportRequestSchema = z.object({
   contentRecordName: z.string().min(1).max(200),
+  studioId: studioIdSchema,
   items: z.array(importItemInputSchema).min(1).max(MAX_IMPORT_ITEMS),
 });
 
@@ -184,6 +192,7 @@ const pathPatternsSchema = z.array(z.string().trim().min(1).max(200)).max(20);
 
 export const startSiteImportRequestSchema = z.object({
   contentRecordName: z.string().min(1).max(200),
+  studioId: studioIdSchema,
   /** As the owner typed it, e.g. `gracecommunity.org/sermons/`. */
   site: z.string().min(1).max(500),
   include: pathPatternsSchema.optional(),
@@ -324,6 +333,7 @@ const feedSettingsShape = {
 
 export const addFeedRequestSchema = z.object({
   contentRecordName: z.string().min(1).max(200),
+  studioId: studioIdSchema,
   url: z.string().min(1).max(MAX_CONTENT_URL_LENGTH),
   ...feedSettingsShape,
   /**
@@ -379,3 +389,14 @@ export const contentFeedSchema = z.object({
 });
 
 export type ContentFeed = z.infer<typeof contentFeedSchema>;
+
+/**
+ * Whether a studio's "Seed Bible importer" account, which its imports and
+ * feeds run as, is in the studio. `removed` when the studio took it out:
+ * the app then offers its managers to add it back.
+ */
+export const studioImporterSchema = z.object({
+  status: z.enum(["active", "removed", "none"]),
+});
+
+export type StudioImporter = z.infer<typeof studioImporterSchema>;

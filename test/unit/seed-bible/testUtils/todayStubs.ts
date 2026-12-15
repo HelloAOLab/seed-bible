@@ -50,6 +50,7 @@ export function todayScreenPropsStub(
     isMobile: signal(false),
     bookmarks: signal([]),
     customization: signal(null),
+    customizationLogoUrl: signal(null),
     customizationPending: signal(false),
     onOpenPassage: vi.fn(),
     onOpenBookSelector: vi.fn(),
