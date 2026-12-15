@@ -1021,7 +1021,9 @@ export function createSeedBibleState(
   const branding = options.config?.branding;
   const brandingThemes = branding?.whiteLabelThemes;
   const api = new FreeUseBibleAPI(
-    getDefaultAPIEndpoint(navigation.currentUrl.value),
+    getDefaultAPIEndpoint(navigation.currentUrl.value, {
+      onCustomDomain: Boolean(options.config?.customDomain),
+    }),
     options.apiResponseCache
   );
   if (options.apiResponseSnapshot) {

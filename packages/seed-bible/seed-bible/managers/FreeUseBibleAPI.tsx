@@ -1499,8 +1499,16 @@ export interface DatasetVersesHoliday {
 export const FREE_USE_BIBLE_API_ENDPOINT = "https://bible.helloao.org/";
 const PRIVATE_API_ENDPOINT = "https://vmfnri.helloao.org/";
 
-export function getDefaultAPIEndpoint(url: URL): string {
-  return url.searchParams.has("useFreeBibleAPI")
+/**
+ * Where Bible text comes from. A Custom Branding's own domain always uses the
+ * Free Use Bible API, which answers any site; the private API only answers
+ * Seed Bible's own.
+ */
+export function getDefaultAPIEndpoint(
+  url: URL,
+  options: { onCustomDomain?: boolean } = {}
+): string {
+  return options.onCustomDomain || url.searchParams.has("useFreeBibleAPI")
     ? FREE_USE_BIBLE_API_ENDPOINT
     : PRIVATE_API_ENDPOINT;
 }

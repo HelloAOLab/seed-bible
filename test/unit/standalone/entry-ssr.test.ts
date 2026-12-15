@@ -756,6 +756,20 @@ describe("render() server-rendered meta tags", () => {
     return result.html;
   };
 
+  it("reads Bible text from the Free Use Bible API on a Custom Branding's own domain", async () => {
+    // No `?useFreeBibleAPI`: only the domain sends the app to the endpoint the
+    // mocked responses are keyed on. The private API's would be refused.
+    const html = await renderHtml("/en/AAB/genesis/1", {
+      customDomain: {
+        hostname: "bible.grace.test",
+        customization: "studio-1.customization_1",
+        mainSiteOrigin: "https://seedbible.org",
+      },
+    });
+
+    expect(html).toContain("Verse 1");
+  });
+
   // The SSR host calls render() for every request in one long-lived process,
   // so anything a render leaves registered keeps that request's whole app
   // state in memory until the process exits.
