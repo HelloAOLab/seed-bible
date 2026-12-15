@@ -1,4 +1,5 @@
 import * as z from "zod/v4";
+import { todayLayoutSchema, type TodayLayout } from "./todayLayout";
 import { parseTypedUrl } from "./typedUrl";
 import type { ExtensionSettingValue } from "./ExtensionManager";
 import {
@@ -496,6 +497,10 @@ export const BRAND_ABOUT_LIMITS = {
   linkLabel: 40,
   phone: 40,
   address: 200,
+  officeHours: 200,
+  services: 8,
+  serviceName: 60,
+  serviceTime: 100,
 } as const;
 
 const webUrlSchema = z
@@ -505,6 +510,11 @@ const webUrlSchema = z
 const brandAboutLinkSchema = z.object({
   label: z.string().max(BRAND_ABOUT_LIMITS.linkLabel),
   url: webUrlSchema,
+});
+
+const brandAboutServiceSchema = z.object({
+  name: z.string().max(BRAND_ABOUT_LIMITS.serviceName),
+  time: z.string().max(BRAND_ABOUT_LIMITS.serviceTime),
 });
 
 // Each part falls back on its own, so one bad value (an old or hand-edited
@@ -535,6 +545,24 @@ const brandAboutSchema = z.object({
     .max(BRAND_ABOUT_LIMITS.address)
     .optional()
     .catch(undefined),
+  officeHours: z
+    .string()
+    .max(BRAND_ABOUT_LIMITS.officeHours)
+    .optional()
+    .catch(undefined),
+  services: z
+    .array(z.unknown())
+    .optional()
+    .catch(undefined)
+    .transform((services) => {
+      const valid = (services ?? []).flatMap((service) => {
+        const parsed = brandAboutServiceSchema.safeParse(service);
+        return parsed.success ? [parsed.data] : [];
+      });
+      return valid.length
+        ? valid.slice(0, BRAND_ABOUT_LIMITS.services)
+        : undefined;
+    }),
 });
 
 export const customizationSchema = z
@@ -549,6 +577,8 @@ export const customizationSchema = z
     // A bad saved address drops just the link, not the whole customization.
     websiteUrl: webUrlSchema.optional().catch(undefined),
     about: brandAboutSchema.optional().catch(undefined),
+    /** The Today screen's sections. Absent means Seed Bible's own layout. */
+    todayLayout: todayLayoutSchema.optional().catch(undefined),
     /**
      * Uploaded SVG URLs replacing app icons, keyed by `CustomizationIconId`.
      * Keys are left as plain strings so a record carrying an icon id this
@@ -692,6 +722,17 @@ export interface BrandAboutLink {
   url: string;
 }
 
+/**
+ * A regular gathering on a customization's About card, such as a Sunday
+ * service. Both parts are as the brand typed them, so they can say things a
+ * fixed schedule can't ("First Sunday of the month, 6 PM").
+ */
+export interface BrandAboutService {
+  /** Empty means the card calls it a service. */
+  name: string;
+  time: string;
+}
+
 /** A customization's About card. Every part is optional; absent parts aren't shown. */
 export interface BrandAbout {
   description?: string;
@@ -700,6 +741,9 @@ export interface BrandAbout {
   /** As the brand typed it. */
   phone?: string;
   address?: string;
+  /** As the brand typed it, e.g. "Mon–Fri, 9 AM–5 PM". */
+  officeHours?: string;
+  services?: BrandAboutService[];
 }
 
 export interface SeedBibleCustomization {
@@ -733,6 +777,8 @@ export interface SeedBibleCustomization {
   websiteUrl?: string;
   /** What the brand says about itself, shown when someone taps its logo and on the About page. Absent means nothing to show. */
   about?: BrandAbout;
+  /** Which sections the Today screen shows, in what order, including the church's own. Absent means Seed Bible's default. */
+  todayLayout?: TodayLayout;
   /** Uploaded SVG URLs replacing app icons. An id with no entry keeps the app's own icon. */
   icons?: CustomizationIcons;
   /**

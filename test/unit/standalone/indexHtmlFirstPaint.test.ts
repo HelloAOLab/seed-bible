@@ -689,12 +689,21 @@ describe("critical CSS defaults agree with the settings defaults", () => {
   });
 
   it("keeps boxed verse numbers from changing the line's width, in poetry too", () => {
+    // The outline is an overlay that takes no room in the line.
     expect(readerCss).toMatch(
-      /\.sb-verse-number-annotated\s*{[^}]*margin-inline-start:\s*calc\(0\.625em - 3px\)[^}]*margin-inline-end:\s*calc\(0\.3125em - 3px\)/
+      /\.sb-verse-number-annotated::after\s*{[^}]*position:\s*absolute/
     );
-    expect(readerCss).toMatch(
-      /\.sb-verse-line \.sb-verse-number-annotated\s*{[^}]*margin-inline-start:\s*calc\(-1\.2em - 3px\)/
-    );
+
+    // An annotated number takes exactly the room a plain one does: no rule
+    // gives it its own border, padding or margins, in prose or in poetry.
+    const annotatedRules =
+      readerCss.match(
+        /[^{}]*\.sb-verse-number-annotated(?!::)[^{}]*{[^}]*}/g
+      ) ?? [];
+    expect(annotatedRules.length).toBeGreaterThan(0);
+    for (const rule of annotatedRules) {
+      expect(rule).not.toMatch(/\b(border|padding|margin)[\w-]*\s*:/);
+    }
   });
 
   it("starts verse line height at the default", () => {

@@ -96,6 +96,24 @@ describe("CasualOSManager.listAllData()", () => {
     expect(listData.mock.calls.length).toBeGreaterThan(2);
   });
 
+  // The whole-Bible markers backfill decides what to re-mark from these, so
+  // dropping them would leave every note as it was without saying so.
+  it("keeps each item's markers when the server sends them", async () => {
+    stubPages([
+      [
+        { address: "a", data: 1, markers: ["publicRead:annotations/GEN/1"] },
+        { address: "b", data: 2 },
+      ] as { address: string; data: unknown }[],
+    ]);
+
+    const result = await os.listAllData("user-1");
+
+    expect(result.items).toEqual([
+      { address: "a", data: 1, markers: ["publicRead:annotations/GEN/1"] },
+      { address: "b", data: 2 },
+    ]);
+  });
+
   it("propagates a failed page and doesn't hold on to the failure", async () => {
     const consoleError = vi
       .spyOn(console, "error")

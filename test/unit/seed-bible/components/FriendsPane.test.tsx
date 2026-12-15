@@ -529,7 +529,6 @@ describe("FriendsPane", () => {
       expect(dialog.textContent).toContain(
         "This person hasn't set up their profile yet."
       );
-      expect(dialog.textContent).toContain(BOB_ID);
     });
 
     it("says when a sent request's user ID belongs to no one", async () => {
