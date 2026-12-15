@@ -322,4 +322,110 @@ describe("sample brandings", () => {
     const result = await startClaim(worker, "pastor@gracefellowship.org");
     expect(result.status).toBe(404);
   });
+
+  describe("Discord notice", () => {
+    const WEBHOOK = "https://discord.web.test/api/webhooks/1/token";
+
+    function listen(worker: TestWorker, status = 204) {
+      const posts: any[] = [];
+      worker.env.SAMPLE_CLAIMED_WEBHOOK_URL = WEBHOOK;
+      worker.web.set(WEBHOOK, (init) => {
+        posts.push(JSON.parse(String(init?.body)));
+        return new Response(null, { status });
+      });
+      return posts;
+    }
+
+    async function claim(casualos: FakeCasualOS, worker: TestWorker) {
+      const { claimId } = (
+        await startClaim(worker, "pastor@gracefellowship.org")
+      ).body;
+      return completeClaim(worker, claimId, casualos.LOGIN_CODE);
+    }
+
+    it("tells Discord who claimed which sample, with a link to it", async () => {
+      const { casualos, worker, craigKey } = setup();
+      saveBranding(
+        casualos,
+        STUDIO,
+        BRANDING,
+        brandingRecord({ name: "Grace_Fellowship *Bible* @everyone" })
+      );
+      await register(worker, craigKey);
+      const posts = listen(worker);
+
+      const claimed = await claim(casualos, worker);
+
+      expect(claimed.status).toBe(200);
+      expect(posts).toEqual([
+        {
+          content: [
+            "**Grace\\_Fellowship \\*Bible\\* \\@everyone** was claimed by pastor\\@gracefellowship.org.",
+            "Prepared for Grace Fellowship.",
+            `<${APP_ORIGIN}/?customization=${STUDIO}.${BRANDING}>`,
+          ].join("\n"),
+          allowed_mentions: { parse: [] },
+        },
+      ]);
+    });
+
+    it("says nothing when a claim fails", async () => {
+      const { casualos, worker, craigKey } = setup();
+      const { serviceAccountUserId } = (await register(worker, craigKey)).body;
+      casualos.studios.get(STUDIO)!.delete(serviceAccountUserId);
+      const posts = listen(worker);
+
+      const { claimId } = (
+        await startClaim(worker, "pastor@gracefellowship.org")
+      ).body;
+      const wrong = await completeClaim(worker, claimId, "000000");
+      const failed = await completeClaim(worker, claimId, casualos.LOGIN_CODE);
+
+      expect(wrong.status).toBe(400);
+      expect(failed.status).toBe(502);
+      expect(posts).toEqual([]);
+    });
+
+    it("still hands the sample over when Discord can't be reached or refuses", async () => {
+      const unreachable = setup();
+      await register(unreachable.worker, unreachable.craigKey);
+      unreachable.worker.env.SAMPLE_CLAIMED_WEBHOOK_URL = WEBHOOK;
+      const refused = setup();
+      await register(refused.worker, refused.craigKey);
+      const posts = listen(refused.worker, 500);
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      try {
+        expect(
+          (await claim(unreachable.casualos, unreachable.worker)).status
+        ).toBe(200);
+        expect((await claim(refused.casualos, refused.worker)).status).toBe(
+          200
+        );
+      } finally {
+        errors.mockRestore();
+      }
+      expect(posts).toHaveLength(1);
+      expect(
+        refused.casualos.records.get(STUDIO)!.get(BRANDING)!.data
+      ).not.toHaveProperty("sample");
+    });
+
+    it("only posts to an https address", async () => {
+      const { casualos, worker, craigKey } = setup();
+      await register(worker, craigKey);
+      worker.env.SAMPLE_CLAIMED_WEBHOOK_URL =
+        "http://discord.web.test/api/webhooks/1/token";
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      try {
+        expect((await claim(casualos, worker)).status).toBe(200);
+      } finally {
+        errors.mockRestore();
+      }
+      expect(worker.requests.some((r) => r.host === "discord.web.test")).toBe(
+        false
+      );
+    });
+  });
 });

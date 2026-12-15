@@ -18,6 +18,7 @@ import {
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import { createCasualOSClient, type CasualOSClient } from "./casualos";
 import type { WorkerDeps } from "./deps";
+import { escapeDiscordMarkdown, postToDiscord } from "./discord";
 import { HttpError, readBody, type Caller } from "./http";
 import type { Env } from "./platform";
 import {
@@ -360,8 +361,9 @@ export async function completeSampleClaim(
       "This Bible was already claimed."
     );
   }
+  let branding: Record<string, unknown>;
   try {
-    await handOver(env, deps, sample, userId);
+    branding = await handOver(env, deps, sample, userId);
   } catch (error) {
     await env.DB.prepare(
       `UPDATE samples SET claimed_by = NULL, claimed_at = NULL WHERE studio_id = ?`
@@ -378,6 +380,11 @@ export async function completeSampleClaim(
   await env.DB.prepare(`DELETE FROM sample_claims WHERE studio_id = ?`)
     .bind(sample.studio_id)
     .run();
+  await postToDiscord(
+    deps,
+    env.SAMPLE_CLAIMED_WEBHOOK_URL,
+    claimedMessage(env, sample, branding, claim.email)
+  );
   return {
     userId,
     sessionKey,
@@ -418,14 +425,14 @@ async function openSample(
  * As the studio's service account: makes `userId` an admin, takes the
  * `sample` marking off the branding, and takes the sample's maker off the
  * team. Each step checks first, so a claim that failed halfway can be tried
- * again.
+ * again. Answers the branding as it was before its marking came off.
  */
 async function handOver(
   env: Env,
   deps: WorkerDeps,
   sample: SampleRow,
   userId: string
-) {
+): Promise<Record<string, unknown>> {
   const studioId = sample.studio_id;
   const service = createCasualOSClient(
     env,
@@ -450,7 +457,12 @@ async function handOver(
     );
   }
 
-  await clearSampleMarking(service, studioId, sample.branding_id, deps.now());
+  const branding = await clearSampleMarking(
+    service,
+    studioId,
+    sample.branding_id,
+    deps.now()
+  );
 
   if (
     sample.created_by !== userId &&
@@ -461,6 +473,33 @@ async function handOver(
       "take the sample's maker off the team"
     );
   }
+  return branding;
+}
+
+/** The Discord message for a claimed sample. */
+function claimedMessage(
+  env: Env,
+  sample: SampleRow,
+  branding: Record<string, unknown>,
+  email: string
+): string {
+  const name = typeof branding.name === "string" ? branding.name : "A sample";
+  const preparedFor = isRecord(branding.sample)
+    ? branding.sample.preparedFor
+    : undefined;
+  const link = new URL("/", env.CASUALOS_ORIGIN);
+  link.searchParams.set(
+    "customization",
+    `${sample.studio_id}.${sample.branding_id}`
+  );
+  const lines = [
+    `**${escapeDiscordMarkdown(name)}** was claimed by ${escapeDiscordMarkdown(email)}.`,
+  ];
+  if (typeof preparedFor === "string" && preparedFor !== name) {
+    lines.push(`Prepared for ${escapeDiscordMarkdown(preparedFor)}.`);
+  }
+  lines.push(`<${link.toString()}>`);
+  return lines.join("\n");
 }
 
 async function clearSampleMarking(
@@ -468,7 +507,7 @@ async function clearSampleMarking(
   studioId: string,
   brandingId: string,
   now: number
-) {
+): Promise<Record<string, unknown>> {
   const saved = await service.store.getData(studioId, brandingId);
   if (!saved.success || !isRecord(saved.data)) {
     throw new Error(
@@ -476,7 +515,7 @@ async function clearSampleMarking(
     );
   }
   if (!("sample" in saved.data)) {
-    return;
+    return saved.data;
   }
   const rest: Record<string, unknown> = { ...saved.data, updatedAt: now };
   delete rest.sample;
@@ -489,6 +528,7 @@ async function clearSampleMarking(
   if (!written.success) {
     throw new Error(`The branding couldn't be saved: ${written.errorCode}`);
   }
+  return saved.data;
 }
 
 function expectSuccess(
