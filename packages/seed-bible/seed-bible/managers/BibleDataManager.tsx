@@ -812,8 +812,13 @@ export const BOOK_ID_MAP: Map<string, BookId> = new Map([
  * @param book The name/ID of the book. Whitespace, hyphens, and trailing
  * punctuation are ignored, so "Song of Solomon", "song-of-solomon", and
  * "Gen." all resolve.
+ * @param options.exact Only a book's name, id or listed abbreviation
+ * ("Phil"), not the start of a name ("Genes").
  */
-export function getBookId(book: string): BookId | null {
+export function getBookId(
+  book: string,
+  options: { exact?: boolean } = {}
+): BookId | null {
   const hadSpaces = /\s/.test(book.trim());
   // Strip whitespace/hyphens, then trailing punctuation (e.g. "Gen." → "gen").
   const bookLower = book
@@ -837,7 +842,11 @@ export function getBookId(book: string): BookId | null {
   // ordinary words like "Isaac" / "Judah" / "Jerusalem" to Isaiah / Jude /
   // Jeremiah. Multi-word phrases that aren't numbered — like "Song of Moses"
   // — must match a book name exactly, or not at all.
-  if (bookLower.length >= 3 && (!hadSpaces || /^\d/.test(bookLower))) {
+  if (
+    !options.exact &&
+    bookLower.length >= 3 &&
+    (!hadSpaces || /^\d/.test(bookLower))
+  ) {
     for (const [key, mappedId] of BOOK_ID_MAP) {
       if (key.startsWith(bookLower)) {
         return mappedId;

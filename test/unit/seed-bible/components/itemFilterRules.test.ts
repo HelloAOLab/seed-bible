@@ -121,6 +121,16 @@ describe("content item filters", () => {
     expect(matches(target, { search: "psalm" })).toBe(false);
   });
 
+  it("finds items a feed added under their own source", () => {
+    const fromFeed = item({ origin: { kind: "feed", feedId: "feed-1" } });
+    expect(matches(fromFeed, { sources: new Set(["feed"] as const) })).toBe(
+      true
+    );
+    expect(matches(fromFeed, { sources: new Set(["manual"] as const) })).toBe(
+      false
+    );
+  });
+
   it("widens within a filter and narrows across filters", () => {
     const fromPlaylist = item({
       origin: { kind: "playlist", playlistId: "PL1" },

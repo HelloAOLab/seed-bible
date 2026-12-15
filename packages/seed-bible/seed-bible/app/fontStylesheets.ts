@@ -15,7 +15,7 @@ export const STATIC_FONT_STYLESHEETS = [
   // Only reached when someone picks one of these in the font settings.
   "https://fonts.googleapis.com/css2?family=Roboto&family=Open+Sans&family=Playfair+Display&family=Cormorant+Garamond&display=swap",
   // The playlist editor's; their files are only fetched once it's open.
-  "https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&family=Figtree:wght@400;500;600;700&family=Literata&display=swap",
+  "https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&family=Figtree:wght@400;500;600;700&display=swap",
   ICON_FONT_STYLESHEET,
 ] as const;
 

@@ -23,6 +23,7 @@ import {
   type SandboxPermission,
 } from "../../extensions/protocol";
 import { Button } from "../Button/Button";
+import { formatList } from "../../i18n/I18nContext";
 
 type Translate = ModalContentProps["t"];
 
@@ -436,18 +437,6 @@ function permissionNoun(t: Translate, permission: SandboxPermission): string {
       return t("extension-permission-noun-microphone");
     case "device:camera":
       return t("extension-permission-noun-camera");
-  }
-}
-
-/** "your highlights, your notes and your camera", in the language's own idiom. */
-function formatList(items: string[], language: string): string {
-  try {
-    return new Intl.ListFormat(language, {
-      style: "long",
-      type: "conjunction",
-    }).format(items);
-  } catch {
-    return items.join(", ");
   }
 }
 

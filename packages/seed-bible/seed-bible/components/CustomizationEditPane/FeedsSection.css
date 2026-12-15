@@ -1,0 +1,35 @@
+.sb-ccl-feeds,
+.sb-ccl-feed-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-ccl-feed,
+.sb-ccl-feed-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--sb-font-color), transparent 88%);
+  border-radius: var(--sb-radius-md);
+}
+
+.sb-ccl-feed-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sb-ccl-feed-url {
+  overflow-wrap: anywhere;
+}
+
+.sb-ccl-feed-entries {
+  gap: 0.25rem;
+  padding-inline-start: 1rem;
+  list-style: disc;
+  font-size: var(--sb-font-size-14);
+}

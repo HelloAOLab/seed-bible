@@ -422,6 +422,7 @@ describe("todayPageRedirect", () => {
     ["a static page", "/en/about"],
     ["a shared playlist page", "/en/playlist/owner.playlist_shared"],
     ["a shared-session invite", "/?sessionId=abc"],
+    ["a shared profile", "/?person=abc"],
     ["a legacy ?book= link", "/?book=GEN&chapter=1"],
     ["?today=closed on a bare root", "/?today=closed"],
     ["any other ?today= value", "/?today=maybe"],

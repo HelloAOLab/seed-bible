@@ -4,33 +4,109 @@
 
 ### ✨ Added
 
-- Reply to your own and your friends' notes; replies appear under the note in Discover and in Your content. ([#2169](https://github.com/HelloAOLab/seed-bible/pull/2169))
-  - Replying to a reply quotes that reply, and in the thread it says "Replied to {name}" with a link back to it.
-  - Deleting a note keeps its replies, each saying the note it answered was removed.
-- Videos found in Discover play right beside the passage (above it on an upright phone) instead of in a pop-up. This works the same for Seed Bible's picks, Bible Project, a Custom Branding's content library and extensions' videos; other links still open in a pop-up. ([#2194](https://github.com/HelloAOLab/seed-bible/pull/2194), [#2293](https://github.com/HelloAOLab/seed-bible/pull/2293))
-- Import a YouTube playlist into a Custom Branding's content library, with each video matched to the passage its title names. A chapter-by-chapter series like "Gospel of Mark - Chapter 1", "… Chapter 2" lands one video on each chapter.
-  - You see every video's match before importing; videos with no match are imported for you to add a passage or ask the AI.
-- Add extensions to a Custom Branding from a link, then make each one Available or Auto-installed for everyone using it.
-  - An auto-installed extension from a link still asks each person to approve its permissions before it runs.
-  - Choosing "Not now" stops it asking again until you next visit; installing it from Settings › Extensions asks again.
-  - Removing the link removes its extensions from the Custom Branding.
-- Add your website to a Custom Branding under General, and its logo in the sidebar links there.
-- Give a Custom Branding an About card under General: a short description, up to six links, and an email, phone number and address. Tapping its logo, in the sidebar, above the welcome message, or at the top of the Today screen on a phone, opens the card (a sheet from the bottom on a phone), and it also appears at the top of the About page, which Settings then lists as just "About".
-  - Each link gets an icon from its address: the site's own logo for social media, video and podcast sites (Facebook, Instagram, X, YouTube, Spotify and others, from [Simple Icons](https://simpleicons.org)), and otherwise a giving, calendar, map or podcast icon when the address shows what the link is for, or a plain link icon.
-- See how many people visit your Custom Branding: page views, unique users and average session length over the last 7, 30 or 90 days, with a chart of each day, under Analytics in its editor. Everyone who can edit it can see them.
-- See the extensions you've published to your account under Extensions in Your content, where you can share a link that offers to install one, or unpublish it. ([#2306](https://github.com/HelloAOLab/seed-bible/pull/2306))
-  - Unpublishing stops its link working, so anyone who installed it loses it the next time they open Seed Bible.
-
 ### 🔧 Changed
-
-- A new Custom Branding is ready to share from the start: add people from its People screen without choosing "Share with others" first. Its content library belongs to the group too, so every Manager and Editor can change it.
-- Show an empty Bookmark or Save button with a dashed outline instead of a solid one, so it can't be mistaken for a white bookmark (or a black one in dark mode).
 
 ### 🐛 Fixed
 
-- Adding someone to a Custom Branding now takes their user ID (they can copy it from their Friends screen) instead of their email. Adding by email could give access to a different account with the same email address, so the person you meant to add never saw the Custom Branding.
-
 ### 🗑️ Removed
+
+## v1.23.0 — 2026-12-14
+
+### ✨ Added
+
+- Follow an RSS or Atom feed (a podcast, blog or video channel) from a Custom Branding's content library; new entries are added by themselves about every hour. ([#2311](https://github.com/HelloAOLab/seed-bible/pull/2311))
+  - Each feed can publish new entries straight away when they name a Bible passage, and leave the rest for your review; or leave everything for review.
+  - The library lists its feeds and whether each needs attention. You can change a feed's settings, check it now, or stop following it.
+  - A feed pauses if the person who added it doesn't open Seed Bible for about two weeks.
+- Add office hours and service times (like "Sunday worship, Sundays, 10:30 AM") to a Custom Branding's About card, in the General section of the editor. Readers see them under Hours when they tap the logo and on the About page. ([#2416](https://github.com/HelloAOLab/seed-bible/pull/2416))
+- Open anyone's full profile from their profile card, with a friend's notes, highlights and playlists in one place. ([#2356](https://github.com/HelloAOLab/seed-bible/pull/2356))
+  - A ⋮ menu on a profile shares it as a link or QR code, copies the user ID, or removes a friend.
+  - A friend's notes and highlights from before this version appear once that friend opens Seed Bible again.
+- Open someone's profile card from their name or picture in chat, or from the chat's list of participants. ([#2361](https://github.com/HelloAOLab/seed-bible/pull/2361))
+- Follow another person's place in a shared session with the Follow button in the participant list, so your reader scrolls along with theirs. ([#2158](https://github.com/HelloAOLab/seed-bible/pull/2158))
+  - Scroll away to pause; Resume and Stop sit in the bar above the reader toolbar.
+- Let extensions add their own results to search, shown under headings beside books and verses in the reader's search and on the Today screen. ([#2334](https://github.com/HelloAOLab/seed-bible/pull/2334))
+  - On desktop, people, places, videos and other content show three to a row.
+- Show the app's build number in the Settings version label in the iOS and Android apps, like "v1.22.0 · build 42 · abc1234". ([#2329](https://github.com/HelloAOLab/seed-bible/pull/2329))
+
+### 🔧 Changed
+
+- Open the extension documentation from the Extensions page's Docs button, instead of the main Seed Bible docs. ([#2408](https://github.com/HelloAOLab/seed-bible/pull/2408))
+- Widen the Extensions page search box to fill the row up to the action buttons. ([#2409](https://github.com/HelloAOLab/seed-bible/pull/2409))
+- Use a Custom Branding's fonts and shadow color in the playlist editor, instead of the editor's own fixed ones. ([#2343](https://github.com/HelloAOLab/seed-bible/pull/2343))
+- Quote Seed Bible's default translation for the reader's language from the MCP server's text tools, instead of always the BSB. ([#2353](https://github.com/HelloAOLab/seed-bible/pull/2353))
+- Make Seed Bible links from the MCP server open the exact verses and leave the translation to the reader, with settings for language, theme, text size, shared sessions, extensions and embedding. ([#2358](https://github.com/HelloAOLab/seed-bible/pull/2358))
+- Let the MCP server change many content library items in one call, and still publish or remove the ones that succeeded when others in the batch fail. ([#2342](https://github.com/HelloAOLab/seed-bible/pull/2342))
+
+### 🐛 Fixed
+
+- Fix sandboxed extensions' web workers and `public/` files failing to load, by building them into the extension's single module. ([#2223](https://github.com/HelloAOLab/seed-bible/pull/2223))
+- Add space between a note's outline and the verse number it marks, so it no longer touches the text. ([#2253](https://github.com/HelloAOLab/seed-bible/pull/2253))
+- Ask signed-out readers to sign in when they start a shared reading plan, instead of nothing happening. ([#2221](https://github.com/HelloAOLab/seed-bible/pull/2221))
+- Stop the desktop reader jumping left as the sidebar collapses while the page loads. ([#2331](https://github.com/HelloAOLab/seed-bible/pull/2331))
+- Fix stray braces and unfilled placeholders, like "{ 30 12 }", in counters and messages in 28 languages. ([#2328](https://github.com/HelloAOLab/seed-bible/pull/2328))
+- Fix pages sometimes taking several seconds to load while the server refreshed its cache. ([#2320](https://github.com/HelloAOLab/seed-bible/pull/2320))
+- Stop reading history piling up while a tab is offline, which could crash the server when the tab reconnected. ([#2423](https://github.com/HelloAOLab/seed-bible/pull/2423))
+- Fix the MCP server misreading or refusing common references, such as "Hebrews 11:1", "Ps 23" and "Romans 8:38-9:2". ([#2344](https://github.com/HelloAOLab/seed-bible/pull/2344))
+
+## v1.22.0 — 2026-12-07
+
+### ✨ Added
+
+- Reply to your own and your friends' notes; replies appear under the note in Discover and in Your content. ([#2169](https://github.com/HelloAOLab/seed-bible/pull/2169))
+  - Replying to a reply quotes that reply, and in the thread it says "Replied to {name}" with a link back to it.
+  - Deleting a note keeps its replies, each saying the note it answered was removed.
+- Play videos found in Discover right beside the passage (above it on an upright phone) instead of in a pop-up. ([#2194](https://github.com/HelloAOLab/seed-bible/pull/2194), [#2293](https://github.com/HelloAOLab/seed-bible/pull/2293))
+  - This works the same for Seed Bible's picks, Bible Project, a Custom Branding's content library and extensions' videos; other links still open in a pop-up.
+- Save playlists into your Saves folders with the star on a playlist's page or beside its steps while it plays; saved playlists are listed in Saves and in Your content. ([#2282](https://github.com/HelloAOLab/seed-bible/pull/2282))
+  - Share while a playlist plays links to the step you're on instead of the chapter.
+  - Opening a playlist from your history goes to its page, where Continue Reading picks up where you left off.
+- Compare more than two passages side by side in a playlist's compare step. ([#2274](https://github.com/HelloAOLab/seed-bible/pull/2274))
+- Read the Bible with the keyboard: the chapter is one Tab stop, the Up and Down arrows move between verses, and Enter or Space selects a verse and opens its toolbar. ([#2249](https://github.com/HelloAOLab/seed-bible/pull/2249))
+  - Shift+Up and Shift+Down select several verses at once.
+  - Escape closes the verse toolbar and returns the keyboard to that verse, so the arrow keys carry on from there.
+- Add a Word Study extension: select a verse to see the Hebrew or Greek words behind it, with Strong's numbers, grammar and a short gloss, and tap a word for its lexicon entry. ([#2171](https://github.com/HelloAOLab/seed-bible/pull/2171))
+- Ask for a display name the first time you sign in; people without one are named after their avatar, like "Red Tree (Anonymous)", instead of "User 2a3f34d6". ([#2192](https://github.com/HelloAOLab/seed-bible/pull/2192))
+  - Your Friends screen shows your user ID, with a button to copy it.
+- Show an animated Seed Bible logo above the Today welcome message for guests, or the Custom Branding's logo when it has one. ([#2301](https://github.com/HelloAOLab/seed-bible/pull/2301))
+- Import a YouTube playlist into a Custom Branding's content library, with each video matched to the passage its title names. ([#2287](https://github.com/HelloAOLab/seed-bible/pull/2287))
+  - A chapter-by-chapter series like "Gospel of Mark - Chapter 1", "… Chapter 2" lands one video on each chapter.
+  - You see every video's match before importing; videos with no match are imported for you to add a passage or ask the AI.
+- Sort, search and filter a Custom Branding's content library, now shown as a table, and change several items at once. ([#2309](https://github.com/HelloAOLab/seed-bible/pull/2309))
+- Add extensions to a Custom Branding from a link, then make each one Available or Auto-installed for everyone using it. ([#2295](https://github.com/HelloAOLab/seed-bible/pull/2295))
+  - An auto-installed extension from a link still asks each person to approve its permissions before it runs.
+  - Choosing "Not now" stops it asking again until you next visit; installing it from Settings › Extensions asks again.
+  - Removing the link removes its extensions from the Custom Branding.
+- Add your website to a Custom Branding under General, and its logo in the sidebar links there. ([#2313](https://github.com/HelloAOLab/seed-bible/pull/2313))
+- Give a Custom Branding an About card under General, with a short description, up to six links, and an email, phone number and address. ([#2313](https://github.com/HelloAOLab/seed-bible/pull/2313))
+  - Tapping its logo in the sidebar, above the welcome message, or at the top of the Today screen on a phone opens the card.
+  - The card also tops the About page, which Settings then lists as just "About".
+  - Each link gets an icon from its address, such as the site's own logo for social media, video and podcast sites.
+- See how many people visit your Custom Branding under Analytics in its editor: page views, unique users and average session length over the last 7, 30 or 90 days. ([#2300](https://github.com/HelloAOLab/seed-bible/pull/2300))
+  - Everyone who can edit the Custom Branding can see them.
+- See the extensions you've published to your account under Extensions in Your content, where you can share a link that offers to install one, or unpublish it. ([#2306](https://github.com/HelloAOLab/seed-bible/pull/2306))
+  - Unpublishing stops its link working, so anyone who installed it loses it the next time they open Seed Bible.
+- Extensions can add their own results to search. A Discover provider can now answer what the reader types as well as the chapter they're reading, with anything it could show in Discover (content, people, videos, websites, cross references, study notes) plus verses and books. Results from every source appear together in the reader's search and on the Today screen, grouped under headings, with books and verses first.
+
+### 🔧 Changed
+
+- Use bookmarks while signed out instead of being asked to sign in; they're kept on the device, and signing in offers to add them to your account. ([#2312](https://github.com/HelloAOLab/seed-bible/pull/2312))
+- Show a small star after a sidebar tab's translation when its chapter is saved, instead of a save button; on desktop, a tab's options button shows only when it's selected or under the pointer. ([#2220](https://github.com/HelloAOLab/seed-bible/pull/2220))
+- Name the tool the AI used in a chat, and open a list of them from "used {N} tools", instead of only counting them. ([#2225](https://github.com/HelloAOLab/seed-bible/pull/2225))
+- Filter Your content from a dropdown instead of a row of chips. ([#2273](https://github.com/HelloAOLab/seed-bible/pull/2273))
+- Give the highlight on a verse's notes in Discover some room around them, and hold it a moment before it fades. ([#2285](https://github.com/HelloAOLab/seed-bible/pull/2285))
+- Open the Custom Branding editor as a full-screen page with a list of sections, instead of a side pane. ([#2297](https://github.com/HelloAOLab/seed-bible/pull/2297))
+- Share a new Custom Branding by adding people from its People screen, without choosing "Share with others" first. ([#2308](https://github.com/HelloAOLab/seed-bible/pull/2308))
+  - Its content library belongs to the group too, so every Manager and Editor can change it.
+- Start a new Custom Branding with the Audio Reader auto-installed and the example extension hidden. ([#2298](https://github.com/HelloAOLab/seed-bible/pull/2298))
+
+### 🐛 Fixed
+
+- Add people to a Custom Branding by their user ID, which they can copy from their Friends screen, instead of their email, which could reach a different account with the same address. ([#2316](https://github.com/HelloAOLab/seed-bible/pull/2316))
+- Fix a note you were writing being lost without warning when clicking an annotated verse number switched Discover to its notes; you're now asked whether to discard it. ([#2177](https://github.com/HelloAOLab/seed-bible/pull/2177))
+- Fix Tab stopping on reader controls hidden behind the Welcome screen and inside the closed book picker. ([#2252](https://github.com/HelloAOLab/seed-bible/pull/2252))
+- Fix Tab going through all seven formatting buttons in the note editor before reaching the text. ([#2248](https://github.com/HelloAOLab/seed-bible/pull/2248))
+- Fix a Custom Branding's logo in the sidebar showing only its top-left corner. ([#2307](https://github.com/HelloAOLab/seed-bible/pull/2307))
 
 ## v1.21.0 — 2026-11-30
 
