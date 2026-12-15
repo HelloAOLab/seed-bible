@@ -3915,8 +3915,8 @@ export function createSeedBibleState(
   // or bookmarks. Each saves on the device and closes its editor right away, so
   // without this a refusal would only ever appear in the console — the change
   // would look saved. Counted per refusal, so the same note refused twice is
-  // reported twice. Server errors aren't reported: those changes stay queued
-  // and are sent later.
+  // reported twice. Server errors get the single "couldn't reach" message
+  // below instead: those changes stay queued and are sent later.
   const toastOnRefusal = (
     refusals: ReadonlySignal<number>,
     message: () => string
