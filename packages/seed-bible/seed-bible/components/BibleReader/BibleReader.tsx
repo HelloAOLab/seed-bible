@@ -4382,6 +4382,58 @@ export function BibleReader(props: BibleReaderProps) {
       if (reading !== tappedIn) reading.selectFootnote(null);
     }
   };
+  // A sheet on a phone, a centered dialog otherwise.
+  const renderOpenFootnote = () => {
+    if (!scriptureElements.showFootnotes || !openFootnote) return null;
+    const { chapter, verse, note } = openFootnote;
+    const title = `${chapter.book.name} ${chapter.chapter.number}${
+      verse ? ":" + verse.number : ""
+    }`;
+    // Rendered outside the reader, so it brings the reader's text size.
+    const className = `sb-footnote-dialog ${readerFontSizeClass}`;
+    const closeLabel = t("close-footnote", { defaultValue: "Close footnote" });
+    // From the passage it belongs to, which in a compare step can be the
+    // second one, in another translation.
+    const body = (
+      <div dir={chapter.translation.textDirection ?? "auto"}>
+        <VerseReferenceText
+          text={note.text}
+          books={translationBooks.value?.books}
+          onReferenceClick={(ref) => {
+            closeFootnote();
+            void state?.app.openVerseReference(ref);
+          }}
+        />
+      </div>
+    );
+    if (!isCompactReader) {
+      return (
+        <Dialog
+          className={className}
+          title={title}
+          closeLabel={closeLabel}
+          onClose={closeFootnote}
+        >
+          {body}
+        </Dialog>
+      );
+    }
+    return (
+      <BottomSheet
+        className={className}
+        label={title}
+        title={title}
+        closeLabel={closeLabel}
+        sheetRef={setFootnoteSheetEl}
+        onCloseStart={() => {
+          footnoteSheetSlide.current = { tappedIn: null };
+        }}
+        onClose={finishClosingFootnoteSheet}
+      >
+        {body}
+      </BottomSheet>
+    );
+  };
 
   const renderMainContent = () =>
     comparePage ? (
@@ -5088,56 +5140,7 @@ export function BibleReader(props: BibleReaderProps) {
         </Fragment>
       )}
 
-      {scriptureElements.showFootnotes &&
-        openFootnote &&
-        (() => {
-          const title = `${openFootnote.chapter.book.name} ${
-            openFootnote.chapter.chapter.number
-          }${openFootnote.verse ? ":" + openFootnote.verse.number : ""}`;
-          // Rendered outside the reader, so it brings the reader's text size.
-          const className = `sb-footnote-dialog ${readerFontSizeClass}`;
-          const closeLabel = t("close-footnote", {
-            defaultValue: "Close footnote",
-          });
-          // From the passage it belongs to, which in a compare step can be
-          // the second one, in another translation.
-          const body = (
-            <div dir={openFootnote.chapter.translation.textDirection ?? "auto"}>
-              <VerseReferenceText
-                text={openFootnote.note.text}
-                books={translationBooks.value?.books}
-                onReferenceClick={(ref) => {
-                  closeFootnote();
-                  void state?.app.openVerseReference(ref);
-                }}
-              />
-            </div>
-          );
-          return isCompactReader ? (
-            <BottomSheet
-              className={className}
-              label={title}
-              title={title}
-              closeLabel={closeLabel}
-              sheetRef={setFootnoteSheetEl}
-              onCloseStart={() => {
-                footnoteSheetSlide.current = { tappedIn: null };
-              }}
-              onClose={finishClosingFootnoteSheet}
-            >
-              {body}
-            </BottomSheet>
-          ) : (
-            <Dialog
-              className={className}
-              title={title}
-              closeLabel={closeLabel}
-              onClose={closeFootnote}
-            >
-              {body}
-            </Dialog>
-          );
-        })()}
+      {renderOpenFootnote()}
     </div>
   );
 }
