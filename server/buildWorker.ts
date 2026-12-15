@@ -25,7 +25,13 @@ export type RenderFn = (opts: {
   };
   html: string;
 }) => Promise<
-  | { html: string; notFound?: true; timings?: RenderTiming[] }
+  | {
+      html: string;
+      notFound?: true;
+      timings?: RenderTiming[];
+      /** Extra response headers the page asks for. */
+      headers?: Record<string, string>;
+    }
   | { redirectTo: string; redirectStatus?: number; vary?: string }
   | string
 >;

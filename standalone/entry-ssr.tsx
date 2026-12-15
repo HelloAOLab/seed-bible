@@ -588,10 +588,13 @@ export function todayPageRedirect(
  * meta block below quote the chapter — remove it and every chapter page falls
  * back to a generic description.
  */
-export async function render(
-  options: RenderOptions
-): Promise<
-  | { html: string; notFound?: true; timings?: RenderTiming[] }
+export async function render(options: RenderOptions): Promise<
+  | {
+      html: string;
+      notFound?: true;
+      timings?: RenderTiming[];
+      headers?: Record<string, string>;
+    }
   | { redirectTo: string; redirectStatus?: number; vary?: string }
   | string
 > {
@@ -703,7 +706,11 @@ async function renderState(
   href: string,
   notFound: boolean,
   timer: RenderTimer
-): Promise<{ html: string; notFound?: true }> {
+): Promise<{
+  html: string;
+  notFound?: true;
+  headers?: Record<string, string>;
+}> {
   // Block until the detected language's translations are loaded so the
   // server-rendered HTML (and og:locale meta below) is in the right language
   // rather than the bundled "en" fallback. Also block on the initial tab's
@@ -937,5 +944,16 @@ async function renderState(
       baseHtml
     ),
     ...(notFound || sharedPageNotFound ? { notFound: true as const } : {}),
+    ...(state.app.isSamplePage.value ? { headers: SAMPLE_PAGE_HEADERS } : {}),
   };
 }
+
+/**
+ * A sample branding's page stays out of search results, and links clicked
+ * from it don't tell other sites where the visitor came from, which would
+ * leak the sample's private link.
+ */
+export const SAMPLE_PAGE_HEADERS: Readonly<Record<string, string>> = {
+  "x-robots-tag": "noindex, nofollow",
+  "referrer-policy": "no-referrer",
+};

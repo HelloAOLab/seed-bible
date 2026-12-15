@@ -293,6 +293,15 @@ function serverTimingHeader(req: IncomingMessage): string | undefined {
   return entries.length > 0 ? entries.join(", ") : undefined;
 }
 
+/** The extra headers a rendered page asks for, if any. */
+function pageHeaders(
+  result: Awaited<ReturnType<RenderFn>>
+): Record<string, string> {
+  return typeof result === "object" && "headers" in result && result.headers
+    ? result.headers
+    : {};
+}
+
 /**
  * Writes an HTML response, gzip-compressing it when the client supports it
  * and the body is large enough for compression to be worthwhile. Compression
@@ -607,6 +616,7 @@ export async function renderAndRespond(
   // The HTML is per-build and cheap to regenerate; let the CDN cache it
   // briefly but always revalidate so a pointer flip is picked up fast.
   sendHtml(req, res, notFound ? 404 : 200, html, {
+    ...pageHeaders(result),
     "cache-control": "public, max-age=0, must-revalidate",
   });
 }
@@ -1229,7 +1239,7 @@ async function startDevServer(): Promise<void> {
       const html = typeof result === "string" ? result : result.html;
 
       // 5. Send the rendered HTML back.
-      sendHtml(req, res, notFound ? 404 : 200, html);
+      sendHtml(req, res, notFound ? 404 : 200, html, pageHeaders(result));
     } catch (e) {
       if (e instanceof Error) {
         // Let Vite fix the stack trace so it maps back to the actual source.
