@@ -4,6 +4,11 @@
 
 ### ✨ Added
 
+- Lay out the Today screen for a Custom Branding: a new Today screen section in the editor shows the real Today screen, where each section can be picked, dragged into place, hidden or removed. The church's own sections sit together in a group, which can be dragged around the built-in sections as a whole.
+  - Add the church's own sections: an announcement (with an optional button and the days it shows), recent sermons and videos from the content library, and a featured reading plan with each person's progress.
+  - The church's sections sit together under a heading ("From {name}" unless you write one), which visitors can fold away; visitors can also dismiss an announcement.
+  - First-time visitors see the church's sections under the Welcome screen.
+ 
 ### 🔧 Changed
 
 ### 🐛 Fixed
