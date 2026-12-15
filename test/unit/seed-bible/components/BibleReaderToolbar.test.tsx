@@ -802,6 +802,7 @@ describe("BibleReaderToolbar — clearing highlights", () => {
       connectedUsers: signal([]),
       currentUser: signal(null),
       isAwayFromGroup: signal(false),
+      follow: signal(null),
       incomingComeBackRequest: signal(null),
       audioOffer: signal(null),
       leadsSharedAudio: signal(false),
@@ -2784,6 +2785,29 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
 
     expect(saveTrigger()!.getAttribute("aria-label")).toBe("Edit save");
     expect(saveTrigger()!.getAttribute("aria-pressed")).toBeNull();
+  });
+
+  // A dashed star means "not saved yet", the same as the reader's empty
+  // bookmark and save buttons.
+  const starDashes = () =>
+    saveTrigger()!.querySelector("svg")!.getAttribute("stroke-dasharray");
+
+  it("dashes its star while the verses aren't saved", async () => {
+    await renderSheet();
+    expect(starDashes()).not.toBeNull();
+  });
+
+  it("draws a solid star once the verses are saved", async () => {
+    vi.spyOn(state.saves, "getSaveForLocation").mockReturnValue({
+      id: "save-1",
+      translationId: "BSB",
+      bookId: "GEN",
+      chapterNumber: 1,
+      createdAt: 1,
+      categories: ["My Saves"],
+    });
+    await renderSheet();
+    expect(starDashes()).toBeNull();
   });
 
   it("hides the swipe hint once the extra actions are gone", async () => {
@@ -6539,6 +6563,7 @@ describe("BibleReaderToolbar — answers to a playing question in a shared sessi
         setQuestionAnswer: vi.fn(),
         // With the group, so its bar stays out of the way.
         isAwayFromGroup: signal(false),
+        follow: signal(null),
         incomingComeBackRequest: signal(null),
         audioOffer: signal(null),
         leadsSharedAudio: signal(false),
@@ -6638,6 +6663,7 @@ describe("BibleReaderToolbar — away from the session group", () => {
       offeredAudio = false,
       leadingAudio = false,
       listening = null as "with-group" | "on-own" | null,
+      following = null as "active" | "paused" | null,
     } = {}
   ) {
     window.innerWidth = viewportWidth;
@@ -6667,6 +6693,20 @@ describe("BibleReaderToolbar — away from the session group", () => {
     });
     const dismissComeBackRequest = vi.fn(() => {
       incomingComeBackRequest.value = null;
+    });
+    const follow = signal<{
+      connectionId: string;
+      status: "active" | "paused";
+    } | null>(
+      following ? { connectionId: "conn-host", status: following } : null
+    );
+    const stopFollowing = vi.fn(() => {
+      follow.value = null;
+    });
+    const resumeFollowing = vi.fn(() => {
+      if (follow.value) {
+        follow.value = { ...follow.value, status: "active" };
+      }
     });
     const audioOffer = signal(
       offeredAudio
@@ -6756,6 +6796,9 @@ describe("BibleReaderToolbar — away from the session group", () => {
       rejoinGroup,
       incomingComeBackRequest,
       dismissComeBackRequest,
+      follow,
+      stopFollowing,
+      resumeFollowing,
       audioOffer,
       listenAlong,
       dismissAudioOffer,
@@ -6783,6 +6826,8 @@ describe("BibleReaderToolbar — away from the session group", () => {
       state,
       rejoinGroup,
       dismissComeBackRequest,
+      stopFollowing,
+      resumeFollowing,
       listenAlong,
       dismissAudioOffer,
       audioListeners,
@@ -6984,6 +7029,62 @@ describe("BibleReaderToolbar — away from the session group", () => {
     expect(groupBar()!.textContent).toContain(
       "Listening to Exodus 2 with the group"
     );
+  });
+
+  it("shows who the reader follows in the toolbar on mobile and stops following", async () => {
+    const { stopFollowing } = await renderInSession(
+      MOBILE_VIEWPORT_WIDTH,
+      false,
+      { following: "active" }
+    );
+
+    const bar = groupBar()!;
+    expect(bar.parentElement?.classList).toContain("sb-reader-floating-nav");
+    expect(bar.textContent).toContain("Following Grace");
+    // No floating note hovering above the toolbar any more.
+    expect(document.querySelector(".sb-follow-note")).toBeNull();
+
+    const stop = bar.querySelector<HTMLButtonElement>(
+      'button[aria-label="Stop following Grace"]'
+    )!;
+    await act(async () => {
+      stop.click();
+    });
+
+    expect(stopFollowing).toHaveBeenCalledTimes(1);
+    expect(groupBar()).toBeNull();
+  });
+
+  it("puts following ahead of the way back to the group on desktop", async () => {
+    await renderInSession(1200, true, { following: "active" });
+
+    const bar = groupBar()!;
+    const toolbar = bar.parentElement!;
+    expect(toolbar.classList).toContain("sb-reader-toolbar-has-group-bar");
+    expect(bar.textContent).toContain("Following Grace");
+    expect(bar.textContent).not.toContain("Group is on");
+  });
+
+  it("offers to resume or stop after the reader scrolls away from who they follow", async () => {
+    const { resumeFollowing, stopFollowing } = await renderInSession(
+      1200,
+      false,
+      { following: "paused" }
+    );
+
+    expect(groupBar()!.textContent).toContain("Paused following");
+    expect(groupBar()!.textContent).toContain("Grace");
+    const resume = groupBar()!.querySelector<HTMLButtonElement>(
+      'button[aria-label="Resume following Grace"]'
+    )!;
+    await act(async () => {
+      resume.click();
+    });
+
+    expect(resumeFollowing).toHaveBeenCalledTimes(1);
+    expect(groupBar()!.textContent).toContain("Following Grace");
+    expect(groupBar()!.textContent).not.toContain("Paused");
+    expect(stopFollowing).not.toHaveBeenCalled();
   });
 
   it("shows nothing while the reader is with the group", async () => {

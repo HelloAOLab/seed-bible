@@ -2355,6 +2355,8 @@ export function createPlaylistManager(
     loadedAtMs: number | null;
     /** The last read failed, so coming back to it reads again right away. */
     loadFailed: boolean;
+    /** True once the first read has finished, whether or not it worked. */
+    firstReadDone: Signal<boolean>;
   };
   const friendFreshness = createFriendContentFreshness(options.friendReads);
   const userPlaylistEntries = new Map<string, UserPlaylistsEntry>();
@@ -2376,6 +2378,7 @@ export function createPlaylistManager(
         load: null,
         loadedAtMs: null,
         loadFailed: false,
+        firstReadDone: signal(false),
       };
       entry = created;
       userPlaylistEntries.set(userId, entry);
@@ -2400,6 +2403,7 @@ export function createPlaylistManager(
       entry.loadedAtMs = Date.now();
       entry.loadFailed = false;
       entry.settled = true;
+      entry.firstReadDone.value = true;
     } catch (error) {
       if (!(error instanceof SkippedFriendRead)) {
         console.error(`Failed to load playlists for ${userId}:`, error);
@@ -2411,6 +2415,7 @@ export function createPlaylistManager(
           entry.data.value = [];
         }
         entry.settled = true;
+        entry.firstReadDone.value = true;
       }
     }
   };
@@ -2478,6 +2483,14 @@ export function createPlaylistManager(
 
     return view;
   };
+
+  /**
+   * Whether `getUserPlaylists(userId)` has finished its first read, so an
+   * empty list means they have none rather than that it's still loading.
+   * Doesn't start a read itself.
+   */
+  const hasReadUserPlaylists = (userId: string): ReadonlySignal<boolean> =>
+    getOrCreateUserPlaylistsEntry(userId).firstReadDone;
 
   /**
    * Loads a single playlist by its `{recordName, id}` locator. Used to open a
@@ -4955,6 +4968,7 @@ export function createPlaylistManager(
     backFromPlaylistPage,
     listPlaylists,
     getUserPlaylists,
+    hasReadUserPlaylists,
     loadPlaylist,
     userPlaylists,
     userPlaylistHistory,

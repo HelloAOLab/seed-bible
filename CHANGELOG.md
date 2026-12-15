@@ -4,16 +4,55 @@
 
 ### ✨ Added
 
-- Follow an RSS or Atom feed (a podcast, blog or video channel) from a Custom Branding's content library. New entries are added by themselves, checked about every hour.
-  - Each feed can publish new entries straight away when they name a Bible passage, and leave the rest for your review; or leave everything for review.
-  - The library lists its feeds, with when each was last checked, what it last added, and whether it needs attention. You can change a feed's settings, check it now, or stop following it.
-  - A feed is checked with the sign-in of the person who added it, and pauses if they don't open Seed Bible for about two weeks.
+- Lay out the Today screen for a Custom Branding: a new Today screen section in the editor shows the real Today screen, where each section can be picked, dragged into place, hidden or removed. The church's own sections sit together in a group, which can be dragged around the built-in sections as a whole.
+  - Add the church's own sections: an announcement (with an optional button and the days it shows), recent sermons and videos from the content library, and a featured reading plan with each person's progress.
+  - The church's sections sit together under a heading ("From {name}" unless you write one), which visitors can fold away; visitors can also dismiss an announcement.
+  - First-time visitors see the church's sections under the Welcome screen.
 
 ### 🔧 Changed
 
 ### 🐛 Fixed
 
 ### 🗑️ Removed
+
+## v1.23.0 — 2026-12-14
+
+### ✨ Added
+
+- Follow an RSS or Atom feed (a podcast, blog or video channel) from a Custom Branding's content library; new entries are added by themselves about every hour. ([#2311](https://github.com/HelloAOLab/seed-bible/pull/2311))
+  - Each feed can publish new entries straight away when they name a Bible passage, and leave the rest for your review; or leave everything for review.
+  - The library lists its feeds and whether each needs attention. You can change a feed's settings, check it now, or stop following it.
+  - A feed pauses if the person who added it doesn't open Seed Bible for about two weeks.
+- Add office hours and service times (like "Sunday worship, Sundays, 10:30 AM") to a Custom Branding's About card, in the General section of the editor. Readers see them under Hours when they tap the logo and on the About page. ([#2416](https://github.com/HelloAOLab/seed-bible/pull/2416))
+- Open anyone's full profile from their profile card, with a friend's notes, highlights and playlists in one place. ([#2356](https://github.com/HelloAOLab/seed-bible/pull/2356))
+  - A ⋮ menu on a profile shares it as a link or QR code, copies the user ID, or removes a friend.
+  - A friend's notes and highlights from before this version appear once that friend opens Seed Bible again.
+- Open someone's profile card from their name or picture in chat, or from the chat's list of participants. ([#2361](https://github.com/HelloAOLab/seed-bible/pull/2361))
+- Follow another person's place in a shared session with the Follow button in the participant list, so your reader scrolls along with theirs. ([#2158](https://github.com/HelloAOLab/seed-bible/pull/2158))
+  - Scroll away to pause; Resume and Stop sit in the bar above the reader toolbar.
+- Let extensions add their own results to search, shown under headings beside books and verses in the reader's search and on the Today screen. ([#2334](https://github.com/HelloAOLab/seed-bible/pull/2334))
+  - On desktop, people, places, videos and other content show three to a row.
+- Show the app's build number in the Settings version label in the iOS and Android apps, like "v1.22.0 · build 42 · abc1234". ([#2329](https://github.com/HelloAOLab/seed-bible/pull/2329))
+
+### 🔧 Changed
+
+- Open the extension documentation from the Extensions page's Docs button, instead of the main Seed Bible docs. ([#2408](https://github.com/HelloAOLab/seed-bible/pull/2408))
+- Widen the Extensions page search box to fill the row up to the action buttons. ([#2409](https://github.com/HelloAOLab/seed-bible/pull/2409))
+- Use a Custom Branding's fonts and shadow color in the playlist editor, instead of the editor's own fixed ones. ([#2343](https://github.com/HelloAOLab/seed-bible/pull/2343))
+- Quote Seed Bible's default translation for the reader's language from the MCP server's text tools, instead of always the BSB. ([#2353](https://github.com/HelloAOLab/seed-bible/pull/2353))
+- Make Seed Bible links from the MCP server open the exact verses and leave the translation to the reader, with settings for language, theme, text size, shared sessions, extensions and embedding. ([#2358](https://github.com/HelloAOLab/seed-bible/pull/2358))
+- Let the MCP server change many content library items in one call, and still publish or remove the ones that succeeded when others in the batch fail. ([#2342](https://github.com/HelloAOLab/seed-bible/pull/2342))
+
+### 🐛 Fixed
+
+- Fix sandboxed extensions' web workers and `public/` files failing to load, by building them into the extension's single module. ([#2223](https://github.com/HelloAOLab/seed-bible/pull/2223))
+- Add space between a note's outline and the verse number it marks, so it no longer touches the text. ([#2253](https://github.com/HelloAOLab/seed-bible/pull/2253))
+- Ask signed-out readers to sign in when they start a shared reading plan, instead of nothing happening. ([#2221](https://github.com/HelloAOLab/seed-bible/pull/2221))
+- Stop the desktop reader jumping left as the sidebar collapses while the page loads. ([#2331](https://github.com/HelloAOLab/seed-bible/pull/2331))
+- Fix stray braces and unfilled placeholders, like "{ 30 12 }", in counters and messages in 28 languages. ([#2328](https://github.com/HelloAOLab/seed-bible/pull/2328))
+- Fix pages sometimes taking several seconds to load while the server refreshed its cache. ([#2320](https://github.com/HelloAOLab/seed-bible/pull/2320))
+- Stop reading history piling up while a tab is offline, which could crash the server when the tab reconnected. ([#2423](https://github.com/HelloAOLab/seed-bible/pull/2423))
+- Fix the MCP server misreading or refusing common references, such as "Hebrews 11:1", "Ps 23" and "Romans 8:38-9:2". ([#2344](https://github.com/HelloAOLab/seed-bible/pull/2344))
 
 ## v1.22.0 — 2026-12-07
 
@@ -52,6 +91,7 @@
   - Everyone who can edit the Custom Branding can see them.
 - See the extensions you've published to your account under Extensions in Your content, where you can share a link that offers to install one, or unpublish it. ([#2306](https://github.com/HelloAOLab/seed-bible/pull/2306))
   - Unpublishing stops its link working, so anyone who installed it loses it the next time they open Seed Bible.
+- Extensions can add their own results to search. A Discover provider can now answer what the reader types as well as the chapter they're reading, with anything it could show in Discover (content, people, videos, websites, cross references, study notes) plus verses and books. Results from every source appear together in the reader's search and on the Today screen, grouped under headings, with books and verses first.
 
 ### 🔧 Changed
 
