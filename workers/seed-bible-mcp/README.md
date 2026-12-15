@@ -18,9 +18,10 @@ Without a translation, the text tools (`getBibleReference`, `fetchVerse`, and `g
 A second endpoint, `/account/mcp`, signs people in with their [Seed Bible](https://seedbible.org) account and adds tools for managing their [Custom Brandings](https://bible.helloao.org/docs/seed-bible/use-cases.html#give-your-ministry-or-church-its-own-bible) (a ministry's own Seed Bible, with its name, logo, colors, fonts, and default translation). It has every Bible tool above as well, plus:
 
 - `getSeedBibleAccount`: shows which account the connection is signed in as.
-- `listCustomBrandings`: lists the brandings the person made and the ones shared with them (through a studio), with their share links.
+- `listCustomBrandings` (with `kind` to list only samples or only the rest): lists the brandings the person made and the ones shared with them (through a studio), with their share links.
 - `getCustomBranding`: shows one branding's name, logo, icons, default translation, themes (with the colors, fonts, and highlight colors each sets and which are the Light, Dark, and fallback defaults), and extension settings.
-- `createCustomBranding`: makes a new branding, in its own studio as the app does.
+- `createCustomBranding`: makes a new branding, in its own studio as the app does. With `kind: "sample"`, `preparedFor` and `domain` it's a sample prepared for a ministry: the content import worker makes the studio's service account an admin, and the result has a `claimLink` (the branding's link with `&claim=1`). Someone who signs in with an address at `domain` can claim it, becoming its Manager while its maker is taken off the team. Samples need `CONTENT_IMPORT_URL`, and service accounts set up on that worker.
+- `deleteCustomBranding`: deletes a sample nobody has claimed. It refuses without `confirm: true`. The server answers each request with plain JSON (`enableJsonResponse`), so it can't ask the client to confirm through elicitation in the middle of a call.
 - `updateCustomBranding`: changes its name and default translation.
 - `setCustomBrandingLogo`: uploads a logo (PNG, JPEG, WebP, GIF, or SVG, up to 5 MB) from a public URL or base64, or removes it. Without `themeId` it's the branding's default logo; with one it's that theme's own logo, shown instead of the default while the theme is on (for example a white logo for a dark theme).
 - `setCustomBrandingIcon`: replaces a navigation icon (`books`, `search`, `today`, `share`, `chat`, `discover`) with an SVG, or restores the app's own.

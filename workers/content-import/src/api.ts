@@ -39,6 +39,12 @@ import {
 } from "./serviceAccounts";
 import { sessionKeyFingerprint, sessionKeyUserId } from "./sessionKeys";
 import { lookUpPlaylist } from "./youtube";
+import {
+  completeSampleClaim,
+  forgetSample,
+  registerSample,
+  startSampleClaim,
+} from "./samples";
 import { routeFeeds } from "./feeds/feeds";
 
 /** How long a checked session key is trusted before asking CasualOS again. */
@@ -59,7 +65,7 @@ function corsHeaders(origin: string | null): Record<string, string> {
   return origin
     ? {
         "Access-Control-Allow-Origin": origin,
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
         "Access-Control-Allow-Headers": "Authorization, Content-Type",
         "Access-Control-Max-Age": "86400",
         Vary: "Origin",
@@ -242,6 +248,24 @@ async function route(
 ): Promise<{ body: unknown; status: number }> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "");
+
+  // Claiming a sample is done signed out: the claim signs the person in.
+  if (request.method === "POST" && path === "/samples/claims") {
+    return { body: await startSampleClaim(request, env, deps), status: 201 };
+  }
+  const claimMatch = path.match(/^\/samples\/claims\/([^/]+)\/complete$/);
+  if (request.method === "POST" && claimMatch) {
+    return {
+      body: await completeSampleClaim(
+        request,
+        env,
+        deps,
+        decodeURIComponent(claimMatch[1]!)
+      ),
+      status: 200,
+    };
+  }
+
   const caller = await authenticate(request, env, deps);
   const now = deps.now();
 
@@ -395,6 +419,24 @@ async function route(
     };
   }
 
+  if (request.method === "POST" && path === "/samples") {
+    return {
+      body: await registerSample(request, env, deps, caller),
+      status: 201,
+    };
+  }
+  const sampleMatch = path.match(/^\/samples\/([^/]+)$/);
+  if (request.method === "DELETE" && sampleMatch) {
+    return {
+      body: await forgetSample(
+        env,
+        caller,
+        decodeURIComponent(sampleMatch[1]!)
+      ),
+      status: 200,
+    };
+  }
+
   const feedRoute = await routeFeeds(request, env, deps, caller, url, path);
   if (feedRoute) {
     return feedRoute;
@@ -423,7 +465,10 @@ async function route(
   throw new HttpError(404, "not_found");
 }
 
-/** The worker's HTTP API. Every route acts as the caller, checked with CasualOS first. */
+/**
+ * The worker's HTTP API. Every route acts as the caller, checked with
+ * CasualOS first, except claiming a sample, which signs the claimer in.
+ */
 export async function handleRequest(
   request: Request,
   env: Env,

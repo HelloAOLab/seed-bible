@@ -5,6 +5,9 @@ import {
   importApiErrorSchema,
   importProgressSchema,
   playlistLookupSchema,
+  registeredSampleSchema,
+  sampleClaimStartedSchema,
+  sampleClaimedSchema,
   siteImportSchema,
   studioImporterSchema,
   type AddFeedRequest,
@@ -14,6 +17,11 @@ import {
   type UpdateFeedRequest,
   type PlaylistLookup,
   type PublishRequest,
+  type RegisterSampleRequest,
+  type RegisteredSample,
+  type SampleClaimStarted,
+  type SampleClaimed,
+  type StartSampleClaimRequest,
   type SiteImport,
   type StartImportRequest,
   type StartSiteImportRequest,
@@ -95,6 +103,25 @@ export interface ContentImportService {
     sessionKey: string,
     studioId: string
   ) => Promise<StudioImporter>;
+  /**
+   * Makes a branding a sample, run by its studio's service account, which
+   * becomes an admin of the studio. A studio admin only.
+   */
+  registerSample: (
+    sessionKey: string,
+    request: RegisterSampleRequest
+  ) => Promise<RegisteredSample>;
+  /** Forgets a deleted sample, so it can't be claimed. A studio admin only. */
+  forgetSample: (sessionKey: string, studioId: string) => Promise<void>;
+  /** Signed out: emails a sign-in code to an address at the sample's domain. */
+  startSampleClaim: (
+    request: StartSampleClaimRequest
+  ) => Promise<SampleClaimStarted>;
+  /** Signed out: the emailed code. Hands the sample over and signs the claimer in. */
+  completeSampleClaim: (
+    claimId: string,
+    code: string
+  ) => Promise<SampleClaimed>;
 }
 
 /** The import worker's HTTP API, at `baseUrl`. */
@@ -105,8 +132,8 @@ export function createContentImportClient(
   const root = baseUrl.replace(/\/+$/, "");
 
   const call = async (
-    sessionKey: string,
-    method: "GET" | "POST",
+    sessionKey: string | null,
+    method: "GET" | "POST" | "DELETE",
     path: string,
     body?: unknown
   ): Promise<unknown> => {
@@ -115,7 +142,7 @@ export function createContentImportClient(
       response = await fetchImpl(`${root}${path}`, {
         method,
         headers: {
-          Authorization: `Bearer ${sessionKey}`,
+          ...(sessionKey ? { Authorization: `Bearer ${sessionKey}` } : {}),
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -197,6 +224,33 @@ export function createContentImportClient(
     `/feeds/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
 
   return {
+    registerSample: async (sessionKey, request) =>
+      parse(
+        registeredSampleSchema,
+        await call(sessionKey, "POST", "/samples", request)
+      ),
+    forgetSample: async (sessionKey, studioId) => {
+      await call(
+        sessionKey,
+        "DELETE",
+        `/samples/${encodeURIComponent(studioId)}`
+      );
+    },
+    startSampleClaim: async (request) =>
+      parse(
+        sampleClaimStartedSchema,
+        await call(null, "POST", "/samples/claims", request)
+      ),
+    completeSampleClaim: async (claimId, code) =>
+      parse(
+        sampleClaimedSchema,
+        await call(
+          null,
+          "POST",
+          `/samples/claims/${encodeURIComponent(claimId)}/complete`,
+          { code }
+        )
+      ),
     lookUpFeed: async (sessionKey, url) =>
       parse(
         feedLookupSchema,

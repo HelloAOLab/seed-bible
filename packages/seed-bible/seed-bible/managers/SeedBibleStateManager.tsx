@@ -182,7 +182,10 @@ import {
   createCustomContentManager,
   type CustomContentManager,
 } from "../managers/CustomContentManager";
-import { createContentImportClient } from "../managers/customContent/importClient";
+import {
+  createContentImportClient,
+  type ContentImportService,
+} from "../managers/customContent/importClient";
 import {
   createCustomizationsManager,
   CUSTOMIZATION_FONT_FIELDS,
@@ -830,6 +833,8 @@ export interface SeedBibleState {
     id: string,
     options?: { onBack?: () => void }
   ) => void;
+  /** The content import worker, which also hands samples over. Null when the build has none. */
+  contentImportService: ContentImportService | null;
   /** Moves the open editor to another screen. */
   showCustomizationEditorSection: (
     section: CustomizationEditorSection | null
@@ -1184,6 +1189,12 @@ export function createSeedBibleState(
     discover.registerDiscoverProvider(provider);
   }
   const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
+  // Set at build time; without it bulk import is off, publishing happens in
+  // the browser, and samples can't be claimed.
+  const contentImportService =
+    typeof contentImportUrl === "string" && contentImportUrl
+      ? createContentImportClient(contentImportUrl)
+      : null;
   const customContent = createCustomContentManager({
     os,
     login,
@@ -1200,12 +1211,7 @@ export function createSeedBibleState(
           title,
         })
       ),
-    // Set at build time; without it bulk import is off and publishing
-    // happens in the browser.
-    importService:
-      typeof contentImportUrl === "string" && contentImportUrl
-        ? createContentImportClient(contentImportUrl)
-        : null,
+    importService: contentImportService,
   });
   const readingExtensions = createBibleReadingExtensionManager();
   const tabs = createTabs(
@@ -4592,6 +4598,7 @@ export function createSeedBibleState(
     customizationEditorSection,
     customizationEditorBack,
     openCustomizationEditor,
+    contentImportService,
     showCustomizationEditorSection,
     createLibraryPlaylist,
     editLibraryPlaylist,

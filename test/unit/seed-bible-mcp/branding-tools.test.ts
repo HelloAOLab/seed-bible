@@ -8,7 +8,7 @@ import {
 } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import { lightenColor } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import { createBibleMcpServer } from "../../../workers/seed-bible-mcp/src/mcp";
-import { FakeRecordsServer } from "./harness";
+import { FakeImportService, FakeRecordsServer } from "./harness";
 
 const USER = "user_me";
 const PNG = Uint8Array.from([
@@ -46,9 +46,9 @@ function stored(recordName: string, id: string, overrides = {}) {
   };
 }
 
-async function connect(fetchImpl: typeof fetch) {
+async function connect(fetchImpl: typeof fetch, contentImportUrl?: string) {
   const server = createBibleMcpServer(
-    { recordsEndpoint: records.endpoint, fetch: fetchImpl },
+    { recordsEndpoint: records.endpoint, fetch: fetchImpl, contentImportUrl },
     { userId: USER, sessionKey: records.createSession(USER) }
   );
   const [clientTransport, serverTransport] =
@@ -691,5 +691,150 @@ describe("extension tools", () => {
       ).error
     ).toBeTruthy();
     expect(records.get(USER, "c_own")).toEqual(before);
+  });
+});
+
+describe("sample brandings", () => {
+  let importer: FakeImportService;
+
+  beforeEach(async () => {
+    importer = new FakeImportService(records);
+    await client.close();
+    await connect(importer.fetch, importer.url);
+  });
+
+  async function createSample(overrides: Record<string, unknown> = {}) {
+    return callTool("createCustomBranding", {
+      name: "Grace Fellowship",
+      kind: "sample",
+      preparedFor: "Grace Fellowship",
+      domain: "@GraceFellowship.org",
+      ...overrides,
+    });
+  }
+
+  it("creates a sample that its studio's service account runs, with a claim link", async () => {
+    const result = await createSample();
+
+    const createdStudio = records.calls.find(
+      (c) => c.procedure === "createStudio"
+    )!;
+    expect(createdStudio).toBeTruthy();
+    const recordName = new URL(result.link).searchParams
+      .get("customization")!
+      .split(".")[0]!;
+    expect(result).toMatchObject({
+      kind: "sample",
+      preparedFor: "Grace Fellowship",
+      claimDomain: "gracefellowship.org",
+    });
+    const claim = new URL(result.claimLink);
+    expect(claim.searchParams.get("claim")).toBe("1");
+    expect(claim.searchParams.get("customization")).toBe(
+      `${recordName}.${result.id}`
+    );
+    expect(importer.samples.get(recordName)).toEqual({
+      brandingId: result.id,
+      domain: "gracefellowship.org",
+      userId: USER,
+    });
+    // Saved so the app reads it as a sample.
+    expect(
+      parseAppCustomization(records.get(recordName, result.id))?.sample
+    ).toEqual({
+      preparedFor: "Grace Fellowship",
+      domain: "gracefellowship.org",
+      createdBy: USER,
+      createdAt: expect.any(Number),
+    });
+  });
+
+  it("lists samples apart from other brandings", async () => {
+    const sample = await createSample();
+
+    const samples = await callTool("listCustomBrandings", { kind: "sample" });
+    const standard = await callTool("listCustomBrandings", {
+      kind: "standard",
+    });
+
+    expect(samples.brandings.map((b: any) => b.id)).toEqual([sample.id]);
+    expect(standard.brandings.map((b: any) => b.id)).not.toContain(sample.id);
+    expect(standard.brandings.every((b: any) => b.kind === "standard")).toBe(
+      true
+    );
+  });
+
+  it("needs a ministry name and a real email domain", async () => {
+    expect((await createSample({ domain: undefined })).error).toMatch(
+      /needs preparedFor/
+    );
+    expect((await createSample({ domain: "not a domain" })).error).toMatch(
+      /isn't an email domain/
+    );
+    expect(
+      (
+        await callTool("createCustomBranding", {
+          name: "Plain",
+          domain: "grace.org",
+        })
+      ).error
+    ).toMatch(/only for kind "sample"/);
+    expect(importer.samples.size).toBe(0);
+  });
+
+  it("removes the sample again when the import service can't run it", async () => {
+    importer.sampleFailure = {
+      status: 409,
+      error: "importer_not_configured",
+      message:
+        "This service isn't set up with a service key, which samples need.",
+    };
+
+    const result = await createSample();
+
+    expect(result.error).toMatch(/service key/);
+    const listed = await callTool("listCustomBrandings", { kind: "sample" });
+    expect(listed.total).toBe(0);
+  });
+
+  it("can't make a sample without the import service", async () => {
+    await client.close();
+    await connect(records.fetch);
+
+    expect((await createSample()).error).toMatch(/aren’t set up/);
+    expect(records.calls.some((c) => c.procedure === "createStudio")).toBe(
+      false
+    );
+  });
+
+  it("deletes a sample only once the user has confirmed", async () => {
+    const sample = await createSample();
+    const recordName = new URL(sample.link).searchParams
+      .get("customization")!
+      .split(".")[0]!;
+
+    const unconfirmed = await callTool("deleteCustomBranding", {
+      brandingId: sample.id,
+    });
+    expect(unconfirmed.error).toMatch(/Nothing was deleted/);
+    expect(records.get(recordName, sample.id)).toBeDefined();
+
+    const deleted = await callStructured("deleteCustomBranding", {
+      brandingId: sample.id,
+      confirm: true,
+    });
+    expect(deleted).toEqual({ deleted: sample.id, name: "Grace Fellowship" });
+    expect(records.get(recordName, sample.id)).toBeUndefined();
+    expect(importer.samples.has(recordName)).toBe(false);
+  });
+
+  it("won't delete a branding that isn't a sample", async () => {
+    const result = await callTool("deleteCustomBranding", {
+      brandingId: "c_a1",
+      confirm: true,
+    });
+
+    expect(result.error).toMatch(/isn’t a sample/);
+    expect(records.get("studio_a", "c_a1")).toBeDefined();
   });
 });

@@ -364,6 +364,88 @@ async function markRemoved(env: Env, studioId: string, now: number) {
     .run();
 }
 
+/** The studio's account, made first if it has none. Null when CasualOS won't make one. */
+async function ensureAccountRow(
+  env: Env,
+  deps: WorkerDeps,
+  studioId: string,
+  key: ServiceKey
+): Promise<ServiceAccountRow | null> {
+  const row = await getAccountRow(env, studioId);
+  if (row) {
+    return row;
+  }
+  const created = await signedCall(env, deps, key, "createServiceAccount", {
+    name: SERVICE_ACCOUNT_NAME,
+  });
+  if (!created.success || typeof created.userId !== "string") {
+    console.warn(
+      "CasualOS didn't make a service account:",
+      created.success ? "invalid_response" : created.errorCode
+    );
+    return null;
+  }
+  // Two imports starting at once can both make one; the first stored is
+  // kept, and the other account is left unused, in no studio.
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO service_accounts (studio_id, user_id, created_at)
+     VALUES (?, ?, ?)`
+  )
+    .bind(studioId, created.userId, deps.now())
+    .run();
+  return getAccountRow(env, studioId);
+}
+
+/**
+ * Makes the studio's account an admin of the studio, as the caller, who
+ * must be one: a sample's studio needs it to be one, so it can add whoever
+ * claims the sample and take its maker off. Makes the account first if the
+ * studio has none.
+ */
+export async function makeServiceAccountAdmin(
+  env: Env,
+  deps: WorkerDeps,
+  caller: Caller,
+  studioId: string
+): Promise<
+  { userId: string } | { error: "not_admin" | "not_configured" | "failed" }
+> {
+  const members = await caller.client.listStudioMembers(studioId);
+  if (members?.find((m) => m.userId === caller.userId)?.role !== "admin") {
+    return { error: "not_admin" };
+  }
+  const key = await serviceKey(env).catch((error: unknown) => {
+    console.error("The worker's service key can't be used:", error);
+    return null;
+  });
+  if (!key) {
+    return { error: "not_configured" };
+  }
+  const row = await ensureAccountRow(env, deps, studioId, key);
+  if (!row) {
+    return { error: "failed" };
+  }
+  const current = members.find((m) => m.userId === row.user_id)?.role;
+  if (current !== "admin") {
+    // CasualOS has no way to change a member's role, so a member is taken
+    // out and added back as an admin.
+    if (current) {
+      await caller.client.removeStudioMember(studioId, row.user_id);
+    }
+    const added = await caller.client.addStudioMember(
+      studioId,
+      row.user_id,
+      "admin"
+    );
+    if (!added.success) {
+      console.warn("Couldn't make the service account an admin:", added);
+      return { error: "failed" };
+    }
+  }
+  await markJoined(env, studioId, deps.now());
+  return { userId: row.user_id };
+}
+
 /**
  * Whether the account has been taken out of the studio, as the caller's
  * view of its members shows: once in it, it's removed when missing. It's
@@ -424,28 +506,7 @@ async function studioServiceAccount(
   if (!members || !callerRole) {
     return null;
   }
-  let row = await getAccountRow(env, studioId);
-  if (!row) {
-    const created = await signedCall(env, deps, key, "createServiceAccount", {
-      name: SERVICE_ACCOUNT_NAME,
-    });
-    if (!created.success || typeof created.userId !== "string") {
-      console.warn(
-        "CasualOS didn't make a service account:",
-        created.success ? "invalid_response" : created.errorCode
-      );
-      return null;
-    }
-    // Two imports starting at once can both make one; the first stored is
-    // kept, and the other account is left unused, in no studio.
-    await env.DB.prepare(
-      `INSERT OR IGNORE INTO service_accounts (studio_id, user_id, created_at)
-       VALUES (?, ?, ?)`
-    )
-      .bind(studioId, created.userId, deps.now())
-      .run();
-    row = await getAccountRow(env, studioId);
-  }
+  const row = await ensureAccountRow(env, deps, studioId, key);
   if (!row) {
     return null;
   }

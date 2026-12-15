@@ -2241,5 +2241,14 @@
   "custom-content-audience-always": "always shown",
   "custom-content-import-unknown-translations": "Translations Seed Bible doesn't offer, so those links are shown by language instead: {{names}}.",
   "highlight-sync-failed": "Couldn't save a highlight to your account. It's still on this device.",
-  "sync-stalled": "Couldn't reach your account. Your changes are saved on this device and will be sent when it's back."
+  "sync-stalled": "Couldn't reach your account. Your changes are saved on this device and will be sent when it's back.",
+  "sample-banner-label": "Sample",
+  "sample-banner-text": "Sample prepared for {{ministry}} by AO Lab",
+  "sample-make-it-yours": "Make it yours",
+  "sample-claim-title": "Make the {{ministry}} Bible yours",
+  "sample-claim-description": "Sign in with your email address at {{domain}}. You'll become this Bible's manager, and you decide when to share it.",
+  "sample-claim-signed-in": "You're signed in as {{email}}. To check your address, we'll send a new code even if it's the same one.",
+  "sample-claim-wrong-domain": "Use an email address at {{domain}} to claim this Bible.",
+  "sample-claim-send-code": "Send code",
+  "sample-claim-confirm": "Claim this Bible"
 }

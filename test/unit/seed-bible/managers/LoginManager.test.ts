@@ -94,6 +94,7 @@ describe("createLoginManager", () => {
     completeLoginMock.mockReset();
     getUserInfoMock.mockReset();
     replaceSessionMock.mockReset();
+    revokeSessionMock.mockReset();
 
     requestLoginMock.mockResolvedValue({
       success: true,
@@ -155,6 +156,44 @@ describe("createLoginManager", () => {
     manager.hydrateLocalConfig();
     return manager;
   }
+
+  describe("adoptSession", () => {
+    it("signs in with a session made elsewhere, as claiming a sample does", async () => {
+      const manager = createLoginManager({ os });
+
+      const info = await manager.adoptSession({
+        sessionKey: SESSION_KEY,
+        connectionKey: "connection-key-1",
+      });
+
+      expect(info).toEqual({ id: USER_ID, email: EMAIL });
+      expect(manager.userId.value).toBe(USER_ID);
+      expect(os.client.sessionKey).toBe(SESSION_KEY);
+      await waitFor(() => localStorage.getItem("sessionKey") === SESSION_KEY);
+    });
+
+    it("signs out whoever was signed in before", async () => {
+      const otherKey = formatV1SessionKey(
+        "someone-else",
+        "session-9",
+        "secret",
+        Date.now() + 1000 * 60 * 60 * 24 * 30
+      );
+      localStorage.setItem("sessionKey", otherKey);
+      const manager = createLoginManager({ os });
+      revokeSessionMock.mockResolvedValue({ success: true });
+
+      await manager.adoptSession({
+        sessionKey: SESSION_KEY,
+        connectionKey: "connection-key-1",
+      });
+
+      expect(revokeSessionMock).toHaveBeenCalledWith({
+        sessionKey: otherKey,
+      });
+      expect(manager.userId.value).toBe(USER_ID);
+    });
+  });
 
   describe("login flow", () => {
     it("login() opens the login UI and waits for user info before resolving", async () => {

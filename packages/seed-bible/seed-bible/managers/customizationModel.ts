@@ -565,6 +565,40 @@ const brandAboutSchema = z.object({
     }),
 });
 
+/** Longest ministry name a sample can be prepared for. */
+export const MAX_SAMPLE_PREPARED_FOR_LENGTH = 200;
+
+/** Email domains, as the claim check compares them: lowercase, no `@`. */
+const emailDomainSchema = z
+  .string()
+  .max(253)
+  .regex(/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/);
+
+const customizationSampleSchema = z.object({
+  preparedFor: z.string().min(1).max(MAX_SAMPLE_PREPARED_FOR_LENGTH),
+  domain: emailDomainSchema,
+  createdBy: z.string().min(1),
+  createdAt: z.number(),
+});
+
+/** The email domain `value` names ("Grace.org", "@grace.org"), or null when it isn't one. */
+export function parseEmailDomain(value: string): string | null {
+  const domain = value.trim().toLowerCase().replace(/^@/, "");
+  return emailDomainSchema.safeParse(domain).success ? domain : null;
+}
+
+/** Whether `email` is an address at exactly `domain`. */
+export function isEmailAtDomain(email: string, domain: string): boolean {
+  const at = email.lastIndexOf("@");
+  return (
+    at > 0 &&
+    email
+      .slice(at + 1)
+      .trim()
+      .toLowerCase() === domain
+  );
+}
+
 export const customizationSchema = z
   .object({
     id: z.string().min(1),
@@ -616,6 +650,8 @@ export const customizationSchema = z
      * it, so they're still found there.
      */
     movedFromRecordName: z.string().min(1).optional(),
+    /** Set while this is a sample made for a ministry; claiming it removes this. */
+    sample: customizationSampleSchema.optional().catch(undefined),
     createdAt: z.number(),
     updatedAt: z.number(),
     /**
@@ -708,6 +744,21 @@ export interface CustomizationThemeVariant {
   updatedAt: number;
 }
 
+/**
+ * What makes a customization a sample: one prepared for a ministry before
+ * they've asked for it, which someone signing in with an address at
+ * `domain` can claim.
+ */
+export interface CustomizationSample {
+  /** The ministry it was made for, as the banner names it. */
+  preparedFor: string;
+  /** Only an address at this email domain can claim it. */
+  domain: string;
+  /** The user who made it, taken off its team when it's claimed. */
+  createdBy: string;
+  createdAt: number;
+}
+
 /** A hosted extension set a customization links to. */
 export interface CustomizationExtensionSet {
   url: string;
@@ -793,6 +844,8 @@ export interface SeedBibleCustomization {
   studioId?: string;
   /** The record a shared customization lived in before it moved into its studio. */
   movedFromRecordName?: string;
+  /** Set while this is a sample prepared for a ministry that hasn't claimed it yet. */
+  sample?: CustomizationSample;
   createdAt: number;
   updatedAt: number;
   /** Per-extension availability while this customization is active. An id with no entry follows `defaultExtensionAvailability`. */
