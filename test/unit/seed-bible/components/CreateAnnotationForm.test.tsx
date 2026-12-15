@@ -303,7 +303,7 @@ describe("CreateAnnotationForm", () => {
       ).toBe("Reply");
     });
 
-    it("names the thread's translation beside the author", async () => {
+    it("names the reply's translation beside the author", async () => {
       await renderReply([parentBy("friend-user")], {
         ...reply,
         translationId: "BSB",

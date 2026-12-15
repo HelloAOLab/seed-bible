@@ -291,8 +291,8 @@ export const annotationSchema = z.object({
   bookId: z.string().min(1),
   chapterNumber: z.number().int().positive(),
   /**
-   * The translation the note was written in, and a reply's is its thread's.
-   * Absent on notes written before it was recorded.
+   * The translation the note's author was reading when they wrote it, for a
+   * reply too. Absent on notes written before it was recorded.
    */
   translationId: z.string().min(1).nullable().optional(),
   verseNumber: z.number().int().positive().nullable().optional(),
@@ -1725,11 +1725,23 @@ export function createAnnotationsManager(
       return;
     }
     const current = editingAnnotation.value;
+    if (current?.data.replyTo) {
+      // A reply stays on the verses of the note it answers, but records the
+      // translation its author is reading, as a new note does.
+      const replyTab = activeTab.value;
+      const translationId =
+        (replyTab && tabs.activeReadingState(replyTab).translationId.value) ||
+        current.translationId;
+      if (translationId !== current.translationId) {
+        editingAnnotation.value = { ...current, translationId };
+      }
+      return;
+    }
     const tabId = draftTabId.value;
     const tab = tabId
       ? (tabs.tabs.value.find((t) => t.id === tabId) ?? null)
       : null;
-    if (!current || !!current.data.replyTo || !tab) {
+    if (!current || !tab) {
       return;
     }
     // The passage the user is working in, which in a compare step can be
@@ -1863,7 +1875,6 @@ export function createAnnotationsManager(
       id,
       bookId,
       chapterNumber,
-      translationId,
       verseNumber,
       endVerseNumber,
       verseNumbers,
@@ -1886,13 +1897,15 @@ export function createAnnotationsManager(
       draftTabId.value = null;
       setThreadOpen(threadId, true);
 
-      // The thread's translation, not the replier's: a reply answers the
-      // wording the thread started from.
+      // The replier's translation, not the thread's: the tag sits beside the
+      // reply's author, so it says what they were reading.
+      const tab = activeTab.peek();
       editingAnnotation.value = annotationSchema.parse({
         id: `annotation_${uuid()}`,
         bookId,
         chapterNumber,
-        translationId,
+        translationId:
+          (tab && tabs.activeReadingState(tab).translationId.peek()) || null,
         verseNumber,
         endVerseNumber,
         verseNumbers,

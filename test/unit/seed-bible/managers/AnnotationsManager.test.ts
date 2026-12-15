@@ -2002,24 +2002,72 @@ describe("AnnotationsManager", () => {
       expect(discover.view.value).toBe("create_annotation");
     });
 
-    it("takes the thread's translation rather than the one the replier is reading", async () => {
-      tab = createMockTab({ translationId: "BSB" });
+    it("records the translation the replier is reading, not the thread's, and files the reply under it", async () => {
+      tab = createMockTab({ translationId: "KJVA" });
       tabs = createMockTabsManager(tab);
       const manager = createManager();
 
-      await manager.createReply({ ...parent, translationId: "KJV" });
+      await manager.createReply({ ...parent, translationId: "BSB" });
+      expect(manager.editingAnnotation.value?.translationId).toBe("KJVA");
+      await manager.saveEditingAnnotation();
 
-      expect(manager.editingAnnotation.value?.translationId).toBe("KJV");
+      expect(recordDataMock).toHaveBeenCalledWith(
+        "user-1",
+        expect.any(String),
+        expect.objectContaining({
+          translationId: "KJVA",
+          data: expect.objectContaining({ replyTo: "parent" }),
+        }),
+        {
+          marker: [
+            "publicRead:annotations/GEN/1",
+            "publicRead:annotations/KJVA/GEN/1",
+            "publicRead:annotations",
+          ],
+        }
+      );
     });
 
-    it("names no translation when the note it answers names none", async () => {
-      tab = createMockTab({ translationId: "BSB" });
+    it("records the replier's translation when the note it answers names none", async () => {
+      tab = createMockTab({ translationId: "KJVA" });
       tabs = createMockTabsManager(tab);
       const manager = createManager();
 
       await manager.createReply(parent);
 
-      expect(manager.editingAnnotation.value?.translationId ?? null).toBeNull();
+      expect(manager.editingAnnotation.value?.translationId).toBe("KJVA");
+    });
+
+    it("records the translation on screen when the reader switches it during a reply, and stays on the parent's verses", async () => {
+      tab = createMockTab({ translationId: "KJVA" });
+      tabs = createMockTabsManager(tab);
+      const manager = createManager();
+
+      await manager.createReply({ ...parent, translationId: "BSB" });
+      tab.readingState.translationId.value = "WEB";
+
+      expect(manager.editingAnnotation.value).toMatchObject({
+        translationId: "WEB",
+        bookId: "GEN",
+        chapterNumber: 1,
+        verseNumbers: [2, 3],
+      });
+    });
+
+    it("keeps a reply's translation when it is edited in another one", async () => {
+      tab = createMockTab({ translationId: "WEB" });
+      tabs = createMockTabsManager(tab);
+      const manager = createManager();
+
+      manager.editAnnotation({
+        ...parent,
+        id: "a-reply",
+        translationId: "KJVA",
+        data: { ...parent.data, replyTo: "parent", userId: "user-1" },
+      });
+      tab.readingState.translationId.value = "BSB";
+
+      expect(manager.editingAnnotation.value?.translationId).toBe("KJVA");
     });
 
     it("stays in the thread of the note that started it when replying to a reply, and records which reply it answers", async () => {
@@ -2114,7 +2162,13 @@ describe("AnnotationsManager", () => {
             replyTo: "parent",
           }),
         }),
-        { marker: ["publicRead:annotations/GEN/1", "publicRead:annotations"] }
+        {
+          marker: [
+            "publicRead:annotations/GEN/1",
+            "publicRead:annotations/BSB/GEN/1",
+            "publicRead:annotations",
+          ],
+        }
       );
       expect(
         manager
