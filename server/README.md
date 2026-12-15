@@ -113,6 +113,11 @@ caches each result for 15 minutes, and the server keeps it for another 5.
 
 ### Custom domains
 
+For the full setup, from the CasualOS plan to the HTTPS proxy and the asset
+CDN, and the steps Managers follow, see
+[docs/custom-domains.md](../docs/custom-domains.md). This section covers how
+this server takes part.
+
 A Custom Branding can have its own address, such as `bible.church.org`
 ([customDomains.ts](customDomains.ts)). The branding's CasualOS studio owns the
 domain: CasualOS checks the studio controls it (a DNS TXT record) and stores a
