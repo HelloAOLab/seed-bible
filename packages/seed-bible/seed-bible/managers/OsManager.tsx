@@ -247,6 +247,13 @@ async function listAllPages<T>(
   }
 }
 
+/** One item of a data listing. `markers` is kept when the server sends it. */
+export interface ListedDataItem {
+  address: string;
+  data: unknown;
+  markers?: string[];
+}
+
 /**
  * Reads every page of a data listing, each continuing after the last address
  * the one before it returned. Throws on a failed page. `onPage` is called as
@@ -261,7 +268,7 @@ export async function listAllByAddress(
   fetchPage: (lastAddress: string | undefined) => Promise<
     | {
         success: true;
-        items: { address: string; data: unknown }[];
+        items: ListedDataItem[];
         totalCount: number;
       }
     | { success: false; errorCode: string }
@@ -269,10 +276,10 @@ export async function listAllByAddress(
   onPage?: () => void,
   options: {
     startAfter?: string;
-    stopAt?: (item: { address: string; data: unknown }) => boolean;
+    stopAt?: (item: ListedDataItem) => boolean;
   } = {}
-): Promise<{ success: true; items: { address: string; data: unknown }[] }> {
-  const allItems: { address: string; data: unknown }[] = [];
+): Promise<{ success: true; items: ListedDataItem[] }> {
+  const allItems: ListedDataItem[] = [];
   let lastAddress: string | undefined = options.startAfter;
 
   while (true) {
@@ -297,7 +304,11 @@ export async function listAllByAddress(
       if (options.stopAt?.(item)) {
         return { success: true, items: allItems };
       }
-      allItems.push({ address: item.address, data: item.data });
+      allItems.push(
+        item.markers
+          ? { address: item.address, data: item.data, markers: item.markers }
+          : { address: item.address, data: item.data }
+      );
     }
 
     // Saves asking for the empty page that would otherwise end the loop.
@@ -344,7 +355,7 @@ export function CasualOSManager(
   /** Record sweeps still running, so concurrent callers share one. */
   const listAllDataInFlight = new Map<
     string,
-    Promise<{ success: boolean; items: { address: string; data: unknown }[] }>
+    Promise<{ success: boolean; items: ListedDataItem[] }>
   >();
 
   /** Link previews fetched this page load, keyed by locale and URL. */
@@ -607,17 +618,20 @@ export function CasualOSManager(
       recordKey: string,
       address: string,
       data: unknown,
-      options: { marker?: string }
+      /** One marker or several; reading needs permission on any one of them. */
+      options: { marker?: string | string[] }
     ) => {
+      const markers = options.marker ? [options.marker].flat() : [];
       console.log(
-        `Recording data for record ${recordKey} at address ${address} with marker ${options.marker}:`,
+        `Recording data for record ${recordKey} at address ${address} with markers ${markers.join(", ")}:`,
         data
       );
       return await client.recordData({
         recordKey,
         address,
         data,
-        markers: options.marker ? [options.marker] : undefined,
+        markers:
+          markers.length > 0 ? (markers as [string, ...string[]]) : undefined,
       });
     },
 
@@ -836,7 +850,7 @@ export function CasualOSManager(
       recordName: string
     ): Promise<{
       success: boolean;
-      items: { address: string; data: unknown }[];
+      items: ListedDataItem[];
     }> => {
       const existing = listAllDataInFlight.get(recordName);
       if (existing) {

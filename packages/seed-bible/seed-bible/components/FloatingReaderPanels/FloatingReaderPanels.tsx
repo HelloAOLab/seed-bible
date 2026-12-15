@@ -5,7 +5,10 @@ import {
   ChatView,
   getParticipantAvatar,
   getParticipantDisplayLabel,
+  getProfileDeps,
+  getProfileUserId,
 } from "../ChatView/ChatView";
+import { openPersonProfile } from "../FriendsPane/PersonCard";
 import {
   closeContextMenus,
   ContextMenuItem,
@@ -15,6 +18,7 @@ import { DiscoverPopup } from "../Discover/DiscoverPopup";
 import {
   chatHasOtherPeople,
   type ChatMessage,
+  type ChatParticipant,
   type ChatProvider,
   type ChatSession,
 } from "../../managers/ChatsManager";
@@ -129,6 +133,58 @@ export function FloatingReaderPanels(props: FloatingReaderPanelsProps) {
       <DiscoverPopup state={state} />
       <FloatingChatPanel state={state} />
     </>
+  );
+}
+
+/**
+ * One person in the chat's list of participants. Someone with an account
+ * opens their profile card. A signed-out guest or an AI has none, so their
+ * row is shown as unavailable, and the list stays open if it's pressed.
+ */
+function ChatMemberItem({
+  participant,
+  otherPeoplePresent,
+  state,
+}: {
+  participant: ChatParticipant;
+  otherPeoplePresent: boolean;
+  state: SeedBibleState;
+}) {
+  const { t } = useI18n();
+  const label = getParticipantDisplayLabel(participant, t);
+  const avatar = getParticipantAvatar(participant, t, { otherPeoplePresent });
+  const userId = getProfileUserId(participant);
+  return (
+    <ContextMenuItem
+      className="sb-floating-chat-members-item"
+      aria-disabled={userId ? undefined : true}
+      aria-label={
+        !userId
+          ? undefined
+          : participant.isSelf
+            ? t("view-your-profile", { defaultValue: "View your profile" })
+            : t("view-profile-of", {
+                name: label,
+                defaultValue: "View {{name}}'s profile",
+              })
+      }
+      onClick={(event) => {
+        if (userId) {
+          openPersonProfile(getProfileDeps(state), userId);
+        } else {
+          event.preventDefault();
+        }
+      }}
+    >
+      <Avatar
+        imageUrl={avatar.imageUrl}
+        visual={avatar.visual}
+        title={avatar.label}
+        isSelf={avatar.isSelf}
+        genericFallback={avatar.genericFallback}
+      />
+      <span className="sb-floating-chat-members-name">{label}</span>
+    </ContextMenuItem>
   );
 }
 
@@ -279,30 +335,14 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
               closeContextMenus();
             }}
           >
-            {selectedChat.participants.value.map((participant) => {
-              const label = getParticipantDisplayLabel(participant, t);
-              const avatar = getParticipantAvatar(participant, t, {
-                otherPeoplePresent,
-              });
-              return (
-                <ContextMenuItem
-                  key={participant.id}
-                  className="sb-floating-chat-members-item"
-                  onClick={(event) => {
-                    event.preventDefault();
-                  }}
-                >
-                  <Avatar
-                    imageUrl={avatar.imageUrl}
-                    visual={avatar.visual}
-                    title={avatar.label}
-                    isSelf={avatar.isSelf}
-                    genericFallback={avatar.genericFallback}
-                  />
-                  <span className="sb-floating-chat-members-name">{label}</span>
-                </ContextMenuItem>
-              );
-            })}
+            {selectedChat.participants.value.map((participant) => (
+              <ChatMemberItem
+                key={participant.id}
+                participant={participant}
+                otherPeoplePresent={otherPeoplePresent}
+                state={state}
+              />
+            ))}
             {inactiveParticipants.length > 0 && (
               <>
                 <div
@@ -314,32 +354,14 @@ export function FloatingChatPanel(props: FloatingReaderPanelsProps) {
                     defaultValue: "Inactive",
                   })}
                 </span>
-                {inactiveParticipants.map((participant) => {
-                  const label = getParticipantDisplayLabel(participant, t);
-                  const avatar = getParticipantAvatar(participant, t, {
-                    otherPeoplePresent,
-                  });
-                  return (
-                    <ContextMenuItem
-                      key={participant.id}
-                      className="sb-floating-chat-members-item"
-                      onClick={(event) => {
-                        event.preventDefault();
-                      }}
-                    >
-                      <Avatar
-                        imageUrl={avatar.imageUrl}
-                        visual={avatar.visual}
-                        title={avatar.label}
-                        isSelf={avatar.isSelf}
-                        genericFallback={avatar.genericFallback}
-                      />
-                      <span className="sb-floating-chat-members-name">
-                        {label}
-                      </span>
-                    </ContextMenuItem>
-                  );
-                })}
+                {inactiveParticipants.map((participant) => (
+                  <ChatMemberItem
+                    key={participant.id}
+                    participant={participant}
+                    otherPeoplePresent={otherPeoplePresent}
+                    state={state}
+                  />
+                ))}
               </>
             )}
           </ContextMenuWithButton>

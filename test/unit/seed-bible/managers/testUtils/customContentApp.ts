@@ -117,7 +117,7 @@ export function fakeRecordsServer() {
         }
         record.set(address, {
           data: structuredClone(data),
-          markers: options.marker ? [options.marker] : [],
+          markers: options.marker ? [options.marker].flat() : [],
         });
         return { success: true, recordName: recordKey, address } as never;
       }
