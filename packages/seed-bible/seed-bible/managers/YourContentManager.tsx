@@ -8,9 +8,14 @@ import {
 } from "@preact/signals";
 import type { Annotation, AnnotationsManager } from "./AnnotationsManager";
 import type { HighlightsManager, StoredHighlight } from "./HighlightsManager";
-import type { BibleDataManager } from "./BibleDataManager";
 import type { LoginManager } from "./LoginManager";
-import { extractContentText } from "./ChapterText";
+import {
+  createHighlightVerseText,
+  highlightKey,
+  type HighlightVerseTextSource,
+} from "./HighlightVerseText";
+
+export { highlightKey } from "./HighlightVerseText";
 
 /**
  * Which kind of content the screen is showing. "all" is the default and shows
@@ -135,18 +140,8 @@ export interface CreateYourContentManagerOptions {
    * Reads the chapters that highlighted verses live in. Only the two chapter
    * accessors are used, so tests can pass a narrower object.
    */
-  bibleData: Pick<
-    BibleDataManager,
-    "getTranslationBookChapter" | "getCachedTranslationBookChapter"
-  >;
+  bibleData: HighlightVerseTextSource;
 }
-
-/**
- * How many chapters to read at once. Enough to stay quick for someone with
- * highlights across a few dozen chapters, small enough that a heavy
- * highlighter does not open a hundred parallel requests at once.
- */
-const CHAPTER_READ_BATCH = 6;
 
 /**
  * Backs the "Your content" screen (issue #1553): the user's annotations and
@@ -262,171 +257,21 @@ export function createYourContentManager(
     ]);
   };
 
-  const verseText = signal<ReadonlyMap<string, string>>(new Map());
-  const isReadingVerseText = signal(false);
-  let verseTextRun: Promise<void> | null = null;
+  const verseText = createHighlightVerseText(bibleData, () =>
+    highlights.peek()
+  );
   /** Set by the first search; until then nobody needs the wording. */
   let verseTextWanted = false;
-  /** A load replaced the highlights while a read was going over the old ones. */
-  let verseTextStale = false;
-  /**
-   * Highlights already read, whether or not any wording came back. One whose
-   * chapter wouldn't load has no wording either, and without this every
-   * search and every reopen would fetch that chapter again.
-   */
-  let verseTextTried = new Set<string>();
-  /**
-   * Bumped when the connection comes back, so a read that started offline
-   * doesn't mark its failures as tried after they were meant to be retried.
-   */
-  let verseTextEpoch = 0;
-
-  const highlightsWithoutText = (): StoredHighlight[] => {
-    const read = verseText.peek();
-    return highlights.peek().filter((stored) => {
-      const key = highlightKey(stored);
-      return !read.has(key) && !verseTextTried.has(key);
-    });
-  };
-
-  /**
-   * The verse numbers a highlight covers. A range is stored as its ends, and
-   * every verse between them is part of the highlight, so all of them count
-   * as its words.
-   */
-  const highlightVerseNumbers = (stored: StoredHighlight): number[] => {
-    const { verse } = stored.highlight;
-    if (typeof verse === "number") {
-      return [verse];
-    }
-    const [start, end] = verse;
-    return Array.from({ length: end - start + 1 }, (_, i) => start + i);
-  };
-
-  const readChapterVerseText = async (
-    group: readonly StoredHighlight[]
-  ): Promise<Map<string, string>> => {
-    const first = group[0]!;
-    const chapter =
-      bibleData.getCachedTranslationBookChapter(
-        first.translationId,
-        first.bookId,
-        first.chapterNumber
-      ) ??
-      (await bibleData.getTranslationBookChapter(
-        first.translationId,
-        first.bookId,
-        first.chapterNumber
-      ));
-
-    const byVerse = new Map<number, string>();
-    for (const item of chapter.chapter.content) {
-      if (item.type === "verse" && typeof item.number === "number") {
-        byVerse.set(item.number, extractContentText(item.content));
-      }
-    }
-
-    const texts = new Map<string, string>();
-    for (const stored of group) {
-      const text = highlightVerseNumbers(stored)
-        .map((number) => byVerse.get(number) ?? "")
-        .filter(Boolean)
-        .join(" ")
-        .trim();
-      if (text) {
-        texts.set(highlightKey(stored), text);
-      }
-    }
-    return texts;
-  };
-
-  const runVerseTextRead = async (
-    startedIn: number,
-    toRead: readonly StoredHighlight[]
-  ): Promise<void> => {
-    // One entry per distinct chapter: several highlights in one chapter cost
-    // one read between them.
-    const groups = new Map<string, StoredHighlight[]>();
-    for (const stored of toRead) {
-      const key = `${stored.translationId}/${stored.bookId}/${stored.chapterNumber}`;
-      const group = groups.get(key);
-      if (group) {
-        group.push(stored);
-      } else {
-        groups.set(key, [stored]);
-      }
-    }
-
-    const pending = [...groups.values()];
-    for (let i = 0; i < pending.length; i += CHAPTER_READ_BATCH) {
-      const batch = pending.slice(i, i + CHAPTER_READ_BATCH);
-      const startedInEpoch = verseTextEpoch;
-      const results = await Promise.all(
-        batch.map((group) =>
-          readChapterVerseText(group).catch((error) => {
-            // A chapter that will not load leaves its highlights searchable
-            // by reference alone, which is what they were before this.
-            console.error("Could not read a highlighted chapter:", error);
-            return new Map<string, string>();
-          })
-        )
-      );
-      if (startedIn !== generation) {
-        return;
-      }
-      if (startedInEpoch === verseTextEpoch) {
-        for (const group of batch) {
-          for (const stored of group) {
-            verseTextTried.add(highlightKey(stored));
-          }
-        }
-      }
-      const merged = new Map(verseText.value);
-      for (const result of results) {
-        for (const [key, text] of result) {
-          merged.set(key, text);
-        }
-      }
-      // Published per batch, so a long read sharpens the search as it goes
-      // instead of doing nothing until the very end.
-      verseText.value = merged;
-    }
-  };
 
   const readHighlightVerseText = (): Promise<void> => {
     verseTextWanted = true;
-    if (verseTextRun) {
-      return verseTextRun;
-    }
-    if (highlightsWithoutText().length === 0) {
-      return Promise.resolve();
-    }
-    isReadingVerseText.value = true;
-    const startedIn = generation;
-    const run: Promise<void> = (async () => {
-      do {
-        verseTextStale = false;
-        await runVerseTextRead(startedIn, highlightsWithoutText());
-      } while (verseTextStale && startedIn === generation);
-    })().finally(() => {
-      if (verseTextRun === run) {
-        verseTextRun = null;
-        isReadingVerseText.value = false;
-      }
-    });
-    verseTextRun = run;
-    return run;
+    return verseText.read();
   };
 
   const readNewHighlightVerseText = () => {
-    if (!verseTextWanted) {
-      return;
+    if (verseTextWanted) {
+      void verseText.read();
     }
-    if (verseTextRun) {
-      verseTextStale = true;
-      return;
-    }
-    void readHighlightVerseText();
   };
 
   // A different account (or none) has different content. Whatever the last
@@ -444,14 +289,10 @@ export function createYourContentManager(
     inFlight = null;
     annotations.value = [];
     highlights.value = [];
-    verseText.value = new Map();
-    verseTextTried = new Set();
+    verseText.reset();
     // The screen asks for the wording only when the search box goes from
     // empty to filled, so a search still in it must keep asking by itself.
     verseTextWanted = query.peek().trim().length > 0;
-    verseTextStale = false;
-    verseTextRun = null;
-    isReadingVerseText.value = false;
     // Back to idle so the reload shows as loading, not as an empty list.
     const wasOpened = status.peek() !== "idle";
     status.value = "idle";
@@ -489,8 +330,7 @@ export function createYourContentManager(
     wasOnline = online;
     if (cameBack) {
       // Chapters that failed offline can load now, for any account or none.
-      verseTextEpoch++;
-      verseTextTried = new Set();
+      verseText.retryFailed();
     }
     if (!cameBack || status.peek() === "idle" || !login.userId.peek()) {
       return;
@@ -536,28 +376,11 @@ export function createYourContentManager(
     restoreAnnotation,
     removeHighlight,
     restoreHighlight,
-    highlightVerseText: computed(() => verseText.value),
+    highlightVerseText: verseText.text,
     readHighlightVerseText,
-    isReadingHighlightVerseText: computed(() => isReadingVerseText.value),
+    isReadingHighlightVerseText: verseText.isReading,
     resetFilters,
   };
-}
-
-/**
- * Identifies a highlight for list edits. Highlights carry no id of their own —
- * where the highlight is *is* its identity — so this is the translation, book,
- * chapter and verse target together. A range and a single verse serialize
- * differently, so a verse and a range starting at it are not confused.
- */
-export function highlightKey(stored: StoredHighlight): string {
-  const { verse } = stored.highlight;
-  const target = Array.isArray(verse) ? `${verse[0]}-${verse[1]}` : `${verse}`;
-  return [
-    stored.translationId,
-    stored.bookId,
-    stored.chapterNumber,
-    target,
-  ].join("/");
 }
 
 /**

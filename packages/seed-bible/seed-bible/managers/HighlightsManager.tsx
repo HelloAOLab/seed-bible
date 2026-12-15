@@ -13,6 +13,7 @@ import {
   SkippedFriendRead,
   type FriendReadLimiter,
 } from "./friendContentFreshness";
+import { ALL_HIGHLIGHTS_MARKER } from "./friendContentMarkers";
 import {
   canonicalize,
   createIndexedDbRecordStore,
@@ -1120,30 +1121,8 @@ export function createHighlightsManager(
     userId: string
   ): Promise<ServerRecord<ChapterHighlights>[]> => {
     const result = await os.listAllData(userId);
-    const records: ServerRecord<ChapterHighlights>[] = [];
-    for (const item of result.items) {
-      if (!parseChapterHighlightsAddress(item.address)) {
-        continue;
-      }
-      const parsed = chapterHighlightsSchema.safeParse(item.data);
-      if (!parsed.success) {
-        console.warn("Skipping invalid highlights record:", parsed.error);
-        continue;
-      }
-      records.push({ address: item.address, payload: parsed.data });
-    }
-    return records;
+    return chapterHighlightsRecordsOf(result.items);
   };
-
-  const flattenHighlights = (
-    records: ServerRecord<ChapterHighlights>[]
-  ): StoredHighlight[] =>
-    records.flatMap(({ address, payload }) => {
-      const location = parseChapterHighlightsAddress(address);
-      return location
-        ? payload.highlights.map((highlight) => ({ ...location, highlight }))
-        : [];
-    });
 
   const listAllHighlights = async (): Promise<
     ListAllResult<StoredHighlight>
@@ -1211,6 +1190,46 @@ export function createHighlightsManager(
     sync,
     listAllHighlights,
   };
+}
+
+/**
+ * Every highlight in a listing of someone's record, with the chapter it is
+ * in. Items that aren't a chapter's highlights are skipped, so a listing of
+ * the whole record works as well as one of the highlights markers.
+ */
+export function storedHighlightsOf(
+  items: readonly { address: string; data: unknown }[]
+): StoredHighlight[] {
+  return flattenHighlights(chapterHighlightsRecordsOf(items));
+}
+
+function chapterHighlightsRecordsOf(
+  items: readonly { address: string; data: unknown }[]
+): ServerRecord<ChapterHighlights>[] {
+  const records: ServerRecord<ChapterHighlights>[] = [];
+  for (const item of items) {
+    if (!parseChapterHighlightsAddress(item.address)) {
+      continue;
+    }
+    const parsed = chapterHighlightsSchema.safeParse(item.data);
+    if (!parsed.success) {
+      console.warn("Skipping invalid highlights record:", parsed.error);
+      continue;
+    }
+    records.push({ address: item.address, payload: parsed.data });
+  }
+  return records;
+}
+
+function flattenHighlights(
+  records: readonly ServerRecord<ChapterHighlights>[]
+): StoredHighlight[] {
+  return records.flatMap(({ address, payload }) => {
+    const location = parseChapterHighlightsAddress(address);
+    return location
+      ? payload.highlights.map((highlight) => ({ ...location, highlight }))
+      : [];
+  });
 }
 
 type HighlightStyle = Omit<ChapterHighlight, "verse">;
@@ -1293,7 +1312,11 @@ export const highlightsSyncDomain: SyncDomain<ChapterHighlights> = {
     canonicalize(normalizeHighlights(b.highlights)),
   // The chapter is the record, so it is its own collection.
   collection: (address) => address,
-  marker: (address) =>
+  // Only the user's own highlights are written, so every chapter gets the
+  // marker that lists them all together.
+  marker: (address) => [
     `publicRead:highlights/${translationIdFromAddress(address)}`,
+    ALL_HIGHLIGHTS_MARKER,
+  ],
   merge: mergeChapterHighlights,
 };

@@ -175,7 +175,7 @@ describe("AnnotationsManager", () => {
       },
     });
     expect(recordDataMock).toHaveBeenCalledWith("user-1", "ann-1", saved, {
-      marker: "publicRead:annotations/GEN/1",
+      marker: ["publicRead:annotations/GEN/1", "publicRead:annotations"],
     });
   });
 
@@ -2007,7 +2007,7 @@ describe("AnnotationsManager", () => {
             replyTo: "parent",
           }),
         }),
-        { marker: "publicRead:annotations/GEN/1" }
+        { marker: ["publicRead:annotations/GEN/1", "publicRead:annotations"] }
       );
       expect(
         manager
@@ -2759,7 +2759,7 @@ describe("AnnotationsManager", () => {
         "user-1",
         "offline-1",
         expect.objectContaining({ id: "offline-1" }),
-        { marker: "publicRead:annotations/GEN/1" }
+        { marker: ["publicRead:annotations/GEN/1", "publicRead:annotations"] }
       );
       expect(await store.listPending("user-1")).toEqual([]);
     });
@@ -3166,7 +3166,7 @@ describe("AnnotationsManager", () => {
         const saved = await manager.saveAnnotation(createCommentAnnotation());
 
         expect(recordDataMock).toHaveBeenCalledWith("user-1", "ann-1", saved, {
-          marker: "publicRead:annotations/GEN/1",
+          marker: ["publicRead:annotations/GEN/1", "publicRead:annotations"],
         });
         warn.mockRestore();
       });

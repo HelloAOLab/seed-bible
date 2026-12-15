@@ -5,6 +5,8 @@ import {
   getReadingCalendar,
   latestReadingPlanProgress,
   summarizeCalendar,
+  type ReadingPlan,
+  type ReadingPlanProgress,
 } from "../../managers/ReadingPlansManager";
 import type { PlaylistPlayHistory } from "../../managers/PlaylistManager";
 import {
@@ -12,6 +14,7 @@ import {
   playlistPlayHistoryPercent,
 } from "../../managers/PlaylistManager";
 import { getSelfDisplayName } from "../Tabs/Tabs";
+import { getUserAnimalVisual } from "../../managers/UserVisual";
 import { ExpandableText } from "../ExpandableText/ExpandableText";
 import { MaterialIcon } from "../icons";
 import { Spinner } from "../Spinner/Spinner";
@@ -20,6 +23,7 @@ import { friendsRowSubtitle } from "../FriendsPane/FriendsPane";
 import "./ProfilePane.css";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
+import { ProfileMenu } from "./ProfileMenu";
 
 export const PROFILE_PANE_ID = "profile-screen-pane";
 
@@ -27,8 +31,6 @@ export interface ProfileScreenProps {
   state: SeedBibleState;
   /** Opens the "Edit profile" screen (name, location, description). */
   onEditProfile: () => void;
-  /** Opens the picture cropper straight away, without an intermediate screen. */
-  onEditPicture: () => void;
   /** Opens the reading plans pane. */
   onOpenReadingPlans: () => void;
   /** Opens the playlist history screen. */
@@ -67,8 +69,50 @@ export function getInitials(displayName: string): string {
     .join("");
 }
 
+/**
+ * The large round avatar at the top of a profile: the person's picture, or
+ * their initials when there's none or it doesn't load. Ringed in their color,
+ * the same one their small avatar has everywhere else.
+ */
+export function ProfileAvatar(props: {
+  pictureUrl: string | null;
+  name: string;
+  /** Whose it is, which decides the ring's color. Null: no ring. */
+  userId: string | null;
+}) {
+  // Keyed by URL so a new picture gets a fresh attempt after an old one failed.
+  const failedUrl = useSignal<string | null>(null);
+  const { pictureUrl, userId } = props;
+  const showPicture = !!pictureUrl && failedUrl.value !== pictureUrl;
+  const ring = userId ? getUserAnimalVisual(userId).color : null;
+
+  return (
+    <span
+      className="sb-profile-avatar"
+      style={ring ? { "--sb-profile-avatar-ring": ring } : undefined}
+      aria-hidden="true"
+    >
+      {showPicture ? (
+        // An <img> rather than a CSS background: an address with a space,
+        // quote or bracket breaks an unquoted `url(...)` and leaves it blank.
+        <img
+          className="sb-profile-avatar-image"
+          src={pictureUrl}
+          alt=""
+          onError={() => {
+            failedUrl.value = pictureUrl;
+          }}
+        />
+      ) : (
+        getInitials(props.name)
+      )}
+    </span>
+  );
+}
+
 /** What the reading-plans card shows, once a plan in progress has been found. */
-interface ActivePlanSummary {
+export interface ActivePlanSummary {
+  plan: ReadingPlan;
   title: string | null;
   /** Fraction of the plan's reading days completed, 0–1. */
   fraction: number;
@@ -78,38 +122,26 @@ interface ActivePlanSummary {
 }
 
 /**
- * The plan the card should feature: the user's furthest-along plan that still
- * has a day left to read. Returns null when they have no plans, none started,
- * or every one is finished — the card then invites them to browse instead.
+ * The plan a reading-plans card should feature: the furthest along of the
+ * plans someone has started that still has a day left to read. Null when
+ * none has, and the card says so instead.
  */
-function findActivePlan(state: SeedBibleState): ActivePlanSummary | null {
-  const { readingPlans } = state;
-  const metas = readingPlans.userReadingPlans.value;
-  const fullPlans = readingPlans.fullReadingPlans.value;
-  const progresses = readingPlans.userReadingPlanProgresses.value;
-  const nowMs = Date.now();
-
-  const fullById = new Map(
-    fullPlans.map((p) => [formatReadingPlanId(p.recordName, p.address), p])
-  );
-
+export function pickActivePlan(
+  started: readonly { plan: ReadingPlan; progress: ReadingPlanProgress }[],
+  nowMs = Date.now()
+): ActivePlanSummary | null {
   let best: ActivePlanSummary | null = null;
-  for (const meta of metas) {
-    if (meta.status === "draft") continue;
-    const planId = formatReadingPlanId(meta.recordName, meta.address);
-    const progress = latestReadingPlanProgress(progresses, planId);
-    const full = fullById.get(planId);
-    if (!progress || !full) continue;
-
+  for (const { plan, progress } of started) {
     const summary = summarizeCalendar(
-      getReadingCalendar(full, progress, nowMs),
+      getReadingCalendar(plan, progress, nowMs),
       nowMs,
       progress.timeZone
     );
     if (summary.totalDays === 0 || summary.next == null) continue;
 
     const candidate: ActivePlanSummary = {
-      title: meta.title,
+      plan,
+      title: plan.title,
       fraction: summary.doneDays / summary.totalDays,
       dayNumber: summary.nextDayNumber ?? summary.doneDays + 1,
       totalDays: summary.totalDays,
@@ -120,6 +152,31 @@ function findActivePlan(state: SeedBibleState): ActivePlanSummary | null {
     }
   }
   return best;
+}
+
+/** The signed-in user's plan for their own reading-plans card. */
+function findActivePlan(state: SeedBibleState): ActivePlanSummary | null {
+  const { readingPlans } = state;
+  const progresses = readingPlans.userReadingPlanProgresses.value;
+  const fullById = new Map(
+    readingPlans.fullReadingPlans.value.map((p) => [
+      formatReadingPlanId(p.recordName, p.address),
+      p,
+    ])
+  );
+
+  return pickActivePlan(
+    readingPlans.userReadingPlans.value.flatMap((meta) => {
+      if (meta.status === "draft") return [];
+      const planId = formatReadingPlanId(meta.recordName, meta.address);
+      const progress = latestReadingPlanProgress(progresses, planId);
+      const full = fullById.get(planId);
+      // The card is titled by the list's copy, which an edit updates first.
+      return progress && full
+        ? [{ plan: { ...full, title: meta.title }, progress }]
+        : [];
+    })
+  );
 }
 
 /**
@@ -163,14 +220,11 @@ export function ProfileAvatarButton(props: {
         defaultValue: "Change profile picture",
       })}
     >
-      <span
-        className="sb-profile-avatar"
-        style={
-          pictureUrl ? { backgroundImage: `url(${pictureUrl})` } : undefined
-        }
-      >
-        {pictureUrl ? null : getInitials(displayName)}
-      </span>
+      <ProfileAvatar
+        pictureUrl={pictureUrl}
+        name={displayName}
+        userId={props.state.login.userId.value}
+      />
       <span className="sb-profile-avatar-edit" aria-hidden="true">
         <MaterialIcon>{pictureUrl ? "edit" : "add"}</MaterialIcon>
       </span>
@@ -349,27 +403,41 @@ function PlaylistHistoryCard(props: {
   );
 }
 
-/** The reading-plans card: progress bar, plan name, day count and streak. */
-function ReadingPlansCard(props: {
-  state: SeedBibleState;
-  onOpen: () => void;
+/**
+ * The reading-plans card: progress bar, plan name, day count and streak.
+ * Your own profile and a friend's both show one, each with its own words.
+ */
+export function ReadingPlansCard(props: {
+  plan: ActivePlanSummary | null;
+  title: string;
+  /** Beside the arrow, saying where the card goes. */
+  linkLabel: string;
+  /** Shown in place of a plan when none is under way. */
+  emptyMessage: string;
+  /** Left out when there's nowhere to go, and the card isn't a button. */
+  onOpen?: () => void;
 }) {
   const { t } = useI18n();
-  const plan = findActivePlan(props.state);
+  const { plan, onOpen } = props;
+  const Card = onOpen ? "button" : "div";
 
   return (
-    <button type="button" className="sb-profile-plans" onClick={props.onOpen}>
+    <Card
+      type={onOpen ? "button" : undefined}
+      className="sb-profile-plans"
+      onClick={onOpen}
+    >
       <span className="sb-profile-plans-head">
         <span className="sb-profile-tile" aria-hidden="true">
           <MaterialIcon>menu_book</MaterialIcon>
         </span>
-        <span className="sb-profile-plans-title">
-          {t("my-reading-plans", { defaultValue: "My reading plans" })}
-        </span>
-        <span className="sb-profile-plans-link">
-          {t("all-plans", { defaultValue: "All plans" })}
-          <MaterialIcon>arrow_forward</MaterialIcon>
-        </span>
+        <span className="sb-profile-plans-title">{props.title}</span>
+        {onOpen ? (
+          <span className="sb-profile-plans-link">
+            {props.linkLabel}
+            <MaterialIcon>arrow_forward</MaterialIcon>
+          </span>
+        ) : null}
       </span>
 
       {plan ? (
@@ -409,14 +477,10 @@ function ReadingPlansCard(props: {
         </>
       ) : (
         <span className="sb-profile-plans-foot">
-          <span className="sb-profile-plans-name">
-            {t("no-active-reading-plan", {
-              defaultValue: "You haven't started a plan yet.",
-            })}
-          </span>
+          <span className="sb-profile-plans-name">{props.emptyMessage}</span>
         </span>
       )}
-    </button>
+    </Card>
   );
 }
 
@@ -433,7 +497,6 @@ export function ProfilePane(props: ProfileScreenProps) {
   const {
     state,
     onEditProfile,
-    onEditPicture,
     onOpenReadingPlans,
     onOpenPlaylistHistory,
     onContinuePlaylist,
@@ -500,17 +563,24 @@ export function ProfilePane(props: ProfileScreenProps) {
         <div className="sb-profile-identity">
           {/*
            * Editing is a pencil in the corner of the card rather than a
-           * labelled button, so the card stays about the person. The inset is
-           * logical, which puts the pencil top-left under an RTL language.
+           * labelled button, so the card stays about the person.
            */}
-          <IconButton
-            className="sb-profile-card-edit"
-            icon="edit"
-            label={t("edit-profile", { defaultValue: "Edit profile" })}
-            onClick={onEditProfile}
-          />
+          <div className="sb-profile-card-actions">
+            <IconButton
+              className="sb-profile-card-edit"
+              icon="edit"
+              label={t("edit-profile", { defaultValue: "Edit profile" })}
+              onClick={onEditProfile}
+            />
+            <ProfileMenu state={state} userId={userId} name={displayName} />
+          </div>
 
-          <ProfileAvatarButton state={state} onEdit={onEditPicture} />
+          {/* Changing the picture is part of editing, on the edit screen. */}
+          <ProfileAvatar
+            pictureUrl={state.login.profile.value?.pictureUrl ?? null}
+            name={displayName}
+            userId={userId}
+          />
 
           {/* The name is the second way in to the edit screen. */}
           <button
@@ -534,7 +604,15 @@ export function ProfilePane(props: ProfileScreenProps) {
           <ProfileContactLine state={state} />
         </div>
 
-        <ReadingPlansCard state={state} onOpen={onOpenReadingPlans} />
+        <ReadingPlansCard
+          plan={findActivePlan(state)}
+          title={t("my-reading-plans", { defaultValue: "My reading plans" })}
+          linkLabel={t("all-plans", { defaultValue: "All plans" })}
+          emptyMessage={t("no-active-reading-plan", {
+            defaultValue: "You haven't started a plan yet.",
+          })}
+          onOpen={onOpenReadingPlans}
+        />
 
         {state.playlists.userPlaylistHistory.value.length > 0 ? (
           <PlaylistHistoryCard
