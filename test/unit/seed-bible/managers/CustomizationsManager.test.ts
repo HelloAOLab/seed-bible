@@ -3720,6 +3720,118 @@ describe("CustomizationsManager", () => {
         )
       );
       expect(manager.linkedCustomization.value).toEqual(sharedRecord);
+      expect(manager.activeCustomizationPending.value).toBe(false);
+      errorSpy.mockRestore();
+    });
+
+    it("with revalidation, counts the branding as still loading until the record arrives", async () => {
+      let answer: (value: unknown) => void = () => {};
+      getDataMock.mockImplementation(async (_recordName, address) =>
+        address === "customization_shared"
+          ? new Promise((resolve) => {
+              answer = resolve;
+            })
+          : {
+              success: false,
+              errorCode: "data_not_found",
+              errorMessage: "Data not found",
+            }
+      );
+      const linkedNavigation = createNavigationManager({
+        initialHref: `http://localhost/?customization=${LOCATOR}`,
+      });
+
+      const { manager } = createManager(
+        linkedNavigation,
+        { locator: LOCATOR, customization: sharedRecord },
+        true
+      );
+
+      expect(manager.activeCustomizationPending.value).toBe(true);
+      answer({ success: true, data: sharedRecord });
+      await vi.waitFor(() =>
+        expect(manager.activeCustomizationPending.value).toBe(false)
+      );
+    });
+
+    it("without revalidation, a seed is final straight away", () => {
+      const linkedNavigation = createNavigationManager({
+        initialHref: `http://localhost/?customization=${LOCATOR}`,
+      });
+
+      const { manager } = createManager(linkedNavigation, {
+        locator: LOCATOR,
+        customization: sharedRecord,
+      });
+
+      expect(manager.activeCustomizationPending.value).toBe(false);
+    });
+
+    it("stops waiting on a stalled download after five seconds, and applies the branding if it arrives", async () => {
+      vi.useFakeTimers();
+      try {
+        let answer: (value: unknown) => void = () => {};
+        getDataMock.mockImplementation(async (_recordName, address) =>
+          address === "customization_shared"
+            ? new Promise((resolve) => {
+                answer = resolve;
+              })
+            : {
+                success: false,
+                errorCode: "data_not_found",
+                errorMessage: "Data not found",
+              }
+        );
+        const linkedNavigation = createNavigationManager({
+          initialHref: `http://localhost/?customization=${LOCATOR}`,
+        });
+
+        const { manager } = createManager(linkedNavigation);
+
+        vi.advanceTimersByTime(4999);
+        expect(manager.activeCustomizationPending.value).toBe(true);
+        vi.advanceTimersByTime(1);
+        expect(manager.activeCustomizationPending.value).toBe(false);
+
+        answer({ success: true, data: sharedRecord });
+        await vi.waitFor(() =>
+          expect(manager.linkedCustomization.value?.id).toBe(
+            "customization_shared"
+          )
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("counts a link with no seed as still loading until its download ends, even when it fails", async () => {
+      let fail: (error: Error) => void = () => {};
+      getDataMock.mockImplementation(async (_recordName, address) =>
+        address === "customization_shared"
+          ? new Promise((_resolve, reject) => {
+              fail = reject;
+            })
+          : {
+              success: false,
+              errorCode: "data_not_found",
+              errorMessage: "Data not found",
+            }
+      );
+      const errorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      const linkedNavigation = createNavigationManager({
+        initialHref: `http://localhost/?customization=${LOCATOR}`,
+      });
+
+      const { manager } = createManager(linkedNavigation);
+
+      expect(manager.activeCustomizationPending.value).toBe(true);
+      fail(new Error("network down"));
+      await vi.waitFor(() =>
+        expect(manager.activeCustomizationPending.value).toBe(false)
+      );
+      expect(manager.linkedCustomization.value).toBeNull();
       errorSpy.mockRestore();
     });
 

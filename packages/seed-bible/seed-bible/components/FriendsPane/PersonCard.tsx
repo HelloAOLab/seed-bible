@@ -83,7 +83,12 @@ export function hasEmptyProfile(person: Friend): boolean {
  * a name. `note` adds a line inside the card, for when there's something to
  * say about the profile itself.
  */
-export function PersonCard(props: { person: Friend; note?: string }) {
+export function PersonCard(props: {
+  person: Friend;
+  note?: string;
+  /** Opens their full profile page. Left out, the card offers no way there. */
+  onViewFullProfile?: () => void;
+}) {
   const { t } = useI18n();
   const { location, description } = props.person;
   return (
@@ -111,7 +116,42 @@ export function PersonCard(props: { person: Friend; note?: string }) {
         </ExpandableText>
       ) : null}
       {props.note ? <p className="sb-friend-link-note">{props.note}</p> : null}
+      {props.onViewFullProfile ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          icon="arrow_forward"
+          iconPosition="end"
+          className="sb-friend-link-full-profile"
+          aria-label={t("view-full-profile-of", {
+            name: personIdentityName(props.person, t),
+            defaultValue: "View {{name}}'s full profile",
+          })}
+          onClick={props.onViewFullProfile}
+        >
+          {t("view-full-profile", { defaultValue: "View full profile" })}
+        </Button>
+      ) : null}
     </div>
+  );
+}
+
+/**
+ * Whether a card about `userId` should offer their full profile page: there
+ * is a way there, they aren't the viewer, and the account isn't known to be
+ * missing. Offered whether or not they're a friend, so the page is in place
+ * for anything they make public.
+ */
+export function offersFullProfile(
+  openFriendProfile: ((userId: string) => void) | undefined,
+  userId: string,
+  viewerId: string | null,
+  lookup: ProfileLookup
+): openFriendProfile is (userId: string) => void {
+  return (
+    !!openFriendProfile &&
+    userId !== viewerId &&
+    (lookup === "found" || lookup === "failed")
   );
 }
 
@@ -129,9 +169,14 @@ export interface PersonProfileDeps {
   modals: Pick<ModalManager, "openModal" | "closeModal">;
   navigation: Pick<NavigationManager, "linkToBareRoot">;
   app: { toast: (message: string) => void };
+  /**
+   * Opens someone's full profile page, friend or not. Without it, the card
+   * has no way there and offers none.
+   */
+  openFriendProfile?: (userId: string) => void;
 }
 
-type ProfileLookup = "loading" | "found" | "no_account" | "failed";
+export type ProfileLookup = "loading" | "found" | "no_account" | "failed";
 type FriendAction = "send" | "accept" | "decline" | "cancel" | "remove";
 
 /**
@@ -139,10 +184,20 @@ type FriendAction = "send" | "accept" | "decline" | "cancel" | "remove";
  * live from the friends lists, so it follows along as a request is answered,
  * whether from here or anywhere else.
  */
-function FriendshipActions(props: {
+export function FriendshipActions(props: {
   person: Friend;
   lookup: ProfileLookup;
   deps: PersonProfileDeps;
+  /**
+   * Says nothing while they're friends, for a page that offers Remove friend
+   * in its own menu.
+   */
+  quietWhenFriends?: boolean;
+  /**
+   * A removal started from that menu is still running. Nothing here can be
+   * pressed until it ends, for the same reason as a removal started here.
+   */
+  removing?: boolean;
 }) {
   const { person, lookup, deps } = props;
   const { friends, login, modals, navigation } = deps;
@@ -150,6 +205,7 @@ function FriendshipActions(props: {
   const { t } = useI18n();
   // Which action is in flight, so only that button spins while the rest wait.
   const busy = useSignal<FriendAction | null>(null);
+  const waiting = busy.value !== null || !!props.removing;
 
   const me = login.userId.value;
   const { userId } = person;
@@ -183,6 +239,9 @@ function FriendshipActions(props: {
   let message: string | null = null;
   let actions: ComponentChildren = null;
   if (friends.friendIds.value.includes(userId)) {
+    if (props.quietWhenFriends) {
+      return null;
+    }
     message = t("person-profile-friends", {
       name,
       defaultValue: "You're friends with {{name}}.",
@@ -217,7 +276,7 @@ function FriendshipActions(props: {
       <>
         <Button
           loading={busy.value === "decline"}
-          disabled={busy.value !== null}
+          disabled={waiting}
           aria-label={t("decline-friend-user", {
             name,
             defaultValue: "Decline {{name}}'s friend request",
@@ -233,7 +292,7 @@ function FriendshipActions(props: {
         <Button
           variant="primary"
           loading={busy.value === "accept"}
-          disabled={busy.value !== null}
+          disabled={waiting}
           aria-label={t("accept-friend-user", {
             name,
             defaultValue: "Accept {{name}}'s friend request",
@@ -268,7 +327,7 @@ function FriendshipActions(props: {
         />
         <Button
           loading={busy.value === "cancel"}
-          disabled={busy.value !== null}
+          disabled={waiting}
           aria-label={t("cancel-friend-request-user", {
             name,
             defaultValue: "Cancel your friend request to {{name}}",
@@ -298,7 +357,7 @@ function FriendshipActions(props: {
       <Button
         variant="primary"
         loading={busy.value === "send"}
-        disabled={busy.value !== null}
+        disabled={waiting}
         aria-label={t("add-friend-user", {
           name,
           defaultValue: "Add {{name}} as a friend",
@@ -325,13 +384,31 @@ function FriendshipActions(props: {
   );
 }
 
-/** Whatever the friends lists know about `userId`'s profile right now. */
-function knownProfile(friends: FriendsManager, userId: string): Friend {
-  const known = [
+/**
+ * `userId`'s profile as the friends lists have it: a friend, or someone with
+ * a request either way, once their profile has been read. Undefined for
+ * anyone else, and until then: the lists hold an empty stand-in meanwhile.
+ */
+export function findKnownPerson(
+  friends: Pick<
+    FriendsManager,
+    "friends" | "incomingRequests" | "outgoingRequests" | "hasProfile"
+  >,
+  userId: string
+): Friend | undefined {
+  if (!friends.hasProfile(userId)) {
+    return undefined;
+  }
+  return [
     ...friends.friends.value,
     ...friends.incomingRequests.value,
     ...friends.outgoingRequests.value,
   ].find((person) => person.userId === userId);
+}
+
+/** Whatever the friends lists know about `userId`'s profile right now. */
+function knownProfile(friends: FriendsManager, userId: string): Friend {
+  const known = findKnownPerson(friends, userId);
   return {
     userId,
     name: known?.name ?? null,
@@ -354,6 +431,7 @@ function PersonProfile(props: { userId: string; deps: PersonProfileDeps }) {
   const fetched = useSignal<Friend | null>(null);
   const lookup = useSignal<ProfileLookup>("loading");
   const shown = fetched.value ?? knownProfile(deps.friends, userId);
+  const openFullProfile = deps.openFriendProfile;
 
   useEffect(() => {
     let cancelled = false;
@@ -393,23 +471,23 @@ function PersonProfile(props: { userId: string; deps: PersonProfileDeps }) {
 
   return (
     <div className="sb-confirm-delete" aria-busy={lookup.value === "loading"}>
-      <PersonCard person={shown} note={note} />
-      <div className="sb-person-profile-user-id">
-        <span className="sb-person-profile-user-id-label">
-          {t("user-id", { defaultValue: "User ID" })}
-        </span>
-        <code className="sb-person-profile-user-id-value">{userId}</code>
-        <CopyButton
-          size="sm"
-          toast={deps.app.toast}
-          text={userId}
-          label={t("copy-user-id", { defaultValue: "Copy" })}
-          ariaLabel={t("copy-user-id-of", {
-            name: personIdentityName(shown, t),
-            defaultValue: "Copy {{name}}'s user ID",
-          })}
-        />
-      </div>
+      <PersonCard
+        person={shown}
+        note={note}
+        onViewFullProfile={
+          offersFullProfile(
+            openFullProfile,
+            userId,
+            login.userId.value,
+            lookup.value
+          )
+            ? () => {
+                deps.modals.closeModal(PERSON_PROFILE_MODAL_ID);
+                openFullProfile(userId);
+              }
+            : undefined
+        }
+      />
       <FriendshipActions person={shown} lookup={lookup.value} deps={deps} />
     </div>
   );

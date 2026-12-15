@@ -123,6 +123,28 @@ describe("EditProfilePane", () => {
     expect(onEditPicture).toHaveBeenCalledTimes(1);
   });
 
+  // The badge says what tapping the avatar will do: add a first picture, or
+  // change the one that is already there.
+  it("badges the avatar with a plus when there is no picture yet", () => {
+    const { state } = createState();
+    renderPane(state);
+
+    expect(
+      container.querySelector(".sb-profile-avatar-edit")?.textContent
+    ).toBe("add");
+  });
+
+  it("badges the avatar with a pencil once a picture is set", () => {
+    const { state } = createState({
+      profile: { name: "Craig", pictureUrl: "https://example.org/me.png" },
+    });
+    renderPane(state);
+
+    expect(
+      container.querySelector(".sb-profile-avatar-edit")?.textContent
+    ).toBe("edit");
+  });
+
   it("writes the edited fields only when the user saves", () => {
     const { state, updateProfile } = createState();
     renderPane(state);

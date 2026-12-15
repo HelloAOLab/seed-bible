@@ -1,32 +1,43 @@
-.sb-annotation-form-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.sb-annotation-editor {
-  /* The pane body is a scrolling flex column, and `.sb-text-input`'s own
-     min-height drops the "never shrink below the content" default, so
-     without this the box is squeezed to the space left and long notes spill
-     out of it instead of the pane scrolling. */
-  flex-shrink: 0;
+/* Doubled up with `.sb-text-input` (which the box also wears) so these win
+   over its `display: block` and `margin: 0` whichever stylesheet loads last;
+   losing `display: flex` would leave long notes cut off with no scroll bar. */
+.sb-text-input.sb-annotation-editor {
   display: flex;
   flex-direction: column;
-  /* Half the screen still fits above a phone's keyboard, which doesn't shrink
-     `dvh` here (the viewport tag doesn't ask it to resize the content), and
-     keeps the verse quote and Save within reach of a long note. */
+  flex-shrink: 0;
+  /* Grows with the note, then scrolls. Half the screen still fits above a
+     phone's keyboard, which doesn't shrink `dvh` here, and keeps the verse
+     quote and Save within reach of a long note. */
+  min-height: clamp(10rem, 20dvh, 15rem);
   max-height: 50dvh;
+  min-width: 0;
+  max-width: 100%;
   margin-bottom: 8px;
+  overflow: hidden;
 }
 
-/* Only the text scrolls; the formatting toolbar above it stays put. */
-.sb-annotation-editor .sb-editor-content {
+.sb-annotation-editor > .sb-editor-content {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-.sb-annotation-editor--loading {
-  min-height: 8rem;
+/* Fills the scrolling area so a tap anywhere in the empty part of the box
+   still lands in the editor. */
+.sb-annotation-editor .ProseMirror {
+  flex: 1 0 auto;
+  overflow-wrap: anywhere;
+}
+
+/* Code blocks keep their lines, so they scroll sideways on their own rather
+   than widening the editor. */
+.sb-annotation-editor .ProseMirror pre {
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 /* Matches the info banner in `AnnotationOverrideBanner.css` so it reads as a
@@ -40,17 +51,26 @@
   font-size: var(--sb-font-size-13);
 }
 
+/* Grows with the box and scrolls once it hits its cap. No resize handle:
+   dragging it would only fight the box's height limits. */
 .sb-annotation-editor-textarea {
   display: block;
+  flex: 1 1 auto;
+  /* Where unsupported (Firefox) the textarea keeps the box's starting height
+     and scrolls instead of growing. */
+  field-sizing: content;
   width: 100%;
-  min-height: 8rem;
+  min-height: 0;
   box-sizing: border-box;
   padding: 0;
   border: none;
   background: transparent;
   color: inherit;
   font: inherit;
-  resize: vertical;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  resize: none;
 }
 
 .sb-annotation-editor-textarea:focus {
@@ -61,6 +81,7 @@
    verse(s) being annotated) behind a fullscreen pane. */
 .sb-annotation-verse-quote {
   display: none;
+  min-width: 0;
   margin-bottom: 8px;
   padding: 0.5rem 0.625rem;
   border: 1px solid var(--sb-divider-color);
@@ -71,10 +92,17 @@
   margin: 0 0 4px;
   font-weight: 600;
   font-size: 0.85em;
+  overflow-wrap: anywhere;
 }
 
+/* A long passage scrolls inside the quote instead of pushing the editor down
+   the screen, so the editor sits in the same place for one verse or twenty. */
 .sb-annotation-verse-quote-text {
+  max-height: 6em;
   margin: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
   font-size: 0.9em;
   color: var(--sb-secondary-font-color);
 }
