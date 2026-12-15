@@ -66,9 +66,9 @@ import {
   searchAnnotations,
   searchHighlights,
   SectionHeader,
-  useTranslationShortName,
   verseNumbersOf,
 } from "./ContentParts";
+import { useTranslationShortName } from "../useTranslationShortName";
 import { Select } from "../Select/Select";
 import { UserImagesGrid } from "./UserImages";
 import {
@@ -410,7 +410,10 @@ function SavePill(props: {
   const bookNames = state.today.bookNames.value;
   const verse = verseNumbersOf(save.verse)[0];
   const book = bookNames.get(save.bookId) ?? save.bookId;
-  const translation = useTranslationShortName(state, save.translationId);
+  const translation = useTranslationShortName(
+    state.bibleData,
+    save.translationId
+  );
   // The whole range, so two saves that start on the same verse don't look
   // like duplicates.
   const name = `${book} ${save.chapterNumber}${formatSaveVerse(save.verse)}`;
@@ -527,7 +530,10 @@ function BookmarkRow(props: {
 }) {
   const { state, bookmark } = props;
   const { t } = useI18n();
-  const translation = useTranslationShortName(state, bookmark.translationId);
+  const translation = useTranslationShortName(
+    state.bibleData,
+    bookmark.translationId
+  );
 
   return (
     <div className="sb-content-bookmark-row">

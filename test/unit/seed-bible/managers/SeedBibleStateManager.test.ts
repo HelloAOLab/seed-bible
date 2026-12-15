@@ -3060,7 +3060,7 @@ describe("createSeedBibleState", () => {
         "custom-record",
         "ann-1",
         expect.any(Object),
-        { marker: "publicRead:annotations/GEN/1" }
+        { marker: ["publicRead:annotations/GEN/1"] }
       );
     });
 

@@ -145,6 +145,31 @@ describe("Today pane wiring", () => {
       expect(tab.readingState.discoverContentPanelInline.value).toBe(true);
     });
 
+    it("opens the chapter in the translation the note was written in", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      setDiscoverSettings(state, true);
+
+      openTodayAnnotationThread(state, state.today, {
+        ...reply,
+        translationId: "BSB",
+      });
+
+      expect(selectedTab(state).readingState.translationId.value).toBe("BSB");
+    });
+
+    it("opens a note that names no translation in the default one", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      setDiscoverSettings(state, true);
+
+      openTodayAnnotationThread(state, state.today, reply);
+
+      expect(selectedTab(state).readingState.translationId.value).toBe(
+        state.today.getDefaultTranslation()
+      );
+    });
+
     it("opens the Discover pane instead when discovered content is shown there", async () => {
       window.history.replaceState(null, "", "/en/AAB/genesis/1");
       const state = await createTestSeedBibleState();
