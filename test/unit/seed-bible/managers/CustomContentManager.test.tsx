@@ -436,6 +436,61 @@ describe("CustomContentManager", () => {
     });
   });
 
+  describe("the recent items Today shows", () => {
+    it("still publishes when the recent list can't be saved", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      server.failWritesTo.add("recent");
+
+      await addSermon(owner.customContent);
+
+      expect(owner.customContent.chapterIndex.value?.chapters).toEqual({
+        "JHN.10": 1,
+      });
+      const reader = await readerOf(server, owner);
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      expect(results.map((r) => r.title)).toEqual(["The Good Shepherd"]);
+    });
+
+    it("keeps the library in Discover when the recent list can't be read", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await addSermon(owner.customContent);
+      server.throwReadsFrom.add("recent");
+
+      const reader = await readerOf(server, owner);
+
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      expect(results.map((r) => r.title)).toEqual(["The Good Shepherd"]);
+      expect(reader.customContent.activeLibrary.value?.recent).toEqual([]);
+    });
+
+    it("leaves out an entry whose link isn't a web address, keeping the rest", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await addSermon(owner.customContent);
+      // Written straight to the record, as someone could without the editor.
+      const stored = server.records
+        .get(owner.customContent.recordName.value!)!
+        .get("recent")!;
+      const record = stored.data as { entries: Record<string, unknown>[] };
+      record.entries.push({
+        ...record.entries[0],
+        itemId: "bad",
+        url: "javascript:alert(1)",
+      });
+
+      const reader = await readerOf(server, owner);
+      await waitForCondition(
+        () => reader.customContent.activeLibrary.value !== null
+      );
+
+      expect(
+        reader.customContent.activeLibrary.value!.recent.map((e) => e.title)
+      ).toEqual(["The Good Shepherd"]);
+    });
+  });
+
   describe("the default author", () => {
     it("is given to an item published without an author, and shown in Discover", async () => {
       const server = fakeRecordsServer();

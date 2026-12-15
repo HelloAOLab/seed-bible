@@ -125,6 +125,7 @@ import {
 import {
   findScrollContainer,
   measureReaderViewport,
+  measureVisibleReaderBounds,
   type ReaderViewport,
 } from "./readerViewport";
 import {
@@ -165,7 +166,7 @@ function ReaderSaveButton(props: ReaderChapterActionProps) {
       className={`sb-bible-reader-save-button${
         isSaved ? " sb-bible-reader-save-button-saved" : ""
       }`}
-      icon={<SaveStarIcon isSaved={isSaved} />}
+      icon={<SaveStarIcon isSaved={isSaved} dashedWhenEmpty />}
       label={saveChapterLabel(t, isSaved)}
       onClick={() => {
         if (!canSave || !translationId || !bookId || !chapterNumber) {
@@ -250,7 +251,8 @@ function OfflineFallbackSwitch(props: {
 
 /**
  * Opens the bookmark modal for the chapter in the reader. The icon shows what
- * is already here: an outline for nothing, the bookmark's own color for one,
+ * is already here: a dashed outline for nothing (a solid one would pass for a
+ * white bookmark), the bookmark's own color for one,
  * and a fan of colors for several — only bookmarks in this translation count.
  */
 function ReaderBookmarkButton(props: ReaderChapterActionProps) {
@@ -269,7 +271,7 @@ function ReaderBookmarkButton(props: ReaderChapterActionProps) {
       className={`sb-bible-reader-bookmark-button${
         bookmarksHere.length > 0 ? " sb-bible-reader-bookmark-button-set" : ""
       }`}
-      icon={<BookmarkStackIcon bookmarks={bookmarksHere} />}
+      icon={<BookmarkStackIcon bookmarks={bookmarksHere} dashedWhenEmpty />}
       label={label}
       onClick={() => {
         if (!translationId || !bookId || !chapterNumber) {
@@ -3023,8 +3025,12 @@ function ChapterContent(props: ChapterContentProps) {
     : "";
 
   // What this reader can see, reported as it scrolls. An IntersectionObserver
-  // rather than a scroll listener: it only wakes when a verse crosses the edge
-  // of the viewport, so a scroll doesn't measure every verse on every frame.
+  // finds the verses near the screen, so a scroll never measures the whole
+  // chapter. Of those, only the ones clear of the header floating over the
+  // top and the toolbar over the bottom count: a verse hidden under either
+  // isn't being read, and someone following this reader is sent to the first
+  // verse reported here. That edge moves without crossing the viewport's, so
+  // a scroll re-checks just the near-screen verses, once a frame.
   // Re-armed per chapter, because the verse elements are replaced wholesale.
   //
   // Which verses are on screen is tracked per element rather than per verse
@@ -3048,15 +3054,40 @@ function ChapterContent(props: ChapterContentProps) {
 
     const visible = new Map<Element, number>();
     const observed = new Set<Element>();
+    const scroller = findScrollContainer(content);
     const report = () => {
-      let first = Infinity;
-      let last = -Infinity;
-      for (const verseNumber of visible.values()) {
-        if (verseNumber < first) first = verseNumber;
-        if (verseNumber > last) last = verseNumber;
-      }
-      onVisibleVersesChange(first === Infinity ? null : { first, last });
+      const bounds = measureVisibleReaderBounds(content, scroller, {
+        toToolbar: true,
+      });
+      const range = (uncovered: boolean) => {
+        let first = Infinity;
+        let last = -Infinity;
+        for (const [el, verseNumber] of visible) {
+          if (uncovered) {
+            const rect = el.getBoundingClientRect();
+            if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) {
+              continue;
+            }
+          }
+          if (verseNumber < first) first = verseNumber;
+          if (verseNumber > last) last = verseNumber;
+        }
+        return first === Infinity ? null : { first, last };
+      };
+      // Header and toolbar covering every verse still on screen (a very short
+      // window) would otherwise read as nothing in view at all.
+      onVisibleVersesChange(range(true) ?? range(false));
     };
+    let reportFrame = 0;
+    const onScroll = () => {
+      if (reportFrame) return;
+      reportFrame = requestAnimationFrame(() => {
+        reportFrame = 0;
+        report();
+      });
+    };
+    const scrollTarget: HTMLElement | Window = scroller ?? window;
+    scrollTarget.addEventListener("scroll", onScroll, { passive: true });
 
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -3100,6 +3131,8 @@ function ChapterContent(props: ChapterContentProps) {
     return () => {
       syncVersesRef.current = () => {};
       observer.disconnect();
+      scrollTarget.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(reportFrame);
       onVisibleVersesChange(null);
     };
   }, [chapterKey, onVisibleVersesChange]);
