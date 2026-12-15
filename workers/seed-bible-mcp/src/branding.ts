@@ -65,6 +65,8 @@ export interface StoredVariant {
   baseTheme: string;
   themes: Record<string, string>;
   highlightColors: Record<string, HighlightColors>;
+  /** This theme's own logo, shown instead of the branding's `logoUrl` while the theme is on. */
+  logoUrl?: string | null;
   createdAt: number;
   updatedAt: number;
   [key: string]: unknown;
@@ -488,6 +490,24 @@ function pick(
   return out;
 }
 
+/** The theme `themeId` names, by id or by exact name (any case). */
+export function findVariant(
+  customization: StoredCustomization,
+  themeId: string
+): StoredVariant {
+  const variant =
+    customization.variants.find((v) => v.id === themeId) ??
+    customization.variants.find(
+      (v) => v.name.toLowerCase() === themeId.toLowerCase()
+    );
+  if (!variant) {
+    throw new BrandingEditError(
+      `This Custom Branding has no theme "${themeId}". Its themes: ${customization.variants.map((v) => `${v.name} (${v.id})`).join(", ")}.`
+    );
+  }
+  return variant;
+}
+
 export function describeVariant(
   customization: StoredCustomization,
   variant: StoredVariant
@@ -499,6 +519,8 @@ export function describeVariant(
     name: variant.name,
     baseTheme: variant.baseTheme,
     defaultFor: defaultRolesOf(customization, variant),
+    /** Null means the theme shows the branding's own logo. */
+    logoUrl: variant.logoUrl ?? null,
     colors,
     fonts: pick(variant.themes, FONT_KEYS),
     highlightColors: variant.highlightColors,
@@ -525,7 +547,11 @@ export function summarizeCustomization(located: LocatedCustomization) {
     shared: !!c.studioId,
     logoUrl: c.logoUrl ?? null,
     defaultTranslationId: c.defaultTranslationId ?? null,
-    themes: c.variants.map((v) => ({ id: v.id, name: v.name })),
+    themes: c.variants.map((v) => ({
+      id: v.id,
+      name: v.name,
+      logoUrl: v.logoUrl ?? null,
+    })),
     link: shareLink(recordName, c.id),
     updatedAt: new Date(c.updatedAt).toISOString(),
   };

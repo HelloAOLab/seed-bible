@@ -2,6 +2,7 @@ import {
   MAX_FEED_ENTRIES,
   MAX_LIBRARY_FEEDS,
   addFeedRequestSchema,
+  audienceFields,
   updateFeedRequestSchema,
   type ContentFeed,
   type FeedLookup,
@@ -59,6 +60,7 @@ import {
   toContentFeed,
   updateFeedSettings,
   type FeedRow,
+  feedAudience,
 } from "./feedStore";
 import { FeedFetchError, fetchFeed, parseFeedUrl } from "./fetchFeed";
 import type { FeedEntry } from "./parse";
@@ -92,7 +94,15 @@ function clip(value: string | undefined, max: number): string | undefined {
 /** An entry as a link to import, with its details and the passages its text names. */
 function entryInput(
   entry: FeedEntry,
-  feed: Pick<FeedRow, "id" | "title" | "auto_publish" | "category_id">,
+  feed: Pick<
+    FeedRow,
+    | "id"
+    | "title"
+    | "auto_publish"
+    | "category_id"
+    | "audience_filter"
+    | "audience_translation"
+  >,
   defaultAuthor: string | null
 ): ImportItemInput | null {
   if (entry.url.length > MAX_CONTENT_URL_LENGTH) {
@@ -105,6 +115,7 @@ function entryInput(
   );
   const description = clip(entry.description, MAX_CONTENT_DESCRIPTION_LENGTH);
   const author = clip(entry.author, 200);
+  const language = clip(entry.language, 40);
   const image =
     entry.image && entry.image.length <= MAX_CONTENT_URL_LENGTH
       ? entry.image
@@ -120,7 +131,9 @@ function entryInput(
     ...(description ? { description } : {}),
     ...(author ? { author } : {}),
     ...(image ? { image } : {}),
+    ...(language ? { language } : {}),
     ...(feed.category_id ? { categoryIds: [feed.category_id] } : {}),
+    ...feedAudience(feed),
     references,
     feed: {
       feedId: feed.id,
@@ -350,6 +363,7 @@ async function addFeed(
     );
   }
   const { lookup } = await lookUpFeed(deps, url);
+  const audience = audienceFields(parsed.data.audience);
   const id = `feed_${crypto.randomUUID()}`;
   try {
     await insertFeed(env.DB, {
@@ -360,6 +374,8 @@ async function addFeed(
       title: lookup.title.slice(0, 300),
       auto_publish: autoPublish,
       category_id: parsed.data.categoryId ?? null,
+      audience_filter: audience.filter ?? null,
+      audience_translation: audience.translation ?? null,
       session_key_enc: await encryptSessionKey(
         caller.sessionKey,
         env.SESSION_KEY_SECRET
@@ -453,6 +469,7 @@ export async function routeFeeds(
       {
         autoPublish: parsed.data.autoPublish,
         categoryId: parsed.data.categoryId ?? null,
+        audience: parsed.data.audience,
       },
       now
     );

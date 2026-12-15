@@ -290,6 +290,10 @@ import {
 } from "../managers/NavigationManager";
 import { CasualOSManager } from "./OsManager";
 import { type AppConfig } from "../app/appConfig";
+import {
+  getCustomizationFavicons,
+  type CustomizationFavicon,
+} from "../app/customizationLinkOverrides";
 import { LAYOUT_ATTRIBUTE, layoutAttribute } from "../app/layoutAttribute";
 import {
   isMobileViewport,
@@ -542,13 +546,15 @@ export interface AppState {
   siteName: ReadonlySignal<string>;
 
   /**
-   * The active customization's uploaded logo, used as this page's favicon and
-   * its `og:image`/`og:image:alt` social-preview image (see entry-ssr.tsx's
-   * `<link rel="icon">` and meta block). Null when no customization is active
-   * or the active one hasn't uploaded a logo — either way, the page keeps the
-   * defaults already in index.html.
+   * This page's favicon links for the active customization (see
+   * `getCustomizationFavicons`): the logo of its default Light theme for a
+   * device set to light, and of its default Dark theme for one set to dark,
+   * whatever theme the viewer picked in the app. The first one is also the
+   * apple-touch-icon and the `og:image` (see entry-ssr.tsx's meta block).
+   * Null when no customization is active or it has no logo — either way, the
+   * page keeps the defaults already in index.html.
    */
-  customizationLogoUrl: ReadonlySignal<string | null>;
+  customizationFavicons: ReadonlySignal<CustomizationFavicon[] | null>;
 
   /**
    * The `og:image` this page should advertise instead of index.html's
@@ -1174,6 +1180,7 @@ export function createSeedBibleState(
     customizations,
     discover,
     chats,
+    uiLanguage: i18n.language,
     // Set at build time; without it bulk import is off and publishing
     // happens in the browser.
     importService:
@@ -2883,8 +2890,8 @@ export function createSeedBibleState(
     );
   });
 
-  const customizationLogoUrl = computed<string | null>(
-    () => customizations.activeCustomization.value?.logoUrl ?? null
+  const customizationFavicons = computed(() =>
+    getCustomizationFavicons(customizations.activeSchemeLogoUrls.value)
   );
 
   const socialImage = computed<{ url: string; alt: string } | null>(() => {
@@ -2896,7 +2903,7 @@ export function createSeedBibleState(
     if (person?.pictureUrl) {
       return { url: person.pictureUrl, alt: person.name };
     }
-    const logoUrl = customizationLogoUrl.value;
+    const logoUrl = customizationFavicons.value?.[0]?.href;
     if (logoUrl) {
       return { url: logoUrl, alt: siteName.value };
     }
@@ -4535,7 +4542,7 @@ export function createSeedBibleState(
       title,
       description,
       siteName,
-      customizationLogoUrl,
+      customizationFavicons,
       socialImage,
       canonicalUrl,
       socialTitle,
@@ -4706,6 +4713,7 @@ export function createSeedBibleState(
     isMobile,
     bookmarks: bookmarks.bookmarks,
     customization: customizations.activeCustomization,
+    customizationLogoUrl: customizations.activeLogoUrl,
     customizationPending: customizations.activeCustomizationPending,
     onOpenPassage: (target) => openTodayPassage(state, today, target),
     onOpenBookSelector: openTodayBookSelector,

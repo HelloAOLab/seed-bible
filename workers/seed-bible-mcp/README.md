@@ -22,7 +22,7 @@ A second endpoint, `/account/mcp`, signs people in with their [Seed Bible](https
 - `getCustomBranding`: shows one branding's name, logo, icons, default translation, themes (with the colors, fonts, and highlight colors each sets and which are the Light, Dark, and fallback defaults), and extension settings.
 - `createCustomBranding`: makes a new branding, in its own studio as the app does.
 - `updateCustomBranding`: changes its name and default translation.
-- `setCustomBrandingLogo`: uploads a logo (PNG, JPEG, WebP, GIF, or SVG, up to 5 MB) from a public URL or base64, or removes it.
+- `setCustomBrandingLogo`: uploads a logo (PNG, JPEG, WebP, GIF, or SVG, up to 5 MB) from a public URL or base64, or removes it. Without `themeId` it's the branding's default logo; with one it's that theme's own logo, shown instead of the default while the theme is on (for example a white logo for a dark theme).
 - `setCustomBrandingIcon`: replaces a navigation icon (`books`, `search`, `today`, `share`, `chat`, `discover`) with an SVG, or restores the app's own.
 - `getThemeOptions`: lists the color keys, fonts, presets, highlight colors, and the Light and Dark base themes' values.
 - `addCustomBrandingTheme`, `updateCustomBrandingTheme`, `deleteCustomBrandingTheme`: add, configure, and delete a branding's themes. Setting `primaryColor` moves `secondaryColor` and `tertiaryColor` along with it unless they were set by hand, as in the app's editor.

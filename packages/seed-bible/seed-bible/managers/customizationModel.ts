@@ -132,6 +132,14 @@ function relativeLuminance(hex: string): number {
   );
 }
 
+/** The logo to show while `variant` is the theme in effect: its own, else the customization's default one. */
+export function getCustomizationLogoUrl(
+  customization: Pick<SeedBibleCustomization, "logoUrl">,
+  variant: Pick<CustomizationThemeVariant, "logoUrl"> | null | undefined
+): string | null {
+  return variant?.logoUrl || customization.logoUrl || null;
+}
+
 /**
  * WCAG contrast ratio between two colors, from 1 (identical) to 21 (black on
  * white) — https://www.w3.org/TR/WCAG21/#contrast-minimum. Symmetric: the
@@ -321,6 +329,8 @@ const customizationVariantSchema = z.object({
   highlightColors: z
     .record(z.string(), customizationVariantHighlightColorSchema)
     .default({}),
+  // A bad saved address drops just this theme's logo, not the theme.
+  logoUrl: z.url().max(1024).optional().nullable().catch(undefined),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -692,6 +702,8 @@ export interface CustomizationThemeVariant {
   themes: ThemeOverrides;
   /** Per-highlight-id color overrides, in the same shape as `ThemeManager`'s own `HighlightOverrides`. Absence follows the same inherit-from-`baseTheme` rule as `themes`. */
   highlightColors: HighlightOverrides;
+  /** This theme's own logo, shown instead of the customization's `logoUrl` while it's the theme in effect. Absent or null means it uses that one. */
+  logoUrl?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -759,6 +771,7 @@ export interface SeedBibleCustomization {
    */
   defaultVariantId: string;
 
+  /** The brand's default logo, for every theme that doesn't set its own (`CustomizationThemeVariant.logoUrl`). */
   logoUrl?: string | null;
   /** The organization's own website, which the sidebar logo links to. Absent means the logo isn't a link. */
   websiteUrl?: string;
