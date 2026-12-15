@@ -1,6 +1,7 @@
 import {
   MAX_COMPARE_PASSAGES,
   buildComparePagePath,
+  compareBookNameResolver,
   formatCompareReference,
   isComparePagePath,
   parseComparePagePath,
@@ -129,6 +130,18 @@ describe("buildComparePagePath", () => {
       translationId: "fra_lsg",
       passages,
     });
+  });
+});
+
+describe("compareBookNameResolver", () => {
+  it("names a book by its common name, then its full name, then its id", () => {
+    const resolve = compareBookNameResolver([
+      { id: "JHN", name: "The Gospel According to John", commonName: "John" },
+      { id: "MAT", name: "Matthew", commonName: "" },
+    ]);
+    expect(resolve("JHN")).toBe("John");
+    expect(resolve("MAT")).toBe("Matthew");
+    expect(resolve("REV")).toBe("REV");
   });
 });
 

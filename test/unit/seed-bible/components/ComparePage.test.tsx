@@ -19,6 +19,7 @@ import {
   nivBooks,
 } from "../managers/testUtils/mockBibleApiData";
 import { TestHost } from "./TestHost";
+import { PROFILE_TRANSLATION_ID } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 
 const verses = (prefix: string, count: number) =>
   Array.from({ length: count }, (_, index) => ({
@@ -237,6 +238,22 @@ describe("ComparePage", () => {
     );
   });
 
+  it("doesn't save the page's translation as the reader's own", async () => {
+    const state = await open("/en/compare/AAB/GEN.1");
+
+    act(() => button(/^Genesis 1: choose a different chapter$/)!.click());
+    await waitFor(() => state.selector.isOpen.value);
+    await act(async () => {
+      await state.selector.pickTranslation("NIV");
+    });
+
+    expect(path(state)).toBe("/en/compare/NIV/GEN.1");
+    // Signed out, a translation the reader picks is saved on the device.
+    expect(state.login.localConfig.value[PROFILE_TRANSLATION_ID]).toBe(
+      undefined
+    );
+  });
+
   it("carries the reader's header on a phone: its share button and translation chip", async () => {
     const state = await open("/en/compare/NIV/MAT.1");
     act(() => {
@@ -255,6 +272,15 @@ describe("ComparePage", () => {
     act(() => chip.click());
     await waitFor(() => state.selector.isOpen.value);
     expect(state.selector.selectingTranslation.value).toBe(true);
+    // Backing out of the list to the books and tapping a chapter changes
+    // nothing: the chip is for the translation.
+    await act(async () => {
+      await state.selector.selectChapter("GEN", 1);
+    });
+    expect(path(state)).toBe("/en/compare/NIV/MAT.1");
+
+    act(() => chip.click());
+    await waitFor(() => state.selector.isOpen.value);
     await act(async () => {
       await state.selector.pickTranslation("AAB");
     });

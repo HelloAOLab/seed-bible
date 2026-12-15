@@ -3,7 +3,10 @@ import { useEffect } from "preact/hooks";
 import { useI18n } from "../../i18n";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { VerseRef } from "../../managers/PlaylistManager";
-import { MAX_COMPARE_PASSAGES } from "../../managers/ComparePagePath";
+import {
+  MAX_COMPARE_PASSAGES,
+  compareBookNameResolver,
+} from "../../managers/ComparePagePath";
 import { toShareableUrl } from "../../app/publicLinks";
 import { passageLabel } from "../playlistItemLabel";
 import { Button } from "../Button/Button";
@@ -58,10 +61,7 @@ export function ComparePage(props: { state: SeedBibleState }) {
   }, [state, translationId]);
   const books =
     state.bibleData.translationBooks.value.get(translationId)?.books ?? [];
-  const resolveBookName = (bookId: string) => {
-    const book = books.find((b) => b.id === bookId);
-    return book?.name ?? book?.commonName ?? bookId;
-  };
+  const resolveBookName = compareBookNameResolver(books);
   const loadChapter: ScriptureChapterLoader = (
     _translationId,
     bookId,
@@ -194,8 +194,10 @@ export function ComparePage(props: { state: SeedBibleState }) {
                 name: translation?.name ?? translationLabel,
                 defaultValue: "Change translation ({{name}})",
               })}
+              // Opened for its translation list: a chapter tapped after
+              // backing out of it to the books changes nothing.
               onClick={() =>
-                openSelector(addChapter, { selectingTranslation: true })
+                openSelector(() => undefined, { selectingTranslation: true })
               }
             >
               {translationLabel}

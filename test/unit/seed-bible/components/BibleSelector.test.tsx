@@ -29,6 +29,7 @@ import {
   type OfflineTranslationStore,
 } from "@packages/seed-bible/seed-bible/managers/OfflineTranslationStore";
 import type { Mock } from "vitest";
+import { PROFILE_TRANSLATION_ID } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 import { pressAndRelease } from "../testUtils/pressAndRelease";
 import {
   restoreViewport,
@@ -1477,6 +1478,63 @@ describe("BibleSelector translation selector", () => {
     ).toBe(true);
   });
 
+  it("ignores a long press on a chapter while picking, leaving the page it picks for open", async () => {
+    const { selectorState, bibleDataManager, state, slot } =
+      await createSelectorFixture({ open: false });
+    (state.app.viewportWidth as unknown as { value: number }).value =
+      MOBILE_BREAKPOINT;
+    act(() => {
+      state.panes.openPane({
+        id: "picking-page",
+        placement: "fullscreen",
+        title: () => "Page",
+        component: () => <div />,
+      });
+    });
+    const onChapterPick = vi.fn();
+    await act(async () => {
+      await selectorState.setOpen(true, slot, { onChapterPick });
+    });
+    act(() => {
+      render(
+        <BibleSelector
+          isOpen={selectorState.isOpen.value}
+          onClose={vi.fn()}
+          selectorState={selectorState}
+          bibleDataManager={bibleDataManager}
+          app={state.app}
+        />,
+        container
+      );
+    });
+    await waitFor(() =>
+      Array.from(container.querySelectorAll(".chapter-btn")).some(
+        (button) => button.textContent?.trim() === "2"
+      )
+    );
+    const chapterTwo = Array.from(
+      container.querySelectorAll<HTMLButtonElement>(".chapter-btn")
+    ).find((button) => button.textContent?.trim() === "2")!;
+
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        chapterTwo.dispatchEvent(
+          new MouseEvent("mousedown", { bubbles: true })
+        );
+        vi.advanceTimersByTime(1500);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(onChapterPick).not.toHaveBeenCalled();
+    expect(selectorState.isOpen.value).toBe(true);
+    expect(
+      state.panes.panes.value.some((pane) => pane.id === "picking-page")
+    ).toBe(true);
+  });
+
   it("opens a picker on its own translation and hands a switched translation back, leaving the reader's alone", async () => {
     const { selectorState, bibleDataManager, state, slot } =
       await createSelectorFixture({ open: false });
@@ -1512,6 +1570,10 @@ describe("BibleSelector translation selector", () => {
 
     expect(onTranslationPick).toHaveBeenCalledWith("NIV");
     expect(onChapterPick).not.toHaveBeenCalled();
+    // Not saved as the reader's translation (on the device, signed out).
+    expect(state.login.localConfig.value[PROFILE_TRANSLATION_ID]).toBe(
+      undefined
+    );
     expect(selectorState.isOpen.value).toBe(false);
     expect(slot.tab!.readingState.translationId.value).toBe(readerTranslation);
   });

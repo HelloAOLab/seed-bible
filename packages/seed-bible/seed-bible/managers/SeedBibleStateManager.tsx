@@ -35,6 +35,7 @@ import {
 import { passageLabel } from "../components/playlistItemLabel";
 import {
   buildComparePagePath,
+  compareBookNameResolver,
   parseComparePagePath,
   type ParsedComparePagePath,
 } from "../managers/ComparePagePath";
@@ -2693,10 +2694,7 @@ export function createSeedBibleState(
       data.translationBooks.value.get(page.translationId)?.books ??
       selectedTab.value?.readingState.translationBooks.value?.books ??
       [];
-    const resolveBookName = (bookId: string) => {
-      const book = books.find((b) => b.id === bookId);
-      return book?.commonName ?? book?.name ?? bookId;
-    };
+    const resolveBookName = compareBookNameResolver(books);
     return t("compare-page-title", {
       references: page.passages
         .map((passage) => passageLabel(passage, resolveBookName))

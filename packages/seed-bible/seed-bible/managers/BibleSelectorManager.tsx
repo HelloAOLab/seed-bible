@@ -758,7 +758,14 @@ export function createBibleSelectorState(
   // translation switch, custom translation URL addition) are programmatic,
   // not a user pick, and stay unpersisted.
   const pickTranslation = async (nextTranslationId: string) => {
+    // Read before the switch, which hands it off and clears it. A translation
+    // handed to a picker (the Compare page's) is for what that shows, not the
+    // reader's: it isn't saved as theirs, nor a reason to offer a language.
+    const handedOff = translationPick.peek() !== null;
     await selectTranslation(nextTranslationId);
+    if (handedOff) {
+      return;
+    }
     void saveProfileConfigValue(
       login,
       PROFILE_TRANSLATION_ID,

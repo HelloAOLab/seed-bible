@@ -1111,7 +1111,9 @@ const SideBarChapters = (props: {
       const { chapterNumber, isVisible, isLast } = props;
       const isCurrentChapter = Boolean(hlb[chapterNumber]);
       const { cancel, ...chapterPressHandler } = useLongPress(() => {
-        if (!isMobile.value) return;
+        // Opening a chapter in a new tab means nothing to a picker, and would
+        // close the page it's picking for.
+        if (!isMobile.value || bibleSelectorState.picking.peek()) return;
         bibleSelectorState.forceNewTab.value = true;
         selectChapter(bd.id, chapterNumber);
         app.closeFullscreenPanes();

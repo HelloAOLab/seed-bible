@@ -10,6 +10,20 @@ export { COMPARE_PAGE_PATH_SEGMENT };
  */
 export const MAX_COMPARE_PASSAGES = 4;
 
+/**
+ * Names books for the Compare page, its heading and its tab title alike: a
+ * book's short common name ("John") where the translation has one, else its
+ * full name, else its id while the translation's books load.
+ */
+export function compareBookNameResolver(
+  books: readonly { id: string; name?: string; commonName?: string }[]
+): (bookId: string) => string {
+  return (bookId) => {
+    const book = books.find((b) => b.id === bookId);
+    return book?.commonName || book?.name || bookId;
+  };
+}
+
 /** Separates the passages in the path's `{references}` segment. */
 const REFERENCE_SEPARATOR = "+";
 
