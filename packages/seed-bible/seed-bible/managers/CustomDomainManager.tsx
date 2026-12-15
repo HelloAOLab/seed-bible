@@ -267,6 +267,35 @@ export function createCustomDomainManager(
     return matches[0] ?? null;
   };
 
+  /**
+   * Gives the branding's studio its comID, which is always its own studio
+   * ID: an internal name nobody chooses or sees. Asked for only once
+   * CasualOS has accepted a domain for the studio, which shows its plan
+   * includes comIDs; asking without one would leave a request waiting for
+   * someone at CasualOS. A failure doesn't stop the domain, which works
+   * without a comID, and the next check tries again.
+   */
+  const ensureComId = async (studioId: string): Promise<void> => {
+    try {
+      const current = await os.getStudioComId(studioId);
+      if (!current.success) {
+        console.warn("Couldn't read a branding studio's comID:", current);
+        return;
+      }
+      if (current.comId !== null) {
+        return;
+      }
+      const requested = await os.requestStudioComId(studioId, studioId);
+      if (!requested.success) {
+        console.warn("Couldn't give a branding studio its comID:", requested);
+      } else if (requested.status === "pending") {
+        console.warn("A branding studio's comID is waiting for approval.");
+      }
+    } catch (error) {
+      console.warn("Couldn't give a branding studio its comID:", error);
+    }
+  };
+
   const getDomain = async (
     customization: SeedBibleCustomization
   ): Promise<CustomDomainSetup | null> => {
@@ -296,6 +325,7 @@ export function createCustomDomainManager(
     if (!added.success) {
       throw new CustomDomainError(added.errorCode, added.errorMessage);
     }
+    await ensureComId(studioId);
 
     // CasualOS doesn't say which ID it gave the domain, so it's looked up:
     // the newest unverified entry with this name that no branding claims yet.
@@ -351,6 +381,7 @@ export function createCustomDomainManager(
     customization: SeedBibleCustomization,
     setup: CustomDomainSetup
   ): Promise<CustomDomainSetup> => {
+    await ensureComId(requireStudioId(customization));
     const verified = await os.verifyCustomDomain(setup.id);
     // Another admin may have finished it already; either way it's verified.
     if (!verified.success && verified.errorCode !== "domain_already_verified") {

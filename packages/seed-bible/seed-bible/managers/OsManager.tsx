@@ -786,6 +786,35 @@ export function CasualOSManager(
         () => ({})
       ),
 
+    /** A studio's comID, or null when it has none. */
+    getStudioComId: async (
+      studioId: string
+    ): Promise<StudioResult<{ comId: string | null }>> =>
+      toStudioResult(await client.getStudio({ studioId }), (result) => ({
+        comId: result.studio.comId ?? null,
+      })),
+
+    /**
+     * Asks for a comID for a studio. Studio admins only. Answers `approved`
+     * when the studio's plan lets CasualOS give it out straight away, or
+     * `pending` when someone at CasualOS has to approve it.
+     */
+    requestStudioComId: async (
+      studioId: string,
+      comId: string
+    ): Promise<StudioResult<{ status: "approved" | "pending" }>> =>
+      toStudioResult(
+        await client.requestStudioComId({ studioId, comId }),
+        // The pinned SDK's types predate `status`. Without it nothing says
+        // the request is waiting, so it's taken as done.
+        (result) => ({
+          status:
+            (result as { status?: string }).status === "pending"
+              ? "pending"
+              : "approved",
+        })
+      ),
+
     /** A studio's custom domains. Studio admins only. */
     listCustomDomains: async (
       studioId: string

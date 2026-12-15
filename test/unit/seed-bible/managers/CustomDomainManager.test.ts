@@ -242,6 +242,50 @@ describe("CustomDomainManager", () => {
     expect(await domains.getDomain(customization)).toBeNull();
   });
 
+  it("gives the studio its own ID as its comID when a domain is added", async () => {
+    const { fake, domains, customization } = await setUp();
+
+    await domains.addDomain(customization, "bible.grace.test");
+
+    expect(fake.comIds.get(STUDIO)).toBe(STUDIO);
+  });
+
+  it("leaves a comID the studio already has alone", async () => {
+    const { fake, domains, customization } = await setUp();
+    fake.comIds.set(STUDIO, "grace-church");
+
+    await domains.addDomain(customization, "bible.grace.test");
+
+    expect(fake.comIdRequests).toEqual([]);
+    expect(fake.comIds.get(STUDIO)).toBe("grace-church");
+  });
+
+  it("asks for no comID when the studio's plan doesn't include domains", async () => {
+    const { fake, domains, customization } = await setUp();
+    fake.withPlan.clear();
+
+    await expect(
+      domains.addDomain(customization, "bible.grace.test")
+    ).rejects.toMatchObject({ code: "not_authorized" });
+
+    // Asking anyway would leave a request waiting for someone at CasualOS.
+    expect(fake.comIdRequests).toEqual([]);
+  });
+
+  it("sets the domain up even when the comID can't be had, and tries again on the next check", async () => {
+    const { fake, domains, customization } = await setUp();
+    fake.failComId = "server_error";
+
+    const setup = await domains.addDomain(customization, "bible.grace.test");
+    expect(setup.domainName).toBe("bible.grace.test");
+    expect(fake.comIds.has(STUDIO)).toBe(false);
+
+    fake.failComId = null;
+    fake.txtInPlace.add("bible.grace.test");
+    await domains.checkDomain(customization, setup);
+    expect(fake.comIds.get(STUDIO)).toBe(STUDIO);
+  });
+
   it("refuses something that isn't a domain without asking CasualOS", async () => {
     const { os, domains, customization } = await setUp();
 

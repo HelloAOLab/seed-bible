@@ -149,6 +149,8 @@ CasualOS's TXT record and, in place of CasualOS's own CNAME, one pointing at
 CasualOS only hands out a domain's records once, so the app keeps a copy in a
 private record in the branding's studio. The branding's studio needs a CasualOS
 plan that includes custom domains; without one, the screen says so.
+Once CasualOS accepts a domain, the app also gives the studio a comID equal to
+its studio ID, if it has none yet; nobody chooses or sees it.
 
 **HTTPS.** Custom domains need a proxy in front of this server that gets
 certificates on demand, such as Caddy. Point its `ask` check at

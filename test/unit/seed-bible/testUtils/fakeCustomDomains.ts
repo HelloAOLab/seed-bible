@@ -25,6 +25,12 @@ export interface FakeCustomDomains {
   failAppConfig: string | null;
   /** Set to make `listCustomDomains` fail with this code. */
   failList: string | null;
+  /** Each studio's comID, once it has one. */
+  comIds: Map<string, string>;
+  /** comID requests, as `studioId=comId`, in the order they were made. */
+  comIdRequests: string[];
+  /** Set to make `requestStudioComId` fail with this code. */
+  failComId: string | null;
 }
 
 const failure = (errorCode: string) => ({
@@ -42,6 +48,9 @@ export function fakeCustomDomains(os: CasualOSManager): FakeCustomDomains {
     txtInPlace: new Set(),
     failAppConfig: null,
     failList: null,
+    comIds: new Map(),
+    comIdRequests: [],
+    failComId: null,
   };
   let nextId = 1;
   const byId = (id: string) => fake.domains.find((d) => d.id === id);
@@ -128,6 +137,21 @@ export function fakeCustomDomains(os: CasualOSManager): FakeCustomDomains {
       if (!fake.adminOf.has(domain.studioId)) return failure("not_authorized");
       domain.appConfig = appConfig;
       return { success: true };
+    }
+  );
+  vi.spyOn(os, "getStudioComId").mockImplementation(async (studioId) => ({
+    success: true,
+    comId: fake.comIds.get(studioId) ?? null,
+  }));
+  vi.spyOn(os, "requestStudioComId").mockImplementation(
+    async (studioId, comId) => {
+      fake.comIdRequests.push(`${studioId}=${comId}`);
+      if (fake.failComId) return failure(fake.failComId);
+      if (!fake.adminOf.has(studioId)) return failure("not_authorized");
+      if (!fake.withPlan.has(studioId))
+        return { success: true, status: "pending" };
+      fake.comIds.set(studioId, comId);
+      return { success: true, status: "approved" };
     }
   );
   vi.spyOn(os, "getData").mockImplementation(async (recordName, address) => {
