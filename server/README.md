@@ -49,6 +49,15 @@ the bucket/CDN root.
 
 All configuration is via environment variables. Defaults are applied at startup.
 
+For the dev server, put them in a `.env` file at the repo root: copy
+[`.env.example`](../.env.example) and uncomment what you need. Bun reads it when
+the server starts (restart to pick up a change), along with `.env.development`
+and `.env.local` if they exist. A variable set in your shell wins over all of
+them, and `.env.local` wins over `.env`. The dev server's first lines say which
+files it read. These files are ignored by git, so they can hold your own keys.
+Production never reads them: its image is started with `--no-env-file` and
+takes its settings from the real environment only.
+
 ### Server
 
 | Variable                    | Default             | Description                                                                                                                                                                      |
@@ -182,7 +191,8 @@ https:// {
 | `CUSTOM_DOMAIN_OVERRIDES`    | `""`                         | Dev server only. `host=<recordName>.<id>` pairs, comma-separated, that act as branded domains without CasualOS, e.g. `bible.localhost=<studioId>.customization_<uuid>`.                                                              |
 
 To try a branded domain locally, run the dev server with
-`PRIMARY_HOSTS=localhost` and `CUSTOM_DOMAIN_OVERRIDES=bible.localhost=<locator>`,
+`PRIMARY_HOSTS=localhost` and `CUSTOM_DOMAIN_OVERRIDES=bible.localhost=<locator>`
+(in your shell or your `.env`),
 then open `http://bible.localhost:3002` (browsers send `*.localhost` to your own
 machine).
 

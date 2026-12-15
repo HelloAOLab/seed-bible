@@ -9,4 +9,4 @@ node_modules
 .gitignore
 .vscode
 .dockerignore
-Dockerfile*
+Dockerfile*.env*

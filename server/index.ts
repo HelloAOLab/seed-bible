@@ -70,6 +70,7 @@ import {
   type SiteAppConfig,
   type SiteResolution,
 } from "./customDomains";
+import { loadedEnvFiles } from "./envFiles";
 import {
   CUSTOMIZATION_ANALYTICS_PATH,
   createCustomizationAnalyticsService,
@@ -1343,9 +1344,15 @@ async function startDevServer(): Promise<void> {
     }
   });
 
+  const envFiles = loadedEnvFiles(process.cwd(), process.env.NODE_ENV);
   const server = app.listen(PORT, () => {
     console.log(
       `Seed Bible dev server running at http://localhost:${PORT} (telemetry: ${telemetry.enabled ? "on" : "off"})`
+    );
+    console.log(
+      envFiles.length > 0
+        ? `Settings read from ${envFiles.join(", ")}`
+        : "No .env file found; see .env.example"
     );
   });
 

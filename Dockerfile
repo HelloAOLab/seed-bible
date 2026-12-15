@@ -47,4 +47,6 @@ COPY --from=prerelease /usr/src/app/package.json .
 # run the app
 USER bun
 EXPOSE 3002/tcp
-ENTRYPOINT [ "bun", "run", "server/dist/index.js" ]
+# Production takes its settings from the real environment only, never from a
+# stray .env file.
+ENTRYPOINT [ "bun", "--no-env-file", "run", "server/dist/index.js" ]
