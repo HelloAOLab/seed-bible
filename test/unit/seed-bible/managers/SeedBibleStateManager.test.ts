@@ -3270,75 +3270,105 @@ describe("createSeedBibleState", () => {
     });
   });
 
-  describe("customizationLogoUrl", () => {
-    it("is null with no active customization", async () => {
-      const state = await createState();
+  describe("customizationFavicons", () => {
+    function variant(id: string, baseTheme: string, logoUrl?: string) {
+      return {
+        id,
+        name: id,
+        baseTheme,
+        themes: {},
+        highlightColors: {},
+        ...(logoUrl ? { logoUrl } : {}),
+        createdAt: 0,
+        updatedAt: 0,
+      };
+    }
 
-      expect(state.app.customizationLogoUrl.value).toBeNull();
-    });
-
-    it("is null when the active customization has no uploaded logo", async () => {
-      const state = await createState();
-
-      state.customizations.editingCustomization.value = {
+    function brand(options: {
+      logoUrl: string | null;
+      lightLogo?: string;
+      darkLogo?: string;
+    }): SeedBibleCustomization {
+      return {
         id: "customization_test",
         name: "Grandma's Bible",
         variants: [
-          {
-            id: "variant_test",
-            name: "Default",
-            baseTheme: "light",
-            themes: {},
-            highlightColors: {},
-            createdAt: 0,
-            updatedAt: 0,
-          },
+          variant("light_theme", "light", options.lightLogo),
+          variant("dark_theme", "dark", options.darkLogo),
         ],
-        defaultVariantId: "variant_test",
+        defaultVariantId: "light_theme",
+        defaultLightVariantId: "light_theme",
+        defaultDarkVariantId: "dark_theme",
+        logoUrl: options.logoUrl,
+        createdAt: 0,
+        updatedAt: 0,
+        extensionSettings: {},
+        extensionSettingDefaults: {},
+        extensionSensitiveProxies: {},
+      };
+    }
+
+    it("is null with no active customization, or one without any logo", async () => {
+      const state = await createState();
+      expect(state.app.customizationFavicons.value).toBeNull();
+
+      state.customizations.editingCustomization.value = brand({
         logoUrl: null,
-        createdAt: 0,
-        updatedAt: 0,
-        extensionSettings: {},
-        extensionSettingDefaults: {},
-        extensionSensitiveProxies: {},
-      };
+      });
 
-      expect(state.app.customizationLogoUrl.value).toBeNull();
+      expect(state.app.customizationFavicons.value).toBeNull();
     });
 
-    it("is the active customization's logo when one is uploaded", async () => {
+    it("is one favicon, for every device, when both default themes show the same logo", async () => {
       const state = await createState();
 
-      state.customizations.editingCustomization.value = {
-        id: "customization_test",
-        name: "Grandma's Bible",
-        variants: [
-          {
-            id: "variant_test",
-            name: "Default",
-            baseTheme: "light",
-            themes: {},
-            highlightColors: {},
-            createdAt: 0,
-            updatedAt: 0,
-          },
-        ],
-        defaultVariantId: "variant_test",
+      state.customizations.editingCustomization.value = brand({
         logoUrl: "https://example.com/logo.png",
-        createdAt: 0,
-        updatedAt: 0,
-        extensionSettings: {},
-        extensionSettingDefaults: {},
-        extensionSensitiveProxies: {},
-      };
+      });
 
-      expect(state.app.customizationLogoUrl.value).toBe(
+      expect(state.app.customizationFavicons.value).toEqual([
+        { href: "https://example.com/logo.png" },
+      ]);
+      expect(state.app.socialImage.value?.url).toBe(
         "https://example.com/logo.png"
       );
+    });
 
-      state.customizations.editingCustomization.value = null;
+    it("is one favicon per device color scheme when the default Light and Dark themes show different logos", async () => {
+      const state = await createState();
 
-      expect(state.app.customizationLogoUrl.value).toBeNull();
+      state.customizations.editingCustomization.value = brand({
+        logoUrl: "https://example.com/logo.png",
+        darkLogo: "https://example.com/dark.png",
+      });
+
+      expect(state.app.customizationFavicons.value).toEqual([
+        {
+          href: "https://example.com/logo.png",
+          media: "(prefers-color-scheme: light)",
+        },
+        {
+          href: "https://example.com/dark.png",
+          media: "(prefers-color-scheme: dark)",
+        },
+      ]);
+      // A link preview isn't shown on a dark theme: it takes the light logo.
+      expect(state.app.socialImage.value?.url).toBe(
+        "https://example.com/logo.png"
+      );
+    });
+
+    it("gives a scheme whose theme has no logo the other scheme's logo", async () => {
+      const state = await createState();
+
+      state.customizations.editingCustomization.value = brand({
+        logoUrl: null,
+        darkLogo: "https://example.com/dark.png",
+      });
+
+      expect(state.app.customizationFavicons.value).toEqual([
+        { href: "https://example.com/dark.png" },
+      ]);
     });
   });
 

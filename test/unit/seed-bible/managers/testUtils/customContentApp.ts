@@ -239,8 +239,12 @@ export function createApp(
     importPollMs?: number;
     /** Chat providers, as extensions would register them. */
     chatProviders?: ChatProvider[];
+    /** The reader's app language. */
+    uiLanguage?: string;
   }
 ) {
+  /** Opens a playlist's or reading plan's page, as Discover asks it to. */
+  const openSharedPage = vi.fn();
   const os = CasualOSManager();
   server.attach(os);
   const login = loginAs(options.userId);
@@ -265,8 +269,18 @@ export function createApp(
     importService: options.importService,
     importPollMs: options.importPollMs,
     chats: { providers: signal(options.chatProviders ?? []) },
+    uiLanguage: signal(options.uiLanguage ?? "en"),
+    openSharedPage,
   });
-  return { os, login, customizations, discover, modals, customContent };
+  return {
+    os,
+    login,
+    customizations,
+    discover,
+    modals,
+    customContent,
+    openSharedPage,
+  };
 }
 
 export async function waitForCondition(

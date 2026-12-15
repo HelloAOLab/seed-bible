@@ -8,12 +8,22 @@
   - Add the church's own sections: an announcement (with an optional button and the days it shows), recent sermons and videos from the content library, and a featured reading plan with each person's progress.
   - The church's sections sit together under a heading ("From {name}" unless you write one), which visitors can fold away; visitors can also dismiss an announcement.
   - First-time visitors see the church's sections under the Welcome screen.
+- Mark a Custom Branding content library item with its language, so it only shows in Discover to readers whose app or Bible is in that language. Set an item to "Always show" to show it to everyone. ([#2299](https://github.com/HelloAOLab/seed-bible/pull/2299))
+  - Imports fill in each item's language when they can tell: from a website page's text, a YouTube video's details, the language a followed feed declares, or a pasted link's page. A CSV can have a language column, and each import can set one language for everything it brings in.
+  - Or show an item only to readers of one Bible translation, such as the BSB, whatever their language. A CSV's translation column does the same for each link.
+  - Each import (links, a CSV, a website, a YouTube playlist or a followed feed) can choose who sees everything it brings in, instead of setting each item afterwards.
+- Keep playlists and reading plans in a Custom Branding's content library. Start one from Add content, which now also holds each way of adding links: by hand or pasted, from a website, from a YouTube playlist, or from an RSS feed; they're made in the same editors as your own and listed with the library's links.
+  - Save a draft as often as you like: only you can open it. Publish it when it's ready to get a link to share, and unpublish it to take it back to a draft.
+  - Its share link opens Seed Bible in your Custom Branding, so readers see your look and your library beside it.
+  - Choose the passages a playlist or reading plan goes with, and once it's published, readers find it in Discover beside them, under "Playlists & reading plans".
+  - They're kept in the library rather than in your own lists, and deleting the library deletes them too.
 
 ### 🔧 Changed
 
 - Search now lives in Discover: one Discover button replaces the Search and Discover buttons. On desktop it opens Discover in a popup over the reader with the search box ready; on a phone it opens Discover full screen. ([#2412](https://github.com/HelloAOLab/seed-bible/pull/2412))
   - On a phone, selecting a verse shows its content in the verse sheet even with the Discover panel hidden. When there's more than one category to choose from (notes, or kinds of content), pills filter the sheet to one of them.
   - For white-label builds: `disabledToolbarTools` no longer has an `open-search` tool to turn off, and turning off `open-discover` now removes search too.
+- Imports into a Custom Branding's content library (pasted links, CSV files, YouTube playlists and websites) now run as the branding's team, so a long import no longer pauses when the person who started it is signed out. An admin's first import adds a "Seed Bible importer" member to the team for this; until it's added, imports run with the starter's own sign-in as before. If you remove that member from the team, its imports and feeds pause and Seed Bible won't add it back by itself; the content library and People screens then show a warning, with an "Add it back" button for Managers that also carries on what paused.
 
 ### 🐛 Fixed
 
