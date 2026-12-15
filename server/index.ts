@@ -57,6 +57,7 @@ import Bowser from "bowser";
 import { PointerCache } from "./pointerCache";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
+import { BRANDING_ICON_PATH_PREFIX } from "../packages/seed-bible/seed-bible/app/brandingIcons";
 import {
   CustomDomains,
   PRIMARY_SITE,
@@ -64,6 +65,7 @@ import {
   WEB_MANIFEST_PATH,
   customDomainsConfigFromEnv,
   handleTlsAllowed,
+  serveBrandingIcon,
   siteNotSetUpPage,
   type BrandedDomain,
   siteAppConfig,
@@ -952,6 +954,15 @@ async function dispatch(
   // backstops root-scoped same-origin files like the PWA shell (sw.js,
   // registerSW.js, the web manifest). Without an asset host configured there is
   // nowhere to forward them, so let them fall through to the app router (and 404).
+  if (
+    site.kind === "branded" &&
+    customDomains &&
+    parsedUrl.pathname.startsWith(BRANDING_ICON_PATH_PREFIX)
+  ) {
+    await serveBrandingIcon(res, customDomains, site.domain, parsedUrl);
+    return;
+  }
+
   if (isAssetRequest) {
     if (
       site.kind === "branded" &&

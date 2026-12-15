@@ -16,6 +16,13 @@
  * server can't tell a custom domain from its own address behind a proxy, so
  * it treats every host as its own, as it always has.
  */
+import { BrandingIcons } from "./brandingIcons";
+import {
+  BRANDING_ICON_PATH_PREFIX,
+  BRANDING_ICONS,
+  brandingIconUrl,
+  brandingLogoVersion,
+} from "../packages/seed-bible/seed-bible/app/brandingIcons";
 import type { ServerResponse } from "node:http";
 import { PointerCache } from "./pointerCache";
 
@@ -24,6 +31,9 @@ export const TLS_ALLOWED_PATH = "/api/tls-allowed";
 
 /** Where vite-plugin-pwa writes the web app manifest. */
 export const WEB_MANIFEST_PATH = "/manifest.webmanifest";
+
+/** Seed Bible's own home-screen icon (index.html's apple-touch-icon), for a branding without a usable logo. */
+export const DEFAULT_APP_ICON_PATH = "/standalone/img/apple-touch-icon.png";
 
 /** The query parameter a Custom Branding's share link carries. */
 export const CUSTOMIZATION_PARAM = "customization";
@@ -256,12 +266,15 @@ type Fetch = typeof fetch;
 export class CustomDomains {
   private readonly domains: PointerCache<BrandedDomain | null>;
   private readonly customizations: PointerCache<StoredCustomization | null>;
+  /** Icons made from brandings' logos, for their domains' manifests and home screens. */
+  private readonly icons: BrandingIcons;
 
   constructor(
     readonly config: CustomDomainsConfig,
     private readonly fetchImpl: Fetch = fetch,
     now: () => number = Date.now
   ) {
+    this.icons = new BrandingIcons(fetchImpl, now);
     // A failed lookup keeps serving what was last known for the host, so a
     // CasualOS outage doesn't take every branded domain down with it.
     this.domains = new PointerCache(
@@ -398,14 +411,49 @@ export class CustomDomains {
       manifest.name = customization.name;
       manifest.short_name = customization.name;
     }
-    if (customization.logoUrl) {
-      // Seed Bible's own icons would put its logo on the church's home-screen
-      // shortcut, so the branding's logo replaces all of them.
-      manifest.icons = [
-        { src: customization.logoUrl, sizes: "any", purpose: "any" },
-      ];
+    const logoUrl = customization.logoUrl;
+    // Seed Bible's own icons would put its logo on the church's home-screen
+    // shortcut, so icons made from the branding's logo replace all of them.
+    // A logo that can't be made into icons keeps Seed Bible's, since an app
+    // can't be installed without proper ones.
+    if (logoUrl && (await this.icons.get(logoUrl))) {
+      manifest.icons = BRANDING_ICONS.filter(
+        (icon) => icon.purpose !== "apple-touch"
+      ).map((icon) => ({
+        src: brandingIconUrl(icon.file, logoUrl),
+        type: "image/png",
+        sizes: `${icon.size}x${icon.size}`,
+        purpose: icon.purpose,
+      }));
     }
     return manifest;
+  }
+
+  /**
+   * One of a branded domain's icons (`app/brandingIcons.ts`), made from its
+   * branding's logo, with the logo's version for caching. Null when the file
+   * isn't one of them, or the branding has no logo that can be made into
+   * icons.
+   */
+  async brandingIcon(
+    domain: BrandedDomain,
+    file: string
+  ): Promise<{ png: Buffer; logoVersion: string } | null> {
+    if (!BRANDING_ICONS.some((icon) => icon.file === file)) return null;
+    let customization: StoredCustomization | null;
+    try {
+      customization = await this.readCustomization(domain.customization);
+    } catch (err) {
+      console.error(
+        `Reading the branding for ${domain.hostname}'s icon failed:`,
+        err
+      );
+      return null;
+    }
+    const logoUrl = customization?.logoUrl;
+    if (!logoUrl) return null;
+    const png = (await this.icons.get(logoUrl))?.get(file);
+    return png ? { png, logoVersion: brandingLogoVersion(logoUrl) } : null;
   }
 
   /**
@@ -623,4 +671,45 @@ export async function handleTlsAllowed(
   res.end(
     status === 200 ? "ok" : status === 503 ? "unavailable" : "not allowed"
   );
+}
+
+/**
+ * One of a branded domain's app icons, made from its branding's logo (see
+ * `CustomDomains.brandingIcon`). Without a logo that can be made into icons,
+ * it sends the browser to Seed Bible's own icon instead, so a home-screen
+ * shortcut never ends up without one.
+ */
+export async function serveBrandingIcon(
+  res: ServerResponse,
+  domains: CustomDomains,
+  domain: BrandedDomain,
+  url: URL
+): Promise<void> {
+  const file = url.pathname.slice(BRANDING_ICON_PATH_PREFIX.length);
+  if (!BRANDING_ICONS.some((icon) => icon.file === file)) {
+    res.writeHead(404, { "content-type": "text/plain" });
+    res.end("Not found");
+    return;
+  }
+  const icon = await domains.brandingIcon(domain, file);
+  if (!icon) {
+    res.writeHead(302, {
+      location: DEFAULT_APP_ICON_PATH,
+      "cache-control": "public, max-age=300",
+    });
+    res.end();
+    return;
+  }
+  // The URL carries the logo's version, so an icon asked for by the current
+  // version never changes. One asked for by an old version (a page or
+  // manifest from before the logo changed) gets the new icon, briefly.
+  const current = url.searchParams.get("v") === icon.logoVersion;
+  res.writeHead(200, {
+    "content-type": "image/png",
+    "content-length": String(icon.png.byteLength),
+    "cache-control": current
+      ? "public, max-age=31536000, immutable"
+      : "public, max-age=300",
+  });
+  res.end(icon.png);
 }

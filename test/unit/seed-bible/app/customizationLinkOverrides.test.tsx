@@ -69,20 +69,34 @@ describe("useCustomizationLinkOverrides", () => {
     return null;
   }
 
-  function mountWithLogo(logoUrl: string | null) {
-    const customizationLogoUrl = signal(logoUrl);
+  function mountWithIcons(
+    initial: { icon: string; appleTouchIcon: string } | null
+  ) {
+    const customizationIcons = signal(initial);
     const state = {
-      app: { customizationLogoUrl },
+      app: { customizationIcons },
     } as unknown as SeedBibleState;
 
     act(() => {
       render(<TestHost state={state} />, container);
     });
 
-    // Returned separately from `state`, whose `customizationLogoUrl` is typed
-    // as a `ReadonlySignal` — this is the same underlying signal, just with
-    // its `.value` writable for the test to drive.
-    return customizationLogoUrl;
+    // Returned separately from `state`, whose `customizationIcons` is typed
+    // as a `ReadonlySignal`: the same signal, with `.value` writable for the
+    // test to drive.
+    return customizationIcons;
+  }
+
+  /** A customization whose logo is both icons, as on seedbible.org. */
+  function mountWithLogo(logoUrl: string | null) {
+    const icons = mountWithIcons(
+      logoUrl ? { icon: logoUrl, appleTouchIcon: logoUrl } : null
+    );
+    return {
+      set value(url: string | null) {
+        icons.value = url ? { icon: url, appleTouchIcon: url } : null;
+      },
+    };
   }
 
   beforeEach(() => {
@@ -168,6 +182,20 @@ describe("useCustomizationLinkOverrides", () => {
     expect(faviconLink.href).toContain("/standalone/img/favicon.ico");
     expect(touchIconLink.href).toContain(
       "/standalone/img/apple-touch-icon.png"
+    );
+  });
+
+  it("uses a different file for each icon when they differ (a custom domain's generated icons)", () => {
+    mountWithIcons({
+      icon: "/branding-icons/icon-192.png?v=abc",
+      appleTouchIcon: "/branding-icons/apple-touch-icon.png?v=abc",
+    });
+
+    expect(faviconLink.getAttribute("href")).toBe(
+      "/branding-icons/icon-192.png?v=abc"
+    );
+    expect(touchIconLink.getAttribute("href")).toBe(
+      "/branding-icons/apple-touch-icon.png?v=abc"
     );
   });
 });

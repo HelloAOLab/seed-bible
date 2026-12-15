@@ -277,6 +277,11 @@ import {
 } from "../managers/NavigationManager";
 import { CasualOSManager } from "./OsManager";
 import { type AppConfig } from "../app/appConfig";
+import {
+  BRANDING_APPLE_TOUCH_ICON_FILE,
+  BRANDING_FAVICON_FILE,
+  brandingIconUrl,
+} from "../app/brandingIcons";
 import { LAYOUT_ATTRIBUTE, layoutAttribute } from "../app/layoutAttribute";
 import {
   isMobileViewport,
@@ -525,6 +530,19 @@ export interface AppState {
    * defaults already in index.html.
    */
   customizationLogoUrl: ReadonlySignal<string | null>;
+
+  /**
+   * The page's favicon and home-screen icon for the active customization, or
+   * null to keep index.html's. Normally both are its logo as uploaded. On a
+   * custom domain showing its own saved branding they are instead the square PNGs
+   * the host server makes from that logo (see `app/brandingIcons.ts`), the
+   * same ones its web manifest lists, since an uploaded logo is rarely a
+   * square that reads well at icon size.
+   */
+  customizationIcons: ReadonlySignal<{
+    icon: string;
+    appleTouchIcon: string;
+  } | null>;
 
   /**
    * The `og:image` this page should advertise instead of index.html's
@@ -2799,6 +2817,31 @@ export function createSeedBibleState(
     () => customizations.activeCustomization.value?.logoUrl ?? null
   );
 
+  const domainCustomization = options.config?.customDomain?.customization;
+  const customizationIcons = computed(() => {
+    const active = customizations.activeCustomization.value;
+    const logoUrl = active?.logoUrl;
+    if (!active || !logoUrl) {
+      return null;
+    }
+    // An open editor may be previewing a logo that isn't saved yet, which
+    // the server's icons can't show.
+    if (
+      domainCustomization &&
+      !customizations.editingCustomization.value &&
+      customizations.activeCustomizationLocator.value === domainCustomization
+    ) {
+      return {
+        icon: brandingIconUrl(BRANDING_FAVICON_FILE, logoUrl),
+        appleTouchIcon: brandingIconUrl(
+          BRANDING_APPLE_TOUCH_ICON_FILE,
+          logoUrl
+        ),
+      };
+    }
+    return { icon: logoUrl, appleTouchIcon: logoUrl };
+  });
+
   const socialImage = computed<{ url: string; alt: string } | null>(() => {
     const heroImageUrl = sharedPage.value?.heroImageUrl;
     if (heroImageUrl) {
@@ -4416,6 +4459,7 @@ export function createSeedBibleState(
       description,
       siteName,
       customizationLogoUrl,
+      customizationIcons,
       socialImage,
       canonicalUrl,
       socialTitle,

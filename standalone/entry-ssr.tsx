@@ -776,7 +776,7 @@ async function renderState(
   // Read once — used both in the meta block below and to decide whether
   // `options.html`'s default `og:image` tags need stripping first (see
   // `stripDefaultOgImageMeta`).
-  const customizationLogoUrl = state.app.customizationLogoUrl.value;
+  const customizationIcons = state.app.customizationIcons.value;
   const socialImage = state.app.socialImage.value;
 
   const metaHtml = await renderToStringAsync(
@@ -826,10 +826,13 @@ async function renderState(
           below in that case, so there is exactly one tag of each `rel`
           either way — see that function for why an override can't just be
           appended after the default. */}
-      {customizationLogoUrl && (
+      {customizationIcons && (
         <>
-          <link rel="icon" href={customizationLogoUrl} />
-          <link rel="apple-touch-icon" href={customizationLogoUrl} />
+          <link rel="icon" href={customizationIcons.icon} />
+          <link
+            rel="apple-touch-icon"
+            href={customizationIcons.appleTouchIcon}
+          />
         </>
       )}
       <title>{state.app.title.value}</title>
@@ -915,7 +918,7 @@ async function renderState(
   const withSocialImage = socialImage
     ? stripDefaultOgImageMeta(options.html)
     : options.html;
-  const baseHtml = customizationLogoUrl
+  const baseHtml = customizationIcons
     ? stripDefaultFaviconLinks(withSocialImage)
     : withSocialImage;
 

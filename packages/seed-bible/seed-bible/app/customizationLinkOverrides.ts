@@ -58,8 +58,11 @@ export function applyCustomizationLinkOverride(
  */
 export function useCustomizationLinkOverrides(state: SeedBibleState): void {
   useSignalEffect(() => {
-    const url = state.app.customizationLogoUrl.value;
-    applyCustomizationLinkOverride(FAVICON_LINK_REL, url);
-    applyCustomizationLinkOverride(APPLE_TOUCH_ICON_LINK_REL, url);
+    const icons = state.app.customizationIcons.value;
+    applyCustomizationLinkOverride(FAVICON_LINK_REL, icons?.icon ?? null);
+    applyCustomizationLinkOverride(
+      APPLE_TOUCH_ICON_LINK_REL,
+      icons?.appleTouchIcon ?? null
+    );
   });
 }

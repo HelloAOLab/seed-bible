@@ -27,6 +27,8 @@ FROM oven/bun:1.4.3 AS prerelease
 WORKDIR /usr/src/app
 COPY --from=install /temp/dev/node_modules /temp/build/node_modules
 COPY ./server /temp/build/server
+# The one app file the server shares (the branded app icons' names and URLs).
+COPY ./packages/seed-bible/seed-bible/app/brandingIcons.ts /temp/build/packages/seed-bible/seed-bible/app/brandingIcons.ts
 COPY package.json .
 
 # [optional] tests & build
@@ -34,7 +36,9 @@ ENV NODE_ENV=production
 
 # ssrWorker.ts is a second entry point: each SSR build runs in a worker
 # thread started from it (see server/buildWorker.ts).
-RUN bun build --target=bun --outdir=server/dist /temp/build/server/index.ts /temp/build/server/ssrWorker.ts
+# sharp (app icons made from brandings' logos) loads a native library, so it
+# stays in node_modules rather than being bundled.
+RUN bun build --target=bun --external sharp --outdir=server/dist /temp/build/server/index.ts /temp/build/server/ssrWorker.ts
 
 # copy production dependencies and source code into final image
 FROM prerelease AS release

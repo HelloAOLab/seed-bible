@@ -7,6 +7,7 @@ import {
   todayPageRedirect,
 } from "../../../standalone/entry-ssr";
 import { DEFAULT_APP_CONFIG } from "@packages/seed-bible/seed-bible/app/appConfig";
+import { brandingIconUrl } from "@packages/seed-bible/seed-bible/app/brandingIcons";
 import {
   aabBooks,
   createDefaultManagerResponseMap,
@@ -1593,6 +1594,53 @@ describe("render() server-rendered meta tags", () => {
         '<link rel="apple-touch-icon" href="https://example.com/logo.png"/>'
       );
       expect(html).not.toContain("/standalone/img/apple-touch-icon.png");
+    });
+
+    it("uses the icons made from the logo on the branding's own domain", async () => {
+      mockFetchWithCustomizationResponse({
+        success: true,
+        data: {
+          id: "customization_shared",
+          name: "Shared",
+          variants: [
+            {
+              id: "variant_shared",
+              name: "Shared variant",
+              themes: {},
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+          defaultVariantId: "variant_shared",
+          logoUrl: "https://example.com/logo.png",
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      });
+
+      const html = await renderHtml("/en/AAB/genesis/1", {
+        customDomain: {
+          hostname: "bible.grace.test",
+          customization: "owner.customization_shared",
+          mainSiteOrigin: "https://seedbible.org",
+        },
+      });
+
+      const icon = brandingIconUrl(
+        "icon-192.png",
+        "https://example.com/logo.png"
+      );
+      const touchIcon = brandingIconUrl(
+        "apple-touch-icon.png",
+        "https://example.com/logo.png"
+      );
+      expect(html.match(/<link rel="icon"/g)).toHaveLength(1);
+      expect(html).toContain(`<link rel="icon" href="${icon}"/>`);
+      expect(html.match(/<link rel="apple-touch-icon"/g)).toHaveLength(1);
+      expect(html).toContain(
+        `<link rel="apple-touch-icon" href="${touchIcon}"/>`
+      );
+      expect(html).not.toContain("/standalone/img/favicon.ico");
     });
 
     it("leaves the default favicon and apple-touch-icon alone when the linked customization has no uploaded logo", async () => {
