@@ -592,6 +592,65 @@ describe("client hydration", () => {
     }
   });
 
+  // A returning reader's highlights can come out of the device's copy while
+  // startup waits for the chapter, so they're loaded by the time the page is
+  // hydrated. The server drew the verses without them, and hydration doesn't
+  // add attributes the server's HTML lacks, so the highlight never showed.
+  it("paints a highlight that loaded before hydration", async () => {
+    const { container } = await installSsrDocument();
+    const ssrFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url === "https://auth.seedbible.org/api/v3/callProcedure") {
+        const body = JSON.parse(String(init?.body)) as {
+          procedure: string;
+          input: { address?: string };
+        };
+        const isHighlightsRead =
+          body.procedure === "getData" &&
+          body.input.address === "highlights:AAB/GEN/1";
+        return new Response(
+          JSON.stringify(
+            isHighlightsRead
+              ? {
+                  success: true,
+                  data: { highlights: [{ colorId: "color-5", verse: 1 }] },
+                }
+              : {
+                  success: false,
+                  errorCode: "data_not_found",
+                  errorMessage: "Not found",
+                }
+          ),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return ssrFetch(url, init);
+    }) as typeof globalThis.fetch;
+    localStorage.setItem(
+      "sessionKey",
+      formatV1SessionKey("user-1", "session-1", "secret-1", Date.now() + 864e5)
+    );
+
+    const { config, state } = await createClientState();
+    const chapterHighlights = state.highlights.getChapterHighlights(
+      "AAB",
+      "GEN",
+      1
+    );
+    await waitForCondition(() => chapterHighlights.value.highlights.length > 0);
+
+    await act(async () => {
+      hydrateApp(state, config, container);
+    });
+
+    await waitForCondition(
+      () =>
+        container.querySelector(
+          '[data-highlight-fill] [data-verse-number="1"]'
+        ) !== null
+    );
+  });
+
   it("hydrates a load of / even though startup rewrites the address bar to the reading path", async () => {
     const { container, beforeHtml } =
       await installSsrDocument(ROOT_READER_PATH);
