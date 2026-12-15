@@ -6,6 +6,9 @@
 
 ### 🔧 Changed
 
+- Search now lives in Discover: one Discover button replaces the Search and Discover buttons. On desktop it opens Discover in a popup over the reader with the search box ready; on a phone it opens Discover full screen. ([#2412](https://github.com/HelloAOLab/seed-bible/pull/2412))
+  - For white-label builds: `disabledToolbarTools` no longer has an `open-search` tool to turn off, and turning off `open-discover` now removes search too.
+
 ### 🐛 Fixed
 
 ### 🗑️ Removed

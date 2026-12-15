@@ -317,6 +317,7 @@ import {
 import {
   createDiscoverManager,
   type DiscoverManager,
+  type DiscoverView,
 } from "../managers/DiscoverManager";
 import {
   createBibleReadingExtensionManager,
@@ -4063,9 +4064,24 @@ export function createSeedBibleState(
       }
     });
   };
+  // The phone playlist editor isn't a pane, so Discover opened from it takes
+  // its place; closing Discover brings the editor back (its draft is kept).
+  let discoverReturnView: DiscoverView = null;
+  effect(() => {
+    if (playlists.view.value !== "discover") {
+      discoverReturnView = null;
+    }
+  });
+  const viewAfterDiscover = () => {
+    const next = discoverReturnView;
+    discoverReturnView = null;
+    return next;
+  };
+
   const handleCloseDiscover = () => {
     annotations.runAfterLeavingAnnotationEditor(() => {
-      playlists.view.value = null;
+      playlists.view.value =
+        playlists.view.peek() === "discover" ? viewAfterDiscover() : null;
     });
   };
 
@@ -4076,7 +4092,11 @@ export function createSeedBibleState(
     }
     sidebar.closeSearchPanel();
     annotations.runAfterLeavingAnnotationEditor(() => {
+      const current = playlists.view.peek();
       batch(() => {
+        if (current === "create_playlist" && isCompactPlaylistEditor.peek()) {
+          discoverReturnView = current;
+        }
         discover.focusSearch.value = true;
         playlists.view.value = "discover";
       });
@@ -4099,9 +4119,15 @@ export function createSeedBibleState(
   // The desktop popup has no place in the mobile layout, so a popup that's
   // open there (a `?search=open` link, or the window narrowing with it up)
   // becomes the Discover pane instead.
+  //
+  // The `?search=open` entry is replaced rather than followed by a new one:
+  // Back to it would open the popup again, and so the pane, every time.
   effect(() => {
     if (isMobile.value && sidebar.isSearchPanelOpen.value) {
-      untracked(openDiscoverSearch);
+      untracked(() => {
+        navigation.updateQueryParams({ search: null }, true);
+        openDiscoverSearch();
+      });
     }
   });
 
@@ -4609,8 +4635,10 @@ export function createSeedBibleState(
           if (reason !== "user") {
             return;
           }
-          const currentlyPlaying = playlists.playing.value;
-          if (currentlyPlaying) {
+          // On a phone a playlist keeps playing under the reader when Discover
+          // is opened over it, so only closing its own view stops it.
+          const closingPlayer = !isMobile.peek() || view === "play_playlist";
+          if (playlists.playing.peek() && closingPlayer) {
             playlists.stopPlaying();
           }
         },
@@ -4651,7 +4679,7 @@ export function createSeedBibleState(
     const editingOnPhone =
       view === "create_playlist" && isCompactPlaylistEditor.peek();
     if (!paneOpen && view && !editingOnPhone) {
-      playlists.view.value = null;
+      playlists.view.value = view === "discover" ? viewAfterDiscover() : null;
     }
   });
 

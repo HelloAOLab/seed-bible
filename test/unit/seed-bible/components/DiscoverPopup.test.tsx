@@ -2,6 +2,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { DiscoverPopup } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPopup";
 import { DiscoverContentPanel } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverContentPanel";
+import { DISCOVER_PANE_ID } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverPane";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
 import {
@@ -268,6 +269,131 @@ describe("DiscoverPopup", () => {
     expect(popup()).toBeNull();
     expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
     expect(state.discover.view.value).toBe("discover");
+  });
+
+  describe("on a phone", () => {
+    async function phoneState() {
+      stubViewport(SIDEWAYS_PHONE);
+      const state = await createTestSeedBibleState();
+      act(() => state.app.applyViewport());
+      return state;
+    }
+
+    /** Goes Back in the browser and waits for the app to see it. */
+    async function goBack() {
+      const popped = new Promise((resolve) =>
+        window.addEventListener("popstate", resolve, { once: true })
+      );
+      window.history.back();
+      await popped;
+      await act(async () => {});
+    }
+
+    const isPlaying = (state: SeedBibleState) =>
+      !!state.playlists.playing.value;
+
+    const playlist = {
+      id: "p",
+      title: "P",
+      description: null,
+      items: [
+        {
+          type: "bible-verse" as const,
+          ref: { bookId: "GEN", chapter: 1, verse: 1 },
+        },
+      ],
+    };
+
+    it("lets Back leave a `?search=open` link once its popup has become the Discover pane", async () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("search");
+      window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+      url.searchParams.set("search", "open");
+      window.history.pushState(null, "", `${url.pathname}${url.search}`);
+
+      const state = await phoneState();
+      expect(state.discover.view.value).toBe("discover");
+      expect(window.location.search).not.toContain("search=open");
+
+      act(() => state.app.closeDiscover());
+      await goBack();
+
+      expect(window.location.search).not.toContain("search=open");
+      expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
+      expect(state.discover.view.value).toBeNull();
+    });
+
+    it("shows Discover over a playing playlist and keeps it playing once Discover closes", async () => {
+      const state = await phoneState();
+      await act(async () => {
+        state.playlists.startPlaying(playlist, 0, {
+          history: false,
+          openItem: true,
+        });
+      });
+      act(() => {
+        state.playlists.view.value = "play_playlist";
+      });
+
+      act(() => state.app.toggleDiscoverSearch());
+      expect(state.discover.view.value).toBe("discover");
+      expect(isPlaying(state)).toBe(true);
+
+      // The X in the Discover pane's header.
+      act(() => {
+        state.panes.closePane(DISCOVER_PANE_ID, "user");
+      });
+      expect(state.discover.view.value).toBeNull();
+      expect(isPlaying(state)).toBe(true);
+
+      act(() => state.app.toggleDiscoverSearch());
+      act(() => state.app.toggleDiscoverSearch());
+      expect(state.discover.view.value).toBeNull();
+      expect(isPlaying(state)).toBe(true);
+    });
+
+    it("still stops the playlist when its own view is closed", async () => {
+      const state = await phoneState();
+      await act(async () => {
+        state.playlists.startPlaying(playlist, 0, {
+          history: false,
+          openItem: true,
+        });
+      });
+      act(() => {
+        state.playlists.view.value = "play_playlist";
+      });
+
+      act(() => {
+        state.panes.closePane(DISCOVER_PANE_ID, "user");
+      });
+
+      expect(isPlaying(state)).toBe(false);
+    });
+
+    it("goes back to the playlist editor, draft and all, when Discover opened over it closes", async () => {
+      const state = await phoneState();
+      await act(async () => {
+        state.playlists.editPlaylist({
+          ...playlist,
+          recordName: "user-1",
+          authorUserId: "user-1",
+          createdAtMs: 1,
+          updatedAtMs: 1,
+        });
+      });
+      expect(state.app.isCompactPlaylistEditor.value).toBe(true);
+
+      act(() => state.app.toggleDiscoverSearch());
+      expect(state.discover.view.value).toBe("discover");
+
+      act(() => {
+        state.panes.closePane(DISCOVER_PANE_ID, "user");
+      });
+
+      expect(state.playlists.view.value).toBe("create_playlist");
+      expect(state.playlists.editingPlaylist.value?.id).toBe("p");
+    });
   });
 
   it("lists every provider's results under headings, books and verses first", async () => {

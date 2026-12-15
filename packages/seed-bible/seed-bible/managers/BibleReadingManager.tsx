@@ -3014,7 +3014,8 @@ export function createBibleReadingState(
   );
 
   if (inlineSettings) {
-    // Persists every local change (the quick tool's explicit toggle, and
+    // Persists every local change (the Discover popup's "Show Discover
+    // beside the text" button, and
     // BibleReader's "force inline to reveal a note" nudge alike) to the
     // user's settings, mirroring how other per-tab UI toggles write through.
     // Skips the first run so re-seeding this same value back on construction
