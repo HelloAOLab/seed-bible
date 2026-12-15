@@ -230,14 +230,32 @@ export function responseFinished(
   });
 }
 
+/** Whether a streaming error only means the client went away mid-response. */
+function isClientDisconnect(err: NodeJS.ErrnoException): boolean {
+  return (
+    err.code === "ERR_STREAM_PREMATURE_CLOSE" ||
+    err.code === "ERR_STREAM_UNABLE_TO_PIPE"
+  );
+}
+
 /** Logs a streaming response failure; `pipeline` has already torn down every stage. */
 function logStreamFailure(
   context: string,
   err: NodeJS.ErrnoException | null
 ): void {
-  if (err && err.code !== "ERR_STREAM_PREMATURE_CLOSE") {
+  if (err && !isClientDisconnect(err)) {
     console.error(`${context}:`, err);
   }
+}
+
+/**
+ * Whether the client already closed the connection, e.g. by reloading or
+ * navigating away during a long render. Under Bun, writing to such a response
+ * throws instead of failing quietly. Bun also leaves `res.destroyed` unset
+ * after a disconnect and only destroys the socket, hence the socket check.
+ */
+function clientGone(res: ServerResponse): boolean {
+  return res.writableEnded || res.destroyed || res.socket?.destroyed === true;
 }
 
 /**
@@ -288,6 +306,16 @@ function sendHtml(
   html: string,
   extraHeaders: Record<string, string> = {}
 ): void {
+  // A response already started must not get a second one, e.g. from a
+  // caller's error fallback after the first write failed.
+  if (res.headersSent) return;
+  if (clientGone(res)) {
+    // Nothing is written, but the request is still recorded with the status
+    // it would have had rather than the default 200.
+    res.statusCode = statusCode;
+    return;
+  }
+
   const body = Buffer.from(html, "utf8");
   const headers: Record<string, string> = {
     ...extraHeaders,
@@ -300,9 +328,25 @@ function sendHtml(
   if (body.length >= GZIP_THRESHOLD_BYTES && acceptsGzip(req.headers)) {
     headers["content-encoding"] = "gzip";
     res.writeHead(statusCode, headers);
-    pipeline(Readable.from(body), createGzip(), res, (err) =>
-      logStreamFailure("gzip HTML response failed", err)
-    );
+    const source = Readable.from(body);
+    const gzip = createGzip();
+    // The connection can still close between the check above and here; Bun
+    // reports that by throwing rather than through the callback.
+    try {
+      pipeline(source, gzip, res, (err) =>
+        logStreamFailure("gzip HTML response failed", err)
+      );
+    } catch (err) {
+      source.destroy();
+      gzip.destroy();
+      // Headers are already out, so the response can't be answered any other
+      // way. Closing it frees the client and lets `responseFinished` settle.
+      res.destroy(err as Error);
+      logStreamFailure(
+        "gzip HTML response failed",
+        err as NodeJS.ErrnoException
+      );
+    }
     return;
   }
 
@@ -541,6 +585,10 @@ export async function renderAndRespond(
   }
 
   if (typeof result === "object" && result !== null && "redirectTo" in result) {
+    if (clientGone(res)) {
+      res.statusCode = result.redirectStatus ?? 301;
+      return;
+    }
     res.writeHead(result.redirectStatus ?? 301, {
       location: result.redirectTo,
       ...(result.vary ? { vary: result.vary } : {}),
@@ -663,33 +711,47 @@ async function proxyAsset(
       const upstreamBody = Readable.fromWeb(
         upstream.body as NodeReadableStream<Uint8Array>
       );
+      const gzip = shouldGzip ? createGzip() : null;
+      // When the asset host fails mid-body, `pipeline` closes the response as
+      // it tears down, so `disconnected` below wins the race and the failure
+      // would pass for a client that left. Watching the stages themselves
+      // catches it. Attached before streaming starts so no error is missed.
+      let stageError: NodeJS.ErrnoException | undefined;
+      const noteStageError = (err: NodeJS.ErrnoException): void => {
+        stageError ??= err;
+      };
+      upstreamBody.on("error", noteStageError);
+      gzip?.on("error", noteStageError);
       // Listeners are attached before streaming starts, so a disconnect that
       // happens immediately is not missed.
       const disconnected = responseFinished(req, res);
-      const streaming = shouldGzip
-        ? streamPipeline(upstreamBody, createGzip(), res)
+      const streaming = gzip
+        ? streamPipeline(upstreamBody, gzip, res)
         : streamPipeline(upstreamBody, res);
       // Under Bun this promise never settles when the client goes away, hence
       // the race below. Marking it handled here keeps a late rejection from
       // surfacing as an unhandled one; `race` still sees the original.
       void streaming.catch(() => {});
+      let failure: NodeJS.ErrnoException | undefined;
       try {
         await Promise.race([streaming, disconnected]);
       } catch (err) {
-        const streamErr = err as NodeJS.ErrnoException;
+        failure = err as NodeJS.ErrnoException;
+      }
+      failure ??= stageError;
+      if (failure) {
         logStreamFailure(
           `Asset proxy${shouldGzip ? " gzip" : ""} failed for ${pathAndQuery}`,
-          streamErr
+          failure
         );
         // A client that navigates away mid-download aborts the stream. That is
         // normal browser behaviour, not a server fault, so it should not mark
         // the span as an error.
-        if (streamErr.code !== "ERR_STREAM_PREMATURE_CLOSE") {
-          recordError(span, err);
+        if (!isClientDisconnect(failure)) {
+          recordError(span, failure);
         }
-      } finally {
-        recordAssetProxy(proxyStart, upstream.status);
       }
+      recordAssetProxy(proxyStart, upstream.status);
     }
   );
 }
@@ -1151,6 +1213,7 @@ async function startDevServer(): Promise<void> {
       // URLs being migrated to path-based routes, or a 404 for an
       // unrecognized book that couldn't be corrected).
       if (typeof result === "object" && result && "redirectTo" in result) {
+        if (clientGone(res)) return;
         if (result.vary) {
           res.set("Vary", result.vary);
         }
