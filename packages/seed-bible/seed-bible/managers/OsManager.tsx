@@ -1,3 +1,7 @@
+import type {
+  CustomDomainDnsRecord,
+  StudioCustomDomain,
+} from "./customDomainSetup";
 import type { SharedDocument } from "@casual-simulation/aux-common/documents/SharedDocument";
 import { createRecordsClient } from "@casual-simulation/aux-records/RecordsClient";
 import { SocketManager as WebsocketManager } from "@casual-simulation/websocket";
@@ -203,26 +207,10 @@ interface ProxyProcedures {
   >;
 }
 
-/** A DNS record CasualOS asks a domain's owner to add. */
-export interface CustomDomainDnsRecord {
-  recordType: "TXT" | "CNAME";
-  name: string;
-  value: string;
-  ttlSeconds: number;
-  /** `verification` proves who owns the domain; `routing` sends its visitors to the app. */
-  purpose: "verification" | "routing";
-}
-
-/** One of a studio's custom domains, as CasualOS lists them. */
-export interface StudioCustomDomain {
-  id: string;
-  domainName: string;
-  verified: boolean;
-  lastCheckedAtMs: number | null;
-  /** Daily re-checks failed in a row; CasualOS stops serving the domain after three. */
-  consecutiveFailedChecks: number;
-  appConfig: Record<string, unknown> | null;
-}
+export type {
+  CustomDomainDnsRecord,
+  StudioCustomDomain,
+} from "./customDomainSetup";
 
 /**
  * CasualOS's custom-domain procedures. They answer with `genericResult`, so

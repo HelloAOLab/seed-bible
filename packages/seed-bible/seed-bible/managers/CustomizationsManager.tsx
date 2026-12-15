@@ -55,6 +55,7 @@ import {
   parseCustomization,
   withoutEmptyAboutParts,
   type BrandAbout,
+  buildCustomizationLocator,
 } from "./customizationModel";
 
 export * from "./customizationModel";
@@ -142,13 +143,6 @@ export function getExtensionSettingDefault(
 
 /** PostHog event/person property holding the `recordName.id` locator of the customization the viewer arrived through. */
 export const POSTHOG_CUSTOMIZATION_PROPERTY = "customization_id";
-
-export function buildCustomizationLocator(
-  recordName: string,
-  id: string
-): string {
-  return `${recordName}.${id}`;
-}
 
 /**
  * Marks the note left at a customization's old address once it has moved

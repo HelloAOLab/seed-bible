@@ -26,6 +26,14 @@ import {
  */
 export const CUSTOMIZATION_MARKER = "publicRead:seedBibleCustomization";
 
+/** How a customization is named in links and app configs: `recordName.id`. */
+export function buildCustomizationLocator(
+  recordName: string,
+  id: string
+): string {
+  return `${recordName}.${id}`;
+}
+
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace("#", "");
   const full =

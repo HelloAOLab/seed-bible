@@ -26,6 +26,7 @@ A second endpoint, `/account/mcp`, signs people in with their [Seed Bible](https
 - `setCustomBrandingIcon`: replaces a navigation icon (`books`, `search`, `today`, `share`, `chat`, `discover`) with an SVG, or restores the app's own.
 - `getThemeOptions`: lists the color keys, fonts, presets, highlight colors, and the Light and Dark base themes' values.
 - `addCustomBrandingTheme`, `updateCustomBrandingTheme`, `deleteCustomBrandingTheme`: add, configure, and delete a branding's themes. Setting `primaryColor` moves `secondaryColor` and `tertiaryColor` along with it unless they were set by hand, as in the app's editor.
+- `getCustomBrandingDomain`, `setCustomBrandingDomain`, `checkCustomBrandingDomain`: a shared branding's own domain (such as `bible.church.org`), for its Managers. The first shows whether it has one, whether it's live, when CasualOS last checked it, and the TXT and CNAME records to add at the DNS provider (each also given the way most providers want it typed, without the domain on the end). The second adds, replaces (`replace: true`) or removes it; the third asks CasualOS to look for the records now. They run the app's own setup rules (`managers/customDomainSetup.ts`), so a domain set up here behaves exactly like one set up in the editor's Domain screen, and once one is verified the branding's link becomes `https://<domain>/`. Adding a domain needs `CUSTOM_DOMAIN_TARGET`.
 
 ### Content libraries
 
@@ -71,6 +72,7 @@ The server speaks the Streamable HTTP transport at `/mcp` and runs statelessly o
 | `src/branding.ts`           | Custom Branding records and the edits the tools make            |
 | `src/branding-service.ts`   | Finds, reads and saves a signed-in user's brandings             |
 | `src/branding-tools.ts`     | The Custom Branding MCP tools                                   |
+| `src/domain-tools.ts`       | The Custom Branding domain MCP tools                            |
 | `src/images.ts`             | Loads and checks logos and icons before upload                  |
 | `src/content-library.ts`    | What the tools add to the app's content library schemas         |
 | `src/content-service.ts`    | Opens, reads and saves a branding's content library             |
@@ -88,7 +90,7 @@ Tests are in `test/unit/seed-bible-mcp/`, with in-memory stand-ins for the recor
 
 `mcp.seedbible.io` is a custom domain attached to the production worker in the Cloudflare dashboard, not in `wrangler.toml`, so deploys don't touch it and don't need permission over the `seedbible.io` zone. If the worker is ever recreated or moved to another Cloudflare account, attach the domain again there (the worker's Settings → Domains & Routes), or `mcp.seedbible.io` stops answering.
 
-The `deploy-seed-bible-mcp-worker` job in `.github/workflows/cd.yml` deploys it after the app's own checks pass, with the same Cloudflare secrets as the content import worker. It passes `CONTENT_IMPORT_URL` from the `CONTENT_IMPORT_URL` / `CONTENT_IMPORT_ALPHA_URL` variables the app's build uses, so the server and the app share one import worker. Every `wrangler` command takes `--env alpha` or `--env production`.
+The `deploy-seed-bible-mcp-worker` job in `.github/workflows/cd.yml` deploys it after the app's own checks pass, with the same Cloudflare secrets as the content import worker. It passes `CONTENT_IMPORT_URL` from the `CONTENT_IMPORT_URL` / `CONTENT_IMPORT_ALPHA_URL` variables the app's build uses, so the server and the app share one import worker. It passes `CUSTOM_DOMAIN_TARGET` from the repository variable of the same name, when set. Every `wrangler` command takes `--env alpha` or `--env production`.
 
 ## One-time setup
 
@@ -116,13 +118,14 @@ Add `CONTENT_IMPORT_URL=...` to `.dev.vars` to use an import worker. The local s
 
 ## Configuration
 
-| Variable                      | Default                         | Description                                                                                                           |
-| ----------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `BIBLE_API_BASE`              | `https://bible.helloao.org/api` | Upstream Free Use Bible API                                                                                           |
-| `AUTH_SECRET`                 | (none)                          | Secret. Seals sign-in tokens; required for `/account/mcp`                                                             |
-| `SEED_BIBLE_RECORDS_ENDPOINT` | `https://auth.seedbible.org`    | Seed Bible's accounts and records server                                                                              |
-| `SEED_BIBLE_ORIGIN`           | `https://seedbible.org`         | The `Origin` sent to the records server, which only answers origins it allows. Set per environment in `wrangler.toml` |
-| `CONTENT_IMPORT_URL`          | (none)                          | The content import worker (`workers/content-import`), for publishing, background imports and YouTube playlists        |
+| Variable                      | Default                         | Description                                                                                                                                                                                         |
+| ----------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BIBLE_API_BASE`              | `https://bible.helloao.org/api` | Upstream Free Use Bible API                                                                                                                                                                         |
+| `AUTH_SECRET`                 | (none)                          | Secret. Seals sign-in tokens; required for `/account/mcp`                                                                                                                                           |
+| `SEED_BIBLE_RECORDS_ENDPOINT` | `https://auth.seedbible.org`    | Seed Bible's accounts and records server                                                                                                                                                            |
+| `SEED_BIBLE_ORIGIN`           | `https://seedbible.org`         | The `Origin` sent to the records server, which only answers origins it allows. Set per environment in `wrangler.toml`                                                                               |
+| `CONTENT_IMPORT_URL`          | (none)                          | The content import worker (`workers/content-import`), for publishing, background imports and YouTube playlists                                                                                      |
+| `CUSTOM_DOMAIN_TARGET`        | (none)                          | Where branding domains point their CNAME record, the same as the app server's `CUSTOM_DOMAIN_TARGET` (e.g. `domains.seedbible.org`). Without it, domains can be looked at and checked but not added |
 
 ## Setup page
 

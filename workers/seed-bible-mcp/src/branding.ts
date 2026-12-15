@@ -86,6 +86,8 @@ export interface StoredCustomization {
   defaultTranslationId?: string;
   contentRecordName?: string;
   studioId?: string;
+  /** The branding's own domain, set once CasualOS has verified it. */
+  customDomain?: string;
   createdAt: number;
   updatedAt: number;
   [key: string]: unknown;
@@ -526,7 +528,12 @@ export function summarizeCustomization(located: LocatedCustomization) {
     logoUrl: c.logoUrl ?? null,
     defaultTranslationId: c.defaultTranslationId ?? null,
     themes: c.variants.map((v) => ({ id: v.id, name: v.name })),
-    link: shareLink(recordName, c.id),
+    customDomain: c.customDomain ?? null,
+    // The verified domain always shows this branding, so its link needs
+    // nothing more, as in the app.
+    link: c.customDomain
+      ? `https://${c.customDomain}/`
+      : shareLink(recordName, c.id),
     updatedAt: new Date(c.updatedAt).toISOString(),
   };
 }

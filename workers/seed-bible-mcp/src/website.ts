@@ -88,6 +88,19 @@ const ACCOUNT_TOOLS: { name: string; description: string }[] = [
     name: "deleteCustomBrandingTheme",
     description: "Deletes a theme.",
   },
+  {
+    name: "getCustomBrandingDomain",
+    description:
+      "Shows a branding’s own domain, whether it’s live, and the DNS records to add.",
+  },
+  {
+    name: "setCustomBrandingDomain",
+    description: "Gives a branding its own domain, changes it, or removes it.",
+  },
+  {
+    name: "checkCustomBrandingDomain",
+    description: "Checks a branding’s domain for its DNS records now.",
+  },
 ];
 
 const CONTENT_TOOLS: { name: string; description: string }[] = [
