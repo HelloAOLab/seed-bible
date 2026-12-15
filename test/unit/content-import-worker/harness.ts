@@ -1,3 +1,4 @@
+import { generateKeyPairSync, verify, type KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -29,6 +30,7 @@ export function createTestD1(): D1Database & { sqlite: DatabaseSync } {
     "0004_link_dispatch.sql",
     "0005_feeds.sql",
     "0006_feed_audience.sql",
+    "0007_service_accounts.sql",
   ]) {
     sqlite.exec(readFileSync(path.join(MIGRATIONS, file), "utf-8"));
   }
@@ -83,19 +85,48 @@ export function sessionKeyFor(userId: string, sessionId = "session-1"): string {
  * are live, and the data in each record, answering the same procedure calls
  * the worker makes. Records it shares with a browser-side fake can be passed
  * in, so both sides see the same data.
+ *
+ * A record's owner can be a studio, whose members may change it. With
+ * `serviceKey`, it makes service accounts and hour-long sessions for them
+ * for requests signed with that key, checked as CasualOS's
+ * `ServiceAccountController` does (casual-simulation/casualos#940); without
+ * one, it doesn't know those procedures, like a server not set up for them.
  */
 export function createFakeCasualOS(
-  options: { records?: Map<string, Map<string, StoredEntry>> } = {}
+  options: {
+    records?: Map<string, Map<string, StoredEntry>>;
+    serviceKey?: ServiceKeyConfig;
+  } = {}
 ) {
   const records =
     options.records ?? new Map<string, Map<string, StoredEntry>>();
   const owners = new Map<string, string>();
-  const sessions = new Map<string, { userId: string; live: boolean }>();
+  /** Studio id → member user id → role. */
+  const studios = new Map<string, Map<string, "admin" | "member">>();
+  /** User ids of the service accounts made. */
+  const serviceAccounts: string[] = [];
+  const sessions = new Map<
+    string,
+    { userId: string; live: boolean; expiresAt?: number }
+  >();
+  /** The server's clock; the test worker sets it to its own. */
+  const time = { now: () => Date.now() };
+  const serviceKey = options.serviceKey
+    ? { ...options.serviceKey, removed: false }
+    : null;
+  let serviceSessions = 0;
   /** CasualOS's preview of each link, or the error code it answers with. */
   const previews = new Map<string, Record<string, unknown> | string>();
   /** Procedure name → error code to answer the next N calls with. */
   const failures = new Map<string, { code: string; times: number }>();
-  const calls: { procedure: string; input: Record<string, unknown> }[] = [];
+  /** Every call, with the session key it carried (null for signed calls). */
+  const calls: {
+    procedure: string;
+    input: Record<string, unknown>;
+    sessionKey: string | null;
+  }[] = [];
+  /** Request ids signed calls have used, refused when sent again. */
+  const usedRequestIds = new Set<string>();
   const allowedOrigins = new Set([APP_ORIGIN]);
   const PAGE_SIZE = 2;
 
@@ -123,20 +154,24 @@ export function createFakeCasualOS(
     input: Record<string, unknown>,
     sessionKey: string | null
   ): unknown => {
-    const failure = failures.get(procedure);
-    if (failure && failure.times > 0) {
-      failure.times--;
-      return fail(failure.code);
-    }
     const session = sessionKey ? sessions.get(sessionKey) : undefined;
     if (sessionKey && !session) {
       return fail("invalid_key");
     }
-    if (session && !session.live) {
+    if (
+      session &&
+      (!session.live ||
+        (session.expiresAt !== undefined && time.now() >= session.expiresAt))
+    ) {
       return fail("session_expired");
     }
     const user = session?.userId ?? null;
-    const canWrite = (record: string) => owners.get(record) === user;
+    const canWrite = (record: string) => {
+      const owner = owners.get(record);
+      return (
+        !!user && (owner === user || !!(owner && studios.get(owner)?.has(user)))
+      );
+    };
 
     switch (procedure) {
       case "getUserInfo":
@@ -202,6 +237,52 @@ export function createFakeCasualOS(
           totalCount: matching.length,
         };
       }
+      case "listStudioMembers": {
+        const members = studios.get(String(input.studioId));
+        if (!user) {
+          return fail("not_logged_in");
+        }
+        if (!members?.has(user)) {
+          return fail("not_authorized");
+        }
+        return {
+          success: true,
+          members: [...members].map(([userId, role]) => ({
+            userId,
+            role,
+            studioId: input.studioId,
+          })),
+        };
+      }
+      case "listRecords": {
+        const studioId = String(input.studioId ?? "");
+        if (!user) {
+          return fail("not_logged_in");
+        }
+        if (!studios.get(studioId)?.has(user)) {
+          return fail("not_authorized");
+        }
+        return {
+          success: true,
+          records: [...owners]
+            .filter(([, owner]) => owner === studioId)
+            .map(([name]) => ({ name, ownerId: null, studioId })),
+        };
+      }
+      case "addStudioMember": {
+        const members = studios.get(String(input.studioId));
+        if (!user) {
+          return fail("not_logged_in");
+        }
+        if (members?.get(user) !== "admin") {
+          return fail("not_authorized");
+        }
+        members.set(
+          String(input.addedUserId),
+          input.role as "admin" | "member"
+        );
+        return { success: true };
+      }
       case "getLinkPreview": {
         const preview = previews.get(String(input.url));
         if (typeof preview === "string") {
@@ -215,6 +296,72 @@ export function createFakeCasualOS(
       default:
         return fail("unacceptable_request");
     }
+  };
+
+  /** The two signed procedures, answered as CasualOS answers them. */
+  const signedProcedure = (
+    procedure: string,
+    input: Record<string, unknown>,
+    rawBody: string,
+    headers: Headers
+  ): unknown => {
+    if (!serviceKey) {
+      return fail("unacceptable_request");
+    }
+    const keyId = headers.get("X-CasualOS-Key-Id");
+    const timestamp = headers.get("X-CasualOS-Timestamp") ?? "";
+    const signature = headers.get("X-CasualOS-Signature") ?? "";
+    if (keyId !== serviceKey.keyId || serviceKey.removed) {
+      return fail("invalid_signature");
+    }
+    if (Math.abs(time.now() - Number(timestamp)) > 5 * 60 * 1000) {
+      return fail("request_expired");
+    }
+    const message = Buffer.from(
+      [
+        "casualos-service-request-v1",
+        serviceKey.audience,
+        keyId,
+        procedure,
+        timestamp,
+        rawBody,
+      ].join("\n")
+    );
+    if (
+      !signature.startsWith("vS1.") ||
+      !verify(
+        null,
+        message,
+        serviceKey.publicKey,
+        Buffer.from(signature.slice(4), "base64")
+      )
+    ) {
+      return fail("invalid_signature");
+    }
+    const requestId = String(input.requestId ?? "");
+    if (!requestId || usedRequestIds.has(requestId)) {
+      return fail("request_replayed");
+    }
+    usedRequestIds.add(requestId);
+    if (procedure === "createServiceAccount") {
+      const userId = `service-${serviceAccounts.length + 1}`;
+      serviceAccounts.push(userId);
+      return { success: true, userId };
+    }
+    const userId = String(input.userId);
+    if (!serviceAccounts.includes(userId)) {
+      return fail("not_authorized");
+    }
+    const expiresAt = time.now() + 60 * 60 * 1000;
+    const key = sessionKeyFor(userId, `service-${++serviceSessions}`);
+    sessions.set(key, { userId, live: true, expiresAt });
+    return {
+      success: true,
+      userId,
+      sessionKey: key,
+      connectionKey: "connection",
+      expireTimeMs: expiresAt,
+    };
   };
 
   const fetchImpl: typeof fetch = async (url, init) => {
@@ -232,19 +379,59 @@ export function createFakeCasualOS(
       procedure: string;
       input: Record<string, unknown>;
     };
-    calls.push(body);
-    return Response.json(
-      answer(
-        body.procedure,
-        body.input,
-        auth ? auth.replace(/^Bearer /, "") : null
-      )
-    );
+    const sessionKey = auth ? auth.replace(/^Bearer /, "") : null;
+    calls.push({ ...body, sessionKey });
+    const failure = failures.get(body.procedure);
+    if (failure && failure.times > 0) {
+      failure.times--;
+      return Response.json(fail(failure.code));
+    }
+    if (
+      body.procedure === "createServiceAccount" ||
+      body.procedure === "issueServiceAccountSession"
+    ) {
+      return Response.json(
+        signedProcedure(body.procedure, body.input, String(init?.body), headers)
+      );
+    }
+    return Response.json(answer(body.procedure, body.input, sessionKey));
   };
 
   return {
     records,
     sessions,
+    studios,
+    serviceAccounts,
+    time,
+    /**
+     * Takes the service key out of the server's config: signed requests
+     * fail, and sessions already given under it stop working.
+     */
+    removeServiceKey: () => {
+      if (serviceKey) {
+        serviceKey.removed = true;
+      }
+      for (const [key, session] of sessions) {
+        if (session.expiresAt !== undefined) {
+          sessions.delete(key);
+        }
+      }
+    },
+    /** Ends every session a user holds, as revoking them in CasualOS does. */
+    endSessionsOf: (userId: string) => {
+      for (const session of sessions.values()) {
+        if (session.userId === userId) {
+          session.live = false;
+        }
+      }
+    },
+    /** A studio, with its members. */
+    createStudio: (
+      studioId: string,
+      members: Record<string, "admin" | "member">
+    ) => {
+      studios.set(studioId, new Map(Object.entries(members)));
+    },
     previews,
     allowedOrigins,
     failures,
@@ -264,6 +451,35 @@ export function createFakeCasualOS(
 
 export type FakeCasualOS = ReturnType<typeof createFakeCasualOS>;
 
+/** A service key as CasualOS's config holds it: only the public half. */
+export interface ServiceKeyConfig {
+  keyId: string;
+  audience: string;
+  publicKey: KeyObject;
+}
+
+/**
+ * A new service key: what CasualOS holds, and the private key in the form
+ * the worker's `SERVICE_PRIVATE_KEY` takes (base64 of the 32-byte seed).
+ */
+export function createServiceKey(keyId = "seed-bible-test") {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const seed = Buffer.from(
+    privateKey.export({ format: "jwk" }).d!,
+    "base64url"
+  ).toString("base64");
+  return {
+    keyId,
+    privateKey: seed,
+    config: {
+      keyId,
+      // The worker's default: the origin of CASUALOS_ENDPOINT.
+      audience: "https://casualos.test",
+      publicKey,
+    } satisfies ServiceKeyConfig,
+  };
+}
+
 const SECRET = Buffer.alloc(32, 7).toString("base64");
 export const APP_ORIGIN = "https://app.test";
 const MAX_RETRIES = 5;
@@ -279,6 +495,7 @@ export function createTestWorker(
   youtube: FakeYouTube = createFakeYouTube()
 ) {
   const clock = { now: 1_800_000_000_000 };
+  casualos.time.now = () => clock.now;
   /** Every outside request the worker made, by host. */
   const requests: { host: string; url: string; at: number }[] = [];
   /**
