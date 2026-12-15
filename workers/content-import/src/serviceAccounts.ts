@@ -1,6 +1,7 @@
 import {
   CasualOSError,
   createCasualOSClient,
+  isFatalSessionError,
   isTransientError,
   parseProcedureResponse,
   type ProcedureResult,
@@ -16,6 +17,12 @@ export const SERVICE_ACCOUNT_NAME = "Seed Bible importer";
 /** A session is replaced once less than this is left of it, so no call is made with one about to end. */
 const SESSION_RENEW_MARGIN_MS = 5 * 60 * 1000;
 
+/**
+ * A session CasualOS ends sooner than this after giving it isn't replaced
+ * again: the work pauses instead, so it can't loop asking for sessions.
+ */
+const MIN_SESSION_USE_MS = 60 * 1000;
+
 /** Fixed first line of every signed message (CasualOS `ServiceAccountUtils.ts`). */
 const SIGNATURE_LABEL = "casualos-service-request-v1";
 
@@ -30,6 +37,8 @@ interface ServiceAccountRow {
   user_id: string;
   session_key_enc: string | null;
   session_expires_at: number | null;
+  session_issued_at: number | null;
+  removed_at: number | null;
   created_at: number;
 }
 
@@ -208,12 +217,14 @@ export async function serviceAccountSession(
   // Several links can renew at once; each uses its own session, and the
   // last one stored is kept for the next.
   await env.DB.prepare(
-    `UPDATE service_accounts SET session_key_enc = ?, session_expires_at = ?
+    `UPDATE service_accounts
+     SET session_key_enc = ?, session_expires_at = ?, session_issued_at = ?
      WHERE studio_id = ?`
   )
     .bind(
       await encryptSessionKey(sessionKey, env.SESSION_KEY_SECRET),
       expiresAt,
+      now,
       studioId
     )
     .run();
@@ -236,6 +247,74 @@ export async function credentialSessionKey(
   return row.studio_id ? serviceAccountSession(env, deps, row.studio_id) : null;
 }
 
+/**
+ * What a CasualOS error met while acting with a job's or feed's credential
+ * means for it: `pause` until its owner signs in, `retry` straight away
+ * with a new session, or null when it's about the link, not the credential.
+ *
+ * Work running as a studio's account pauses when CasualOS refuses it
+ * access (`not_authorized`): the studio took the account out, and its
+ * links would otherwise each fail the same way. The account is then
+ * marked removed, so the worker doesn't put it back.
+ */
+export async function credentialFailure(
+  env: Env,
+  deps: WorkerDeps,
+  row: { session_key_enc: string | null; studio_id: string | null },
+  code: string,
+  /** The session key that met the error, if it got as far as having one. */
+  usedSessionKey: string | null
+): Promise<"pause" | "retry" | null> {
+  const studioId = row.session_key_enc ? null : row.studio_id;
+  if (!studioId) {
+    return isFatalSessionError(code) ? "pause" : null;
+  }
+  const now = deps.now();
+  if (code === "not_authorized") {
+    console.warn(`Studio ${studioId}'s service account was refused access.`);
+    await env.DB.prepare(
+      `UPDATE service_accounts
+       SET removed_at = ?, session_key_enc = NULL, session_expires_at = NULL
+       WHERE studio_id = ?`
+    )
+      .bind(now, studioId)
+      .run();
+    return "pause";
+  }
+  if (code === "service_account_unavailable") {
+    return "pause";
+  }
+  if (!isFatalSessionError(code)) {
+    return null;
+  }
+  // The session ended early (CasualOS revoked it). Another link may have
+  // replaced it already; otherwise it's forgotten, so the next try asks for
+  // another, unless it was only just given.
+  const account = await getAccountRow(env, studioId);
+  if (!account || !usedSessionKey) {
+    return "pause";
+  }
+  const stored =
+    account.session_key_enc &&
+    (await decryptSessionKey(account.session_key_enc, env.SESSION_KEY_SECRET));
+  if (stored && stored !== usedSessionKey) {
+    return "retry";
+  }
+  if (
+    account.session_issued_at === null ||
+    now - account.session_issued_at < MIN_SESSION_USE_MS
+  ) {
+    return "pause";
+  }
+  await env.DB.prepare(
+    `UPDATE service_accounts SET session_key_enc = NULL, session_expires_at = NULL
+     WHERE studio_id = ?`
+  )
+    .bind(studioId)
+    .run();
+  return "retry";
+}
+
 export function hasCredential(row: {
   session_key_enc: string | null;
   studio_id: string | null;
@@ -247,8 +326,8 @@ export function hasCredential(row: {
  * The studio's account, made the first time anyone in the studio imports,
  * and added to the studio by the caller when it isn't a member yet. Null
  * when it can't be used: the caller isn't in the studio, CasualOS won't
- * make accounts, or it isn't a member and the caller isn't an admin who
- * could add it.
+ * make accounts, or it isn't a member and either the caller isn't an admin
+ * who could add it or the studio took it out (see {@link credentialFailure}).
  */
 async function studioServiceAccount(
   env: Env,
@@ -290,7 +369,7 @@ async function studioServiceAccount(
   if (members.some((m) => m.userId === row.user_id)) {
     return row.user_id;
   }
-  if (callerRole !== "admin") {
+  if (callerRole !== "admin" || row.removed_at !== null) {
     return null;
   }
   const added = await caller.client.addStudioMember(

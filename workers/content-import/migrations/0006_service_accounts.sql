@@ -8,6 +8,11 @@ CREATE TABLE service_accounts (
   -- is asked for, signed with the worker's service key, as this one ends.
   session_key_enc TEXT,
   session_expires_at INTEGER,
+  session_issued_at INTEGER,
+  -- When work running as the account was refused by CasualOS: the studio
+  -- took it out, or its library left the studio. The worker won't add it
+  -- back; an admin can, from the studio's members.
+  removed_at INTEGER,
   created_at INTEGER NOT NULL
 );
 

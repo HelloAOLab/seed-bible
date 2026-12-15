@@ -117,7 +117,14 @@ export function createFakeCasualOS(
   const previews = new Map<string, Record<string, string> | string>();
   /** Procedure name → error code to answer the next N calls with. */
   const failures = new Map<string, { code: string; times: number }>();
-  const calls: { procedure: string; input: Record<string, unknown> }[] = [];
+  /** Every call, with the session key it carried (null for signed calls). */
+  const calls: {
+    procedure: string;
+    input: Record<string, unknown>;
+    sessionKey: string | null;
+  }[] = [];
+  /** Request ids signed calls have used, refused when sent again. */
+  const usedRequestIds = new Set<string>();
   const allowedOrigins = new Set([APP_ORIGIN]);
   const PAGE_SIZE = 2;
 
@@ -145,11 +152,6 @@ export function createFakeCasualOS(
     input: Record<string, unknown>,
     sessionKey: string | null
   ): unknown => {
-    const failure = failures.get(procedure);
-    if (failure && failure.times > 0) {
-      failure.times--;
-      return fail(failure.code);
-    }
     const session = sessionKey ? sessions.get(sessionKey) : undefined;
     if (sessionKey && !session) {
       return fail("invalid_key");
@@ -319,6 +321,11 @@ export function createFakeCasualOS(
     ) {
       return fail("invalid_signature");
     }
+    const requestId = String(input.requestId ?? "");
+    if (!requestId || usedRequestIds.has(requestId)) {
+      return fail("request_replayed");
+    }
+    usedRequestIds.add(requestId);
     if (procedure === "createServiceAccount") {
       const userId = `service-${serviceAccounts.length + 1}`;
       serviceAccounts.push(userId);
@@ -355,7 +362,13 @@ export function createFakeCasualOS(
       procedure: string;
       input: Record<string, unknown>;
     };
-    calls.push(body);
+    const sessionKey = auth ? auth.replace(/^Bearer /, "") : null;
+    calls.push({ ...body, sessionKey });
+    const failure = failures.get(body.procedure);
+    if (failure && failure.times > 0) {
+      failure.times--;
+      return Response.json(fail(failure.code));
+    }
     if (
       body.procedure === "createServiceAccount" ||
       body.procedure === "issueServiceAccountSession"
@@ -364,13 +377,7 @@ export function createFakeCasualOS(
         signedProcedure(body.procedure, body.input, String(init?.body), headers)
       );
     }
-    return Response.json(
-      answer(
-        body.procedure,
-        body.input,
-        auth ? auth.replace(/^Bearer /, "") : null
-      )
-    );
+    return Response.json(answer(body.procedure, body.input, sessionKey));
   };
 
   return {
@@ -390,6 +397,14 @@ export function createFakeCasualOS(
       for (const [key, session] of sessions) {
         if (session.expiresAt !== undefined) {
           sessions.delete(key);
+        }
+      }
+    },
+    /** Ends every session a user holds, as revoking them in CasualOS does. */
+    endSessionsOf: (userId: string) => {
+      for (const session of sessions.values()) {
+        if (session.userId === userId) {
+          session.live = false;
         }
       }
     },

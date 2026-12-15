@@ -19,11 +19,7 @@ import {
   MAX_CONTENT_URL_LENGTH,
 } from "../../../../packages/seed-bible/seed-bible/managers/customContent/schema";
 import { trimSiteName } from "../../../../packages/seed-bible/seed-bible/managers/customContent/titles";
-import {
-  CasualOSError,
-  createCasualOSClient,
-  isFatalSessionError,
-} from "../casualos";
+import { CasualOSError, createCasualOSClient } from "../casualos";
 import type { MessageOutcome } from "../consumer";
 import type { WorkerDeps } from "../deps";
 import { HttpError, checkLibraryAccess, readBody, type Caller } from "../http";
@@ -40,6 +36,7 @@ import {
 import type { Env, FeedCheckMessage, ImportMessage } from "../platform";
 import { sendAll, startLinks } from "../queue";
 import {
+  credentialFailure,
   credentialSessionKey,
   hasCredential,
   importCredential,
@@ -603,30 +600,45 @@ async function checkFeed(
   }
 
   let defaultAuthor: string | null = null;
-  try {
-    const sessionKey = (await credentialSessionKey(env, deps, feed))!;
-    const client = createCasualOSClient(env, sessionKey, deps.fetch);
-    defaultAuthor =
-      (await readLibraryManifest(client.store, feed.content_record_name))
-        .defaultAuthor ?? null;
-  } catch (error) {
-    const code =
-      error instanceof ContentLibraryError || error instanceof CasualOSError
-        ? error.code
-        : "";
-    if (isFatalSessionError(code)) {
-      await pauseFeedForSignIn(env.DB, feed.id, now);
+  // A second try is for a studio account whose session CasualOS ended early.
+  for (let attempt = 1; ; attempt++) {
+    let sessionKey: string | null = null;
+    try {
+      sessionKey = (await credentialSessionKey(env, deps, feed))!;
+      const client = createCasualOSClient(env, sessionKey, deps.fetch);
+      defaultAuthor =
+        (await readLibraryManifest(client.store, feed.content_record_name))
+          .defaultAuthor ?? null;
+      break;
+    } catch (error) {
+      const code =
+        error instanceof ContentLibraryError || error instanceof CasualOSError
+          ? error.code
+          : "";
+      const failure = await credentialFailure(
+        env,
+        deps,
+        feed,
+        code,
+        sessionKey
+      );
+      if (failure === "retry" && attempt === 1) {
+        continue;
+      }
+      if (failure) {
+        await pauseFeedForSignIn(env.DB, feed.id, now);
+        return false;
+      }
+      await recordCheckFailure(
+        env.DB,
+        feed,
+        code === "library_not_found"
+          ? "library_not_found: The library this feed imports into is gone."
+          : `casualos_unavailable: ${String(error)}`,
+        now
+      );
       return false;
     }
-    await recordCheckFailure(
-      env.DB,
-      feed,
-      code === "library_not_found"
-        ? "library_not_found: The library this feed imports into is gone."
-        : `casualos_unavailable: ${String(error)}`,
-      now
-    );
-    return false;
   }
 
   const items = taken.flatMap(({ key, entry }) => {

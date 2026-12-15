@@ -12,7 +12,6 @@ import {
 import {
   CasualOSError,
   createCasualOSClient,
-  isFatalSessionError,
   isTransientError,
   type CasualOSClient,
 } from "./casualos";
@@ -44,7 +43,11 @@ import type {
 import { processLookupDeadLetter, processLookupMessage } from "./siteImports";
 import { finishFeedImport, processFeedMessage } from "./feeds/feeds";
 import { pauseFeedForSignIn } from "./feeds/feedStore";
-import { credentialSessionKey, hasCredential } from "./serviceAccounts";
+import {
+  credentialFailure,
+  credentialSessionKey,
+  hasCredential,
+} from "./serviceAccounts";
 import type { WorkerDeps } from "./deps";
 
 export type MessageOutcome =
@@ -325,7 +328,12 @@ export async function processImportMessage(
         : error instanceof SyntaxError || (error as Error)?.name === "ZodError"
           ? "invalid_item"
           : "server_error";
-    if (isFatalSessionError(code)) {
+    const failure = await credentialFailure(env, deps, job, code, sessionKey);
+    if (failure === "retry") {
+      await releaseItem(env.DB, job.id, row.item_id, { notATry: true });
+      return { kind: "later", delaySeconds: 0 };
+    }
+    if (failure === "pause") {
       // Never retry with a dead key: pause, and let the owner sign in again.
       await releaseItem(env.DB, job.id, row.item_id, { notATry: true });
       await setJobStatus(env.DB, job.id, ["running"], "paused_signin", now, {

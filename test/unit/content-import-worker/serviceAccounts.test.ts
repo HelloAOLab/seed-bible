@@ -3,6 +3,10 @@ import { handleRequest } from "../../../workers/content-import/src/api";
 import { runCleanup } from "../../../workers/content-import/src/cleanup";
 import { FEED_CHECK_INTERVAL_MS } from "../../../workers/content-import/src/feeds/feedStore";
 import {
+  credentialFailure,
+  credentialSessionKey,
+} from "../../../workers/content-import/src/serviceAccounts";
+import {
   CONTENT_ITEM_MARKER,
   CONTENT_LIBRARY_MARKER,
   CONTENT_MANIFEST_ADDRESS,
@@ -25,6 +29,7 @@ const ADMIN = "admin-1";
 const MEMBER = "member-1";
 const STUDIO = "studio-1";
 const LIBRARY = "seedbible-content-team";
+const OTHER_LIBRARY = "seedbible-content-youth";
 const FEED_URL = "https://church.web.test/feed.xml";
 const HOUR = 60 * 60 * 1000;
 
@@ -39,6 +44,8 @@ function setup(
     /** What the worker signs with: the right key, another one, or none. */
     workerKey?: "right" | "other" | "none";
     libraryOwner?: string;
+    /** How far CasualOS's clock is ahead of the worker's. */
+    casualosClockAheadMs?: number;
   } = {}
 ) {
   const key = createServiceKey();
@@ -46,18 +53,12 @@ function setup(
     serviceKey: options.casualosWithoutKey ? undefined : key.config,
   });
   casualos.createStudio(STUDIO, { [ADMIN]: "admin", [MEMBER]: "member" });
-  casualos.createRecord(LIBRARY, options.libraryOwner ?? STUDIO);
-  casualos.records.get(LIBRARY)!.set(CONTENT_MANIFEST_ADDRESS, {
-    data: {
-      schemaVersion: 1,
-      name: "Grace Community",
-      customizationLocator: `${STUDIO}.c1`,
-      categories: [],
-      updatedAt: 1,
-    },
-    markers: [CONTENT_LIBRARY_MARKER],
-  });
+  addLibrary(casualos, LIBRARY, options.libraryOwner ?? STUDIO);
   const worker = createTestWorker(casualos);
+  if (options.casualosClockAheadMs) {
+    const ahead = options.casualosClockAheadMs;
+    casualos.time.now = () => worker.clock.now + ahead;
+  }
   const workerKey = options.workerKey ?? "right";
   if (workerKey !== "none") {
     worker.env.SERVICE_KEY_ID = key.keyId;
@@ -70,6 +71,20 @@ function setup(
     adminKey: casualos.signIn(ADMIN),
     memberKey: casualos.signIn(MEMBER),
   };
+}
+
+function addLibrary(casualos: FakeCasualOS, name: string, owner: string) {
+  casualos.createRecord(name, owner);
+  casualos.records.get(name)!.set(CONTENT_MANIFEST_ADDRESS, {
+    data: {
+      schemaVersion: 1,
+      name: "Grace Community",
+      customizationLocator: `${STUDIO}.c1`,
+      categories: [],
+      updatedAt: 1,
+    },
+    markers: [CONTENT_LIBRARY_MARKER],
+  });
 }
 
 function call(
@@ -101,12 +116,13 @@ async function startImport(
   worker: TestWorker,
   key: string,
   urls: string[],
-  studioId: string | undefined = STUDIO
+  studioId: string | undefined = STUDIO,
+  library = LIBRARY
 ): Promise<ImportProgress> {
   const response = await call(worker, "POST", "/imports", {
     key,
     body: {
-      contentRecordName: LIBRARY,
+      contentRecordName: library,
       ...(studioId ? { studioId } : {}),
       items: urls.map((url) => ({ url })),
     },
@@ -120,14 +136,91 @@ async function progressOf(worker: TestWorker, key: string, id: string) {
   return (await response.json()) as ImportProgress;
 }
 
-function libraryItems(casualos: FakeCasualOS): ContentItem[] {
-  return [...casualos.records.get(LIBRARY)!.values()]
+function libraryItems(
+  casualos: FakeCasualOS,
+  library = LIBRARY
+): ContentItem[] {
+  return [...casualos.records.get(library)!.values()]
     .filter((entry) => entry.markers.includes(CONTENT_ITEM_MARKER))
     .map((entry) => entry.data as ContentItem);
 }
 
+function callsTo(casualos: FakeCasualOS, procedure: string) {
+  return casualos.calls.filter((c) => c.procedure === procedure);
+}
+
 function accountRequests(casualos: FakeCasualOS) {
-  return casualos.calls.filter((c) => c.procedure === "createServiceAccount");
+  return callsTo(casualos, "createServiceAccount");
+}
+
+function sessionRequests(casualos: FakeCasualOS) {
+  return callsTo(casualos, "issueServiceAccountSession");
+}
+
+function storedJob(worker: TestWorker, id: string) {
+  return worker.db.sqlite
+    .prepare("SELECT session_key_enc, studio_id FROM import_jobs WHERE id = ?")
+    .get(id) as { session_key_enc: string | null; studio_id: string | null };
+}
+
+function storedAccount(worker: TestWorker) {
+  return worker.db.sqlite
+    .prepare("SELECT * FROM service_accounts WHERE studio_id = ?")
+    .get(STUDIO) as
+    | {
+        user_id: string;
+        session_key_enc: string | null;
+        session_expires_at: number | null;
+      }
+    | undefined;
+}
+
+/** The studio's members other than people: the service accounts in it. */
+function accountsInStudio(casualos: FakeCasualOS) {
+  return [...casualos.studios.get(STUDIO)!].filter(([userId]) =>
+    userId.startsWith("service-")
+  );
+}
+
+function sermonFeed(worker: TestWorker, episodes: () => string[]) {
+  worker.web.set(
+    FEED_URL,
+    () =>
+      new Response(
+        `<?xml version="1.0"?><rss version="2.0"><channel><title>Sermons</title>${episodes()
+          .map(
+            (slug) =>
+              `<item><title>${slug}</title><link>https://church.web.test/${slug}</link><guid>${slug}</guid></item>`
+          )
+          .join("")}</channel></rss>`,
+        { headers: { "Content-Type": "application/rss+xml" } }
+      )
+  );
+}
+
+async function addStudioFeed(worker: TestWorker, key: string) {
+  const added = await call(worker, "POST", "/feeds", {
+    key,
+    body: {
+      contentRecordName: LIBRARY,
+      studioId: STUDIO,
+      url: FEED_URL,
+      autoPublish: "off",
+    },
+  });
+  expect(added.status).toBe(201);
+}
+
+async function feedStatus(worker: TestWorker, key: string) {
+  const list = await call(
+    worker,
+    "GET",
+    `/feeds?contentRecordName=${LIBRARY}`,
+    {
+      key,
+    }
+  );
+  return ((await list.json()) as ContentFeed[])[0]!.status;
 }
 
 beforeEach(() => {
@@ -258,6 +351,10 @@ describe("studio service accounts", () => {
     ],
     ["the worker has no service key", { workerKey: "none" as const }],
     ["the library isn't the studio's", { libraryOwner: ADMIN }],
+    [
+      "CasualOS's clock is too far from the worker's for its signatures",
+      { casualosClockAheadMs: 10 * 60 * 1000 },
+    ],
   ])(
     "falls back to the starter's key when %s",
     async (_case, options: Parameters<typeof setup>[0]) => {
@@ -290,29 +387,8 @@ describe("studio service accounts", () => {
   it("keeps a studio feed checking after its adder's session ends, and doesn't swap the adder's new key in", async () => {
     const { casualos, worker, adminKey } = setup();
     let episodes = ["first"];
-    worker.web.set(
-      FEED_URL,
-      () =>
-        new Response(
-          `<?xml version="1.0"?><rss version="2.0"><channel><title>Sermons</title>${episodes
-            .map(
-              (slug) =>
-                `<item><title>${slug}</title><link>https://church.web.test/${slug}</link><guid>${slug}</guid></item>`
-            )
-            .join("")}</channel></rss>`,
-          { headers: { "Content-Type": "application/rss+xml" } }
-        )
-    );
-    const added = await call(worker, "POST", "/feeds", {
-      key: adminKey,
-      body: {
-        contentRecordName: LIBRARY,
-        studioId: STUDIO,
-        url: FEED_URL,
-        autoPublish: "off",
-      },
-    });
-    expect(added.status).toBe(201);
+    sermonFeed(worker, () => episodes);
+    await addStudioFeed(worker, adminKey);
     await worker.drain();
     expect(libraryItems(casualos)).toHaveLength(1);
 
@@ -326,14 +402,404 @@ describe("studio service accounts", () => {
     const fresh = casualos.signIn(ADMIN, "session-2");
     const handed = await call(worker, "POST", "/feeds/session", { key: fresh });
     expect(await handed.json()).toEqual({ updated: 0 });
-    const list = await call(
-      worker,
-      "GET",
-      `/feeds?contentRecordName=${LIBRARY}`,
-      { key: fresh }
-    );
-    expect(((await list.json()) as ContentFeed[])[0]).toMatchObject({
-      status: "active",
+    expect(await feedStatus(worker, fresh)).toBe("active");
+  });
+});
+
+describe("studio account sessions", () => {
+  it("uses one session for a whole import while it has time left", async () => {
+    const { casualos, worker, adminKey } = setup();
+    await startImport(worker, adminKey, [
+      "https://example.org/a",
+      "https://example.org/b",
+      "https://example.org/c",
+    ]);
+    await worker.drain();
+
+    expect(libraryItems(casualos)).toHaveLength(3);
+    expect(sessionRequests(casualos)).toHaveLength(1);
+  });
+
+  it("gets a new session once less than five minutes of the stored one are left, and not before", async () => {
+    const { casualos, worker, adminKey } = setup();
+    await startImport(worker, adminKey, ["https://example.org/a"]);
+    await worker.drain();
+    const first = storedAccount(worker)!.session_expires_at!;
+
+    worker.clock.now = first - 6 * 60 * 1000;
+    await startImport(worker, adminKey, ["https://example.org/b"]);
+    await worker.drain();
+    expect(sessionRequests(casualos)).toHaveLength(1);
+
+    worker.clock.now = first - 4 * 60 * 1000;
+    await startImport(worker, adminKey, ["https://example.org/c"]);
+    await worker.drain();
+    expect(sessionRequests(casualos)).toHaveLength(2);
+    expect(storedAccount(worker)!.session_expires_at).toBeGreaterThan(first);
+    expect(libraryItems(casualos)).toHaveLength(3);
+  });
+
+  it("keeps the account's session encrypted, and gives the import no session key of its own", async () => {
+    const { casualos, worker, adminKey } = setup();
+    const started = await startImport(worker, adminKey, [
+      "https://example.org/a",
+    ]);
+
+    const [sessionKey] = [...casualos.sessions].find(
+      ([, session]) => session.userId === "service-1"
+    )!;
+    const account = storedAccount(worker)!;
+    expect(account.session_key_enc).toBeTruthy();
+    expect(account.session_key_enc).not.toContain(sessionKey);
+    expect(storedJob(worker, started.id)).toEqual({
+      session_key_enc: null,
+      studio_id: STUDIO,
     });
+  });
+
+  it("tries a link again when CasualOS can't give a session for a moment, rather than pausing", async () => {
+    const { casualos, worker, adminKey } = setup();
+    const started = await startImport(worker, adminKey, [
+      "https://example.org/a",
+    ]);
+    casualos.endSession(adminKey);
+    worker.clock.now += 2 * HOUR;
+    casualos.failures.set("issueServiceAccountSession", {
+      code: "server_error",
+      times: 2,
+    });
+    await worker.drain();
+
+    expect(libraryItems(casualos)).toHaveLength(1);
+    expect(
+      await progressOf(worker, casualos.signIn(ADMIN, "s2"), started.id)
+    ).toMatchObject({ status: "done", done: 1, failed: 0 });
+  });
+
+  it("gets a new session when CasualOS ends the stored one early, instead of pausing", async () => {
+    const { casualos, worker, adminKey } = setup();
+    const started = await startImport(worker, adminKey, [
+      "https://example.org/a",
+      "https://example.org/b",
+    ]);
+    casualos.endSession(adminKey);
+    worker.clock.now += 10 * 60 * 1000;
+    casualos.endSessionsOf("service-1");
+    await worker.drain();
+
+    expect(libraryItems(casualos)).toHaveLength(2);
+    // Links running side by side may each ask for one.
+    expect(sessionRequests(casualos).length).toBeGreaterThan(1);
+    expect(
+      await progressOf(worker, casualos.signIn(ADMIN, "s2"), started.id)
+    ).toMatchObject({ status: "done", done: 2 });
+  });
+
+  it("pauses rather than looping when every new session CasualOS gives is already ended", async () => {
+    const { casualos, worker, adminKey } = setup();
+    const started = await startImport(worker, adminKey, [
+      "https://example.org/a",
+    ]);
+    casualos.endSessionsOf("service-1");
+    const issued = casualos.fetch;
+    // Each session is ended the moment it's given.
+    worker.deps.fetch = async (url, init) => {
+      const response = await issued(url, init);
+      casualos.endSessionsOf("service-1");
+      return response;
+    };
+    await worker.drain();
+
+    expect(libraryItems(casualos)).toHaveLength(0);
+    expect(await progressOf(worker, adminKey, started.id)).toMatchObject({
+      status: "paused_signin",
+      failed: 0,
+    });
+  });
+});
+
+describe("replacing a session CasualOS ended early", () => {
+  /** The account's stored session, and the import that's running as it. */
+  async function running() {
+    const context = setup();
+    const { worker, adminKey } = context;
+    const started = await startImport(worker, adminKey, [
+      "https://example.org/a",
+    ]);
+    const job = { session_key_enc: null, studio_id: STUDIO };
+    const used = await credentialSessionKey(worker.env, worker.deps, job);
+    return { ...context, started, job, used: used! };
+  }
+
+  it("forgets the session it used, so the next try gets another", async () => {
+    const { worker, job, used } = await running();
+    worker.clock.now += 10 * 60 * 1000;
+
+    expect(
+      await credentialFailure(
+        worker.env,
+        worker.deps,
+        job,
+        "session_expired",
+        used
+      )
+    ).toBe("retry");
+    expect(storedAccount(worker)!.session_key_enc).toBeNull();
+    const next = await credentialSessionKey(worker.env, worker.deps, job);
+    expect(next).not.toBe(used);
+  });
+
+  it("keeps the session another link already got in its place, and tries again with it", async () => {
+    const { worker, job, used } = await running();
+    worker.clock.now += 10 * 60 * 1000;
+    // Another link met the same ended session first, and has a new one.
+    await credentialFailure(
+      worker.env,
+      worker.deps,
+      job,
+      "session_expired",
+      used
+    );
+    const replaced = await credentialSessionKey(worker.env, worker.deps, job);
+
+    expect(
+      await credentialFailure(
+        worker.env,
+        worker.deps,
+        job,
+        "session_expired",
+        used
+      )
+    ).toBe("retry");
+    expect(await credentialSessionKey(worker.env, worker.deps, job)).toBe(
+      replaced
+    );
+  });
+
+  it("pauses when the session was only just given", async () => {
+    const { worker, job, used } = await running();
+
+    expect(
+      await credentialFailure(worker.env, worker.deps, job, "invalid_key", used)
+    ).toBe("pause");
+  });
+
+  it("keeps a studio feed checking when CasualOS ends the account's session", async () => {
+    const { casualos, worker, adminKey } = setup();
+    let episodes = ["first"];
+    sermonFeed(worker, () => episodes);
+    await addStudioFeed(worker, adminKey);
+    await worker.drain();
+
+    casualos.endSession(adminKey);
+    episodes = ["second", ...episodes];
+    worker.clock.now += FEED_CHECK_INTERVAL_MS;
+    // A session got just before the check, which CasualOS then ends.
+    await credentialSessionKey(worker.env, worker.deps, {
+      session_key_enc: null,
+      studio_id: STUDIO,
+    });
+    worker.clock.now += 10 * 60 * 1000;
+    casualos.endSessionsOf("service-1");
+    await runCleanup(worker.env, worker.deps);
+    await worker.drain();
+
+    expect(libraryItems(casualos)).toHaveLength(2);
+    expect(await feedStatus(worker, casualos.signIn(ADMIN, "s2"))).toBe(
+      "active"
+    );
+  });
+});
+
+describe("adding a studio's account to the studio", () => {
+  it("adds the account as a plain member, with the admin's own session, and makes it without anyone's", async () => {
+    const { casualos, worker, adminKey } = setup();
+    await startImport(worker, adminKey, ["https://example.org/a"]);
+
+    expect(accountsInStudio(casualos)).toEqual([["service-1", "member"]]);
+    expect(callsTo(casualos, "addStudioMember")).toEqual([
+      expect.objectContaining({
+        sessionKey: adminKey,
+        input: expect.objectContaining({
+          studioId: STUDIO,
+          addedUserId: "service-1",
+          role: "member",
+        }),
+      }),
+    ]);
+    for (const signed of [
+      ...accountRequests(casualos),
+      ...sessionRequests(casualos),
+    ]) {
+      expect(signed.sessionKey).toBeNull();
+    }
+  });
+
+  it("doesn't add the account again once it's in the studio", async () => {
+    const { casualos, worker, adminKey } = setup();
+    await startImport(worker, adminKey, ["https://example.org/a"]);
+    await worker.drain();
+    await startImport(worker, adminKey, ["https://example.org/b"]);
+
+    expect(callsTo(casualos, "addStudioMember")).toHaveLength(1);
+  });
+
+  it("leaves one account in the studio when imports into two of its libraries start at once", async () => {
+    const { casualos, worker, adminKey } = setup();
+    addLibrary(casualos, OTHER_LIBRARY, STUDIO);
+    const [first, second] = await Promise.all([
+      startImport(worker, adminKey, ["https://example.org/a"]),
+      startImport(
+        worker,
+        adminKey,
+        ["https://example.org/b"],
+        STUDIO,
+        OTHER_LIBRARY
+      ),
+    ]);
+    casualos.endSession(adminKey);
+    await worker.drain();
+
+    expect(accountsInStudio(casualos)).toEqual([
+      [storedAccount(worker)!.user_id, "member"],
+    ]);
+    const fresh = casualos.signIn(ADMIN, "s2");
+    for (const started of [first, second]) {
+      expect(await progressOf(worker, fresh, started.id)).toMatchObject({
+        status: "done",
+      });
+    }
+  });
+
+  it.each([
+    ["the studio's members can't be read", "listStudioMembers"],
+    ["CasualOS won't make the account", "createServiceAccount"],
+    ["CasualOS won't add the account to the studio", "addStudioMember"],
+  ])(
+    "uses the starter's key when %s, and the account on the next import",
+    async (_case, procedure) => {
+      const { casualos, worker, adminKey } = setup();
+      casualos.failures.set(procedure, { code: "server_error", times: 1 });
+      const first = await startImport(worker, adminKey, [
+        "https://example.org/a",
+      ]);
+      expect(storedJob(worker, first.id).studio_id).toBeNull();
+      await worker.drain();
+
+      const second = await startImport(worker, adminKey, [
+        "https://example.org/b",
+      ]);
+      expect(storedJob(worker, second.id).studio_id).toBe(STUDIO);
+      expect(accountsInStudio(casualos)).toHaveLength(1);
+      expect(casualos.serviceAccounts).toHaveLength(1);
+    }
+  );
+});
+
+describe("when a studio takes its account's access away", () => {
+  function removeAccount(casualos: FakeCasualOS) {
+    casualos.studios.get(STUDIO)!.delete("service-1");
+  }
+
+  it("pauses the import instead of failing its links, and its starter can carry it on with their own sign-in", async () => {
+    const { casualos, worker, adminKey } = setup();
+    const started = await startImport(worker, adminKey, [
+      "https://example.org/a",
+      "https://example.org/b",
+    ]);
+    removeAccount(casualos);
+    await worker.drain();
+
+    expect(libraryItems(casualos)).toHaveLength(0);
+    expect(await progressOf(worker, adminKey, started.id)).toMatchObject({
+      status: "paused_signin",
+      done: 0,
+      failed: 0,
+    });
+
+    const resumed = await call(
+      worker,
+      "POST",
+      `/imports/${started.id}/resume`,
+      { key: adminKey }
+    );
+    expect(resumed.status).toBe(200);
+    await worker.drain();
+    expect(libraryItems(casualos)).toHaveLength(2);
+    expect(await progressOf(worker, adminKey, started.id)).toMatchObject({
+      status: "done",
+      done: 2,
+    });
+  });
+
+  /** An import that finds the account taken out, carried on with the admin's key. */
+  async function importAfterRemoval(
+    worker: TestWorker,
+    casualos: FakeCasualOS,
+    adminKey: string
+  ) {
+    const started = await startImport(worker, adminKey, [
+      "https://example.org/a",
+    ]);
+    removeAccount(casualos);
+    await worker.drain();
+    await call(worker, "POST", `/imports/${started.id}/resume`, {
+      key: adminKey,
+    });
+    await worker.drain();
+  }
+
+  it("doesn't put the account back in the studio when an admin imports again", async () => {
+    const { casualos, worker, adminKey } = setup();
+    await importAfterRemoval(worker, casualos, adminKey);
+
+    const later = await startImport(worker, adminKey, [
+      "https://example.org/b",
+    ]);
+    expect(accountsInStudio(casualos)).toEqual([]);
+    expect(callsTo(casualos, "addStudioMember")).toHaveLength(1);
+    expect(storedJob(worker, later.id).studio_id).toBeNull();
+  });
+
+  it("uses the account again once an admin puts it back in the studio themselves", async () => {
+    const { casualos, worker, adminKey } = setup();
+    await importAfterRemoval(worker, casualos, adminKey);
+
+    casualos.studios.get(STUDIO)!.set("service-1", "member");
+    const started = await startImport(worker, adminKey, [
+      "https://example.org/b",
+    ]);
+    expect(storedJob(worker, started.id).studio_id).toBe(STUDIO);
+    casualos.endSession(adminKey);
+    await worker.drain();
+    expect(
+      await progressOf(worker, casualos.signIn(ADMIN, "s2"), started.id)
+    ).toMatchObject({ status: "done" });
+  });
+
+  it("pauses a studio feed, which carries on with its adder's key once they hand it a new session", async () => {
+    const { casualos, worker, adminKey } = setup();
+    let episodes = ["first"];
+    sermonFeed(worker, () => episodes);
+    await addStudioFeed(worker, adminKey);
+    await worker.drain();
+    expect(libraryItems(casualos)).toHaveLength(1);
+
+    removeAccount(casualos);
+    episodes = ["second", ...episodes];
+    worker.clock.now += FEED_CHECK_INTERVAL_MS;
+    await runCleanup(worker.env, worker.deps);
+    await worker.drain();
+    expect(libraryItems(casualos)).toHaveLength(1);
+    expect(await feedStatus(worker, adminKey)).toBe("paused_signin");
+
+    const handed = await call(worker, "POST", "/feeds/session", {
+      key: adminKey,
+    });
+    expect(await handed.json()).toEqual({ updated: 1 });
+    await runCleanup(worker.env, worker.deps);
+    await worker.drain();
+    expect(libraryItems(casualos)).toHaveLength(2);
+    expect(await feedStatus(worker, adminKey)).toBe("active");
   });
 });
