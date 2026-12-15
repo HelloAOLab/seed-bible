@@ -444,7 +444,9 @@ export interface AppState {
    * first commit. Anything the server can't know about (it has no device
    * storage and no signed-in user) has to stay out of the markup until then:
    * Preact's hydration doesn't add attributes the server's HTML lacks, so a
-   * difference in that first render is never painted.
+   * difference in that first render is never painted. The reader's saved
+   * highlights wait for this; other client-only data that changes verse
+   * markup should too.
    */
   hydrated: ReadonlySignal<boolean>;
 
@@ -2396,6 +2398,9 @@ export function createSeedBibleState(
   // visitor's saved tabs with a one-tab state before anything ever restored
   // them — the saved session would be destroyed by the act of loading the page.
   const tabsRestored = signal(false);
+  // Separate from `tabsRestored`, and set even when a restore step throws, so
+  // a failure there can't hide the reader's highlights for the whole visit.
+  const hydrated = signal(false);
   const joinsInProgress = signal(0);
   // The initial URL is available during SSR and client initialization.
   const initialSessionId =
@@ -2541,6 +2546,7 @@ export function createSeedBibleState(
       });
     } finally {
       restoringStoredState = false;
+      hydrated.value = true;
     }
     // Restoring can replace the tab a playing playlist's URL started playback
     // on; start it again on whichever tab is active now.
@@ -4484,7 +4490,7 @@ export function createSeedBibleState(
       viewportHeight,
       applyViewport,
       hydrateFromStorage,
-      hydrated: tabsRestored,
+      hydrated,
       isMobile,
       isMinimalEmbed,
       isCompactReader,
