@@ -12,7 +12,7 @@
 ### 🔧 Changed
 
 - Search now lives in Discover: one Discover button replaces the Search and Discover buttons. On desktop it opens Discover in a popup over the reader with the search box ready; on a phone it opens Discover full screen. ([#2412](https://github.com/HelloAOLab/seed-bible/pull/2412))
-  - On a phone, selecting a verse shows its content in the verse sheet even with the Discover panel hidden. When the verse also has notes, pills filter the sheet to the notes or one kind of content.
+  - On a phone, selecting a verse shows its content in the verse sheet even with the Discover panel hidden. When there's more than one category to choose from (notes, or kinds of content), pills filter the sheet to one of them.
   - For white-label builds: `disabledToolbarTools` no longer has an `open-search` tool to turn off, and turning off `open-discover` now removes search too.
 
 ### 🐛 Fixed

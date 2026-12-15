@@ -2938,23 +2938,31 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
     return getReaderNavLabel();
   };
 
-  // A verse with notes and content gets pills to narrow the sheet to one:
-  // Notes, or one kind of content (named as its section is).
+  // Pills narrow the sheet to one category (Notes, or one kind of content,
+  // named as its section is) once there's more than one to choose from.
   const contentGroupKey = (group: VerseTaggedResultGroup) =>
     group.definition ? `type:${group.definition.id}` : "content";
-  const showVerseSheetFilters =
-    selectionAnnotations.value.length > 0 &&
-    selectionDiscoveredContent.value.length > 0;
+  const verseSheetCategories = [
+    ...(selectionAnnotations.value.length > 0
+      ? [
+          {
+            value: "annotations",
+            label: t("notes", { defaultValue: "Notes" }),
+          },
+        ]
+      : []),
+    ...selectionDiscoveredContent.value.map((group) => ({
+      value: contentGroupKey(group),
+      label: group.definition
+        ? translateTitle(t, group.definition.title)
+        : t("content", { defaultValue: "Content" }),
+    })),
+  ];
+  const showVerseSheetFilters = verseSheetCategories.length > 1;
   const verseSheetFilterOptions = showVerseSheetFilters
     ? [
         { value: "all", label: t("all", { defaultValue: "All" }) },
-        { value: "annotations", label: t("notes", { defaultValue: "Notes" }) },
-        ...selectionDiscoveredContent.value.map((group) => ({
-          value: contentGroupKey(group),
-          label: group.definition
-            ? translateTitle(t, group.definition.title)
-            : t("content", { defaultValue: "Content" }),
-        })),
+        ...verseSheetCategories,
       ]
     : [];
   // Back to All when the chosen kind is gone (another verse, say).

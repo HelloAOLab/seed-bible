@@ -4963,7 +4963,7 @@ describe("BibleReaderToolbar — mobile verse sheet discovered content", () => {
     expect(notes()).not.toBeNull();
   });
 
-  it("has no pills when the verse has content but none of the reader's notes", async () => {
+  it("has no pills when the verse has only one kind of content and no notes", async () => {
     await setUp();
     await provideContent();
     const handle = await renderSheet();
@@ -4972,6 +4972,56 @@ describe("BibleReaderToolbar — mobile verse sheet discovered content", () => {
 
     expect(discovered()).not.toBeNull();
     expect(pills()).toHaveLength(0);
+  });
+
+  it("has pills for two kinds of content, even without notes", async () => {
+    await setUp();
+    const { readingState, chapter, firstVerse } = getFirstVerse();
+    await act(async () => {
+      state.discover.registerContentType({
+        id: "test_videos",
+        title: "Test videos",
+        layout: "custom",
+      });
+      state.discover.registerDiscoverProvider({
+        id: "test-video-provider",
+        title: "Videos",
+        description: "",
+        discover: () => [
+          {
+            type: "content",
+            contentType: "test_videos",
+            verses: [firstVerse.number],
+            title: "First verse video",
+            description: "",
+            reference: {
+              book: chapter.book.id,
+              chapter: chapter.chapter.number,
+              verse: firstVerse.number,
+            },
+            content: <span>First verse video card</span>,
+          },
+        ],
+      });
+    });
+    await provideContent();
+    const hasType = (type: string) =>
+      readingState.discoveredContent.value.some((group) =>
+        group.results.some((result) => result.contentType === type)
+      );
+    await waitFor(() => hasType("test_videos") && hasType("test_refs"));
+    const handle = await renderSheet();
+    await expand(handle);
+
+    expect(pills().map((pill) => pill.textContent)).toEqual([
+      "All",
+      "Test videos",
+      "Test references",
+    ]);
+
+    await pick("Test videos");
+    expect(discovered()?.textContent).toContain("First verse video card");
+    expect(discovered()?.textContent).not.toContain("First verse card");
   });
 
   it("still shows a verse's content when the compact panel is hidden", async () => {
