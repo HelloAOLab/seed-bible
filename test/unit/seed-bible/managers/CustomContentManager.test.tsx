@@ -1,6 +1,7 @@
 import {
   ContentLibraryError,
   customContentTypeId,
+  COLLECTIONS_ID,
   UNCATEGORIZED_ID,
   type CustomContentManager,
 } from "@packages/seed-bible/seed-bible/managers/CustomContentManager";
@@ -12,6 +13,10 @@ import type {
 import {
   CONTENT_ITEM_MARKER,
   CONTENT_MANIFEST_ADDRESS,
+  CONTENT_PLAYLIST_DRAFT_MARKER,
+  PUBLIC_PLAYLIST_MARKER,
+  PUBLIC_READING_PLAN_MARKER,
+  PUBLIC_READING_PLAN_METADATA_MARKER,
   contentChapterAddress,
   contentItemAddress,
   type ContentItem,
@@ -1336,6 +1341,202 @@ describe("CustomContentManager", () => {
     });
   });
 
+  describe("playlists and reading plans beside their passages", () => {
+    /** A published library playlist, as its editor saves it. */
+    async function publishedPlaylist(
+      owner: Awaited<ReturnType<typeof ownerWithLibrary>>,
+      overrides: Record<string, unknown> = {}
+    ) {
+      const library = owner.customContent.recordName.value!;
+      await owner.os.recordData(
+        library,
+        "playlist_easter",
+        {
+          id: "playlist_easter",
+          recordName: library,
+          authorUserId: OWNER,
+          title: "Holy Week",
+          description: "A week with Jesus in Jerusalem",
+          heroImageUrl: null,
+          items: [],
+          createdAtMs: 1,
+          updatedAtMs: 1,
+          ...overrides,
+        },
+        {
+          marker: overrides.draft
+            ? CONTENT_PLAYLIST_DRAFT_MARKER
+            : PUBLIC_PLAYLIST_MARKER,
+        }
+      );
+      await owner.customContent.reloadCollections();
+      return library;
+    }
+
+    /** A published library reading plan and its metadata. */
+    async function publishedPlan(
+      owner: Awaited<ReturnType<typeof ownerWithLibrary>>
+    ) {
+      const library = owner.customContent.recordName.value!;
+      const plan = {
+        address: "plan_mark",
+        recordName: library,
+        authorUserId: OWNER,
+        locale: "en",
+        title: "Through Mark",
+        description: null,
+        cadenceOptions: [
+          {
+            id: "daily",
+            label: "Daily",
+            cadence: { segments: [{ type: "read", days: 1 }] },
+          },
+        ],
+        status: "complete",
+        createdAtMs: 1,
+        updatedAtMs: 1,
+        sessions: [
+          {
+            id: "s1",
+            readings: [
+              {
+                id: "r1",
+                item: {
+                  type: "bible-verse",
+                  ref: { bookId: "MRK", chapter: 1 },
+                },
+              },
+            ],
+          },
+        ],
+      };
+      await owner.os.recordData(library, "plan_mark", plan, {
+        marker: PUBLIC_READING_PLAN_MARKER,
+      });
+      const { sessions: _sessions, ...metadata } = plan;
+      await owner.os.recordData(library, "plan_mark_metadata", metadata, {
+        marker: PUBLIC_READING_PLAN_METADATA_MARKER,
+      });
+      await owner.customContent.reloadCollections();
+      return library;
+    }
+
+    it("shows a published playlist beside its passages, and opens it in Seed Bible", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const library = await publishedPlaylist(owner);
+
+      await owner.customContent.setPlaylistPassages("playlist_easter", [
+        { book: "MRK", chapter: 11, verse: 1, endVerse: 11 },
+      ]);
+
+      const reader = await readerOf(server, owner);
+      const [result] = await discoverContent(reader.discover, "MRK", 11);
+      expect(result).toMatchObject({
+        title: "Holy Week",
+        description: "A week with Jesus in Jerusalem",
+        contentType: customContentTypeId(library, COLLECTIONS_ID),
+        verses: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+      });
+      expect(result?.media).toBeUndefined();
+      result!.onClick!();
+      expect(reader.openSharedPage).toHaveBeenCalledWith(
+        "playlist",
+        `${library}.playlist_easter`,
+        "Holy Week"
+      );
+      expect(await discoverContent(reader.discover, "MRK", 12)).toEqual([]);
+      expect(owner.customContent.chapterIndex.value?.chapters["MRK.11"]).toBe(
+        1
+      );
+    });
+
+    it("keeps a draft out of Discover until it's published, and takes it out when unpublished", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await publishedPlaylist(owner, { draft: true });
+      await owner.customContent.setPlaylistPassages("playlist_easter", [
+        { book: "MRK", chapter: 11 },
+      ]);
+      expect(
+        await discoverContent(
+          (await readerOf(server, owner)).discover,
+          "MRK",
+          11
+        )
+      ).toEqual([]);
+
+      await owner.customContent.setPlaylistPublished("playlist_easter", true);
+      expect(
+        (
+          await discoverContent(
+            (await readerOf(server, owner)).discover,
+            "MRK",
+            11
+          )
+        ).map((result) => result.title)
+      ).toEqual(["Holy Week"]);
+
+      await owner.customContent.setPlaylistPublished("playlist_easter", false);
+      expect(
+        await discoverContent(
+          (await readerOf(server, owner)).discover,
+          "MRK",
+          11
+        )
+      ).toEqual([]);
+    });
+
+    it("moves a reading plan to the passages it's given, and off them when it's deleted", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const library = await publishedPlan(owner);
+      await owner.customContent.setReadingPlanPassages("plan_mark", [
+        { book: "JHN", chapter: 3 },
+      ]);
+
+      await owner.customContent.setReadingPlanPassages("plan_mark", [
+        { book: "JHN", chapter: 4 },
+      ]);
+      const reader = await readerOf(server, owner);
+      expect(await discoverContent(reader.discover, "JHN", 3)).toEqual([]);
+      const [result] = await discoverContent(reader.discover, "JHN", 4);
+      result!.onClick!();
+      expect(reader.openSharedPage).toHaveBeenCalledWith(
+        "readingPlan",
+        `${library}.plan_mark`,
+        "Through Mark"
+      );
+
+      await owner.customContent.deleteReadingPlan("plan_mark");
+      expect(
+        await discoverContent(
+          (await readerOf(server, owner)).discover,
+          "JHN",
+          4
+        )
+      ).toEqual([]);
+    });
+
+    it("keeps a playlist on its chapter when a link there is published", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await publishedPlaylist(owner);
+      await owner.customContent.setPlaylistPassages("playlist_easter", [
+        { book: "JHN", chapter: 10 },
+      ]);
+
+      await addSermon(owner.customContent);
+
+      const reader = await readerOf(server, owner);
+      expect(
+        (await discoverContent(reader.discover, "JHN", 10))
+          .map((result) => result.title)
+          .sort()
+      ).toEqual(["Holy Week", "The Good Shepherd"]);
+    });
+  });
+
   describe("categories", () => {
     it("moves items of a removed category into Other", async () => {
       const server = fakeRecordsServer();
@@ -1350,6 +1551,10 @@ describe("CustomContentManager", () => {
         customContentTypeId(
           owner.customContent.recordName.value!,
           UNCATEGORIZED_ID
+        ),
+        customContentTypeId(
+          owner.customContent.recordName.value!,
+          COLLECTIONS_ID
         ),
       ]);
       const [result] = await discoverContent(reader.discover, "JHN", 10);

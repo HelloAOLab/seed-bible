@@ -25,6 +25,7 @@ import { savePhotoToGallery } from "./UserGalleryManager";
 import type { NavigationManager } from "./NavigationManager";
 import type { TabsManager } from "./TabsManager";
 import { buildSharedPagePath, parseRecordLocator } from "./SharedPagePath";
+import { withCustomizationParam } from "./EmbedMode";
 import {
   createSharedPageLoader,
   type SharedPage,
@@ -39,6 +40,13 @@ import {
 } from "./friendContentFreshness";
 import { createLinkPreviewLoader } from "./linkPreview";
 import { toShareableUrl } from "../app/publicLinks";
+import {
+  collectionPassagesSchema,
+  isContentLibraryRecord,
+  readingPlanMarkers,
+} from "./customContent/schema";
+import { contentStoreFor } from "./customContent/osStore";
+import { saveCollection } from "./customContent/publish";
 
 // ---------------------------------------------------------------------------
 // Cadence
@@ -140,6 +148,23 @@ export const ReadingPlanMetadataSchema = z.object({
   cadenceOptions: z.array(CadenceOptionSchema).min(1),
   defaultCadenceId: z.string().nullable().optional(),
   status: ReadingPlanStatusSchema.default("complete"),
+  /**
+   * When a Custom Branding's plan was first published. Unpublishing keeps
+   * it, so a plan readers may have started is edited as a published one is,
+   * never discarded like a plan still being written.
+   */
+  publishedAtMs: z.number().positive().optional(),
+  /**
+   * The Custom Branding whose content library holds it (`recordName.id`), so
+   * its share link opens in that Custom Branding. Only ever set on a
+   * library's plan.
+   */
+  customizationLocator: z.string().optional(),
+  /**
+   * The passages Discover shows it beside once it's published. Only ever
+   * set on a library's plan.
+   */
+  passages: collectionPassagesSchema,
   schemaVersion: z.number().int().default(1),
   createdAtMs: z.number().positive(),
   updatedAtMs: z.number().positive(),
@@ -164,7 +189,10 @@ export function getReadingPlanLocator(plan: {
  * the reader starts it.
  */
 export function buildReadingPlanShareUrl(params: {
-  plan: Pick<ReadingPlan, "recordName" | "address" | "title">;
+  plan: Pick<
+    ReadingPlan,
+    "recordName" | "address" | "title" | "customizationLocator"
+  >;
   currentUrl: URL;
   basePath: string;
   language: string;
@@ -1630,15 +1658,23 @@ export function createReadingPlansManager(
   };
 
   /** Gets a shareable URL for the given plan. */
-  const getReadingPlanShareUrl = (plan: ReadingPlan): string =>
-    toShareableUrl(
-      buildReadingPlanShareUrl({
-        plan,
-        currentUrl: navigation.currentUrl.peek(),
-        basePath: navigation.basePath,
-        language: options.language?.peek() ?? DEFAULT_UI_LANGUAGE,
-      })
-    ).toString();
+  const getReadingPlanShareUrl = (
+    plan: Pick<
+      ReadingPlan,
+      "recordName" | "address" | "title" | "customizationLocator"
+    >
+  ): string =>
+    withCustomizationParam(
+      toShareableUrl(
+        buildReadingPlanShareUrl({
+          plan,
+          currentUrl: navigation.currentUrl.peek(),
+          basePath: navigation.basePath,
+          language: options.language?.peek() ?? DEFAULT_UI_LANGUAGE,
+        })
+      ).toString(),
+      plan.customizationLocator
+    );
 
   const readingPlanPageLoader = createSharedPageLoader({
     os,
@@ -1689,14 +1725,52 @@ export function createReadingPlansManager(
   // the list may briefly describe the previous version, but it can't advertise
   // a plan (say, as "complete") that the content record doesn't back up.
   const saveReadingPlan = async (plan: ReadingPlan) => {
-    const metadata = omit(plan, ["sessions"]);
-    await os.recordData(plan.recordName, plan.address, plan, {
-      marker: "publicRead:readingPlan",
-    });
-    await os.recordData(plan.recordName, `${plan.address}_metadata`, metadata, {
-      marker: "publicRead:readingPlanMetadata",
-    });
+    if (!isContentLibraryRecord(plan.recordName)) {
+      await writeReadingPlan(plan);
+      return;
+    }
+    // Discover shows a library's plan beside its passages, so their
+    // chapters follow.
+    await saveCollection(
+      contentStoreFor(os),
+      plan.recordName,
+      `${plan.address}_metadata`,
+      omit(plan, ["sessions"]),
+      () => writeReadingPlan(plan)
+    );
   };
+
+  const writeReadingPlan = async (plan: ReadingPlan) => {
+    const metadata = omit(plan, ["sessions"]);
+    const markers = readingPlanMarkers(plan);
+    const results = [
+      await os.recordData(plan.recordName, plan.address, plan, {
+        marker: markers.plan,
+      }),
+      await os.recordData(
+        plan.recordName,
+        `${plan.address}_metadata`,
+        metadata,
+        { marker: markers.metadata }
+      ),
+    ];
+    // A Custom Branding's plan is published from its library, which reports a
+    // refused write rather than showing the plan as published.
+    if (isContentLibraryRecord(plan.recordName)) {
+      for (const result of results) {
+        if (!result.success) {
+          throw new Error(`Failed to save reading plan: ${result.errorCode}`);
+        }
+      }
+    }
+  };
+
+  /**
+   * Whether a plan is the signed-in user's own, and so belongs in their
+   * lists. A Custom Branding's plans are listed in its content library.
+   */
+  const isOwnPlan = (plan: { recordName: string }) =>
+    !isContentLibraryRecord(plan.recordName);
 
   const saveReadingPlanProgress = async (progress: ReadingPlanProgress) => {
     const parsed = ReadingPlanProgressSchema.parse(progress);
@@ -2382,6 +2456,9 @@ export function createReadingPlansManager(
         p.recordName === draft.plan.recordName &&
         p.address === draft.plan.address;
       batch(() => {
+        if (!isOwnPlan(draft.plan)) {
+          return;
+        }
         fullReadingPlans.value = fullReadingPlans.value.some(isDraft)
           ? fullReadingPlans.value.map((p) => (isDraft(p) ? draft.plan : p))
           : [...fullReadingPlans.value, draft.plan];
@@ -2510,17 +2587,40 @@ export function createReadingPlansManager(
    * pre-selected. Nothing is written yet — the first actual edit persists it,
    * so opening the wizard and immediately backing out leaves no empty plan
    * behind in the user's account.
+   *
+   * `recordName` saves the plan somewhere other than the user's own record:
+   * a Custom Branding's content library.
    */
-  const startEditingReadingPlan = () => {
+  const startEditingReadingPlan = (options?: {
+    recordName?: string;
+    /** The Custom Branding that library belongs to (`recordName.id`). */
+    customizationLocator?: string;
+  }) => {
     linkPreviews.cancel();
+    // A change to the plan open before still waiting to be written is
+    // written now, before this one replaces it.
+    if (draftSaveTimer !== null) {
+      void flushDraftSave();
+    }
     const userId = login.userId.value ?? "";
     const now = Date.now();
     editingReadingPlan.value = {
-      plan: createReadingPlan(userId, userId, `plan_${uuid()}`, now, {
-        status: "draft",
-        cadenceOptions: [DEFAULT_CADENCE_OPTIONS[0]!],
-        sessions: [createDraftSession(uuid())],
-      }),
+      plan: {
+        ...createReadingPlan(
+          options?.recordName ?? userId,
+          userId,
+          `plan_${uuid()}`,
+          now,
+          {
+            status: "draft",
+            cadenceOptions: [DEFAULT_CADENCE_OPTIONS[0]!],
+            sessions: [createDraftSession(uuid())],
+          }
+        ),
+        ...(options?.recordName && options.customizationLocator
+          ? { customizationLocator: options.customizationLocator }
+          : {}),
+      },
       selectedSessionIndex: 0,
       persisted: false,
       isNew: true,
@@ -2868,12 +2968,16 @@ export function createReadingPlansManager(
       clearTimeout(draftSaveTimer);
       draftSaveTimer = null;
     }
+    const now = Date.now();
     const plan: ReadingPlan = {
       ...draft.plan,
       title: draft.plan.title?.trim() || null,
       status: "complete",
+      ...(isContentLibraryRecord(draft.plan.recordName)
+        ? { publishedAtMs: draft.plan.publishedAtMs ?? now }
+        : {}),
       sessions: sessionsFromDraft(draft),
-      updatedAtMs: Date.now(),
+      updatedAtMs: now,
     };
     // Write through the shared chain so it can't land before an earlier
     // in-flight draft save and get overwritten by it. A failure here is the
@@ -2887,12 +2991,14 @@ export function createReadingPlansManager(
       p.recordName === plan.recordName && p.address === plan.address;
     const metadata = omit(plan, ["sessions"]);
     batch(() => {
-      fullReadingPlans.value = fullReadingPlans.value.some(isPlan)
-        ? fullReadingPlans.value.map((p) => (isPlan(p) ? plan : p))
-        : [...fullReadingPlans.value, plan];
-      userReadingPlans.value = userReadingPlans.value.some(isPlan)
-        ? userReadingPlans.value.map((p) => (isPlan(p) ? metadata : p))
-        : [...userReadingPlans.value, metadata];
+      if (isOwnPlan(plan)) {
+        fullReadingPlans.value = fullReadingPlans.value.some(isPlan)
+          ? fullReadingPlans.value.map((p) => (isPlan(p) ? plan : p))
+          : [...fullReadingPlans.value, plan];
+        userReadingPlans.value = userReadingPlans.value.some(isPlan)
+          ? userReadingPlans.value.map((p) => (isPlan(p) ? metadata : p))
+          : [...userReadingPlans.value, metadata];
+      }
       // Editing an already-open plan should leave the detail view showing what
       // was just saved, not the version it was opened with.
       if (selectedReadingPlan.value && isPlan(selectedReadingPlan.value)) {
