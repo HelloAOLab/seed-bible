@@ -5,8 +5,10 @@ import {
   paginateChapterRecord,
   publishedChapterKeys,
 } from "./chapterIndex";
+import { buildRecentRecord } from "./recent";
 import {
   CONTENT_CHAPTER_INDEX_ADDRESS,
+  CONTENT_RECENT_ADDRESS,
   CONTENT_CHAPTER_MARKER,
   CONTENT_ITEM_MARKER,
   CONTENT_LIBRARY_MARKER,
@@ -268,6 +270,22 @@ export async function publishChapters(
     ),
     "save the chapter index"
   );
+  // Only Today's recent sections read this, and the chapters it summarizes
+  // are already out, so a failed write is no reason to call the publish a
+  // failure. The next publish writes it again.
+  try {
+    assertStored(
+      await store.recordData(
+        recordName,
+        CONTENT_RECENT_ADDRESS,
+        buildRecentRecord(items, now, defaultAuthor),
+        CONTENT_LIBRARY_MARKER
+      ),
+      "save the recent items"
+    );
+  } catch (error) {
+    console.warn("Could not update the library's recent items", error);
+  }
   return index;
 }
 

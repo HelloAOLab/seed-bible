@@ -25,7 +25,11 @@ import {
   type TodayPassageTarget,
 } from "../managers/TodayManager";
 import { isMinimalEmbedUrl } from "../managers/EmbedMode";
-import { TodayPane, TodayPaneTitle } from "../components/TodayPane/TodayPane";
+import {
+  TodayPane,
+  TodayPaneTitle,
+  type TodayScreenProps,
+} from "../components/TodayPane/TodayPane";
 import { openExtensionConsentModal } from "../components/ExtensionConsentModal/ExtensionConsentModal";
 import { AboutPage, AboutPaneTitle } from "../components/AboutPage/AboutPage";
 import {
@@ -43,15 +47,18 @@ import {
 } from "../components/Discover/PlaylistRow";
 import {
   buildSharedPagePath,
+  parseRecordLocator,
   parseSharedPagePath,
   type SharedPageKind,
 } from "../managers/SharedPagePath";
+import type { TodayChurchSources } from "../components/TodayPane/ChurchSections";
 import type {
   FinishedPlaylist,
   PlaylistPageSeed,
 } from "../managers/PlaylistManager";
 import {
   averageSessionMinutes,
+  getReadingPlanLocator,
   type ReadingPlanPageSeed,
   type ReadingPlanProgress,
 } from "../managers/ReadingPlansManager";
@@ -102,6 +109,11 @@ import {
   FriendsPaneTitle,
 } from "../components/FriendsPane/FriendsPane";
 import { setupFriendLinks } from "../components/FriendsPane/FriendLinkPrompts";
+import {
+  FRIEND_PROFILE_PANE_ID,
+  FriendProfilePane,
+  FriendProfilePaneTitle,
+} from "../components/FriendProfilePane/FriendProfilePane";
 import {
   ADMIN_PANE_ID,
   AdminPage,
@@ -229,6 +241,11 @@ import {
 } from "../managers/FriendsManager";
 import { createFriendReadLimiter } from "./friendContentFreshness";
 import {
+  createFriendContentManager,
+  type FriendContentManager,
+} from "./FriendContentManager";
+import { scheduleWholeContentMarkersBackfill } from "./wholeContentMarkersBackfill";
+import {
   createChatsManager,
   type ChatSession,
   type ChatsManager,
@@ -263,7 +280,10 @@ import {
   createInvitationsManager,
   type InvitationsManager,
 } from "../managers/InvitationsManager";
-import { createSearchManager } from "../managers/SearchManager";
+import {
+  createBibleSearchProviders,
+  createSearchManager,
+} from "../managers/SearchManager";
 import {
   createNavigationManager,
   type NavigationManager,
@@ -673,6 +693,11 @@ export interface SeedBibleState {
   /** The Today screen: its open state and the data its cards read. */
   today: TodayManager;
   /**
+   * What the Today screen is drawn with, so the Custom Branding editor can
+   * draw the same sections the screen shows.
+   */
+  getTodayScreenProps: () => TodayScreenProps;
+  /**
    * Registry of reading extensions that can be enabled per reading state to
    * enhance navigation, discovered content, and session-synced custom data.
    */
@@ -732,6 +757,15 @@ export interface SeedBibleState {
   openFriends: () => void;
   /** Closes Friends (clears `friends` from the URL). */
   closeFriends: () => void;
+
+  /** One friend's notes and highlights, for their profile page. */
+  friendContent: FriendContentManager;
+  /** Whose full profile is showing, or null when none is. */
+  friendProfileUserId: ReadonlySignal<string | null>;
+  /** Opens a friend's full profile (reflected in the URL as `?person={userId}`). */
+  openFriendProfile: (userId: string) => void;
+  /** Closes a friend's full profile (clears `person` from the URL). */
+  closeFriendProfile: () => void;
 
   /** True when the full-screen Admin page is showing. */
   isAdminOpen: ReadonlySignal<boolean>;
@@ -884,7 +918,10 @@ import {
   type FriendLinkPreviewLoader,
   type FriendLinkSeed,
 } from "./FriendLinkPreviewLoader";
-import { ADD_FRIEND_PARAM } from "../components/FriendsPane/friendLinks";
+import {
+  ADD_FRIEND_PARAM,
+  PERSON_PARAM,
+} from "../components/FriendsPane/friendLinks";
 
 /**
  * Creates and wires the full Seed Bible application state graph.
@@ -1111,6 +1148,14 @@ export function createSeedBibleState(
     isCompactReader: () => isCompactReader.peek(),
     modals,
   });
+  const search = createSearchManager();
+  // Registered first so books and verses lead the search results.
+  for (const provider of createBibleSearchProviders({
+    search,
+    getTranslationBooks: data.getTranslationBooks,
+  })) {
+    discover.registerDiscoverProvider(provider);
+  }
   const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
   const customContent = createCustomContentManager({
     os,
@@ -1222,6 +1267,21 @@ export function createSeedBibleState(
     highlights,
     bibleData: data,
   });
+  const friendContent = createFriendContentManager({
+    os,
+    friendIds: friends.friendIds,
+    friendsLoaded: friends.hasLoaded,
+    friendReads,
+    bibleData: data,
+  });
+
+  if (!import.meta.env.SSR) {
+    scheduleWholeContentMarkersBackfill(
+      os,
+      login.userId,
+      () => window.localStorage
+    );
+  }
   const sessions = createSessionsManager(
     os,
     data,
@@ -1291,8 +1351,6 @@ export function createSeedBibleState(
       scope: active?.id,
     });
   });
-  const search = createSearchManager();
-
   // When the app is opened via a content link — a shared-session invite
   // (`?sessionId=...`), a shared playlist (`?playlist=...` or a
   // `/{lang}/playlist/...` page), or a shared reading plan (`?readingPlan=...`
@@ -1403,6 +1461,36 @@ export function createSeedBibleState(
   };
   const closeFriends = () => {
     friendsOpen.value = false;
+  };
+
+  // A friend's full profile, opened from their profile card. Bound to
+  // `?person={userId}` on the same terms as Friends above.
+  const friendProfileUserIdSignal = signal<string | null>(
+    import.meta.env.SSR
+      ? null
+      : navigation.currentUrl.value.searchParams.get(PERSON_PARAM)
+  );
+  const friendProfileUserId = computed(() => friendProfileUserIdSignal.value);
+  // Whether its back button returns to Friends, which it was opened over.
+  let friendProfileReturnsToFriends = false;
+  const showFriendProfile = (userId: string, returnsToFriends: boolean) => {
+    friendProfileReturnsToFriends = returnsToFriends;
+    // Leaves Today first, as `openProfile` does, so `?person=` lands on the
+    // reader's URL rather than Today's, and as one history entry: Back from
+    // the page returns to Today.
+    navigation.batchWrites(() => {
+      if (today.isOpen.peek()) {
+        today.close();
+      }
+      friendProfileUserIdSignal.value = userId;
+    });
+  };
+  const openFriendProfile = (userId: string) => {
+    showFriendProfile(userId, friendsOpen.peek());
+  };
+  const closeFriendProfile = () => {
+    friendProfileReturnsToFriends = false;
+    friendProfileUserIdSignal.value = null;
   };
 
   // The full-screen Admin page, bound to `?admin=open`. Kept out of SSR
@@ -1609,6 +1697,17 @@ export function createSeedBibleState(
       },
       set value(newValue) {
         friendsOpen.value = newValue === "open";
+      },
+    },
+    [PERSON_PARAM]: {
+      get value() {
+        return friendProfileUserIdSignal.value;
+      },
+      // Only called when the URL changes the page (Back, Forward, a link),
+      // which says nothing about Friends being underneath.
+      set value(newValue) {
+        friendProfileReturnsToFriends = false;
+        friendProfileUserIdSignal.value = newValue;
       },
     },
     admin: {
@@ -4173,6 +4272,7 @@ export function createSeedBibleState(
     modals,
     toast,
     friendLinkPreview,
+    openFriendProfile,
   });
 
   // A shared `?readingPlan=` link loads the plan, then opens the pane once a
@@ -4247,7 +4347,7 @@ export function createSeedBibleState(
     login,
     friends,
     navigation,
-    search,
+    discover,
     bibleData: data,
     annotations,
     defaultLanguage: i18n.defaultLanguage,
@@ -4294,6 +4394,7 @@ export function createSeedBibleState(
     discover,
     customContent,
     today,
+    getTodayScreenProps,
     readingExtensions,
     extensions,
     extensionReviews,
@@ -4316,6 +4417,10 @@ export function createSeedBibleState(
     isFriendsOpen,
     openFriends,
     closeFriends,
+    friendContent,
+    friendProfileUserId,
+    openFriendProfile,
+    closeFriendProfile,
     isAdminOpen,
     openAdmin,
     closeAdmin,
@@ -4526,20 +4631,51 @@ export function createSeedBibleState(
       selector.setOpen(true, slot);
     }
   };
-  const renderTodayPane = () => (
-    <TodayPane
-      today={today}
-      login={login}
-      theme={themeManager.currentTheme}
-      isMobile={isMobile}
-      bookmarks={bookmarks.bookmarks}
-      customization={customizations.activeCustomization}
-      onOpenPassage={(target) => openTodayPassage(state, today, target)}
-      onOpenBookSelector={openTodayBookSelector}
-      onTakeTour={() => tutorial.acceptPrompt()}
-      onClose={() => today.close()}
-    />
-  );
+  const noReadingPlan = signal<ReadingPlan | null>(null);
+  const todayChurchSources: TodayChurchSources = {
+    contentLibrary: customContent.activeLibrary,
+    getReadingPlan: (locator) => {
+      const parsed = parseRecordLocator(locator);
+      return parsed
+        ? readingPlans.getReadingPlanByLocator(
+            parsed.recordName,
+            parsed.address
+          )
+        : noReadingPlan;
+    },
+    readingPlanProgresses: readingPlans.userReadingPlanProgresses,
+    onOpenReadingPlan: (plan) => {
+      today.close();
+      navigation.push(
+        buildSharedPagePath({
+          kind: "readingPlan",
+          language: i18n.language.peek(),
+          locator: getReadingPlanLocator(plan),
+          title: plan.title,
+        })
+      );
+    },
+  };
+  const todayScreenProps: TodayScreenProps = {
+    today,
+    discover,
+    login,
+    theme: themeManager.currentTheme,
+    isMobile,
+    bookmarks: bookmarks.bookmarks,
+    customization: customizations.activeCustomization,
+    customizationPending: customizations.activeCustomizationPending,
+    onOpenPassage: (target) => openTodayPassage(state, today, target),
+    onOpenBookSelector: openTodayBookSelector,
+    onTakeTour: () => tutorial.acceptPrompt(),
+    onClose: () => today.close(),
+    church: todayChurchSources,
+  };
+  // A function declaration so the `state` object above can refer to it.
+  function getTodayScreenProps(): TodayScreenProps {
+    return todayScreenProps;
+  }
+  const renderTodayPane = () => <TodayPane {...todayScreenProps} />;
   const renderTodayPaneTitle = () => <TodayPaneTitle />;
 
   effect(() => {
@@ -4656,7 +4792,6 @@ export function createSeedBibleState(
     <ProfilePane
       state={state}
       onEditProfile={openEditProfile}
-      onEditPicture={editProfilePicture}
       onOpenReadingPlans={openReadingPlansFromProfile}
       onOpenPlaylistHistory={openPlaylistHistory}
       onContinuePlaylist={continuePlaylistFromProfile}
@@ -4930,6 +5065,104 @@ export function createSeedBibleState(
     );
     if (!paneOpen && isFriendsOpen.peek()) {
       closeFriends();
+    }
+  });
+
+  // A friend's full profile, another fullscreen screen. Each way out closes
+  // it first, since the reader, a playlist and the plans pane sit behind it.
+  const backFromFriendProfile = () => {
+    const toFriends = friendProfileReturnsToFriends;
+    navigation.batchWrites(() => {
+      closeFriendProfile();
+      if (toFriends) {
+        openFriends();
+      }
+    });
+  };
+  const renderFriendProfileBackButton = () => (
+    <ProfileBackButton onBack={backFromFriendProfile} />
+  );
+  const openPassageFromFriendProfile = (target: TodayPassageTarget) => {
+    closeFriendProfile();
+    openTodayPassage(state, today, target);
+  };
+  const openAnnotationThreadFromFriendProfile = (annotation: Annotation) => {
+    closeFriendProfile();
+    openTodayAnnotationThread(state, today, annotation);
+  };
+  const playPlaylistFromFriendProfile = (playlist: Playlist) =>
+    navigation.batchWrites(() => {
+      closeFriendProfile();
+      playlists.openPlaylistPage(playlist);
+    });
+  // Only offered while there's a reader: the plans pane docks beside it.
+  const openReadingPlanFromFriendProfile = (plan: ReadingPlanMetadata) => {
+    const userId = friendProfileUserIdSignal.peek();
+    // Friends is closed by the time Back reopens the page, so where it was
+    // opened from is carried over rather than worked out again.
+    const returnsToFriends = friendProfileReturnsToFriends;
+    if (!userId || !selectedTab.peek()?.readingState) {
+      return;
+    }
+    closeFriendProfile();
+    openReadingPlansFromScreen(() =>
+      showFriendProfile(userId, returnsToFriends)
+    );
+    void openReadingPlanDetail(readingPlans, plan, {
+      fromAnotherScreen: true,
+    });
+  };
+
+  effect(() => {
+    const userId = friendProfileUserIdSignal.value;
+    if (userId) {
+      panes.openPane({
+        id: FRIEND_PROFILE_PANE_ID,
+        placement: "fullscreen",
+        title: () => <FriendProfilePaneTitle state={state} userId={userId} />,
+        leading: friendProfileReturnsToFriends
+          ? renderFriendProfileBackButton
+          : undefined,
+        component: () => (
+          <FriendProfilePane
+            key={userId}
+            state={state}
+            userId={userId}
+            onOpenPassage={openPassageFromFriendProfile}
+            onOpenAnnotationThread={openAnnotationThreadFromFriendProfile}
+            onPlayPlaylist={playPlaylistFromFriendProfile}
+            onOpenReadingPlan={
+              selectedTab.value?.readingState
+                ? openReadingPlanFromFriendProfile
+                : undefined
+            }
+          />
+        ),
+      });
+    } else {
+      panes.closePane(FRIEND_PROFILE_PANE_ID); // no-op when already closed
+    }
+  });
+
+  effect(() => {
+    const paneOpen = panes.panes.value.some(
+      (pane) => pane.id === FRIEND_PROFILE_PANE_ID
+    );
+    if (!paneOpen && friendProfileUserIdSignal.peek() !== null) {
+      closeFriendProfile();
+    }
+  });
+
+  // Your own ID in `?person=` shows your own Profile instead, once sign-in
+  // says whose it is. The link's history entry is replaced rather than
+  // pushed, or Back would land on it and bounce straight forward again.
+  effect(() => {
+    const userId = friendProfileUserIdSignal.value;
+    if (userId && userId === login.userId.value) {
+      navigation.updateQueryParams(
+        { [PERSON_PARAM]: null, profile: "open" },
+        true
+      );
     }
   });
 

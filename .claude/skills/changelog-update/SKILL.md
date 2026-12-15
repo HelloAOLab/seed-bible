@@ -1,3 +1,8 @@
+---
+name: changelog-update
+description: Update the TBD section of CHANGELOG.md with user-facing changes made on the current branch since the last release tag or develop, and shorten overly long TBD entries. Use when asked to update, refresh, or clean up CHANGELOG.md.
+---
+
 Update the `TBD` section of CHANGELOG.md with changes made on the current branch that aren't reflected there yet, and shorten existing TBD entries that have grown too long. Only ever touch the `TBD` section — never edit an already-released version's section.
 
 1. Determine the base commit to diff against:
@@ -7,6 +12,7 @@ Update the `TBD` section of CHANGELOG.md with changes made on the current branch
 2. List the real work commits since that base, ignoring merge bubbles:
    `git log <base>..HEAD --no-merges --format='%h %s'`
    Skip anything that isn't a user-facing product change — version-bump chores, changelog-only edits, CI/workflow/build/dev-tooling changes, docs, formatting, refactors, and test-only commits. Also skip bugs that were both introduced and fixed inside the range (e.g. a follow-up fix to a feature that is itself new since the base), since no user of the base release ever saw them.
+   Changes to the Seed Bible MCP server that its users would notice count as product changes, just like app changes. Examples are how it reads references, which translation it picks, the links it builds and what its content library tools do. Don't flag them as borderline. Skip only MCP work that developers alone see, such as local dev scripts and tests.
    When a commit subject alone doesn't make the user-facing effect clear, read more:
    - The PR description and any issue it closes: `gh pr view <n> --json title,body` and `gh issue view <n> --json title,body`. These are read-only; never comment on or edit anything on GitHub.
    - The commit itself: `git show <hash>` or `git diff <base>..HEAD --stat`.
