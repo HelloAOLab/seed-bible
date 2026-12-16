@@ -34,6 +34,7 @@ import { useReplyToLabel } from "../Discover/useReplyToLabel";
 import type { LoginManager } from "../../managers";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
+import { SelectField } from "../Select/Select";
 import "../TextField/TextField.css";
 
 // Load TipTap lazily so its (sizeable) bundle is only fetched when the user
@@ -142,6 +143,59 @@ function CreateAnnotationTitle(props: {
           : label}
       </span>
     </div>
+  );
+}
+
+/**
+ * "Save to": the user's own notes or one of the Custom Brandings they can
+ * write notes for. Only offered for a new note, and only to someone on a
+ * branding's team; a reply or a saved note stays where it is.
+ */
+function AnnotationDestinationField(props: {
+  annotations: AnnotationsManager;
+}) {
+  const { annotations } = props;
+  const { t } = useI18n();
+  const brandings = annotations.brandings.value;
+  const recordName = annotations.editingRecordName.value;
+  const editing = annotations.editingAnnotation.value;
+  if (
+    !editing ||
+    editing.data.replyTo ||
+    !annotations.isDraftingNewAnnotation.value ||
+    (brandings.length === 0 && !recordName)
+  ) {
+    return null;
+  }
+  // A branding the draft was started for may be missing from the list while
+  // it's still loading.
+  const known = brandings.some((b) => b.recordName === recordName);
+  return (
+    <SelectField
+      className="sb-annotation-destination"
+      label={t("annotation-save-to", { defaultValue: "Save to" })}
+      size="sm"
+      value={recordName ?? ""}
+      onValueChange={(value) => {
+        annotations.setEditingRecordName(value || null);
+      }}
+    >
+      <option value="">
+        {t("annotation-save-to-own", { defaultValue: "Your notes" })}
+      </option>
+      {brandings.map((branding) => (
+        <option key={branding.recordName} value={branding.recordName}>
+          {branding.name}
+        </option>
+      ))}
+      {recordName && !known ? (
+        <option value={recordName}>
+          {t("annotation-save-to-branding", {
+            defaultValue: "Custom Branding",
+          })}
+        </option>
+      ) : null}
+    </SelectField>
   );
 }
 
@@ -352,6 +406,8 @@ export function CreateAnnotationForm(props: CreateAnnotationFormProps) {
           }}
         />
       </Suspense>
+
+      <AnnotationDestinationField annotations={annotations} />
 
       {error ? <p className="sb-playlist-add-error">{error}</p> : null}
 

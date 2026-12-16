@@ -176,3 +176,7 @@
     display: none;
   }
 }
+
+.sb-annotation-destination {
+  margin-bottom: 8px;
+}

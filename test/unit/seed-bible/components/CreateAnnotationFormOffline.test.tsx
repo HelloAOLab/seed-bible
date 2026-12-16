@@ -87,6 +87,9 @@ function createMockAnnotationsManager(editing: Annotation | null) {
     saveEditingAnnotation,
     cancelEditingAnnotation: vi.fn(),
     setAnnotationEditorDirtyCheck: vi.fn(),
+    isDraftingNewAnnotation: signal(false),
+    editingRecordName: signal(null),
+    brandings: signal([]),
   } as unknown as AnnotationsManager;
   return { annotations, saveEditingAnnotation };
 }
