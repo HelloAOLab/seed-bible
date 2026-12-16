@@ -498,7 +498,14 @@ export function LiveNowSection(props: {
       ) : (
         <ul className="sb-today-live-now-list">
           {sessions.map((session) => (
-            <li key={session.sessionId} className="sb-today-live-now-card">
+            <li key={session.id} className="sb-today-live-now-card">
+              {session.thumbnailUrl && (
+                <img
+                  className="sb-today-live-now-image"
+                  src={session.thumbnailUrl}
+                  alt=""
+                />
+              )}
               <h3 className="sb-today-live-now-title" dir="auto">
                 {session.title}
               </h3>

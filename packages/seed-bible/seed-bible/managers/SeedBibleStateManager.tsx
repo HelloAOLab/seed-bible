@@ -199,6 +199,7 @@ import {
   BrandingLiveSessionsError,
   createBrandingLiveSessionsManager,
   type BrandingLiveSession,
+  type BrandingLiveSessionDetails,
   type BrandingLiveSessionsManager,
 } from "../managers/BrandingLiveSessionsManager";
 import { createCustomizationVariantSelectionsManager } from "../managers/CustomizationVariantSelectionsManager";
@@ -541,7 +542,9 @@ export interface AppState {
    */
   startBrandingLiveSession: (
     customization: SeedBibleCustomization,
-    details: { title: string; streamUrl: string | null }
+    details: BrandingLiveSessionDetails,
+    /** The draft being started, which then becomes the live session. */
+    draft?: BrandingLiveSession
   ) => Promise<BibleReadingSession>;
   /** True while one or more shared sessions are being joined. */
   isJoiningSession: ReadonlySignal<boolean>;
@@ -3886,7 +3889,8 @@ export function createSeedBibleState(
 
   const startBrandingLiveSession = async (
     customization: SeedBibleCustomization,
-    details: { title: string; streamUrl: string | null }
+    details: BrandingLiveSessionDetails,
+    draft?: BrandingLiveSession
   ) => {
     const userId = login.userId.peek();
     const locator = buildCustomizationLocator(
@@ -3899,12 +3903,16 @@ export function createSeedBibleState(
       streamUrl: details.streamUrl,
       customization: locator,
     });
+    const now = Date.now();
     const entry: BrandingLiveSession = {
-      sessionId: session.id,
+      id: draft?.id ?? session.id,
       customizationId: customization.id,
-      title: details.title,
-      streamUrl: details.streamUrl,
-      startedAt: Date.now(),
+      status: "live",
+      sessionId: session.id,
+      ...details,
+      createdAt: draft?.createdAt ?? now,
+      updatedAt: now,
+      startedAt: now,
       startedBy: userId ?? os.connectionId,
       startedByName: login.profile.peek()?.name || null,
       endedAt: null,
@@ -3944,7 +3952,12 @@ export function createSeedBibleState(
       ended = true;
       queueMicrotask(() => stopWatching());
       brandingLiveSessions
-        .save(customization, { ...entry, endedAt })
+        .save(customization, {
+          ...entry,
+          status: "ended",
+          updatedAt: endedAt,
+          endedAt,
+        })
         .catch((error) => {
           console.error("Failed to mark the live session ended:", error);
         });

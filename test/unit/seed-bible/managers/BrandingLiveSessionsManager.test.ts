@@ -12,11 +12,18 @@ const BRANDING = { id: "brand-1", studioId: "studio-1" };
 function entry(
   overrides: Partial<BrandingLiveSession> = {}
 ): BrandingLiveSession {
+  const sessionId =
+    overrides.sessionId === undefined ? "session-a" : overrides.sessionId;
   return {
-    sessionId: "session-a",
+    id: sessionId ?? "draft-a",
     customizationId: "brand-1",
+    status: "live",
+    sessionId,
     title: "Sunday service",
     streamUrl: "https://youtube.com/live/abc",
+    thumbnailUrl: "https://files.example/sunday.jpg",
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
     startedAt: Date.now(),
     startedBy: "user-1",
     startedByName: "Ann",
@@ -56,6 +63,16 @@ function setup() {
         : { success: false, errorCode: "data_not_found", errorMessage: "" }
     ) as never;
   });
+  vi.spyOn(os, "listDataWithPrefix").mockImplementation(
+    async (recordName, prefix) =>
+      Array.from(items.entries())
+        .filter(
+          ([itemKey, item]) =>
+            item.recordName === recordName &&
+            itemKey.startsWith(key(recordName, prefix))
+        )
+        .map(([address, item]) => ({ address, data: item.data }))
+  );
   const listByMarker = vi
     .spyOn(os, "listAllDataByMarker")
     .mockImplementation(async (recordName, marker) => ({
@@ -91,20 +108,84 @@ describe("BrandingLiveSessionsManager", () => {
     const live = await manager.listLiveNow("studio-1.brand-1");
     expect(live).toEqual([
       {
+        id: "session-a",
         sessionId: "session-a",
         customizationId: "brand-1",
         title: "Sunday service",
         streamUrl: "https://youtube.com/live/abc",
+        thumbnailUrl: "https://files.example/sunday.jpg",
         startedAt: expect.any(Number),
       },
     ]);
+  });
+
+  it("keeps a draft to members until it is started", async () => {
+    const { manager, items } = setup();
+    const draft = entry({
+      id: "draft-a",
+      status: "draft",
+      sessionId: null,
+      startedAt: null,
+      startedBy: null,
+      startedByName: null,
+    });
+
+    await manager.save(BRANDING, draft);
+
+    expect(await manager.listLiveNow("studio-1.brand-1")).toEqual([]);
+    expect(await manager.list(BRANDING)).toEqual([draft]);
+    expect([...items.values()].map((item) => item.markers)).toEqual([
+      ["private"],
+    ]);
+
+    await manager.save(BRANDING, {
+      ...draft,
+      status: "live",
+      sessionId: "session-b",
+      startedAt: Date.now(),
+    });
+
+    const live = await manager.listLiveNow("studio-1.brand-1");
+    expect(live.map((session) => [session.id, session.sessionId])).toEqual([
+      ["draft-a", "session-b"],
+    ]);
+  });
+
+  it("uploads a thumbnail as a file in the branding's record", async () => {
+    const { manager, os } = setup();
+    const recordFile = vi.spyOn(os, "recordFile").mockResolvedValue({
+      success: true,
+      url: "https://files.example/t.png",
+    } as never);
+    const file = new File(["x"], "thumb.png", { type: "image/png" });
+
+    await expect(manager.uploadThumbnail(BRANDING, file)).resolves.toBe(
+      "https://files.example/t.png"
+    );
+    expect(recordFile).toHaveBeenCalledWith(
+      "studio-1",
+      file,
+      expect.objectContaining({ mimeType: "image/png" })
+    );
+  });
+
+  it("passes on a thumbnail upload that failed", async () => {
+    const { manager, os } = setup();
+    vi.spyOn(os, "recordFile").mockRejectedValue(new Error("not_authorized"));
+
+    await expect(
+      manager.uploadThumbnail(
+        BRANDING,
+        new File(["x"], "thumb.png", { type: "image/png" })
+      )
+    ).rejects.toThrow();
   });
 
   it("stops showing a session to visitors once it ends, but keeps it in the members' list", async () => {
     const { manager, items } = setup();
     await manager.save(BRANDING, entry());
 
-    await manager.save(BRANDING, entry({ endedAt: 1234 }));
+    await manager.save(BRANDING, entry({ status: "ended", endedAt: 1234 }));
 
     expect(await manager.listLiveNow("studio-1.brand-1")).toEqual([]);
     expect([...items.values()]).toEqual([
@@ -113,6 +194,7 @@ describe("BrandingLiveSessionsManager", () => {
         markers: ["private"],
         data: expect.objectContaining({
           sessionId: "session-a",
+          status: "ended",
           endedAt: 1234,
         }),
       },

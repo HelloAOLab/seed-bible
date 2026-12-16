@@ -4,6 +4,7 @@ import { signal } from "@preact/signals";
 import {
   CustomizationLiveSetupView,
   CustomizationLiveView,
+  editingLiveDraft,
 } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationLiveView";
 import {
   createCustomizationsManager,
@@ -60,17 +61,38 @@ function makeCustomization(
 function makeSession(
   overrides: Partial<BrandingLiveSession> = {}
 ): BrandingLiveSession {
+  const sessionId = overrides.sessionId ?? "session-a";
   return {
-    sessionId: "session-a",
+    id: overrides.id ?? sessionId ?? "draft-a",
     customizationId: "brand-1",
+    status: "live",
+    sessionId,
     title: "Sunday service",
     streamUrl: null,
+    thumbnailUrl: null,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
     startedAt: Date.now(),
     startedBy: "user-2",
     startedByName: "Bea",
     endedAt: null,
     ...overrides,
   };
+}
+
+function makeDraft(
+  overrides: Partial<BrandingLiveSession> = {}
+): BrandingLiveSession {
+  return makeSession({
+    id: "draft-a",
+    status: "draft",
+    sessionId: null,
+    title: "Easter service",
+    startedAt: null,
+    startedBy: null,
+    startedByName: null,
+    ...overrides,
+  });
 }
 
 async function settle(): Promise<void> {
@@ -92,6 +114,8 @@ async function renderLive(options: {
   sessions?: BrandingLiveSession[];
   listFails?: boolean;
   startFails?: boolean;
+  /** The draft the setup page was opened on. */
+  draft?: BrandingLiveSession;
 }) {
   const customization = options.customization ?? makeCustomization();
   const recordName = customization.studioId ?? "user-1";
@@ -99,7 +123,7 @@ async function renderLive(options: {
   const liveItems = new Map<string, unknown>();
   for (const session of options.sessions ?? []) {
     liveItems.set(
-      `liveSession/${session.customizationId}/${session.sessionId}`,
+      `liveSession/${session.customizationId}/${session.id}`,
       session
     );
   }
@@ -139,6 +163,15 @@ async function renderLive(options: {
       return Array.from(records.get(record)?.entries() ?? [])
         .filter(([address]) => address.startsWith(prefix))
         .map(([address, data]) => ({ address, data }));
+    }
+  );
+  vi.spyOn(os, "recordData").mockImplementation(
+    async (record, address, data) => {
+      if (!records.has(record)) {
+        records.set(record, new Map());
+      }
+      records.get(record)!.set(address, data);
+      return { success: true } as never;
     }
   );
   const eraseData = vi
@@ -183,6 +216,8 @@ async function renderLive(options: {
     brandingLiveSessions: createBrandingLiveSessionsManager(os, login),
     login,
     tabs: { tabs: signal([]) },
+    modals: { openModal: vi.fn(), closeModal: vi.fn() },
+    gallery: { photos: signal([]), rememberPhoto: vi.fn() },
     showCustomizationEditorSection,
     app: {
       toast,
@@ -191,6 +226,8 @@ async function renderLive(options: {
       selectTab: vi.fn(),
     },
   } as unknown as SeedBibleState;
+
+  editingLiveDraft.value = options.draft ?? null;
 
   /** What the editor did with the last "leave for" request: closed or stayed. */
   let left: Promise<boolean> | null = null;
@@ -278,6 +315,7 @@ describe("CustomizationLiveView", () => {
   afterEach(() => {
     cleanup?.();
     cleanup = undefined;
+    editingLiveDraft.value = null;
     vi.restoreAllMocks();
   });
 
@@ -293,6 +331,7 @@ describe("CustomizationLiveView", () => {
         makeSession({
           sessionId: "session-old",
           title: "Last week",
+          status: "ended",
           startedAt: Date.now() - 7 * 86_400_000,
           endedAt: Date.now() - 7 * 86_400_000 + 3_600_000,
         }),
@@ -371,7 +410,14 @@ describe("CustomizationLiveView", () => {
   it("takes a session off the list for every member", async () => {
     const view = await renderLive({
       view: "live",
-      sessions: [makeSession({ sessionId: "session-old", title: "Old" })],
+      sessions: [
+        makeSession({
+          sessionId: "session-old",
+          title: "Old",
+          status: "ended",
+          endedAt: Date.now(),
+        }),
+      ],
     });
     cleanup = view.cleanup;
 
@@ -396,15 +442,67 @@ describe("CustomizationLiveView", () => {
     expect(view.container.textContent).toContain("Just me");
   });
 
-  it("opens the setup page to start a session", async () => {
+  it("opens a blank setup page for a new session", async () => {
     const view = await renderLive({ view: "live" });
     cleanup = view.cleanup;
+    editingLiveDraft.value = makeDraft();
 
     await act(async () => {
-      view.buttonNamed("Start a session")!.click();
+      view.buttonNamed("New session")!.click();
     });
     expect(view.showCustomizationEditorSection).toHaveBeenCalledWith(
       "live-setup"
+    );
+    expect(editingLiveDraft.value).toBeNull();
+  });
+
+  it("lists drafts apart, where they can't be joined but can be edited or started", async () => {
+    const draft = makeDraft({
+      thumbnailUrl: "https://files.example/easter.jpg",
+    });
+    const view = await renderLive({
+      view: "live",
+      sessions: [draft],
+    });
+    cleanup = view.cleanup;
+
+    expect(view.container.textContent).toContain("No sessions are running.");
+    expect(view.container.textContent).toContain("Drafts");
+    const row = view.container.querySelector(".sb-cz-sessions-session")!;
+    expect(row.textContent).toContain("Easter service");
+    expect(row.textContent).toContain("Draft");
+    expect(row.textContent).not.toContain("Join");
+    expect(row.querySelector("img")?.getAttribute("src")).toBe(
+      "https://files.example/easter.jpg"
+    );
+
+    await act(async () => {
+      view.buttonNamed("Edit Easter service")!.click();
+    });
+    expect(editingLiveDraft.value).toEqual(draft);
+    expect(view.showCustomizationEditorSection).toHaveBeenCalledWith(
+      "live-setup"
+    );
+  });
+
+  it("starts a draft straight from the list, as that same session", async () => {
+    const draft = makeDraft({ streamUrl: "https://youtube.com/live/e" });
+    const view = await renderLive({ view: "live", sessions: [draft] });
+    cleanup = view.cleanup;
+
+    await act(async () => {
+      view.buttonNamed("Start")!.click();
+    });
+
+    expect(await view.leftEditor()).toBe(true);
+    expect(view.startBrandingLiveSession).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "brand-1" }),
+      {
+        title: "Easter service",
+        streamUrl: "https://youtube.com/live/e",
+        thumbnailUrl: null,
+      },
+      draft
     );
   });
 });
@@ -420,6 +518,7 @@ describe("CustomizationLiveSetupView", () => {
   afterEach(() => {
     cleanup?.();
     cleanup = undefined;
+    editingLiveDraft.value = null;
     vi.restoreAllMocks();
   });
 
@@ -437,7 +536,9 @@ describe("CustomizationLiveSetupView", () => {
       {
         title: "Sunday service",
         streamUrl: "https://youtube.com/live/abc",
-      }
+        thumbnailUrl: null,
+      },
+      undefined
     );
   });
 
@@ -450,7 +551,8 @@ describe("CustomizationLiveSetupView", () => {
 
     expect(view.startBrandingLiveSession).toHaveBeenCalledWith(
       expect.anything(),
-      { title: "Bible study", streamUrl: null }
+      { title: "Bible study", streamUrl: null, thumbnailUrl: null },
+      undefined
     );
   });
 
@@ -490,5 +592,96 @@ describe("CustomizationLiveSetupView", () => {
     expect(view.toast).toHaveBeenCalledWith(
       "Couldn't start the session. Please try again."
     );
+  });
+
+  it("saves a draft for members to finish later, without starting anything", async () => {
+    const view = await renderLive({ view: "setup" });
+    cleanup = view.cleanup;
+
+    await view.type("Title", "Easter service");
+    await act(async () => {
+      view.buttonNamed("Save draft")!.click();
+    });
+    await settle();
+
+    expect(view.startBrandingLiveSession).not.toHaveBeenCalled();
+    expect(view.toast).toHaveBeenCalledWith("Draft saved");
+    expect(view.showCustomizationEditorSection).toHaveBeenCalledWith("live");
+    const saved = [...view.records.get(view.recordName)!.entries()];
+    expect(saved).toHaveLength(1);
+    const [address, data] = saved[0]!;
+    expect(address).toMatch(/^liveSession\/brand-1\//);
+    expect(data).toMatchObject({
+      status: "draft",
+      sessionId: null,
+      title: "Easter service",
+    });
+    // A draft isn't on the Today screen.
+    expect(saved.some(([key]) => key.startsWith("liveNow/"))).toBe(false);
+  });
+
+  it("asks for a title before saving a draft", async () => {
+    const view = await renderLive({ view: "setup" });
+    cleanup = view.cleanup;
+
+    await act(async () => {
+      view.buttonNamed("Save draft")!.click();
+    });
+    await settle();
+
+    expect(view.container.textContent).toContain("Give the session a title.");
+    expect(view.records.get(view.recordName)?.size).toBe(0);
+  });
+
+  it("opens a draft with what it holds, and keeps it the same draft when saved again", async () => {
+    const draft = makeDraft({
+      streamUrl: "https://youtube.com/live/e",
+      thumbnailUrl: "https://files.example/easter.jpg",
+    });
+    const view = await renderLive({ view: "setup", draft });
+    cleanup = view.cleanup;
+
+    const inputs = view.container.querySelectorAll("input");
+    expect(inputs[0]!.value).toBe("Easter service");
+    expect(inputs[1]!.value).toBe("https://youtube.com/live/e");
+    expect(
+      view.container.querySelector(".sb-hero-field-preview img")
+    ).not.toBeNull();
+
+    await view.type("Title", "Easter Sunday");
+    await act(async () => {
+      view.buttonNamed("Save draft")!.click();
+    });
+    await settle();
+
+    expect(
+      view.records.get(view.recordName)!.get("liveSession/brand-1/draft-a")
+    ).toMatchObject({
+      id: "draft-a",
+      title: "Easter Sunday",
+      thumbnailUrl: "https://files.example/easter.jpg",
+      createdAt: draft.createdAt,
+    });
+  });
+
+  it("starts an opened draft with its thumbnail, or without it once removed", async () => {
+    const draft = makeDraft({
+      thumbnailUrl: "https://files.example/easter.jpg",
+    });
+    const view = await renderLive({ view: "setup", draft });
+    cleanup = view.cleanup;
+
+    await act(async () => {
+      view.buttonNamed("Remove cover image")!.click();
+    });
+    await view.submit();
+
+    expect(view.startBrandingLiveSession).toHaveBeenCalledWith(
+      expect.anything(),
+      { title: "Easter service", streamUrl: null, thumbnailUrl: null },
+      draft
+    );
+    expect(await view.leftEditor()).toBe(true);
+    expect(editingLiveDraft.value).toBeNull();
   });
 });

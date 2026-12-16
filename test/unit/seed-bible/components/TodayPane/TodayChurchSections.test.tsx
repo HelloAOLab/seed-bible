@@ -459,7 +459,9 @@ describe("Church sections on Today", () => {
       },
     ];
     const sunday: LiveNowSession = {
+      id: "live-sunday",
       sessionId: "session-sunday",
+      thumbnailUrl: null,
       customizationId: "customization_cedar",
       title: "Sunday service",
       streamUrl: "https://youtube.com/live/abc",
@@ -506,6 +508,18 @@ describe("Church sections on Today", () => {
         liveSessions.value = [];
       });
       expect(q(".sb-today-live-now")).toBeNull();
+    });
+
+    it("shows a session's thumbnail when it has one", () => {
+      setup(liveLayout, {
+        liveSessions: signal([
+          { ...sunday, thumbnailUrl: "https://files.example/sunday.jpg" },
+        ]),
+      });
+
+      expect(q(".sb-today-live-now-image")!.getAttribute("src")).toBe(
+        "https://files.example/sunday.jpg"
+      );
     });
 
     it("uses the branding's own heading", () => {

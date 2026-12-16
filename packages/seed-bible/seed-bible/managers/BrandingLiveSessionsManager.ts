@@ -3,6 +3,7 @@ import { effect, signal, type ReadonlySignal } from "@preact/signals";
 import type { LoginManager } from "./LoginManager";
 import type { CasualOSManager } from "./OsManager";
 import {
+  CUSTOMIZATION_MARKER,
   customizationRecordName,
   type SeedBibleCustomization,
 } from "./CustomizationsManager";
@@ -35,29 +36,55 @@ export const LIVE_NOW_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 export const LIVE_NOW_REFRESH_MS = 60_000;
 
 const liveNowSchema = z.object({
+  id: z.string().min(1),
   sessionId: z.string().min(1),
   customizationId: z.string().min(1),
   title: z.string(),
   streamUrl: z.string().nullable(),
+  thumbnailUrl: z.string().nullable(),
   startedAt: z.number(),
 });
 
 /** A branding's running session, as visitors to its Today screen see it. */
 export type LiveNowSession = z.infer<typeof liveNowSchema>;
 
+/**
+ * Where a branding's session is: being prepared (`draft`, seen only by
+ * members), running (`live`, also on the Today screen), or over (`ended`).
+ */
+export const BRANDING_LIVE_SESSION_STATUSES = [
+  "draft",
+  "live",
+  "ended",
+] as const;
+
 const liveSessionSchema = z.object({
-  sessionId: z.string().min(1),
+  /** Stays the same from draft to ended. */
+  id: z.string().min(1),
   customizationId: z.string().min(1),
+  status: z.enum(BRANDING_LIVE_SESSION_STATUSES),
+  /** The shared session people join; null until it starts. */
+  sessionId: z.string().min(1).nullable(),
   title: z.string(),
   streamUrl: z.string().nullable(),
-  startedAt: z.number(),
-  startedBy: z.string(),
+  thumbnailUrl: z.string().nullable(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  startedAt: z.number().nullable(),
+  startedBy: z.string().nullable(),
   startedByName: z.string().nullable(),
   endedAt: z.number().nullable(),
 });
 
-/** A shared session a member started for a Custom Branding. */
+/** A shared session members prepared or started for a Custom Branding. */
 export type BrandingLiveSession = z.infer<typeof liveSessionSchema>;
+
+/** What a member fills in when setting a session up. */
+export interface BrandingLiveSessionDetails {
+  title: string;
+  streamUrl: string | null;
+  thumbnailUrl: string | null;
+}
 
 type BrandingRef = Pick<SeedBibleCustomization, "id" | "studioId">;
 
@@ -69,8 +96,8 @@ function liveSessionAddress(customizationId: string, sessionId: string) {
   return `${liveSessionsPrefix(customizationId)}${sessionId}`;
 }
 
-function liveNowAddress(customizationId: string, sessionId: string) {
-  return `liveNow/${customizationId}/${sessionId}`;
+function liveNowAddress(customizationId: string, id: string) {
+  return `liveNow/${customizationId}/${id}`;
 }
 
 export class BrandingLiveSessionsError extends Error {
@@ -84,11 +111,11 @@ export class BrandingLiveSessionsError extends Error {
 }
 
 export interface BrandingLiveSessionsManager {
-  /** The branding's live sessions, newest first. */
+  /** The branding's sessions, drafts included, most recently changed first. */
   list: (customization: BrandingRef) => Promise<BrandingLiveSession[]>;
   /**
    * Saves a session so the branding's other members see it, and while it's
-   * running, so visitors to the branding's Today screen see it too. Throws
+   * live, so visitors to the branding's Today screen see it too. Throws
    * with code `live_now_failed` when only the Today screen's copy failed.
    */
   save: (
@@ -96,7 +123,12 @@ export interface BrandingLiveSessionsManager {
     entry: BrandingLiveSession
   ) => Promise<void>;
   /** Takes a session off the branding's list and its Today screen. */
-  remove: (customization: BrandingRef, sessionId: string) => Promise<void>;
+  remove: (customization: BrandingRef, id: string) => Promise<void>;
+  /**
+   * Stores an image in the branding's record, where anyone can see it, and
+   * returns its URL for a session's thumbnail.
+   */
+  uploadThumbnail: (customization: BrandingRef, file: File) => Promise<string>;
   /**
    * The running sessions of the branding a `recordName.id` locator names, as
    * anyone can read them, newest first.
@@ -139,7 +171,7 @@ export function createBrandingLiveSessionsManager(
         sessions.push(parsed.data);
       }
     }
-    return sessions.sort((a, b) => b.startedAt - a.startedAt);
+    return sessions.sort((a, b) => b.updatedAt - a.updatedAt);
   };
 
   const save = async (
@@ -148,7 +180,7 @@ export function createBrandingLiveSessionsManager(
   ): Promise<void> => {
     const result = await os.recordData(
       recordNameFor(customization),
-      liveSessionAddress(customization.id, entry.sessionId),
+      liveSessionAddress(customization.id, entry.id),
       entry,
       { marker: LIVE_SESSION_MARKER }
     );
@@ -159,18 +191,20 @@ export function createBrandingLiveSessionsManager(
       );
     }
     const recordName = recordNameFor(customization);
-    const address = liveNowAddress(customization.id, entry.sessionId);
+    const address = liveNowAddress(customization.id, entry.id);
     const publicResult =
-      entry.endedAt === null
+      entry.status === "live" && entry.sessionId
         ? await os.recordData(
             recordName,
             address,
             {
+              id: entry.id,
               sessionId: entry.sessionId,
               customizationId: entry.customizationId,
               title: entry.title,
               streamUrl: entry.streamUrl,
-              startedAt: entry.startedAt,
+              thumbnailUrl: entry.thumbnailUrl,
+              startedAt: entry.startedAt ?? entry.updatedAt,
             } satisfies LiveNowSession,
             { marker: LIVE_NOW_MARKER }
           )
@@ -185,12 +219,12 @@ export function createBrandingLiveSessionsManager(
 
   const remove = async (
     customization: BrandingRef,
-    sessionId: string
+    id: string
   ): Promise<void> => {
     const recordName = recordNameFor(customization);
     const results = await Promise.all([
-      os.eraseData(recordName, liveSessionAddress(customization.id, sessionId)),
-      os.eraseData(recordName, liveNowAddress(customization.id, sessionId)),
+      os.eraseData(recordName, liveSessionAddress(customization.id, id)),
+      os.eraseData(recordName, liveNowAddress(customization.id, id)),
     ]);
     for (const result of results) {
       if (!result.success && result.errorCode !== "data_not_found") {
@@ -200,6 +234,17 @@ export function createBrandingLiveSessionsManager(
         );
       }
     }
+  };
+
+  const uploadThumbnail = async (
+    customization: BrandingRef,
+    file: File
+  ): Promise<string> => {
+    const result = await os.recordFile(recordNameFor(customization), file, {
+      mimeType: file.type,
+      marker: CUSTOMIZATION_MARKER,
+    });
+    return result.url;
   };
 
   const listLiveNow = async (
@@ -264,5 +309,5 @@ export function createBrandingLiveSessionsManager(
     return sessions;
   };
 
-  return { list, save, remove, listLiveNow, watchLiveNow };
+  return { list, save, remove, uploadThumbnail, listLiveNow, watchLiveNow };
 }

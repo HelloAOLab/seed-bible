@@ -678,6 +678,7 @@ describe("createSeedBibleState", () => {
       const result = await state.app.startBrandingLiveSession(BRANDING, {
         title: "Sunday service",
         streamUrl: "https://youtube.com/live/abc",
+        thumbnailUrl: "https://files.example/sunday.jpg",
       });
 
       expect(result).toBe(session);
@@ -698,13 +699,73 @@ describe("createSeedBibleState", () => {
         "studio-1",
         "liveSession/brand-1/session-live",
         expect.objectContaining({
+          id: "session-live",
+          status: "live",
           sessionId: "session-live",
           customizationId: "brand-1",
           title: "Sunday service",
           streamUrl: "https://youtube.com/live/abc",
+          thumbnailUrl: "https://files.example/sunday.jpg",
           endedAt: null,
         }),
         { marker: "private" }
+      );
+    });
+
+    it("starts a draft as that same entry, so it moves from Drafts to Live now", async () => {
+      const state = await createState();
+      mockSessionsManager.createSession.mockResolvedValue(
+        createMockSharedSession("session-live")
+      );
+      const recordData = vi
+        .spyOn(state.os, "recordData")
+        .mockResolvedValue({ success: true } as never);
+      const draft = {
+        id: "draft-easter",
+        customizationId: "brand-1",
+        status: "draft" as const,
+        sessionId: null,
+        title: "Easter service",
+        streamUrl: null,
+        thumbnailUrl: "https://files.example/easter.jpg",
+        createdAt: 100,
+        updatedAt: 200,
+        startedAt: null,
+        startedBy: null,
+        startedByName: null,
+        endedAt: null,
+      };
+
+      await state.app.startBrandingLiveSession(
+        BRANDING,
+        {
+          title: draft.title,
+          streamUrl: draft.streamUrl,
+          thumbnailUrl: draft.thumbnailUrl,
+        },
+        draft
+      );
+
+      expect(recordData).toHaveBeenCalledWith(
+        "studio-1",
+        "liveSession/brand-1/draft-easter",
+        expect.objectContaining({
+          id: "draft-easter",
+          status: "live",
+          sessionId: "session-live",
+          createdAt: 100,
+          startedAt: expect.any(Number),
+        }),
+        { marker: "private" }
+      );
+      expect(recordData).toHaveBeenCalledWith(
+        "studio-1",
+        "liveNow/brand-1/draft-easter",
+        expect.objectContaining({
+          sessionId: "session-live",
+          thumbnailUrl: "https://files.example/easter.jpg",
+        }),
+        { marker: "publicRead:seedBibleLiveNow" }
       );
     });
 
@@ -718,6 +779,7 @@ describe("createSeedBibleState", () => {
       await state.app.startBrandingLiveSession(BRANDING, {
         title: "Sunday service",
         streamUrl: null,
+        thumbnailUrl: null,
       });
       recordData.mockClear();
       const eraseData = vi
@@ -731,7 +793,7 @@ describe("createSeedBibleState", () => {
       expect(recordData).toHaveBeenCalledWith(
         "studio-1",
         "liveSession/brand-1/session-live",
-        expect.objectContaining({ endedAt: 1234 }),
+        expect.objectContaining({ status: "ended", endedAt: 1234 }),
         { marker: "private" }
       );
       // Off the Today screen for everyone.
@@ -753,16 +815,19 @@ describe("createSeedBibleState", () => {
       await state.app.startBrandingLiveSession(BRANDING, {
         title: "Sunday service",
         streamUrl: null,
+        thumbnailUrl: null,
       });
 
       expect(recordData).toHaveBeenCalledWith(
         "studio-1",
         "liveNow/brand-1/session-live",
         {
+          id: "session-live",
           sessionId: "session-live",
           customizationId: "brand-1",
           title: "Sunday service",
           streamUrl: null,
+          thumbnailUrl: null,
           startedAt: expect.any(Number),
         },
         { marker: "publicRead:seedBibleLiveNow" }
@@ -787,6 +852,7 @@ describe("createSeedBibleState", () => {
       await state.app.startBrandingLiveSession(BRANDING, {
         title: "Sunday service",
         streamUrl: null,
+        thumbnailUrl: null,
       });
 
       await waitFor(() => toasts.length > 0);
@@ -828,6 +894,7 @@ describe("createSeedBibleState", () => {
       const result = await state.app.startBrandingLiveSession(BRANDING, {
         title: "Sunday service",
         streamUrl: null,
+        thumbnailUrl: null,
       });
 
       expect(result).toBe(session);

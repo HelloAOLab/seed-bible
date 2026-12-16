@@ -1,19 +1,25 @@
 import "./CustomizationLiveView.css";
-import { useSignal } from "@preact/signals";
+import { signal, useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import {
   parseWebsiteUrl,
   type SeedBibleCustomization,
 } from "../../managers/CustomizationsManager";
+import { v4 as uuid } from "uuid";
 import {
   MAX_LIVE_SESSION_TITLE_LENGTH,
   type BrandingLiveSession,
+  type BrandingLiveSessionDetails,
 } from "../../managers/BrandingLiveSessionsManager";
 import { useI18n } from "../../i18n/I18nManager";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 import { TextField } from "../TextField/TextField";
+import {
+  HeroImageField,
+  HeroImageThumb,
+} from "../HeroImageField/HeroImageField";
 import { formatUpdated } from "./formatUpdated";
 
 /**
@@ -26,16 +32,63 @@ export type LeaveEditorFor = (run: () => Promise<boolean>) => void;
 export function liveSessionLink(
   state: SeedBibleState,
   record: SeedBibleCustomization,
-  entry: BrandingLiveSession
+  sessionId: string
 ): string {
   const url = new URL(state.customizations.getShareLink(record));
-  url.searchParams.set("sessionId", entry.sessionId);
+  url.searchParams.set("sessionId", sessionId);
   return url.toString();
 }
 
 /**
- * The editor's "Live" screen: the shared sessions the branding's members
- * have started, and a way to start one.
+ * The draft the setup page opens with, or null for a new session. Set just
+ * before showing the page, and cleared on leaving it.
+ */
+export const editingLiveDraft = signal<BrandingLiveSession | null>(null);
+
+/** Opens the setup page on `draft`, or on a blank session. */
+function openLiveSetup(
+  state: SeedBibleState,
+  draft: BrandingLiveSession | null
+): void {
+  editingLiveDraft.value = draft;
+  state.showCustomizationEditorSection("live-setup");
+}
+
+/**
+ * Starts a session from what the setup page or a draft holds, then leaves the
+ * editor for its tab. Stays, and says so, when it can't start.
+ */
+function startLiveSession(
+  state: SeedBibleState,
+  leaveEditorFor: LeaveEditorFor,
+  record: SeedBibleCustomization,
+  details: BrandingLiveSessionDetails,
+  draft: BrandingLiveSession | null,
+  failedMessage: string,
+  onSettled?: () => void
+): void {
+  leaveEditorFor(async () => {
+    try {
+      await state.app.startBrandingLiveSession(
+        record,
+        details,
+        draft ?? undefined
+      );
+      editingLiveDraft.value = null;
+      return true;
+    } catch (error) {
+      console.error("Failed to start a live session:", error);
+      state.app.toast(failedMessage);
+      return false;
+    } finally {
+      onSettled?.();
+    }
+  });
+}
+
+/**
+ * The editor's "Live" screen: the sessions the branding's members have
+ * prepared or started, and a way to set up a new one.
  */
 export function CustomizationLiveView(props: {
   state: SeedBibleState;
@@ -72,17 +125,17 @@ export function CustomizationLiveView(props: {
     return null;
   }
 
-  const join = (entry: BrandingLiveSession) =>
+  const join = (sessionId: string) =>
     leaveEditorFor(async () => {
       const open = state.tabs.tabs
         .peek()
-        .find((tab) => tab.sharedSession?.id === entry.sessionId);
+        .find((tab) => tab.sharedSession?.id === sessionId);
       if (open) {
         state.app.selectTab(open.id);
         return true;
       }
       try {
-        await state.app.joinSharedSession(entry.sessionId);
+        await state.app.joinSharedSession(sessionId);
         return true;
       } catch (error) {
         console.error("Failed to join a live session:", error);
@@ -95,10 +148,10 @@ export function CustomizationLiveView(props: {
       }
     });
 
-  const copyLink = async (entry: BrandingLiveSession) => {
+  const copyLink = async (sessionId: string) => {
     try {
       await navigator.clipboard.writeText(
-        liveSessionLink(state, record, entry)
+        liveSessionLink(state, record, sessionId)
       );
     } catch (error) {
       console.error("Failed to copy the live session link.", error);
@@ -117,11 +170,11 @@ export function CustomizationLiveView(props: {
   };
 
   const remove = async (entry: BrandingLiveSession) => {
-    removing.value = entry.sessionId;
+    removing.value = entry.id;
     try {
-      await state.brandingLiveSessions.remove(record, entry.sessionId);
+      await state.brandingLiveSessions.remove(record, entry.id);
       sessions.value = (sessions.value ?? []).filter(
-        (item) => item.sessionId !== entry.sessionId
+        (item) => item.id !== entry.id
       );
     } catch (error) {
       console.error("Failed to remove a live session:", error);
@@ -135,30 +188,64 @@ export function CustomizationLiveView(props: {
     }
   };
 
+  const startDraft = (draft: BrandingLiveSession) =>
+    startLiveSession(
+      state,
+      leaveEditorFor,
+      record,
+      {
+        title: draft.title,
+        streamUrl: draft.streamUrl,
+        thumbnailUrl: draft.thumbnailUrl,
+      },
+      draft,
+      t("customization-live-start-failed", {
+        defaultValue: "Couldn't start the session. Please try again.",
+      })
+    );
+
   const now = Date.now();
-  const live = (sessions.value ?? []).filter((item) => item.endedAt === null);
-  const past = (sessions.value ?? []).filter((item) => item.endedAt !== null);
+  const all = sessions.value ?? [];
+  const live = all.filter((item) => item.status === "live");
+  const drafts = all.filter((item) => item.status === "draft");
+  const past = all.filter((item) => item.status === "ended");
+
+  const describe = (entry: BrandingLiveSession): string => {
+    if (entry.status === "draft" || entry.startedAt === null) {
+      return t("customization-live-draft-edited", {
+        time: formatUpdated(entry.updatedAt, language, now),
+        defaultValue: "Draft · edited {{time}}",
+      });
+    }
+    const started = formatUpdated(entry.startedAt, language, now);
+    return entry.startedByName
+      ? t("customization-live-started-by", {
+          time: started,
+          name: entry.startedByName,
+          defaultValue: "Started {{time}} by {{name}}",
+        })
+      : t("customization-live-started", {
+          time: started,
+          defaultValue: "Started {{time}}",
+        });
+  };
 
   const renderSession = (entry: BrandingLiveSession) => {
-    const started = formatUpdated(entry.startedAt, language, now);
-    const isLive = entry.endedAt === null;
+    const sessionId = entry.status === "live" ? entry.sessionId : null;
     return (
-      <li key={entry.sessionId} className="sb-cz-sessions-session">
+      <li key={entry.id} className="sb-cz-sessions-session">
+        {entry.thumbnailUrl && (
+          <HeroImageThumb
+            url={entry.thumbnailUrl}
+            className="sb-cz-sessions-thumb"
+          />
+        )}
         <span className="sb-cz-row-text">
           <span className="sb-cz-row-label" dir="auto">
             {entry.title}
           </span>
           <span className="sb-cz-row-hint" dir="auto">
-            {entry.startedByName
-              ? t("customization-live-started-by", {
-                  time: started,
-                  name: entry.startedByName,
-                  defaultValue: "Started {{time}} by {{name}}",
-                })
-              : t("customization-live-started", {
-                  time: started,
-                  defaultValue: "Started {{time}}",
-                })}
+            {describe(entry)}
           </span>
           {entry.streamUrl && (
             <a
@@ -173,17 +260,34 @@ export function CustomizationLiveView(props: {
           )}
         </span>
         <span className="sb-cz-sessions-actions">
-          {isLive && (
+          {sessionId && (
             <>
               <IconButton
                 icon="content_copy"
                 label={t("customization-live-copy-link", {
                   defaultValue: "Copy session link",
                 })}
-                onClick={() => void copyLink(entry)}
+                onClick={() => void copyLink(sessionId)}
               />
-              <Button size="sm" onClick={() => join(entry)}>
+              <Button size="sm" onClick={() => join(sessionId)}>
                 {t("customization-live-join", { defaultValue: "Join" })}
+              </Button>
+            </>
+          )}
+          {entry.status === "draft" && (
+            <>
+              <IconButton
+                icon="edit"
+                label={t("customization-live-edit-draft", {
+                  title: entry.title,
+                  defaultValue: "Edit {{title}}",
+                })}
+                onClick={() => openLiveSetup(state, entry)}
+              />
+              <Button size="sm" onClick={() => startDraft(entry)}>
+                {t("customization-live-start-draft", {
+                  defaultValue: "Start",
+                })}
               </Button>
             </>
           )}
@@ -214,11 +318,9 @@ export function CustomizationLiveView(props: {
           <Button
             variant="primary"
             icon="podcasts"
-            onClick={() => state.showCustomizationEditorSection("live-setup")}
+            onClick={() => openLiveSetup(state, null)}
           >
-            {t("customization-live-start", {
-              defaultValue: "Start a session",
-            })}
+            {t("customization-live-new", { defaultValue: "New session" })}
           </Button>
         </div>
 
@@ -248,6 +350,22 @@ export function CustomizationLiveView(props: {
             ) : (
               <ul className="sb-cz-sessions-list">{live.map(renderSession)}</ul>
             )}
+            {drafts.length > 0 && (
+              <>
+                <h3 className="sb-cz-sessions-heading">
+                  {t("customization-live-drafts", { defaultValue: "Drafts" })}
+                </h3>
+                <p className="sb-cz-row-hint">
+                  {t("customization-live-drafts-hint", {
+                    defaultValue:
+                      "Only people who can edit this Custom Branding see drafts. They go live when you start them.",
+                  })}
+                </p>
+                <ul className="sb-cz-sessions-list">
+                  {drafts.map(renderSession)}
+                </ul>
+              </>
+            )}
             {past.length > 0 && (
               <>
                 <h3 className="sb-cz-sessions-heading">
@@ -268,8 +386,9 @@ export function CustomizationLiveView(props: {
 }
 
 /**
- * The page a new live session is set up on: its title and stream link. Starts
- * the session, then leaves the editor for the session's tab.
+ * The page a session is set up on: its title, stream link and thumbnail. It
+ * can be kept as a draft to finish and start later, or started now, which
+ * leaves the editor for the session's tab.
  */
 export function CustomizationLiveSetupView(props: {
   state: SeedBibleState;
@@ -278,10 +397,15 @@ export function CustomizationLiveSetupView(props: {
   const { state, leaveEditorFor } = props;
   const { t } = useI18n();
   const record = state.customizations.editingCustomization.value;
-  const title = useSignal("");
-  const streamLink = useSignal("");
+  const opened = editingLiveDraft.peek();
+  // A draft left over from another branding's editor isn't this one's.
+  const draft =
+    opened && record && opened.customizationId === record.id ? opened : null;
+  const title = useSignal(draft?.title ?? "");
+  const streamLink = useSignal(draft?.streamUrl ?? "");
+  const thumbnailUrl = useSignal<string | null>(draft?.thumbnailUrl ?? null);
   const submitted = useSignal(false);
-  const starting = useSignal(false);
+  const busy = useSignal<"draft" | "start" | null>(null);
 
   if (!record) {
     return null;
@@ -304,32 +428,81 @@ export function CustomizationLiveSetupView(props: {
         })
       : undefined;
 
-  const start = (event: Event) => {
-    event.preventDefault();
+  /** What was filled in, or null (showing why) when it isn't ready. */
+  const readDetails = (): BrandingLiveSessionDetails | null => {
     submitted.value = true;
     if (!trimmedTitle || (streamLink.value.trim() && !streamUrl)) {
+      return null;
+    }
+    return {
+      title: trimmedTitle,
+      streamUrl,
+      thumbnailUrl: thumbnailUrl.value,
+    };
+  };
+
+  const backToList = () => {
+    editingLiveDraft.value = null;
+    state.showCustomizationEditorSection("live");
+  };
+
+  const saveDraft = async () => {
+    const details = readDetails();
+    if (!details) {
       return;
     }
-    leaveEditorFor(async () => {
-      starting.value = true;
-      try {
-        await state.app.startBrandingLiveSession(record, {
-          title: trimmedTitle,
-          streamUrl,
-        });
-        return true;
-      } catch (error) {
-        console.error("Failed to start a live session:", error);
-        state.app.toast(
-          t("customization-live-start-failed", {
-            defaultValue: "Couldn't start the session. Please try again.",
-          })
-        );
-        return false;
-      } finally {
-        starting.value = false;
+    busy.value = "draft";
+    const now = Date.now();
+    try {
+      await state.brandingLiveSessions.save(record, {
+        id: draft?.id ?? `live_${uuid()}`,
+        customizationId: record.id,
+        status: "draft",
+        sessionId: null,
+        ...details,
+        createdAt: draft?.createdAt ?? now,
+        updatedAt: now,
+        startedAt: null,
+        startedBy: null,
+        startedByName: null,
+        endedAt: null,
+      });
+      state.app.toast(
+        t("customization-live-draft-saved", { defaultValue: "Draft saved" })
+      );
+      backToList();
+    } catch (error) {
+      console.error("Failed to save a live session draft:", error);
+      state.app.toast(
+        t("customization-live-draft-failed", {
+          defaultValue: "Couldn't save the draft. Please try again.",
+        })
+      );
+    } finally {
+      busy.value = null;
+    }
+  };
+
+  const start = (event: Event) => {
+    event.preventDefault();
+    const details = readDetails();
+    if (!details) {
+      return;
+    }
+    busy.value = "start";
+    startLiveSession(
+      state,
+      leaveEditorFor,
+      record,
+      details,
+      draft,
+      t("customization-live-start-failed", {
+        defaultValue: "Couldn't start the session. Please try again.",
+      }),
+      () => {
+        busy.value = null;
       }
-    });
+    );
   };
 
   return (
@@ -369,6 +542,31 @@ export function CustomizationLiveSetupView(props: {
           error={streamError}
           invalid={!!streamError}
         />
+        <div className="sb-cz-sessions-field">
+          <span className="sb-settings-field-label">
+            {t("customization-live-thumbnail", { defaultValue: "Thumbnail" })}
+          </span>
+          <HeroImageField
+            imageUrl={thumbnailUrl.value}
+            modals={state.modals}
+            gallery={state.gallery}
+            onUpload={async (file) => {
+              const url = await state.brandingLiveSessions.uploadThumbnail(
+                record,
+                file
+              );
+              thumbnailUrl.value = url;
+              return url;
+            }}
+            onSelectPhoto={(url) => {
+              thumbnailUrl.value = url;
+              void state.gallery.rememberPhoto(url);
+            }}
+            onRemove={() => {
+              thumbnailUrl.value = null;
+            }}
+          />
+        </div>
         <ul className="sb-cz-sessions-notes">
           <li>
             {t("customization-live-note-host", {
@@ -381,19 +579,34 @@ export function CustomizationLiveSetupView(props: {
               defaultValue: "People who join follow along where you read.",
             })}
           </li>
+          <li>
+            {t("customization-live-note-draft", {
+              defaultValue:
+                "Save it as a draft to finish later. Nobody else sees it until it starts.",
+            })}
+          </li>
         </ul>
         <div className="sb-cz-sessions-setup-actions">
-          <Button
-            variant="ghost"
-            onClick={() => state.showCustomizationEditorSection("live")}
-          >
+          <Button variant="ghost" onClick={backToList}>
             {t("cancel", { defaultValue: "Cancel" })}
+          </Button>
+          <Button
+            variant="secondary"
+            icon="draft"
+            loading={busy.value === "draft"}
+            disabled={busy.value !== null}
+            onClick={() => void saveDraft()}
+          >
+            {t("customization-live-save-draft", {
+              defaultValue: "Save draft",
+            })}
           </Button>
           <Button
             type="submit"
             variant="primary"
             icon="podcasts"
-            loading={starting.value}
+            loading={busy.value === "start"}
+            disabled={busy.value !== null}
           >
             {t("customization-live-start-button", {
               defaultValue: "Start session",

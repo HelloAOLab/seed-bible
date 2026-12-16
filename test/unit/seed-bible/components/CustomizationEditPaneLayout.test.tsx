@@ -117,12 +117,12 @@ describe("CustomizationEditPane layout", () => {
       expect(container.querySelector(".sb-cz-theme-card")).not.toBeNull();
     });
 
-    it("keeps Live current while a new live session is set up, and goes back to Live from it", () => {
+    it("keeps Live current while a session is set up, and goes back to Live from it", () => {
       renderEditor({ isMobile: false });
 
       act(() => state.showCustomizationEditorSection("live-setup"));
 
-      expect(heading()).toBe("New live session");
+      expect(heading()).toBe("Set up a session");
       expect(
         sectionList()?.querySelector('[aria-current="page"]')?.textContent
       ).toContain("Live");

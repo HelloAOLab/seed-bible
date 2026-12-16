@@ -413,7 +413,7 @@ function sectionLabel(
       return t("customization-live", { defaultValue: "Live" });
     case "live-setup":
       return t("customization-live-setup", {
-        defaultValue: "New live session",
+        defaultValue: "Set up a session",
       });
     case "analytics":
       return t("customization-analytics", { defaultValue: "Analytics" });

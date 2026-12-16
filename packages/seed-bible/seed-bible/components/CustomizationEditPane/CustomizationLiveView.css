@@ -69,6 +69,19 @@
 
 .sb-cz-sessions-setup-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* The thumbnail's 4:3, smaller than a playlist row's square. */
+.sb-cz-sessions-thumb {
+  width: 4rem;
+  height: 3rem;
+}
+
+.sb-cz-sessions-field {
+  display: flex;
+  flex-direction: column;
   gap: 0.5rem;
 }
