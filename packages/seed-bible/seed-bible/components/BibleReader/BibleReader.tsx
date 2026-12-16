@@ -93,6 +93,7 @@ import { VerseReferenceText } from "../../app/verseReferenceLink";
 import { flingSafeTapHandlers } from "../../app/flingSafeTap";
 import { DiscoverContentPanel } from "../Discover/DiscoverContentPanel";
 import { InlineVideoPanel } from "../Discover/InlineVideoPanel";
+import { FeaturedContent } from "../FeaturedContent/FeaturedContent";
 import { usePublishSlotHeight } from "./usePublishSlotHeight";
 import { useWidthAtLeast } from "./useWidthAtLeast";
 import {
@@ -4446,6 +4447,21 @@ export function BibleReader(props: BibleReaderProps) {
     );
   };
 
+  // A playing step's own page isn't a chapter, so nothing is featured on it.
+  const featuredResults = readingState.featuredContent.value;
+  const featuredContent =
+    state &&
+    !isMinimalEmbed &&
+    !stepPage &&
+    !comparePage &&
+    featuredResults.length > 0 ? (
+      <FeaturedContent
+        results={featuredResults}
+        from={state.customizations.activeCustomization.value?.name}
+        className={isCompactReader ? "sb-featured-content--compact" : undefined}
+      />
+    ) : null;
+
   const renderMainContent = () =>
     comparePage ? (
       <>
@@ -4470,6 +4486,7 @@ export function BibleReader(props: BibleReaderProps) {
         playbackHere ? (
           <ReturnToStepButton playing={playbackHere} />
         ) : null}
+        {isCompactReader && featuredContent}
         {isCompactReader &&
           renderMobileChapterTitle(
             currentBookName.value ?? bookId.value ?? "",
@@ -5038,6 +5055,7 @@ export function BibleReader(props: BibleReaderProps) {
         </Fragment>
       ) : (
         <Fragment key="desktop">
+          {featuredContent}
           <div className="sb-bible-reader-header">
             <div className="sb-bible-reader-heading">
               {stepPage || comparePageTitle ? (

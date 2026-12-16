@@ -77,6 +77,7 @@ import {
 } from "./linkPreview";
 import { toShareableUrl } from "../app/publicLinks";
 import {
+  collectionFeaturedSchema,
   collectionPassagesSchema,
   isContentLibraryRecord,
   playlistMarker,
@@ -207,6 +208,11 @@ export const PlaylistSchema = z.object({
    * set on a library's playlist.
    */
   passages: collectionPassagesSchema,
+  /**
+   * Shown at the top of the reader on its passages once it's published.
+   * Only ever set on a library's playlist.
+   */
+  featured: collectionFeaturedSchema,
   /**
    * The Custom Branding whose content library holds it (`recordName.id`), so
    * its share link opens in that Custom Branding. Only ever set on a

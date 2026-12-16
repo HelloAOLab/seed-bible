@@ -3,6 +3,7 @@ import { sliceReferenceByChapter, type ChapterSource } from "./chapterIndex";
 import {
   PUBLIC_PLAYLIST_MARKER,
   PUBLIC_READING_PLAN_METADATA_MARKER,
+  collectionFeaturedSchema,
   collectionPassagesSchema,
   contentChapterKey,
   type ContentCollectionRef,
@@ -22,6 +23,7 @@ const storedCollectionSchema = z.object({
   description: z.string().nullable().optional(),
   heroImageUrl: z.string().nullable().optional(),
   passages: collectionPassagesSchema,
+  featured: collectionFeaturedSchema,
   /** Set on a playlist the library's owner hasn't published. */
   draft: z.boolean().optional(),
   /** A reading plan's; `"draft"` until the owner publishes it. */
@@ -86,6 +88,7 @@ function toChapterSource(
     description: stored.description ?? "",
     ...(stored.heroImageUrl ? { image: stored.heroImageUrl } : {}),
     categoryIds: [],
+    ...(stored.featured ? { featured: true } : {}),
     references: (stored.passages ?? []).map((passage) => ({
       ...passage,
       source: "owner" as const,

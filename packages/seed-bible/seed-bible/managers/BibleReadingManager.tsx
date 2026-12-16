@@ -524,10 +524,20 @@ export interface BibleReadingState {
   discoveredCrossReferences: ReadonlySignal<
     DiscoverTypedProviderResults<DiscoverCrossReferenceResultWithBookData>[]
   >;
-  /** Streaming discovered content for the current chapter, grouped by provider. */
+  /**
+   * Streaming discovered content for the current chapter, grouped by
+   * provider. Featured content is left out: it's in `featuredContent`.
+   */
   discoveredContent: ReadonlySignal<
     DiscoverTypedProviderResults<DiscoverContentResultWithBookData>[]
   >;
+  /**
+   * The current chapter's featured content (see
+   * {@link DiscoverContentResult.featured}), which the reader shows above the
+   * chapter heading. Hidden when discovered content is, as in a shared
+   * session that hasn't turned it on.
+   */
+  featuredContent: ReadonlySignal<readonly DiscoverContentResultWithBookData[]>;
   /** Streaming discovered study notes for the current chapter, grouped by provider. */
   discoveredStudyNotes: ReadonlySignal<
     DiscoverTypedProviderResults<DiscoverStudyNoteResultWithBookData>[]
@@ -2993,11 +3003,22 @@ export function createBibleReadingState(
         providerId: providerResults.providerId,
         results: providerResults.results.filter(
           (entry): entry is DiscoverContentResultWithBookData =>
-            entry.type === "content"
+            entry.type === "content" && !entry.featured
         ),
       }))
       .filter((providerResults) => providerResults.results.length > 0);
   });
+
+  const featuredContent = computed<
+    readonly DiscoverContentResultWithBookData[]
+  >(() =>
+    discoveredResultsForDisplay.value.flatMap((providerResults) =>
+      providerResults.results.filter(
+        (entry): entry is DiscoverContentResultWithBookData =>
+          entry.type === "content" && entry.featured === true
+      )
+    )
+  );
 
   const discoveredStudyNotes = computed<
     DiscoverTypedProviderResults<DiscoverStudyNoteResultWithBookData>[]
@@ -3488,6 +3509,7 @@ export function createBibleReadingState(
     getAdjacentChapter,
     discoveredCrossReferences,
     discoveredContent,
+    featuredContent,
     discoveredStudyNotes,
     isDiscovering: computed(() => isDiscovering.value),
     showDiscoveryLoader: computed(() => showDiscoveryLoader.value),

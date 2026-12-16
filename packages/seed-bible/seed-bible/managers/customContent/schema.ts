@@ -263,6 +263,12 @@ export const collectionPassagesSchema = z
   .max(MAX_COLLECTION_PASSAGES)
   .optional();
 
+/**
+ * Whether a library's playlist or reading plan is shown at the top of the
+ * reader on its passages, once it's published. Absent: it isn't.
+ */
+export const collectionFeaturedSchema = z.boolean().optional();
+
 /** Which of a library's playlists or reading plans a chapter entry is. */
 export const contentCollectionRefSchema = z.object({
   kind: z.enum(["playlist", "readingPlan"]),
@@ -337,6 +343,12 @@ export const contentItemSchema = z.object({
   filter: z.enum(CONTENT_ITEM_FILTERS).optional(),
   /** `false` opens a video in a pop-up instead of playing it in the reader. */
   playInline: z.boolean().optional(),
+  /**
+   * Shown at the top of the reader, above the chapter heading, on the
+   * passages it's about, instead of among Discover's results. Absent means
+   * not featured.
+   */
+  featured: z.boolean().optional(),
   /** Where an imported item came from. Absent for items added by hand. */
   origin: contentItemOriginSchema.optional(),
   error: z.string().optional(),
@@ -371,6 +383,8 @@ export const contentChapterEntrySchema = z.object({
   mediaKind: z.enum(CONTENT_MEDIA_KINDS),
   /** `false` opens a video in a pop-up instead of playing it in the reader. */
   playInline: z.boolean().optional(),
+  /** Shown at the top of the reader rather than among Discover's results. */
+  featured: z.boolean().optional(),
   title: z.string(),
   description: z.string(),
   image: z.string().optional(),

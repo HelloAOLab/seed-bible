@@ -74,6 +74,14 @@ function playlistReadings(playlist: Playlist): ContentPassage[] {
   );
 }
 
+function entryFeatured(entry: Entry): boolean {
+  return (
+    (entry.kind === "playlist"
+      ? entry.playlist.featured
+      : entry.plan.featured) === true
+  );
+}
+
 function entryUpdatedAt(entry: Entry): number {
   return entry.kind === "playlist"
     ? entry.playlist.updatedAtMs
@@ -161,6 +169,7 @@ function CollectionRow(props: {
   const { customContent } = state;
   const { t } = useI18n();
   const published = entryPublished(entry);
+  const featured = entryFeatured(entry);
   const passages = entryPassages(entry);
   const editingPassages = useSignal(false);
   const title =
@@ -193,6 +202,39 @@ function CollectionRow(props: {
           : t("custom-content-collection-unpublished", {
               title,
               defaultValue: "“{{title}}” is a draft again",
+            })
+      );
+    });
+
+  const setFeatured = (next: boolean) =>
+    void run(async () => {
+      if (entry.kind === "playlist") {
+        await customContent.setPlaylistFeatured(entry.playlist.id, next);
+      } else {
+        await customContent.setReadingPlanFeatured(entry.plan.address, next);
+      }
+      state.app.toast(
+        next
+          ? passages.length > 0
+            ? published
+              ? t("custom-content-collection-featured", {
+                  title,
+                  defaultValue:
+                    "“{{title}}” now shows at the top of the reader on its passages",
+                })
+              : t("custom-content-collection-featured-draft", {
+                  title,
+                  defaultValue:
+                    "“{{title}}” will show at the top of the reader on its passages once it's published",
+                })
+            : t("custom-content-collection-featured-no-passages", {
+                title,
+                defaultValue:
+                  "Featured “{{title}}”. Give it passages so readers see it.",
+              })
+          : t("custom-content-collection-unfeatured", {
+              title,
+              defaultValue: "Stopped featuring “{{title}}”",
             })
       );
     });
@@ -270,6 +312,13 @@ function CollectionRow(props: {
                   })
                 : t("custom-content-status-draft", { defaultValue: "Draft" })}
             </span>{" "}
+            {featured && (
+              <>
+                <span className="sb-ccl-status sb-ccl-featured">
+                  {t("custom-content-featured", { defaultValue: "Featured" })}
+                </span>{" "}
+              </>
+            )}
             {entry.kind === "playlist"
               ? t("custom-content-playlist-steps", {
                   count: entry.playlist.items.length,
@@ -331,6 +380,15 @@ function CollectionRow(props: {
               {t("custom-content-collection-passages-menu", {
                 defaultValue: "Passages for Discover",
               })}
+            </ContextMenuItem>
+            <ContextMenuItem onClick={() => setFeatured(!featured)}>
+              {featured
+                ? t("custom-content-unfeature", {
+                    defaultValue: "Stop featuring",
+                  })
+                : t("custom-content-feature", {
+                    defaultValue: "Feature at the top of the reader",
+                  })}
             </ContextMenuItem>
             {published && (
               <ContextMenuItem onClick={() => setPublished(false)}>

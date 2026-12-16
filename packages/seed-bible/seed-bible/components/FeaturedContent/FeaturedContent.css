@@ -1,0 +1,150 @@
+/* Featured items sit above the chapter heading with no card border, so they
+   read as part of the page rather than as a Discover panel. */
+.sb-featured-content {
+  width: 100%;
+  max-width: var(--sb-scripture-width, 68ch);
+  margin: 0 0 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-family: var(--sb-font-family);
+  color: var(--sb-reader-font-color);
+}
+
+.sb-featured-content-heading {
+  margin: 0;
+  font-size: var(--sb-font-size-12);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--sb-reader-font-color), transparent 35%);
+}
+
+.sb-featured-content-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.sb-featured-content-item {
+  width: calc(100% + 1rem);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  /* The hover tint needs room around the text, which the negative margin
+     gives back so the text still lines up with the heading. */
+  padding: 0.5rem;
+  margin-inline: -0.5rem;
+  appearance: none;
+  border: none;
+  border-radius: var(--sb-radius-lg);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--sb-duration-fast) ease;
+
+  &:disabled {
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--sb-primary-color);
+    outline-offset: 0;
+  }
+}
+
+@media (hover: hover) {
+  .sb-featured-content-item:not(:disabled):hover {
+    background-color: color-mix(
+      in srgb,
+      var(--sb-reader-font-color),
+      transparent 94%
+    );
+  }
+}
+
+.sb-featured-content-media {
+  position: relative;
+  width: 7rem;
+  aspect-ratio: 16 / 9;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--sb-radius-md);
+  background-color: color-mix(
+    in srgb,
+    var(--sb-reader-font-color),
+    transparent 92%
+  );
+  color: color-mix(in srgb, var(--sb-reader-font-color), transparent 35%);
+}
+
+.sb-featured-content-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+.sb-featured-content-icon {
+  font-size: 1.75rem;
+}
+
+/* A play button over the thumbnail, legible on any picture. */
+.sb-featured-content-icon--over {
+  position: relative;
+  color: white;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 50%));
+}
+
+.sb-featured-content-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.sb-featured-content-title {
+  font-size: var(--sb-font-size-16);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.sb-featured-content-author {
+  font-size: var(--sb-font-size-13);
+  color: color-mix(in srgb, var(--sb-reader-font-color), transparent 30%);
+}
+
+.sb-featured-content-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  font-size: var(--sb-font-size-14);
+  line-height: 1.4;
+  color: color-mix(in srgb, var(--sb-reader-font-color), transparent 20%);
+}
+
+/* On a phone it sits above the centered chapter title, which brings its own
+   space above it, inset from the screen's edges as the verses are. */
+.sb-featured-content--compact {
+  box-sizing: border-box;
+  margin: 1rem auto 0;
+  padding-inline: var(--sb-reader-gutter-inset);
+
+  & .sb-featured-content-media {
+    width: 5.5rem;
+  }
+}

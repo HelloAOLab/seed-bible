@@ -4,6 +4,7 @@
 
 ### ✨ Added
 
+- Feature content from a Custom Branding's library at the top of the reader. A featured link, video, playlist or reading plan shows on its passages above the book and chapter heading, under "From" the branding's name, instead of in Discover. Feature an item from its edit form or its menu, and a playlist or reading plan from its menu. A featured video plays beside the text like any other.
 - Lay out the Today screen for a Custom Branding: a new Today screen section in the editor shows the real Today screen, where each section can be picked, dragged into place, hidden or removed. The church's own sections sit together in a group, which can be dragged around the built-in sections as a whole.
   - Add the church's own sections: an announcement (with an optional button and the days it shows), recent sermons and videos from the content library, and a featured reading plan with each person's progress.
   - The church's sections sit together under a heading ("From {name}" unless you write one), which visitors can fold away; visitors can also dismiss an announcement.

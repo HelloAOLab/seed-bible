@@ -96,6 +96,8 @@ interface ItemDraft {
   /** References separated by `;` or new lines, e.g. "John 10:1-18; Psalm 23". */
   verses: string;
   published: boolean;
+  /** Shown at the top of the reader on its passages. */
+  featured: boolean;
 }
 
 /** Items shown at a time; a big import can add thousands. */
@@ -171,6 +173,7 @@ const EMPTY_DRAFT: ItemDraft = {
   filter: "default",
   verses: "",
   published: false,
+  featured: false,
 };
 
 /** The languages an item can be marked as, by their own names; aliases (`iw` for `he`) are left out. */
@@ -270,6 +273,7 @@ function draftFromItem(
       .map((reference) => formatReference(reference, books))
       .join("; "),
     published: item.status === "published",
+    featured: item.featured === true,
   };
 }
 
@@ -1042,6 +1046,7 @@ function ItemForm(props: {
         translation:
           current.filter === "translation" ? current.translation : "",
         filter: current.filter,
+        featured: current.featured,
       },
       publish
     );
@@ -1194,6 +1199,24 @@ function ItemForm(props: {
             };
           }}
         />
+        <div className="sb-ccl-field">
+          <Checkbox
+            label={t("custom-content-featured-label", {
+              defaultValue: "Feature it at the top of the reader",
+            })}
+            checked={form.value.featured}
+            onToggled={(featured) => {
+              form.value = { ...form.value, featured };
+            }}
+            aria-describedby="sb-ccl-featured-hint"
+          />
+          <p id="sb-ccl-featured-hint" className="sb-cz-hint">
+            {t("custom-content-featured-hint", {
+              defaultValue:
+                "Readers see it above the chapter heading on its passages, under “From” your branding's name.",
+            })}
+          </p>
+        </div>
         <TextField
           id="sb-ccl-author"
           className="sb-ccl-field"
@@ -2169,6 +2192,10 @@ function ItemsTable(props: {
                     item.status !== "published"
                   )
                 );
+              const toggleFeatured = () =>
+                void run(() =>
+                  customContent.setItemsFeatured([item.id], !item.featured)
+                );
               const publishLabel =
                 item.status === "published"
                   ? t("custom-content-unpublish", { defaultValue: "Unpublish" })
@@ -2240,6 +2267,13 @@ function ItemsTable(props: {
                     >
                       {statusLabel(t, item.status)}
                     </span>
+                    {item.featured && (
+                      <span className="sb-ccl-status sb-ccl-featured">
+                        {t("custom-content-featured", {
+                          defaultValue: "Featured",
+                        })}
+                      </span>
+                    )}
                   </td>
                   <td className="sb-ccl-category-cell">
                     <Select
@@ -2373,6 +2407,18 @@ function ItemsTable(props: {
                         onClick={togglePublished}
                       >
                         {publishLabel}
+                      </ContextMenuItem>
+                      <ContextMenuItem
+                        disabled={item.status === "pending"}
+                        onClick={toggleFeatured}
+                      >
+                        {item.featured
+                          ? t("custom-content-unfeature", {
+                              defaultValue: "Stop featuring",
+                            })
+                          : t("custom-content-feature", {
+                              defaultValue: "Feature at the top of the reader",
+                            })}
                       </ContextMenuItem>
                       {canSuggest && (
                         <ContextMenuItem

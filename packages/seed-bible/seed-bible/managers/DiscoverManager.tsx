@@ -128,6 +128,13 @@ export interface DiscoverContentResult {
   /** Called when the item's card is clicked, unless it has `media`. */
   onClick?: () => void;
   /**
+   * Shown at the top of the reader, above the chapter heading, instead of
+   * among the Discover results. Only the active Custom Branding's content
+   * library sets it, for the items its owner featured; the reader titles them
+   * "From" the branding's name.
+   */
+  featured?: boolean;
+  /**
    * Overrides the type's {@link DiscoverContentTypeDefinition.layout} for
    * this result, so a provider whose `content` is already the whole card can
    * share a section with providers whose results use the standard layout.
