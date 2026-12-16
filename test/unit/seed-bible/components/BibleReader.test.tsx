@@ -3988,6 +3988,23 @@ describe("BibleReader", () => {
       options.featured?.(discover) ?? []
     );
     (readingState as any).featuredContent = featured;
+    // A cross reference, so the compact Discover panel shows beside the text.
+    (readingState as any).discoveredCrossReferences = signal([
+      {
+        providerId: "p1",
+        results: [
+          {
+            type: "cross-reference",
+            reference: { chapter: 1, bookData: { name: "Genesis" } },
+            crossReference: {
+              chapter: 5,
+              verse: 3,
+              bookData: { commonName: "Exodus", name: "Exodus" },
+            },
+          },
+        ],
+      },
+    ]);
     const slot: TabSlot = {
       id: "slot-1",
       tab: { id: "tab-1", readingState } as any,
@@ -4010,6 +4027,9 @@ describe("BibleReader", () => {
         ),
       },
       discover,
+      settings: {
+        settings: signal({ discoveredContent: { showContent: true } }),
+      },
     } as any as SeedBibleState;
 
     act(() => {
@@ -4054,17 +4074,35 @@ describe("BibleReader", () => {
     };
   }
 
-  it("shows featured content above the book and chapter heading, from the active branding", () => {
+  it("puts featured content beside the scripture above the compact Discover panel on desktop, and above the heading for when there's no room beside", () => {
     const { section } = renderReaderWithFeaturedContent({
       compact: false,
       featured: (discover) => [featuredVideo(discover)],
     });
 
-    const header = container.querySelector(".sb-bible-reader-header");
-    expect(section()).not.toBeNull();
+    // CSS shows one of the two, depending on whether the side column sits
+    // beside the scripture (BibleReader.inline.css).
+    const side = container.querySelector(
+      ".sb-bible-reader-content > .sb-bible-reader-side-column > .sb-featured-content--side"
+    );
+    const discoverPanel = container.querySelector(
+      ".sb-bible-reader-side-column > .sb-bible-reader-discover-panel"
+    );
+    expect(side).not.toBeNull();
+    expect(discoverPanel).not.toBeNull();
     expect(
-      section()!.compareDocumentPosition(header!) &
+      side!.compareDocumentPosition(discoverPanel!) &
         Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(side!.textContent).toContain("The Good Shepherd");
+
+    const top = container.querySelector(
+      ".sb-bible-reader > .sb-featured-content--top"
+    );
+    const header = container.querySelector(".sb-bible-reader-header");
+    expect(top).toBe(section());
+    expect(
+      top!.compareDocumentPosition(header!) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(section()!.getAttribute("aria-label")).toBe("From Grace Church");
     expect(section()!.textContent).toContain("From Grace Church");

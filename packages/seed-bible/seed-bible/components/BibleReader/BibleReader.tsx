@@ -4471,7 +4471,7 @@ export function BibleReader(props: BibleReaderProps) {
         playbackHere ? (
           <ReturnToStepButton playing={playbackHere} />
         ) : null}
-        {isCompactReader && featuredContent}
+        {isCompactReader && renderFeatured("compact")}
         {isCompactReader &&
           renderMobileChapterTitle(
             currentBookName.value ?? bookId.value ?? "",
@@ -4730,18 +4730,26 @@ export function BibleReader(props: BibleReaderProps) {
   // A playing step's own page isn't a chapter, so nothing is featured on it.
   // While a video plays in this reader the featured content steps aside, so
   // the player and the text have the reader's attention.
+  //
+  // On desktop it's drawn twice and CSS shows one (BibleReader.inline.css):
+  // beside the scripture above the compact Discover panel when that sits
+  // beside it, and otherwise above the chapter heading. Whether it sits
+  // beside depends on the window's width as well as the reader's, which only
+  // CSS knows in time for the first paint.
   const featuredResults = readingState.featuredContent.value;
-  const featuredContent =
-    state &&
+  const showFeatured =
+    !!state &&
     !isMinimalEmbed &&
     !stepPage &&
     !comparePage &&
     !inlineVideo &&
-    featuredResults.length > 0 ? (
+    featuredResults.length > 0;
+  const renderFeatured = (placement: "compact" | "top" | "side") =>
+    state && showFeatured ? (
       <FeaturedContent
         results={featuredResults}
         from={state.customizations.activeCustomization.value?.name}
-        className={isCompactReader ? "sb-featured-content--compact" : undefined}
+        className={`sb-featured-content--${placement}`}
       />
     ) : null;
 
@@ -5058,7 +5066,7 @@ export function BibleReader(props: BibleReaderProps) {
         </Fragment>
       ) : (
         <Fragment key="desktop">
-          {featuredContent}
+          {renderFeatured("top")}
           <div className="sb-bible-reader-header">
             <div className="sb-bible-reader-heading">
               {stepPage || comparePageTitle ? (
@@ -5162,6 +5170,7 @@ export function BibleReader(props: BibleReaderProps) {
               Discover panel lays out exactly as a direct child. It's always
               rendered so opening a video doesn't remount (and reset) it. */}
             <div className="sb-bible-reader-side-column">
+              {renderFeatured("side")}
               {inlineVideoPanel ? (
                 <div ref={inlineVideoSlotRef} className="sb-inline-video-slot">
                   {inlineVideoPanel}

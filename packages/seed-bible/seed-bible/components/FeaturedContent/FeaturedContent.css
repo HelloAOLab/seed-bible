@@ -148,3 +148,8 @@
     width: 5.5rem;
   }
 }
+
+/* Beside the scripture the column is narrow, so the thumbnail is smaller. */
+.sb-featured-content--side .sb-featured-content-media {
+  width: 5.5rem;
+}
