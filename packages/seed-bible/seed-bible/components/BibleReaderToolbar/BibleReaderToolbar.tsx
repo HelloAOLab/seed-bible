@@ -90,7 +90,10 @@ import {
   verseTaggedResultsFor,
 } from "../Discover/DiscoveredResultsSections";
 import type { TabsManager } from "../../managers/TabsManager";
-import type { VerseRef } from "../../managers/BibleDataManager";
+import type {
+  BibleDataManager,
+  VerseRef,
+} from "../../managers/BibleDataManager";
 import type { LoginManager } from "../../managers/LoginManager";
 import type { ModalManager } from "../../managers/ModalManager";
 import { DEFAULT_HIGHLIGHT_IDS } from "../../managers/ThemeManager";
@@ -806,6 +809,7 @@ function VerseToolbarAnnotationGroup(props: {
   ownAnnotations: ReadonlySet<Annotation>;
   tabs: TabsManager;
   login: LoginManager;
+  bibleData: BibleDataManager;
   annotations: AnnotationsManager;
   modals: ModalManager;
   toast: SeedBibleState["app"]["toast"];
@@ -819,6 +823,7 @@ function VerseToolbarAnnotationGroup(props: {
     ownAnnotations,
     tabs,
     login,
+    bibleData,
     annotations,
     modals,
     toast,
@@ -865,6 +870,7 @@ function VerseToolbarAnnotationGroup(props: {
               modals={modals}
               toast={toast}
               login={login}
+              bibleData={bibleData}
               onReferenceClick={onReferenceClick}
               otherPeoplePresent={otherPeoplePresent}
               ownAnnotations={ownAnnotations}
@@ -4230,6 +4236,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                                       }
                                       tabs={tabs}
                                       login={props.state.login}
+                                      bibleData={props.state.bibleData}
                                       annotations={props.state.annotations}
                                       modals={props.state.modals}
                                       toast={props.state.app.toast}

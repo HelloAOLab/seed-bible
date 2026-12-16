@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   ABOUT_PANE_ID,
   MOBILE_BREAKPOINT,
@@ -3060,7 +3061,7 @@ describe("createSeedBibleState", () => {
         "custom-record",
         "ann-1",
         expect.any(Object),
-        { marker: "publicRead:annotations/GEN/1" }
+        { marker: ["publicRead:annotations/GEN/1"] }
       );
     });
 

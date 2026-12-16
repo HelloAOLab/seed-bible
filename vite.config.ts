@@ -500,7 +500,30 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
   },
 
   test: {
-    environment: "jsdom",
+    // The environment follows the file extension: a `.test.tsx` file gets a
+    // jsdom browser, a `.test.ts` file runs in plain Node. Creating jsdom
+    // costs most of a second per file, which is more than many logic-only
+    // files spend running their tests. A `.test.ts` file that does need
+    // `window` or `document` opts in with `// @vitest-environment jsdom` on
+    // its first line.
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "dom",
+          include: ["**/*.test.tsx"],
+          environment: "jsdom",
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "node",
+          include: ["**/*.test.ts"],
+          environment: "node",
+        },
+      },
+    ],
     globals: true,
     // Blocks real WebSocket connections, so a test that reaches the network
     // fails in its own file instead of as an unattributed async error.

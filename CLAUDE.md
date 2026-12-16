@@ -62,6 +62,7 @@ Unit tests in `test/unit/` mirror the package structure; integration tests live 
 - Mock only at the real boundary — `OsManager`/CasualOS SDK calls — not sibling managers or internal helpers; mocking deeper just verifies your mocks agree with each other.
 - Don't test the framework — that a signal updates or a component re-renders is Preact's job; test what your code does with that state.
 - Cover error paths and edge cases, not just the happy path — a failed record call, an empty result, a signed-out user are where the real bugs hide.
+- A `.test.tsx` file runs in a jsdom browser; a `.test.ts` file runs in plain Node, which starts much faster. A `.test.ts` file that needs `window`, `document` or `localStorage` puts `// @vitest-environment jsdom` on its first line (see `test.projects` in `vite.config.ts`).
 - Keep tests independent: no shared mutable fixtures, no dependence on run order.
 - Avoid fixed-duration sleeps for async work (a debounce, a fetch) — poll a condition with a timeout instead, as the `waitForCondition` helpers in several manager tests already do. A zero-delay flush of the microtask queue is fine; a hardcoded "wait 250ms and hope" is not.
 - Regression tests must fail on the pre-fix code — revert the fix locally, confirm red, then restore it. A regression test that passes either way isn't testing anything.

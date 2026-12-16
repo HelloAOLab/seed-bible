@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {} from "../../../workers/seed-bible-mcp/src/branding";
