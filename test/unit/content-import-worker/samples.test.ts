@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { handleRequest } from "../../../workers/content-import/src/api";
-import { MAX_ACTIVE_SAMPLES } from "../../../workers/content-import/src/samples";
 import { CUSTOMIZATION_MARKER } from "@packages/seed-bible/seed-bible/managers/customizationModel";
 import {
   APP_ORIGIN,
@@ -156,9 +155,9 @@ describe("sample brandings", () => {
     expect(result.body.error).toBe("importer_not_configured");
   });
 
-  it(`stops one person at ${MAX_ACTIVE_SAMPLES} unclaimed samples`, async () => {
+  it("lets one person make as many samples as they like", async () => {
     const { casualos, worker, craigKey } = setup();
-    for (let i = 0; i < MAX_ACTIVE_SAMPLES; i++) {
+    for (let i = 0; i < 30; i++) {
       const studio = `studio-${i}`;
       casualos.createStudio(studio, { [CRAIG]: "admin" });
       saveBranding(casualos, studio, "b", brandingRecord({ id: "b" }));
@@ -168,11 +167,6 @@ describe("sample brandings", () => {
       });
       expect(result.status).toBe(201);
     }
-
-    const result = await register(worker, craigKey);
-
-    expect(result.status).toBe(429);
-    expect(result.body.error).toBe("too_many_samples");
   });
 
   it("hands the sample to someone who signs in at its domain, and takes its maker off", async () => {

@@ -26,9 +26,6 @@ import {
   serviceAccountSession,
 } from "./serviceAccounts";
 
-/** Unclaimed samples one person may have at once. */
-export const MAX_ACTIVE_SAMPLES = 25;
-
 /** Claims a sample may start in an hour, so its domain's inboxes can't be flooded with codes. */
 const MAX_CLAIMS_PER_HOUR = 10;
 
@@ -94,21 +91,6 @@ export async function registerSample(
   const existing = await getSample(env, studioId);
   if (existing?.claimed_at) {
     throw new HttpError(409, "sample_claimed", "This sample was claimed.");
-  }
-  if (!existing) {
-    const active = await env.DB.prepare(
-      `SELECT COUNT(*) AS count FROM samples
-       WHERE created_by = ? AND claimed_at IS NULL`
-    )
-      .bind(caller.userId)
-      .first<{ count: number }>();
-    if ((active?.count ?? 0) >= MAX_ACTIVE_SAMPLES) {
-      throw new HttpError(
-        429,
-        "too_many_samples",
-        `You already have ${MAX_ACTIVE_SAMPLES} samples that haven't been claimed. Delete one before making another.`
-      );
-    }
   }
   const saved = await caller.client.store.getData(studioId, brandingId);
   const sample =
