@@ -277,6 +277,15 @@ describe("DiscoverPopup", () => {
       expect(state.discover.scrollToVerse.value).toEqual(target);
     });
 
+    it("opens the popup from a link copied from a phone with Discover open", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1?discover=open");
+      const state = await desktopState();
+
+      expect(popup()).not.toBeNull();
+      expect(discoverPaneOpen(state)).toBe(false);
+      expect(window.location.search).not.toContain("discover=open");
+    });
+
     it("opens and closes the popup from the Discover toggle", async () => {
       const state = await desktopState();
 
@@ -400,6 +409,62 @@ describe("DiscoverPopup", () => {
       expect(window.location.search).not.toContain("search=open");
       expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
       expect(state.discover.view.value).toBeNull();
+    });
+
+    /** Puts the browser on `path` with no query, as the starting page. */
+    function startOn(path: string) {
+      window.history.replaceState(null, "", path);
+    }
+
+    it("closes Discover on Back, staying on the page it was opened over", async () => {
+      startOn("/en/AAB/genesis/1");
+      const state = await phoneState();
+
+      act(() => state.app.toggleDiscoverSearch());
+      expect(state.discover.view.value).toBe("discover");
+      expect(window.location.search).toContain("discover=open");
+
+      await goBack();
+
+      expect(state.discover.view.value).toBeNull();
+      expect(window.location.pathname).toBe("/en/AAB/genesis/1");
+      expect(window.location.search).not.toContain("discover=open");
+    });
+
+    it("closes Discover opened from a note the same way", async () => {
+      startOn("/en/AAB/genesis/1");
+      const state = await phoneState();
+
+      // The reader header's notes button, and a note's verse number.
+      act(() => state.app.openDiscover());
+      expect(state.discover.view.value).toBe("discover");
+
+      await goBack();
+
+      expect(state.discover.view.value).toBeNull();
+      expect(window.location.pathname).toBe("/en/AAB/genesis/1");
+    });
+
+    it("doesn't bring Discover back on Back after its X closed it", async () => {
+      startOn("/en/AAB/genesis/1");
+      const state = await phoneState();
+      act(() => state.app.toggleDiscoverSearch());
+
+      act(() => {
+        state.panes.closePane(DISCOVER_PANE_ID, "user");
+      });
+      expect(window.location.search).not.toContain("discover=open");
+
+      await goBack();
+
+      expect(state.discover.view.value).toBeNull();
+    });
+
+    it("opens Discover from a link that has it open", async () => {
+      startOn("/en/AAB/genesis/1?discover=open");
+      const state = await phoneState();
+
+      expect(state.discover.view.value).toBe("discover");
     });
 
     it("shows Discover over a playing playlist and keeps it playing once Discover closes", async () => {

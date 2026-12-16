@@ -4145,6 +4145,8 @@ export function createSeedBibleState(
         playlists.view.value = playlists.playing.peek()
           ? "play_playlist"
           : "discover";
+      } else if (playlists.view.peek() === "discover") {
+        leaveDiscoverView();
       } else {
         playlists.view.value = null;
       }
@@ -4164,10 +4166,50 @@ export function createSeedBibleState(
     return next;
   };
 
+  // On a phone, Discover fills the screen, so it gets a history entry of its
+  // own (`?discover=open`): Back closes it rather than leaving the page under
+  // it. Closing it any other way replaces that entry instead of adding one, so
+  // a later Back doesn't bring Discover back. On desktop Discover's content is
+  // the popup (`?search=open`), so the parameter is left as the URL has it
+  // there and only read, for a link copied from a phone.
+  const DISCOVER_PARAM = "discover";
+  const leaveDiscoverView = () => {
+    navigation.updateQueryParams({ [DISCOVER_PARAM]: null }, true);
+    playlists.view.value = viewAfterDiscover();
+  };
+  // Before syncing, or the sync would first write the closed state over a
+  // link's parameter.
+  if (
+    navigation.currentUrl.peek().searchParams.get(DISCOVER_PARAM) === "open"
+  ) {
+    playlists.view.value = "discover";
+  }
+  navigation.syncSignalsToUrl({
+    [DISCOVER_PARAM]: {
+      get value() {
+        if (!isMobile.value) {
+          return navigation.currentUrl.value.searchParams.get(DISCOVER_PARAM);
+        }
+        return playlists.view.value === "discover" ? "open" : null;
+      },
+      set value(newValue) {
+        const showing = playlists.view.peek() === "discover";
+        if (newValue === "open" && !showing) {
+          playlists.view.value = "discover";
+        } else if (newValue !== "open" && showing) {
+          playlists.view.value = viewAfterDiscover();
+        }
+      },
+    },
+  });
+
   const handleCloseDiscover = () => {
     annotations.runAfterLeavingAnnotationEditor(() => {
-      playlists.view.value =
-        playlists.view.peek() === "discover" ? viewAfterDiscover() : null;
+      if (playlists.view.peek() === "discover") {
+        leaveDiscoverView();
+      } else {
+        playlists.view.value = null;
+      }
     });
   };
 
@@ -4815,6 +4857,7 @@ export function createSeedBibleState(
     if (view === "discover" && !isMobile.value) {
       untracked(() => {
         batch(() => {
+          navigation.updateQueryParams({ [DISCOVER_PARAM]: null }, true);
           playlists.view.value = null;
           panes.closePane(DISCOVER_PANE_ID);
           if (
@@ -4887,7 +4930,11 @@ export function createSeedBibleState(
     const editingOnPhone =
       view === "create_playlist" && isCompactPlaylistEditor.peek();
     if (!paneOpen && view && !editingOnPhone) {
-      playlists.view.value = view === "discover" ? viewAfterDiscover() : null;
+      if (view === "discover") {
+        leaveDiscoverView();
+      } else {
+        playlists.view.value = null;
+      }
     }
   });
 
