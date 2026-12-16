@@ -785,6 +785,27 @@ describe("Today's Community section", () => {
         );
       });
 
+      it("doesn't keep a friend's last-read notes past a sign-out", async () => {
+        let failing = false;
+        answerLikeTheServer(async () => {
+          if (failing) throw new Error("records server down");
+          return { success: true, items: [friendNote] };
+        });
+        await signInWithFriend();
+        expect(await feedNotes()).toEqual(
+          [`${ME}:COL`, `${FRIEND}:PSA`].sort()
+        );
+
+        failing = true;
+        await act(async () => {
+          state.os.sessionKey.value = null;
+        });
+        await waitFor(() => state.today.communityMembers.value.length === 0);
+        await signInWithFriend();
+
+        expect(await feedNotes()).toEqual([`${ME}:COL`]);
+      });
+
       // More friends than reads run at once, so the last one waits its turn.
       describe("with a read waiting its turn", () => {
         const FRIENDS = [1, 2, 3, 4, 5].map(

@@ -112,8 +112,14 @@ export function createNavigationManager(
   let disposed = false;
   const teardowns: (() => void)[] = [];
 
+  // True while a push saves a page's place onto the entry being left
+  // (`saveScrollPositionOnLeave`). That write doesn't change the address,
+  // and at the end of a batch the browser still shows the old address while
+  // `currentUrl` already shows the new one: syncing then would set it back
+  // for a moment.
+  let savingScrollPositions = false;
   const syncCurrentUrl = () => {
-    if (disposed || typeof window === "undefined") {
+    if (disposed || savingScrollPositions || typeof window === "undefined") {
       return;
     }
 
@@ -304,7 +310,10 @@ export function createNavigationManager(
   };
 
   // Before `writeHistory`, which may run while the manager is being made.
-  const beforePushListeners = new Set<(leaving: URL) => void>();
+  const scrollPositionsOnLeave = new Map<
+    HistoryScrollKey,
+    { pathname: string; value: number }
+  >();
 
   const writeHistory = (url: string | URL, isPush: boolean) => {
     if (disposed || typeof window === "undefined") {
@@ -329,8 +338,20 @@ export function createNavigationManager(
     console.log(isPush ? "Push URL:" : "Replace URL:", url);
     if (isPush) {
       // Still on the entry being left, so what's saved lands on it.
-      const leaving = new URL(window.location.href);
-      for (const listener of [...beforePushListeners]) listener(leaving);
+      const leaving: NavigationHistoryStatePatch = {};
+      for (const [key, saved] of scrollPositionsOnLeave) {
+        if (saved.pathname === window.location.pathname) {
+          leaving[key] = saved.value;
+        }
+      }
+      if (Object.keys(leaving).length > 0) {
+        savingScrollPositions = true;
+        try {
+          stampCurrentState(leaving);
+        } finally {
+          savingScrollPositions = false;
+        }
+      }
       // A push copies the current entry's state unless we zero scroll here:
       // `stampCurrentState` just wrote the departing chapter's offset onto
       // that entry, and the destination should start at the heading.
@@ -348,18 +369,27 @@ export function createNavigationManager(
   };
 
   /**
-   * Calls `listener` just before each new history entry is added, while the
-   * current entry is still the one being left, with that entry's address. A
-   * page uses it to save its place on the entry (`stampCurrentState`), so
-   * Back to it can return there, whichever way the user leaves. Back and
-   * Forward add no entry, so they don't call it. Returns a function that
-   * stops calling it.
+   * Sets the offset to save under `key` on the page now showing when it's
+   * left for a new history entry, so Back to it finds its place whichever
+   * way the user leaves; `undefined` saves nothing. It's saved only while
+   * the entry being left is still that page, and Back and Forward add no
+   * entry, so they save nothing. Each key keeps its own offset, so two
+   * pages using this don't replace each other's. It takes the offset itself
+   * and not a function to call, so nothing but this manager runs while an
+   * entry is being added.
    */
-  const onBeforePush = (listener: (leaving: URL) => void) => {
-    beforePushListeners.add(listener);
-    return () => {
-      beforePushListeners.delete(listener);
-    };
+  const saveScrollPositionOnLeave = (
+    key: HistoryScrollKey,
+    value: number | undefined
+  ) => {
+    if (value === undefined) {
+      scrollPositionsOnLeave.delete(key);
+    } else {
+      scrollPositionsOnLeave.set(key, {
+        pathname: currentUrl.peek().pathname,
+        value,
+      });
+    }
   };
 
   /**
@@ -592,7 +622,7 @@ export function createNavigationManager(
     replace,
     push,
     stampCurrentState,
-    onBeforePush,
+    saveScrollPositionOnLeave,
     getCurrentScrollPosition,
     batchWrites,
     updateQueryParam,

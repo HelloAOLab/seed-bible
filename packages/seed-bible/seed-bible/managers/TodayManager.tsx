@@ -467,20 +467,6 @@ export function createTodayManager(options: {
     communityFeed.resetFor(login.userId.value);
   });
 
-  // Saves Today's place onto its entry the moment anything leaves it for a
-  // new one: a feed row, a search result, the menu, its close button. Waiting
-  // for Today to close would be too late; by then the current entry is the
-  // page it went to.
-  let liveScrollTop: number | undefined;
-  const disposeSaveOnLeave = navigation.onBeforePush((leaving) => {
-    if (
-      liveScrollTop !== undefined &&
-      isTodayPagePath(leaving.pathname, navigation.basePath)
-    ) {
-      navigation.stampCurrentState({ todayScrollPosition: liveScrollTop });
-    }
-  });
-
   // A reload keeps the entry's saved state, so it would look like coming
   // Back; it's a fresh visit, though, and starts Today at the top.
   if (wasPageReloaded()) {
@@ -685,8 +671,19 @@ export function createTodayManager(options: {
     translationBooks: bibleData.translationBooks,
     rememberScrollPosition: (top) =>
       navigation.stampCurrentState({ todayScrollPosition: top }),
+    // Has navigation save Today's place onto its entry the moment anything
+    // leaves it for a new one: a feed row, a search result, the menu, its
+    // close button. Waiting for Today to close would be too late; by then
+    // the current entry is the page it went to.
     trackScrollPosition: (top) => {
-      liveScrollTop = top;
+      const onToday = isTodayPagePath(
+        navigation.currentUrl.peek().pathname,
+        navigation.basePath
+      );
+      navigation.saveScrollPositionOnLeave(
+        "todayScrollPosition",
+        onToday ? top : undefined
+      );
     },
     returnScrollPosition: () =>
       navigation.getCurrentScrollPosition("todayScrollPosition"),
@@ -699,7 +696,7 @@ export function createTodayManager(options: {
       disposeNotesCache();
       disposeLastReadNotes();
       disposeFeedOwner();
-      disposeSaveOnLeave();
+      navigation.saveScrollPositionOnLeave("todayScrollPosition", undefined);
       communityFeed.dispose();
     },
   };
