@@ -1,4 +1,3 @@
-// @vitest-environment node
 import http, { type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";

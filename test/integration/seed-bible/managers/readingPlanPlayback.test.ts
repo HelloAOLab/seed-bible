@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * End-to-end cover for reading a reading-plan session through the reader.
  *

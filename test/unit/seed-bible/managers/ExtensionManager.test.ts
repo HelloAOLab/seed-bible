@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type {
   LoginManager,

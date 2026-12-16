@@ -1,7 +1,3 @@
-// @vitest-environment node
-//
-// The suite runs under jsdom globally (see vite.config.ts); this file needs the
-// real Node environment because it exercises server-side telemetry helpers.
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import { SpanKind, SpanStatusCode } from "@opentelemetry/api";
 import { InMemorySpanExporter } from "@opentelemetry/sdk-trace-base";

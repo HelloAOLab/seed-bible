@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   TODAY_PANE_ID,
   openTodayAnnotationThread,
