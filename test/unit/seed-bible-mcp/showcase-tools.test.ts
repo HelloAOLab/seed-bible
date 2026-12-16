@@ -220,6 +220,23 @@ describe("updateBrandingShowcase", () => {
     expect(updated).toMatchObject({ note: null, contact: null });
   });
 
+  it("removes a contact that has an email when its name is passed as null", async () => {
+    const sample = await createSample();
+    await call("createBrandingShowcase", {
+      brandingId: sample.id,
+      contactName: "Craig",
+      contactEmail: "craig@example.org",
+    });
+
+    const updated = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      contactName: null,
+    });
+
+    expect(updated.contact).toBeNull();
+    expect(importer.showcases.get(sample.studioId)!.contact).toBeNull();
+  });
+
   it("says to make a showcase first when there's none", async () => {
     const sample = await createSample();
 

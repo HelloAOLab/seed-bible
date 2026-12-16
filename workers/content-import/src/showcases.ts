@@ -18,6 +18,7 @@ import type { Env } from "./platform";
 import {
   forgetSampleStatements,
   getSample,
+  REMOVAL_HOLD_MS,
   requireStudioAdmin,
   type SampleRow,
 } from "./samples";
@@ -278,22 +279,55 @@ export async function removeShowcase(
     );
   }
   if (sample) {
-    const service = createCasualOSClient(
-      env,
-      await serviceAccountSession(env, deps, row.studio_id),
-      deps.fetch
-    );
-    const erased = await service.store.eraseData(
-      row.studio_id,
-      sample.branding_id
-    );
-    if (!erased.success && erased.errorCode !== "data_not_found") {
-      console.error("Couldn't delete a sample's branding:", erased.errorCode);
+    // Held first, so a claim finishing now can't be left with no branding.
+    const now = deps.now();
+    const held = await env.DB.prepare(
+      `UPDATE samples SET removing_at = ?
+       WHERE studio_id = ? AND claimed_at IS NULL
+         AND (removing_at IS NULL OR removing_at <= ?)`
+    )
+      .bind(now, row.studio_id, now - REMOVAL_HOLD_MS)
+      .run();
+    if (held.meta.changes === 0) {
+      if ((await getSample(env, row.studio_id))?.claimed_at) {
+        throw new HttpError(
+          409,
+          "sample_claimed",
+          "This Bible was claimed, so it can only be deleted in Seed Bible."
+        );
+      }
       throw new HttpError(
-        502,
-        "remove_failed",
-        "The preview couldn't be removed just now. Please try again."
+        409,
+        "remove_in_progress",
+        "This preview is already being removed."
       );
+    }
+    try {
+      const service = createCasualOSClient(
+        env,
+        await serviceAccountSession(env, deps, row.studio_id),
+        deps.fetch
+      );
+      const erased = await service.store.eraseData(
+        row.studio_id,
+        sample.branding_id
+      );
+      if (!erased.success && erased.errorCode !== "data_not_found") {
+        console.error("Couldn't delete a sample's branding:", erased.errorCode);
+        throw new HttpError(
+          502,
+          "remove_failed",
+          "The preview couldn't be removed just now. Please try again."
+        );
+      }
+    } catch (error) {
+      // Let go at once, so the ministry can claim it or try again.
+      await env.DB.prepare(
+        `UPDATE samples SET removing_at = NULL WHERE studio_id = ?`
+      )
+        .bind(row.studio_id)
+        .run();
+      throw error;
     }
   }
   await env.DB.batch(forgetSampleStatements(env, row.studio_id));

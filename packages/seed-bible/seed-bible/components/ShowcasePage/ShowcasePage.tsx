@@ -687,16 +687,20 @@ function ShowcaseFooter({ showcase }: { showcase: ShowcaseManager }) {
         >
           <p className="sb-showcase-dialog-text">
             {t("showcase-remove-text", {
-              defaultValue:
-                "This deletes the sample Bible and this page for good. Nothing is kept.",
+              defaultValue: "This deletes the sample Bible and this page.",
             })}
           </p>
           {showcase.removeError.value && (
             <p className="sb-showcase-dialog-error" role="alert">
-              {showcase.removeError.value.message ??
-                t("login-error-generic", {
-                  defaultValue: "Something went wrong. Please try again.",
-                })}
+              {showcase.removeError.value === "claimed"
+                ? t("showcase-remove-claimed", {
+                    defaultValue:
+                      "This Bible was just claimed, so it can't be removed from here. It can be deleted in Seed Bible.",
+                  })
+                : t("showcase-remove-failed", {
+                    defaultValue:
+                      "The preview couldn't be removed just now. Please try again.",
+                  })}
             </p>
           )}
         </Dialog>

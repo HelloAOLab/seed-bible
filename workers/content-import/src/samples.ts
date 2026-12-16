@@ -45,6 +45,7 @@ export interface SampleRow {
   created_at: number;
   claimed_by: string | null;
   claimed_at: number | null;
+  removing_at: number | null;
 }
 
 interface ClaimRow {
@@ -149,6 +150,12 @@ export async function registerSample(
  * `DELETE /samples/:studioId`: forgets a sample whose branding was deleted,
  * so it no longer counts against its maker's limit. A studio admin only.
  */
+/**
+ * How long a showcase's removal holds its sample against claims. Removing
+ * takes seconds; this only matters for one that stopped partway.
+ */
+export const REMOVAL_HOLD_MS = 2 * 60 * 1000;
+
 export async function forgetSample(
   env: Env,
   caller: Caller,
@@ -354,18 +361,27 @@ export async function completeSampleClaim(
     throw new HttpError(502, "invalid_response", "Signing in didn't work.");
   }
 
-  // Taken before handing over, so two claims at once can't both win.
+  // Taken before handing over, so two claims at once can't both win, and
+  // a claim can't take over a sample its showcase is removing.
   const reserved = await env.DB.prepare(
     `UPDATE samples SET claimed_by = ?, claimed_at = ?
-     WHERE studio_id = ? AND claimed_at IS NULL`
+     WHERE studio_id = ? AND claimed_at IS NULL
+       AND (removing_at IS NULL OR removing_at <= ?)`
   )
-    .bind(userId, now, sample.studio_id)
+    .bind(userId, now, sample.studio_id, now - REMOVAL_HOLD_MS)
     .run();
   if (reserved.meta.changes === 0) {
+    if ((await getSample(env, sample.studio_id))?.claimed_at) {
+      throw new HttpError(
+        409,
+        "sample_claimed",
+        "This Bible was already claimed."
+      );
+    }
     throw new HttpError(
-      409,
-      "sample_claimed",
-      "This Bible was already claimed."
+      404,
+      "sample_not_found",
+      "This sample is being removed."
     );
   }
   let branding: Record<string, unknown>;

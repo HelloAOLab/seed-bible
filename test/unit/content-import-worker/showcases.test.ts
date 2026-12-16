@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { handleRequest } from "../../../workers/content-import/src/api";
+import { REMOVAL_HOLD_MS } from "../../../workers/content-import/src/samples";
 import { CUSTOMIZATION_MARKER } from "@packages/seed-bible/seed-bible/managers/customizationModel";
 import {
   APP_ORIGIN,
@@ -297,11 +298,63 @@ describe("showcase pages", () => {
     try {
       const failed = await call(worker, "POST", `/showcases/${token}/remove`);
       expect(failed.status).toBeGreaterThanOrEqual(500);
+      // Not held by the failed removal: trying again really tries again.
+      const again = await call(worker, "POST", `/showcases/${token}/remove`);
+      expect(again.body.error).toBe("remove_failed");
     } finally {
       errors.mockRestore();
     }
     expect(casualos.records.get(STUDIO)!.has(BRANDING)).toBe(true);
     expect((await call(worker, "GET", `/showcases/${token}`)).status).toBe(200);
+  });
+
+  it("won't hand the sample over while its showcase is removing it", async () => {
+    const { casualos, worker, craigKey } = await registered();
+    const { token } = (await create(worker, craigKey)).body;
+    const started = await call(worker, "POST", "/samples/claims", {
+      body: {
+        studioId: STUDIO,
+        brandingId: BRANDING,
+        email: "pastor@gracefellowship.org",
+      },
+    });
+    // The ministry's other pastor presses Remove; it's deleting the branding
+    // when the code is entered.
+    await worker.env.DB.prepare(
+      `UPDATE samples SET removing_at = ? WHERE studio_id = ?`
+    )
+      .bind(worker.clock.now, STUDIO)
+      .run();
+
+    const completed = await call(
+      worker,
+      "POST",
+      `/samples/claims/${started.body.claimId}/complete`,
+      { body: { code: casualos.LOGIN_CODE } }
+    );
+
+    expect(completed.status).toBe(404);
+    expect(completed.body.message).toBe("This sample is being removed.");
+    expect(casualos.studios.get(STUDIO)!.get(CRAIG)).toBe("admin");
+    expect(
+      (await call(worker, "GET", `/showcases/${token}`)).body.claimed
+    ).toBe(false);
+    expect(
+      (await call(worker, "POST", `/showcases/${token}/remove`)).body.error
+    ).toBe("remove_in_progress");
+  });
+
+  it("lets a sample be claimed once a removal that stopped partway has run out", async () => {
+    const { casualos, worker, craigKey } = await registered();
+    await create(worker, craigKey);
+    await worker.env.DB.prepare(
+      `UPDATE samples SET removing_at = ? WHERE studio_id = ?`
+    )
+      .bind(worker.clock.now, STUDIO)
+      .run();
+    worker.clock.now += REMOVAL_HOLD_MS;
+
+    expect((await claim(casualos, worker)).status).toBe(200);
   });
 
   it("goes when its maker deletes the sample", async () => {

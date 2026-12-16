@@ -84,6 +84,8 @@ export type ShowcaseStatus =
   | "error"
   | "removed";
 
+export type ShowcaseRemoveFailure = "claimed" | "failed";
+
 export interface ShowcaseManager {
   readonly token: string;
   readonly showcase: ReadonlySignal<Showcase | null>;
@@ -102,10 +104,12 @@ export interface ShowcaseManager {
   /** Set while the sample is being removed. */
   readonly isRemoving: ReadonlySignal<boolean>;
   /**
-   * Set when the last removal failed, with the worker's message for the
-   * visitor when it sent one.
+   * Why the last removal failed: `claimed` when the ministry claimed the
+   * sample meanwhile, `failed` for anything else (the page can't reach the
+   * worker, or the worker couldn't delete it). The page words both itself;
+   * the import client's own messages are for developers.
    */
-  readonly removeError: ReadonlySignal<{ message: string | null } | null>;
+  readonly removeError: ReadonlySignal<ShowcaseRemoveFailure | null>;
   /** Reads the showcase. Meant for the browser: the server renders it loading. */
   load(): Promise<void>;
   /** Deletes the sample and its showcase, for a ministry turning it down. */
@@ -128,7 +132,7 @@ export function createShowcaseManager(deps: {
   const contactPicture = signal<string | null>(null);
   const status = signal<ShowcaseStatus>("loading");
   const isRemoving = signal(false);
-  const removeError = signal<{ message: string | null } | null>(null);
+  const removeError = signal<ShowcaseRemoveFailure | null>(null);
 
   const load = async () => {
     try {
@@ -205,10 +209,15 @@ export function createShowcaseManager(deps: {
       status.value = "removed";
       return true;
     } catch (error) {
+      const code = error instanceof ContentLibraryError ? error.code : null;
+      if (code === "showcase_not_found") {
+        // Someone else removed it just now.
+        showcase.value = null;
+        status.value = "removed";
+        return true;
+      }
       console.error("Couldn't remove the sample.", error);
-      removeError.value = {
-        message: error instanceof ContentLibraryError ? error.message : null,
-      };
+      removeError.value = code === "sample_claimed" ? "claimed" : "failed";
       return false;
     } finally {
       isRemoving.value = false;

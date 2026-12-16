@@ -399,7 +399,7 @@ describe("ShowcasePage", () => {
 
     await act(async () => button("Prefer we remove this preview?").click());
     expect(document.body.textContent).toContain(
-      "This deletes the sample Bible and this page for good."
+      "This deletes the sample Bible and this page."
     );
     await act(async () => button("Keep it").click());
     expect(ctx.worker.requests.some((r) => r.method === "POST")).toBe(false);
@@ -447,6 +447,60 @@ describe("ShowcasePage", () => {
       "The preview couldn't be removed just now. Please try again."
     );
     expect(frames()).toHaveLength(2);
+  });
+
+  describe("when removing doesn't work", () => {
+    async function removeWith(response: () => Response) {
+      const ctx = createState();
+      ctx.worker.failRemoving(response);
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      await show(ctx);
+      try {
+        await act(async () => button("Prefer we remove this preview?").click());
+        await act(async () => button("Remove the preview").click());
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+      } finally {
+        errors.mockRestore();
+      }
+      return document.querySelector("[role=alert]")?.textContent;
+    }
+
+    it("doesn't show the visitor the import client's own messages", async () => {
+      expect(
+        await removeWith(() => {
+          throw new TypeError("Failed to fetch");
+        })
+      ).toBe("The preview couldn't be removed just now. Please try again.");
+      act(() => render(null, container));
+      expect(
+        await removeWith(
+          () => new Response("<html>Bad gateway</html>", { status: 502 })
+        )
+      ).toBe("The preview couldn't be removed just now. Please try again.");
+      expect(frames()).toHaveLength(2);
+    });
+
+    it("says when the ministry claimed it meanwhile", async () => {
+      expect(
+        await removeWith(() =>
+          Response.json(
+            { error: "sample_claimed", message: "Some server wording." },
+            { status: 409 }
+          )
+        )
+      ).toBe(
+        "This Bible was just claimed, so it can't be removed from here. It can be deleted in Seed Bible."
+      );
+    });
+
+    it("says it's removed when someone else removed it just now", async () => {
+      await removeWith(() =>
+        Response.json({ error: "showcase_not_found" }, { status: 404 })
+      );
+      expect(container.textContent).toContain("This preview has been removed");
+    });
   });
 
   it("says the Bible is live once the ministry has claimed it", async () => {

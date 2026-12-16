@@ -2210,7 +2210,7 @@
   "showcase-remove-title": "Remove this preview?",
   "showcase-keep": "Keep it",
   "showcase-remove-confirm": "Remove the preview",
-  "showcase-remove-text": "This deletes the sample Bible and this page for good. Nothing is kept.",
+  "showcase-remove-text": "This deletes the sample Bible and this page.",
   "showcase-meta-description": "A private preview prepared by AO Lab",
   "hide-discover-panel": "Hide Discover panel",
   "show-discover-beside-text": "Show Discover beside the text",
@@ -2244,5 +2244,7 @@
   "showcase-series-intro": "Your current series is already a playlist",
   "showcase-series-untitled": "Your series",
   "showcase-series-description": "A playlist of your messages, each opened beside its passage",
-  "showcase-series-open": "Open the playlist"
+  "showcase-series-open": "Open the playlist",
+  "showcase-remove-claimed": "This Bible was just claimed, so it can't be removed from here. It can be deleted in Seed Bible.",
+  "showcase-remove-failed": "The preview couldn't be removed just now. Please try again."
 }
