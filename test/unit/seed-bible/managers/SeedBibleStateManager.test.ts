@@ -5556,7 +5556,7 @@ describe("closing the Discover pane while a playlist plays", () => {
     return state;
   }
 
-  it("has no close button, and stops playback from its back button, back to Discover", async () => {
+  it("has no close button, and stops playback from its back button, closing the pane", async () => {
     const state = await playInDiscoverPane();
     const pane = state.panes.panes.value.find(
       (item) => item.id === DISCOVER_PANE_ID
@@ -5582,7 +5582,13 @@ describe("closing the Discover pane while a playlist plays", () => {
     });
 
     await waitFor(() => state.playlists.playing.value === null);
-    expect(state.playlists.view.value).toBe("discover");
+    // On desktop Discover's own content only shows in its popup, which
+    // stopping a playlist doesn't open.
+    expect(state.playlists.view.value).toBeNull();
+    expect(
+      state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
+    ).toBe(false);
+    expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
   });
 
   it("keeps playing when the pane is closed by the app rather than the user", async () => {

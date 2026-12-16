@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { batch, signal, type Signal } from "@preact/signals";
+import type { Mock } from "vitest";
 import { DiscoverContentPanel } from "@packages/seed-bible/seed-bible/components/Discover/DiscoverContentPanel";
 import type { ReaderTab } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
@@ -138,6 +139,7 @@ function createMockTab(
       scrollToVerse: signal<number | null>(null),
       translationBooks: signal(null),
       translationId: signal(overrides.translationId ?? "BSB"),
+      translation: signal(null),
       selectTranslationAndChapter:
         overrides.selectTranslationAndChapter ??
         vi.fn().mockResolvedValue(undefined),
@@ -206,7 +208,11 @@ function createMockState(
       openDiscover: vi.fn(),
       effectiveSlots: signal([]),
       selectSlot: vi.fn(),
+      selectedTab: signal(overrides.tab ?? null),
+      selectTab: vi.fn(),
+      currentReadingState: signal(null),
     },
+    i18n: { defaultLanguage: "en" },
     login: {
       userId: signal(overrides.userId ?? null),
       getUserProfile:
@@ -229,7 +235,7 @@ function createMockState(
           ],
         ])
       ),
-      getTranslationBooks: vi.fn(() => new Promise(() => {})),
+      getTranslationBooks: vi.fn().mockResolvedValue({ books: [] }),
     },
     friends: {
       friends: signal(friendPlaylists.map((entry) => entry.friend)),
@@ -602,7 +608,7 @@ describe("DiscoverContentPanel", () => {
     expect(sectionTitles).toContain("Notes");
   });
 
-  it("renders nothing when there are discovered results absent but also no annotations", () => {
+  it("in the compact panel, keeps just the search box when the chapter has nothing to show", () => {
     const tab = createMockTab();
     const state = createMockState({ annotationsForChapter: [] });
 
@@ -613,9 +619,11 @@ describe("DiscoverContentPanel", () => {
       );
     });
 
-    expect(container.innerHTML).toBe("");
+    expect(container.querySelector(".sb-dcp-search input")).not.toBeNull();
+    expect(
+      container.querySelector(".sb-discover-content-panel-scroll")?.textContent
+    ).toBe("");
   });
-
   it("in the full panel, leaves out the empty notes section when the chapter has other content", () => {
     const tab = createMockTab({ discoveredCrossReferences: RESULTS_FIXTURE });
 
@@ -657,9 +665,11 @@ describe("DiscoverContentPanel", () => {
       );
     });
 
-    expect(
-      container.querySelector(".sb-discover-panel-header-title")?.textContent
-    ).toContain("Discover GEN");
+    const title = container.querySelector(
+      ".sb-discover-panel-header-title"
+    )?.textContent;
+    expect(title).toContain("Discover");
+    expect(title).not.toContain("GEN");
     expect(
       container.querySelector(".sb-discover-panel-header-close")
     ).not.toBeNull();
@@ -752,7 +762,7 @@ describe("DiscoverContentPanel", () => {
     expect(container.textContent).toContain("Exodus 5:3");
   });
 
-  it("leaves the discovery loader out of the compact panel", () => {
+  it("shows the discovery loader in the compact panel too", () => {
     const tab = createMockTab({
       discoveredCrossReferences: RESULTS_FIXTURE,
       isDiscovering: true,
@@ -771,7 +781,7 @@ describe("DiscoverContentPanel", () => {
     });
 
     expect(container.textContent).toContain("Exodus 5:3");
-    expect(container.querySelector(".sb-dcp-discovery-loader")).toBeNull();
+    expect(container.querySelector(".sb-dcp-discovery-loader")).not.toBeNull();
   });
 
   it("with discovered content turned off, offers to create a note without waiting for discovery", () => {
@@ -3802,6 +3812,270 @@ describe("DiscoverContentPanel", () => {
         );
       });
     });
+  });
+});
+
+describe("DiscoverContentPanel opening a note", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+  });
+
+  function clickNote(variant: "popup" | "compact", onClose = vi.fn()) {
+    const tab = createMockTab();
+    const state = {
+      ...createMockState({
+        tab,
+        annotationsForChapter: [createAnnotation({ verseNumber: 3 })],
+      }),
+      settings: {
+        settings: signal({ discoveredContent: { showContent: true } }),
+      },
+    } as unknown as SeedBibleState;
+    act(() => {
+      render(
+        variant === "popup" ? (
+          <DiscoverContentPanel
+            variant="popup"
+            tab={tab}
+            state={state}
+            onClose={onClose}
+          />
+        ) : (
+          <DiscoverContentPanel variant="compact" tab={tab} state={state} />
+        ),
+        container
+      );
+    });
+    act(() => {
+      container
+        .querySelector<HTMLElement>(".sb-annotation-item")!
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    return { tab, onClose };
+  }
+
+  // The popup covers the reader, so it steps aside for the verse the note
+  // jumps to.
+  it("closes the popup while the reader goes to the note's verse", () => {
+    const { tab, onClose } = clickNote("popup");
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(tab.readingState.selectTranslationAndChapter).toHaveBeenCalledWith(
+      "BSB",
+      "GEN",
+      1,
+      { scrollToVerse: 3 }
+    );
+  });
+
+  it("leaves the compact panel in place, since it sits beside the text", () => {
+    const { tab } = clickNote("compact");
+
+    expect(
+      container.querySelector(".sb-discover-content-panel")
+    ).not.toBeNull();
+    expect(tab.readingState.selectTranslationAndChapter).toHaveBeenCalled();
+  });
+});
+
+describe("DiscoverContentPanel search", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+  });
+
+  /** Ticks real timers inside act() until `check` passes (or gives up). */
+  async function waitFor(check: () => boolean, timeoutMs = 2000) {
+    const deadline = Date.now() + timeoutMs;
+    while (!check()) {
+      if (Date.now() > deadline) throw new Error("condition never became true");
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+    }
+  }
+
+  /** A state whose only search provider finds John 3:16. */
+  function stateWithVerseSearch(tab: ReaderTab) {
+    const state = createMockState({ tab, annotationsForChapter: [] });
+    state.discover.registerDiscoverProvider({
+      id: "verses",
+      title: "Verses",
+      description: "",
+      discover: () => [],
+      search: ({ translationId }) => [
+        {
+          type: "verse",
+          translationId,
+          reference: { book: "JHN", chapter: 3, verse: 16 },
+          label: "John 3:16",
+          text: "For God so loved the world",
+        },
+      ],
+    });
+    return state;
+  }
+
+  const input = () =>
+    container.querySelector<HTMLInputElement>(".sb-dcp-search input")!;
+
+  function type(text: string) {
+    input().value = text;
+    act(() => {
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  const resultTitles = () =>
+    Array.from(container.querySelectorAll(".sb-search-result-ref")).map(
+      (el) => el.textContent
+    );
+
+  it("shows search results in place of the chapter's content, and opens a verse in the panel's own tab", async () => {
+    const tab = createMockTab({ discoveredCrossReferences: RESULTS_FIXTURE });
+    const state = stateWithVerseSearch(tab);
+
+    act(() => {
+      render(
+        <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
+        container
+      );
+    });
+    expect(container.textContent).toContain("Exodus 5:3");
+
+    type("john");
+    await waitFor(() => resultTitles().length === 1);
+    expect(resultTitles()).toEqual(["John 3:16"]);
+    expect(container.textContent).not.toContain("Exodus 5:3");
+
+    act(() => {
+      container.querySelector<HTMLElement>(".sb-search-result")!.click();
+    });
+    await waitFor(
+      () =>
+        (tab.readingState.selectTranslationAndChapter as Mock).mock.calls
+          .length > 0
+    );
+
+    expect(tab.readingState.selectTranslationAndChapter).toHaveBeenCalledWith(
+      "BSB",
+      "JHN",
+      3,
+      { scrollToVerse: 16 }
+    );
+    // The box empties, so the panel goes back to discovering the chapter.
+    expect(input().value).toBe("");
+    expect(container.querySelector(".sb-search-results")).toBeNull();
+    expect(container.textContent).toContain("Exodus 5:3");
+  });
+
+  it("in the full panel, closes the pane when a result is opened, so the passage can be read", async () => {
+    const tab = createMockTab();
+    const state = stateWithVerseSearch(tab);
+    const onClose = vi.fn();
+
+    act(() => {
+      render(
+        <DiscoverContentPanel
+          variant="full"
+          onClose={onClose}
+          tab={tab}
+          state={state}
+        />,
+        container
+      );
+    });
+
+    type("john");
+    await waitFor(() => resultTitles().length === 1);
+    act(() => {
+      input().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+      );
+    });
+    act(() => {
+      input().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+    });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await waitFor(
+      () =>
+        (tab.readingState.selectTranslationAndChapter as Mock).mock.calls
+          .length > 0
+    );
+    expect(tab.readingState.selectTranslationAndChapter).toHaveBeenCalledWith(
+      "BSB",
+      "JHN",
+      3,
+      { scrollToVerse: 16 }
+    );
+  });
+
+  it("says so when nothing matches", async () => {
+    const tab = createMockTab();
+    const state = createMockState({ tab, annotationsForChapter: [] });
+    state.discover.registerDiscoverProvider({
+      id: "verses",
+      title: "Verses",
+      description: "",
+      discover: () => [],
+      search: () => [],
+    });
+
+    act(() => {
+      render(
+        <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
+        container
+      );
+    });
+
+    type("zzz");
+    await waitFor(
+      () => container.textContent?.includes("No matching verses.") ?? false
+    );
+    expect(resultTitles()).toEqual([]);
+  });
+
+  it("empties the search box on Escape and brings the chapter's content back", async () => {
+    const tab = createMockTab({ discoveredCrossReferences: RESULTS_FIXTURE });
+    const state = stateWithVerseSearch(tab);
+
+    act(() => {
+      render(
+        <DiscoverContentPanel variant="compact" tab={tab} state={state} />,
+        container
+      );
+    });
+
+    type("john");
+    await waitFor(() => resultTitles().length === 1);
+    act(() => {
+      input().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+    });
+
+    expect(input().value).toBe("");
+    expect(resultTitles()).toEqual([]);
+    expect(container.textContent).toContain("Exodus 5:3");
+    expect(tab.readingState.selectTranslationAndChapter).not.toHaveBeenCalled();
   });
 });
 

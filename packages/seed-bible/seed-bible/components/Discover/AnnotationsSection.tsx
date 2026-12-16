@@ -694,6 +694,8 @@ function AnnotationGroupSection(props: {
   highlightedThreadId?: string | null;
   /** The DOM id for the thread headed by the note `threadId`. */
   threadElementId: (threadId: string) => string;
+  /** Runs when a note is clicked, as the reader jumps to its verse. */
+  onNoteOpened?: () => void;
 }) {
   const {
     id,
@@ -711,6 +713,7 @@ function AnnotationGroupSection(props: {
     highlighted,
     highlightedThreadId,
     threadElementId,
+    onNoteOpened,
   } = props;
   const { t } = useI18n();
   const expanded = useSignal(true);
@@ -735,6 +738,7 @@ function AnnotationGroupSection(props: {
     }
 
     panes.closeFullscreenPanes();
+    onNoteOpened?.();
     // `translationId` is optional on the item; fall back to the tab's current
     // translation. `.peek()` avoids re-navigating when the tab changes it.
     await tab.readingState.selectTranslationAndChapter(
@@ -826,6 +830,11 @@ export function AnnotationsSection(props: {
   discover: DiscoverManager;
   panes: PanesManager;
   onReferenceClick?: (ref: VerseRef) => void;
+  /**
+   * Runs when a note is clicked, as the reader jumps to its verse. The
+   * Discover popup closes on it, so the highlighted verse can be seen.
+   */
+  onNoteOpened?: () => void;
 }) {
   const {
     tab,
@@ -839,6 +848,7 @@ export function AnnotationsSection(props: {
     discover,
     panes,
     onReferenceClick,
+    onNoteOpened,
   } = props;
   const { t } = useI18n();
   const title = t("notes", { defaultValue: "Notes" });
@@ -1142,6 +1152,7 @@ export function AnnotationsSection(props: {
               highlighted={!!groupHighlight && groupHighlight.threadId === null}
               highlightedThreadId={groupHighlight?.threadId}
               threadElementId={threadElementId}
+              onNoteOpened={onNoteOpened}
             />
           );
         })

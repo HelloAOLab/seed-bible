@@ -331,6 +331,12 @@ export interface DiscoverManager {
   /** True whenever `view` is non-null, i.e. the discover pane is open. */
   isDiscoverOpen: ReadonlySignal<boolean>;
   /**
+   * Set when Discover is opened to search (the toolbar's Discover button on
+   * mobile): the Discover pane's search box takes focus as it opens, and
+   * clears this.
+   */
+  focusSearch: Signal<boolean>;
+  /**
    * Collapses "play_playlist" back to "discover" when nothing is actually
    * playing. Takes a plain boolean (rather than owning a playback signal
    * itself) because DiscoverManager is constructed before PlaylistManager's
@@ -484,6 +490,7 @@ export function createDiscoverManager(
   let unregisterSharedContentTypes: (() => void) | null = null;
   const view = signal<DiscoverView>(null);
   const isDiscoverOpen = computed(() => !!view.value);
+  const focusSearch = signal(false);
   const scrollToAnnotation = signal<DiscoverScrollTarget | null>(null);
   const inlineVideo = signal<DiscoverInlineVideo | null>(null);
   const inlineVideoTabId = signal<string | null>(null);
@@ -740,6 +747,7 @@ export function createDiscoverManager(
     setUiLanguage,
     view,
     isDiscoverOpen,
+    focusSearch,
     resolveActualView,
     scrollToAnnotation,
 
