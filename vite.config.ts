@@ -159,24 +159,38 @@ const UNSANDBOXED_DOM_TESTS = [
   "test/unit/seed-bible/app/ssrEnv.test.ts",
 ];
 
+/** Folders no test is collected from, wherever in the repo they sit. */
+const TEST_EXCLUDED_FOLDERS = ["node_modules", ".git", "obsolete"];
+
 /**
  * The `.test.ts` files that ask for a browser with `// @vitest-environment
  * jsdom` on their first line. Vitest can pick a file's environment from that
  * comment but not its pool, so the files are found here and listed by name.
- * Only Vitest needs the list; a build skips the scan.
+ * The search covers what the test file patterns do: the whole repo outside
+ * `TEST_EXCLUDED_FOLDERS`.
  */
-const BROWSER_TS_TESTS = process.env.VITEST
-  ? readdirSync(path.resolve(__dirname, "test"), { recursive: true })
-      .map((file) => `test/${String(file).replaceAll("\\", "/")}`)
-      .filter(
-        (file) =>
-          file.endsWith(".test.ts") &&
-          readFileSync(path.resolve(__dirname, file), "utf8")
-            .slice(0, 200)
-            .split("\n", 1)[0]!
-            .includes("@vitest-environment jsdom")
-      )
-  : [];
+function findBrowserTsTests(folder = ""): string[] {
+  return readdirSync(path.resolve(__dirname, folder), {
+    withFileTypes: true,
+  }).flatMap((entry) => {
+    const file = folder ? `${folder}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      return TEST_EXCLUDED_FOLDERS.includes(entry.name)
+        ? []
+        : findBrowserTsTests(file);
+    }
+    const asksForBrowser =
+      file.endsWith(".test.ts") &&
+      readFileSync(path.resolve(__dirname, file), "utf8")
+        .slice(0, 200)
+        .split("\n", 1)[0]!
+        .includes("@vitest-environment jsdom");
+    return asksForBrowser ? [file] : [];
+  });
+}
+
+// Only Vitest needs the list; a build skips the search.
+const BROWSER_TS_TESTS = process.env.VITEST ? findBrowserTsTests() : [];
 
 export default defineConfig(({ isSsrBuild, mode }) => ({
   // SSR builds must not treat index.html as an input; only the client build
@@ -594,7 +608,7 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
         inline: [/react-i18next/],
       },
     },
-    exclude: ["**/node_modules/**", "**/.git/**", "**/obsolete/**"],
+    exclude: TEST_EXCLUDED_FOLDERS.map((folder) => `**/${folder}/**`),
     // Suites that bootstrap the full SeedBibleState pay a one-time ~6s
     // dynamic import of the entire app graph in their first test. Both limits
     // need the allowance: a suite that builds the state in `beforeEach` is
