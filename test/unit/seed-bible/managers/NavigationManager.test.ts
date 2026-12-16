@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { effect } from "@preact/signals";
+import { effect, signal } from "@preact/signals";
 import {
   createNavigationManager as createUntrackedNavigationManager,
   type NavigationManager,
@@ -165,6 +165,22 @@ describe("createNavigationManager dispose", () => {
     expect(second.currentUrl.value.pathname).toBe("/genesis/1");
     // ...while the disposed one still ignores what it sees.
     expect(first.currentUrl.value.pathname).not.toBe("/genesis/1");
+  });
+
+  // A state outlives its manager (tests leave them behind, and effects keep
+  // running), so a URL-bound setting changed afterwards must not be snapped
+  // back to the URL the manager last saw — an effect that changes it again
+  // in response would loop forever.
+  it("stops syncing signals with the URL", () => {
+    const navigation = createNavigationManager();
+    const panel = signal<string | null>("open");
+    navigation.syncSignalsToUrl({ panel });
+    expect(navigation.currentUrl.value.searchParams.get("panel")).toBe("open");
+
+    navigation.dispose();
+    panel.value = null;
+
+    expect(panel.value).toBeNull();
   });
 
   it("is safe to call twice", () => {

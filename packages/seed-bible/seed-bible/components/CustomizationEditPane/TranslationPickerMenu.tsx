@@ -32,6 +32,8 @@ export function TranslationPickerMenuContent(props: {
   onPick: (translation: Translation | null) => void;
   /** A first row that picks no translation. Absent: there's no such row. */
   noneLabel?: ComponentChildren;
+  /** Extra content shown on a translation's row, such as a note about it. */
+  renderActions?: (translation: Translation) => ComponentChildren;
 }) {
   const { translations, selectedId } = props;
   const { t, language: uiLanguage } = useI18n();
@@ -156,6 +158,7 @@ export function TranslationPickerMenuContent(props: {
         selectedTranslationIds={selectedId ? [selectedId] : []}
         expandedLanguage={selectedTranslation?.language?.toLowerCase() ?? null}
         onPick={pick}
+        renderActions={props.renderActions}
         onShowAllTranslations={() => {
           viewMode.value = "all";
         }}
