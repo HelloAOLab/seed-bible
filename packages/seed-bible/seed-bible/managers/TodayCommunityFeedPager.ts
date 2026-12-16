@@ -54,11 +54,12 @@ export interface CommunityFeedPager {
     accept: (item: CommunityFeedItem) => boolean
   ) => Promise<void>;
   /**
-   * Asks for the recent rows again, for a feed being shown again after a
-   * while. The rows already there stay until the new ones have all arrived,
-   * then are replaced in one go, so nothing blinks out meanwhile. False when
-   * the recent window has moved on to a new day since the pager was made:
-   * the older years no longer line up with it, so the caller starts afresh.
+   * Asks again for everything loaded so far, for a feed being shown again
+   * after a while: the recent rows, and the older stretch "See more" reached.
+   * The rows already there stay until the new ones have all arrived, then
+   * are replaced in one go, so nothing blinks out meanwhile. False when the
+   * recent window has moved on to a new day since the pager was made: the
+   * older years no longer line up with it, so the caller starts afresh.
    */
   refresh: (now?: Date) => boolean;
   /** Drops results still in flight, for a pager that has been replaced. */
@@ -93,6 +94,7 @@ export function createCommunityFeedPager(
   const mayHaveOlder = signal(true);
   let disposed = false;
   let refreshing = false;
+  let refreshingOlder = false;
   // Everything before this instant is still unfetched.
   let olderBoundary = recentFrom;
   let queue: Promise<void> = Promise.resolve();
@@ -190,7 +192,36 @@ export function createCommunityFeedPager(
       .finally(() => {
         refreshing = false;
       });
+    refreshOlder();
     return true;
+  };
+
+  // One fetch for the whole older stretch loaded so far: a friend's notes are
+  // read once for all time anyway, and the recent refresh has just asked for
+  // them again, so this mostly adds the older years' reading history. In the
+  // queue, after any "See more" already under way, so the stretch it asks
+  // for is the one whose rows it replaces.
+  const refreshOlder = () => {
+    if (refreshingOlder) return;
+    refreshingOlder = true;
+    queue = queue.then(async () => {
+      try {
+        if (disposed || olderBoundary >= recentFrom) return;
+        const items = await getCommunityFeed(
+          { from: olderBoundary, to: recentFrom - 1 },
+          { crossedPaths: false }
+        );
+        if (!disposed) older.value = items;
+      } catch (error: unknown) {
+        // The rows already shown stand; the next refresh tries again.
+        reportFailure(
+          "[CommunityFeedPager] Could not refresh older activity",
+          error
+        );
+      } finally {
+        refreshingOlder = false;
+      }
+    });
   };
 
   return {

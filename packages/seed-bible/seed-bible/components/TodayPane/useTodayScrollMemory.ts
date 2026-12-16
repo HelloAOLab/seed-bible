@@ -61,10 +61,15 @@ export function useTodayScrollMemory(
       frame = undefined;
       if (!restoring || target === undefined) return;
       element.scrollTop = target;
-      if (
-        Math.abs(element.scrollTop - target) < 1 ||
-        performance.now() > restoreBy
-      ) {
+      if (Math.abs(element.scrollTop - target) < 1) {
+        // Back where they were, so whatever moves the page from here on
+        // (find-in-page, a screen reader) is theirs to save.
+        restoring = false;
+        userScrolls = true;
+        return;
+      }
+      if (performance.now() > restoreBy) {
+        // Stopped short: the spot it's saved at stays, until they take over.
         restoring = false;
         return;
       }

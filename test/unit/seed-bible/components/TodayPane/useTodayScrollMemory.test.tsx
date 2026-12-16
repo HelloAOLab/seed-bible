@@ -99,6 +99,19 @@ describe("useTodayScrollMemory", () => {
     expect(saved).toEqual([50]);
   });
 
+  // Find-in-page or a screen reader moves the page without a press, key,
+  // wheel or touch in it.
+  it("saves any scroll once a return has reached its spot", () => {
+    returnTo = 640;
+    show();
+    expect(scroller().scrollTop).toBe(640);
+
+    scrollTo(900);
+    vi.advanceTimersByTime(TODAY_SCROLL_SAVE_DELAY_MS);
+
+    expect(saved).toEqual([900]);
+  });
+
   it("saves the position once scrolling stops, not on every scroll", () => {
     show();
     scrollTo(100);

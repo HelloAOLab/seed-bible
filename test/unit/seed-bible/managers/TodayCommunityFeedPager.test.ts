@@ -206,6 +206,84 @@ describe("createCommunityFeedPager", () => {
       consoleError.mockRestore();
     });
 
+    // The older stretch "See more" reached, from where it got to up to the
+    // recent window, in one fetch.
+    const olderStretch = (from: number) => ({ from, to: RECENT.from - 1 });
+
+    it("refreshes the older rows 'See more' loaded, keeping them up until the fresh ones arrive", async () => {
+      let finish: (items: CommunityFeedItem[]) => void = () => {};
+      let olderCalls = 0;
+      const getFeed = vi.fn<GetCommunityFeed>(async (span) => {
+        if (span.from !== YEAR_1.from) return [];
+        // With one year loaded, the stretch to refresh is that same year.
+        olderCalls++;
+        if (olderCalls === 1) {
+          return [
+            note("old-note", YEAR_1.to),
+            reading("old-read", YEAR_1.to - 60),
+          ];
+        }
+        return new Promise((resolve) => (finish = resolve));
+      });
+      const pager = createCommunityFeedPager(getFeed, NOW);
+      await settle(pager);
+      expect(ids(pager.older.value)).toEqual(["old-note", "old-read"]);
+
+      pager.refresh(LATER);
+      await vi.waitFor(() => expect(olderCalls).toBe(2));
+      expect(getFeed).toHaveBeenLastCalledWith(olderStretch(YEAR_1.from), {
+        crossedPaths: false,
+      });
+      expect(ids(pager.older.value)).toEqual(["old-note", "old-read"]);
+
+      // The note was deleted meanwhile.
+      finish([reading("old-read", YEAR_1.to - 60)]);
+      await vi.waitFor(() =>
+        expect(ids(pager.older.value)).toEqual(["old-read"])
+      );
+    });
+
+    it("refreshes as far back as a 'See more' under way reaches", async () => {
+      const getFeed = feedBySpan(
+        new Map([
+          [YEAR_1.from, rows("y1", 3, YEAR_1.to)],
+          [YEAR_2.from, rows("y2", 3, YEAR_2.to)],
+        ])
+      );
+      const pager = createCommunityFeedPager(getFeed, NOW);
+      await settle(pager);
+
+      const reachingBack = pager.loadOlder(5, () => true);
+      pager.refresh(LATER);
+      await reachingBack;
+      await vi.waitFor(() =>
+        expect(getFeed).toHaveBeenCalledWith(olderStretch(YEAR_2.from), {
+          crossedPaths: false,
+        })
+      );
+    });
+
+    it("keeps the older rows shown when their refresh fails", async () => {
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      let olderCalls = 0;
+      const getFeed = vi.fn<GetCommunityFeed>(async (span) => {
+        if (span.from !== YEAR_1.from) return [];
+        olderCalls++;
+        if (olderCalls === 1) return [note("old-note", YEAR_1.to)];
+        throw new Error("offline");
+      });
+      const pager = createCommunityFeedPager(getFeed, NOW);
+      await settle(pager);
+
+      pager.refresh(LATER);
+      await vi.waitFor(() => expect(consoleError).toHaveBeenCalled());
+
+      expect(ids(pager.older.value)).toEqual(["old-note"]);
+      consoleError.mockRestore();
+    });
+
     it("asks nothing more while the first load is still running", () => {
       const getFeed = vi.fn<GetCommunityFeed>(() => new Promise(() => {}));
       const pager = createCommunityFeedPager(getFeed, NOW);
