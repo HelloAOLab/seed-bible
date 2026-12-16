@@ -230,6 +230,85 @@ describe("DiscoverPopup", () => {
     expect(popup()).toBeNull();
   });
 
+  describe("on desktop, where Discover's content only shows in the popup", () => {
+    async function desktopState() {
+      stubViewport(DESKTOP);
+      const state = await createTestSeedBibleState();
+      act(() => state.app.applyViewport());
+      act(() => {
+        render(<DiscoverPopup state={state} />, container);
+      });
+      return state;
+    }
+
+    const discoverPaneOpen = (state: SeedBibleState) =>
+      state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID);
+
+    const playlist = {
+      id: "p",
+      title: "P",
+      description: null,
+      items: [
+        {
+          type: "bible-verse" as const,
+          ref: { bookId: "GEN", chapter: 1, verse: 1 },
+        },
+      ],
+    };
+
+    it("opens the popup at a clicked note's verse instead of the side pane", async () => {
+      const state = await desktopState();
+      const tab = state.app.selectedTab.value!;
+      const target = {
+        bookId: tab.readingState.bookId.peek()!,
+        chapterNumber: tab.readingState.chapterNumber.peek(),
+        verseNumber: 1,
+      };
+
+      // What clicking a note's verse number does with the compact panel off.
+      act(() => {
+        state.discover.view.value = "discover";
+        state.discover.scrollToVerse.value = target;
+      });
+
+      expect(popup()).not.toBeNull();
+      expect(discoverPaneOpen(state)).toBe(false);
+      expect(state.discover.view.value).toBeNull();
+      expect(state.discover.scrollToVerse.value).toEqual(target);
+    });
+
+    it("opens and closes the popup from the Discover toggle", async () => {
+      const state = await desktopState();
+
+      act(() => state.app.openDiscover());
+      expect(popup()).not.toBeNull();
+      expect(discoverPaneOpen(state)).toBe(false);
+
+      act(() => state.app.openDiscover());
+      expect(popup()).toBeNull();
+    });
+
+    it("keeps a playing playlist's player in the side pane, and opens nothing once it stops", async () => {
+      const state = await desktopState();
+      await act(async () => {
+        state.playlists.startPlaying(playlist, 0, {
+          history: false,
+          openItem: true,
+        });
+      });
+      expect(state.discover.view.value).toBe("play_playlist");
+      expect(discoverPaneOpen(state)).toBe(true);
+
+      await act(async () => {
+        await state.playlists.stopPlaying();
+      });
+
+      expect(discoverPaneOpen(state)).toBe(false);
+      expect(state.discover.view.value).toBeNull();
+      expect(popup()).toBeNull();
+    });
+  });
+
   it("opens the Discover pane, ready to search, instead of a popup in the mobile layout", async () => {
     stubViewport(SIDEWAYS_PHONE);
     const state = await createTestSeedBibleState();

@@ -606,7 +606,8 @@ export interface AppState {
   isDiscoverOpen: ReadonlySignal<boolean>;
 
   /**
-   * Toggles the Discover panel open/closed.
+   * Toggles Discover open/closed: the popup on desktop (or the playlist
+   * player, while one plays), the Discover pane on mobile.
    */
   openDiscover: () => void;
 
@@ -4134,7 +4135,13 @@ export function createSeedBibleState(
 
   const handleOpenDiscover = () => {
     annotations.runAfterLeavingAnnotationEditor(() => {
-      if (!playlists.view.peek()) {
+      if (!isMobile.peek() && !playlists.view.peek()) {
+        if (playlists.playing.peek()) {
+          playlists.view.value = "play_playlist";
+        } else {
+          sidebar.toggleSearchPanel();
+        }
+      } else if (!playlists.view.peek()) {
         playlists.view.value = playlists.playing.peek()
           ? "play_playlist"
           : "discover";
@@ -4796,8 +4803,31 @@ export function createSeedBibleState(
   // `panes` — closing the pane below (which mutates `panes`) can't retrigger
   // this effect and re-open the pane mid-update, which would trip preact's
   // "Cycle detected". The pane -> view effect below clears `view` on close.
+  let previousView: DiscoverView = null;
   effect(() => {
     const view = playlists.view.value;
+    const viewBefore = previousView;
+    previousView = view;
+    // On desktop Discover's own content only shows in the popup; the pane is
+    // left for the playlist player and editor. Asking for that content opens
+    // the popup, except when it's what's left after the player or editor
+    // closes, which only means closing them.
+    if (view === "discover" && !isMobile.value) {
+      untracked(() => {
+        batch(() => {
+          playlists.view.value = null;
+          panes.closePane(DISCOVER_PANE_ID);
+          if (
+            viewBefore !== "play_playlist" &&
+            viewBefore !== "create_playlist"
+          ) {
+            discover.focusSearch.value = false;
+            sidebar.openSearchPanel();
+          }
+        });
+      });
+      return;
+    }
     if (
       view &&
       !(view === "create_playlist" && isCompactPlaylistEditor.value)

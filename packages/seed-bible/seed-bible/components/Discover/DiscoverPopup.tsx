@@ -9,11 +9,12 @@ import { useOverlayDismiss } from "../useOverlayDismiss";
 import { DiscoverContentPanel } from "./DiscoverContentPanel";
 
 /**
- * Discover over the reader on desktop, opened by the toolbar's Discover
- * button: the selected tab's Discover panel in a popup, the way Books opens
- * the book selector, with its search box focused. Open while
- * `sidebar.isSearchPanelOpen` is; the mobile layout opens the Discover pane
- * instead (see `app.openDiscoverSearch`).
+ * Discover over the reader on desktop: the selected tab's Discover panel in a
+ * popup, the way Books opens the book selector, with its search box focused.
+ * It's where Discover's content shows on desktop, whatever opens it (the
+ * toolbar's Discover button, a click on a note); the side pane is left for the
+ * playlist player and editor. Open while `sidebar.isSearchPanelOpen` is; the
+ * mobile layout opens the Discover pane instead (see `app.openDiscoverSearch`).
  */
 export function DiscoverPopup(props: { state: SeedBibleState }) {
   const { state } = props;

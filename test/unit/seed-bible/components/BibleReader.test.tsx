@@ -3622,7 +3622,7 @@ describe("BibleReader", () => {
     expect(selectVerse).not.toHaveBeenCalled();
   });
 
-  it("clicking an annotated verse number on desktop opens the full Discover pane on its note when the compact discover panel is turned off", () => {
+  it("clicking an annotated verse number on desktop opens Discover on its note when the compact discover panel is turned off", () => {
     const { slot, selectorState, readingState, selectVerse } = createFixture();
     readingState.discoverContentPanelInline.value = false;
     const state = createStateWithAnnotatedVerse("GEN", 1, 1, false);

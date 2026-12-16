@@ -171,14 +171,17 @@ describe("Today pane wiring", () => {
       );
     });
 
-    it("opens the Discover pane instead when discovered content is shown there", async () => {
+    it("opens the Discover popup instead when the compact panel is turned off", async () => {
       window.history.replaceState(null, "", "/en/AAB/genesis/1");
       const state = await createTestSeedBibleState();
       setDiscoverSettings(state, false);
 
       openTodayAnnotationThread(state, state.today, reply);
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
-      expect(state.discover.view.value).toBe("discover");
+      expect(state.sidebar.isSearchPanelOpen.value).toBe(true);
+      expect(window.location.search).toContain("search=open");
+      expect(state.discover.view.value).toBeNull();
       expect(
         selectedTab(state).readingState.discoverContentPanelInline.value
       ).toBe(false);
