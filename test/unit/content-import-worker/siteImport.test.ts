@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { handleRequest } from "../../../workers/content-import/src/api";
 import { runCleanup } from "../../../workers/content-import/src/cleanup";
 import { clearCrawlCache } from "../../../workers/content-import/src/siteImports";

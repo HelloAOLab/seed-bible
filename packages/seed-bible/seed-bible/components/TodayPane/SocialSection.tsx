@@ -1,4 +1,6 @@
 import { EmptyState } from "../EmptyState/EmptyState";
+import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
+import { Skeleton, SkeletonContainer } from "../Skeleton/Skeleton";
 import {
   useSignal,
   useSignalEffect,
@@ -49,6 +51,7 @@ import type {
 import { displayNameOf, trimmedOrNull } from "../../managers/Utils";
 import { htmlToPlainText } from "../CreateAnnotationForm/PlainTextAnnotationEditor";
 import { IconButton } from "../IconButton/IconButton";
+import { useTranslationShortName } from "../useTranslationShortName";
 import { formatList } from "../../i18n/I18nContext";
 
 const FEED_KINDS = ["all", "notes", "reading"] as const;
@@ -184,7 +187,14 @@ export const SocialSection = (props: {
     // Keep the previous rows up while the next span loads: a blank card for
     // every day clicked reads as "nothing here" when it isn't.
     history.value = { status: "loading", items: history.peek().items };
-    getCommunityFeed(span, { crossedPaths: false })
+    getCommunityFeed(span, {
+      crossedPaths: false,
+      onProgress: (items) => {
+        if (!cancelled) {
+          history.value = { status: "loading", items };
+        }
+      },
+    })
       .then((items) => {
         if (!cancelled) {
           history.value = { status: "ready", items };
@@ -363,6 +373,14 @@ function FeedCard(props: {
           )}
         </Fragment>
       )}
+      {/* Above the list, not at its foot: late rows land anywhere in it. */}
+      {!props.ready && props.items.length > 0 && (
+        <LoadingStatus size="pill" className="sb-today-feed-loading">
+          {t("feed-loading-more", {
+            defaultValue: "Loading more activity…",
+          })}
+        </LoadingStatus>
+      )}
       {props.items.length > 0 ? (
         <ul className="sb-today-feed-list">
           {props.items.map((item) => (
@@ -389,7 +407,9 @@ function FeedCard(props: {
                   defaultValue: "No activity in this time frame yet.",
                 })}
         </EmptyState>
-      ) : null}
+      ) : (
+        <FeedSkeleton />
+      )}
       {props.seeMore && (
         <button
           type="button"
@@ -402,6 +422,31 @@ function FeedCard(props: {
         </button>
       )}
     </div>
+  );
+}
+
+/**
+ * Rows shaped like the feed's, while it has nothing to show yet. Every other
+ * row has a quote line, as a note does.
+ */
+function FeedSkeleton() {
+  const { t } = useI18n();
+  return (
+    <SkeletonContainer
+      className="sb-today-feed-skeleton"
+      label={t("feed-loading", { defaultValue: "Loading activity…" })}
+    >
+      {[0, 1, 2].map((row) => (
+        <div key={row} className="sb-today-feed-skeleton-row">
+          <Skeleton shape="circle" width="2.25rem" height="2.25rem" />
+          <div className="sb-today-feed-skeleton-body">
+            <Skeleton shape="line" width={row === 1 ? "55%" : "75%"} />
+            {row !== 1 && <Skeleton shape="line" width="45%" />}
+          </div>
+          <Skeleton shape="line" width="2rem" />
+        </div>
+      ))}
+    </SkeletonContainer>
   );
 }
 
@@ -467,10 +512,18 @@ function NoteRow(props: {
   const { t } = useI18n();
   const { userProfileMap } = useSocialSectionContext();
   const bookName = props.today.bookNames.value.get(item.bookId) ?? item.bookId;
-  const reference =
+  const translation = useTranslationShortName(props.today, item.translationId);
+  const passage =
     item.verses.length > 0
       ? `${bookName} ${item.chapter}:${formatAnnotationVerseNumbers(item.verses)}`
       : `${bookName} ${item.chapter}`;
+  const reference = translation
+    ? t("with-translation", {
+        label: passage,
+        translation,
+        defaultValue: "{{label}} • {{translation}}",
+      })
+    : passage;
   const name = displayName(
     item.userId,
     props.selfUserId,
@@ -505,6 +558,9 @@ function NoteRow(props: {
               bookId: item.bookId,
               chapter: item.chapter,
               verse: item.verses[0],
+              ...(item.translationId
+                ? { translationId: item.translationId }
+                : {}),
             })
           }
         />

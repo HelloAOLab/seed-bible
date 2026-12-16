@@ -58,11 +58,19 @@ jobs:
           pnpm install
 
       # ─── Quality gates (same as CI) ─────────────────────────────────────────
+      # Only for `develop` and `main`: those deploys are what users get, and
+      # release.yml, npm-publish.yml and the worker jobs below all run on the
+      # strength of this job passing. Every other branch is a preview that
+      # writes only under its own `branches/<branch>/<buildId>/` prefix, so it
+      # deploys straight away and leaves the checks to its pull request (ci.yml).
       - name: Lint
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
         run: pnpm lint
       - name: Check TypeScript
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
         run: pnpm check:ts
       - name: Test
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
         run: pnpm test
 
       # ─── Resolve identifiers (before the build) ─────────────────────────────

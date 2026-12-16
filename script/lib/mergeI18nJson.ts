@@ -70,8 +70,12 @@ function isPlainObject(value: Maybe): value is JsonObject {
   );
 }
 
+function hasKey(obj: JsonObject, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
 function getMaybe(obj: JsonObject | undefined, key: string): Maybe {
-  if (obj && Object.prototype.hasOwnProperty.call(obj, key)) {
+  if (obj && hasKey(obj, key)) {
     const val = obj[key];
     if (typeof val === "undefined") {
       return ABSENT;
@@ -131,29 +135,61 @@ function mergeValue(
   return { kind: "conflict", ours, theirs };
 }
 
+/** Whether `side` moved any of the keys it shares with `base`. */
+function reorderedFromBase(base: JsonObject, side: JsonObject): boolean {
+  const baseOrder = Object.keys(base).filter((key) => hasKey(side, key));
+  const sideOrder = Object.keys(side).filter((key) => hasKey(base, key));
+  return !isEqual(baseOrder, sideOrder);
+}
+
 /**
- * Merges two object versions against their common ancestor, key by key.
- * Key order follows `ours`, then any keys new in `theirs` are appended.
+ * The order to write the merged keys in.
+ *
+ * Follows whichever side moved keys around, so a reordering on one side isn't
+ * undone by the other side's untouched copy. That is usually `theirs` when a
+ * branch merges develop in and `ours` when develop merges a branch, so neither
+ * can be assumed. When neither or both moved keys, `ours` leads.
+ *
+ * Each key only the other side has goes in after the key it followed there,
+ * past any keys the leading side added at the same spot, so additions stay
+ * next to their neighbours instead of piling up at the end.
+ */
+function mergedKeyOrder(
+  base: JsonObject,
+  ours: JsonObject,
+  theirs: JsonObject
+): string[] {
+  const followTheirs =
+    reorderedFromBase(base, theirs) && !reorderedFromBase(base, ours);
+  const [leading, other] = followTheirs ? [theirs, ours] : [ours, theirs];
+
+  const order = Object.keys(leading);
+  const placed = new Set(order);
+  let previous: string | null = null;
+  for (const key of Object.keys(other)) {
+    if (!placed.has(key)) {
+      let index = previous === null ? 0 : order.indexOf(previous) + 1;
+      while (index < order.length && !hasKey(base, order[index]!)) {
+        index++;
+      }
+      order.splice(index, 0, key);
+      placed.add(key);
+    }
+    previous = key;
+  }
+  return order;
+}
+
+/**
+ * Merges two object versions against their common ancestor, key by key, in
+ * the order {@link mergedKeyOrder} gives.
  */
 export function mergeObjects(
   base: JsonObject,
   ours: JsonObject,
   theirs: JsonObject
 ): MergeEntry[] {
-  const orderedKeys: string[] = [];
-  const seen = new Set<string>();
-  for (const key of Object.keys(ours)) {
-    if (!seen.has(key)) {
-      seen.add(key);
-      orderedKeys.push(key);
-    }
-  }
-  for (const key of Object.keys(theirs)) {
-    if (!seen.has(key)) {
-      seen.add(key);
-      orderedKeys.push(key);
-    }
-  }
+  const orderedKeys = mergedKeyOrder(base, ours, theirs);
 
   const entries: MergeEntry[] = [];
   for (const key of orderedKeys) {

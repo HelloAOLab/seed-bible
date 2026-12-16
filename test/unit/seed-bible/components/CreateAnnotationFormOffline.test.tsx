@@ -7,6 +7,8 @@ import type {
   AnnotationsManager,
 } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { TabsManager } from "@packages/seed-bible/seed-bible/managers/TabsManager";
+import type { BibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
+import type { TranslationBooks } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
@@ -106,6 +108,15 @@ async function flushSave() {
   await Promise.resolve();
 }
 
+function createMockBibleData(
+  translationBooks = new Map<string, TranslationBooks>()
+): BibleDataManager {
+  return {
+    translationBooks: signal(translationBooks),
+    getTranslationBooks: vi.fn(() => new Promise<TranslationBooks>(() => {})),
+  } as unknown as BibleDataManager;
+}
+
 function createMockLoginManager(): LoginManager {
   return {
     userId: signal<string | null>(null),
@@ -139,6 +150,7 @@ describe("CreateAnnotationForm when the rich text editor can't load", () => {
           annotations={annotations}
           tabs={createMockTabsManager()}
           login={createMockLoginManager()}
+          bibleData={createMockBibleData()}
           toast={toast}
         />,
         container

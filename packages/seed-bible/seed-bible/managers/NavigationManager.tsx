@@ -508,10 +508,14 @@ export function createNavigationManager(
       }
     });
 
-    return () => {
+    // A disposed manager stops tracking the URL, so these would keep
+    // restoring each signal from a URL that no longer changes.
+    const stop = () => {
       cleanup1();
       cleanup2();
     };
+    teardowns.push(stop);
+    return stop;
   };
 
   const linkToQuery = (query: Record<string, string | null>) => {

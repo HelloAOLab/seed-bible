@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createI18nManager } from "@packages/seed-bible/seed-bible/i18n";
 import { I18nProvider } from "@packages/seed-bible/seed-bible/i18n/I18nManager";
 import { FRIEND_READ_TIMEOUT_MS } from "@packages/seed-bible/seed-bible/managers/friendContentFreshness";
