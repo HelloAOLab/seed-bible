@@ -758,6 +758,20 @@ describe("render() server-rendered meta tags", () => {
     return result.html;
   };
 
+  it("reads Bible text from the Free Use Bible API on a Custom Branding's own domain", async () => {
+    // No `?useFreeBibleAPI`: only the domain sends the app to the endpoint the
+    // mocked responses are keyed on. The private API's would be refused.
+    const html = await renderHtml("/en/AAB/genesis/1", {
+      customDomain: {
+        hostname: "bible.grace.test",
+        customization: "studio-1.customization_1",
+        mainSiteOrigin: "https://seedbible.org",
+      },
+    });
+
+    expect(html).toContain("Verse 1");
+  });
+
   // The SSR host calls render() for every request in one long-lived process,
   // so anything a render leaves registered keeps that request's whole app
   // state in memory until the process exits.
@@ -1581,6 +1595,115 @@ describe("render() server-rendered meta tags", () => {
         '<link rel="apple-touch-icon" href="https://example.com/logo.png"/>'
       );
       expect(html).not.toContain("/standalone/img/apple-touch-icon.png");
+    });
+
+    const savedIcons = (logoUrl: string) => ({
+      logoUrl,
+      files: {
+        "icon-192.png": "https://example.com/icon-192.png",
+        "icon-512.png": "https://example.com/icon-512.png",
+        "maskable-192.png": "https://example.com/maskable-192.png",
+        "maskable-512.png": "https://example.com/maskable-512.png",
+        "apple-touch-icon.png": "https://example.com/apple-touch-icon.png",
+      },
+    });
+
+    const brandingWithIcons = (appIcons: unknown) => ({
+      success: true,
+      data: {
+        id: "customization_shared",
+        name: "Shared",
+        variants: [
+          {
+            id: "variant_shared",
+            name: "Shared variant",
+            themes: {},
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        defaultVariantId: "variant_shared",
+        logoUrl: "https://example.com/logo.png",
+        appIcons,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    });
+
+    it("uses the app icons saved for the logo, on the branding's own domain", async () => {
+      mockFetchWithCustomizationResponse(
+        brandingWithIcons(savedIcons("https://example.com/logo.png"))
+      );
+
+      const html = await renderHtml("/en/AAB/genesis/1", {
+        customDomain: {
+          hostname: "bible.grace.test",
+          customization: "owner.customization_shared",
+          mainSiteOrigin: "https://seedbible.org",
+        },
+      });
+
+      expect(html.match(/<link rel="icon"/g)).toHaveLength(1);
+      expect(html).toContain(
+        '<link rel="icon" href="https://example.com/icon-192.png"/>'
+      );
+      expect(html.match(/<link rel="apple-touch-icon"/g)).toHaveLength(1);
+      expect(html).toContain(
+        '<link rel="apple-touch-icon" href="https://example.com/apple-touch-icon.png"/>'
+      );
+      expect(html).not.toContain("/standalone/img/favicon.ico");
+    });
+
+    it("uses the app icon only for the scheme that shows the main logo, and a dark theme's own logo as it is", async () => {
+      const branding = brandingWithIcons(
+        savedIcons("https://example.com/logo.png")
+      );
+      branding.data.variants.push({
+        id: "variant_dark",
+        name: "Dark",
+        baseTheme: "dark",
+        logoUrl: "https://example.com/dark-logo.png",
+        themes: {},
+        createdAt: 1,
+        updatedAt: 1,
+      } as (typeof branding.data.variants)[number]);
+      Object.assign(branding.data, { defaultDarkVariantId: "variant_dark" });
+      mockFetchWithCustomizationResponse(branding);
+
+      const html = await renderHtml(
+        "/en/AAB/genesis/1?useFreeBibleAPI=true&customization=owner.customization_shared"
+      );
+
+      expect(html).toContain(
+        '<link rel="icon" href="https://example.com/icon-192.png" media="(prefers-color-scheme: light)"/>'
+      );
+      expect(html).toContain(
+        '<link rel="icon" href="https://example.com/dark-logo.png" media="(prefers-color-scheme: dark)"/>'
+      );
+      expect(html).toContain(
+        '<link rel="apple-touch-icon" href="https://example.com/apple-touch-icon.png"/>'
+      );
+      // A link preview shows the logo as uploaded, not the square icon.
+      expect(html).toContain(
+        '<meta property="og:image" content="https://example.com/logo.png"/>'
+      );
+    });
+
+    it("uses the logo itself when the saved icons are for an earlier logo", async () => {
+      mockFetchWithCustomizationResponse(
+        brandingWithIcons(savedIcons("https://example.com/old-logo.png"))
+      );
+
+      const html = await renderHtml(
+        "/en/AAB/genesis/1?useFreeBibleAPI=true&customization=owner.customization_shared"
+      );
+
+      expect(html).toContain(
+        '<link rel="icon" href="https://example.com/logo.png"/>'
+      );
+      expect(html).toContain(
+        '<link rel="apple-touch-icon" href="https://example.com/logo.png"/>'
+      );
     });
 
     it("leaves the default favicon and apple-touch-icon alone when the linked customization has no uploaded logo", async () => {

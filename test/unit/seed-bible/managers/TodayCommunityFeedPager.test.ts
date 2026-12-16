@@ -91,8 +91,62 @@ describe("createCommunityFeedPager", () => {
     expect(pager.loadingRecent.value).toBe(true);
     await settle(pager);
 
-    expect(getFeed).toHaveBeenCalledWith(RECENT, { crossedPaths: true });
+    expect(getFeed).toHaveBeenCalledWith(
+      RECENT,
+      expect.objectContaining({ crossedPaths: true })
+    );
     expect(ids(pager.recent.value)).toEqual(["recent"]);
+  });
+
+  describe("while a member's recent activity is still on its way", () => {
+    /**
+     * Answers the recent span with `early` straight away as progress, and
+     * holds the whole feed (`early` plus `late`) until `finish` is called.
+     */
+    const heldRecentFeed = (
+      early: CommunityFeedItem[],
+      late: CommunityFeedItem[]
+    ) => {
+      let finish = () => {};
+      const getFeed = vi.fn<GetCommunityFeed>(async (span, options) => {
+        if (span.from !== RECENT.from) return [];
+        options.onProgress?.(early);
+        await new Promise<void>((resolve) => (finish = resolve));
+        return [...late, ...early];
+      });
+      return { getFeed, finish: () => finish() };
+    };
+
+    it("shows what has arrived and still says it's loading", async () => {
+      const { getFeed, finish } = heldRecentFeed(
+        [reading("mine", NOW_SECONDS - 120)],
+        [note("friend", NOW_SECONDS - 60)]
+      );
+
+      const pager = createCommunityFeedPager(getFeed, NOW);
+      await vi.waitFor(() => expect(ids(pager.recent.value)).toEqual(["mine"]));
+      expect(pager.loadingRecent.value).toBe(true);
+
+      finish();
+      await settle(pager);
+      expect(ids(pager.recent.value)).toEqual(["friend", "mine"]);
+    });
+
+    it("ignores it once the pager has been replaced", () => {
+      let report: (items: CommunityFeedItem[]) => void = () => {};
+      const getFeed = vi.fn<GetCommunityFeed>((span, options) => {
+        if (span.from === RECENT.from) {
+          report = (items) => options.onProgress?.(items);
+        }
+        return new Promise(() => {});
+      });
+      const pager = createCommunityFeedPager(getFeed, NOW);
+
+      pager.dispose();
+      report([note("friend", NOW_SECONDS - 60)]);
+
+      expect(pager.recent.value).toEqual([]);
+    });
   });
 
   it("looks a year further back up front, without crossed paths", async () => {

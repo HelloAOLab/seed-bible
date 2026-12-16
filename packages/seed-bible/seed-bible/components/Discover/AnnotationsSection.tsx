@@ -677,6 +677,8 @@ function AnnotationGroupSection(props: {
    * number (see `AnnotationsSection`'s `scrollToVerse` effect) — briefly
    * flashes a highlight so the reader can find the note it jumped to. */
   highlighted?: boolean;
+  /** Runs when a note is clicked, as the reader jumps to its verse. */
+  onNoteOpened?: () => void;
 }) {
   const {
     id,
@@ -692,6 +694,7 @@ function AnnotationGroupSection(props: {
     onReferenceClick,
     otherPeoplePresent,
     highlighted,
+    onNoteOpened,
   } = props;
   const { t } = useI18n();
   const expanded = useSignal(true);
@@ -716,6 +719,7 @@ function AnnotationGroupSection(props: {
     }
 
     panes.closeFullscreenPanes();
+    onNoteOpened?.();
     // `translationId` is optional on the item; fall back to the tab's current
     // translation. `.peek()` avoids re-navigating when the tab changes it.
     await tab.readingState.selectTranslationAndChapter(
@@ -805,6 +809,11 @@ export function AnnotationsSection(props: {
   discover: DiscoverManager;
   panes: PanesManager;
   onReferenceClick?: (ref: VerseRef) => void;
+  /**
+   * Runs when a note is clicked, as the reader jumps to its verse. The
+   * Discover popup closes on it, so the highlighted verse can be seen.
+   */
+  onNoteOpened?: () => void;
 }) {
   const {
     tab,
@@ -818,6 +827,7 @@ export function AnnotationsSection(props: {
     discover,
     panes,
     onReferenceClick,
+    onNoteOpened,
   } = props;
   const { t } = useI18n();
   const title = t("notes", { defaultValue: "Notes" });
@@ -1032,6 +1042,7 @@ export function AnnotationsSection(props: {
               onReferenceClick={onReferenceClick}
               otherPeoplePresent={otherPeoplePresent}
               highlighted={groupKey === highlightedGroupKey.value}
+              onNoteOpened={onNoteOpened}
             />
           );
         })

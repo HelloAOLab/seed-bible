@@ -5,12 +5,18 @@ import {
   openTodayPassage,
 } from "@packages/seed-bible/seed-bible/managers/TodayManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
+import type { CommunityFeedItem } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeed";
 import {
   createTestSeedBibleState,
   waitFor,
 } from "../testUtils/createTestSeedBibleState";
 import { clearReadingHistoryDocs } from "@packages/seed-bible/seed-bible/managers/ReadingHistoryManager";
 import { act } from "preact/test-utils";
+import {
+  restoreViewport,
+  SIDEWAYS_PHONE,
+  stubViewport,
+} from "../testUtils/stubViewport";
 import { formatV1SessionKey } from "@casual-simulation/aux-common";
 import type { SharedDocument } from "@casual-simulation/aux-common/documents/SharedDocument";
 import { fakeSharedPermissions, ME } from "../testUtils/fakeSharedPermissions";
@@ -171,17 +177,41 @@ describe("Today pane wiring", () => {
       );
     });
 
-    it("opens the Discover pane instead when discovered content is shown there", async () => {
+    it("opens the Discover popup instead when the compact panel is turned off", async () => {
       window.history.replaceState(null, "", "/en/AAB/genesis/1");
       const state = await createTestSeedBibleState();
       setDiscoverSettings(state, false);
 
       openTodayAnnotationThread(state, state.today, reply);
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
-      expect(state.discover.view.value).toBe("discover");
+      expect(state.sidebar.isSearchPanelOpen.value).toBe(true);
+      expect(window.location.search).toContain("search=open");
+      expect(state.discover.view.value).toBeNull();
       expect(
         selectedTab(state).readingState.discoverContentPanelInline.value
       ).toBe(false);
+    });
+
+    it("opens full-screen Discover on a phone, even with the compact panel turned on", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      stubViewport(SIDEWAYS_PHONE);
+      try {
+        const state = await createTestSeedBibleState();
+        act(() => state.app.applyViewport());
+        setDiscoverSettings(state, true);
+
+        openTodayAnnotationThread(state, state.today, reply);
+
+        expect(state.discover.view.value).toBe("discover");
+        expect(state.discover.scrollToVerse.value).toMatchObject({
+          bookId: "EXO",
+          chapterNumber: 2,
+          verseNumber: 3,
+        });
+      } finally {
+        restoreViewport();
+      }
     });
 
     it("leaves a note being written open in the Discover pane, so it isn't lost", async () => {
@@ -451,6 +481,7 @@ describe("Today's Community section", () => {
     };
 
     let state: Awaited<ReturnType<typeof createTestSeedBibleState>>;
+    let server: ReturnType<typeof fakeSharedPermissions>;
     let listAllData: ReturnType<typeof vi.fn>;
     let getSharedDocument: ReturnType<typeof vi.fn>;
 
@@ -459,10 +490,10 @@ describe("Today's Community section", () => {
         (item) => item.type
       );
 
-    beforeEach(async () => {
+    const setUp = async () => {
       clearReadingHistoryDocs();
       state = await createTestSeedBibleState();
-      fakeSharedPermissions(state.os, () => state.login.userId.peek());
+      server = fakeSharedPermissions(state.os, () => state.login.userId.peek());
       vi.spyOn(state.os, "getData").mockResolvedValue({
         success: false,
         errorCode: "data_not_found",
@@ -475,11 +506,14 @@ describe("Today's Community section", () => {
       listAllData = vi
         .spyOn(state.os, "listAllData")
         .mockResolvedValue({ success: true, items: [noteRecord] });
-    });
+    };
+
+    beforeEach(setUp);
 
     afterEach(() => {
       state.os.sessionKey.value = null;
       localStorage.removeItem("sessionKey");
+      window.history.replaceState(null, "", "/");
       vi.restoreAllMocks();
     });
 
@@ -548,6 +582,195 @@ describe("Today's Community section", () => {
       listAllData.mockRejectedValueOnce(new Error("records server down"));
       expect(await feedTypes()).toEqual(["reading"]);
       expect((await feedTypes()).sort()).toEqual(["note", "reading"]);
+    });
+
+    // The URL can point the reader's notes at a shared record; the feed's
+    // "your notes" must still be the user's own.
+    it("shows the user's own notes when the notes are pointed at another record", async () => {
+      window.history.replaceState(
+        null,
+        "",
+        "/?annotationRecordKey=group-record"
+      );
+      await setUp();
+      listAllData.mockImplementation(async (recordName: string) => ({
+        success: true,
+        items:
+          recordName === ME
+            ? [noteRecord]
+            : [{ ...noteRecord, data: { ...noteRecord.data, bookId: "ROM" } }],
+      }));
+      await signIn();
+
+      const notes = (
+        await state.today.getCommunityFeed(SPAN, { crossedPaths: true })
+      ).flatMap((item) => (item.type === "note" ? [item.bookId] : []));
+      expect(notes).toEqual(["COL"]);
+    });
+
+    describe("a friend's notes", () => {
+      const friendNote = {
+        address: "friend-note",
+        data: {
+          ...noteRecord.data,
+          id: "friend-note",
+          bookId: "PSA",
+          chapterNumber: 23,
+          verseNumber: 1,
+        },
+      };
+
+      // As the records server answers: only the owner may sweep a record,
+      // and a friend's notes are readable by their whole-Bible marker.
+      const answerLikeTheServer = (friendNotes: () => Promise<unknown>) => {
+        listAllData.mockImplementation(async (recordName: string) => {
+          if (recordName !== ME) {
+            throw new Error("Error listing data: not_authorized");
+          }
+          return { success: true, items: [noteRecord] };
+        });
+        vi.spyOn(state.os, "listAllDataByMarker").mockImplementation((async (
+          recordName: string,
+          marker: string
+        ) =>
+          recordName === FRIEND && marker === "publicRead:annotations"
+            ? friendNotes()
+            : { success: true, items: [] }) as never);
+      };
+
+      const signInWithFriend = async () => {
+        server.friendsWith(FRIEND);
+        await signIn();
+        await waitFor(() =>
+          state.today.communityMembers.value.includes(FRIEND)
+        );
+      };
+
+      const noteKeys = (items: CommunityFeedItem[]) =>
+        items
+          .flatMap((item) =>
+            item.type === "note" ? [`${item.userId}:${item.bookId}`] : []
+          )
+          .sort();
+
+      const feedNotes = async () =>
+        noteKeys(
+          await state.today.getCommunityFeed(SPAN, { crossedPaths: true })
+        );
+
+      it("shows them alongside the user's own", async () => {
+        answerLikeTheServer(async () => ({
+          success: true,
+          items: [friendNote],
+        }));
+        await signInWithFriend();
+
+        expect(await feedNotes()).toEqual(
+          [`${ME}:COL`, `${FRIEND}:PSA`].sort()
+        );
+      });
+
+      it("reports the user's own notes while a friend's are still loading", async () => {
+        let release: (() => void) | undefined;
+        answerLikeTheServer(
+          () =>
+            new Promise((resolve) => {
+              release = () => resolve({ success: true, items: [friendNote] });
+            })
+        );
+        await signInWithFriend();
+        const reported: string[][] = [];
+
+        const feed = state.today.getCommunityFeed(SPAN, {
+          crossedPaths: true,
+          onProgress: (items) => reported.push(noteKeys(items)),
+        });
+        await waitFor(() => release !== undefined && reported.length > 0);
+
+        expect(reported.at(-1)).toEqual([`${ME}:COL`]);
+        release!();
+        expect(noteKeys(await feed)).toEqual(
+          [`${ME}:COL`, `${FRIEND}:PSA`].sort()
+        );
+      });
+
+      it("costs only that friend's notes when they can't be read", async () => {
+        answerLikeTheServer(async () => {
+          throw new Error("records server down");
+        });
+        await signInWithFriend();
+
+        expect(await feedNotes()).toEqual([`${ME}:COL`]);
+      });
+
+      // More friends than reads run at once, so the last one waits its turn.
+      describe("with a read waiting its turn", () => {
+        const FRIENDS = [1, 2, 3, 4, 5].map(
+          (n) => `f00df00d-0000-4000-8000-00000000000${n}`
+        );
+        const LAST = FRIENDS[FRIENDS.length - 1]!;
+
+        /**
+         * Opens the feed with every friend's notes read held open, and
+         * returns the friends whose notes were asked for and a way to let the
+         * held reads finish.
+         */
+        const openFeedWithReadsHeld = async () => {
+          const asked: string[] = [];
+          const held: (() => void)[] = [];
+          let holding = true;
+          vi.spyOn(state.os, "listAllDataByMarker").mockImplementation(((
+            recordName: string,
+            marker: string
+          ) => {
+            if (marker !== "publicRead:annotations") {
+              return Promise.resolve({ success: true, items: [] });
+            }
+            asked.push(recordName);
+            if (!holding) {
+              return Promise.resolve({ success: true, items: [] });
+            }
+            return new Promise((resolve) =>
+              held.push(() => resolve({ success: true, items: [] }))
+            );
+          }) as never);
+          FRIENDS.forEach((id) => server.friendsWith(id));
+          state.today.open();
+          await signIn();
+          await waitFor(() =>
+            FRIENDS.every((id) =>
+              state.today.communityMembers.value.includes(id)
+            )
+          );
+          const feed = state.today.getCommunityFeed(SPAN, {
+            crossedPaths: true,
+          });
+          await waitFor(() => asked.length === FRIENDS.length - 1);
+          const release = async () => {
+            holding = false;
+            while (held.length > 0) held.shift()!();
+            await feed;
+          };
+          return { asked, release };
+        };
+
+        it("drops it when Today closes first", async () => {
+          const { asked, release } = await openFeedWithReadsHeld();
+
+          state.today.close();
+          await release();
+
+          expect(asked).not.toContain(LAST);
+        });
+
+        it("still makes it while Today stays open", async () => {
+          const { asked, release } = await openFeedWithReadsHeld();
+
+          await release();
+
+          expect(asked).toContain(LAST);
+        });
+      });
     });
   });
 });

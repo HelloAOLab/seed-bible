@@ -777,6 +777,8 @@ async function renderState(
   // `options.html`'s default `og:image` tags need stripping first (see
   // `stripDefaultOgImageMeta`).
   const customizationFavicons = state.app.customizationFavicons.value;
+  const customizationAppleTouchIcon =
+    state.app.customizationAppleTouchIcon.value;
   const socialImage = state.app.socialImage.value;
 
   const metaHtml = await renderToStringAsync(
@@ -833,7 +835,9 @@ async function renderState(
           {customizationFavicons.map((favicon) => (
             <link rel="icon" href={favicon.href} media={favicon.media} />
           ))}
-          <link rel="apple-touch-icon" href={customizationFavicons[0]!.href} />
+          {customizationAppleTouchIcon && (
+            <link rel="apple-touch-icon" href={customizationAppleTouchIcon} />
+          )}
         </>
       )}
       <title>{state.app.title.value}</title>

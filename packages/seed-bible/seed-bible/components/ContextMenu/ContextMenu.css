@@ -16,6 +16,10 @@
   z-index: var(--sb-layer-popover);
 }
 
+.sb-context-menu--over-modal {
+  z-index: calc(var(--sb-layer-modal) + 1);
+}
+
 /* Fades in while growing out of the corner by its button, which
    `ContextMenuWithButton` sets as the `transform-origin`. */
 @media (prefers-reduced-motion: no-preference) {

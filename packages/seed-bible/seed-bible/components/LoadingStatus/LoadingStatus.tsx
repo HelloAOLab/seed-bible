@@ -2,7 +2,7 @@ import "./LoadingStatus.css";
 import type { ComponentChildren, JSX } from "preact";
 import { Spinner } from "../Spinner/Spinner";
 
-export type LoadingStatusSize = "inline" | "panel";
+export type LoadingStatusSize = "inline" | "panel" | "pill";
 
 export type LoadingStatusProps = Omit<
   JSX.HTMLAttributes<HTMLDivElement>,
@@ -13,7 +13,11 @@ export type LoadingStatusProps = Omit<
   /**
    * `inline` is a spinner beside its words, for a line inside a list or
    * dropdown. `panel` stacks them and centers them in the room a whole pane
-   * has, for a screen that is waiting.
+   * has, for a screen that is waiting. `pill` is a small rounded badge for a
+   * list that is already showing what has arrived while more loads: it sits
+   * centered above the list and sticks to the top of the scrolling area while
+   * its container is on screen, so a list longer than the screen still shows
+   * it is loading wherever it's scrolled to.
    */
   size?: LoadingStatusSize;
   /** Extra classes, for placement. `class` and `className` both work. */
@@ -33,7 +37,9 @@ export type LoadingStatusProps = Omit<
  *
  * A screen that needs it to look different sets the custom properties it
  * exposes instead of overriding its rules: `--sb-loading-status-color`,
- * `--sb-loading-status-font-size` and `--sb-loading-status-padding`.
+ * `--sb-loading-status-font-size` and `--sb-loading-status-padding`, and for
+ * a `pill`, `--sb-loading-status-background` and `--sb-loading-status-top`
+ * (how far below the top of the scrolling area it sticks).
  */
 export function LoadingStatus({
   children,

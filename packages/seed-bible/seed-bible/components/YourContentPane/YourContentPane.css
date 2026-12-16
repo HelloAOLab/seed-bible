@@ -484,6 +484,12 @@
   gap: 8px;
 }
 
+/* The pill over a list that is still filling in; it sticks as the list
+   scrolls (see LoadingStatus). */
+.sb-content-loading {
+  margin-block: 12px;
+}
+
 .sb-content-retry {
   margin-top: 12px;
 }
@@ -622,4 +628,9 @@
 .sb-content-extension-version {
   color: var(--sb-content-muted);
   font-size: var(--sb-font-size-12);
+}
+
+.sb-content-create-external-icon {
+  margin-inline-start: auto;
+  font-size: var(--sb-font-size-16);
 }
