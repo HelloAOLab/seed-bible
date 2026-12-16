@@ -169,7 +169,7 @@ describe("createCommunityFeedPager", () => {
       expect(pager.refresh(LATER)).toBe(true);
       expect(getFeed).toHaveBeenLastCalledWith(
         { from: RECENT.from, to: LATER_SECONDS },
-        { crossedPaths: true, strict: true }
+        { crossedPaths: true }
       );
       expect(ids(pager.recent.value)).toEqual(["mine"]);
       expect(pager.loadingRecent.value).toBe(false);
@@ -233,7 +233,6 @@ describe("createCommunityFeedPager", () => {
       await vi.waitFor(() => expect(olderCalls).toBe(2));
       expect(getFeed).toHaveBeenLastCalledWith(olderStretch(YEAR_1.from), {
         crossedPaths: false,
-        strict: true,
       });
       expect(ids(pager.older.value)).toEqual(["old-note", "old-read"]);
 
@@ -260,7 +259,6 @@ describe("createCommunityFeedPager", () => {
       await vi.waitFor(() =>
         expect(getFeed).toHaveBeenCalledWith(olderStretch(YEAR_2.from), {
           crossedPaths: false,
-          strict: true,
         })
       );
     });

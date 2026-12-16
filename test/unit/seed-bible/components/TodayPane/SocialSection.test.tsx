@@ -791,17 +791,13 @@ describe("SocialSection", () => {
       });
     });
 
-    it("keeps History's rows when their quiet refresh can't read everyone", async () => {
+    it("keeps History's rows when their quiet refresh fails", async () => {
       setup();
       await flush();
       await toggleHistory();
       getCommunityFeed.mockResolvedValue([noteItem({ userId: JONAH })]);
       await pickDay();
-      getCommunityFeed.mockImplementation(async (_span, options) => {
-        // A strict refresh fails rather than leave out a friend it couldn't read.
-        if (options.strict) throw new Error("records server down");
-        return [];
-      });
+      getCommunityFeed.mockRejectedValue(new Error("records server down"));
       const consoleError = vi
         .spyOn(console, "error")
         .mockImplementation(() => {});

@@ -139,10 +139,9 @@ export function createCommunityFeedSession(
     getCommunityFeed(span, {
       crossedPaths: false,
       // A quiet refresh swaps its rows in once they're all there, so the ones
-      // on screen don't thin out while friends' are still on their way, and
-      // only if every member could be read, so none goes missing.
+      // on screen don't thin out while friends' are still on their way.
       ...(quiet
-        ? { strict: true }
+        ? {}
         : {
             onProgress: (items: CommunityFeedItem[]) => {
               if (!cancelled) history.value = { status: "loading", items };

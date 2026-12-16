@@ -331,6 +331,13 @@ export function createTodayManager(options: {
     return [userId, ...friendIds];
   });
 
+  // Each member's notes as last read successfully, this session. A read that
+  // fails falls back to them rather than to none, so a friend whose record
+  // can't be read keeps the notes already shown instead of dropping out of a
+  // refresh, and everyone else's still come in fresh. Not cleared when Today
+  // opens, only when the member list changes.
+  const lastReadNotes = new Map<string, Annotation[]>();
+
   // Notes have no time-range query, so each fetch reads all of a member's
   // notes. Kept per member so clicking from day to day on the timeline
   // filters what was already fetched instead of sweeping every record again.
@@ -369,7 +376,11 @@ export function createTodayManager(options: {
               communityFeed.isShowing() &&
               communityMembers.peek().includes(memberId)
           );
-    const notes = listing.then((result) => annotationsOf(result.items));
+    const notes = listing.then((result) => {
+      const read = annotationsOf(result.items);
+      lastReadNotes.set(memberId, read);
+      return read;
+    });
     const entry = { notes, fetchedAtMs: Date.now() };
     notesCache.set(memberId, entry);
     // A failure isn't kept, so the next window asks again.
@@ -383,12 +394,12 @@ export function createTodayManager(options: {
 
   const getCommunityFeed = async (
     span: Timespan,
-    { crossedPaths, onProgress, strict }: CommunityFeedOptions
+    { crossedPaths, onProgress }: CommunityFeedOptions
   ): Promise<CommunityFeedItem[]> => {
     const members = communityMembers.peek();
 
-    // One member's unreachable record costs that member's rows, not the feed,
-    // unless the caller asked for all or nothing.
+    // One member's unreachable record costs that member's fresh rows, not the
+    // feed.
     const eventsByReader = new Map<string, ReadingEvent[]>();
     const notesByUser = new Map<string, Annotation[]>();
     const build = () =>
@@ -410,7 +421,6 @@ export function createTodayManager(options: {
             arrived(list.length);
           })
           .catch((error: unknown) => {
-            if (strict) throw error;
             console.warn(
               `[TodayManager] Could not read ${memberId}'s reading history for the community feed.`,
               error
@@ -429,12 +439,14 @@ export function createTodayManager(options: {
             // before their turn: not "no notes". The feed that's missing them
             // fails as a whole, so it's asked for again rather than kept
             // short.
-            if (strict || error instanceof SkippedFriendRead) throw error;
+            if (error instanceof SkippedFriendRead) throw error;
             console.warn(
               `[TodayManager] Could not read ${memberId}'s notes for the community feed.`,
               error
             );
-            notesByUser.set(memberId, []);
+            const last = lastReadNotes.get(memberId) ?? [];
+            notesByUser.set(memberId, last);
+            arrived(last.length);
           })
       ),
     ]);
@@ -622,6 +634,13 @@ export function createTodayManager(options: {
     isOpen.value;
     notesCache.clear();
   });
+  // Someone no longer in the feed, or another account's friends, aren't
+  // kept for it.
+  const disposeLastReadNotes = effect(() => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
+    communityMembers.value;
+    lastReadNotes.clear();
+  });
 
   const open = () => {
     const current = navigation.currentUrl.peek();
@@ -678,6 +697,7 @@ export function createTodayManager(options: {
       disposeTranslationBooks();
       disposeTranslationId();
       disposeNotesCache();
+      disposeLastReadNotes();
       disposeFeedOwner();
       disposeSaveOnLeave();
       communityFeed.dispose();

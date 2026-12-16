@@ -752,55 +752,37 @@ describe("Today's Community section", () => {
         expect(await feedNotes()).toEqual([`${ME}:COL`]);
       });
 
-      // A refresh keeps the rows already shown when it fails, so it asks for
-      // all or nothing rather than a feed with that friend left out.
-      it("fails a strict fetch instead of leaving them out", async () => {
+      // Coming back to Today reads everyone again. A friend whose read fails
+      // then (a timeout, the server refusing) keeps the notes already shown,
+      // and the rest of the feed still comes in fresh.
+      it("keeps the notes it last read for a friend whose next read fails", async () => {
+        let failing = false;
         answerLikeTheServer(async () => {
-          throw new Error("records server down");
+          if (failing) throw new Error("records server down");
+          return { success: true, items: [friendNote] };
         });
         await signInWithFriend();
-
-        await expect(
-          state.today.getCommunityFeed(SPAN, {
-            crossedPaths: true,
-            strict: true,
-          })
-        ).rejects.toThrow("records server down");
-      });
-
-      it("reports nothing more once the fetch has failed", async () => {
-        let releaseMine: () => void = () => {};
-        answerLikeTheServer(async () => {
-          throw new Error("records server down");
-        });
-        listAllData.mockImplementation(
-          (recordName: string) =>
-            new Promise((resolve, reject) => {
-              if (recordName !== ME) {
-                reject(new Error("Error listing data: not_authorized"));
-                return;
-              }
-              releaseMine = () =>
-                resolve({ success: true, items: [noteRecord] });
-            })
+        expect(await feedNotes()).toEqual(
+          [`${ME}:COL`, `${FRIEND}:PSA`].sort()
         );
-        await signInWithFriend();
-        const reported: string[][] = [];
 
-        await expect(
-          state.today.getCommunityFeed(SPAN, {
-            crossedPaths: true,
-            strict: true,
-            onProgress: (items) => reported.push(noteKeys(items)),
-          })
-        ).rejects.toThrow("records server down");
-        const reportedBeforeFailing = reported.length;
-        // The user's own notes, still on their way, arrive after it failed.
-        releaseMine();
-        await waitFor(() => listAllData.mock.results.length > 0);
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        failing = true;
+        const newNote = {
+          address: "new-note",
+          data: { ...noteRecord.data, id: "new-note", bookId: "ROM" },
+        };
+        listAllData.mockImplementation(async (recordName: string) => {
+          if (recordName !== ME) {
+            throw new Error("Error listing data: not_authorized");
+          }
+          return { success: true, items: [noteRecord, newNote] };
+        });
+        state.today.open();
+        await waitFor(() => state.today.isOpen.value);
 
-        expect(reported).toHaveLength(reportedBeforeFailing);
+        expect(await feedNotes()).toEqual(
+          [`${ME}:COL`, `${ME}:ROM`, `${FRIEND}:PSA`].sort()
+        );
       });
 
       // More friends than reads run at once, so the last one waits its turn.
@@ -817,7 +799,9 @@ describe("Today's Community section", () => {
          * the held reads finish. Today itself stays closed unless a test opens
          * it: the card is what counts.
          */
-        const openFeedWithReadsHeld = async () => {
+        const openFeedWithReadsHeld = async (
+          onProgress?: (items: CommunityFeedItem[]) => void
+        ) => {
           const asked: string[] = [];
           const held: (() => void)[] = [];
           let holding = true;
@@ -846,6 +830,7 @@ describe("Today's Community section", () => {
           );
           const feed = state.today.getCommunityFeed(SPAN, {
             crossedPaths: true,
+            ...(onProgress ? { onProgress } : {}),
           });
           await waitFor(() => asked.length === FRIENDS.length - 1);
           /** Lets the held reads finish, and says how the feed ended. */
@@ -870,6 +855,33 @@ describe("Today's Community section", () => {
           // Not a feed with that friend's notes quietly left out, which the
           // kept feed would go on showing after coming back.
           expect(ended).toBeInstanceOf(SkippedFriendRead);
+        });
+
+        // A partial feed arriving after it failed would replace whatever
+        // was shown since.
+        it("reports nothing more once it has failed", async () => {
+          let releaseMine: () => void = () => {};
+          listAllData.mockImplementation((recordName: string) =>
+            recordName === ME
+              ? new Promise((resolve) => {
+                  releaseMine = () =>
+                    resolve({ success: true, items: [noteRecord] });
+                })
+              : Promise.reject(new Error("Error listing data: not_authorized"))
+          );
+          const reported: CommunityFeedItem[][] = [];
+          const { stopShowing, release } = await openFeedWithReadsHeld(
+            (items) => reported.push(items)
+          );
+
+          stopShowing();
+          expect(await release()).toBeInstanceOf(SkippedFriendRead);
+          const reportedBeforeFailing = reported.length;
+          // The user's own notes, still on their way, arrive after it failed.
+          releaseMine();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+
+          expect(reported).toHaveLength(reportedBeforeFailing);
         });
 
         // The Today layout editor's preview shows the card with Today

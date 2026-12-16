@@ -175,11 +175,9 @@ export function createCommunityFeedPager(
     // The first load, or a refresh, is already bringing fresh rows.
     if (disposed || loadingRecent.peek() || refreshing) return true;
     refreshing = true;
-    // Strict: a friend whose read fails would otherwise come back with no
-    // rows, and replace the ones on screen with a feed missing them.
     getCommunityFeed(
       { from: recentFrom, to: laterSeconds },
-      { crossedPaths: true, strict: true }
+      { crossedPaths: true }
     )
       .then((items) => {
         if (!disposed) recent.value = items;
@@ -218,7 +216,7 @@ export function createCommunityFeedPager(
         if (disposed || olderBoundary >= recentFrom) return;
         const items = await getCommunityFeed(
           { from: olderBoundary, to: recentFrom - 1 },
-          { crossedPaths: false, strict: true }
+          { crossedPaths: false }
         );
         if (!disposed) older.value = items;
       } catch (error: unknown) {
