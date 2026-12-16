@@ -19,6 +19,7 @@ import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { MaterialIcon } from "../icons";
+import { ProfileAvatar } from "../ProfileAvatar/ProfileAvatar";
 import { Spinner } from "../Spinner/Spinner";
 
 type Device = "desktop" | "phone";
@@ -183,7 +184,20 @@ export function ShowcasePage({
           {data?.note && (
             <figure className="sb-showcase-note">
               <blockquote>{data.note}</blockquote>
-              {data.contact && <figcaption>— {data.contact.name}</figcaption>}
+              {data.contact &&
+                (data.contact.userId ? (
+                  <figcaption className="sb-showcase-note-signature">
+                    <ProfileAvatar
+                      className="sb-showcase-note-avatar"
+                      pictureUrl={showcase.contactPicture.value}
+                      name={data.contact.name}
+                      userId={null}
+                    />
+                    {data.contact.name}
+                  </figcaption>
+                ) : (
+                  <figcaption>— {data.contact.name}</figcaption>
+                ))}
             </figure>
           )}
 

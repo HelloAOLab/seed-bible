@@ -8,6 +8,7 @@ import {
   EMBED_MINIMAL_VALUE,
   EMBED_THEME_QUERY_PARAM,
 } from "./EmbedMode";
+import { userProfileSchema } from "./LoginManager";
 import { PlaylistSchema, type Playlist } from "./PlaylistManager";
 import { buildReadingPath } from "./ReadingUrlPath";
 import { buildSharedPagePath, parseRecordLocator } from "./SharedPagePath";
@@ -93,6 +94,11 @@ export interface ShowcaseManager {
    * so the page leaves it out rather than link somewhere that fails.
    */
   readonly playlist: ReadonlySignal<Playlist | null>;
+  /**
+   * The contact's profile picture, once read. Null while it's read, and when
+   * they have none or it can't be read, so the page shows their initials.
+   */
+  readonly contactPicture: ReadonlySignal<string | null>;
   /** Set while the sample is being removed. */
   readonly isRemoving: ReadonlySignal<boolean>;
   /**
@@ -119,6 +125,7 @@ export function createShowcaseManager(deps: {
 }): ShowcaseManager {
   const showcase = signal<Showcase | null>(null);
   const playlist = signal<Playlist | null>(null);
+  const contactPicture = signal<string | null>(null);
   const status = signal<ShowcaseStatus>("loading");
   const isRemoving = signal(false);
   const removeError = signal<{ message: string | null } | null>(null);
@@ -132,9 +139,17 @@ export function createShowcaseManager(deps: {
       }
       showcase.value = found;
       status.value = "ready";
-      if (found.playlist) {
-        playlist.value = await readPlaylist(found.playlist);
-      }
+      const contactUserId = found.contact?.userId;
+      await Promise.all([
+        found.playlist &&
+          readPlaylist(found.playlist).then((read) => {
+            playlist.value = read;
+          }),
+        contactUserId &&
+          readPicture(contactUserId).then((read) => {
+            contactPicture.value = read;
+          }),
+      ]);
     } catch (error) {
       if (
         error instanceof ContentLibraryError &&
@@ -168,6 +183,19 @@ export function createShowcaseManager(deps: {
     return null;
   };
 
+  const readPicture = async (userId: string): Promise<string | null> => {
+    try {
+      const result = await deps.getData(userId, "profile");
+      const parsed = result.success
+        ? userProfileSchema.safeParse(result.data)
+        : null;
+      return (parsed?.success && parsed.data.pictureUrl) || null;
+    } catch (error) {
+      console.warn(`Couldn't read the showcase contact's profile.`, error);
+      return null;
+    }
+  };
+
   const remove = async () => {
     removeError.value = null;
     isRemoving.value = true;
@@ -192,6 +220,7 @@ export function createShowcaseManager(deps: {
     showcase,
     status,
     playlist,
+    contactPicture,
     isRemoving,
     removeError,
     load,

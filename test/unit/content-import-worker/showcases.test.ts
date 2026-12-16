@@ -229,6 +229,19 @@ describe("showcase pages", () => {
     expect(unnamed.status).toBe(400);
   });
 
+  it("keeps the contact's account, so the page can show their picture", async () => {
+    const { worker, craigKey } = await registered();
+    const { token } = (
+      await create(worker, craigKey, {
+        contact: { name: "Craig", email: null, userId: "user_craig" },
+      })
+    ).body;
+
+    expect(
+      (await call(worker, "GET", `/showcases/${token}`)).body.contact
+    ).toEqual({ name: "Craig", email: null, userId: "user_craig" });
+  });
+
   it("says when the sample was claimed, and then can't be changed or removed from the page", async () => {
     const { casualos, worker, craigKey } = await registered();
     const { token } = (await create(worker, craigKey)).body;

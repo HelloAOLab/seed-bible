@@ -503,6 +503,8 @@ export const showcasePlaylistSchema = z
 export const showcaseContactSchema = z.object({
   name: z.string().min(1).max(100),
   email: z.string().min(3).max(320).nullable(),
+  /** Their Seed Bible account, whose profile picture the page shows. */
+  userId: z.string().min(1).max(200).nullable().default(null),
 });
 
 export type ShowcaseContact = z.infer<typeof showcaseContactSchema>;

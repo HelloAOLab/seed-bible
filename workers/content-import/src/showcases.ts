@@ -31,6 +31,7 @@ interface ShowcaseRow {
   note: string | null;
   contact_name: string | null;
   contact_email: string | null;
+  contact_user_id: string | null;
   passage: string | null;
   playlist: string | null;
   created_by: string;
@@ -58,7 +59,11 @@ function toShowcase(row: ShowcaseRow, sample: SampleRow | null): Showcase {
     preparedFor: row.prepared_for,
     note: row.note,
     contact: row.contact_name
-      ? { name: row.contact_name, email: row.contact_email }
+      ? {
+          name: row.contact_name,
+          email: row.contact_email,
+          userId: row.contact_user_id,
+        }
       : null,
     passage: passage?.success ? passage.data : null,
     playlist: row.playlist,
@@ -114,6 +119,7 @@ function columnsFor(fields: ShowcaseFields): Record<string, string | null> {
   if (fields.contact !== undefined) {
     columns.contact_name = fields.contact?.name.trim() || null;
     columns.contact_email = fields.contact?.email?.trim() || null;
+    columns.contact_user_id = fields.contact?.userId || null;
   }
   if (fields.passage !== undefined) {
     columns.passage = fields.passage ? JSON.stringify(fields.passage) : null;
@@ -156,6 +162,7 @@ export async function createShowcase(
     note: null,
     contact_name: null,
     contact_email: null,
+    contact_user_id: null,
     passage: null,
     playlist: null,
     ...columnsFor(parsed.data),
@@ -163,9 +170,9 @@ export async function createShowcase(
   const token = newToken();
   await env.DB.prepare(
     `INSERT INTO showcases (token, studio_id, branding_id, prepared_for, note,
-       contact_name, contact_email, passage, playlist, created_by, created_at,
-       updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       contact_name, contact_email, contact_user_id, passage, playlist,
+       created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       token,
@@ -175,6 +182,7 @@ export async function createShowcase(
       columns.note,
       columns.contact_name,
       columns.contact_email,
+      columns.contact_user_id,
       columns.passage,
       columns.playlist,
       caller.userId,

@@ -267,7 +267,16 @@ export class FakeRecordsServer {
         };
       }
       case "getData": {
-        const item = this.records.get(input.recordName)?.get(input.address);
+        const record = this.records.get(input.recordName);
+        // As the real server: a record nobody has written to doesn't exist.
+        if (!record) {
+          return {
+            success: false,
+            errorCode: "record_not_found",
+            errorMessage: "The record was not found.",
+          };
+        }
+        const item = record.get(input.address);
         if (!item) {
           return {
             success: false,

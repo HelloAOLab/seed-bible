@@ -211,6 +211,39 @@ describe("ShowcasePage", () => {
     );
   });
 
+  it("signs the note with the contact's profile picture", async () => {
+    const contact = { name: "Craig Anders", email: null, userId: "user_craig" };
+    await show(
+      createState(() => Response.json(showcaseBody({ contact })), {
+        records: {
+          "user_craig/profile": {
+            name: "Craig",
+            pictureUrl: "https://cdn.test/craig.jpg",
+          },
+        },
+      })
+    );
+
+    const signature = container.querySelector(".sb-showcase-note figcaption")!;
+    expect(signature.textContent).toBe("Craig Anders");
+    expect(signature.querySelector("img")?.getAttribute("src")).toBe(
+      "https://cdn.test/craig.jpg"
+    );
+  });
+
+  it("shows the contact's initials when their profile has no picture", async () => {
+    const contact = { name: "Craig Anders", email: null, userId: "user_craig" };
+    await show(
+      createState(() => Response.json(showcaseBody({ contact })), {
+        records: { "user_craig/profile": { name: "Craig" } },
+      })
+    );
+
+    const signature = container.querySelector(".sb-showcase-note figcaption")!;
+    expect(signature.querySelector("img")).toBeNull();
+    expect(signature.textContent).toBe("CACraig Anders");
+  });
+
   it("doesn't say Bible twice for a branding named as one", async () => {
     await show(createState());
     expect(container.querySelector("h1")?.textContent).toBe(

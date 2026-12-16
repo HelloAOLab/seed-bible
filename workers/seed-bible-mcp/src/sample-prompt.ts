@@ -51,7 +51,7 @@ Work through these steps in order.
    - look at the light and dark logos against their themes and confirm each reads clearly
    - give any unmatched items passages with updateContent(), or delete them
 
-6. Make its showcase page with createBrandingShowcase(), the page the user sends the ministry. Open its reader at a passage from one of the strongest chapters. Ask the user for a short note to the ministry and the name (and, if they want, the email address) to sign it with; offer to draft the note, but don't add one they haven't agreed to. If the user has a published Seed Bible playlist of the ministry's current series, pass its link as playlist so the page features it; playlists are made in Seed Bible, not with these tools.
+6. Make its showcase page with createBrandingShowcase(), the page the user sends the ministry. Open its reader at a passage from one of the strongest chapters. Ask the user for a short note to the ministry and the name (and, if they want, the email address) to sign it with, and pass their user ID from getSeedBibleAccount as contactUserId so their profile picture appears beside the note; offer to draft the note, but don't add one they haven't agreed to. If the user has a published Seed Bible playlist of the ministry's current series, pass its link as playlist so the page features it; playlists are made in Seed Bible, not with these tools.
 
 7. Report to the user:
    - the showcase page's link, which is what they send the ministry

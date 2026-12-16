@@ -237,6 +237,91 @@ describe("updateBrandingShowcase", () => {
   });
 });
 
+describe("contact's picture", () => {
+  function putProfile(userId: string, profile: Record<string, unknown>) {
+    records.put(userId, "profile", profile, ["publicRead"]);
+  }
+
+  it("signs the note with the account's profile name when only its ID is given", async () => {
+    putProfile(USER, {
+      name: "Craig Anders",
+      pictureUrl: "https://cdn.test/craig.jpg",
+    });
+    const sample = await createSample();
+
+    const created = await call("createBrandingShowcase", {
+      brandingId: sample.id,
+      note: "Hi Pastor Dan.",
+      contactUserId: USER,
+    });
+
+    expect(created.contact).toEqual({
+      name: "Craig Anders",
+      email: null,
+      userId: USER,
+    });
+    expect(importer.showcases.get(sample.studioId)!.contact).toEqual({
+      name: "Craig Anders",
+      email: null,
+      userId: USER,
+    });
+  });
+
+  it("keeps the name it was given, and takes the picture off with null", async () => {
+    putProfile(USER, { name: "Craig Anders" });
+    const sample = await createSample();
+    await call("createBrandingShowcase", {
+      brandingId: sample.id,
+      contactName: "Craig",
+      contactUserId: USER,
+    });
+
+    const updated = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      contactUserId: null,
+    });
+    expect(updated.contact).toEqual({
+      name: "Craig",
+      email: null,
+      userId: null,
+    });
+
+    await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      contactUserId: USER,
+    });
+    const removed = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      contactName: null,
+    });
+    expect(removed.contact).toBeNull();
+  });
+
+  it("refuses an ID no account has, and an account with no name to sign with", async () => {
+    const sample = await createSample();
+
+    expect(
+      (
+        await call("createBrandingShowcase", {
+          brandingId: sample.id,
+          contactUserId: "user_nobody",
+        })
+      ).error
+    ).toMatch(/No Seed Bible account has the ID "user_nobody"/);
+
+    records.put(USER, "something", {}, []);
+    expect(
+      (
+        await call("createBrandingShowcase", {
+          brandingId: sample.id,
+          contactUserId: USER,
+        })
+      ).error
+    ).toMatch(/no name to sign the note with/);
+    expect(importer.showcases.has(sample.studioId)).toBe(false);
+  });
+});
+
 describe("featured playlist", () => {
   const PLAYLIST_RECORD = "user.craig";
 

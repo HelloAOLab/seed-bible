@@ -143,6 +143,32 @@ async function featuredPlaylist(
   return locator;
 }
 
+/**
+ * The name on the profile of the account `userId` names, once it's known to
+ * be a real account; null when they haven't set a name or profile.
+ */
+async function contactProfileName(
+  client: RecordsClient,
+  userId: string
+): Promise<string | null> {
+  const result = await client.getData(userId, "profile");
+  if (!result.success) {
+    if (result.errorCode === "data_not_found") {
+      return null;
+    }
+    if (result.errorCode === "record_not_found") {
+      throw new BrandingEditError(
+        `No Seed Bible account has the ID "${userId}". getSeedBibleAccount gives the signed-in user’s.`
+      );
+    }
+    fail(result, "read the contact’s profile");
+  }
+  const profile = z
+    .object({ name: z.string().optional() })
+    .safeParse(result.data);
+  return (profile.success && profile.data.name?.trim()) || null;
+}
+
 /** A featured playlist's page, opened in the sample's branding. */
 function playlistLink(locator: string, located: LocatedCustomization): string {
   const branding = new URL(
@@ -171,7 +197,14 @@ const showcaseOutputSchema = {
   preparedFor: z.string(),
   note: z.string().nullable(),
   contact: z
-    .object({ name: z.string(), email: z.string().nullable() })
+    .object({
+      name: z.string(),
+      email: z.string().nullable(),
+      userId: z
+        .string()
+        .nullable()
+        .describe("Whose profile picture the page shows beside the note."),
+    })
     .nullable(),
   passage: z.string().nullable().describe("The passage its reader opens at."),
   playlistLink: z
@@ -232,6 +265,15 @@ const showcaseInput = {
     .describe(
       "The contact’s email address, shown on the page as a link. Only one the user gave you for this. null removes it."
     ),
+  contactUserId: z
+    .string()
+    .min(1)
+    .max(200)
+    .nullable()
+    .optional()
+    .describe(
+      "The contact’s Seed Bible user ID, so the page shows their profile picture (or their initials) beside the note, as it is when someone visits. Usually the user’s own, from getSeedBibleAccount. Without contactName, the note is signed with their profile’s name. null removes the picture."
+    ),
   passage: z
     .string()
     .min(1)
@@ -256,6 +298,7 @@ type ShowcaseInput = {
   note?: string | null;
   contactName?: string | null;
   contactEmail?: string | null;
+  contactUserId?: string | null;
   passage?: string | null;
   playlist?: string | null;
 };
@@ -270,21 +313,36 @@ async function fieldsFrom(
   if (input.note !== undefined) {
     fields.note = input.note;
   }
-  if (input.contactName !== undefined || input.contactEmail !== undefined) {
-    const name =
-      input.contactName === undefined
-        ? (current?.contact?.name ?? null)
-        : input.contactName;
+  if (input.contactName === null) {
+    fields.contact = null;
+  } else if (
+    input.contactName !== undefined ||
+    input.contactEmail !== undefined ||
+    input.contactUserId !== undefined
+  ) {
     const email =
       input.contactEmail === undefined
         ? (current?.contact?.email ?? null)
         : input.contactEmail;
-    if (!name && email) {
+    const userId =
+      input.contactUserId === undefined
+        ? (current?.contact?.userId ?? null)
+        : input.contactUserId;
+    const profileName = input.contactUserId
+      ? await contactProfileName(client, input.contactUserId)
+      : null;
+    const name =
+      input.contactName === undefined
+        ? (current?.contact?.name ?? profileName)
+        : input.contactName;
+    if (!name && (email || userId)) {
       throw new BrandingEditError(
-        "A contact email needs a contactName to go with it."
+        userId
+          ? "That account’s profile has no name to sign the note with. Pass contactName too."
+          : "A contact email needs a contactName to go with it."
       );
     }
-    fields.contact = name ? { name, email } : null;
+    fields.contact = name ? { name, email, userId } : null;
   }
   if (input.passage !== undefined) {
     fields.passage =
@@ -380,6 +438,7 @@ export function registerShowcaseTools(
           note: input.note,
           contactName: input.contactName,
           contactEmail: input.contactEmail,
+          contactUserId: input.contactUserId,
           passage: input.passage,
           playlist: input.playlist,
         };
@@ -397,7 +456,8 @@ export function registerShowcaseTools(
         }
         const current =
           changes.contactName !== undefined ||
-          changes.contactEmail !== undefined
+          changes.contactEmail !== undefined ||
+          changes.contactUserId !== undefined
             ? await client.getStudioShowcase(sessionKey, located.recordName)
             : null;
         const showcase = await client.updateShowcase(

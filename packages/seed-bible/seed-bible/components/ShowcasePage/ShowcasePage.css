@@ -74,6 +74,18 @@
   white-space: pre-line;
 }
 
+.sb-showcase-note-signature {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+.sb-showcase-note-avatar {
+  --sb-profile-avatar-size: 3rem;
+  --sb-profile-avatar-font-size: var(--sb-font-size-18);
+}
+
 .sb-showcase-note figcaption {
   margin-top: 0.75rem;
   font-weight: 600;
