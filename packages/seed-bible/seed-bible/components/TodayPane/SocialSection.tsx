@@ -373,17 +373,13 @@ function FeedCard(props: {
           )}
         </Fragment>
       )}
-      {/* Pinned to the top of the screen while the card is on it, so a list
-          longer than the screen still shows it's loading wherever it's
-          scrolled to; late rows land anywhere in the list, not at its foot. */}
+      {/* Above the list, not at its foot: late rows land anywhere in it. */}
       {!props.ready && props.items.length > 0 && (
-        <div className="sb-today-feed-loading-anchor">
-          <LoadingStatus className="sb-today-feed-loading">
-            {t("feed-loading-more", {
-              defaultValue: "Loading more activity…",
-            })}
-          </LoadingStatus>
-        </div>
+        <LoadingStatus size="pill" className="sb-today-feed-loading">
+          {t("feed-loading-more", {
+            defaultValue: "Loading more activity…",
+          })}
+        </LoadingStatus>
       )}
       {props.items.length > 0 ? (
         <ul className="sb-today-feed-list">

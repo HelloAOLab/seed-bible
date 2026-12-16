@@ -49,7 +49,7 @@ import {
 import { MaterialIcon, SeedBibleIcon } from "../icons";
 import { SearchBar } from "../SearchBar/SearchBar";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
-import { Spinner } from "../Spinner/Spinner";
+import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import { ReadingPlanOptionsMenu } from "../ReadingPlansPane/ReadingPlanOptionsMenu";
 import { useI18n, type I18nHook } from "../../i18n";
 import {
@@ -1079,12 +1079,11 @@ export function YourContentPane(props: YourContentScreenProps) {
         stillSearching ||
         bookmarksPending ||
         extensionsPending ? (
-          <p className="sb-content-status sb-content-status--loading">
-            <Spinner />
+          <LoadingStatus size="pill" className="sb-content-loading">
             {t("loading-your-content", {
               defaultValue: "Gathering your content…",
             })}
-          </p>
+          </LoadingStatus>
         ) : null}
 
         {status === "error" ? (

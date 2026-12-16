@@ -971,29 +971,6 @@
   --sb-empty-state-color: var(--sb-today-muted-font-color);
 }
 
-/* Sticky within the card, so it rides over the rows while the card is
-   scrolled through and leaves with it. In the flow when the card's top is on
-   screen, so at rest it sits above the first row rather than over it. */
-.sb-today-container .sb-today-feed-loading-anchor {
-  position: sticky;
-  top: 0.75rem;
-  /* stylelint-disable-next-line seed-bible/use-design-tokens -- orders the pill over the rows inside this card only */
-  z-index: 1;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-
-.sb-today-container .sb-today-feed-loading {
-  --sb-loading-status-color: var(--sb-today-muted-font-color);
-  --sb-loading-status-font-size: var(--sb-font-size-13);
-  --sb-loading-status-padding: 0.375rem 0.875rem;
-  background-color: var(--sb-reader-background);
-  border: solid 1px var(--sb-divider-color);
-  border-radius: var(--sb-radius-full);
-  box-shadow: var(--sb-shadow-raised);
-}
-
 .sb-today-container .sb-today-feed-skeleton {
   display: flex;
   flex-direction: column;
