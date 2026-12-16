@@ -38,6 +38,7 @@ import { ContentLibraryError } from "../../../packages/seed-bible/seed-bible/man
 import {
   EXTENSION_MODES,
   applyExtensionsEdit,
+  fetchLinksOfferingNewIds,
   describeExtensions,
   fetchExtensionSet,
   type LinkedExtension,
@@ -834,6 +835,12 @@ export function registerBrandingTools(
             );
           }
         }
+        await fetchLinksOfferingNewIds(
+          await service.get(brandingId),
+          extensions,
+          fetched,
+          options.fetchImpl
+        );
         const located = await service.update(brandingId, (c) =>
           applyExtensionsEdit(
             c,
