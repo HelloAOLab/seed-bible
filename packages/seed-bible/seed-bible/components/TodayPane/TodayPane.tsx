@@ -34,7 +34,8 @@ import {
 import "./TodayPane.css";
 
 import { memo } from "preact/compat";
-import { useLayoutEffect } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
+import { useTodayScrollMemory } from "./useTodayScrollMemory";
 import { useSignal } from "@preact/signals";
 
 /**
@@ -64,6 +65,8 @@ export interface TodayScreenProps {
   customizationPending: ReadonlySignal<boolean>;
   /** Opens a passage in the reader and leaves Today. */
   onOpenPassage: (target: TodayPassageTarget) => void;
+  /** Opens someone's profile card over Today. */
+  onOpenProfile: (userId: string) => void;
   /** Opens the book selector over the reader. */
   onOpenBookSelector: () => void;
   /** Closes Today and starts the onboarding tour. */
@@ -109,10 +112,13 @@ function TodayContainer(props: TodayScreenProps) {
   }, []);
   const showWelcome =
     !mounted.value || props.today.readingHistory.value.status === "empty";
+  const scroller = useRef<HTMLDivElement>(null);
+  useTodayScrollMemory(scroller, props.today);
 
   return (
     <div className="sb-today-pane">
       <div
+        ref={scroller}
         className="sb-today-container"
         style={{ alignItems: showWelcome ? "safe center" : "flex-start" }}
       >
@@ -328,6 +334,7 @@ export function PersonalTodaySectionView(props: {
             login={screen.login}
             theme={screen.theme}
             onOpenPassage={screen.onOpenPassage}
+            onOpenProfile={screen.onOpenProfile}
           />
         </>
       );
