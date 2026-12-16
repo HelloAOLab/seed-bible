@@ -73,6 +73,21 @@ const ACCOUNT_TOOLS: { name: string; description: string }[] = [
     description: "Replaces a navigation icon with your own SVG.",
   },
   {
+    name: "updateCustomBrandingAbout",
+    description:
+      "Fills in the website and the About card readers see when they tap the logo.",
+  },
+  {
+    name: "listAvailableExtensions",
+    description:
+      "Lists the extensions a branding can offer, and how it offers each one.",
+  },
+  {
+    name: "setCustomBrandingExtensions",
+    description:
+      "Makes each extension available, auto-installed or hidden, and adds or removes extension links.",
+  },
+  {
     name: "getThemeOptions",
     description: "Lists the colors, fonts and highlights a theme can set.",
   },

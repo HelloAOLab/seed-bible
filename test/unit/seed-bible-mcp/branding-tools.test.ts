@@ -547,11 +547,14 @@ describe("extension tools", () => {
     ],
   };
 
+  /** Serves the set at SET_URL: `body`, or what `body()` gives at each request. */
   async function connectWithSet(body: unknown = extensionSet) {
     await client.close();
     await connect(async (input, init) => {
       const url = String(input instanceof Request ? input.url : input);
-      if (url === SET_URL) return Response.json(body);
+      if (url === SET_URL) {
+        return Response.json(typeof body === "function" ? body() : body);
+      }
       return records.fetch(input, init);
     });
   }
@@ -668,6 +671,110 @@ describe("extension tools", () => {
       ext_audioReader: "auto-installed",
     });
     expect(removed.extensions.some((e: any) => e.id === LINKED_ID)).toBe(false);
+  });
+
+  function entry(id: string, extra: Record<string, unknown> = {}) {
+    return {
+      url: `${id}/index.js`,
+      meta: {
+        id,
+        translations: { en: { title: id, description: `About ${id}.` } },
+        ...extra,
+      },
+    };
+  }
+
+  it("refuses a set the app would ignore, naming the extension that breaks it", async () => {
+    const before = structuredClone(records.get(USER, "c_own"));
+
+    for (const broken of [
+      entry("bad-autoinstall", { autoinstall: "yes" }),
+      entry("bad-dependencies", { dependencies: "word-study" }),
+    ]) {
+      await connectWithSet({
+        id: "grace-set",
+        extensions: [entry("fine"), broken],
+      });
+      const result = await callTool("setCustomBrandingExtensions", {
+        brandingId: "c_own",
+        extensions: [{ url: SET_URL, mode: "auto" }],
+      });
+      expect(result.error).toContain(`("${broken.meta.id}")`);
+      expect(result.error).toMatch(/ignores the whole set/);
+    }
+    expect(records.get(USER, "c_own")).toEqual(before);
+  });
+
+  it("leaves out an extension whose bundle address can't be read, as the app does", async () => {
+    await connectWithSet({
+      id: "grace-set",
+      extensions: [{ ...entry("broken"), url: "http://[bad" }, entry("fine")],
+    });
+
+    const result = await callStructured("setCustomBrandingExtensions", {
+      brandingId: "c_own",
+      extensions: [{ url: SET_URL }],
+    });
+
+    const fromLink = result.extensions.filter((e: any) => !e.builtIn);
+    expect(fromLink.map((e: any) => e.name)).toEqual(["fine"]);
+    expect((records.get(USER, "c_own") as any).extensionSets).toEqual([
+      { url: SET_URL, extensionIds: [fromLink[0].id] },
+    ]);
+  });
+
+  it("sets an extension its link gained after it was added", async () => {
+    let body: unknown = extensionSet;
+    await connectWithSet(() => body);
+    await callTool("setCustomBrandingExtensions", {
+      brandingId: "c_own",
+      extensions: [{ url: SET_URL }],
+    });
+    body = {
+      ...extensionSet,
+      extensions: [...extensionSet.extensions, entry("sermon-notes")],
+    };
+    const listed = await callStructured("listAvailableExtensions", {
+      brandingId: "c_own",
+    });
+    const added = listed.extensions.find((e: any) => e.name === "sermon-notes");
+    expect(added).toMatchObject({ link: SET_URL, mode: "available" });
+
+    const result = await callStructured("setCustomBrandingExtensions", {
+      brandingId: "c_own",
+      extensions: [{ id: added.id, mode: "auto" }],
+    });
+
+    expect(result.extensions).toContainEqual(
+      expect.objectContaining({ id: added.id, mode: "auto" })
+    );
+    const saved = records.get(USER, "c_own") as any;
+    expect(saved.extensionSets).toEqual([
+      { url: SET_URL, extensionIds: [LINKED_ID, added.id] },
+    ]);
+    expect(saved.extensionSettings[added.id]).toBe("auto-installed");
+  });
+
+  it("stops a branding at 20 extension links", async () => {
+    await connectWithSet();
+    const full = Array.from({ length: 20 }, (_, i) => ({
+      url: `https://ext.example/other/${i}.json`,
+      extensionIds: [],
+    }));
+    records.put(
+      USER,
+      "c_own",
+      { ...(records.get(USER, "c_own") as any), extensionSets: full },
+      [CUSTOMIZATION_MARKER]
+    );
+
+    const result = await callTool("setCustomBrandingExtensions", {
+      brandingId: "c_own",
+      extensions: [{ url: SET_URL }],
+    });
+
+    expect(result.error).toMatch(/at most 20 extension links/);
+    expect((records.get(USER, "c_own") as any).extensionSets).toEqual(full);
   });
 
   it("refuses links that aren’t public extension sets, and saves nothing", async () => {
