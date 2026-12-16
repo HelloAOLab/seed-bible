@@ -516,6 +516,9 @@ describe("DiscoverPopup", () => {
     });
 
     it("goes back to the playlist editor, draft and all, when Discover opened over it closes", async () => {
+      // Where the editor was opened. Closing the editor would put the reader
+      // back here, away from the passage the editor shows.
+      startOn("/en/AAB/romans/5");
       const state = await phoneState();
       await act(async () => {
         state.playlists.editPlaylist({
@@ -527,9 +530,12 @@ describe("DiscoverPopup", () => {
         });
       });
       expect(state.app.isCompactPlaylistEditor.value).toBe(true);
+      const editorPath = window.location.pathname;
 
       act(() => state.app.toggleDiscoverSearch());
       expect(state.discover.view.value).toBe("discover");
+      // Still under Discover, not closed back to where it opened from.
+      expect(window.location.pathname).toBe(editorPath);
 
       act(() => {
         state.panes.closePane(DISCOVER_PANE_ID, "user");
@@ -537,6 +543,8 @@ describe("DiscoverPopup", () => {
 
       expect(state.playlists.view.value).toBe("create_playlist");
       expect(state.playlists.editingPlaylist.value?.id).toBe("p");
+      expect(window.location.pathname).toBe(editorPath);
+      expect(editorPath).not.toBe("/en/AAB/romans/5");
     });
   });
 

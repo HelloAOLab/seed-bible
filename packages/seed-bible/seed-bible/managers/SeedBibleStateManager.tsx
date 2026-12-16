@@ -4154,17 +4154,13 @@ export function createSeedBibleState(
   };
   // The phone playlist editor isn't a pane, so Discover opened from it takes
   // its place; closing Discover brings the editor back (its draft is kept).
-  let discoverReturnView: DiscoverView = null;
   effect(() => {
     if (playlists.view.value !== "discover") {
-      discoverReturnView = null;
+      playlists.editorBehindDiscover.value = false;
     }
   });
-  const viewAfterDiscover = () => {
-    const next = discoverReturnView;
-    discoverReturnView = null;
-    return next;
-  };
+  const viewAfterDiscover = (): DiscoverView =>
+    playlists.editorBehindDiscover.peek() ? "create_playlist" : null;
 
   // On a phone, Discover fills the screen, so it gets a history entry of its
   // own (`?discover=open`): Back closes it rather than leaving the page under
@@ -4223,7 +4219,7 @@ export function createSeedBibleState(
       const current = playlists.view.peek();
       batch(() => {
         if (current === "create_playlist" && isCompactPlaylistEditor.peek()) {
-          discoverReturnView = current;
+          playlists.editorBehindDiscover.value = true;
         }
         discover.focusSearch.value = true;
         playlists.view.value = "discover";
