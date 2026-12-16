@@ -54,6 +54,7 @@ import {
   type ThemeFontFamilyKey,
 } from "../../managers/ThemeManager";
 import type { TutorialStep } from "../../managers/TutorialManager";
+import { isUnavailableOnCustomDomain } from "../../managers/FreeUseBibleAPI";
 import { i18n } from "../../i18n";
 import { useI18n, type I18nHook } from "../../i18n/I18nManager";
 import { MaterialIcon, SeedBibleIcon, TodayIcon } from "../icons";
@@ -96,6 +97,10 @@ import {
   CustomizationPeopleView,
   studioRoleLabel,
 } from "./CustomizationPeopleView";
+import {
+  CustomizationDomainView,
+  canSetUpCustomDomain,
+} from "./CustomizationDomainView";
 import { CustomizationAnalyticsView } from "./CustomizationAnalyticsView";
 import { CustomizationAboutFields } from "./CustomizationAboutFields";
 import { TodayLayoutEditor, todayLayoutSummary } from "./TodayLayoutEditor";
@@ -377,8 +382,19 @@ const SECTION_LIST: {
   { section: "extensions", icon: "extension" },
   { section: "content", icon: "video_library" },
   { section: "people", icon: "group" },
+  { section: "domain", icon: "language" },
   { section: "analytics", icon: "bar_chart" },
 ];
+
+/** The sections this viewer gets for this Custom Branding. */
+function sectionsFor(
+  state: SeedBibleState,
+  record: SeedBibleCustomization
+): typeof SECTION_LIST {
+  return SECTION_LIST.filter(
+    (item) => item.section !== "domain" || canSetUpCustomDomain(state, record)
+  );
+}
 
 function sectionLabel(
   t: I18nHook["t"],
@@ -399,6 +415,8 @@ function sectionLabel(
       return t("custom-content-library", { defaultValue: "Content library" });
     case "people":
       return t("customization-people", { defaultValue: "People" });
+    case "domain":
+      return t("customization-domain", { defaultValue: "Domain" });
     case "analytics":
       return t("customization-analytics", { defaultValue: "Analytics" });
   }
@@ -827,7 +845,7 @@ export function CustomizationEditPane(props: { state: SeedBibleState }) {
       mainClassName="sb-cz-editor-main"
       nav={
         <>
-          {SECTION_LIST.map((item) => (
+          {sectionsFor(state, record).map((item) => (
             <SectionNavItem
               key={item.section}
               icon={item.icon}
@@ -909,6 +927,8 @@ function CustomizationSectionView(props: {
       );
     case "people":
       return <CustomizationPeopleView state={state} />;
+    case "domain":
+      return <CustomizationDomainView state={state} />;
     case "analytics":
       return <CustomizationAnalyticsView state={state} />;
   }
@@ -969,6 +989,11 @@ function CustomizationSectionList(props: {
       : t("customization-people-row-hint-private", {
           defaultValue: "Only you can edit this",
         }),
+    domain: record.customDomain
+      ? record.customDomain
+      : t("customization-domain-row-hint", {
+          defaultValue: "Give it its own web address",
+        }),
     analytics: t("customization-analytics-row-hint", {
       defaultValue: "Page views, visitors and time spent",
     }),
@@ -977,7 +1002,7 @@ function CustomizationSectionList(props: {
   return (
     <div className="sb-settings-page sb-cz-page">
       <section className="sb-settings-section sb-cz-body">
-        {SECTION_LIST.map((item) => (
+        {sectionsFor(state, record).map((item) => (
           <button
             key={item.section}
             type="button"
@@ -1072,16 +1097,31 @@ function SaveConflictBanner(props: { state: SeedBibleState }) {
   );
 }
 
-/** The Custom Branding's name, logo and default translation. */
-function CustomizationGeneralView(props: { state: SeedBibleState }) {
-  const { state } = props;
-  const { customizations, bibleData } = state;
+/**
+ * A Custom Branding's default logo, or given a `variant`, that theme's own
+ * logo, which replaces the default one while the theme is on. A theme's
+ * logo is shown on the theme's background, so the author can see whether
+ * it reads well there.
+ */
+function CustomizationLogoField(props: {
+  state: SeedBibleState;
+  variant?: CustomizationThemeVariant;
+}) {
+  const { state, variant } = props;
+  const { customizations } = state;
   const { t } = useI18n();
-  const isUploadingLogo = useSignal(false);
-
+  const isUploading = useSignal(false);
   const record = customizations.editingCustomization.value;
+  if (!record) {
+    return null;
+  }
+  const logoUrl = variant ? variant.logoUrl : record.logoUrl;
+  const label = t("logo", { defaultValue: "Logo" });
+  const backdrop = variant
+    ? customizations.resolveEditingVariantTheme(variant).variables.background
+    : undefined;
 
-  const handleUploadLogo = () => {
+  const handleUpload = () => {
     const modalId = state.modals.openModal({
       title: { key: "upload-logo", defaultValue: "Upload logo" },
       content: () => (
@@ -1103,14 +1143,14 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
           <LogoCropModalContent
             onClose={() => state.modals.closeModal(modalId)}
             onUpload={async (file) => {
-              isUploadingLogo.value = true;
+              isUploading.value = true;
               try {
-                await customizations.uploadLogo(file);
+                await customizations.uploadLogo(file, variant?.id);
               } catch (error) {
                 console.error("Failed to upload logo.", error);
                 throw error;
               } finally {
-                isUploadingLogo.value = false;
+                isUploading.value = false;
               }
             }}
           />
@@ -1118,6 +1158,77 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
       ),
     });
   };
+
+  return (
+    <div
+      className="sb-settings-field-row"
+      data-tutorial={variant ? undefined : "customization-logo"}
+    >
+      <span className="sb-field-label">{label}</span>
+      {logoUrl ? (
+        <div className="sb-cz-logo sb-cz-logo-filled">
+          <img
+            className="sb-cz-logo-image"
+            src={logoUrl}
+            alt={label}
+            style={backdrop ? { background: backdrop } : undefined}
+          />
+          <div className="sb-cz-logo-actions">
+            <Button onClick={handleUpload} disabled={isUploading.value}>
+              {t("replace-logo", { defaultValue: "Replace" })}
+            </Button>
+            <Button
+              onClick={() => void customizations.removeEditingLogo(variant?.id)}
+              disabled={isUploading.value}
+            >
+              {variant
+                ? t("use-default-logo", { defaultValue: "Use default logo" })
+                : t("remove-logo", { defaultValue: "Remove logo" })}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="sb-cz-logo"
+          onClick={handleUpload}
+          disabled={isUploading.value}
+        >
+          <span className="sb-cz-logo-icon">
+            <span className="material-symbols-outlined">upload</span>
+          </span>
+          <span className="sb-cz-logo-text">
+            <span className="sb-cz-logo-title">
+              {variant
+                ? t("upload-theme-logo", {
+                    defaultValue: "Use a different logo for this theme",
+                  })
+                : t("upload-a-logo", { defaultValue: "Upload a logo" })}
+            </span>
+            <span className="sb-cz-logo-hint">
+              {variant
+                ? t("upload-theme-logo-hint", {
+                    defaultValue:
+                      "Optional. Without one, this theme shows the logo from General.",
+                  })
+                : t("upload-logo-hint", {
+                    defaultValue: "Square PNG or SVG, at least 256px",
+                  })}
+            </span>
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The Custom Branding's name, default logo and default translation. */
+function CustomizationGeneralView(props: { state: SeedBibleState }) {
+  const { state } = props;
+  const { customizations, bibleData } = state;
+  const { t } = useI18n();
+
+  const record = customizations.editingCustomization.value;
 
   if (!record) {
     return <CustomizationNotFound />;
@@ -1149,58 +1260,7 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
           />
         </div>
 
-        <div
-          className="sb-settings-field-row"
-          data-tutorial="customization-logo"
-        >
-          <span className="sb-field-label">
-            {t("logo", { defaultValue: "Logo" })}
-          </span>
-          {record.logoUrl ? (
-            <div className="sb-cz-logo sb-cz-logo-filled">
-              <img
-                className="sb-cz-logo-image"
-                src={record.logoUrl}
-                alt={t("logo", { defaultValue: "Logo" })}
-              />
-              <div className="sb-cz-logo-actions">
-                <Button
-                  onClick={handleUploadLogo}
-                  disabled={isUploadingLogo.value}
-                >
-                  {t("replace-logo", { defaultValue: "Replace" })}
-                </Button>
-                <Button
-                  onClick={() => void customizations.removeEditingLogo()}
-                  disabled={isUploadingLogo.value}
-                >
-                  {t("remove-logo", { defaultValue: "Remove logo" })}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="sb-cz-logo"
-              onClick={handleUploadLogo}
-              disabled={isUploadingLogo.value}
-            >
-              <span className="sb-cz-logo-icon">
-                <span className="material-symbols-outlined">upload</span>
-              </span>
-              <span className="sb-cz-logo-text">
-                <span className="sb-cz-logo-title">
-                  {t("upload-a-logo", { defaultValue: "Upload a logo" })}
-                </span>
-                <span className="sb-cz-logo-hint">
-                  {t("upload-logo-hint", {
-                    defaultValue: "Square PNG or SVG, at least 256px",
-                  })}
-                </span>
-              </span>
-            </button>
-          )}
-        </div>
+        <CustomizationLogoField state={state} />
 
         <CustomizationWebsiteField
           key={`${record.id}:${customizations.draftReplacedCount.value}`}
@@ -1226,6 +1286,15 @@ function CustomizationGeneralView(props: { state: SeedBibleState }) {
         >
           <DefaultTranslationPickerMenuContent state={state} />
         </ContextMenuWithButton>
+        {record.defaultTranslationId &&
+          isUnavailableOnCustomDomain(record.defaultTranslationId) && (
+            <p className="sb-cz-hint sb-cz-translation-domain-note">
+              {t("customization-translation-not-on-custom-domain-hint", {
+                defaultValue:
+                  "This translation isn't available on a branding's own domain, which reads Bible text from the Free Use Bible API. If this branding has its own domain, choose another translation.",
+              })}
+            </p>
+          )}
 
         <CustomizationAboutFields
           key={`${record.id}:${customizations.draftReplacedCount.value}`}
@@ -2075,6 +2144,15 @@ function DefaultTranslationPickerMenuContent(props: { state: SeedBibleState }) {
           translation?.id ?? null
         );
       }}
+      renderActions={(translation) =>
+        isUnavailableOnCustomDomain(translation.id) ? (
+          <span className="sb-cz-translation-domain-tag">
+            {t("customization-translation-not-on-custom-domain", {
+              defaultValue: "Not on custom domain",
+            })}
+          </span>
+        ) : null
+      }
     />
   );
 }
@@ -2241,6 +2319,8 @@ function CustomizationEditVariantView(props: { state: SeedBibleState }) {
               })}
             </p>
           </div>
+
+          <CustomizationLogoField state={state} variant={variant} />
 
           {CUSTOMIZATION_COLOR_GROUPS.map((group) => (
             <div

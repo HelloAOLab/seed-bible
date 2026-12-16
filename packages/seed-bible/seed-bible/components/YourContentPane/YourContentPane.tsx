@@ -49,9 +49,10 @@ import {
 import { MaterialIcon, SeedBibleIcon } from "../icons";
 import { SearchBar } from "../SearchBar/SearchBar";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
-import { Spinner } from "../Spinner/Spinner";
+import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import { ReadingPlanOptionsMenu } from "../ReadingPlansPane/ReadingPlanOptionsMenu";
 import { useI18n, type I18nHook } from "../../i18n";
+import { useAppConfig } from "../../app/appConfig";
 import {
   AnnotationCard,
   contentFilterLabel,
@@ -66,9 +67,9 @@ import {
   searchAnnotations,
   searchHighlights,
   SectionHeader,
-  useTranslationShortName,
   verseNumbersOf,
 } from "./ContentParts";
+import { useTranslationShortName } from "../useTranslationShortName";
 import { Select } from "../Select/Select";
 import { UserImagesGrid } from "./UserImages";
 import {
@@ -426,7 +427,10 @@ function SavePill(props: {
   const bookNames = state.today.bookNames.value;
   const verse = verseNumbersOf(save.verse)[0];
   const book = bookNames.get(save.bookId) ?? save.bookId;
-  const translation = useTranslationShortName(state, save.translationId);
+  const translation = useTranslationShortName(
+    state.bibleData,
+    save.translationId
+  );
   // The whole range, so two saves that start on the same verse don't look
   // like duplicates.
   const name = `${book} ${save.chapterNumber}${formatSaveVerse(save.verse)}`;
@@ -543,7 +547,10 @@ function BookmarkRow(props: {
 }) {
   const { state, bookmark } = props;
   const { t } = useI18n();
-  const translation = useTranslationShortName(state, bookmark.translationId);
+  const translation = useTranslationShortName(
+    state.bibleData,
+    bookmark.translationId
+  );
 
   return (
     <div className="sb-content-bookmark-row">
@@ -843,6 +850,7 @@ export function YourContentPane(props: YourContentScreenProps) {
   } = state;
   const { t, language } = useI18n();
   const userId = state.login.userId.value;
+  const { customDomain } = useAppConfig();
 
   // Every open refreshes, so a verse highlighted or annotated in the reader
   // since the last visit shows up. It's quiet when content is already
@@ -1262,7 +1270,34 @@ export function YourContentPane(props: YourContentScreenProps) {
                 })}
               </ContextMenuItem>
             ) : null}
-            {userId ? (
+            {/* A Custom Branding's own domain can't make a studio (CasualOS
+                only allows that from Seed Bible's own site), and its accounts
+                are separate anyway, so brandings are made on the main site. */}
+            {customDomain ? (
+              <ContextMenuItem
+                onClick={() => {
+                  window.open(
+                    `${customDomain.mainSiteOrigin}/?content=open`,
+                    "_blank",
+                    "noopener,noreferrer"
+                  );
+                }}
+                aria-label={t("create-custom-branding-on-main-site", {
+                  site: new URL(customDomain.mainSiteOrigin).hostname,
+                  defaultValue: "Custom Branding (opens {{site}})",
+                })}
+              >
+                <MaterialIcon className="sb-context-menu-item-icon">
+                  palette
+                </MaterialIcon>
+                {t("create-custom-branding-menu-item", {
+                  defaultValue: "Custom Branding",
+                })}
+                <MaterialIcon className="sb-content-create-external-icon">
+                  open_in_new
+                </MaterialIcon>
+              </ContextMenuItem>
+            ) : userId ? (
               <ContextMenuItem onClick={props.onCreateCustomization}>
                 <MaterialIcon className="sb-context-menu-item-icon">
                   palette
@@ -1306,12 +1341,11 @@ export function YourContentPane(props: YourContentScreenProps) {
         stillSearching ||
         bookmarksPending ||
         extensionsPending ? (
-          <p className="sb-content-status sb-content-status--loading">
-            <Spinner />
+          <LoadingStatus size="pill" className="sb-content-loading">
             {t("loading-your-content", {
               defaultValue: "Gathering your content…",
             })}
-          </p>
+          </LoadingStatus>
         ) : null}
 
         {status === "error" ? (

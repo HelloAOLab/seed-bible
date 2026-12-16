@@ -15,6 +15,9 @@ export const FATAL_SESSION_ERROR_CODES: readonly string[] = [
   "session_expired",
   "invalid_key",
   "user_is_banned",
+  // The worker's own: a studio's service account can't get a session
+  // (`serviceAccounts.ts`), so its work pauses like an ended sign-in.
+  "service_account_unavailable",
 ];
 
 /** Failures worth retrying: the same call may well work in a moment. */
@@ -44,6 +47,11 @@ export type ProcedureResult =
   | ({ success: true } & Record<string, unknown>)
   | { success: false; errorCode: string; errorMessage?: string };
 
+export interface StudioMember {
+  userId: string;
+  role: "admin" | "member";
+}
+
 export interface LinkPreview {
   title?: string;
   description?: string;
@@ -53,10 +61,37 @@ export interface LinkPreview {
   language?: string;
 }
 
+/** A CasualOS procedure's answer, or an error code for one that isn't one. */
+export async function parseProcedureResponse(
+  response: Response
+): Promise<ProcedureResult> {
+  const json = (await response.json().catch(() => null)) as {
+    success?: unknown;
+    errorCode?: unknown;
+    errorMessage?: unknown;
+  } | null;
+  if (!json || typeof json.success !== "boolean") {
+    return {
+      success: false,
+      errorCode: response.ok ? "invalid_response" : `http_${response.status}`,
+    };
+  }
+  if (!json.success) {
+    return {
+      success: false,
+      errorCode: String(json.errorCode ?? "server_error"),
+      errorMessage:
+        typeof json.errorMessage === "string" ? json.errorMessage : undefined,
+    };
+  }
+  return json as { success: true } & Record<string, unknown>;
+}
+
 /**
  * CasualOS's records API, called the way the SDK's `RecordsClient` does:
  * one `POST {endpoint}/api/v3/callProcedure` per call, as the owner of
- * `sessionKey`. The worker never has access of its own.
+ * `sessionKey`: a person's, or a studio's service account's
+ * (`serviceAccounts.ts`).
  *
  * CasualOS refuses calls that don't come from one of its allowed origins
  * (`invalid_origin`). Browsers send their page's origin themselves; the
@@ -92,26 +127,7 @@ export function createCasualOSClient(
         errorMessage: String(error),
       };
     }
-    const json = (await response.json().catch(() => null)) as {
-      success?: unknown;
-      errorCode?: unknown;
-      errorMessage?: unknown;
-    } | null;
-    if (!json || typeof json.success !== "boolean") {
-      return {
-        success: false,
-        errorCode: response.ok ? "invalid_response" : `http_${response.status}`,
-      };
-    }
-    if (!json.success) {
-      return {
-        success: false,
-        errorCode: String(json.errorCode ?? "server_error"),
-        errorMessage:
-          typeof json.errorMessage === "string" ? json.errorMessage : undefined,
-      };
-    }
-    return json as { success: true } & Record<string, unknown>;
+    return parseProcedureResponse(response);
   };
 
   const asStoreResult = (result: ProcedureResult): StoreResult =>
@@ -175,6 +191,29 @@ export function createCasualOSClient(
     store,
     /** Succeeds only for a live session that belongs to `userId`. */
     getUserInfo: (userId: string) => call("getUserInfo", { userId }),
+    /** Fails with `not_authorized` unless the caller is in the studio. */
+    listStudioMembers: async (
+      studioId: string
+    ): Promise<StudioMember[] | null> => {
+      const result = await call("listStudioMembers", { studioId });
+      return result.success ? ((result.members ?? []) as StudioMember[]) : null;
+    },
+    /** Names of the records the studio owns. Null unless the caller is in it. */
+    listStudioRecords: async (studioId: string): Promise<string[] | null> => {
+      const result = await call("listRecords", { studioId });
+      if (!result.success || !Array.isArray(result.records)) {
+        return null;
+      }
+      return (result.records as { name?: unknown }[]).flatMap((record) =>
+        typeof record.name === "string" ? [record.name] : []
+      );
+    },
+    /** Only a studio admin may. */
+    addStudioMember: (
+      studioId: string,
+      userId: string,
+      role: "admin" | "member"
+    ) => call("addStudioMember", { studioId, addedUserId: userId, role }),
     getLinkPreview: async (url: string): Promise<LinkPreview | null> => {
       const result = await call("getLinkPreview", { url });
       if (!result.success) {

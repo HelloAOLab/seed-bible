@@ -288,6 +288,47 @@ describe("ContextMenu", () => {
     expect(document.activeElement).toBe(button);
   });
 
+  // The menu leaves for <body>, where the menu layer sits under modal
+  // dialogs, so one opened from inside a dialog has to lift itself above it.
+  it("lifts a menu opened inside a modal dialog above the dialog, and only then", () => {
+    const openMenu = (inDialog: boolean) => {
+      const menu = (
+        <ContextMenuWithButton label="Note options">
+          <ContextMenuItem>Edit</ContextMenuItem>
+        </ContextMenuWithButton>
+      );
+      act(() => {
+        render(
+          inDialog ? (
+            <div role="dialog" aria-modal="true">
+              {menu}
+            </div>
+          ) : (
+            menu
+          ),
+          container
+        );
+      });
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            'button[aria-label="Note options"]'
+          )!
+          .click();
+      });
+      return document.body.querySelector('[role="menu"]')!;
+    };
+
+    expect(
+      openMenu(true).classList.contains("sb-context-menu--over-modal")
+    ).toBe(true);
+
+    act(() => render(null, container));
+    expect(
+      openMenu(false).classList.contains("sb-context-menu--over-modal")
+    ).toBe(false);
+  });
+
   it("opens from a button the caller draws, such as a Create pill", () => {
     act(() => {
       render(

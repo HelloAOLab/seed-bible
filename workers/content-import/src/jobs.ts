@@ -6,6 +6,7 @@ import {
   type ImportProgress,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import type { D1Database, D1PreparedStatement } from "./platform";
+import type { ImportCredential } from "./serviceAccounts";
 
 /** How long a claimed link may run before its slot frees itself. */
 export const LEASE_MS = 10 * 60 * 1000;
@@ -34,6 +35,8 @@ export interface JobRow {
   content_record_name: string;
   status: ImportJobStatus;
   session_key_enc: string | null;
+  /** Set when the key is the studio's service account's (`serviceAccounts.ts`). */
+  studio_id: string | null;
   default_author: string | null;
   total: number;
   skipped: number;
@@ -113,15 +116,16 @@ export async function createJob(
     | "site"
     | "capped"
     | "feed_id"
-  > & { feed_id?: string },
+    | "studio_id"
+  > & { feed_id?: string; studio_id?: string | null },
   items: readonly NewImportItem[]
 ): Promise<void> {
   await db
     .prepare(
       `INSERT INTO import_jobs
          (id, user_id, content_record_name, status, session_key_enc, default_author,
-          total, skipped, created_at, updated_at, expires_at, kind, feed_id)
-       VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          total, skipped, created_at, updated_at, expires_at, kind, feed_id, studio_id)
+       VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       job.id,
@@ -135,7 +139,8 @@ export async function createJob(
       job.created_at,
       job.expires_at,
       job.feed_id ? "feed" : "links",
-      job.feed_id ?? null
+      job.feed_id ?? null,
+      job.studio_id ?? null
     )
     .run();
 
@@ -359,8 +364,11 @@ export function gaveUpReason(lastError: string | null | undefined): string {
 
 /**
  * Moves an import between statuses, but only from one of `from`, so two
- * callers racing to end it can't both think they did. `clearKey` erases the
- * stored session key in the same statement.
+ * callers racing to end it can't both think they did. `clearKey` erases who
+ * it runs as (its key, or its studio's account) in the same statement;
+ * `forgetSessionKey` erases only its own key, keeping its studio, so a
+ * paused import can go back to running as the studio's account;
+ * `credential` replaces it.
  */
 export async function setJobStatus(
   db: D1Database,
@@ -368,14 +376,21 @@ export async function setJobStatus(
   from: readonly ImportJobStatus[],
   to: ImportJobStatus,
   now: number,
-  options: { clearKey?: boolean; sessionKeyEnc?: string } = {}
+  options: {
+    clearKey?: boolean;
+    forgetSessionKey?: boolean;
+    credential?: ImportCredential;
+  } = {}
 ): Promise<boolean> {
   const ended = ACTIVE_IMPORT_STATUSES.includes(to) ? null : now;
-  const keySql = options.sessionKeyEnc
-    ? ", session_key_enc = ?"
+  const { credential } = options;
+  const keySql = credential
+    ? ", session_key_enc = ?, studio_id = ?"
     : options.clearKey
-      ? ", session_key_enc = NULL"
-      : "";
+      ? ", session_key_enc = NULL, studio_id = NULL"
+      : options.forgetSessionKey
+        ? ", session_key_enc = NULL"
+        : "";
   const result = await db
     .prepare(
       `UPDATE import_jobs SET status = ?, updated_at = ?, finished_at = ?${keySql}
@@ -385,7 +400,7 @@ export async function setJobStatus(
       to,
       now,
       ended,
-      ...(options.sessionKeyEnc ? [options.sessionKeyEnc] : []),
+      ...(credential ? [credential.sessionKeyEnc, credential.studioId] : []),
       jobId,
       ...from
     )
@@ -406,7 +421,8 @@ export async function finishIfComplete(
   const result = await db
     .prepare(
       `UPDATE import_jobs
-       SET status = 'done', session_key_enc = NULL, updated_at = ?, finished_at = ?
+       SET status = 'done', session_key_enc = NULL, studio_id = NULL,
+           updated_at = ?, finished_at = ?
        WHERE id = ? AND status = 'running'
          AND NOT EXISTS (SELECT 1 FROM import_items
                          WHERE job_id = ? AND state IN ('queued', 'running'))`
@@ -414,6 +430,28 @@ export async function finishIfComplete(
     .bind(now, now, jobId, jobId)
     .run();
   return result.meta.changes === 1;
+}
+
+/**
+ * Running imports with no links left waiting or running, quiet for
+ * {@link STALLED_AFTER_MS}: their last link couldn't get a key to write
+ * the import's summary with, and left finishing it to cleanup.
+ */
+export async function unfinishedJobs(
+  db: D1Database,
+  now: number
+): Promise<string[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT j.id AS id FROM import_jobs j
+       WHERE j.status = 'running'
+         AND MAX(COALESCE(j.active_at, 0), j.updated_at) <= ?
+         AND NOT EXISTS (SELECT 1 FROM import_items i
+                         WHERE i.job_id = j.id AND i.state IN ('queued', 'running'))`
+    )
+    .bind(now - STALLED_AFTER_MS)
+    .all<{ id: string }>();
+  return results.map((row) => row.id);
 }
 
 /**

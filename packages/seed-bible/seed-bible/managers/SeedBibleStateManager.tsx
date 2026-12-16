@@ -184,6 +184,10 @@ import {
 } from "../managers/CustomContentManager";
 import { createContentImportClient } from "../managers/customContent/importClient";
 import {
+  createCustomDomainManager,
+  type CustomDomainManager,
+} from "../managers/CustomDomainManager";
+import {
   createCustomizationsManager,
   CUSTOMIZATION_FONT_FIELDS,
   CUSTOMIZATION_FONT_PRESETS,
@@ -290,6 +294,15 @@ import {
 } from "../managers/NavigationManager";
 import { CasualOSManager } from "./OsManager";
 import { type AppConfig } from "../app/appConfig";
+import {
+  BRANDING_APPLE_TOUCH_ICON_FILE,
+  BRANDING_FAVICON_FILE,
+  currentAppIcons,
+} from "../app/brandingIcons";
+import {
+  getCustomizationFavicons,
+  type CustomizationFavicon,
+} from "../app/customizationLinkOverrides";
 import { LAYOUT_ATTRIBUTE, layoutAttribute } from "../app/layoutAttribute";
 import {
   isMobileViewport,
@@ -324,6 +337,7 @@ import {
 import {
   createDiscoverManager,
   type DiscoverManager,
+  type DiscoverView,
 } from "../managers/DiscoverManager";
 import {
   createBibleReadingExtensionManager,
@@ -542,13 +556,25 @@ export interface AppState {
   siteName: ReadonlySignal<string>;
 
   /**
-   * The active customization's uploaded logo, used as this page's favicon and
-   * its `og:image`/`og:image:alt` social-preview image (see entry-ssr.tsx's
-   * `<link rel="icon">` and meta block). Null when no customization is active
-   * or the active one hasn't uploaded a logo — either way, the page keeps the
-   * defaults already in index.html.
+   * This page's favicon links for the active customization (see
+   * `getCustomizationFavicons`): the logo of its default Light theme for a
+   * device set to light, and of its default Dark theme for one set to dark,
+   * whatever theme the viewer picked in the app. Where a scheme shows the
+   * branding's main logo and it has app icons made from it (see
+   * `app/brandingIcons.ts`), its favicon is the square one made from it.
+   * Null when no customization is active or it has no logo — either way, the
+   * page keeps the defaults already in index.html.
    */
-  customizationLogoUrl: ReadonlySignal<string | null>;
+  customizationFavicons: ReadonlySignal<CustomizationFavicon[] | null>;
+
+  /**
+   * The page's apple-touch-icon (the "Add to Home Screen" icon) for the
+   * active customization, or null to keep index.html's: the logo
+   * `customizationFavicons` gives a light device. Where that's the
+   * branding's main logo and it has app icons made from it (see
+   * `app/brandingIcons.ts`), the square one made for iOS.
+   */
+  customizationAppleTouchIcon: ReadonlySignal<string | null>;
 
   /**
    * The `og:image` this page should advertise instead of index.html's
@@ -599,12 +625,26 @@ export interface AppState {
   isDiscoverOpen: ReadonlySignal<boolean>;
 
   /**
-   * Toggles the Discover panel open/closed.
+   * Toggles Discover open/closed: the popup on desktop (or the playlist
+   * player, while one plays), the Discover pane on mobile.
    */
   openDiscover: () => void;
 
   /** Closes the Discover panel. */
   closeDiscover: () => void;
+
+  /**
+   * Opens Discover to search, with its search box focused: a popup over the
+   * reader on desktop (see DiscoverPopup), the Discover pane, which fills the
+   * screen, on mobile.
+   */
+  openDiscoverSearch: () => void;
+
+  /**
+   * What the toolbar's Discover button does: `openDiscoverSearch`, or closes
+   * Discover again when it's already showing.
+   */
+  toggleDiscoverSearch: () => void;
 
   /**
    * Whether crawlers should be told not to index this page: true only when
@@ -639,6 +679,8 @@ export interface SeedBibleState {
   };
   /** Saved, named "look and feel" color profiles the user can create/activate. */
   customizations: CustomizationsManager;
+  /** Sets up Custom Brandings' own domains (the editor's Domain screen). */
+  customDomains: CustomDomainManager;
   /** Sidebar/settings visibility manager. */
   sidebar: SidebarManager;
   /** Reader tab lifecycle manager. */
@@ -828,6 +870,16 @@ export interface SeedBibleState {
   showCustomizationEditorSection: (
     section: CustomizationEditorSection | null
   ) => void;
+  /**
+   * A content library's playlists and reading plans are made and edited in
+   * the same editors as a person's own. These leave the Custom Branding
+   * editor for them, saving to its library, and come back to the library
+   * once the editor is left.
+   */
+  createLibraryPlaylist: () => void;
+  editLibraryPlaylist: (playlist: Playlist) => void;
+  createLibraryReadingPlan: () => void;
+  editLibraryReadingPlan: (plan: ReadingPlanMetadata) => void;
 
   /** True when the Profile screen is showing. */
   isProfileOpen: ReadonlySignal<boolean>;
@@ -1060,7 +1112,9 @@ export function createSeedBibleState(
   const branding = options.config?.branding;
   const brandingThemes = branding?.whiteLabelThemes;
   const api = new FreeUseBibleAPI(
-    getDefaultAPIEndpoint(navigation.currentUrl.value),
+    getDefaultAPIEndpoint(navigation.currentUrl.value, {
+      onCustomDomain: Boolean(options.config?.customDomain),
+    }),
     options.apiResponseCache
   );
   if (options.apiResponseSnapshot) {
@@ -1075,7 +1129,10 @@ export function createSeedBibleState(
     translationsCache: options.translationsCache,
   });
   const os = CasualOSManager();
-  const login = createLoginManager({ os });
+  const login = createLoginManager({
+    os,
+    onCustomDomain: Boolean(options.config?.customDomain),
+  });
   const modals = createModalManager();
   // Every manager asks through the same prompt, so one sign-in raises one
   // dialog even when the device holds highlights, notes and bookmarks.
@@ -1138,7 +1195,13 @@ export function createSeedBibleState(
     customizationVariantSelections,
     customizationExtensionPreferences,
     options.initialCustomizationSeed,
-    options.revalidateInitialCustomizationSeed
+    options.revalidateInitialCustomizationSeed,
+    options.config?.customDomain ?? null
+  );
+  const customDomains = createCustomDomainManager(
+    os,
+    customizations,
+    options.config?.customDomainTarget ?? null
   );
   // The active Customization's chosen default translation, if any — see
   // `createTabs`'s `activeCustomizationDefaultTranslationId` parameter for how
@@ -1152,7 +1215,11 @@ export function createSeedBibleState(
     undefined
   );
   const chats = createChatsManager(login, i18n, selectedTabTranslationBooks);
-  const sidebar = createSidebar({ navigation, chatsManager: chats });
+  const sidebar = createSidebar({
+    navigation,
+    chatsManager: chats,
+    openSearch: () => openDiscoverSearch(),
+  });
   // Both are read only when a video starts playing, after setup finishes.
   const discover = createDiscoverManager({
     selectedTabId: () => tabs.selectedTabId.peek(),
@@ -1175,6 +1242,15 @@ export function createSeedBibleState(
     discover,
     chats,
     uiLanguage: i18n.language,
+    openSharedPage: (kind, locator, title) =>
+      navigation.push(
+        buildSharedPagePath({
+          kind,
+          language: i18n.language.peek(),
+          locator,
+          title,
+        })
+      ),
     // Set at build time; without it bulk import is off and publishing
     // happens in the browser.
     importService:
@@ -2885,9 +2961,33 @@ export function createSeedBibleState(
     );
   });
 
-  const customizationLogoUrl = computed<string | null>(
-    () => customizations.activeCustomization.value?.logoUrl ?? null
+  /** The logo each device scheme shows, before any app icon stands in for it. */
+  const schemeLogoFavicons = computed(() =>
+    getCustomizationFavicons(customizations.activeSchemeLogoUrls.value)
   );
+
+  /** The square app icon made for `file` from `logoUrl`, if the active customization has one. */
+  const appIconFor = (logoUrl: string, file: string): string | null => {
+    const active = customizations.activeCustomization.value;
+    const icons = active && currentAppIcons(active);
+    return icons && active.logoUrl === logoUrl ? (icons[file] ?? null) : null;
+  };
+
+  const customizationFavicons = computed(() => {
+    const logos = customizations.activeSchemeLogoUrls.value;
+    const iconFor = (logo: string | null) =>
+      logo ? (appIconFor(logo, BRANDING_FAVICON_FILE) ?? logo) : null;
+    return getCustomizationFavicons(
+      logos && { light: iconFor(logos.light), dark: iconFor(logos.dark) }
+    );
+  });
+
+  const customizationAppleTouchIcon = computed(() => {
+    const logo = schemeLogoFavicons.value?.[0]?.href;
+    return logo
+      ? (appIconFor(logo, BRANDING_APPLE_TOUCH_ICON_FILE) ?? logo)
+      : null;
+  });
 
   const socialImage = computed<{ url: string; alt: string } | null>(() => {
     const heroImageUrl = sharedPage.value?.heroImageUrl;
@@ -2898,7 +2998,8 @@ export function createSeedBibleState(
     if (person?.pictureUrl) {
       return { url: person.pictureUrl, alt: person.name };
     }
-    const logoUrl = customizationLogoUrl.value;
+    // The logo as uploaded: a link preview is shown large, not in a square.
+    const logoUrl = schemeLogoFavicons.value?.[0]?.href;
     if (logoUrl) {
       return { url: logoUrl, alt: siteName.value };
     }
@@ -4092,20 +4193,125 @@ export function createSeedBibleState(
 
   const handleOpenDiscover = () => {
     annotations.runAfterLeavingAnnotationEditor(() => {
-      if (!playlists.view.peek()) {
+      if (!isMobile.peek() && !playlists.view.peek()) {
+        if (playlists.playing.peek()) {
+          playlists.view.value = "play_playlist";
+        } else {
+          sidebar.toggleSearchPanel();
+        }
+      } else if (!playlists.view.peek()) {
         playlists.view.value = playlists.playing.peek()
           ? "play_playlist"
           : "discover";
+      } else if (playlists.view.peek() === "discover") {
+        leaveDiscoverView();
       } else {
         playlists.view.value = null;
       }
     });
   };
+  // The phone playlist editor isn't a pane, so Discover opened from it takes
+  // its place; closing Discover brings the editor back (its draft is kept).
+  effect(() => {
+    if (playlists.view.value !== "discover") {
+      playlists.editorBehindDiscover.value = false;
+    }
+  });
+  const viewAfterDiscover = (): DiscoverView =>
+    playlists.editorBehindDiscover.peek() ? "create_playlist" : null;
+
+  // On a phone, Discover fills the screen, so it gets a history entry of its
+  // own (`?discover=open`): Back closes it rather than leaving the page under
+  // it. Closing it any other way replaces that entry instead of adding one, so
+  // a later Back doesn't bring Discover back. On desktop Discover's content is
+  // the popup (`?search=open`), so the parameter is left as the URL has it
+  // there and only read, for a link copied from a phone.
+  const DISCOVER_PARAM = "discover";
+  const leaveDiscoverView = () => {
+    navigation.updateQueryParams({ [DISCOVER_PARAM]: null }, true);
+    playlists.view.value = viewAfterDiscover();
+  };
+  // Before syncing, or the sync would first write the closed state over a
+  // link's parameter.
+  if (
+    navigation.currentUrl.peek().searchParams.get(DISCOVER_PARAM) === "open"
+  ) {
+    playlists.view.value = "discover";
+  }
+  navigation.syncSignalsToUrl({
+    [DISCOVER_PARAM]: {
+      get value() {
+        if (!isMobile.value) {
+          return navigation.currentUrl.value.searchParams.get(DISCOVER_PARAM);
+        }
+        return playlists.view.value === "discover" ? "open" : null;
+      },
+      set value(newValue) {
+        const showing = playlists.view.peek() === "discover";
+        if (newValue === "open" && !showing) {
+          playlists.view.value = "discover";
+        } else if (newValue !== "open" && showing) {
+          playlists.view.value = viewAfterDiscover();
+        }
+      },
+    },
+  });
+
   const handleCloseDiscover = () => {
     annotations.runAfterLeavingAnnotationEditor(() => {
-      playlists.view.value = null;
+      if (playlists.view.peek() === "discover") {
+        leaveDiscoverView();
+      } else {
+        playlists.view.value = null;
+      }
     });
   };
+
+  const openDiscoverSearch = () => {
+    if (!isMobile.peek()) {
+      sidebar.openSearchPanel();
+      return;
+    }
+    sidebar.closeSearchPanel();
+    annotations.runAfterLeavingAnnotationEditor(() => {
+      const current = playlists.view.peek();
+      batch(() => {
+        if (current === "create_playlist" && isCompactPlaylistEditor.peek()) {
+          playlists.editorBehindDiscover.value = true;
+        }
+        discover.focusSearch.value = true;
+        playlists.view.value = "discover";
+      });
+    });
+  };
+  const toggleDiscoverSearch = () => {
+    if (isMobile.peek()) {
+      if (playlists.view.peek() === "discover") {
+        handleCloseDiscover();
+      } else {
+        openDiscoverSearch();
+      }
+    } else if (sidebar.isSearchPanelOpen.peek()) {
+      sidebar.closeSearchPanel();
+    } else {
+      openDiscoverSearch();
+    }
+  };
+
+  // The desktop popup has no place in the mobile layout, so a popup that's
+  // open there (a `?search=open` link, or the window narrowing with it up)
+  // becomes the Discover pane instead.
+  //
+  // The `?search=open` entry is replaced rather than followed by a new one:
+  // Back to it would open the popup again, and so the pane, every time.
+  effect(() => {
+    if (isMobile.value && sidebar.isSearchPanelOpen.value) {
+      untracked(() => {
+        navigation.updateQueryParams({ search: null }, true);
+        openDiscoverSearch();
+      });
+    }
+  });
 
   effect(() => {
     const isPlaying = !!playlists.playing.value;
@@ -4392,14 +4598,107 @@ export function createSeedBibleState(
     navigation,
     discover,
     bibleData: data,
-    annotations,
     defaultLanguage: i18n.defaultLanguage,
     language: i18n.language,
     leaveTodayPage: () => tabs.leaveStaticPage({ push: true }),
     currentReadingState,
+    friendReads,
   });
 
   const noIndex = computed(() => friendLinkPageUrl.value !== null);
+
+  /**
+   * The open Custom Branding's content library, and how to come back to it
+   * from an editor; null when no library is open in the editor.
+   */
+  const libraryReturn = (): {
+    recordName: string;
+    /** The Custom Branding the library belongs to (`recordName.id`). */
+    customizationLocator: string | undefined;
+    reopen: () => void;
+  } | null => {
+    const id = customizationEditorIdSignal.peek();
+    const recordName =
+      customizations.editingCustomization.peek()?.contentRecordName;
+    if (!id || !recordName) {
+      return null;
+    }
+    const back = customizationEditorBackSignal.peek();
+    return {
+      recordName,
+      customizationLocator:
+        customContent.manifest.peek()?.customizationLocator ?? undefined,
+      reopen: () => {
+        openCustomizationEditor(id, back ? { onBack: back } : undefined);
+        showCustomizationEditorSection("content");
+      },
+    };
+  };
+  // The Custom Branding editor fills the screen, and the playlist editor
+  // opens in the Discover pane beside the reader, so it closes first.
+  const createLibraryPlaylist = () => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      closeCustomizationEditor();
+      void playlists.createNewPlaylist(undefined, {
+        onBack: library.reopen,
+        recordName: library.recordName,
+        customizationLocator: library.customizationLocator,
+      });
+    });
+  };
+  const editLibraryPlaylist = (playlist: Playlist) => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      closeCustomizationEditor();
+      playlists.editPlaylist(playlist, { onBack: library.reopen });
+    });
+  };
+  /** Swaps the Custom Branding editor for the reading plans pane. */
+  const openReadingPlansForLibrary = (library: {
+    reopen: () => void;
+  }): boolean => {
+    closeCustomizationEditor();
+    if (!openReadingPlansFromScreen(library.reopen)) {
+      library.reopen();
+      return false;
+    }
+    return true;
+  };
+  const createLibraryReadingPlan = () => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      if (openReadingPlansForLibrary(library)) {
+        openPlanCreate(readingPlans, {
+          fromAnotherScreen: true,
+          recordName: library.recordName,
+          customizationLocator: library.customizationLocator,
+        });
+      }
+    });
+  };
+  const editLibraryReadingPlan = (plan: ReadingPlanMetadata) => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      if (openReadingPlansForLibrary(library)) {
+        void openReadingPlanEditor(readingPlans, plan, {
+          fromAnotherScreen: true,
+        });
+      }
+    });
+  };
 
   const state: SeedBibleState = {
     os,
@@ -4411,6 +4710,7 @@ export function createSeedBibleState(
       googleFontFamiliesToLoad,
     },
     customizations,
+    customDomains,
     sidebar,
     tabs,
     tabsLayout,
@@ -4476,6 +4776,10 @@ export function createSeedBibleState(
     customizationEditorBack,
     openCustomizationEditor,
     showCustomizationEditorSection,
+    createLibraryPlaylist,
+    editLibraryPlaylist,
+    createLibraryReadingPlan,
+    editLibraryReadingPlan,
     isProfileOpen,
     openProfile,
     closeProfile,
@@ -4537,7 +4841,8 @@ export function createSeedBibleState(
       title,
       description,
       siteName,
-      customizationLogoUrl,
+      customizationFavicons,
+      customizationAppleTouchIcon,
       socialImage,
       canonicalUrl,
       socialTitle,
@@ -4549,6 +4854,8 @@ export function createSeedBibleState(
       isDiscoverOpen: playlists.isDiscoverOpen,
       openDiscover: handleOpenDiscover,
       closeDiscover: handleCloseDiscover,
+      openDiscoverSearch,
+      toggleDiscoverSearch,
       noIndex,
     },
   };
@@ -4594,8 +4901,32 @@ export function createSeedBibleState(
   // `panes` — closing the pane below (which mutates `panes`) can't retrigger
   // this effect and re-open the pane mid-update, which would trip preact's
   // "Cycle detected". The pane -> view effect below clears `view` on close.
+  let previousView: DiscoverView = null;
   effect(() => {
     const view = playlists.view.value;
+    const viewBefore = previousView;
+    previousView = view;
+    // On desktop Discover's own content only shows in the popup; the pane is
+    // left for the playlist player and editor. Asking for that content opens
+    // the popup, except when it's what's left after the player or editor
+    // closes, which only means closing them.
+    if (view === "discover" && !isMobile.value) {
+      untracked(() => {
+        batch(() => {
+          navigation.updateQueryParams({ [DISCOVER_PARAM]: null }, true);
+          playlists.view.value = null;
+          panes.closePane(DISCOVER_PANE_ID);
+          if (
+            viewBefore !== "play_playlist" &&
+            viewBefore !== "create_playlist"
+          ) {
+            discover.focusSearch.value = false;
+            sidebar.openSearchPanel();
+          }
+        });
+      });
+      return;
+    }
     if (
       view &&
       !(view === "create_playlist" && isCompactPlaylistEditor.value)
@@ -4611,8 +4942,10 @@ export function createSeedBibleState(
           if (reason !== "user") {
             return;
           }
-          const currentlyPlaying = playlists.playing.value;
-          if (currentlyPlaying) {
+          // On a phone a playlist keeps playing under the reader when Discover
+          // is opened over it, so only closing its own view stops it.
+          const closingPlayer = !isMobile.peek() || view === "play_playlist";
+          if (playlists.playing.peek() && closingPlayer) {
             playlists.stopPlaying();
           }
         },
@@ -4653,7 +4986,11 @@ export function createSeedBibleState(
     const editingOnPhone =
       view === "create_playlist" && isCompactPlaylistEditor.peek();
     if (!paneOpen && view && !editingOnPhone) {
-      playlists.view.value = null;
+      if (view === "discover") {
+        leaveDiscoverView();
+      } else {
+        playlists.view.value = null;
+      }
     }
   });
 
@@ -4708,6 +5045,7 @@ export function createSeedBibleState(
     isMobile,
     bookmarks: bookmarks.bookmarks,
     customization: customizations.activeCustomization,
+    customizationLogoUrl: customizations.activeLogoUrl,
     customizationPending: customizations.activeCustomizationPending,
     onOpenPassage: (target) => openTodayPassage(state, today, target),
     onOpenBookSelector: openTodayBookSelector,
@@ -5597,7 +5935,6 @@ export function createSeedBibleState(
       return;
     }
     const planPage = readingPlans.readingPlanPage.value;
-    let lengthLabel: string;
     let status: string | null = null;
     let actions: SharedPageModalAction[];
     const plan = planPage?.item;
@@ -5614,7 +5951,7 @@ export function createSeedBibleState(
           books.find((book) => book.id === bookId)
         )
       : null;
-    lengthLabel =
+    const lengthLabel =
       minutes != null
         ? `${sessionCount} · ${t("reading-plan-page-minutes-per-session", {
             count: minutes,

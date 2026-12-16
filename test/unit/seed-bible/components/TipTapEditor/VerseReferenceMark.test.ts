@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import VerseReferenceMark from "@packages/seed-bible/seed-bible/components/TipTapEditor/VerseReferenceMark";

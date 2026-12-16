@@ -1,10 +1,15 @@
 import {
   buildChapterRecord,
   itemsByChapter,
+  type ChapterSource,
   countPublishedChapters,
   paginateChapterRecord,
   publishedChapterKeys,
 } from "./chapterIndex";
+import {
+  collectionChapterKeys,
+  loadCollectionChapterSources,
+} from "./collectionChapters";
 import { buildRecentRecord } from "./recent";
 import {
   CONTENT_CHAPTER_INDEX_ADDRESS,
@@ -163,6 +168,11 @@ export async function publishChapters(
     keys?: Iterable<string>;
     full?: boolean;
     items?: readonly ContentItem[];
+    /**
+     * The library's published playlists and reading plans, as chapter
+     * sources; read from the library when not given.
+     */
+    collections?: readonly ChapterSource[];
     /** The library's default author; read from its manifest when not given. */
     defaultAuthor?: string | null;
     now?: number;
@@ -170,6 +180,11 @@ export async function publishChapters(
 ): Promise<ContentChapterIndex> {
   const now = options.now ?? Date.now();
   const items = options.items ?? (await loadLibraryItems(store, recordName));
+  const sources: readonly ChapterSource[] = [
+    ...items,
+    ...(options.collections ??
+      (await loadCollectionChapterSources(store, recordName))),
+  ];
   const defaultAuthor =
     options.defaultAuthor !== undefined
       ? (options.defaultAuthor ?? undefined)
@@ -199,8 +214,8 @@ export async function publishChapters(
         );
       }
     }
-    for (const item of items) {
-      for (const key of publishedChapterKeys(item)) {
+    for (const source of sources) {
+      for (const key of publishedChapterKeys(source)) {
         keys.add(key);
       }
     }
@@ -208,7 +223,7 @@ export async function publishChapters(
     pages = { ...(await readChapterIndex(store, recordName)).pages };
   }
 
-  const byChapter = itemsByChapter(items);
+  const byChapter = itemsByChapter(sources);
   const rebuild = async (key: string): Promise<void> => {
     const chapter = parseContentChapterKey(key);
     if (!chapter) {
@@ -251,7 +266,7 @@ export async function publishChapters(
   };
   await inParallel([...keys], PARALLEL_CHAPTER_WRITES, rebuild);
 
-  const chapters = countPublishedChapters(items);
+  const chapters = countPublishedChapters(sources);
   const pagedChapters = Object.fromEntries(
     Object.entries(pages).filter(([key]) => chapters[key])
   );
@@ -312,4 +327,60 @@ export async function readChapterIndex(
     );
   }
   return parsed.data;
+}
+
+/**
+ * Rebuilds the chapters a library's playlist or reading plan was shown on
+ * (`before`, as stored until now) and is shown on now (`after`), so Discover
+ * follows it being published, unpublished, renamed or given other passages.
+ * Does nothing when it's on no chapter either way.
+ */
+export async function publishCollectionChange(
+  store: ContentRecordStore,
+  recordName: string,
+  before: unknown,
+  after: unknown
+): Promise<void> {
+  const keys = new Set([
+    ...collectionChapterKeys(before),
+    ...collectionChapterKeys(after),
+  ]);
+  if (keys.size > 0) {
+    await publishChapters(store, recordName, { keys });
+  }
+}
+
+/** What's stored at `address` now, or null when nothing is (or it can't be read). */
+export async function readStoredData(
+  store: ContentRecordStore,
+  recordName: string,
+  address: string
+): Promise<unknown> {
+  const result = await store.getData(recordName, address);
+  return result.success ? (result.data ?? null) : null;
+}
+
+/**
+ * Saves a library's playlist or reading plan with `write`, then rebuilds the
+ * chapters it was or now is shown on. `address` is where the entry with its
+ * passages is stored (a reading plan's metadata). The save stands even when
+ * the chapters can't be rebuilt; publishing anything else in the library, or
+ * rebuilding its index, catches them up.
+ */
+export async function saveCollection(
+  store: ContentRecordStore,
+  recordName: string,
+  address: string,
+  after: unknown,
+  write: () => Promise<void>
+): Promise<void> {
+  const before = await readStoredData(store, recordName, address).catch(
+    () => null
+  );
+  await write();
+  try {
+    await publishCollectionChange(store, recordName, before, after);
+  } catch (error) {
+    console.warn("Couldn't update Discover for the library's change", error);
+  }
 }

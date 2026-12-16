@@ -5,6 +5,7 @@
 // Edits always start from the record as stored and only change the fields
 // they're about, so fields a newer app writes are kept when this worker saves.
 
+import type { AppIcons } from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
 import {
   buildCustomFontValue,
   CUSTOMIZATION_COLOR_FIELDS,
@@ -65,6 +66,8 @@ export interface StoredVariant {
   baseTheme: string;
   themes: Record<string, string>;
   highlightColors: Record<string, HighlightColors>;
+  /** This theme's own logo, shown instead of the branding's `logoUrl` while the theme is on. */
+  logoUrl?: string | null;
   createdAt: number;
   updatedAt: number;
   [key: string]: unknown;
@@ -86,6 +89,10 @@ export interface StoredCustomization {
   defaultTranslationId?: string;
   contentRecordName?: string;
   studioId?: string;
+  /** The branding's own domain, set once CasualOS has verified it. */
+  customDomain?: string;
+  /** App icons made from the logo (`app/brandingIcons.ts`). */
+  appIcons?: AppIcons;
   createdAt: number;
   updatedAt: number;
   [key: string]: unknown;
@@ -488,6 +495,24 @@ function pick(
   return out;
 }
 
+/** The theme `themeId` names, by id or by exact name (any case). */
+export function findVariant(
+  customization: StoredCustomization,
+  themeId: string
+): StoredVariant {
+  const variant =
+    customization.variants.find((v) => v.id === themeId) ??
+    customization.variants.find(
+      (v) => v.name.toLowerCase() === themeId.toLowerCase()
+    );
+  if (!variant) {
+    throw new BrandingEditError(
+      `This Custom Branding has no theme "${themeId}". Its themes: ${customization.variants.map((v) => `${v.name} (${v.id})`).join(", ")}.`
+    );
+  }
+  return variant;
+}
+
 export function describeVariant(
   customization: StoredCustomization,
   variant: StoredVariant
@@ -499,6 +524,8 @@ export function describeVariant(
     name: variant.name,
     baseTheme: variant.baseTheme,
     defaultFor: defaultRolesOf(customization, variant),
+    /** Null means the theme shows the branding's own logo. */
+    logoUrl: variant.logoUrl ?? null,
     colors,
     fonts: pick(variant.themes, FONT_KEYS),
     highlightColors: variant.highlightColors,
@@ -525,8 +552,17 @@ export function summarizeCustomization(located: LocatedCustomization) {
     shared: !!c.studioId,
     logoUrl: c.logoUrl ?? null,
     defaultTranslationId: c.defaultTranslationId ?? null,
-    themes: c.variants.map((v) => ({ id: v.id, name: v.name })),
-    link: shareLink(recordName, c.id),
+    themes: c.variants.map((v) => ({
+      id: v.id,
+      name: v.name,
+      logoUrl: v.logoUrl ?? null,
+    })),
+    customDomain: c.customDomain ?? null,
+    // The verified domain always shows this branding, so its link needs
+    // nothing more, as in the app.
+    link: c.customDomain
+      ? `https://${c.customDomain}/`
+      : shareLink(recordName, c.id),
     updatedAt: new Date(c.updatedAt).toISOString(),
   };
 }

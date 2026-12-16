@@ -261,12 +261,21 @@ describe("noteFeedItems", () => {
         userId: "a",
         bookId: "COL",
         chapter: 3,
+        translationId: null,
         verses: [12],
         html: "<p>Compassion is listed first.</p>",
         isReply: false,
         time: dayAt(0),
       },
     ]);
+  });
+
+  it("carries the translation a note was written in", () => {
+    const [item] = noteFeedItems(
+      new Map([["a", [note("n1", { translationId: "KJV" })]]]),
+      WIDE_SPAN
+    );
+    expect(item?.translationId).toBe("KJV");
   });
 
   it("marks a reply", () => {
