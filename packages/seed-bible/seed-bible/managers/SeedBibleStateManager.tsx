@@ -196,6 +196,7 @@ import type {
   SeedBibleCustomization,
 } from "../managers/CustomizationsManager";
 import {
+  BrandingLiveSessionsError,
   createBrandingLiveSessionsManager,
   type BrandingLiveSession,
   type BrandingLiveSessionsManager,
@@ -3913,13 +3914,23 @@ export function createSeedBibleState(
     } catch (error) {
       console.error("Failed to list the live session:", error);
       const { t } = i18n;
+      const listed =
+        error instanceof BrandingLiveSessionsError &&
+        error.code === "live_now_failed";
       toast(
-        t("customization-live-list-failed", {
-          defaultValue:
-            "Your session started, but other members won't see it in the Live list",
-        })
+        listed
+          ? t("customization-live-today-failed", {
+              defaultValue:
+                "Your session started, but it won't show on the Today screen",
+            })
+          : t("customization-live-list-failed", {
+              defaultValue:
+                "Your session started, but other members won't see it in the Live list",
+            })
       );
-      return session;
+      if (!listed) {
+        return session;
+      }
     }
     // Ending the session takes it off the branding's live list. Watched
     // here, on the starter's device, since other people in the session may
@@ -5040,8 +5051,34 @@ export function createSeedBibleState(
     }
   };
   const noReadingPlan = signal<ReadingPlan | null>(null);
+  const todayLiveSessions = brandingLiveSessions.watchLiveNow(
+    customizations.activeCustomizationLocator,
+    computed(() => !import.meta.env.SSR && today.isOpen.value)
+  );
   const todayChurchSources: TodayChurchSources = {
     contentLibrary: customContent.activeLibrary,
+    liveSessions: todayLiveSessions,
+    onJoinLiveSession: async (sessionId) => {
+      today.close();
+      const open = tabs.tabs
+        .peek()
+        .find((tab) => tab.sharedSession?.id === sessionId);
+      if (open) {
+        tabsLayout.setSelectedSlotTab(open.id);
+        return;
+      }
+      try {
+        await handleJoinSharedSession(sessionId);
+      } catch (error) {
+        console.error("Failed to join a live session from Today:", error);
+        const { t } = i18n;
+        toast(
+          t("session-join-failed", {
+            defaultValue: "Couldn't join the shared session",
+          })
+        );
+      }
+    },
     getReadingPlan: (locator) => {
       const parsed = parseRecordLocator(locator);
       return parsed

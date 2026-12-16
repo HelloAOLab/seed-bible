@@ -236,3 +236,50 @@
   border-radius: inherit;
   background-color: var(--sb-primary-color);
 }
+
+.sb-today-live-now-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-today-live-now-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-radius: var(--sb-radius-xl);
+  background-color: var(--sb-today-surface-light);
+  color: var(--sb-font-color);
+}
+
+.sb-today-live-now-title {
+  margin: 0;
+  font-size: var(--sb-font-size-16);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sb-today-live-now-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* A small red dot before the heading, the usual "on air" signal. */
+.sb-today-live-now-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-end: 0.5rem;
+  border-radius: 50%;
+  background-color: var(--sb-danger-color);
+  vertical-align: middle;
+}

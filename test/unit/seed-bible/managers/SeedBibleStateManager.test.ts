@@ -720,9 +720,12 @@ describe("createSeedBibleState", () => {
         streamUrl: null,
       });
       recordData.mockClear();
+      const eraseData = vi
+        .spyOn(state.os, "eraseData")
+        .mockResolvedValue({ success: true } as never);
 
       session.options.value = { ...session.options.value, endedAt: 1234 };
-      await waitFor(() => recordData.mock.calls.length > 0);
+      await waitFor(() => eraseData.mock.calls.length > 0);
 
       expect(recordData).toHaveBeenCalledTimes(1);
       expect(recordData).toHaveBeenCalledWith(
@@ -731,6 +734,83 @@ describe("createSeedBibleState", () => {
         expect.objectContaining({ endedAt: 1234 }),
         { marker: "private" }
       );
+      // Off the Today screen for everyone.
+      expect(eraseData).toHaveBeenCalledWith(
+        "studio-1",
+        "liveNow/brand-1/session-live"
+      );
+    });
+
+    it("shows the session to visitors of the branding's Today screen while it runs", async () => {
+      const state = await createState();
+      mockSessionsManager.createSession.mockResolvedValue(
+        createMockSharedSession("session-live")
+      );
+      const recordData = vi
+        .spyOn(state.os, "recordData")
+        .mockResolvedValue({ success: true } as never);
+
+      await state.app.startBrandingLiveSession(BRANDING, {
+        title: "Sunday service",
+        streamUrl: null,
+      });
+
+      expect(recordData).toHaveBeenCalledWith(
+        "studio-1",
+        "liveNow/brand-1/session-live",
+        {
+          sessionId: "session-live",
+          customizationId: "brand-1",
+          title: "Sunday service",
+          streamUrl: null,
+          startedAt: expect.any(Number),
+        },
+        { marker: "publicRead:seedBibleLiveNow" }
+      );
+    });
+
+    it("says when the session is listed for members but won't show on the Today screen", async () => {
+      const state = await createState();
+      const toasts = recordShownToasts(state);
+      mockSessionsManager.createSession.mockResolvedValue(
+        createMockSharedSession("session-live")
+      );
+      vi.spyOn(state.os, "recordData")
+        .mockResolvedValueOnce({ success: true } as never)
+        .mockResolvedValueOnce({
+          success: false,
+          errorCode: "not_authorized",
+          errorMessage: "",
+        } as never);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+      await state.app.startBrandingLiveSession(BRANDING, {
+        title: "Sunday service",
+        streamUrl: null,
+      });
+
+      await waitFor(() => toasts.length > 0);
+      expect(toasts[0]).toBe(
+        "Your session started, but it won't show on the Today screen"
+      );
+    });
+
+    it("joins a session from the Today screen, leaving Today for its tab", async () => {
+      const state = await createState();
+      const session = createMockSharedSession("session-live");
+      mockSessionsManager.joinSession.mockResolvedValue(session);
+      state.today.open();
+
+      state.getTodayScreenProps().church.onJoinLiveSession("session-live");
+      await waitFor(
+        () => state.tabs.tabs.value.at(-1)?.sharedSession === session
+      );
+
+      expect(mockSessionsManager.joinSession).toHaveBeenCalledWith(
+        "session-live",
+        undefined
+      );
+      expect(state.today.isOpen.value).toBe(false);
     });
 
     it("keeps the session going, and says members won't see it, when it can't be listed", async () => {

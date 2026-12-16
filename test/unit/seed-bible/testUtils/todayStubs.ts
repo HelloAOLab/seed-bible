@@ -70,6 +70,8 @@ export function churchSourcesStub(
     getReadingPlan: () => signal(null),
     readingPlanProgresses: signal([]),
     onOpenReadingPlan: vi.fn(),
+    liveSessions: signal([]),
+    onJoinLiveSession: vi.fn(),
     ...overrides,
   };
 }

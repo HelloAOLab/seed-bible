@@ -24,6 +24,7 @@ export const CHURCH_TODAY_SECTION_TYPES = [
   "announcement",
   "recentContent",
   "readingPlan",
+  "liveNow",
 ] as const;
 
 export type ChurchTodaySectionType =
@@ -109,16 +110,25 @@ const readingPlanSchema = z.object({
   planLocator: z.string().min(1).max(400).optional().catch(undefined),
 });
 
+/** The branding's running shared sessions; shows only while one is live. */
+const liveNowSchema = z.object({
+  ...sectionBase,
+  type: z.literal("liveNow"),
+  heading: headingSchema,
+});
+
 const churchSectionSchema = z.discriminatedUnion("type", [
   announcementSchema,
   recentContentSchema,
   readingPlanSchema,
+  liveNowSchema,
 ]);
 
 export type PersonalTodaySection = z.infer<typeof personalSectionSchema>;
 export type AnnouncementTodaySection = z.infer<typeof announcementSchema>;
 export type RecentContentTodaySection = z.infer<typeof recentContentSchema>;
 export type ReadingPlanTodaySection = z.infer<typeof readingPlanSchema>;
+export type LiveNowTodaySection = z.infer<typeof liveNowSchema>;
 export type ChurchTodaySection = z.infer<typeof churchSectionSchema>;
 
 export interface ChurchTodayGroup {

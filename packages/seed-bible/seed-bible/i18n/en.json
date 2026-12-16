@@ -2208,5 +2208,11 @@
   "customization-live-note-follow": "People who join follow along where you read.",
   "customization-live-start-button": "Start session",
   "session-watch-stream": "Watch the stream",
-  "customization-live-list-failed": "Your session started, but other members won't see it in the Live list"
+  "customization-live-list-failed": "Your session started, but other members won't see it in the Live list",
+  "today-live-now": "Live now",
+  "today-live-now-empty": "Shows while a session started from Live is running. Nothing is live right now.",
+  "today-live-now-join": "Join",
+  "today-section-live-now-description": "Your shared sessions while they're running, with a button to join and the stream link. Hidden when nothing is live.",
+  "today-editor-live-now-note": "Start sessions from this Custom Branding's Live section. They show here for everyone using the branding until they end.",
+  "customization-live-today-failed": "Your session started, but it won't show on the Today screen"
 }
