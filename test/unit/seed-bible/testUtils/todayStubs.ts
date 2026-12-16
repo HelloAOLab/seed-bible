@@ -53,6 +53,7 @@ export function todayScreenPropsStub(
     customizationLogoUrl: signal(null),
     customizationPending: signal(false),
     onOpenPassage: vi.fn(),
+    onOpenProfile: vi.fn(),
     onOpenBookSelector: vi.fn(),
     onTakeTour: vi.fn(),
     onClose: vi.fn(),

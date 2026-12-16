@@ -928,6 +928,26 @@
   font-weight: 700;
 }
 
+/* A friend's name, which opens their profile card. Styled like the passage
+   beside it. */
+.sb-today-container .sb-today-feed-person {
+  appearance: none;
+  border: none;
+  background-color: transparent;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  text-align: start;
+}
+
+.sb-today-container .sb-today-feed-person:hover,
+.sb-today-container .sb-today-feed-person:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .sb-today-container .sb-today-feed-reference {
   appearance: none;
   border: none;
@@ -1034,12 +1054,27 @@
   justify-content: center;
   align-items: center;
   object-fit: cover;
-  margin-left: -0.75rem;
   color: #000000;
 }
 
-.sb-today-container .sb-today-feed-avatar:first-child {
+/* Each avatar sits in a slot, a button for a friend's, which overlaps the one
+   before it in a crossed-paths stack. */
+.sb-today-container .sb-today-feed-avatar-slot {
+  display: flex;
+  margin-left: -0.75rem;
+}
+
+.sb-today-container .sb-today-feed-avatar-slot:first-child {
   margin-left: 0;
+}
+
+.sb-today-container .sb-today-feed-avatar-button {
+  appearance: none;
+  border: none;
+  background-color: transparent;
+  padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
 }
 
 .sb-today-container .sb-today-feed-avatar > span {

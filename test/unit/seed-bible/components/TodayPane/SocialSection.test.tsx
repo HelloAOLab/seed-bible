@@ -176,6 +176,7 @@ describe("SocialSection", () => {
   let communityMembers: Signal<string[]>;
   let friendReaders: Signal<Friend[]>;
   let onOpenPassage: Mock;
+  let onOpenProfile: Mock;
   let bookNames: Signal<Map<string, string>>;
 
   beforeEach(() => {
@@ -188,6 +189,7 @@ describe("SocialSection", () => {
     communityMembers = signal([ME]);
     friendReaders = signal([friend(), friend({ userId: RUTH, name: "Ruth" })]);
     onOpenPassage = vi.fn();
+    onOpenProfile = vi.fn();
     bookNames = signal(
       new Map([
         ["COL", "Colossians"],
@@ -245,6 +247,7 @@ describe("SocialSection", () => {
             login={login}
             theme={signal({ variables: {} } as unknown as BibleTheme)}
             onOpenPassage={onOpenPassage}
+            onOpenProfile={onOpenProfile}
           />
         </TimeProvider>,
         container
@@ -926,6 +929,74 @@ describe("SocialSection", () => {
       expect(timeParent(".sb-today-feed-row-reading")).toBe(
         q(".sb-today-feed-row-reading")
       );
+    });
+  });
+
+  describe("opening someone's profile", () => {
+    const nameButtons = () =>
+      qa(".sb-today-feed-person") as HTMLButtonElement[];
+    const pictureButtons = () =>
+      qa(".sb-today-feed-avatar-button") as HTMLButtonElement[];
+
+    it("opens a friend's profile card from their name", async () => {
+      communityMembers.value = [ME, JONAH];
+      getCommunityFeed.mockResolvedValue([noteItem({ userId: JONAH })]);
+      setup();
+      await flush();
+
+      expect(nameButtons().map((b) => b.getAttribute("aria-label"))).toEqual([
+        "View Jonah's profile",
+      ]);
+      act(() => nameButtons()[0]!.click());
+
+      expect(onOpenProfile).toHaveBeenCalledWith(JONAH);
+      expect(sentences()).toEqual(["Jonah noted on Colossians 3:12"]);
+    });
+
+    it("opens it from their picture, which stays out of the keyboard's way", async () => {
+      communityMembers.value = [ME, JONAH];
+      getCommunityFeed.mockResolvedValue([readingItem()]);
+      setup();
+      await flush();
+
+      const [picture] = pictureButtons();
+      expect(picture!.tabIndex).toBe(-1);
+      expect(picture!.getAttribute("aria-hidden")).toBe("true");
+      act(() => picture!.click());
+
+      expect(onOpenProfile).toHaveBeenCalledWith(JONAH);
+    });
+
+    it("leaves the user's own name and picture as they are", async () => {
+      getCommunityFeed.mockResolvedValue([noteItem()]);
+      setup();
+      await flush();
+
+      expect(nameButtons()).toHaveLength(0);
+      expect(pictureButtons()).toHaveLength(0);
+      expect(q(".sb-today-feed-name")!.textContent).toBe("You");
+      expect(qa(".sb-today-feed-avatar")).toHaveLength(1);
+    });
+
+    it("gives each friend who read the same chapter their own name to click", async () => {
+      communityMembers.value = [ME, JONAH, RUTH];
+      getCommunityFeed.mockResolvedValue([
+        crossedPathsItem({ userIds: [JONAH, ME, RUTH] }),
+      ]);
+      setup();
+      await flush();
+
+      expect(sentences()).toEqual([
+        "You, Jonah, and Ruth all read Colossians 3",
+      ]);
+      expect(nameButtons().map((b) => b.textContent)).toEqual([
+        "Jonah",
+        "Ruth",
+      ]);
+      expect(pictureButtons()).toHaveLength(2);
+
+      act(() => nameButtons()[1]!.click());
+      expect(onOpenProfile).toHaveBeenCalledWith(RUTH);
     });
   });
 

@@ -109,6 +109,7 @@ import {
   FriendsPaneTitle,
 } from "../components/FriendsPane/FriendsPane";
 import { setupFriendLinks } from "../components/FriendsPane/FriendLinkPrompts";
+import { openPersonProfile } from "../components/FriendsPane/PersonCard";
 import {
   FRIEND_PROFILE_PANE_ID,
   FriendProfilePane,
@@ -4832,6 +4833,7 @@ export function createSeedBibleState(
     customizationLogoUrl: customizations.activeLogoUrl,
     customizationPending: customizations.activeCustomizationPending,
     onOpenPassage: (target) => openTodayPassage(state, today, target),
+    onOpenProfile: (userId) => openPersonProfile(state, userId),
     onOpenBookSelector: openTodayBookSelector,
     onTakeTour: () => tutorial.acceptPrompt(),
     onClose: () => today.close(),

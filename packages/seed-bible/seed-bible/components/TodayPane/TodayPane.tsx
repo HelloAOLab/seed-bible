@@ -64,6 +64,8 @@ export interface TodayScreenProps {
   customizationPending: ReadonlySignal<boolean>;
   /** Opens a passage in the reader and leaves Today. */
   onOpenPassage: (target: TodayPassageTarget) => void;
+  /** Opens someone's profile card over Today. */
+  onOpenProfile: (userId: string) => void;
   /** Opens the book selector over the reader. */
   onOpenBookSelector: () => void;
   /** Closes Today and starts the onboarding tour. */
@@ -328,6 +330,7 @@ export function PersonalTodaySectionView(props: {
             login={screen.login}
             theme={screen.theme}
             onOpenPassage={screen.onOpenPassage}
+            onOpenProfile={screen.onOpenProfile}
           />
         </>
       );
