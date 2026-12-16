@@ -1590,6 +1590,32 @@ describe("CustomContentManager", () => {
       expect(result?.featured).toBeUndefined();
     });
 
+    it("lists a featured playlist on Today even without passages, until it's no longer featured", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      const library = await publishedPlaylist(owner);
+
+      await owner.customContent.setPlaylistFeatured("playlist_easter", true);
+
+      const reader = await readerOf(server, owner);
+      expect(reader.customContent.activeLibrary.value?.featured).toEqual([
+        expect.objectContaining({
+          title: "Holy Week",
+          description: "A week with Jesus in Jerusalem",
+          collection: {
+            kind: "playlist",
+            locator: `${library}.playlist_easter`,
+          },
+        }),
+      ]);
+      // On no chapter, so nowhere in the reader.
+      expect(owner.customContent.chapterIndex.value?.chapters).toEqual({});
+
+      await owner.customContent.setPlaylistFeatured("playlist_easter", false);
+      const after = await readerOf(server, owner);
+      expect(after.customContent.activeLibrary.value?.featured).toEqual([]);
+    });
+
     it("doesn't feature a draft playlist until it's published", async () => {
       const server = fakeRecordsServer();
       const owner = await ownerWithLibrary(server);
@@ -1668,6 +1694,64 @@ describe("CustomContentManager", () => {
       expect(result?.title).toBe("Renamed");
       expect(result?.featured).toBeUndefined();
       expect(owner.customContent.items.value[0]?.featured).toBeUndefined();
+    });
+
+    it("lists every published featured item for Today, newest first", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await owner.customContent.setDefaultAuthor("Grace Community");
+      await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=abc123",
+        title: "Video sermon",
+        featured: true,
+        playInline: false,
+      });
+      await addSermon(owner.customContent, {
+        url: "https://gracecommunity.org/sermons/door",
+        title: "I Am the Door",
+        featured: true,
+      });
+      await addSermon(owner.customContent, {
+        url: "https://gracecommunity.org/sermons/plain",
+        title: "Not featured",
+      });
+      await addSermon(
+        owner.customContent,
+        {
+          url: "https://gracecommunity.org/sermons/draft",
+          title: "Featured draft",
+          featured: true,
+        },
+        false
+      );
+
+      const reader = await readerOf(server, owner);
+      const featured = reader.customContent.activeLibrary.value!.featured;
+      expect(featured.map((entry) => entry.title)).toEqual([
+        "I Am the Door",
+        "Video sermon",
+      ]);
+      expect(featured[1]).toMatchObject({
+        url: "https://www.youtube.com/watch?v=abc123",
+        mediaKind: "embed",
+        playInline: false,
+        author: "Grace Community",
+        reference: { book: "JHN", chapter: 10, verse: 1, endVerse: 18 },
+      });
+      expect(featured[1]!.collection).toBeUndefined();
+    });
+
+    it("keeps the library in Discover when the featured list can't be read", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await addSermon(owner.customContent, { featured: true });
+      server.throwReadsFrom.add("featured");
+
+      const reader = await readerOf(server, owner);
+
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      expect(results.map((r) => r.title)).toEqual(["The Good Shepherd"]);
+      expect(reader.customContent.activeLibrary.value?.featured).toEqual([]);
     });
 
     it("leaves items alone that are already as asked", async () => {

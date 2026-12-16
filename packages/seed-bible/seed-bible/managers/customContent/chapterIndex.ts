@@ -146,7 +146,7 @@ export function affectedChapterKeys(
   ]);
 }
 
-function trimDescription(description: string): string {
+export function trimDescription(description: string): string {
   const trimmed = description.trim();
   if (trimmed.length <= CHAPTER_ENTRY_DESCRIPTION_LENGTH) {
     return trimmed;

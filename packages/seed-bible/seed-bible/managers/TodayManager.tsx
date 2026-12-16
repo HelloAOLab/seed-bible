@@ -39,6 +39,8 @@ import {
   type Timespan,
 } from "./TodayReadingHistory";
 import { PERSON_PARAM } from "../components/FriendsPane/friendLinks";
+import { buildSharedPagePath } from "./SharedPagePath";
+import type { ContentFeaturedEntry } from "./customContent/schema";
 
 /**
  * Id of the Today pane. Exported because `readerVisible` and the toolbar both
@@ -611,6 +613,43 @@ export function openTodayPassage(
   }
   state.app.selectTab(tab.id);
   return tab;
+}
+
+/**
+ * Opens something a branding's library features, from Today. A playlist or
+ * reading plan opens its own page. A link or video opens beside the passage
+ * it's about, as in the reader's featured block: a video plays there, and
+ * anything else opens in a pop-up over it.
+ */
+export function openTodayFeatured(
+  state: SeedBibleState,
+  today: TodayManager,
+  entry: ContentFeaturedEntry
+): void {
+  if (entry.collection) {
+    today.close();
+    state.navigation.push(
+      buildSharedPagePath({
+        kind: entry.collection.kind,
+        language: state.i18n.language.peek(),
+        locator: entry.collection.locator,
+        title: entry.title,
+      })
+    );
+    return;
+  }
+  if (entry.reference) {
+    openTodayPassage(state, today, {
+      bookId: entry.reference.book,
+      chapter: entry.reference.chapter,
+      verse: entry.reference.verse,
+    });
+  }
+  state.discover.openMedia({
+    title: entry.title,
+    author: entry.author,
+    media: { url: entry.mediaUrl ?? entry.url, playInline: entry.playInline },
+  });
 }
 
 /**

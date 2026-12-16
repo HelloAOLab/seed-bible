@@ -19,6 +19,7 @@ import {
   getTodayPageRedirect,
   isTodayPagePath,
   openTodayAnnotationThread,
+  openTodayFeatured,
   openTodayPassage,
   shouldRedirectToTodayPage,
   type TodayManager,
@@ -4820,6 +4821,7 @@ export function createSeedBibleState(
         })
       );
     },
+    onOpenFeatured: (entry) => openTodayFeatured(state, today, entry),
   };
   const todayScreenProps: TodayScreenProps = {
     today,

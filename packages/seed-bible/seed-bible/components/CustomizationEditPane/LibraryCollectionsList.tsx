@@ -230,7 +230,7 @@ function CollectionRow(props: {
             : t("custom-content-collection-featured-no-passages", {
                 title,
                 defaultValue:
-                  "Featured “{{title}}”. Give it passages so readers see it.",
+                  "Featured “{{title}}”. Give it passages so it also shows at the top of the reader.",
               })
           : t("custom-content-collection-unfeatured", {
               title,

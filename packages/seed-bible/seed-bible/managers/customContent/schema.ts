@@ -19,6 +19,11 @@ export const CONTENT_LIBRARY_MARKER = "publicRead:seedBibleContentLibrary";
  * Written by publishing alongside the chapter index, so it's public too.
  */
 export const CONTENT_RECENT_ADDRESS = "recent";
+/**
+ * Every published item, playlist and reading plan the owner featured, for
+ * the Today screen's "Featured" sections. Written with the recent items.
+ */
+export const CONTENT_FEATURED_ADDRESS = "featured";
 /** Where the import worker reports on the library's latest import. */
 export const CONTENT_IMPORT_STATUS_ADDRESS = "importStatus";
 /**
@@ -430,6 +435,16 @@ export const contentChapterRecordSchema = z.object({
 
 export type ContentChapterRecord = z.infer<typeof contentChapterRecordSchema>;
 
+const contentEntryReferenceSchema = z.object({
+  book: z.string(),
+  chapter: z.number().int().positive(),
+  endChapter: z.number().int().positive().optional(),
+  verse: z.number().int().positive().optional(),
+  endVerse: z.number().int().positive().optional(),
+});
+
+export type ContentEntryReference = z.infer<typeof contentEntryReferenceSchema>;
+
 export const contentRecentEntrySchema = z.object({
   itemId: z.string().min(1),
   // Shown as a link on every visitor's Today screen, and the record can be
@@ -442,15 +457,7 @@ export const contentRecentEntrySchema = z.object({
   author: z.string().optional(),
   categoryIds: z.array(z.string()),
   /** The first passage it's about. Absent for an item with none. */
-  reference: z
-    .object({
-      book: z.string(),
-      chapter: z.number().int().positive(),
-      endChapter: z.number().int().positive().optional(),
-      verse: z.number().int().positive().optional(),
-      endVerse: z.number().int().positive().optional(),
-    })
-    .optional(),
+  reference: contentEntryReferenceSchema.optional(),
   createdAt: z.number(),
 });
 
@@ -469,3 +476,41 @@ export const contentRecentRecordSchema = z.object({
 });
 
 export type ContentRecentRecord = z.infer<typeof contentRecentRecordSchema>;
+
+export const contentFeaturedEntrySchema = z
+  .object({
+    /** The item's id, or `playlist.<id>` / `readingPlan.<id>`. */
+    itemId: z.string().min(1),
+    url: z.string().min(1),
+    mediaUrl: z.string().optional(),
+    /** Absent for a playlist or reading plan, which opens its own page. */
+    mediaKind: z.enum(CONTENT_MEDIA_KINDS).optional(),
+    playInline: z.boolean().optional(),
+    title: z.string(),
+    description: z.string().optional(),
+    image: z.string().optional(),
+    author: z.string().optional(),
+    /** The first passage it's about. Absent for a collection with none. */
+    reference: contentEntryReferenceSchema.optional(),
+    collection: contentCollectionRefSchema.optional(),
+    createdAt: z.number(),
+  })
+  // Opened from every visitor's Today screen, and the record can be written
+  // without the editor, so an item has to link to a web address.
+  .refine((entry) => !!entry.collection || /^https?:\/\//i.test(entry.url));
+
+export type ContentFeaturedEntry = z.infer<typeof contentFeaturedEntrySchema>;
+
+export const contentFeaturedRecordSchema = z.object({
+  schemaVersion: z.literal(1),
+  /** Newest first. An entry that isn't valid drops out, not the whole list. */
+  entries: z.array(z.unknown()).transform((entries) =>
+    entries.flatMap((entry) => {
+      const parsed = contentFeaturedEntrySchema.safeParse(entry);
+      return parsed.success ? [parsed.data] : [];
+    })
+  ),
+  updatedAt: z.number(),
+});
+
+export type ContentFeaturedRecord = z.infer<typeof contentFeaturedRecordSchema>;

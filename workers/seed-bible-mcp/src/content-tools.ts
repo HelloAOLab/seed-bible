@@ -99,7 +99,7 @@ const featuredParam = z
   .boolean()
   .optional()
   .describe(
-    "true shows the item at the top of the reader, above the chapter heading, under “From” the branding’s name, on its passages (once it’s published) instead of among Discover’s results. false stops featuring it."
+    "true shows the item at the top of the reader, above the chapter heading, under “From” the branding’s name, on its passages (once it’s published) instead of among Discover’s results, and in the branding’s Today “Featured content” section if it has one. false stops featuring it."
   );
 
 const itemIdsParam = z

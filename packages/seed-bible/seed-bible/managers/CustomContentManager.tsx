@@ -70,7 +70,10 @@ import {
   CONTENT_CHAPTER_INDEX_ADDRESS,
   CONTENT_CHAPTER_MARKER,
   CONTENT_RECENT_ADDRESS,
+  CONTENT_FEATURED_ADDRESS,
   contentRecentRecordSchema,
+  contentFeaturedRecordSchema,
+  type ContentFeaturedEntry,
   type ContentRecentEntry,
   CONTENT_IMPORT_ACCESS_ADDRESS,
   CONTENT_IMPORT_STATUS_ADDRESS,
@@ -172,6 +175,8 @@ export interface ActiveContentLibrary {
   categories: readonly ContentCategory[];
   /** Newest first; empty until something has been published since this existed. */
   recent: readonly ContentRecentEntry[];
+  /** Newest first; everything published the owner featured. */
+  featured: readonly ContentFeaturedEntry[];
 }
 
 /** A feed looked up before it's added, with the entries the library already has marked. */
@@ -1233,6 +1238,7 @@ export function createCustomContentManager(deps: {
         for (const address of [
           CONTENT_CHAPTER_INDEX_ADDRESS,
           CONTENT_RECENT_ADDRESS,
+          CONTENT_FEATURED_ADDRESS,
           CONTENT_IMPORT_STATUS_ADDRESS,
           CONTENT_IMPORT_ACCESS_ADDRESS,
         ]) {
@@ -2664,28 +2670,39 @@ export function createCustomContentManager(deps: {
 
   const activeLibrary = signal<ActiveContentLibrary | null>(null);
 
-  /** The library's newest published items; empty when they can't be read. */
-  const readRecent = async (
-    record: string
-  ): Promise<readonly ContentRecentEntry[]> => {
+  /**
+   * One of the summaries publishing writes for Today, as its entries;
+   * empty when it can't be read. Only Today needs them, so the rest of the
+   * library still loads without them.
+   */
+  const readSummary = async <Entry,>(
+    record: string,
+    address: string,
+    schema: {
+      safeParse: (
+        data: unknown
+      ) =>
+        | { success: true; data: { entries: Entry[] } }
+        | { success: false; error: unknown };
+    },
+    what: string
+  ): Promise<readonly Entry[]> => {
     let result: Awaited<ReturnType<typeof os.getData>>;
     try {
-      result = await os.getData(record, CONTENT_RECENT_ADDRESS);
+      result = await os.getData(record, address);
     } catch (error) {
-      // Only Today's recent sections need this; the rest of the library
-      // still loads without it.
-      console.warn("Could not load the library's recent items", error);
+      console.warn(`Could not load the library's ${what}`, error);
       return [];
     }
     if (!result.success) {
       if (result.errorCode !== "data_not_found") {
-        console.warn("Could not load the library's recent items", result);
+        console.warn(`Could not load the library's ${what}`, result);
       }
       return [];
     }
-    const parsed = contentRecentRecordSchema.safeParse(result.data);
+    const parsed = schema.safeParse(result.data);
     if (!parsed.success) {
-      console.warn("Invalid recent items record:", parsed.error);
+      console.warn(`Invalid ${what} record:`, parsed.error);
       return [];
     }
     return parsed.data.entries;
@@ -2851,13 +2868,25 @@ export function createCustomContentManager(deps: {
     void (async () => {
       let loaded: [ContentLibraryManifest, ContentChapterIndex] | null = null;
       let recent: readonly ContentRecentEntry[] = [];
+      let featured: readonly ContentFeaturedEntry[] = [];
       try {
-        [loaded, recent] = await Promise.all([
+        [loaded, recent, featured] = await Promise.all([
           Promise.all([
             readLibraryManifest(store, record),
             readChapterIndex(store, record),
           ]),
-          readRecent(record),
+          readSummary(
+            record,
+            CONTENT_RECENT_ADDRESS,
+            contentRecentRecordSchema,
+            "recent items"
+          ),
+          readSummary(
+            record,
+            CONTENT_FEATURED_ADDRESS,
+            contentFeaturedRecordSchema,
+            "featured content"
+          ),
         ]);
       } catch (error) {
         console.warn("Could not load the content library", error);
@@ -2870,7 +2899,12 @@ export function createCustomContentManager(deps: {
         ? registerLibrary(record, loaded[0], loaded[1])
         : null;
       activeLibrary.value = loaded
-        ? { recordName: record, categories: loaded[0].categories, recent }
+        ? {
+            recordName: record,
+            categories: loaded[0].categories,
+            recent,
+            featured,
+          }
         : null;
     })();
   });

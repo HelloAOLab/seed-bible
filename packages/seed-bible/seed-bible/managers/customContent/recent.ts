@@ -1,5 +1,6 @@
 import { resolveLinkMedia } from "../resolveLinkMedia";
 import type {
+  ContentEntryReference,
   ContentItem,
   ContentRecentEntry,
   ContentRecentRecord,
@@ -11,6 +12,19 @@ import type {
  * any section, and the record stays small however big the library is.
  */
 export const RECENT_ITEMS_PER_CATEGORY = 6;
+
+/** A passage as Today's entries keep it, without the editor's bookkeeping. */
+export function toEntryReference(
+  reference: ContentItem["references"][number]
+): ContentEntryReference {
+  return {
+    book: reference.book,
+    chapter: reference.chapter,
+    ...(reference.endChapter ? { endChapter: reference.endChapter } : {}),
+    ...(reference.verse ? { verse: reference.verse } : {}),
+    ...(reference.endVerse ? { endVerse: reference.endVerse } : {}),
+  };
+}
 
 function toEntry(
   item: ContentItem,
@@ -27,17 +41,7 @@ function toEntry(
     ...(item.image ? { image: item.image } : {}),
     ...(author ? { author } : {}),
     categoryIds: item.categoryIds,
-    ...(first
-      ? {
-          reference: {
-            book: first.book,
-            chapter: first.chapter,
-            ...(first.endChapter ? { endChapter: first.endChapter } : {}),
-            ...(first.verse ? { verse: first.verse } : {}),
-            ...(first.endVerse ? { endVerse: first.endVerse } : {}),
-          },
-        }
-      : {}),
+    ...(first ? { reference: toEntryReference(first) } : {}),
     createdAt: item.createdAt,
   };
 }
