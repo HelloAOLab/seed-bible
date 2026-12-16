@@ -3,7 +3,7 @@ import { defineConfig, searchForWorkspaceRoot } from "vite";
 import preact from "@preact/preset-vite";
 import path from "path";
 import { execSync } from "child_process";
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readdirSync, readFileSync } from "fs";
 import { analyzer } from "vite-bundle-analyzer";
 import { VitePWA } from "vite-plugin-pwa";
 import { patternPlugin } from "./script/lib/vite-plugin-patterns";
@@ -146,6 +146,37 @@ function resolveGitCommit(): string {
   }
 }
 const gitCommit = resolveGitCommit();
+
+/**
+ * Browser test files that can't run in the jsdom sandbox the rest share (see
+ * `test.projects`), each with the reason. These get a process of their own.
+ */
+const UNSANDBOXED_DOM_TESTS = [
+  // Replaces `window.location` to see where the app navigates. A real jsdom
+  // window doesn't allow that, and can't follow the navigation either.
+  "test/unit/seed-bible/components/DiscoverContentPanel.test.tsx",
+  // Replaces `document`, which a real jsdom window doesn't allow either.
+  "test/unit/seed-bible/app/ssrEnv.test.ts",
+];
+
+/**
+ * The `.test.ts` files that ask for a browser with `// @vitest-environment
+ * jsdom` on their first line. Vitest can pick a file's environment from that
+ * comment but not its pool, so the files are found here and listed by name.
+ * Only Vitest needs the list; a build skips the scan.
+ */
+const BROWSER_TS_TESTS = process.env.VITEST
+  ? readdirSync(path.resolve(__dirname, "test"), { recursive: true })
+      .map((file) => `test/${String(file).replaceAll("\\", "/")}`)
+      .filter(
+        (file) =>
+          file.endsWith(".test.ts") &&
+          readFileSync(path.resolve(__dirname, file), "utf8")
+            .slice(0, 200)
+            .split("\n", 1)[0]!
+            .includes("@vitest-environment jsdom")
+      )
+  : [];
 
 export default defineConfig(({ isSsrBuild, mode }) => ({
   // SSR builds must not treat index.html as an input; only the client build
@@ -506,12 +537,32 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
     // files spend running their tests. A `.test.ts` file that does need
     // `window` or `document` opts in with `// @vitest-environment jsdom` on
     // its first line.
+    //
+    // The browser test files share long-lived workers, each file in its own
+    // sandbox with its own window and its own copies of the app's modules.
+    // That loads Vitest and jsdom once per worker instead of once per file.
+    // In a sandbox the global object is the jsdom window itself, so a test
+    // there can't do what a real window forbids; see
+    // `UNSANDBOXED_DOM_TESTS`. Plain Node test files keep a process each:
+    // they are the ones that change `process.env`, start servers and run
+    // build tools, and a process is what keeps those from reaching the next
+    // file.
     projects: [
       {
         extends: true,
         test: {
           name: "dom",
-          include: ["**/*.test.tsx"],
+          include: ["**/*.test.tsx", ...BROWSER_TS_TESTS],
+          exclude: UNSANDBOXED_DOM_TESTS,
+          environment: "jsdom",
+          pool: "vmThreads",
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "dom-own-process",
+          include: UNSANDBOXED_DOM_TESTS,
           environment: "jsdom",
         },
       },
@@ -520,14 +571,21 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
         test: {
           name: "node",
           include: ["**/*.test.ts"],
+          exclude: [...BROWSER_TS_TESTS, ...UNSANDBOXED_DOM_TESTS],
           environment: "node",
         },
       },
     ],
     globals: true,
+    // A sandbox worker is replaced once it holds this much. The default (total
+    // memory divided by cores) lets one run long enough that coverage gets
+    // slow: each file's coverage report covers every module copy still in the
+    // worker's memory, the earlier files' included. Read from here only; a
+    // project's own value is ignored.
+    vmMemoryLimit: "1GB",
     // Blocks real WebSocket connections, so a test that reaches the network
     // fails in its own file instead of as an unattributed async error.
-    setupFiles: ["./test/setup/blockRealSockets.ts"],
+    setupFiles: ["./test/setup/blockRealSockets.ts", "./test/setup/sandbox.ts"],
     // Inline react-i18next so the use-sync-external-store alias above applies
     // to its imports (aliases don't reach externalized modules, which are
     // loaded directly by Node).
