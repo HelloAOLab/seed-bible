@@ -1,4 +1,3 @@
-// @vitest-environment node
 import {
   PLAYLIST_CACHE_MS,
   clearPlaylistCache,

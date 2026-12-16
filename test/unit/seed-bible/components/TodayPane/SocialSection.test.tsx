@@ -9,8 +9,12 @@ import {
 import { TimeProvider } from "@packages/seed-bible/seed-bible/components/TodayPane/TimeContext";
 import type { BibleTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 import type { UserProfile } from "@packages/seed-bible/seed-bible/managers/LoginManager";
-import type { CommunityFeedItem } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeed";
+import type {
+  CommunityFeedItem,
+  CommunityFeedOptions,
+} from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeed";
 import type { Friend } from "@packages/seed-bible/seed-bible/managers/FriendsManager";
+import type { TranslationBooks } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { todayStub, loginStub } from "../../testUtils/todayStubs";
 import { mockI18nState, mockTranslate } from "../../testUtils/mockI18n";
 import { getUserAnimalVisual } from "@packages/seed-bible/seed-bible/managers/SessionsManager";
@@ -115,6 +119,7 @@ function noteItem(
     userId: ME,
     bookId: "COL",
     chapter: 3,
+    translationId: null,
     verses: [12],
     html: "<p>Compassion is listed first, before patience.</p>",
     isReply: false,
@@ -165,7 +170,7 @@ describe("SocialSection", () => {
   let getCommunityFeed: Mock<
     (
       span: { from: number; to: number },
-      options: { crossedPaths: boolean }
+      options: CommunityFeedOptions
     ) => Promise<CommunityFeedItem[]>
   >;
   let communityMembers: Signal<string[]>;
@@ -213,6 +218,18 @@ describe("SocialSection", () => {
       communityMembers,
       friendReaders,
       bookNames,
+      translationBooks: signal(
+        new Map([
+          [
+            "arb_vdv",
+            {
+              translation: { id: "arb_vdv", shortName: "VDV" },
+              books: [],
+            } as unknown as TranslationBooks,
+          ],
+        ])
+      ),
+      getTranslationBooks: vi.fn(() => new Promise<TranslationBooks>(() => {})),
     });
     const login = loginStub({
       userId: signal(signedIn ? ME : null),
@@ -387,7 +404,7 @@ describe("SocialSection", () => {
       setup();
       expect(getCommunityFeed).toHaveBeenCalledWith(
         { from: RECENT_FROM, to: NOW_SECONDS },
-        { crossedPaths: true }
+        expect.objectContaining({ crossedPaths: true })
       );
     });
 
@@ -441,6 +458,81 @@ describe("SocialSection", () => {
       expect(emptyText()).toBe("No activity in this time frame yet.");
       expect(consoleError).toHaveBeenCalled();
       consoleError.mockRestore();
+    });
+
+    describe("while it's still loading", () => {
+      const skeleton = () => q(".sb-today-feed-skeleton");
+      const loadingLine = () => q(".sb-today-feed-loading");
+
+      /**
+       * Reports `early` as the recent rows that have arrived, and holds the
+       * rest back until the returned function is called with them.
+       */
+      function holdRecent(early: CommunityFeedItem[]) {
+        let finish: (items: CommunityFeedItem[]) => void = () => {};
+        getCommunityFeed.mockImplementation((span, options) => {
+          if (span.from !== RECENT_FROM) return Promise.resolve([]);
+          if (early.length > 0) options.onProgress?.(early);
+          return new Promise((resolve) => (finish = resolve));
+        });
+        return async (items: CommunityFeedItem[]) => {
+          await act(async () => {
+            finish(items);
+            await Promise.resolve();
+          });
+          await flush();
+        };
+      }
+
+      it("draws placeholder rows, not the empty state, before anything arrives", async () => {
+        holdRecent([]);
+        setup();
+        await flush();
+
+        expect(skeleton()).not.toBeNull();
+        expect(skeleton()!.getAttribute("aria-busy")).toBe("true");
+        expect(skeleton()!.textContent).toBe("Loading activity…");
+        expect(emptyText()).toBeNull();
+        expect(rows()).toHaveLength(0);
+      });
+
+      it("shows the rows that have arrived, under a line saying more are coming", async () => {
+        holdRecent([readingItem()]);
+        setup();
+        await flush();
+
+        expect(rows()).toHaveLength(1);
+        expect(skeleton()).toBeNull();
+        expect(loadingLine()!.textContent).toContain("Loading more activity…");
+        // Above the list, where a long list can't push it out of sight.
+        expect(
+          loadingLine()!.compareDocumentPosition(q(".sb-today-feed-list")!) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+      });
+
+      it("drops the loading line once everyone's activity is in", async () => {
+        const finish = holdRecent([readingItem()]);
+        setup();
+        await flush();
+
+        await finish([noteItem(), readingItem()]);
+
+        expect(rows()).toHaveLength(2);
+        expect(loadingLine()).toBeNull();
+        expect(skeleton()).toBeNull();
+      });
+
+      it("doesn't say there are no notes while notes may still be coming", async () => {
+        holdRecent([readingItem()]);
+        setup();
+        await flush();
+
+        selectKind("Notes");
+
+        expect(emptyText()).toBeNull();
+        expect(skeleton()).not.toBeNull();
+      });
     });
   });
 
@@ -572,9 +664,10 @@ describe("SocialSection", () => {
       expect(historyButton().getAttribute("aria-pressed")).toBe("true");
       expect(q("[data-testid='timeline']")).not.toBeNull();
       expect(q(".sb-today-date-label")).toBeNull();
-      expect(getCommunityFeed).toHaveBeenLastCalledWith(yearSpan(), {
-        crossedPaths: false,
-      });
+      expect(getCommunityFeed).toHaveBeenLastCalledWith(
+        yearSpan(),
+        expect.objectContaining({ crossedPaths: false })
+      );
     });
 
     it("has no 'See more' link", async () => {
@@ -597,9 +690,10 @@ describe("SocialSection", () => {
 
       await pickDay();
 
-      expect(getCommunityFeed).toHaveBeenLastCalledWith(SELECTED_DAY, {
-        crossedPaths: false,
-      });
+      expect(getCommunityFeed).toHaveBeenLastCalledWith(
+        SELECTED_DAY,
+        expect.objectContaining({ crossedPaths: false })
+      );
       expect(q(".sb-today-date-label")!.textContent).toBe("May 16, 2026");
     });
 
@@ -611,9 +705,10 @@ describe("SocialSection", () => {
       act(() => q<HTMLButtonElement>("[data-testid='clear-day']")!.click());
       await flush();
 
-      expect(getCommunityFeed).toHaveBeenLastCalledWith(yearSpan(), {
-        crossedPaths: false,
-      });
+      expect(getCommunityFeed).toHaveBeenLastCalledWith(
+        yearSpan(),
+        expect.objectContaining({ crossedPaths: false })
+      );
       expect(q(".sb-today-date-label")).toBeNull();
     });
 
@@ -638,6 +733,22 @@ describe("SocialSection", () => {
 
       expect(rows()).toHaveLength(1);
       expect(emptyText()).toBeNull();
+    });
+
+    it("shows a picked day's rows as they arrive, under a loading line", async () => {
+      setup();
+      await flush();
+      await toggleHistory();
+      getCommunityFeed.mockImplementation((_span, options) => {
+        options.onProgress?.([noteItem()]);
+        return new Promise(() => {});
+      });
+
+      await pickDay();
+
+      expect(rows()).toHaveLength(1);
+      expect(q(".sb-today-feed-row-note")).not.toBeNull();
+      expect(q(".sb-today-feed-loading")).not.toBeNull();
     });
 
     it("ignores a stale result after the day changes", async () => {
@@ -674,9 +785,10 @@ describe("SocialSection", () => {
       expect(recentCalls()).toHaveLength(2);
 
       await toggleHistory();
-      expect(getCommunityFeed).toHaveBeenLastCalledWith(yearSpan(), {
-        crossedPaths: false,
-      });
+      expect(getCommunityFeed).toHaveBeenLastCalledWith(
+        yearSpan(),
+        expect.objectContaining({ crossedPaths: false })
+      );
     });
   });
 
@@ -760,6 +872,36 @@ describe("SocialSection", () => {
         bookId: "COL",
         chapter: 3,
         verse: 12,
+      });
+    });
+
+    it("name the translation the note was written in beside its verse", async () => {
+      getCommunityFeed.mockResolvedValue([
+        noteItem({ id: "a", translationId: "arb_vdv" }),
+        noteItem({ id: "b", translationId: null }),
+      ]);
+      setup();
+      await flush();
+
+      expect(
+        qa(".sb-today-feed-reference").map((el) => el.textContent)
+      ).toEqual(["Colossians 3:12 • VDV", "Colossians 3:12"]);
+    });
+
+    it("open a note's verse in the translation it was written in", async () => {
+      getCommunityFeed.mockResolvedValue([
+        noteItem({ translationId: "arb_vdv" }),
+      ]);
+      setup();
+      await flush();
+
+      act(() => q<HTMLButtonElement>(".sb-today-feed-reference")!.click());
+
+      expect(onOpenPassage).toHaveBeenCalledWith({
+        bookId: "COL",
+        chapter: 3,
+        verse: 12,
+        translationId: "arb_vdv",
       });
     });
 

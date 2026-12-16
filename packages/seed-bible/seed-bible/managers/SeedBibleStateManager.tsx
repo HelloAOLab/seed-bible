@@ -331,6 +331,7 @@ import {
 import {
   createDiscoverManager,
   type DiscoverManager,
+  type DiscoverView,
 } from "../managers/DiscoverManager";
 import {
   createBibleReadingExtensionManager,
@@ -608,12 +609,26 @@ export interface AppState {
   isDiscoverOpen: ReadonlySignal<boolean>;
 
   /**
-   * Toggles the Discover panel open/closed.
+   * Toggles Discover open/closed: the popup on desktop (or the playlist
+   * player, while one plays), the Discover pane on mobile.
    */
   openDiscover: () => void;
 
   /** Closes the Discover panel. */
   closeDiscover: () => void;
+
+  /**
+   * Opens Discover to search, with its search box focused: a popup over the
+   * reader on desktop (see DiscoverPopup), the Discover pane, which fills the
+   * screen, on mobile.
+   */
+  openDiscoverSearch: () => void;
+
+  /**
+   * What the toolbar's Discover button does: `openDiscoverSearch`, or closes
+   * Discover again when it's already showing.
+   */
+  toggleDiscoverSearch: () => void;
 
   /**
    * Whether crawlers should be told not to index this page: when it previews
@@ -1180,7 +1195,11 @@ export function createSeedBibleState(
     undefined
   );
   const chats = createChatsManager(login, i18n, selectedTabTranslationBooks);
-  const sidebar = createSidebar({ navigation, chatsManager: chats });
+  const sidebar = createSidebar({
+    navigation,
+    chatsManager: chats,
+    openSearch: () => openDiscoverSearch(),
+  });
   // Both are read only when a video starts playing, after setup finishes.
   const discover = createDiscoverManager({
     selectedTabId: () => tabs.selectedTabId.peek(),
@@ -4129,20 +4148,125 @@ export function createSeedBibleState(
 
   const handleOpenDiscover = () => {
     annotations.runAfterLeavingAnnotationEditor(() => {
-      if (!playlists.view.peek()) {
+      if (!isMobile.peek() && !playlists.view.peek()) {
+        if (playlists.playing.peek()) {
+          playlists.view.value = "play_playlist";
+        } else {
+          sidebar.toggleSearchPanel();
+        }
+      } else if (!playlists.view.peek()) {
         playlists.view.value = playlists.playing.peek()
           ? "play_playlist"
           : "discover";
+      } else if (playlists.view.peek() === "discover") {
+        leaveDiscoverView();
       } else {
         playlists.view.value = null;
       }
     });
   };
+  // The phone playlist editor isn't a pane, so Discover opened from it takes
+  // its place; closing Discover brings the editor back (its draft is kept).
+  effect(() => {
+    if (playlists.view.value !== "discover") {
+      playlists.editorBehindDiscover.value = false;
+    }
+  });
+  const viewAfterDiscover = (): DiscoverView =>
+    playlists.editorBehindDiscover.peek() ? "create_playlist" : null;
+
+  // On a phone, Discover fills the screen, so it gets a history entry of its
+  // own (`?discover=open`): Back closes it rather than leaving the page under
+  // it. Closing it any other way replaces that entry instead of adding one, so
+  // a later Back doesn't bring Discover back. On desktop Discover's content is
+  // the popup (`?search=open`), so the parameter is left as the URL has it
+  // there and only read, for a link copied from a phone.
+  const DISCOVER_PARAM = "discover";
+  const leaveDiscoverView = () => {
+    navigation.updateQueryParams({ [DISCOVER_PARAM]: null }, true);
+    playlists.view.value = viewAfterDiscover();
+  };
+  // Before syncing, or the sync would first write the closed state over a
+  // link's parameter.
+  if (
+    navigation.currentUrl.peek().searchParams.get(DISCOVER_PARAM) === "open"
+  ) {
+    playlists.view.value = "discover";
+  }
+  navigation.syncSignalsToUrl({
+    [DISCOVER_PARAM]: {
+      get value() {
+        if (!isMobile.value) {
+          return navigation.currentUrl.value.searchParams.get(DISCOVER_PARAM);
+        }
+        return playlists.view.value === "discover" ? "open" : null;
+      },
+      set value(newValue) {
+        const showing = playlists.view.peek() === "discover";
+        if (newValue === "open" && !showing) {
+          playlists.view.value = "discover";
+        } else if (newValue !== "open" && showing) {
+          playlists.view.value = viewAfterDiscover();
+        }
+      },
+    },
+  });
+
   const handleCloseDiscover = () => {
     annotations.runAfterLeavingAnnotationEditor(() => {
-      playlists.view.value = null;
+      if (playlists.view.peek() === "discover") {
+        leaveDiscoverView();
+      } else {
+        playlists.view.value = null;
+      }
     });
   };
+
+  const openDiscoverSearch = () => {
+    if (!isMobile.peek()) {
+      sidebar.openSearchPanel();
+      return;
+    }
+    sidebar.closeSearchPanel();
+    annotations.runAfterLeavingAnnotationEditor(() => {
+      const current = playlists.view.peek();
+      batch(() => {
+        if (current === "create_playlist" && isCompactPlaylistEditor.peek()) {
+          playlists.editorBehindDiscover.value = true;
+        }
+        discover.focusSearch.value = true;
+        playlists.view.value = "discover";
+      });
+    });
+  };
+  const toggleDiscoverSearch = () => {
+    if (isMobile.peek()) {
+      if (playlists.view.peek() === "discover") {
+        handleCloseDiscover();
+      } else {
+        openDiscoverSearch();
+      }
+    } else if (sidebar.isSearchPanelOpen.peek()) {
+      sidebar.closeSearchPanel();
+    } else {
+      openDiscoverSearch();
+    }
+  };
+
+  // The desktop popup has no place in the mobile layout, so a popup that's
+  // open there (a `?search=open` link, or the window narrowing with it up)
+  // becomes the Discover pane instead.
+  //
+  // The `?search=open` entry is replaced rather than followed by a new one:
+  // Back to it would open the popup again, and so the pane, every time.
+  effect(() => {
+    if (isMobile.value && sidebar.isSearchPanelOpen.value) {
+      untracked(() => {
+        navigation.updateQueryParams({ search: null }, true);
+        openDiscoverSearch();
+      });
+    }
+  });
 
   effect(() => {
     const isPlaying = !!playlists.playing.value;
@@ -4429,11 +4553,11 @@ export function createSeedBibleState(
     navigation,
     discover,
     bibleData: data,
-    annotations,
     defaultLanguage: i18n.defaultLanguage,
     language: i18n.language,
     leaveTodayPage: () => tabs.leaveStaticPage({ push: true }),
     currentReadingState,
+    friendReads,
   });
 
   const isSamplePage = computed(
@@ -4689,6 +4813,8 @@ export function createSeedBibleState(
       isDiscoverOpen: playlists.isDiscoverOpen,
       openDiscover: handleOpenDiscover,
       closeDiscover: handleCloseDiscover,
+      openDiscoverSearch,
+      toggleDiscoverSearch,
       noIndex,
       isSamplePage,
     },
@@ -4735,8 +4861,32 @@ export function createSeedBibleState(
   // `panes` — closing the pane below (which mutates `panes`) can't retrigger
   // this effect and re-open the pane mid-update, which would trip preact's
   // "Cycle detected". The pane -> view effect below clears `view` on close.
+  let previousView: DiscoverView = null;
   effect(() => {
     const view = playlists.view.value;
+    const viewBefore = previousView;
+    previousView = view;
+    // On desktop Discover's own content only shows in the popup; the pane is
+    // left for the playlist player and editor. Asking for that content opens
+    // the popup, except when it's what's left after the player or editor
+    // closes, which only means closing them.
+    if (view === "discover" && !isMobile.value) {
+      untracked(() => {
+        batch(() => {
+          navigation.updateQueryParams({ [DISCOVER_PARAM]: null }, true);
+          playlists.view.value = null;
+          panes.closePane(DISCOVER_PANE_ID);
+          if (
+            viewBefore !== "play_playlist" &&
+            viewBefore !== "create_playlist"
+          ) {
+            discover.focusSearch.value = false;
+            sidebar.openSearchPanel();
+          }
+        });
+      });
+      return;
+    }
     if (
       view &&
       !(view === "create_playlist" && isCompactPlaylistEditor.value)
@@ -4752,8 +4902,10 @@ export function createSeedBibleState(
           if (reason !== "user") {
             return;
           }
-          const currentlyPlaying = playlists.playing.value;
-          if (currentlyPlaying) {
+          // On a phone a playlist keeps playing under the reader when Discover
+          // is opened over it, so only closing its own view stops it.
+          const closingPlayer = !isMobile.peek() || view === "play_playlist";
+          if (playlists.playing.peek() && closingPlayer) {
             playlists.stopPlaying();
           }
         },
@@ -4794,7 +4946,11 @@ export function createSeedBibleState(
     const editingOnPhone =
       view === "create_playlist" && isCompactPlaylistEditor.peek();
     if (!paneOpen && view && !editingOnPhone) {
-      playlists.view.value = null;
+      if (view === "discover") {
+        leaveDiscoverView();
+      } else {
+        playlists.view.value = null;
+      }
     }
   });
 
@@ -5739,7 +5895,6 @@ export function createSeedBibleState(
       return;
     }
     const planPage = readingPlans.readingPlanPage.value;
-    let lengthLabel: string;
     let status: string | null = null;
     let actions: SharedPageModalAction[];
     const plan = planPage?.item;
@@ -5756,7 +5911,7 @@ export function createSeedBibleState(
           books.find((book) => book.id === bookId)
         )
       : null;
-    lengthLabel =
+    const lengthLabel =
       minutes != null
         ? `${sessionCount} · ${t("reading-plan-page-minutes-per-session", {
             count: minutes,
