@@ -667,7 +667,11 @@ export function openTodayAnnotationThread(
     annotation.data.replyTo ?? annotation.id,
     true
   );
-  if (state.settings.settings.value.discoveredContent.showContent) {
+  // A phone shows Discover only full screen, never beside the text.
+  if (
+    state.settings.settings.value.discoveredContent.showContent &&
+    !state.app.isCompactReader.value
+  ) {
     tab.readingState.discoverContentPanelInline.value = true;
   } else if (state.discover.view.peek() !== "create_annotation") {
     // Switching away from the note editor would throw away what's being
