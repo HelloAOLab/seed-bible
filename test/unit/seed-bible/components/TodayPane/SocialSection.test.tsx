@@ -16,6 +16,7 @@ import type {
 import type { Friend } from "@packages/seed-bible/seed-bible/managers/FriendsManager";
 import type { TranslationBooks } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { todayStub, loginStub } from "../../testUtils/todayStubs";
+import { SkippedFriendRead } from "@packages/seed-bible/seed-bible/managers/friendContentFreshness";
 import {
   createCommunityFeedSession,
   type CommunityFeedSession,
@@ -348,6 +349,16 @@ describe("SocialSection", () => {
       expect(heading()).toBe("COMMUNITY");
       expect(historyButton().getAttribute("aria-label")).toBe("History");
       expect(historyButton().getAttribute("aria-pressed")).toBe("false");
+    });
+
+    // Friends' notes it asked for are read only while a card shows them, on
+    // the Today page or in the layout editor's preview.
+    it("counts as showing the feed only while it's on screen", () => {
+      setup();
+      expect(communityFeed.isShowing()).toBe(true);
+
+      act(() => render(null, container));
+      expect(communityFeed.isShowing()).toBe(false);
     });
 
     it("has no 'see all' link or time-frame dropdown", () => {
@@ -908,6 +919,22 @@ describe("SocialSection", () => {
       expect(rows()).toHaveLength(1);
       expect(q(".sb-today-feed-row-note")).not.toBeNull();
       expect(q(".sb-today-feed-loading")).not.toBeNull();
+    });
+
+    it("keeps the day's rows when a load is skipped, rather than calling it empty", async () => {
+      setup();
+      await flush();
+      getCommunityFeed.mockResolvedValue([readingItem()]);
+      await toggleHistory();
+      getCommunityFeed.mockImplementation((_span, options) => {
+        options.onProgress?.([readingItem()]);
+        return Promise.reject(new SkippedFriendRead());
+      });
+
+      await pickDay();
+
+      expect(rows()).toHaveLength(1);
+      expect(emptyText()).toBeNull();
     });
 
     it("ignores a stale result after the day changes", async () => {

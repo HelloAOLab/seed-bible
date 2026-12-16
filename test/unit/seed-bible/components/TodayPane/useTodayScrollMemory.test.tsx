@@ -2,6 +2,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { useRef } from "preact/hooks";
 import {
+  TODAY_SCROLL_RESTORE_MS,
   TODAY_SCROLL_SAVE_DELAY_MS,
   useTodayScrollMemory,
 } from "@packages/seed-bible/seed-bible/components/TodayPane/useTodayScrollMemory";
@@ -16,14 +17,38 @@ describe("useTodayScrollMemory", () => {
     returnScrollPosition: () => returnTo,
   };
 
-  function Page() {
-    const ref = useRef<HTMLDivElement>(null);
+  /** `maxScroll`: how far the page can scroll, as a page still filling in. */
+  function Page(props: { maxScroll?: number }) {
+    const ref = useRef<HTMLDivElement | null>(null);
     useTodayScrollMemory(ref, today);
-    return <div ref={ref} className="scroller" />;
+    return (
+      <div
+        ref={(element) => {
+          ref.current = element;
+          if (element && props.maxScroll !== undefined) {
+            stopScrollingAt(element, props.maxScroll);
+          }
+        }}
+        className="scroller"
+      />
+    );
+  }
+
+  /** jsdom has no layout, so a page too short to scroll further is faked. */
+  function stopScrollingAt(element: HTMLElement, max: number) {
+    let top = 0;
+    Object.defineProperty(element, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = Math.min(value, max);
+      },
+    });
   }
 
   const scroller = () => container.querySelector<HTMLElement>(".scroller")!;
-  const show = () => act(() => render(<Page />, container));
+  const show = (maxScroll?: number) =>
+    act(() => render(<Page maxScroll={maxScroll} />, container));
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -53,6 +78,25 @@ describe("useTodayScrollMemory", () => {
     returnTo = 640;
     show();
     expect(scroller().scrollTop).toBe(640);
+  });
+
+  it("keeps the spot to return to when the page is too short to reach it", () => {
+    returnTo = 640;
+    show(100);
+    expect(scroller().scrollTop).toBe(100);
+
+    // The page gives up waiting for more room, and the browser reports the
+    // scroll the return made.
+    vi.advanceTimersByTime(TODAY_SCROLL_RESTORE_MS + 100);
+    scroller().dispatchEvent(new Event("scroll"));
+    vi.advanceTimersByTime(TODAY_SCROLL_SAVE_DELAY_MS);
+    expect(saved).toEqual([]);
+
+    // Scrolling the user does afterwards is theirs to save.
+    scroller().dispatchEvent(new Event("wheel"));
+    scrollTo(50);
+    vi.advanceTimersByTime(TODAY_SCROLL_SAVE_DELAY_MS);
+    expect(saved).toEqual([50]);
   });
 
   it("saves the position once scrolling stops, not on every scroll", () => {

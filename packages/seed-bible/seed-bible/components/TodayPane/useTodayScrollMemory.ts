@@ -35,6 +35,7 @@ export function useTodayScrollMemory(
       today.rememberScrollPosition(element.scrollTop);
     };
     const onScroll = () => {
+      if (!userScrolls) return;
       if (saveTimer !== undefined) clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
         saveTimer = undefined;
@@ -44,9 +45,15 @@ export function useTodayScrollMemory(
 
     const target = today.returnScrollPosition();
     let restoring = target !== undefined && target > 0;
+    // A return moves the page itself, and where it got to isn't where the
+    // user was: on a page still too short to reach `target` it stops short,
+    // and saving that would make every later Back stop short too. So after a
+    // return, only scrolling the user does is saved, from when they take over.
+    let userScrolls = !restoring;
     let frame: number | undefined;
     const stopRestoring = () => {
       restoring = false;
+      userScrolls = true;
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
     const restoreBy = performance.now() + TODAY_SCROLL_RESTORE_MS;

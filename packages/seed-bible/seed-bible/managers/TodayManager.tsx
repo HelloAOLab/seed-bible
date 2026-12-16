@@ -354,9 +354,13 @@ export function createTodayManager(options: {
                 ALL_ANNOTATIONS_MARKER,
                 progress
               ),
-            // A read still queued when Today closes, or for someone no longer
-            // a friend, would only hold up the reader's own friend reads.
-            () => isOpen.peek() && communityMembers.peek().includes(memberId)
+            // A read still queued once no COMMUNITY card is on screen, or for
+            // someone no longer a friend, would only hold up the reader's own
+            // friend reads. A card, not the Today page: the Today layout
+            // editor's preview shows one with Today closed.
+            () =>
+              communityFeed.isShowing() &&
+              communityMembers.peek().includes(memberId)
           );
     const notes = listing.then((result) => annotationsOf(result.items));
     const entry = { notes, fetchedAtMs: Date.now() };

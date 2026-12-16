@@ -56,6 +56,14 @@ export interface CommunityFeedSession {
    * another tab signs in as someone else. Does nothing for the same user.
    */
   resetFor: (userId: string | null) => void;
+  /**
+   * Marks the feed as on screen, for as long as the returned function hasn't
+   * been called. The COMMUNITY card calls it while it's mounted, which is on
+   * the Today page and in the Today layout editor's preview alike.
+   */
+  beginShowing: () => () => void;
+  /** Whether a COMMUNITY card is on screen to show what's read. */
+  isShowing: () => boolean;
   dispose: () => void;
 }
 
@@ -77,6 +85,7 @@ export function createCommunityFeedSession(
   let pagerKey: string | null = null;
   // Whose community all of the above is. Undefined until something is shown.
   let owner: string | null | undefined;
+  let showing = 0;
 
   const resetFor = (userId: string | null) => {
     if (owner === userId) return;
@@ -145,12 +154,11 @@ export function createCommunityFeedSession(
         }
       })
       .catch((error: unknown) => {
-        if (!(error instanceof SkippedFriendRead)) {
-          console.error(
-            "[CommunityFeed] Could not load the history view",
-            error
-          );
-        }
+        // Skipped because no card is showing the feed any more: not a day
+        // with nothing in it. What's there stays, for the next showing to
+        // ask again.
+        if (error instanceof SkippedFriendRead) return;
+        console.error("[CommunityFeed] Could not load the history view", error);
         if (!cancelled && !quiet) {
           history.value = { status: "ready", items: [], span, membersKey: key };
         }
@@ -171,6 +179,16 @@ export function createCommunityFeedSession(
     showRecent,
     showHistory,
     resetFor,
+    beginShowing: () => {
+      showing++;
+      let ended = false;
+      return () => {
+        if (ended) return;
+        ended = true;
+        showing--;
+      };
+    },
+    isShowing: () => showing > 0,
     dispose: () => {
       pager.peek()?.dispose();
       pager.value = null;

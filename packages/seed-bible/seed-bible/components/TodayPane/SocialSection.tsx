@@ -135,6 +135,9 @@ export const SocialSection = (props: {
   } = props.today.communityFeed;
   const seeMoreBusy = useSignal(false);
 
+  // While it's mounted, friends' notes it asked for are still wanted.
+  useEffect(() => props.today.communityFeed.beginShowing(), []);
+
   // Stable identities, and that is load-bearing rather than tidiness: the
   // timeline hook memoises ~370 grid items against `selectDay`, so a fresh
   // function each render made that memo recompute every time. These close over

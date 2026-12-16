@@ -735,9 +735,11 @@ describe("Today's Community section", () => {
         const LAST = FRIENDS[FRIENDS.length - 1]!;
 
         /**
-         * Opens the feed with every friend's notes read held open, and
-         * returns the friends whose notes were asked for and a way to let the
-         * held reads finish.
+         * Asks for the feed, as a COMMUNITY card on screen does, with every
+         * friend's notes read held open. Returns the friends whose notes were
+         * asked for, a way to take the card off the screen, and a way to let
+         * the held reads finish. Today itself stays closed unless a test opens
+         * it: the card is what counts.
          */
         const openFeedWithReadsHeld = async () => {
           const asked: string[] = [];
@@ -759,7 +761,7 @@ describe("Today's Community section", () => {
             );
           }) as never);
           FRIENDS.forEach((id) => server.friendsWith(id));
-          state.today.open();
+          const stopShowing = state.today.communityFeed.beginShowing();
           await signIn();
           await waitFor(() =>
             FRIENDS.every((id) =>
@@ -779,13 +781,13 @@ describe("Today's Community section", () => {
               (error: unknown) => error
             );
           };
-          return { asked, release };
+          return { asked, stopShowing, release };
         };
 
-        it("drops it when Today closes first", async () => {
-          const { asked, release } = await openFeedWithReadsHeld();
+        it("drops it when the card leaves the screen first", async () => {
+          const { asked, stopShowing, release } = await openFeedWithReadsHeld();
 
-          state.today.close();
+          stopShowing();
           const ended = await release();
 
           expect(asked).not.toContain(LAST);
@@ -794,9 +796,12 @@ describe("Today's Community section", () => {
           expect(ended).toBeInstanceOf(SkippedFriendRead);
         });
 
-        it("still makes it while Today stays open", async () => {
+        // The Today layout editor's preview shows the card with Today
+        // closed; its friends' notes are still wanted there.
+        it("still makes it while the card is on screen, with Today closed", async () => {
           const { asked, release } = await openFeedWithReadsHeld();
 
+          expect(state.today.isOpen.value).toBe(false);
           expect(await release()).toBe("complete");
           expect(asked).toContain(LAST);
         });
