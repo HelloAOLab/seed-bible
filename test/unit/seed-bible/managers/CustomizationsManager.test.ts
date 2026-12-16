@@ -2418,6 +2418,21 @@ describe("CustomizationsManager", () => {
   describe("app icons", () => {
     const LOGO = "https://files.example.com/logo.png";
 
+    /** Waits for the icons made after a save to be saved too. */
+    const iconsSaved = (manager: ReturnType<typeof createManager>["manager"]) =>
+      vi.waitFor(() =>
+        expect(manager.customizations.value[0]?.appIcons).toBeDefined()
+      );
+
+    /** Waits until making the icons has failed and been given up on. */
+    const iconsGivenUp = () =>
+      vi.waitFor(() =>
+        expect(warnSpy).toHaveBeenCalledWith(
+          "Couldn't make app icons from the logo:",
+          expect.anything()
+        )
+      );
+
     /** Each upload gets its own address, named after its order. */
     function numberedUploads() {
       let count = 0;
@@ -2440,6 +2455,7 @@ describe("CustomizationsManager", () => {
       await manager.uploadLogo(
         new File(["logo"], "logo.png", { type: "image/png" })
       );
+      await iconsSaved(manager);
 
       const [endpoint, init] = iconsFetch.mock.calls[0]!;
       expect(String(endpoint)).toBe(
@@ -2474,6 +2490,89 @@ describe("CustomizationsManager", () => {
         expect.objectContaining({ appIcons: saved.appIcons }),
         expect.anything()
       );
+      // The open editor has them too, so its next save keeps them.
+      expect(manager.editingCustomization.value?.appIcons).toEqual(
+        saved.appIcons
+      );
+    });
+
+    it("saves the logo without waiting for its icons", async () => {
+      iconsFetch.mockImplementation(() => new Promise<Response>(() => {}));
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+
+      expect(iconsFetch).toHaveBeenCalledTimes(1);
+      expect(manager.customizations.value[0]!.logoUrl).toBe(LOGO);
+      expect(manager.customizations.value[0]!.appIcons).toBeUndefined();
+    });
+
+    it("tries again on the next save when the server was busy", async () => {
+      iconsFetch.mockImplementationOnce(
+        async () =>
+          new Response(JSON.stringify({ success: false, errorCode: "busy" }), {
+            status: 503,
+          })
+      );
+      numberedUploads();
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+      await iconsGivenUp();
+      expect(manager.customizations.value[0]!.appIcons).toBeUndefined();
+
+      iconsDrawn();
+      manager.updateEditingName("Renamed");
+      await manager.saveEditingCustomization();
+      await iconsSaved(manager);
+
+      expect(iconsFetch).toHaveBeenCalledTimes(2);
+      expect(manager.customizations.value[0]!.name).toBe("Renamed");
+    });
+
+    it("doesn't save icons for a logo that was replaced while they were made", async () => {
+      iconsDrawn();
+      const draw = iconsFetch.getMockImplementation()!;
+      const pending: (() => void)[] = [];
+      iconsFetch.mockImplementation(
+        (...args: unknown[]) =>
+          new Promise<Response>((resolve) => {
+            pending.push(() => resolve(draw(...args)));
+          })
+      );
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+      recordFileMock.mockResolvedValue({
+        success: true,
+        url: "https://files.example.com/second.png",
+      });
+      await manager.uploadLogo(
+        new File(["logo 2"], "logo.png", { type: "image/png" })
+      );
+      await vi.waitFor(() => expect(pending).toHaveLength(2));
+
+      // The first logo's icons arrive while the second's are still drawing.
+      pending[0]!();
+      await vi.waitFor(() => expect(recordFileMock).toHaveBeenCalledTimes(7));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(manager.customizations.value[0]!.appIcons).toBeUndefined();
+
+      pending[1]!();
+      await iconsSaved(manager);
+      expect(manager.customizations.value[0]!.appIcons?.logoUrl).toBe(
+        "https://files.example.com/second.png"
+      );
     });
 
     it("still saves the logo when its icons can't be made, and doesn't ask again on every save", async () => {
@@ -2484,6 +2583,7 @@ describe("CustomizationsManager", () => {
       await manager.uploadLogo(
         new File(["logo"], "logo.png", { type: "image/png" })
       );
+      await iconsGivenUp();
       manager.updateEditingName("Renamed");
       await manager.saveEditingCustomization();
 
@@ -2509,6 +2609,7 @@ describe("CustomizationsManager", () => {
       await manager.uploadLogo(
         new File(["logo"], "logo.png", { type: "image/png" })
       );
+      await iconsGivenUp();
 
       expect(manager.customizations.value[0]!.logoUrl).toBe(
         "https://files.example.com/1.png"
@@ -2534,6 +2635,7 @@ describe("CustomizationsManager", () => {
 
       manager.updateEditingName("Renamed later");
       await manager.saveEditingCustomization();
+      await iconsSaved(manager);
 
       const saved = manager.customizations.value[0]!;
       expect(saved.name).toBe("Renamed later");
@@ -2552,6 +2654,7 @@ describe("CustomizationsManager", () => {
       await manager.uploadLogo(
         new File(["logo"], "logo.png", { type: "image/png" })
       );
+      await iconsSaved(manager);
       iconsFetch.mockClear();
       recordFileMock.mockClear();
 
@@ -2572,6 +2675,7 @@ describe("CustomizationsManager", () => {
       await manager.uploadLogo(
         new File(["logo"], "logo.png", { type: "image/png" })
       );
+      await iconsSaved(manager);
 
       await manager.removeEditingLogo();
 
@@ -5893,7 +5997,9 @@ describe("CustomizationsManager", () => {
         await manager.uploadLogo(
           new File(["logo"], "logo.png", { type: "image/png" })
         );
-        expect(manager.customizations.value[0]!.appIcons).toBeDefined();
+        await vi.waitFor(() =>
+          expect(manager.customizations.value[0]!.appIcons).toBeDefined()
+        );
 
         const moved = await manager.shareWithOthers(own.id);
 

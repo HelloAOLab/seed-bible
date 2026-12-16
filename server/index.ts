@@ -58,7 +58,7 @@ import { PointerCache } from "./pointerCache";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
 import { BRANDING_ICONS_API_PATH } from "../packages/seed-bible/seed-bible/app/brandingIcons";
-import { handleBrandingIconsRequest } from "./brandingIcons";
+import { handleBrandingIconsRequest, logoHostsFromEnv } from "./brandingIcons";
 import {
   CustomDomains,
   PRIMARY_SITE,
@@ -134,6 +134,9 @@ const APP_LINKS = appLinksConfigFromEnv(process.env);
 const customizationAnalytics = createCustomizationAnalyticsService(
   customizationAnalyticsConfigFromEnv(process.env)
 );
+/** Where `POST /api/branding-icons` may download logos from. */
+const LOGO_HOSTS = logoHostsFromEnv(process.env);
+
 const customDomainsConfig = customDomainsConfigFromEnv(process.env, {
   allowOverrides: !IS_PRODUCTION,
 });
@@ -974,7 +977,7 @@ async function dispatch(
   }
 
   if (parsedUrl.pathname === BRANDING_ICONS_API_PATH) {
-    await handleBrandingIconsRequest(req, res);
+    await handleBrandingIconsRequest(req, res, { allowedHosts: LOGO_HOSTS });
     return;
   }
   if (parsedUrl.pathname === CUSTOMIZATION_ANALYTICS_PATH) {
@@ -1262,7 +1265,7 @@ async function startDevServer(): Promise<void> {
   app.use(expressSpanMiddleware(ROOT_BRANCH));
 
   app.use(BRANDING_ICONS_API_PATH, (req, res) => {
-    void handleBrandingIconsRequest(req, res);
+    void handleBrandingIconsRequest(req, res, { allowedHosts: LOGO_HOSTS });
   });
 
   app.use(CUSTOMIZATION_ANALYTICS_PATH, (req, res) => {

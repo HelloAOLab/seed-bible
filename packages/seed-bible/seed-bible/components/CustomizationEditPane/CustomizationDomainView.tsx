@@ -1,6 +1,6 @@
 import "./CustomizationDomainView.css";
 import { useSignal } from "@preact/signals";
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { SeedBibleCustomization } from "../../managers/CustomizationsManager";
 import {
@@ -107,7 +107,15 @@ export function CustomizationDomainView(props: { state: SeedBibleState }) {
       </p>
     );
   } else {
-    body = <DomainSetup state={state} record={record} />;
+    // A different branding gets a fresh screen, so nothing from the last
+    // one's (a lookup still running, a half-typed domain) carries over.
+    body = (
+      <DomainSetup
+        key={`${record.studioId} ${record.id}`}
+        state={state}
+        record={record}
+      />
+    );
   }
 
   return (
@@ -153,6 +161,8 @@ function DomainSetup(props: {
   const setup = useSignal<CustomDomainSetup | null | undefined>(undefined);
   const loadFailed = useSignal(false);
 
+  const latestLoad = useRef(0);
+
   const show = (next: CustomDomainSetup | null) => {
     setup.value = next;
     void customDomains.syncBrandingDomain(record, next).catch((error) => {
@@ -160,21 +170,27 @@ function DomainSetup(props: {
     });
   };
 
+  // Only the newest lookup's answer is shown, and none once the screen is
+  // gone: an older one can answer late.
   const reload = async () => {
+    const load = ++latestLoad.current;
     loadFailed.value = false;
     try {
-      show(await customDomains.getDomain(record));
+      const next = await customDomains.getDomain(record);
+      if (load === latestLoad.current) show(next);
     } catch (error) {
+      if (load !== latestLoad.current) return;
       console.error("Failed to load the Custom Branding's domain:", error);
       loadFailed.value = true;
     }
   };
 
   useEffect(() => {
-    setup.value = undefined;
     void reload();
-    // Only a different branding needs a fresh look; edits to the record don't.
-  }, [record.id, record.studioId]);
+    return () => {
+      latestLoad.current++;
+    };
+  }, []);
 
   if (loadFailed.value) {
     return (

@@ -81,6 +81,12 @@ export interface RenderedBrandingIcon {
   png: Uint8Array<ArrayBuffer>;
 }
 
+/**
+ * How long to wait for the server to draw the icons. It can queue a request
+ * while it draws others, but past this something is wrong.
+ */
+export const BRANDING_ICONS_TIMEOUT_MS = 20_000;
+
 function fromBase64(base64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -106,6 +112,7 @@ export async function requestBrandingIcons(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ logoUrl }),
+      signal: AbortSignal.timeout(BRANDING_ICONS_TIMEOUT_MS),
     });
     body = await response.json();
   } catch {

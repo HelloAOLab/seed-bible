@@ -80,6 +80,8 @@ async function renderDomain(
     view?: "domain" | "editor";
     /** Sets up CasualOS's side before the screen opens. */
     seed?: (fake: ReturnType<typeof fakeCustomDomains>) => void;
+    /** More shared brandings the user manages, each in its own studio. */
+    others?: SeedBibleCustomization[];
   } = {}
 ) {
   const os = CasualOSManager();
@@ -91,20 +93,31 @@ async function renderDomain(
     fake.withPlan.add(customization.studioId);
   }
   fake.data.set(`${recordName}/${customization.id}`, customization);
+  const others = options.others ?? [];
+  for (const other of others) {
+    fake.adminOf.add(other.studioId!);
+    fake.withPlan.add(other.studioId!);
+    fake.data.set(`${other.studioId}/${other.id}`, other);
+  }
   options.seed?.(fake);
   vi.spyOn(os, "listStudios").mockResolvedValue({
     success: true,
-    studios:
-      customization.studioId && role
+    studios: [
+      ...(customization.studioId && role
         ? [{ studioId: customization.studioId, displayName: "", role }]
-        : [],
+        : []),
+      ...others.map((other) => ({
+        studioId: other.studioId!,
+        displayName: "",
+        role: "admin" as const,
+      })),
+    ],
   });
   vi.spyOn(os, "listAllDataByMarker").mockImplementation(async (record) => ({
     success: true,
-    items:
-      record === recordName
-        ? [{ address: customization.id, data: customization }]
-        : [],
+    items: [customization, ...others]
+      .filter((c) => (c.studioId ?? "user-1") === record)
+      .map((c) => ({ address: c.id, data: c })),
   }));
 
   const login = {
@@ -224,6 +237,8 @@ async function renderDomain(
     ) as SeedBibleCustomization;
 
   return {
+    os,
+    customizations,
     container,
     fake,
     toast: state.app.toast as ReturnType<typeof vi.fn>,
@@ -352,6 +367,44 @@ describe("CustomizationDomainView", () => {
     expect(view.fake.domains).toEqual([]);
     expect(view.container.querySelector("form")).not.toBeNull();
     expect(view.saved().customDomain).toBeUndefined();
+  });
+
+  it("shows each branding's own domain when switching while a lookup is still waiting", async () => {
+    const other = makeCustomization({
+      id: "customization_2",
+      name: "Hope Church",
+      studioId: "studio-2",
+    });
+    const view = await renderDomain(makeCustomization({ studioId: STUDIO }), {
+      others: [other],
+    });
+    cleanup = view.cleanup;
+    await view.typeDomain("bible.grace.test");
+    await view.submit();
+    expect(view.container.textContent).toContain("bible.grace.test");
+
+    // The other branding's lookup answers only after Grace Church is back.
+    const list = vi.mocked(view.os.listCustomDomains);
+    const answer = list.getMockImplementation()!;
+    let release: () => void = () => {};
+    list.mockImplementationOnce(async (studioId) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return answer(studioId);
+    });
+    act(() => view.customizations.startEditing(other.id));
+    await settle();
+    act(() => view.customizations.startEditing("customization_1"));
+    await settle();
+    expect(view.container.textContent).toContain("bible.grace.test");
+
+    release();
+    await settle();
+
+    // Hope Church has no domain, but that answer is for a screen now gone.
+    expect(view.container.textContent).toContain("bible.grace.test");
+    expect(view.container.querySelector("form")).toBeNull();
   });
 
   it("walks through the chosen DNS provider's steps while waiting, with the names to type", async () => {

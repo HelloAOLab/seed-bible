@@ -153,7 +153,9 @@ the branded manifest when it installs, so a later change to the branding's name
 or logo reaches installed copies with the next deploy.
 
 Lookups are cached for `CUSTOM_DOMAIN_CACHE_TTL_MS`, and a domain stays served
-from the cache while CasualOS is down.
+from the cache while CasualOS is down. Host names that aren't branded domains
+are remembered for as long in a cache of their own, so requests with made-up
+Host headers can't push real domains out.
 
 **App icons.** An installable app needs square PNG icons, which a branding's
 logo rarely is. When a branding's logo is set, the editor or the MCP server
@@ -166,10 +168,12 @@ uploads them to the branding's files and saves their addresses on the branding
 as `appIcons`, which the branded manifest then lists.
 
 The endpoint draws at most two logos at once, with up to eight requests
-waiting, and answers 503 to the rest. Logos are only fetched from public
-`https` host names, without redirects, up to 5 MB, so the server needs outbound
-HTTPS to wherever brandings' logos are stored (normally the CasualOS file
-storage). The native apps call the public site's endpoint, which allows their
+waiting, and answers 503 to the rest. Because anyone can call it, it only
+downloads from the hosts in `BRANDING_LOGO_HOSTS` (by default the S3 buckets
+CasualOS stores files in), only over `https`, only when every address the name
+leads to is a public one (so a name can't be pointed at the server's own
+network), without redirects, and stops reading past 5 MB. The server needs
+outbound HTTPS to those hosts. The native apps call the public site's endpoint, which allows their
 origins. It uses [sharp](https://sharp.pixelplumbing.com/), a native image
 library, which is why `build:server` and the `Dockerfile` keep it out of the
 bundle and it ships in `node_modules`.
@@ -215,6 +219,7 @@ https:// {
 | `CUSTOM_DOMAIN_CACHE_TTL_MS` | `60000`                      | How long a domain or branding lookup is cached.                                                                                                                                                                                      |
 | `CUSTOM_DOMAIN_TARGET`       | `""`                         | The host name branding domains point their CNAME record at to reach this server (through the HTTPS proxy), e.g. `domains.seedbible.org`. Without it, Managers aren't offered the Domain screen; domains already set up keep working. |
 | `CUSTOM_DOMAIN_OVERRIDES`    | `""`                         | Dev server only. `host=<recordName>.<id>` pairs, comma-separated, that act as branded domains without CasualOS, e.g. `bible.localhost=<studioId>.customization_<uuid>`.                                                              |
+| `BRANDING_LOGO_HOSTS`        | `.s3.amazonaws.com`          | Comma-separated hosts `POST /api/branding-icons` may download logos from. A name starting with a dot allows every host under it. Set it if brandings' logos are stored anywhere other than CasualOS's S3 buckets.                    |
 
 To try a branded domain locally, run the dev server with
 `PRIMARY_HOSTS=localhost` and `CUSTOM_DOMAIN_OVERRIDES=bible.localhost=<locator>`

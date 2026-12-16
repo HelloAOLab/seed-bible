@@ -8,7 +8,9 @@
  * Nothing is kept: whoever sets a logo asks for its icons once
  * (`BRANDING_ICONS_API_PATH`) and saves them to the branding's files.
  */
+import { lookup as dnsLookup } from "node:dns/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { BlockList, isIP } from "node:net";
 import sharp from "sharp";
 import {
   BRANDING_ICONS,
@@ -62,15 +64,120 @@ export function isFetchableLogoUrl(url: string): boolean {
   return !/(^|\.)(localhost|local|internal|localdomain|home\.arpa)$/.test(host);
 }
 
-/** Downloads a logo, refusing redirects and anything too big. */
+/**
+ * Where logos may be downloaded from, by default: CasualOS's file storage,
+ * where the editor and the MCP server upload them. Its names belong to AWS,
+ * so they can't be pointed at the server's own network the way a name the
+ * caller controls could.
+ */
+export const DEFAULT_LOGO_HOSTS: readonly string[] = [".s3.amazonaws.com"];
+
+/**
+ * The logo hosts from `BRANDING_LOGO_HOSTS` (comma-separated; an entry
+ * starting with a dot allows every name ending in it), or the defaults.
+ */
+export function logoHostsFromEnv(
+  env: Record<string, string | undefined>
+): readonly string[] {
+  const hosts = (env.BRANDING_LOGO_HOSTS ?? "")
+    .split(",")
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean);
+  return hosts.length > 0 ? hosts : DEFAULT_LOGO_HOSTS;
+}
+
+/** Whether `host` is one of `allowed`: a name, or a `.suffix` of names. */
+export function isAllowedLogoHost(
+  host: string,
+  allowed: readonly string[]
+): boolean {
+  const name = host.toLowerCase();
+  return allowed.some((entry) =>
+    entry.startsWith(".")
+      ? name.endsWith(entry) && name.length > entry.length
+      : name === entry
+  );
+}
+
+/** Addresses no logo is fetched from: private networks, this machine, and the like. */
+const PRIVATE_ADDRESSES = new BlockList();
+for (const [network, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  // Link-local, which includes the cloud metadata address 169.254.169.254.
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["224.0.0.0", 3],
+] as const) {
+  PRIVATE_ADDRESSES.addSubnet(network, prefix, "ipv4");
+}
+for (const [network, prefix] of [
+  ["::", 128],
+  ["::1", 128],
+  ["fc00::", 7],
+  ["fe80::", 10],
+  ["ff00::", 8],
+] as const) {
+  PRIVATE_ADDRESSES.addSubnet(network, prefix, "ipv6");
+}
+
+/** Whether `address` (an IP address) is somewhere a logo may come from. */
+export function isPublicAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 0) return false;
+  // An IPv4 address written as IPv6 (`::ffff:10.0.0.1`) is checked as IPv4.
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1];
+  if (mapped) return isPublicAddress(mapped);
+  return !PRIVATE_ADDRESSES.check(address, family === 4 ? "ipv4" : "ipv6");
+}
+
+export type LookupAll = (
+  host: string
+) => Promise<readonly { address: string }[]>;
+
+const lookupAll: LookupAll = (host) => dnsLookup(host, { all: true });
+
+export interface FetchLogoOptions {
+  fetchImpl?: typeof fetch;
+  /** Where logos may come from (see {@link isAllowedLogoHost}). */
+  allowedHosts?: readonly string[];
+  lookup?: LookupAll;
+}
+
+/**
+ * Downloads a logo from one of the allowed hosts, refusing redirects,
+ * anything too big, and a name that leads to a private address.
+ */
 export async function fetchLogo(
   url: string,
-  fetchImpl: typeof fetch = fetch
+  {
+    fetchImpl = fetch,
+    allowedHosts = DEFAULT_LOGO_HOSTS,
+    lookup = lookupAll,
+  }: FetchLogoOptions = {}
 ): Promise<Uint8Array> {
   if (!isFetchableLogoUrl(url)) {
     throw new Error(`Not fetching the logo at ${url}`);
   }
-  // A redirect could lead anywhere, including where the check above refuses.
+  const { hostname } = new URL(url);
+  if (!isAllowedLogoHost(hostname, allowedHosts)) {
+    throw new Error(`Logos aren't fetched from ${hostname}`);
+  }
+  // The allowed hosts are trusted not to change their answer between this
+  // check and the download; this guards against one that's set up wrong.
+  const addresses = await lookup(hostname);
+  if (
+    addresses.length === 0 ||
+    !addresses.every(({ address }) => isPublicAddress(address))
+  ) {
+    throw new Error(`${hostname} doesn't lead to a public address`);
+  }
+  // A redirect could lead anywhere, including where the checks above refuse.
   const response = await fetchImpl(url, {
     redirect: "manual",
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
@@ -80,11 +187,36 @@ export async function fetchLogo(
   }
   const length = Number(response.headers.get("content-length"));
   if (length > MAX_LOGO_BYTES) {
+    await response.body?.cancel();
     throw new Error("The logo is too big");
   }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > MAX_LOGO_BYTES) {
-    throw new Error("The logo is too big");
+  return readAtMost(response, MAX_LOGO_BYTES);
+}
+
+/** The response's body, giving up as soon as it passes `limit` bytes. */
+async function readAtMost(
+  response: Response,
+  limit: number
+): Promise<Uint8Array> {
+  const reader = response.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      throw new Error("The logo is too big");
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
   }
   return bytes;
 }
@@ -369,8 +501,7 @@ async function readBody(req: IncomingMessage): Promise<string | null> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-export interface BrandingIconsHandlerOptions {
-  fetchImpl?: typeof fetch;
+export interface BrandingIconsHandlerOptions extends FetchLogoOptions {
   limiter?: Limiter;
 }
 
@@ -379,16 +510,16 @@ const defaultLimiter = new Limiter(MAX_RENDERING, MAX_WAITING);
 /**
  * `POST /api/branding-icons` with `{ "logoUrl": "https://..." }`: draws that
  * logo's icons and answers `{ success: true, icons: [{ file, png }] }`, each
- * PNG as base64. Open to anyone, like the logos themselves; the logo rules
- * of {@link fetchLogo} and the queue keep it from being turned against the
- * server.
+ * PNG as base64. Open to anyone, like the logos themselves; {@link fetchLogo}
+ * only downloads from the file storage logos are uploaded to, and the queue
+ * keeps it from being turned against the server.
  */
 export async function handleBrandingIconsRequest(
   req: IncomingMessage,
   res: ServerResponse,
   {
-    fetchImpl = fetch,
     limiter = defaultLimiter,
+    ...fetchOptions
   }: BrandingIconsHandlerOptions = {}
 ): Promise<void> {
   const origin =
@@ -442,7 +573,7 @@ export async function handleBrandingIconsRequest(
 
   const result = await limiter.run(async () => {
     try {
-      return await renderBrandingIcons(await fetchLogo(logoUrl, fetchImpl));
+      return await renderBrandingIcons(await fetchLogo(logoUrl, fetchOptions));
     } catch (err) {
       console.error(`Couldn't make icons from the logo at ${logoUrl}:`, err);
       return "failed" as const;

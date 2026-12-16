@@ -4,9 +4,13 @@ import { Readable } from "node:stream";
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  DEFAULT_LOGO_HOSTS,
   Limiter,
   MAX_LOGO_BYTES,
   fetchLogo,
+  isAllowedLogoHost,
+  isPublicAddress,
+  logoHostsFromEnv,
   handleBrandingIconsRequest,
   isFetchableLogoUrl,
   logoBackground,
@@ -112,13 +116,147 @@ describe("isFetchableLogoUrl", () => {
   });
 });
 
+/** Logo hosts for these tests, and a name lookup that finds a public address. */
+const TEST_LOGO_HOSTS = [".example.com"];
+const publicLookup = async () => [{ address: "93.184.216.34" }];
+
+function logoOptions(fetchImpl: typeof fetch) {
+  return { fetchImpl, allowedHosts: TEST_LOGO_HOSTS, lookup: publicLookup };
+}
+
+/** A body sent bit by bit, with no Content-Length, as a server can. */
+function streamedResponse(chunks: number, chunkBytes: number) {
+  let sent = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent++ >= chunks) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(new Uint8Array(chunkBytes));
+    },
+  });
+  return { response: new Response(body), read: () => sent };
+}
+
+describe("logo hosts", () => {
+  it("only downloads from the file storage logos are uploaded to, unless told otherwise", () => {
+    expect(logoHostsFromEnv({})).toEqual(DEFAULT_LOGO_HOSTS);
+    expect(
+      isAllowedLogoHost(
+        "auth-aux-aobot-prod-filesbucket-141297942820.s3.amazonaws.com",
+        DEFAULT_LOGO_HOSTS
+      )
+    ).toBe(true);
+    expect(
+      isAllowedLogoHost("s3.amazonaws.com.evil.example", DEFAULT_LOGO_HOSTS)
+    ).toBe(false);
+    expect(isAllowedLogoHost("127.0.0.1.nip.io", DEFAULT_LOGO_HOSTS)).toBe(
+      false
+    );
+
+    const configured = logoHostsFromEnv({
+      BRANDING_LOGO_HOSTS: " files.church.example , .cdn.example ",
+    });
+    expect(configured).toEqual(["files.church.example", ".cdn.example"]);
+    expect(isAllowedLogoHost("files.church.example", configured)).toBe(true);
+    expect(isAllowedLogoHost("a.cdn.example", configured)).toBe(true);
+    expect(isAllowedLogoHost("cdn.example", configured)).toBe(false);
+    expect(isAllowedLogoHost("other.church.example", configured)).toBe(false);
+  });
+
+  it.each([
+    "10.0.0.5",
+    "127.0.0.1",
+    "169.254.169.254",
+    "172.16.4.1",
+    "192.168.1.1",
+    "100.64.0.1",
+    "0.0.0.0",
+    "::1",
+    "fe80::1",
+    "fd00::1",
+    "::ffff:10.0.0.5",
+  ])("treats %s as private", (address) => {
+    expect(isPublicAddress(address)).toBe(false);
+  });
+
+  it.each(["93.184.216.34", "52.217.138.144", "2600:1f18::1"])(
+    "treats %s as public",
+    (address) => {
+      expect(isPublicAddress(address)).toBe(true);
+    }
+  );
+});
+
 describe("fetchLogo", () => {
+  it("refuses a host that isn't one logos come from, without looking it up", async () => {
+    const fetchImpl = fakeFetch(() => pngResponse(new Uint8Array([1])));
+    const lookup = vi.fn(publicLookup);
+
+    await expect(
+      fetchLogo("https://127.0.0.1.nip.io/anything", {
+        fetchImpl,
+        lookup,
+        allowedHosts: DEFAULT_LOGO_HOSTS,
+      })
+    ).rejects.toThrow("aren't fetched");
+    expect(lookup).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("refuses an allowed name that leads to a private address", async () => {
+    const fetchImpl = fakeFetch(() => pngResponse(new Uint8Array([1])));
+
+    for (const addresses of [
+      [{ address: "169.254.169.254" }],
+      // One private answer among public ones is enough to refuse.
+      [{ address: "93.184.216.34" }, { address: "10.0.0.5" }],
+      [],
+    ]) {
+      await expect(
+        fetchLogo("https://cdn.example.com/logo.png", {
+          fetchImpl,
+          allowedHosts: TEST_LOGO_HOSTS,
+          lookup: async () => addresses,
+        })
+      ).rejects.toThrow("public address");
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("stops reading a logo with no Content-Length once it's too big", async () => {
+    const chunkBytes = 1024 * 1024;
+    const streamed = streamedResponse(100, chunkBytes);
+    const fetchImpl = fakeFetch(() => streamed.response);
+
+    await expect(
+      fetchLogo("https://cdn.example.com/logo.png", logoOptions(fetchImpl))
+    ).rejects.toThrow("too big");
+    // 100 MB on offer; it gave up just past the 5 MB limit.
+    expect(streamed.read()).toBeLessThanOrEqual(
+      Math.ceil(MAX_LOGO_BYTES / chunkBytes) + 2
+    );
+  });
+
+  it("reads a logo with no Content-Length that's within the limit", async () => {
+    const streamed = streamedResponse(3, 1000);
+    const fetchImpl = fakeFetch(() => streamed.response);
+
+    const bytes = await fetchLogo(
+      "https://cdn.example.com/logo.png",
+      logoOptions(fetchImpl)
+    );
+
+    expect(bytes.byteLength).toBe(3000);
+  });
+
   it("returns the logo's bytes without following redirects", async () => {
     const bytes = new Uint8Array([1, 2, 3]);
     const fetchImpl = fakeFetch(() => pngResponse(bytes));
 
     await expect(
-      fetchLogo("https://cdn.example.com/logo.png", fetchImpl)
+      fetchLogo("https://cdn.example.com/logo.png", logoOptions(fetchImpl))
     ).resolves.toEqual(bytes);
     expect(fetchImpl.mock.calls[0]![1]).toMatchObject({ redirect: "manual" });
   });
@@ -127,7 +265,7 @@ describe("fetchLogo", () => {
     const fetchImpl = fakeFetch(() => pngResponse(new Uint8Array([1])));
 
     await expect(
-      fetchLogo("https://127.0.0.1/logo.png", fetchImpl)
+      fetchLogo("https://127.0.0.1/logo.png", logoOptions(fetchImpl))
     ).rejects.toThrow();
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -142,7 +280,7 @@ describe("fetchLogo", () => {
     );
 
     await expect(
-      fetchLogo("https://cdn.example.com/logo.png", fetchImpl)
+      fetchLogo("https://cdn.example.com/logo.png", logoOptions(fetchImpl))
     ).rejects.toThrow("302");
   });
 
@@ -150,7 +288,7 @@ describe("fetchLogo", () => {
     const fetchImpl = fakeFetch(() => new Response("gone", { status: 404 }));
 
     await expect(
-      fetchLogo("https://cdn.example.com/logo.png", fetchImpl)
+      fetchLogo("https://cdn.example.com/logo.png", logoOptions(fetchImpl))
     ).rejects.toThrow("404");
   });
 
@@ -163,7 +301,7 @@ describe("fetchLogo", () => {
     );
 
     await expect(
-      fetchLogo("https://cdn.example.com/logo.png", fetchImpl)
+      fetchLogo("https://cdn.example.com/logo.png", logoOptions(fetchImpl))
     ).rejects.toThrow("too big");
   });
 
@@ -173,7 +311,7 @@ describe("fetchLogo", () => {
     );
 
     await expect(
-      fetchLogo("https://cdn.example.com/logo.png", fetchImpl)
+      fetchLogo("https://cdn.example.com/logo.png", logoOptions(fetchImpl))
     ).rejects.toThrow("too big");
   });
 });
@@ -379,7 +517,10 @@ describe("handleBrandingIconsRequest", () => {
     limiter = new Limiter(2, 2)
   ) {
     const { res, sent } = response();
-    await handleBrandingIconsRequest(req, res, { fetchImpl, limiter });
+    await handleBrandingIconsRequest(req, res, {
+      ...logoOptions(fetchImpl),
+      limiter,
+    });
     return sent;
   }
 

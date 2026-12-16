@@ -32,6 +32,7 @@ import {
 import { toShareableUrl } from "../app/publicLinks";
 import {
   BRANDING_ICONS_API_PATH,
+  BrandingIconsError,
   currentAppIcons,
   makeAppIcons,
   type AppIcons,
@@ -1712,8 +1713,9 @@ export function createCustomizationsManager(
 
   /**
    * App icons being made or made this session, by record and logo. A logo
-   * whose icons couldn't be made isn't tried again until the next session,
-   * so each auto-save doesn't ask again.
+   * the server can't make icons from isn't tried again until the next
+   * session, so each auto-save doesn't ask again. A busy server or a lost
+   * connection is tried again on the next save.
    */
   const appIconsByLogo = new Map<string, Promise<AppIcons | null>>();
 
@@ -1741,6 +1743,13 @@ export function createCustomizationsManager(
         return uploaded.url;
       }).catch((error: unknown) => {
         console.warn("Couldn't make app icons from the logo:", error);
+        const lastingFailure =
+          error instanceof BrandingIconsError &&
+          (error.errorCode === "logo_unavailable" ||
+            error.errorCode === "invalid_request");
+        if (!lastingFailure) {
+          appIconsByLogo.delete(key);
+        }
         return null;
       });
       appIconsByLogo.set(key, making);
@@ -1749,31 +1758,63 @@ export function createCustomizationsManager(
   };
 
   /**
-   * The customization with app icons for its current logo, made now if it
-   * has none (a new logo, or one set before icons existed), and without
-   * icons once it has no logo. Saving goes ahead without them if they can't
-   * be made: the domain then keeps Seed Bible's own icons.
+   * After a save, makes the app icons for the saved logo if it has none (a
+   * new logo, or one set before icons existed) and saves them with a second
+   * write. The save itself never waits on this: drawing the icons can be
+   * slow, and without them the domain just keeps Seed Bible's own icons.
    */
-  const withCurrentAppIcons = async (
-    customization: SeedBibleCustomization,
+  const addAppIconsAfterSave = async (
+    saved: SeedBibleCustomization,
     userId: string
-  ): Promise<SeedBibleCustomization> => {
-    const { logoUrl } = customization;
-    if (!logoUrl) {
-      if (!customization.appIcons) {
-        return customization;
+  ): Promise<void> => {
+    const { id, logoUrl } = saved;
+    if (!logoUrl || currentAppIcons(saved)) {
+      return;
+    }
+    const recordName = customizationRecordName(saved, userId);
+    const appIcons = await appIconsFor(logoUrl, recordName);
+    if (!appIcons) {
+      return;
+    }
+    await queueWrite(async () => {
+      const latest = customizations.value.find((c) => c.id === id);
+      // A later save may have changed the logo, made the icons already, or
+      // moved the branding to a record these files aren't in.
+      if (
+        !latest ||
+        latest.logoUrl !== logoUrl ||
+        currentAppIcons(latest) ||
+        customizationRecordName(latest, userId) !== recordName
+      ) {
+        return;
       }
-      const { appIcons: _stale, ...rest } = customization;
-      return rest;
-    }
-    if (currentAppIcons(customization)) {
-      return customization;
-    }
-    const appIcons = await appIconsFor(
-      logoUrl,
-      customizationRecordName(customization, userId)
-    );
-    return appIcons ? { ...customization, appIcons } : customization;
+      const shared = await fetchSharedCopy(latest);
+      if (shared && shared.updatedAt !== latest.updatedAt) {
+        // Someone else saved since; writing now would undo their changes.
+        // Their copy gets icons on its next save.
+        return;
+      }
+      const withIcons: SeedBibleCustomization = {
+        ...latest,
+        appIcons,
+        updatedAt: Date.now(),
+      };
+      const result = await persist(userId, withIcons);
+      if (!result.success) {
+        throw new Error(`Failed to save app icons: ${result.errorCode}`);
+      }
+      customizations.value = customizations.value.map((c) =>
+        c.id === id ? withIcons : c
+      );
+      updateLinkedCopy(userId, withIcons);
+      const draft = editingCustomization.value;
+      if (draft?.id === id) {
+        draftBaseUpdatedAt = withIcons.updatedAt;
+        if (draft.logoUrl === logoUrl) {
+          editingCustomization.value = { ...draft, appIcons };
+        }
+      }
+    });
   };
 
   const saveEditingCustomization = async (): Promise<void> => {
@@ -1787,10 +1828,10 @@ export function createCustomizationsManager(
       return;
     }
 
-    let saved: SeedBibleCustomization = await withCurrentAppIcons(
-      { ...current, updatedAt: Date.now() },
-      userId
-    );
+    let saved: SeedBibleCustomization = { ...current, updatedAt: Date.now() };
+    if (!saved.logoUrl && saved.appIcons) {
+      delete saved.appIcons;
+    }
     await queueWrite(async () => {
       saved = rehomedAfterShare(saved);
       await checkForSaveConflict(saved);
@@ -1815,6 +1856,9 @@ export function createCustomizationsManager(
     if (editingCustomization.value === current) {
       editingCustomization.value = saved;
     }
+    void addAppIconsAfterSave(saved, userId).catch((error: unknown) => {
+      console.warn("Couldn't save the branding's app icons:", error);
+    });
   };
 
   /** How long to wait after the last edit before auto-saving the draft. */

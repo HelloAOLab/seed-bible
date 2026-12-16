@@ -12,6 +12,13 @@ import path from "node:path";
 import sharp from "sharp";
 import { BRANDING_ICONS } from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
 
+// The made-up logo host has no real address; give it a public one, as a real
+// file host would have.
+vi.mock("node:dns/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:dns/promises")>()),
+  lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+}));
+
 /**
  * Drives the real production host over HTTP with custom domains turned on.
  * CasualOS and the asset host are stand-in HTTP servers. The stand-in SSR
@@ -181,6 +188,7 @@ describe("production host: custom domains", () => {
       RECORDS_ENDPOINT: recordsEndpoint,
       APPLE_TEAM_ID: "TEAM123",
       INVALIDATION_SECRET: "",
+      BRANDING_LOGO_HOSTS: "files.test",
     });
     // A logo lives elsewhere on the web, over https, which a stand-in server
     // here can't be.

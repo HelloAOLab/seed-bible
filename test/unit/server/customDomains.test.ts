@@ -232,6 +232,23 @@ describe("CustomDomains.resolveSite", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it("remembers made-up host names without pushing real domains out of its cache", async () => {
+    const { domains, requests } = setup();
+    await domains.resolveSite("bible.grace.test");
+
+    // Anyone can send any Host header.
+    for (let i = 0; i < 1500; i++) {
+      await domains.resolveSite(`random-${i}.example.test`);
+    }
+    await domains.resolveSite("random-1499.example.test");
+    expect(requests).toHaveLength(1 + 1500);
+
+    expect((await domains.resolveSite("bible.grace.test")).kind).toBe(
+      "branded"
+    );
+    expect(requests).toHaveLength(1 + 1500);
+  });
+
   it("treats a domain CasualOS doesn't know (or hasn't verified) as unknown", async () => {
     const { domains } = setup();
     await expect(domains.resolveSite("pending.grace.test")).resolves.toEqual({

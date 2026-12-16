@@ -226,6 +226,40 @@ describe("custom branding domain tools", () => {
     expect(savedBranding().customDomain).toBeUndefined();
   });
 
+  it("forgets the old domain when a replace removes it but can't add the new one", async () => {
+    const first = await callTool("setCustomBrandingDomain", {
+      brandingId: "c_a",
+      domain: "bible.grace.org",
+    });
+    publishTxt(first);
+    await callTool("checkCustomBrandingDomain", { brandingId: "c_a" });
+    expect(savedBranding().customDomain).toBe("bible.grace.org");
+    records.addStudio("studio_x", { user_x: "admin" });
+    records.customDomains.set("cd_other_team", {
+      studioId: "studio_x",
+      domainName: "read.grace.org",
+      verificationKey: "k",
+      verified: true,
+      lastCheckedAtMs: null,
+      consecutiveFailedChecks: 0,
+      appConfig: null,
+    });
+
+    const result = await callTool("setCustomBrandingDomain", {
+      brandingId: "c_a",
+      domain: "read.grace.org",
+      replace: true,
+    });
+
+    expect(result.error).toContain("already in use by another team");
+    expect(
+      [...records.customDomains.values()].map((d) => d.domainName)
+    ).toEqual(["read.grace.org"]);
+    // bible.grace.org was removed from CasualOS, so the branding's link must
+    // stop pointing at it.
+    expect(savedBranding().customDomain).toBeUndefined();
+  });
+
   it("removes a domain and its saved records", async () => {
     const added = await callTool("setCustomBrandingDomain", {
       brandingId: "c_a",

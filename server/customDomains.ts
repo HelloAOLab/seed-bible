@@ -35,6 +35,8 @@ export const CUSTOMIZATION_PARAM = "customization";
 
 const DEFAULT_CACHE_TTL_MS = 60_000;
 const CACHE_MAX_ENTRIES = 1000;
+/** How many host names that aren't branded domains are remembered. */
+const UNKNOWN_HOSTS_MAX_ENTRIES = 10_000;
 /** A lookup that has no answer within this long counts as CasualOS being unreachable. */
 const LOOKUP_TIMEOUT_MS = 5_000;
 const MAX_HOSTNAME_LENGTH = 253;
@@ -263,11 +265,17 @@ type Fetch = typeof fetch;
 export class CustomDomains {
   private readonly domains: PointerCache<BrandedDomain | null>;
   private readonly customizations: PointerCache<StoredCustomization | null>;
+  /**
+   * Host names that turned out not to be branded domains, until when to
+   * believe that. Kept apart from `domains` so a flood of made-up names
+   * (anyone can send any Host header) can't push real domains out of it.
+   */
+  private readonly unknownHosts = new Map<string, number>();
 
   constructor(
     readonly config: CustomDomainsConfig,
     private readonly fetchImpl: Fetch = fetch,
-    now: () => number = Date.now
+    private readonly now: () => number = Date.now
   ) {
     // A failed lookup keeps serving what was last known for the host, so a
     // CasualOS outage doesn't take every branded domain down with it.
@@ -314,10 +322,26 @@ export class CustomDomains {
    * The branded domain behind a host name, or `null` when it isn't one.
    * Throws when CasualOS can't be asked and nothing is cached.
    */
-  lookupDomain(hostname: string): Promise<BrandedDomain | null> {
+  async lookupDomain(hostname: string): Promise<BrandedDomain | null> {
     const override = this.config.overrides.get(hostname);
-    if (override) return Promise.resolve(override);
-    return this.domains.get(hostname);
+    if (override) return override;
+    const unknownUntil = this.unknownHosts.get(hostname);
+    if (unknownUntil !== undefined) {
+      if (unknownUntil > this.now()) return null;
+      this.unknownHosts.delete(hostname);
+    }
+    const domain = await this.domains.get(hostname);
+    if (domain === null) {
+      this.domains.delete(hostname);
+      this.unknownHosts.delete(hostname);
+      this.unknownHosts.set(hostname, this.now() + this.config.cacheTtlMs);
+      while (this.unknownHosts.size > UNKNOWN_HOSTS_MAX_ENTRIES) {
+        this.unknownHosts.delete(
+          this.unknownHosts.keys().next().value as string
+        );
+      }
+    }
+    return domain;
   }
 
   /**

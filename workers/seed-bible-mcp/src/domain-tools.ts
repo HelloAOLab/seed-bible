@@ -334,17 +334,21 @@ export function registerDomainTools(
             `This branding already uses ${current.domainName}${current.verified ? ", which is live" : ""}. To use ${parsed} instead, call again with replace: true; ${current.domainName} stops showing the branding right away.`
           );
         }
+        let afterRemove = located;
         if (current) {
           await guarded(
             () => operations.removeDomain(branding, current),
             current.domainName
           );
+          // If adding the new domain fails, the branding mustn't keep linking
+          // to the one just removed.
+          afterRemove = await syncBrandingDomain(located, null);
         }
         const added = await guarded(
           () => operations.addDomain(branding, parsed),
           parsed
         );
-        const synced = await syncBrandingDomain(located, added);
+        const synced = await syncBrandingDomain(afterRemove, added);
         return {
           ...(current ? { removed: current.domainName } : {}),
           ...describeDomain(synced, added, target),
