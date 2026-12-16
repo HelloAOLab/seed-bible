@@ -51,6 +51,18 @@
   --sb-today-muted-font-color: #989898;
 }
 
+/* On desktop the reader toolbar floats over the bottom of the page, so the
+   end of the page clears its height (mirroring BibleReaderToolbar's own
+   variables) and then some, which stops the last line ("See more") well
+   above it instead of just over it. A phone's pane already sits above its
+   bar. */
+:where(html:not([data-sb-app-layout="mobile"])) .sb-today-container {
+  padding-bottom: calc(
+    var(--sb-reader-toolbar-bottom, 1.125rem) +
+      var(--sb-reader-toolbar-button-height, 3.25rem) + 8rem
+  );
+}
+
 .sb-today-container .sb-today-divider {
   width: 100%;
   height: 0.5px;
