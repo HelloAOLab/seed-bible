@@ -3,9 +3,14 @@
 
 name: Continous Integration
 
+# Not on every push: a branch gets these checks once it has a pull request, and
+# cd.yml runs its own before deploying `develop` or `main`. Feature-branch
+# pushes only build and deploy a preview there.
 on:
-  push:
   pull_request:
+  # The merge queue rule on `main` waits for this job's check on the queue's
+  # own temporary branch, which no pull_request run reports on.
+  merge_group:
 
 # Cancel a superseded run for the same branch/PR — the base-branch build below
 # makes each run meaningfully more expensive, so rapid pushes shouldn't pile up.
