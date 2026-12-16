@@ -412,6 +412,30 @@ describe("createNavigationManager history state", () => {
     ).toBeUndefined();
   });
 
+  it("lets a page save its place on the entry it's leaving, before each new one", () => {
+    const navigation = createNavigationManager();
+    navigation.push("/en/today");
+    const leftFrom: string[] = [];
+    const stop = navigation.onBeforePush((leaving) => {
+      leftFrom.push(leaving.pathname);
+      navigation.stampCurrentState({ todayScrollPosition: 700 });
+    });
+
+    navigation.push("/genesis/1");
+    expect(leftFrom).toEqual(["/en/today"]);
+    // On the new entry, not the one it was saved on.
+    expect(
+      navigation.getCurrentScrollPosition("todayScrollPosition")
+    ).toBeUndefined();
+
+    navigation.replace("/genesis/2");
+    expect(leftFrom).toEqual(["/en/today"]);
+
+    stop();
+    navigation.push("/exodus/1");
+    expect(leftFrom).toEqual(["/en/today"]);
+  });
+
   it("does not stamp after dispose", () => {
     const navigation = createNavigationManager();
     navigation.push("/genesis/1");

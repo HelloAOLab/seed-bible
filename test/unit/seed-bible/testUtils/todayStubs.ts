@@ -24,6 +24,7 @@ export function todayStub(parts: Partial<TodayManager>): TodayManager {
     // called; a test about something else shouldn't have to name them.
     rememberScrollPosition: () => {},
     returnScrollPosition: () => undefined,
+    trackScrollPosition: () => {},
     ...parts,
   } as unknown as TodayManager;
 }

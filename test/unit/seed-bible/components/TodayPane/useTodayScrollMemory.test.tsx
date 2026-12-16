@@ -11,10 +11,15 @@ describe("useTodayScrollMemory", () => {
   let container: HTMLDivElement;
   let saved: number[];
   let returnTo: number | undefined;
+  /** What leaving Today would save right now, as TodayManager keeps it. */
+  let live: number | undefined;
 
   const today = {
     rememberScrollPosition: (top: number) => saved.push(top),
     returnScrollPosition: () => returnTo,
+    trackScrollPosition: (top: number | undefined) => {
+      live = top;
+    },
   };
 
   /** `maxScroll`: how far the page can scroll, as a page still filling in. */
@@ -56,6 +61,7 @@ describe("useTodayScrollMemory", () => {
     document.body.appendChild(container);
     saved = [];
     returnTo = undefined;
+    live = undefined;
   });
 
   afterEach(() => {
@@ -123,15 +129,33 @@ describe("useTodayScrollMemory", () => {
     expect(saved).toEqual([250]);
   });
 
-  it("saves at once when the user presses something, before it can navigate", () => {
+  it("keeps where Today is scrolled to up to date, for leaving to save", () => {
+    show();
+    expect(live).toBe(0);
+
+    scrollTo(300);
+    expect(live).toBe(300);
+    scrollTo(450);
+    expect(live).toBe(450);
+  });
+
+  it("keeps the spot it came back to, even one it couldn't reach yet", () => {
+    returnTo = 640;
+    show(100);
+
+    vi.advanceTimersByTime(TODAY_SCROLL_RESTORE_MS + 100);
+    scroller().dispatchEvent(new Event("scroll"));
+
+    expect(live).toBe(640);
+  });
+
+  it("has nothing for leaving to save once Today is gone", () => {
     show();
     scrollTo(300);
 
-    scroller().dispatchEvent(new Event("pointerdown"));
+    act(() => render(null, container));
 
-    expect(saved).toEqual([300]);
-    vi.advanceTimersByTime(TODAY_SCROLL_SAVE_DELAY_MS);
-    expect(saved).toEqual([300]);
+    expect(live).toBeUndefined();
   });
 
   it("doesn't save as Today closes, when the entry may already be the next page's", () => {

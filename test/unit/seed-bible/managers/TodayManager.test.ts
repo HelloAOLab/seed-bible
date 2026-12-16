@@ -41,6 +41,31 @@ describe("Today's scroll position", () => {
     Reflect.deleteProperty(performance, "getEntriesByType");
   });
 
+  // Opening the search panel (or the phone's menu) adds a step that stays
+  // on Today; leaving from it, Today was never pressed.
+  it("is saved on each step Today leaves, so Back returns there", async () => {
+    pageLoad("navigate");
+    window.history.replaceState(null, "", "/en/today");
+    const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+    const back = async (pathname: string) => {
+      window.history.back();
+      await waitFor(() => window.location.pathname === pathname);
+    };
+
+    state.today.trackScrollPosition(700);
+    state.navigation.updateQueryParams({ search: "open" });
+    state.today.trackScrollPosition(720);
+    state.today.close();
+    await waitFor(() => window.location.pathname !== "/en/today");
+
+    await back("/en/today");
+    expect(window.location.search).toBe("?search=open");
+    expect(state.today.returnScrollPosition()).toBe(720);
+    await back("/en/today");
+    await waitFor(() => window.location.search === "");
+    expect(state.today.returnScrollPosition()).toBe(700);
+  });
+
   it("is where the user left it when they come back to the entry", async () => {
     pageLoad("back_forward");
     // Left as the entry is, saved state and all.

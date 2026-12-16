@@ -238,9 +238,16 @@ export interface TodayManager {
   translationBooks: ReadonlySignal<Map<string, TranslationBooks>>;
   /**
    * Saves how far down Today is scrolled on its history entry, so coming
-   * Back to it can land there.
+   * Back to it can land there. Needed only for leaving with Back or Forward,
+   * which add no entry: any other way out saves the position set with
+   * `trackScrollPosition` just before it leaves.
    */
   rememberScrollPosition: (top: number) => void;
+  /**
+   * Where Today is scrolled to now, kept up to date while it's on screen so
+   * whatever leaves it saves the exact spot; undefined once it's gone.
+   */
+  trackScrollPosition: (top: number | undefined) => void;
   /**
    * Where Today was scrolled when the user left it, if they've come Back to
    * that visit; undefined for a fresh visit, which starts at the top.
@@ -435,6 +442,20 @@ export function createTodayManager(options: {
   // the moment the card appears, before it asks for anything.
   const disposeFeedOwner = effect(() => {
     communityFeed.resetFor(login.userId.value);
+  });
+
+  // Saves Today's place onto its entry the moment anything leaves it for a
+  // new one: a feed row, a search result, the menu, its close button. Waiting
+  // for Today to close would be too late; by then the current entry is the
+  // page it went to.
+  let liveScrollTop: number | undefined;
+  const disposeSaveOnLeave = navigation.onBeforePush((leaving) => {
+    if (
+      liveScrollTop !== undefined &&
+      isTodayPagePath(leaving.pathname, navigation.basePath)
+    ) {
+      navigation.stampCurrentState({ todayScrollPosition: liveScrollTop });
+    }
   });
 
   // A reload keeps the entry's saved state, so it would look like coming
@@ -634,6 +655,9 @@ export function createTodayManager(options: {
     translationBooks: bibleData.translationBooks,
     rememberScrollPosition: (top) =>
       navigation.stampCurrentState({ todayScrollPosition: top }),
+    trackScrollPosition: (top) => {
+      liveScrollTop = top;
+    },
     returnScrollPosition: () =>
       navigation.getCurrentScrollPosition("todayScrollPosition"),
     open,
@@ -644,6 +668,7 @@ export function createTodayManager(options: {
       disposeTranslationId();
       disposeNotesCache();
       disposeFeedOwner();
+      disposeSaveOnLeave();
       communityFeed.dispose();
     },
   };

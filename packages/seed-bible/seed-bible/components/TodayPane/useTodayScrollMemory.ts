@@ -3,8 +3,9 @@ import { useEffect } from "preact/hooks";
 import type { TodayManager } from "../../managers/TodayManager";
 
 /**
- * How long scrolling has to stop before the position is saved. Saving is a
- * history write, which browsers limit, so not one per scroll event.
+ * How long scrolling has to stop before the position is saved, for leaving
+ * with Back or Forward; every other way out saves it as it leaves. Saving is
+ * a history write, which browsers limit, so not one per scroll event.
  */
 export const TODAY_SCROLL_SAVE_DELAY_MS = 200;
 
@@ -21,21 +22,19 @@ export const TODAY_SCROLL_RESTORE_MS = 3000;
  */
 export function useTodayScrollMemory(
   ref: RefObject<HTMLElement>,
-  today: Pick<TodayManager, "rememberScrollPosition" | "returnScrollPosition">
+  today: Pick<
+    TodayManager,
+    "rememberScrollPosition" | "returnScrollPosition" | "trackScrollPosition"
+  >
 ): void {
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
 
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
-    const save = () => {
-      if (saveTimer === undefined) return;
-      clearTimeout(saveTimer);
-      saveTimer = undefined;
-      today.rememberScrollPosition(element.scrollTop);
-    };
     const onScroll = () => {
       if (!userScrolls) return;
+      today.trackScrollPosition(element.scrollTop);
       if (saveTimer !== undefined) clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
         saveTimer = undefined;
@@ -45,6 +44,9 @@ export function useTodayScrollMemory(
 
     const target = today.returnScrollPosition();
     let restoring = target !== undefined && target > 0;
+    // Until the user scrolls, the spot to keep is the one they came back to,
+    // reached or not.
+    today.trackScrollPosition(restoring ? target : element.scrollTop);
     // A return moves the page itself, and where it got to isn't where the
     // user was: on a page still too short to reach `target` it stops short,
     // and saving that would make every later Back stop short too. So after a
@@ -77,29 +79,27 @@ export function useTodayScrollMemory(
     };
     restore();
 
-    // A press is often the start of leaving (a row's link), so the position
-    // is saved before the click navigates; it also means the user has taken
-    // over, so a return still under way stops pulling the page.
-    const onTakeOver = () => {
-      stopRestoring();
-      save();
-    };
+    // Any of these means the user has taken over, so a return still under
+    // way stops pulling the page.
     element.addEventListener("scroll", onScroll, { passive: true });
-    element.addEventListener("pointerdown", onTakeOver, { capture: true });
-    element.addEventListener("keydown", onTakeOver, { capture: true });
+    element.addEventListener("pointerdown", stopRestoring, { capture: true });
+    element.addEventListener("keydown", stopRestoring, { capture: true });
     element.addEventListener("wheel", stopRestoring, { passive: true });
     element.addEventListener("touchstart", stopRestoring, { passive: true });
 
     return () => {
       element.removeEventListener("scroll", onScroll);
-      element.removeEventListener("pointerdown", onTakeOver, { capture: true });
-      element.removeEventListener("keydown", onTakeOver, { capture: true });
+      element.removeEventListener("pointerdown", stopRestoring, {
+        capture: true,
+      });
+      element.removeEventListener("keydown", stopRestoring, { capture: true });
       element.removeEventListener("wheel", stopRestoring);
       element.removeEventListener("touchstart", stopRestoring);
       stopRestoring();
       // Not saved here: by the time Today closes, the current history entry
-      // is usually already the page it went to.
+      // is already the page it went to, and leaving saved it on the way out.
       if (saveTimer !== undefined) clearTimeout(saveTimer);
+      today.trackScrollPosition(undefined);
     };
   }, []);
 }
