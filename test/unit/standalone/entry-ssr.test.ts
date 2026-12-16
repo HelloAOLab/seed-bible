@@ -1571,6 +1571,45 @@ describe("render() server-rendered meta tags", () => {
       expect(result.html).toContain('<meta name="robots" content="noindex"');
     });
 
+    it("renders a showcase page in the sample's name, kept out of search results", async () => {
+      vi.stubEnv("VITE_CONTENT_IMPORT_URL", "https://import.test");
+      mockFetchWithCustomizationResponse(
+        brandingResponse({
+          sample: {
+            preparedFor: "Grace Fellowship Church",
+            domain: "gracefellowship.org",
+            createdBy: "craig",
+            createdAt: 1,
+          },
+        })
+      );
+
+      try {
+        const result = await renderResult(
+          "/en/AAB/genesis/1?useFreeBibleAPI=true&customization=owner.customization_shared&showcase=tok_123"
+        );
+
+        expect(result.headers).toEqual({
+          "x-robots-tag": "noindex, nofollow",
+          "referrer-policy": "no-referrer",
+        });
+        expect(result.html).toContain('<meta name="robots" content="noindex"');
+        expect(result.html).toContain(
+          '<meta property="og:title" content="Meet the Grace Fellowship Bible"'
+        );
+        expect(result.html).toContain("A private preview prepared by AO Lab");
+        // The page takes the reader's place; the showcase itself loads in
+        // the browser.
+        expect(result.html).toContain(
+          "A private preview for Grace Fellowship Church"
+        );
+        expect(result.html).toContain(`class="sb-showcase"`);
+        expect(result.html).not.toContain(`class="sb-main-content"`);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     it("lets an ordinary branding's page be indexed", async () => {
       mockFetchWithCustomizationResponse(brandingResponse());
 

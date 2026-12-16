@@ -1,0 +1,370 @@
+import { signal } from "@preact/signals";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { ShowcasePage } from "@packages/seed-bible/seed-bible/components/ShowcasePage/ShowcasePage";
+import { createContentImportClient } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
+import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/customizationModel";
+import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
+import { createShowcaseManager } from "@packages/seed-bible/seed-bible/managers/ShowcaseManager";
+
+vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
+  const { mockI18nManager } = await import("../testUtils/mockI18n");
+  return mockI18nManager();
+});
+
+const STUDIO = "studio-grace";
+const BRANDING = "customization_grace";
+const TOKEN = "tok_123";
+
+function sampleBranding(
+  overrides: Partial<SeedBibleCustomization> = {}
+): SeedBibleCustomization {
+  return {
+    id: BRANDING,
+    name: "Grace Fellowship Bible",
+    studioId: STUDIO,
+    variants: [],
+    defaultVariantId: "v",
+    extensionSettings: {},
+    extensionSettingDefaults: {},
+    extensionSensitiveProxies: {},
+    defaultTranslationId: "ESV",
+    sample: {
+      preparedFor: "Grace Fellowship",
+      domain: "gracefellowship.org",
+      createdBy: "craig",
+      createdAt: 1,
+    },
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
+
+function showcaseBody(overrides: Record<string, unknown> = {}) {
+  return {
+    token: TOKEN,
+    studioId: STUDIO,
+    brandingId: BRANDING,
+    preparedFor: "Grace Fellowship",
+    note: "Pastor Dan, we built this from your sermons on John.",
+    contact: { name: "Craig", email: "craig@aolab.example" },
+    passage: {
+      translation: "BSB",
+      book: "JHN",
+      chapter: 3,
+      verses: "16-17",
+      label: "John 3:16-17",
+    },
+    claimed: false,
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
+
+/** The import worker's showcase endpoints. */
+function fakeWorker(answer: () => Response) {
+  const requests: { method: string; path: string }[] = [];
+  let removeAnswer: () => Response = () => Response.json({ removed: true });
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    const method = init?.method ?? "GET";
+    requests.push({ method, path });
+    if (method === "GET" && path === `/showcases/${TOKEN}`) {
+      return answer();
+    }
+    if (method === "POST" && path === `/showcases/${TOKEN}/remove`) {
+      return removeAnswer();
+    }
+    return Response.json({ error: "not_found" }, { status: 404 });
+  };
+  return {
+    requests,
+    fetchImpl,
+    failRemoving(response: () => Response) {
+      removeAnswer = response;
+    },
+  };
+}
+
+function createState(
+  answer: () => Response = () => Response.json(showcaseBody()),
+  options: {
+    isMobile?: boolean;
+    customization?: SeedBibleCustomization | null;
+  } = {}
+) {
+  const worker = fakeWorker(answer);
+  const service = createContentImportClient(
+    "https://import.test",
+    worker.fetchImpl
+  );
+  const showcase = createShowcaseManager({
+    token: TOKEN,
+    brandingId: () => BRANDING,
+    service,
+  });
+  const state = {
+    customizations: {
+      activeCustomization: signal(
+        options.customization === undefined
+          ? sampleBranding()
+          : options.customization
+      ),
+      activeLogoUrl: signal("https://cdn.test/grace.png"),
+      initialCustomizationLoadSettled: signal(true),
+    },
+    contentImportService: service,
+    i18n: { language: signal("en") },
+    app: { isMobile: signal(options.isMobile ?? false) },
+  } as unknown as SeedBibleState;
+  return { state, showcase, worker };
+}
+
+describe("ShowcasePage", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    act(() => render(null, container));
+    container.remove();
+  });
+
+  async function show({ state, showcase }: ReturnType<typeof createState>) {
+    await act(async () => {
+      render(<ShowcasePage state={state} showcase={showcase} />, container);
+    });
+    // The worker answers asynchronously.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  const button = (text: string) =>
+    [...document.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === text
+    )!;
+  const link = (text: string) =>
+    [...container.querySelectorAll("a")].find(
+      (a) => a.textContent?.trim() === text
+    )!;
+  const frames = () =>
+    [...container.querySelectorAll("iframe")].map(
+      (frame) => new URL(frame.getAttribute("src")!, "https://seedbible.org")
+    );
+
+  it("introduces the sample with its maker's note, and links to open and claim it", async () => {
+    const ctx = createState();
+    await show(ctx);
+
+    const text = container.textContent!;
+    expect(text).toContain("A private preview for Grace Fellowship");
+    expect(text).toContain("Meet the Grace Fellowship Bible");
+    expect(text).toContain(
+      "Pastor Dan, we built this from your sermons on John."
+    );
+    expect(text).toContain("— Craig");
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      "https://cdn.test/grace.png"
+    );
+    expect(link("Open your Bible").getAttribute("href")).toBe(
+      `/?customization=${STUDIO}.${BRANDING}`
+    );
+    expect(link("Make it yours").getAttribute("href")).toBe(
+      `/?customization=${STUDIO}.${BRANDING}&claim=1`
+    );
+    expect(link("Questions? Talk to Craig").getAttribute("href")).toBe(
+      "mailto:craig@aolab.example"
+    );
+  });
+
+  it("doesn't say Bible twice for a branding named as one", async () => {
+    await show(createState());
+    expect(container.querySelector("h1")?.textContent).toBe(
+      "Meet the Grace Fellowship Bible"
+    );
+
+    act(() => render(null, container));
+    await show(
+      createState(undefined, {
+        customization: sampleBranding({ name: "Grace Fellowship" }),
+      })
+    );
+    expect(container.querySelector("h1")?.textContent).toBe(
+      "Meet the Grace Fellowship Bible"
+    );
+  });
+
+  it("embeds the sample's reader at its passage, in a light and a dark look", async () => {
+    await show(createState());
+
+    const [light, dark] = frames();
+    for (const frame of [light!, dark!]) {
+      expect(frame.pathname).toBe("/en/BSB/john/3");
+      expect(frame.searchParams.get("verse")).toBe("16-17");
+      expect(frame.searchParams.get("embed")).toBe("minimal");
+      expect(frame.searchParams.get("customization")).toBe(
+        `${STUDIO}.${BRANDING}`
+      );
+      expect(frame.searchParams.has("showcase")).toBe(false);
+    }
+    expect(light!.searchParams.get("app.themeId")).toBe("light");
+    expect(dark!.searchParams.get("app.themeId")).toBe("dark");
+  });
+
+  it("opens at John 3 in the branding's translation when the showcase names no passage", async () => {
+    await show(
+      createState(() => Response.json(showcaseBody({ passage: null })))
+    );
+
+    expect(frames()[0]!.pathname).toBe("/en/ESV/john/3");
+    expect(frames()[0]!.searchParams.has("verse")).toBe(false);
+  });
+
+  it("switches each frame between a desktop window and a phone", async () => {
+    await show(createState());
+    const lightSection = container.querySelectorAll(".sb-showcase-frames")[0]!;
+    expect(lightSection.querySelector(".sb-showcase-window")).not.toBeNull();
+
+    await act(async () => {
+      [...lightSection.querySelectorAll<HTMLElement>("[role=tab]")]
+        .find((tab) => tab.textContent === "Phone")!
+        .click();
+    });
+
+    expect(lightSection.querySelector(".sb-showcase-phone")).not.toBeNull();
+    expect(lightSection.querySelector(".sb-showcase-window")).toBeNull();
+    // The other frame keeps its own choice.
+    expect(
+      container
+        .querySelectorAll(".sb-showcase-frames")[1]!
+        .querySelector(".sb-showcase-window")
+    ).not.toBeNull();
+  });
+
+  it("starts on the phone frames on a phone", async () => {
+    await show(createState(undefined, { isMobile: true }));
+
+    expect(container.querySelectorAll(".sb-showcase-phone")).toHaveLength(2);
+  });
+
+  it("removes the sample only once the visitor confirms", async () => {
+    const ctx = createState();
+    await show(ctx);
+
+    await act(async () => button("Prefer we remove this preview?").click());
+    expect(document.body.textContent).toContain(
+      "This deletes the sample Bible and this page for good."
+    );
+    await act(async () => button("Keep it").click());
+    expect(ctx.worker.requests.some((r) => r.method === "POST")).toBe(false);
+
+    await act(async () => button("Prefer we remove this preview?").click());
+    await act(async () => button("Remove the preview").click());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(ctx.worker.requests).toContainEqual({
+      method: "POST",
+      path: `/showcases/${TOKEN}/remove`,
+    });
+    expect(container.textContent).toContain("This preview has been removed");
+    expect(frames()).toEqual([]);
+  });
+
+  it("says why removing failed, and keeps the page", async () => {
+    const ctx = createState();
+    ctx.worker.failRemoving(() =>
+      Response.json(
+        {
+          error: "remove_failed",
+          message:
+            "The preview couldn't be removed just now. Please try again.",
+        },
+        { status: 502 }
+      )
+    );
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await show(ctx);
+
+    try {
+      await act(async () => button("Prefer we remove this preview?").click());
+      await act(async () => button("Remove the preview").click());
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    } finally {
+      errors.mockRestore();
+    }
+
+    expect(document.querySelector("[role=alert]")?.textContent).toBe(
+      "The preview couldn't be removed just now. Please try again."
+    );
+    expect(frames()).toHaveLength(2);
+  });
+
+  it("says the Bible is live once the ministry has claimed it", async () => {
+    await show(
+      createState(() => Response.json(showcaseBody({ claimed: true })), {
+        customization: sampleBranding({ sample: undefined }),
+      })
+    );
+
+    expect(container.textContent).toContain("Claimed by Grace Fellowship");
+    expect(container.textContent).toContain("This Bible is now live");
+    expect(link("Open the Grace Fellowship Bible").getAttribute("href")).toBe(
+      `/?customization=${STUDIO}.${BRANDING}`
+    );
+    expect(frames()).toEqual([]);
+    expect(container.textContent).not.toContain("Prefer we remove");
+  });
+
+  it("says the preview isn't available for an unknown link, or one for another branding", async () => {
+    await show(
+      createState(() =>
+        Response.json(
+          { error: "showcase_not_found", message: "gone" },
+          { status: 404 }
+        )
+      )
+    );
+    expect(container.textContent).toContain("This preview isn't available");
+
+    act(() => render(null, container));
+    await show(
+      createState(() => Response.json(showcaseBody({ brandingId: "other" })))
+    );
+    expect(container.textContent).toContain("This preview isn't available");
+    expect(frames()).toEqual([]);
+  });
+
+  it("offers to try again when the showcase couldn't be read", async () => {
+    let fail = true;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ctx = createState(() =>
+      fail
+        ? Response.json({ error: "boom" }, { status: 500 })
+        : Response.json(showcaseBody())
+    );
+    try {
+      await show(ctx);
+    } finally {
+      errors.mockRestore();
+    }
+    expect(container.textContent).toContain("This preview couldn't be loaded");
+
+    fail = false;
+    await act(async () => button("Try again").click());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(frames()).toHaveLength(2);
+  });
+});

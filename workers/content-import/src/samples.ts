@@ -40,7 +40,7 @@ const CLAIM_LIFETIME_MS = 30 * 60 * 1000;
 
 const HOUR_MS = 60 * 60 * 1000;
 
-interface SampleRow {
+export interface SampleRow {
   studio_id: string;
   branding_id: string;
   domain: string;
@@ -61,7 +61,10 @@ interface ClaimRow {
   expires_at: number;
 }
 
-function getSample(env: Env, studioId: string): Promise<SampleRow | null> {
+export function getSample(
+  env: Env,
+  studioId: string
+): Promise<SampleRow | null> {
   return env.DB.prepare(`SELECT * FROM samples WHERE studio_id = ?`)
     .bind(studioId)
     .first<SampleRow>();
@@ -169,19 +172,41 @@ export async function forgetSample(
   caller: Caller,
   studioId: string
 ): Promise<{ deleted: boolean }> {
+  await requireStudioAdmin(caller, studioId);
+  const result = await env.DB.batch(forgetSampleStatements(env, studioId));
+  return { deleted: (result[0]?.meta.changes ?? 0) > 0 };
+}
+
+/** Throws unless the caller is an admin (a Manager) of `studioId`. */
+export async function requireStudioAdmin(
+  caller: Caller,
+  studioId: string
+): Promise<void> {
   const members = await caller.client.listStudioMembers(studioId);
   if (members?.find((m) => m.userId === caller.userId)?.role !== "admin") {
-    throw new HttpError(403, "not_authorized");
+    throw new HttpError(
+      403,
+      "not_authorized",
+      "Only a Manager of this sample's team can do that."
+    );
   }
-  const result = await env.DB.batch([
+}
+
+/**
+ * Forgets an unclaimed sample: its row, its waiting claims and its
+ * showcase. The sample's row comes first, so its result says whether there
+ * was one.
+ */
+export function forgetSampleStatements(env: Env, studioId: string) {
+  return [
     env.DB.prepare(
       `DELETE FROM samples WHERE studio_id = ? AND claimed_at IS NULL`
     ).bind(studioId),
     env.DB.prepare(`DELETE FROM sample_claims WHERE studio_id = ?`).bind(
       studioId
     ),
-  ]);
-  return { deleted: (result[0]?.meta.changes ?? 0) > 0 };
+    env.DB.prepare(`DELETE FROM showcases WHERE studio_id = ?`).bind(studioId),
+  ];
 }
 
 /**
@@ -544,6 +569,6 @@ function anonymousClient(env: Env, deps: WorkerDeps) {
   return createCasualOSClient(env, null, deps.fetch);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }

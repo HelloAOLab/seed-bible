@@ -47,6 +47,7 @@ import { OfflineDownloadPrompt } from "../components/OfflineDownloadPrompt/Offli
 import { OfflineUpdatePrompt } from "../components/OfflineDownloadPrompt/OfflineUpdatePrompt";
 import { OfflineRecoveryToast } from "../components/OfflineDownloadPrompt/OfflineRecoveryToast";
 import { SampleClaim } from "../components/SampleClaim/SampleClaim";
+import { ShowcasePage } from "../components/ShowcasePage/ShowcasePage";
 import { customFontStylesheet } from "./fontStylesheets";
 import { JoiningSessionModal } from "../components/JoinSessionModal/JoinSessionModal";
 
@@ -264,6 +265,30 @@ function MainContent(props: {
     state.app.effectivePanes.value.find(
       (pane) => pane.placement === "fullscreen"
     ) ?? null;
+  const resourceDependencies = (
+    <ExternalResourceDependencies
+      activeCustomizationTheme={state.customizations.activeResolvedTheme}
+      themeCssVariables={theme.themeCssVariables}
+      themeCssClasses={theme.themeCssClasses}
+      googleFontFamilies={theme.googleFontFamiliesToLoad}
+      initialCustomizationLoadPromise={
+        state.customizations.initialCustomizationLoadPromise
+      }
+      initialCustomizationLoadSettled={
+        state.customizations.initialCustomizationLoadSettled
+      }
+    />
+  );
+
+  // A showcase page takes the reader's place; its frames show the reader.
+  if (state.showcase && !isMinimalEmbed) {
+    return (
+      <div className={`sb-app-root ${webkitClass}`} dir={appDirection}>
+        {resourceDependencies}
+        <ShowcasePage state={state} showcase={state.showcase} />
+      </div>
+    );
+  }
 
   return (
     <>
@@ -283,18 +308,7 @@ function MainContent(props: {
           overflow: "hidden",
         }}
       >
-        <ExternalResourceDependencies
-          activeCustomizationTheme={state.customizations.activeResolvedTheme}
-          themeCssVariables={theme.themeCssVariables}
-          themeCssClasses={theme.themeCssClasses}
-          googleFontFamilies={theme.googleFontFamiliesToLoad}
-          initialCustomizationLoadPromise={
-            state.customizations.initialCustomizationLoadPromise
-          }
-          initialCustomizationLoadSettled={
-            state.customizations.initialCustomizationLoadSettled
-          }
-        />
+        {resourceDependencies}
         {!isMinimalEmbed && <Sidebar state={state} />}
 
         <div className="sb-content-row">
@@ -389,7 +403,9 @@ function MainContent(props: {
           }
         />
 
-        <SampleClaim state={state} className={`${webkitClass}`} />
+        {!isMinimalEmbed && (
+          <SampleClaim state={state} className={`${webkitClass}`} />
+        )}
 
         <OfflineDownloadPrompt
           offline={state.bibleData.offline}

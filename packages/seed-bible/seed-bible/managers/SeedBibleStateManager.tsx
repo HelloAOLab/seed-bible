@@ -183,6 +183,12 @@ import {
   type CustomContentManager,
 } from "../managers/CustomContentManager";
 import {
+  createShowcaseManager,
+  showcaseTitle,
+  showcaseTokenFrom,
+  type ShowcaseManager,
+} from "./ShowcaseManager";
+import {
   createContentImportClient,
   type ContentImportService,
 } from "../managers/customContent/importClient";
@@ -842,6 +848,11 @@ export interface SeedBibleState {
   ) => void;
   /** The content import worker, which also hands samples over. Null when the build has none. */
   contentImportService: ContentImportService | null;
+  /**
+   * The sample showcase page the link opened (`&showcase=`), which takes the
+   * place of the reader; null on every other page.
+   */
+  showcase: ShowcaseManager | null;
   /** Moves the open editor to another screen. */
   showCustomizationEditorSection: (
     section: CustomizationEditorSection | null
@@ -1201,6 +1212,20 @@ export function createSeedBibleState(
   const contentImportService =
     typeof contentImportUrl === "string" && contentImportUrl
       ? createContentImportClient(contentImportUrl)
+      : null;
+  const showcaseToken = showcaseTokenFrom(navigation.initialUrl);
+  const showcase =
+    showcaseToken && contentImportService
+      ? createShowcaseManager({
+          token: showcaseToken,
+          brandingId: () =>
+            navigation.initialUrl.searchParams
+              .get("customization")
+              ?.split(".")
+              .slice(1)
+              .join(".") ?? null,
+          service: contentImportService,
+        })
       : null;
   const customContent = createCustomContentManager({
     os,
@@ -2813,9 +2838,21 @@ export function createSeedBibleState(
     return `${isRtl ? RTLE_CHAR : ""}${getTitle()}`;
   });
 
+  /** "Meet the … Bible", on a showcase page whose branding has loaded. */
+  const showcaseSocialTitle = (): string | null => {
+    const name = customizations.activeCustomization.value?.name;
+    return showcase && name ? showcaseTitle(i18n.t, name) : null;
+  };
+
   const description = computed(() => {
     void i18n.language.value;
     const { t } = i18n;
+
+    if (showcaseSocialTitle()) {
+      return t("showcase-meta-description", {
+        defaultValue: "A private preview prepared by AO Lab",
+      });
+    }
 
     // Ahead of Today, which is where a friend link lands.
     const person = friendLinkPerson.value;
@@ -2970,6 +3007,11 @@ export function createSeedBibleState(
 
     if (isAboutPage.value) {
       return t("about-title", { defaultValue: "About Seed Bible" });
+    }
+
+    const showcaseTitle = showcaseSocialTitle();
+    if (showcaseTitle) {
+      return showcaseTitle;
     }
 
     // Ahead of Today, which is where a friend link lands.
@@ -4440,7 +4482,10 @@ export function createSeedBibleState(
     () => !!customizations.activeCustomization.value?.sample
   );
   const noIndex = computed(
-    () => friendLinkPageUrl.value !== null || isSamplePage.value
+    () =>
+      friendLinkPageUrl.value !== null ||
+      isSamplePage.value ||
+      showcase !== null
   );
 
   /**
@@ -4611,6 +4656,7 @@ export function createSeedBibleState(
     customizationEditorBack,
     openCustomizationEditor,
     contentImportService,
+    showcase,
     showCustomizationEditorSection,
     createLibraryPlaylist,
     editLibraryPlaylist,

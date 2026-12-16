@@ -1,0 +1,251 @@
+// @vitest-environment node
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { CUSTOMIZATION_MARKER } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
+import { createBibleMcpServer } from "../../../workers/seed-bible-mcp/src/mcp";
+import { showcasePassage } from "../../../workers/seed-bible-mcp/src/showcase-tools";
+import { FakeImportService, FakeRecordsServer } from "./harness";
+
+const USER = "user_me";
+
+let records: FakeRecordsServer;
+let importer: FakeImportService;
+let client: Client;
+
+async function connect(withImporter = true) {
+  const server = createBibleMcpServer(
+    {
+      recordsEndpoint: records.endpoint,
+      fetch: withImporter ? importer.fetch : records.fetch,
+      contentImportUrl: withImporter ? importer.url : undefined,
+    },
+    { userId: USER, sessionKey: records.createSession(USER) }
+  );
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  client = new Client({ name: "test", version: "1.0.0" });
+  await client.connect(clientTransport);
+}
+
+async function call(name: string, args: Record<string, unknown> = {}) {
+  const result = (await client.callTool({ name, arguments: args })) as {
+    content: { type: string; text: string }[];
+    structuredContent?: Record<string, unknown>;
+    isError?: boolean;
+  };
+  const text = result.content[0]!.text;
+  if (result.isError) return { error: text } as any;
+  if (result.structuredContent) {
+    expect(result.structuredContent).toEqual(JSON.parse(text));
+  }
+  return JSON.parse(text);
+}
+
+async function createSample() {
+  const sample = await call("createCustomBranding", {
+    name: "Grace Fellowship Bible",
+    kind: "sample",
+    preparedFor: "Grace Fellowship",
+    domain: "gracefellowship.org",
+  });
+  expect(sample.error).toBeUndefined();
+  const locator = new URL(sample.link).searchParams.get("customization")!;
+  return { ...sample, studioId: locator.split(".")[0]!, locator };
+}
+
+beforeEach(async () => {
+  records = new FakeRecordsServer();
+  records.addStudio("studio_plain", { [USER]: "admin" }, "Plain");
+  records.put(
+    "studio_plain",
+    "c_plain",
+    {
+      id: "c_plain",
+      name: "Plain",
+      studioId: "studio_plain",
+      variants: [
+        {
+          id: "light",
+          name: "Light",
+          baseTheme: "light",
+          themes: {},
+          highlightColors: {},
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      defaultVariantId: "light",
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    [CUSTOMIZATION_MARKER]
+  );
+  importer = new FakeImportService(records);
+  await connect();
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+describe("createBrandingShowcase", () => {
+  it("makes a sample's showcase page and hands back the link to send", async () => {
+    const sample = await createSample();
+
+    const result = await call("createBrandingShowcase", {
+      brandingId: sample.id,
+      note: "Pastor Dan, we built this from your sermons on John.",
+      contactName: "Craig",
+      contactEmail: "craig@aolab.example",
+      passage: "John 3:16-17",
+    });
+
+    const link = new URL(result.showcaseLink);
+    expect(link.origin).toBe("https://seedbible.org");
+    expect(link.searchParams.get("customization")).toBe(sample.locator);
+    expect(link.searchParams.get("showcase")).toBe(
+      importer.showcases.get(sample.studioId)!.token
+    );
+    expect(result).toMatchObject({
+      brandingId: sample.id,
+      preparedFor: "Grace Fellowship",
+      note: "Pastor Dan, we built this from your sermons on John.",
+      contact: { name: "Craig", email: "craig@aolab.example" },
+      passage: "John 3:16-17",
+      claimed: false,
+    });
+    expect(importer.showcases.get(sample.studioId)).toMatchObject({
+      brandingId: sample.id,
+      passage: {
+        translation: "BSB",
+        book: "JHN",
+        chapter: 3,
+        verses: "16-17",
+        label: "John 3:16-17",
+      },
+    });
+  });
+
+  it("only makes showcases for samples", async () => {
+    const result = await call("createBrandingShowcase", {
+      brandingId: "c_plain",
+    });
+
+    expect(result.error).toMatch(/isn’t a sample/);
+    expect(importer.showcases.size).toBe(0);
+  });
+
+  it("refuses a passage it can't show", async () => {
+    const sample = await createSample();
+
+    for (const passage of [
+      "Not a book 9",
+      "John 3:16; Romans 8:28",
+      "John 3:36-4:2",
+    ]) {
+      const result = await call("createBrandingShowcase", {
+        brandingId: sample.id,
+        passage,
+      });
+      expect(result.error).toBeTruthy();
+    }
+    expect(importer.showcases.size).toBe(0);
+  });
+
+  it("says to change the showcase when the sample already has one", async () => {
+    const sample = await createSample();
+    await call("createBrandingShowcase", { brandingId: sample.id });
+
+    const again = await call("createBrandingShowcase", {
+      brandingId: sample.id,
+    });
+
+    expect(again.error).toMatch(/Change it instead/);
+  });
+
+  it("isn't offered without the import service", async () => {
+    await client.close();
+    await connect(false);
+
+    const result = await call("createBrandingShowcase", {
+      brandingId: "c_plain",
+    });
+    expect(result.error).toBeTruthy();
+  });
+});
+
+describe("updateBrandingShowcase", () => {
+  it("changes only what's passed, keeping the link", async () => {
+    const sample = await createSample();
+    const created = await call("createBrandingShowcase", {
+      brandingId: sample.id,
+      note: "First note.",
+      contactName: "Craig",
+      contactEmail: "craig@aolab.example",
+      passage: "Psalm 23",
+    });
+
+    const updated = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      contactEmail: null,
+      passage: "Romans 8:28",
+    });
+
+    expect(updated).toMatchObject({
+      showcaseLink: created.showcaseLink,
+      note: "First note.",
+      contact: { name: "Craig", email: null },
+      passage: "Romans 8:28",
+    });
+    expect(
+      await call("updateBrandingShowcase", { brandingId: sample.id })
+    ).toEqual(updated);
+  });
+
+  it("removes a field passed as null", async () => {
+    const sample = await createSample();
+    await call("createBrandingShowcase", {
+      brandingId: sample.id,
+      note: "First note.",
+      contactName: "Craig",
+    });
+
+    const updated = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      note: null,
+      contactName: null,
+    });
+
+    expect(updated).toMatchObject({ note: null, contact: null });
+  });
+
+  it("says to make a showcase first when there's none", async () => {
+    const sample = await createSample();
+
+    expect(
+      (await call("updateBrandingShowcase", { brandingId: sample.id })).error
+    ).toMatch(/createBrandingShowcase/);
+    expect(
+      (
+        await call("updateBrandingShowcase", {
+          brandingId: sample.id,
+          note: "Hi",
+        })
+      ).error
+    ).toMatch(/no showcase yet/);
+  });
+});
+
+describe("showcasePassage", () => {
+  it("writes a whole chapter without verses, in the branding's translation", () => {
+    expect(showcasePassage("Psalm 23", "WEB")).toEqual({
+      translation: "WEB",
+      book: "PSA",
+      chapter: 23,
+      verses: null,
+      label: "Psalms 23",
+    });
+    expect(showcasePassage("Rom 8:28", "BSB").verses).toBe("28");
+  });
+});

@@ -413,6 +413,8 @@ export class FakeImportService {
     string,
     { brandingId: string; domain: string; userId: string }
   >();
+  /** Showcase pages, by studio id. */
+  readonly showcases = new Map<string, Record<string, unknown>>();
   /** What the next POST /samples answers instead, as when the worker isn't set up for samples. */
   sampleFailure: { status: number; error: string; message: string } | null =
     null;
@@ -548,6 +550,58 @@ export class FakeImportService {
         { ...body, serviceAccountUserId: "service-1" },
         { status: 201 }
       );
+    }
+    const showcase = /^\/samples\/([^/]+)\/showcase$/.exec(path);
+    if (showcase) {
+      const studioId = decodeURIComponent(showcase[1]!);
+      const existing = this.showcases.get(studioId);
+      if (method === "GET") {
+        return Response.json(existing ?? null);
+      }
+      if (!this.samples.has(studioId)) {
+        return Response.json({ error: "sample_not_found" }, { status: 404 });
+      }
+      if (method === "POST") {
+        if (existing) {
+          return Response.json(
+            {
+              error: "showcase_exists",
+              message: "This sample already has a showcase. Change it instead.",
+            },
+            { status: 409 }
+          );
+        }
+        const { brandingId, preparedFor, ...fields } = body;
+        const created = {
+          token: `token-${this.nextId++}`,
+          studioId,
+          brandingId,
+          preparedFor,
+          note: null,
+          contact: null,
+          passage: null,
+          claimed: false,
+          createdAt: 1,
+          updatedAt: 1,
+          ...fields,
+        };
+        this.showcases.set(studioId, created);
+        return Response.json(created, { status: 201 });
+      }
+      if (method === "PATCH") {
+        if (!existing) {
+          return Response.json(
+            {
+              error: "showcase_not_found",
+              message: "This sample has no showcase yet. Make one first.",
+            },
+            { status: 404 }
+          );
+        }
+        const updated = { ...existing, ...body, updatedAt: 2 };
+        this.showcases.set(studioId, updated);
+        return Response.json(updated);
+      }
     }
     const sample = /^\/samples\/([^/]+)$/.exec(path);
     if (method === "DELETE" && sample) {

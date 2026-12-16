@@ -29,12 +29,13 @@ A second endpoint, `/account/mcp`, signs people in with their [Seed Bible](https
 - `listAvailableExtensions`: lists the extensions built into Seed Bible; with `brandingId`, also the extensions from that branding's extension links and how the branding offers each one (`available`, `auto` or `hidden`).
 - `setCustomBrandingExtensions`: sets extensions by id, adds or removes extension links (hosted extension sets, fetched with the same private-address checks as logo downloads), and sets the default for every extension without its own setting. The built-in list is copied into `src/built-in-extensions.ts`; a unit test fails when it drifts from `packages/`.
 - `getCustomBrandingPreview`: a read-only readiness check for any branding. It reports what's set and what's missing (logo, light and dark themes, default translation, About card, website, published and unpublished content), the theme and logo readers get in each mode, coverage by book, items tied to no passage, and the three chapters with the most published items, each with a link that opens it with the branding. It renders no screenshots.
+- `createBrandingShowcase`, `updateBrandingShowcase`: make and change a sample's showcase page, the page the user sends the ministry it was made for: a personal note, who to contact, and the passage its reader frames open at (within one chapter, in the branding's default translation). The import worker stores it, one per sample; the tools answer with its link, `https://seedbible.org/?customization=…&showcase=…`. `updateBrandingShowcase` with only `brandingId` answers the link again.
 - `getThemeOptions`: lists the color keys, fonts, presets, highlight colors, and the Light and Dark base themes' values.
 - `addCustomBrandingTheme`, `updateCustomBrandingTheme`, `deleteCustomBrandingTheme`: add, configure, and delete a branding's themes. Setting `primaryColor` moves `secondaryColor` and `tertiaryColor` along with it unless they were set by hand, as in the app's editor.
 
 ### Building a sample Bible
 
-The `build-sample-bible` prompt (arguments: `ministry`, and optionally `website` and `channels`) walks an agent through building a sample for a ministry from its public website and media: research, check for an existing sample, create it and set its look, fill the library with confident matches only, check it with `getCustomBrandingPreview`, and report the links and anything it guessed. A short version is in the server's instructions, so agents that don't use prompts get it too. Both are in `src/sample-prompt.ts`. A unit test fails if the prompt names a tool the server doesn't have.
+The `build-sample-bible` prompt (arguments: `ministry`, and optionally `website` and `channels`) walks an agent through building a sample for a ministry from its public website and media: research, check for an existing sample, create it and set its look, fill the library with confident matches only, check it with `getCustomBrandingPreview`, make its showcase page, and report the links and anything it guessed. A short version is in the server's instructions, so agents that don't use prompts get it too. Both are in `src/sample-prompt.ts`. A unit test fails if the prompt names a tool the server doesn't have.
 
 Pages that open a sample nobody has claimed are sent with `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer` by the web server (`standalone/entry-ssr.tsx`), so they stay out of search results and don't leak their link to the sites they link to.
 
@@ -88,6 +89,7 @@ The server speaks the Streamable HTTP transport at `/mcp` and runs statelessly o
 | `src/content-tools.ts`      | The content library MCP tools                                   |
 | `src/preview.ts`            | `getCustomBrandingPreview`: how ready a branding is to show     |
 | `src/sample-prompt.ts`      | The `build-sample-bible` prompt and its short instructions      |
+| `src/showcase-tools.ts`     | `createBrandingShowcase`, `updateBrandingShowcase`              |
 | `src/website.ts`            | The setup page served to browsers                               |
 
 Tests are in `test/unit/seed-bible-mcp/`, with in-memory stand-ins for the records server and the import worker in `harness.ts`. Like the content import worker, it has no `package.json` of its own: it bundles the MCP SDK, `zod` and the app's code from the repo's `node_modules` and `packages/`.

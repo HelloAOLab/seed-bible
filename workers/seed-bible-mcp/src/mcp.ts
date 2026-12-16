@@ -36,6 +36,7 @@ import {
 } from "./seed-bible-link";
 import { getVerseOfTheDay } from "./verse-of-the-day";
 import { registerBrandingTools } from "./branding-tools";
+import { registerShowcaseTools } from "./showcase-tools";
 import { BrandingService } from "./branding-service";
 import { RecordsClient } from "./seed-bible-records";
 import { registerContentTools } from "./content-tools";
@@ -90,6 +91,7 @@ const ACCOUNT_INSTRUCTIONS =
   'A sample is a branding prepared for a ministry before they’ve asked for one: createCustomBranding() with kind "sample", preparedFor (the ministry’s name) and domain (the email domain that can claim it). Someone who signs in with an address at that domain can claim it from its claimLink and becomes its Manager, and the user is taken off its team. deleteCustomBranding() deletes a sample nobody has claimed, only with confirm: true after the user agrees. ' +
   SAMPLE_GUIDANCE +
   "getCustomBrandingPreview() checks how ready any branding is to show someone, with links to its strongest chapters. " +
+  "createBrandingShowcase() makes a sample’s showcase page, the page the user sends the ministry, with a personal note and the reader open at a passage; updateBrandingShowcase() changes it. " +
   "Share a branding’s link (from listCustomBrandings) so people can open Seed Bible with it applied. " +
   "A branding can have a content library: links (sermons, videos, articles) tied to Bible passages, which readers find beside those passages. " +
   "Use getContentLibrary() for its settings and categories, and listContent() and getContentItem() to see what’s in it. " +
@@ -671,6 +673,7 @@ export function createBibleMcpServer(
     const content = new ContentService({ brandings, importService });
     registerContentTools(server, { service: content });
     registerPreviewTool(server, { service: content });
+    registerShowcaseTools(server, { service: brandings, importService });
     registerSamplePrompt(server);
   }
 

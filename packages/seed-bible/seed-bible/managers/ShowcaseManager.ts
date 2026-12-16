@@ -1,0 +1,205 @@
+import { signal, type ReadonlySignal } from "@preact/signals";
+import type { BookId } from "./BibleDataManager";
+import type { Showcase, ShowcasePassage } from "./customContent/importApi";
+import type { ContentImportService } from "./customContent/importClient";
+import { ContentLibraryError } from "./customContent/publish";
+import {
+  EMBED_CUSTOMIZATION_QUERY_PARAM,
+  EMBED_MINIMAL_VALUE,
+  EMBED_THEME_QUERY_PARAM,
+} from "./EmbedMode";
+import { buildReadingPath } from "./ReadingUrlPath";
+
+/**
+ * The query param that opens a sample's showcase page, beside the
+ * `customization` param that names the sample:
+ * `/?customization={studioId}.{brandingId}&showcase={token}`.
+ */
+export const SHOWCASE_QUERY_PARAM = "showcase";
+
+/** Where the page's reader frames open when its showcase names no passage. */
+export const DEFAULT_SHOWCASE_PASSAGE: ShowcasePassage = {
+  translation: "BSB",
+  book: "JHN",
+  chapter: 3,
+  verses: null,
+  label: "John 3",
+};
+
+type Translate = (key: string, options: Record<string, unknown>) => string;
+
+/** A branding named "… Bible" isn't given a second "Bible" by the page's titles. */
+function namesABible(name: string): boolean {
+  return /\bbible$/i.test(name.trim());
+}
+
+/** "Meet the Grace Fellowship Bible": the showcase's title and link preview. */
+export function showcaseTitle(t: Translate, name: string): string {
+  return namesABible(name)
+    ? t("showcase-title-named-bible", {
+        name,
+        defaultValue: "Meet the {{name}}",
+      })
+    : t("showcase-social-title", {
+        name,
+        defaultValue: "Meet the {{name}} Bible",
+      });
+}
+
+/** "Open the Grace Fellowship Bible", on a claimed sample's showcase. */
+export function showcaseOpenLabel(t: Translate, name: string): string {
+  return namesABible(name)
+    ? t("showcase-live-open-named-bible", {
+        name,
+        defaultValue: "Open the {{name}}",
+      })
+    : t("showcase-live-open", {
+        name,
+        defaultValue: "Open the {{name}} Bible",
+      });
+}
+
+/** The showcase token `url` names, when it also names the branding to show. */
+export function showcaseTokenFrom(url: URL): string | null {
+  const token = url.searchParams.get(SHOWCASE_QUERY_PARAM)?.trim();
+  return token && url.searchParams.get(EMBED_CUSTOMIZATION_QUERY_PARAM)
+    ? token
+    : null;
+}
+
+/**
+ * - `loading`: not read yet (and always while the server renders).
+ * - `ready`: read; `claimed` on it says whether the page is a preview or live.
+ * - `notFound`: no showcase has this token, or it's for another branding.
+ * - `error`: it couldn't be read; trying again may work.
+ * - `removed`: the visitor removed the sample from this page just now.
+ */
+export type ShowcaseStatus =
+  | "loading"
+  | "ready"
+  | "notFound"
+  | "error"
+  | "removed";
+
+export interface ShowcaseManager {
+  readonly token: string;
+  readonly showcase: ReadonlySignal<Showcase | null>;
+  readonly status: ReadonlySignal<ShowcaseStatus>;
+  /** Set while the sample is being removed. */
+  readonly isRemoving: ReadonlySignal<boolean>;
+  /**
+   * Set when the last removal failed, with the worker's message for the
+   * visitor when it sent one.
+   */
+  readonly removeError: ReadonlySignal<{ message: string | null } | null>;
+  /** Reads the showcase. Meant for the browser: the server renders it loading. */
+  load(): Promise<void>;
+  /** Deletes the sample and its showcase, for a ministry turning it down. */
+  remove(): Promise<boolean>;
+}
+
+export function createShowcaseManager(deps: {
+  token: string;
+  /** The branding the page's link names; a showcase for another isn't shown. */
+  brandingId: () => string | null;
+  service: ContentImportService;
+}): ShowcaseManager {
+  const showcase = signal<Showcase | null>(null);
+  const status = signal<ShowcaseStatus>("loading");
+  const isRemoving = signal(false);
+  const removeError = signal<{ message: string | null } | null>(null);
+
+  const load = async () => {
+    try {
+      const found = await deps.service.getShowcase(deps.token);
+      if (found.brandingId !== deps.brandingId()) {
+        status.value = "notFound";
+        return;
+      }
+      showcase.value = found;
+      status.value = "ready";
+    } catch (error) {
+      if (
+        error instanceof ContentLibraryError &&
+        error.code === "showcase_not_found"
+      ) {
+        status.value = "notFound";
+        return;
+      }
+      console.error("Couldn't read the showcase.", error);
+      status.value = "error";
+    }
+  };
+
+  const remove = async () => {
+    removeError.value = null;
+    isRemoving.value = true;
+    try {
+      await deps.service.removeShowcase(deps.token);
+      showcase.value = null;
+      status.value = "removed";
+      return true;
+    } catch (error) {
+      console.error("Couldn't remove the sample.", error);
+      removeError.value = {
+        message: error instanceof ContentLibraryError ? error.message : null,
+      };
+      return false;
+    } finally {
+      isRemoving.value = false;
+    }
+  };
+
+  return {
+    token: deps.token,
+    showcase,
+    status,
+    isRemoving,
+    removeError,
+    load,
+    remove,
+  };
+}
+
+/**
+ * The address a showcase's reader frame loads, from the site's root: the
+ * passage in Seed Bible's compact embed, in the sample's branding and the
+ * given look. Root-relative, so the server and the browser draw the same.
+ */
+export function showcaseFrameUrl(options: {
+  basePath: string;
+  language: string;
+  passage: ShowcasePassage;
+  themeId: "light" | "dark";
+  customizationLocator: string;
+}): string {
+  const { passage } = options;
+  const params = new URLSearchParams();
+  if (passage.verses) {
+    params.set("verse", passage.verses);
+  }
+  params.set("embed", EMBED_MINIMAL_VALUE);
+  params.set(EMBED_THEME_QUERY_PARAM, options.themeId);
+  params.set(EMBED_CUSTOMIZATION_QUERY_PARAM, options.customizationLocator);
+  return `${options.basePath}${buildReadingPath({
+    language: options.language,
+    translationId: passage.translation,
+    bookId: passage.book as BookId,
+    chapter: passage.chapter,
+  })}?${params.toString()}`;
+}
+
+/** The sample's own link, from the site's root; `claim` opens "Make it yours". */
+export function showcaseBibleUrl(
+  basePath: string,
+  customizationLocator: string,
+  options: { claim?: boolean } = {}
+): string {
+  const params = new URLSearchParams({
+    [EMBED_CUSTOMIZATION_QUERY_PARAM]: customizationLocator,
+  });
+  if (options.claim) {
+    params.set("claim", "1");
+  }
+  return `${basePath}/?${params.toString()}`;
+}

@@ -45,6 +45,13 @@ import {
   registerSample,
   startSampleClaim,
 } from "./samples";
+import {
+  createShowcase,
+  getShowcase,
+  getStudioShowcase,
+  removeShowcase,
+  updateShowcase,
+} from "./showcases";
 import { routeFeeds } from "./feeds/feeds";
 
 /** How long a checked session key is trusted before asking CasualOS again. */
@@ -65,7 +72,7 @@ function corsHeaders(origin: string | null): Record<string, string> {
   return origin
     ? {
         "Access-Control-Allow-Origin": origin,
-        "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+        "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
         "Access-Control-Allow-Headers": "Authorization, Content-Type",
         "Access-Control-Max-Age": "86400",
         Vary: "Origin",
@@ -266,6 +273,19 @@ async function route(
     };
   }
 
+  // A showcase is seen, and its sample turned down, signed out: its link
+  // goes to a ministry that has no account.
+  const showcaseMatch = path.match(/^\/showcases\/([^/]+)(\/remove)?$/);
+  if (showcaseMatch) {
+    const token = decodeURIComponent(showcaseMatch[1]!);
+    if (request.method === "GET" && !showcaseMatch[2]) {
+      return { body: await getShowcase(env, token), status: 200 };
+    }
+    if (request.method === "POST" && showcaseMatch[2]) {
+      return { body: await removeShowcase(env, deps, token), status: 200 };
+    }
+  }
+
   const caller = await authenticate(request, env, deps);
   const now = deps.now();
 
@@ -424,6 +444,28 @@ async function route(
       body: await registerSample(request, env, deps, caller),
       status: 201,
     };
+  }
+  const studioShowcaseMatch = path.match(/^\/samples\/([^/]+)\/showcase$/);
+  if (studioShowcaseMatch) {
+    const studioId = decodeURIComponent(studioShowcaseMatch[1]!);
+    if (request.method === "GET") {
+      return {
+        body: await getStudioShowcase(env, caller, studioId),
+        status: 200,
+      };
+    }
+    if (request.method === "POST") {
+      return {
+        body: await createShowcase(request, env, deps, caller, studioId),
+        status: 201,
+      };
+    }
+    if (request.method === "PATCH") {
+      return {
+        body: await updateShowcase(request, env, deps, caller, studioId),
+        status: 200,
+      };
+    }
   }
   const sampleMatch = path.match(/^\/samples\/([^/]+)$/);
   if (request.method === "DELETE" && sampleMatch) {

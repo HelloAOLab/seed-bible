@@ -944,14 +944,16 @@ async function renderState(
       baseHtml
     ),
     ...(notFound || sharedPageNotFound ? { notFound: true as const } : {}),
-    ...(state.app.isSamplePage.value ? { headers: SAMPLE_PAGE_HEADERS } : {}),
+    ...(state.app.isSamplePage.value || state.showcase
+      ? { headers: SAMPLE_PAGE_HEADERS }
+      : {}),
   };
 }
 
 /**
- * A sample branding's page stays out of search results, and links clicked
- * from it don't tell other sites where the visitor came from, which would
- * leak the sample's private link.
+ * A sample branding's page, and a sample's showcase page, stay out of
+ * search results, and links clicked from them don't tell other sites where
+ * the visitor came from, which would leak the private link.
  */
 export const SAMPLE_PAGE_HEADERS: Readonly<Record<string, string>> = {
   "x-robots-tag": "noindex, nofollow",
