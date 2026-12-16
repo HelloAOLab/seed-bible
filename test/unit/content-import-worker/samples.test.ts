@@ -248,16 +248,35 @@ describe("sample brandings", () => {
     expect(casualos.studios.get(STUDIO)!.get(CRAIG)).toBe("admin");
   });
 
-  it("refuses an expired claim", async () => {
+  it("ends a claim 5 minutes after it starts", async () => {
+    const { casualos, worker, craigKey } = setup();
+    await register(worker, craigKey);
+    const started = (await startClaim(worker, "pastor@gracefellowship.org"))
+      .body;
+    expect(started.expiresAt).toBe(worker.clock.now + 5 * 60 * 1000);
+
+    worker.clock.now += 5 * 60 * 1000 + 1;
+    const result = await completeClaim(
+      worker,
+      started.claimId,
+      casualos.LOGIN_CODE
+    );
+
+    expect(result.status).toBe(410);
+    expect(result.body.error).toBe("claim_expired");
+    expect(casualos.studios.get(STUDIO)!.get(CRAIG)).toBe("admin");
+  });
+
+  it("accepts the code up to the end of those 5 minutes", async () => {
     const { casualos, worker, craigKey } = setup();
     await register(worker, craigKey);
     const { claimId } = (await startClaim(worker, "pastor@gracefellowship.org"))
       .body;
 
-    worker.clock.now += 31 * 60 * 1000;
+    worker.clock.now += 5 * 60 * 1000 - 1;
     const result = await completeClaim(worker, claimId, casualos.LOGIN_CODE);
 
-    expect(result.status).toBe(410);
+    expect(result.status).toBe(200);
   });
 
   it("leaves the sample unclaimed when the hand-over fails, so it can be claimed again", async () => {
