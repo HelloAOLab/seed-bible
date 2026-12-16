@@ -5,6 +5,15 @@ import type {
 } from "./TodayCommunityFeed";
 import { startOfLocalDay } from "./TodayCommunityFeed";
 import type { Timespan } from "./TodayReadingHistory";
+import { SkippedFriendRead } from "./friendContentFreshness";
+
+/**
+ * Logs a load that failed, unless it was only skipped because the feed left
+ * the screen: nothing went wrong, and it's asked for again on return.
+ */
+function reportFailure(message: string, error: unknown): void {
+  if (!(error instanceof SkippedFriendRead)) console.error(message, error);
+}
 
 /** How many more rows each "See more" adds. */
 export const FEED_PAGE_SIZE = 8;
@@ -101,7 +110,8 @@ export function createCommunityFeedPager(
       if (!disposed) recent.value = items;
     })
     .catch((error: unknown) => {
-      console.error(
+      // Whatever arrived before it failed stays up; a refresh asks again.
+      reportFailure(
         "[CommunityFeedPager] Could not load recent activity",
         error
       );
@@ -140,7 +150,7 @@ export function createCommunityFeedPager(
         }
       } catch (error: unknown) {
         // Left retryable: the next "See more" asks for the same year again.
-        console.error(
+        reportFailure(
           "[CommunityFeedPager] Could not load older activity",
           error
         );
@@ -172,7 +182,7 @@ export function createCommunityFeedPager(
       })
       .catch((error: unknown) => {
         // The rows already shown stand; the next refresh tries again.
-        console.error(
+        reportFailure(
           "[CommunityFeedPager] Could not refresh recent activity",
           error
         );

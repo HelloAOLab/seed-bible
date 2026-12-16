@@ -6,6 +6,7 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/TodayManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { CommunityFeedItem } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeed";
+import { SkippedFriendRead } from "@packages/seed-bible/seed-bible/managers/friendContentFreshness";
 import {
   createTestSeedBibleState,
   waitFor,
@@ -589,6 +590,24 @@ describe("Today's Community section", () => {
       expect((await feedTypes()).sort()).toEqual(["note", "reading"]);
     });
 
+    it("forgets the feed it kept for a user who signs out", async () => {
+      await signIn();
+      const feed = state.today.communityFeed;
+      feed.showRecent(state.today.communityMembers.peek());
+      act(() => {
+        feed.historyOpen.value = true;
+        feed.kind.value = "notes";
+      });
+
+      await act(async () => {
+        state.os.sessionKey.value = null;
+      });
+
+      expect(feed.historyOpen.value).toBe(false);
+      expect(feed.kind.value).toBe("all");
+      expect(feed.pager.value).toBeNull();
+    });
+
     // The URL can point the reader's notes at a shared record; the feed's
     // "your notes" must still be the user's own.
     it("shows the user's own notes when the notes are pointed at another record", async () => {
@@ -751,10 +770,14 @@ describe("Today's Community section", () => {
             crossedPaths: true,
           });
           await waitFor(() => asked.length === FRIENDS.length - 1);
+          /** Lets the held reads finish, and says how the feed ended. */
           const release = async () => {
             holding = false;
             while (held.length > 0) held.shift()!();
-            await feed;
+            return feed.then(
+              () => "complete",
+              (error: unknown) => error
+            );
           };
           return { asked, release };
         };
@@ -763,16 +786,18 @@ describe("Today's Community section", () => {
           const { asked, release } = await openFeedWithReadsHeld();
 
           state.today.close();
-          await release();
+          const ended = await release();
 
           expect(asked).not.toContain(LAST);
+          // Not a feed with that friend's notes quietly left out, which the
+          // kept feed would go on showing after coming back.
+          expect(ended).toBeInstanceOf(SkippedFriendRead);
         });
 
         it("still makes it while Today stays open", async () => {
           const { asked, release } = await openFeedWithReadsHeld();
 
-          await release();
-
+          expect(await release()).toBe("complete");
           expect(asked).toContain(LAST);
         });
       });

@@ -738,6 +738,48 @@ describe("SocialSection", () => {
       expect(q(".sb-today-feed-loading")).toBeNull();
     });
 
+    describe("after someone else signs in", () => {
+      const OTHER = "user-9";
+
+      /** History open on a day with a friend's note in it. */
+      async function showHistoryWithAFriendsNote() {
+        communityMembers.value = [ME, JONAH];
+        setup();
+        await flush();
+        await toggleHistory();
+        getCommunityFeed.mockResolvedValue([noteItem({ userId: JONAH })]);
+        await pickDay();
+        expect(rows()).toHaveLength(1);
+        getCommunityFeed.mockImplementation(() => new Promise(() => {}));
+      }
+
+      it("shows none of the last account's community on coming back", async () => {
+        await showHistoryWithAFriendsNote();
+        act(() => render(null, container));
+
+        // What TodayManager does as the signed-in user changes.
+        communityFeed.resetFor(OTHER);
+        communityMembers.value = [OTHER];
+        setup({ returning: true });
+
+        expect(historyButton().getAttribute("aria-pressed")).toBe("false");
+        expect(rows()).toHaveLength(0);
+        expect(q(".sb-today-feed-skeleton")).not.toBeNull();
+      });
+
+      it("clears it from the screen when another tab signs in as them", async () => {
+        await showHistoryWithAFriendsNote();
+
+        act(() => {
+          communityMembers.value = [OTHER];
+        });
+        await flush();
+
+        expect(historyButton().getAttribute("aria-pressed")).toBe("false");
+        expect(rows()).toHaveLength(0);
+      });
+    });
+
     it("starts over when the people in the feed have changed", async () => {
       feedBySpan({ recent: [readingItem()] });
       setup();

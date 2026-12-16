@@ -30,6 +30,7 @@ import {
 } from "./AnnotationsManager";
 import {
   createFriendReadLimiter,
+  SkippedFriendRead,
   type FriendReadLimiter,
 } from "./friendContentFreshness";
 import { ALL_ANNOTATIONS_MARKER } from "./friendContentMarkers";
@@ -408,6 +409,11 @@ export function createTodayManager(options: {
             arrived(notes.length);
           })
           .catch((error: unknown) => {
+            // Skipped because Today closed, or they stopped being a friend,
+            // before their turn: not "no notes". The feed that's missing them
+            // fails as a whole, so it's asked for again rather than kept
+            // short.
+            if (error instanceof SkippedFriendRead) throw error;
             console.warn(
               `[TodayManager] Could not read ${memberId}'s notes for the community feed.`,
               error
@@ -421,6 +427,11 @@ export function createTodayManager(options: {
   };
 
   const communityFeed = createCommunityFeedSession(getCommunityFeed);
+  // Right away, not when Today next shows the feed: what's kept is drawn
+  // the moment the card appears, before it asks for anything.
+  const disposeFeedOwner = effect(() => {
+    communityFeed.resetFor(login.userId.value);
+  });
 
   // A reload keeps the entry's saved state, so it would look like coming
   // Back; it's a fresh visit, though, and starts Today at the top.
@@ -628,6 +639,7 @@ export function createTodayManager(options: {
       disposeTranslationBooks();
       disposeTranslationId();
       disposeNotesCache();
+      disposeFeedOwner();
       communityFeed.dispose();
     },
   };

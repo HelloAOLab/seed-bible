@@ -4,6 +4,7 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeedPager";
 import type { CommunityFeedItem } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeed";
 import type { Timespan } from "@packages/seed-bible/seed-bible/managers/TodayReadingHistory";
+import { SkippedFriendRead } from "@packages/seed-bible/seed-bible/managers/friendContentFreshness";
 
 /** A Sunday evening, local time. */
 const NOW = new Date(2026, 4, 17, 18, 0, 0);
@@ -315,6 +316,32 @@ describe("createCommunityFeedPager", () => {
       ([span]) => span.from === YEAR_2.from
     );
     expect(year2Calls).toHaveLength(2);
+    consoleError.mockRestore();
+  });
+
+  // A friend's notes read is skipped when Today closes before its turn. The
+  // pager is kept for coming back, so a year missing those notes mustn't be
+  // taken as that year's activity, or "See more" would never show them.
+  it("asks again, without a word, for a year whose friend reads were skipped", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    let skipping = true;
+    const getFeed = vi.fn<GetCommunityFeed>(async (span) => {
+      if (span.from !== YEAR_1.from) return [];
+      if (skipping) throw new SkippedFriendRead();
+      return [note("friend", YEAR_1.to)];
+    });
+    const pager = createCommunityFeedPager(getFeed, NOW);
+    await settle(pager);
+
+    expect(pager.older.value).toEqual([]);
+    expect(pager.mayHaveOlder.value).toBe(true);
+    expect(consoleError).not.toHaveBeenCalled();
+
+    skipping = false;
+    await pager.loadOlder(1, () => true);
+    expect(ids(pager.older.value)).toEqual(["friend"]);
     consoleError.mockRestore();
   });
 

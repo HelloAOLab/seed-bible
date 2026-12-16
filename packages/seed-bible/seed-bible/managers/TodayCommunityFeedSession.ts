@@ -9,6 +9,7 @@ import {
   type GetCommunityFeed,
 } from "./TodayCommunityFeedPager";
 import type { Timespan } from "./TodayReadingHistory";
+import { SkippedFriendRead } from "./friendContentFreshness";
 
 /** The history view's rows, and the window and people they were read for. */
 export type CommunityFeedHistory = {
@@ -48,6 +49,13 @@ export interface CommunityFeedSession {
    * drops the result, for when the view moves on first.
    */
   showHistory: (span: Timespan, members: readonly string[]) => () => void;
+  /**
+   * Forgets everything kept for an earlier signed-in user, `null` for signed
+   * out: their rows, and whether History was open on which day. Nothing of
+   * one account's community shows for the next, on a shared device or when
+   * another tab signs in as someone else. Does nothing for the same user.
+   */
+  resetFor: (userId: string | null) => void;
   dispose: () => void;
 }
 
@@ -67,8 +75,30 @@ export function createCommunityFeedSession(
     items: [],
   });
   let pagerKey: string | null = null;
+  // Whose community all of the above is. Undefined until something is shown.
+  let owner: string | null | undefined;
+
+  const resetFor = (userId: string | null) => {
+    if (owner === userId) return;
+    owner = userId;
+    pager.peek()?.dispose();
+    pager.value = null;
+    pagerKey = null;
+    olderShown.value = 0;
+    kind.value = "all";
+    historyOpen.value = false;
+    year.value = new Date().getFullYear();
+    timespan.value = undefined;
+    history.value = { status: "loading", items: [] };
+  };
+
+  // The member list leads with the signed-in user. Checked here as well as by
+  // whoever watches the sign-in, since which of them hears of a new account
+  // first isn't fixed; whichever does, the other finds nothing to reset.
+  const ownerOf = (members: readonly string[]) => members[0] ?? null;
 
   const showRecent = (members: readonly string[]) => {
+    resetFor(ownerOf(members));
     const key = keyOf(members);
     const current = pager.peek();
     if (current && key === pagerKey && current.refresh()) {
@@ -82,6 +112,9 @@ export function createCommunityFeedSession(
 
   const showHistory = (span: Timespan, members: readonly string[]) => {
     const key = keyOf(members);
+    // A new account's history starts closed; this view has nothing to show.
+    resetFor(ownerOf(members));
+    if (!historyOpen.peek()) return () => {};
     const current = history.peek();
     const quiet =
       current.status === "ready" &&
@@ -112,7 +145,12 @@ export function createCommunityFeedSession(
         }
       })
       .catch((error: unknown) => {
-        console.error("[CommunityFeed] Could not load the history view", error);
+        if (!(error instanceof SkippedFriendRead)) {
+          console.error(
+            "[CommunityFeed] Could not load the history view",
+            error
+          );
+        }
         if (!cancelled && !quiet) {
           history.value = { status: "ready", items: [], span, membersKey: key };
         }
@@ -132,6 +170,7 @@ export function createCommunityFeedSession(
     history,
     showRecent,
     showHistory,
+    resetFor,
     dispose: () => {
       pager.peek()?.dispose();
       pager.value = null;
