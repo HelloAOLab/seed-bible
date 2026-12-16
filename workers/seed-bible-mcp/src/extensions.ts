@@ -6,6 +6,10 @@ import type {
   ExtensionAvailability,
 } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import { sourcedExtensionId } from "../../../packages/seed-bible/seed-bible/managers/ExtensionPermissions";
+import {
+  isExtensionSet,
+  isUploadedExtension,
+} from "../../../packages/seed-bible/seed-bible/managers/extensionSetShape";
 import { BrandingEditError, type StoredCustomization } from "./branding";
 import { BUILT_IN_EXTENSIONS } from "./built-in-extensions";
 import { fetchPublicBytes } from "./images";
@@ -25,6 +29,12 @@ function toMode(availability: ExtensionAvailability): ExtensionMode {
 }
 
 const MAX_EXTENSION_SET_BYTES = 1024 * 1024;
+
+/**
+ * Extension links one branding may have. Each is downloaded whenever its
+ * extensions are listed, so this keeps that to a handful of requests.
+ */
+export const MAX_EXTENSION_LINKS = 20;
 
 export interface LinkedExtension {
   id: string;
@@ -62,40 +72,44 @@ export async function fetchExtensionSet(
     );
   }
   const set = unwrapRecordData(url, body);
-  const extensions = isRecord(set) ? set.extensions : undefined;
-  if (
-    !isRecord(set) ||
-    typeof set.id !== "string" ||
-    !Array.isArray(extensions)
-  ) {
-    throw new BrandingEditError(
-      `${url} isn't an extension link: what it answered isn't an extension set.`
-    );
-  }
-  return extensions.map((entry) => {
-    const english =
-      isRecord(entry) && isRecord(entry.meta)
-        ? (entry.meta.translations as Record<string, unknown> | undefined)?.en
-        : undefined;
-    if (
-      !isRecord(entry) ||
-      typeof entry.url !== "string" ||
-      !isRecord(entry.meta) ||
-      typeof entry.meta.id !== "string" ||
-      !isRecord(english) ||
-      typeof english.title !== "string" ||
-      typeof english.description !== "string"
-    ) {
+  // The app's own check: if any entry fails it, the app ignores the whole
+  // set, so readers would get none of its extensions.
+  if (!isExtensionSet(set)) {
+    const extensions =
+      isRecord(set) && Array.isArray(set.extensions) ? set.extensions : null;
+    if (!isRecord(set) || typeof set.id !== "string" || !extensions) {
       throw new BrandingEditError(
-        `${url} isn't an extension link Seed Bible can use: one of its extensions is missing its id, bundle or English name.`
+        `${url} isn't an extension link: what it answered isn't an extension set.`
       );
     }
-    return {
-      id: sourcedExtensionId(new URL(entry.url, url).href, entry.meta.id),
+    const bad = extensions.find((entry) => !isUploadedExtension(entry));
+    const badId =
+      isRecord(bad) && isRecord(bad.meta) && typeof bad.meta.id === "string"
+        ? ` ("${bad.meta.id}")`
+        : "";
+    throw new BrandingEditError(
+      `${url} isn't an extension link Seed Bible can use: one of its extensions${badId} is missing its id, bundle or English name, or has dependencies or autoinstall that aren't valid. Seed Bible ignores the whole set until it's fixed.`
+    );
+  }
+  const offered: LinkedExtension[] = [];
+  for (const entry of set.extensions) {
+    if (!isUploadedExtension(entry)) continue;
+    let id: string;
+    try {
+      id = sourcedExtensionId(new URL(entry.url, url).href, entry.meta.id);
+    } catch {
+      // As the app does: an extension whose bundle address can't be read is
+      // left out, and the rest of the set still works.
+      continue;
+    }
+    const english = entry.meta.translations.en;
+    offered.push({
+      id,
       name: english.title,
       description: english.description,
-    };
-  });
+    });
+  }
+  return offered;
 }
 
 /** As the app's `unwrapRecordData`: a set kept in a records server data record arrives wrapped. */
@@ -149,8 +163,9 @@ export interface ExtensionsEdit {
 
 /**
  * `c` with `edit` applied. `fetched` has what each link in `edit.changes`
- * offers. Changes apply in order, after links are removed, so an id can be
- * set in the same call that links its set.
+ * offers, and what the branding's links offer now when an id in
+ * `edit.changes` isn't among their saved ids. Changes apply in order, after
+ * links are removed, so an id can be set in the same call that links its set.
  */
 export function applyExtensionsEdit(
   c: StoredCustomization,
@@ -200,6 +215,11 @@ export function applyExtensionsEdit(
         url: change.url,
         extensionIds: [...new Set([...(existing?.extensionIds ?? []), ...ids])],
       };
+      if (!existing && links.length >= MAX_EXTENSION_LINKS) {
+        throw new BrandingEditError(
+          `A Custom Branding can have at most ${MAX_EXTENSION_LINKS} extension links. Remove one with removeLinks before adding ${change.url}.`
+        );
+      }
       links = existing
         ? links.map((link) => (link === existing ? next : link))
         : [...links, next];
@@ -209,9 +229,21 @@ export function applyExtensionsEdit(
       BUILT_IN_EXTENSIONS.some((e) => e.id === change.id) ||
       links.some((link) => link.extensionIds.includes(change.id));
     if (!known) {
-      throw new BrandingEditError(
-        `"${change.id}" isn't a built-in extension or one from this branding's extension links. Use listAvailableExtensions() for the ids.`
+      // An extension its publisher added to a linked set after the link was:
+      // listAvailableExtensions shows it, so setting it should work too.
+      const offering = links.find((link) =>
+        fetched.get(link.url)?.some((e) => e.id === change.id)
       );
+      if (!offering) {
+        throw new BrandingEditError(
+          `"${change.id}" isn't a built-in extension or one from this branding's extension links. Use listAvailableExtensions() for the ids.`
+        );
+      }
+      const next: ExtensionSetLink = {
+        ...offering,
+        extensionIds: [...offering.extensionIds, change.id],
+      };
+      links = links.map((link) => (link === offering ? next : link));
     }
     if (change.mode === "default") {
       delete settings[change.id];
@@ -229,6 +261,40 @@ export function applyExtensionsEdit(
       ? { defaultExtensionAvailability: edit.defaultMode }
       : {}),
   };
+}
+
+/**
+ * When `changes` set an id that's neither built in nor among the ids saved
+ * with the branding's links, downloads those links into `fetched`, so
+ * `applyExtensionsEdit` can find one that offers it now. A link that doesn't
+ * load is left out; the id is then refused as unknown.
+ */
+export async function fetchLinksOfferingNewIds(
+  located: { customization: StoredCustomization },
+  changes: ExtensionChange[],
+  fetched: Map<string, LinkedExtension[]>,
+  fetchImpl?: typeof fetch
+): Promise<void> {
+  const links = linksOf(located.customization);
+  const savedIds = new Set(links.flatMap((link) => link.extensionIds));
+  const needsLookup = changes.some(
+    (change) =>
+      "id" in change &&
+      !BUILT_IN_EXTENSIONS.some((e) => e.id === change.id) &&
+      !savedIds.has(change.id)
+  );
+  if (!needsLookup) return;
+  await Promise.all(
+    links
+      .filter((link) => !fetched.has(link.url))
+      .map(async (link) => {
+        try {
+          fetched.set(link.url, await fetchExtensionSet(link.url, fetchImpl));
+        } catch {
+          // Left out: an id only this link offers is refused as unknown.
+        }
+      })
+  );
 }
 
 export interface ExtensionDescription {
