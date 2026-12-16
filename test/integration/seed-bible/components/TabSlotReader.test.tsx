@@ -298,6 +298,8 @@ function createMobileState(): SeedBibleState {
     annotations: {
       getAnnotationsForChapter: vi.fn(() => signal([])),
       visibleAnnotationsForChapter: vi.fn(() => []),
+      brandingAnnotationsForChapter: vi.fn(() => []),
+      activeBranding: signal(null),
       pendingCountForChapter: vi.fn(() => 0),
       sync: {
         pendingCount: signal(0),
@@ -362,6 +364,8 @@ function createDesktopState(): SeedBibleState {
     annotations: {
       getAnnotationsForChapter: vi.fn(() => signal([])),
       visibleAnnotationsForChapter: vi.fn(() => []),
+      brandingAnnotationsForChapter: vi.fn(() => []),
+      activeBranding: signal(null),
       pendingCountForChapter: vi.fn(() => 0),
       sync: {
         pendingCount: signal(0),
