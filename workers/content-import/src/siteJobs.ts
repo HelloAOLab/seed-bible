@@ -2,6 +2,7 @@ import { MAX_SITE_PAGES } from "../../../packages/seed-bible/seed-bible/managers
 import type { CandidatePage, IndexBlock } from "./commonCrawl/cdx";
 import { JOB_LIFETIME_MS, type JobRow, type SiteJobDetails } from "./jobs";
 import type { D1Database, D1PreparedStatement } from "./platform";
+import type { ImportCredential } from "./serviceAccounts";
 
 /** D1 queries for website imports (design doc §5.7). */
 
@@ -24,6 +25,8 @@ export async function createSiteJob(
     id: string;
     user_id: string;
     content_record_name: string;
+    /** The studio whose account it should run as, once pages are picked. */
+    studio_id: string | null;
     created_at: number;
     details: SiteJobDetails;
   }
@@ -31,14 +34,15 @@ export async function createSiteJob(
   await db
     .prepare(
       `INSERT INTO import_jobs
-         (id, user_id, content_record_name, kind, status, site, total,
+         (id, user_id, content_record_name, studio_id, kind, status, site, total,
           created_at, updated_at, expires_at)
-       VALUES (?, ?, ?, 'site', 'listing', ?, 0, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, 'site', 'listing', ?, 0, ?, ?, ?)`
     )
     .bind(
       job.id,
       job.user_id,
       job.content_record_name,
+      job.studio_id,
       JSON.stringify(job.details),
       job.created_at,
       job.created_at,
@@ -381,13 +385,13 @@ export async function pickCandidates(
   return queued?.count ?? 0;
 }
 
-/** Starts a picked website import running, with the owner's key and an import's usual lifetime. */
+/** Starts a picked website import running, with the key it runs as and an import's usual lifetime. */
 export async function startPickedJob(
   db: D1Database,
   jobId: string,
   values: {
     total: number;
-    sessionKeyEnc: string;
+    credential: ImportCredential;
     /** For pages that don't name an author: the library's, as it is when the owner picks. */
     defaultAuthor: string | null;
     now: number;
@@ -397,13 +401,14 @@ export async function startPickedJob(
   const result = await db
     .prepare(
       `UPDATE import_jobs
-       SET status = 'running', total = ?, session_key_enc = ?, default_author = ?,
-           updated_at = ?, expires_at = ?
+       SET status = 'running', total = ?, session_key_enc = ?, studio_id = ?,
+           default_author = ?, updated_at = ?, expires_at = ?
        WHERE id = ? AND status = 'awaiting_pick'`
     )
     .bind(
       values.total,
-      values.sessionKeyEnc,
+      values.credential.sessionKeyEnc,
+      values.credential.studioId,
       values.defaultAuthor,
       values.now,
       values.expiresAt,

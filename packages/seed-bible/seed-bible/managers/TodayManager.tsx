@@ -39,6 +39,7 @@ import {
   type ReadingHistoryState,
   type Timespan,
 } from "./TodayReadingHistory";
+import { PERSON_PARAM } from "../components/FriendsPane/friendLinks";
 
 /**
  * Id of the Today pane. Exported because `readerVisible` and the toolbar both
@@ -101,8 +102,9 @@ const READING_ONLY_PARAMS = [
  * Today surface. Otherwise the legacy `?today=` param wins when present
  * (`open` lands on Today, anything else stays put), and with no param only a
  * URL that points nowhere in particular lands there: not a reading position,
- * a static page such as "/en/about", a shared playlist page, or a
- * shared-session invite.
+ * a static page such as "/en/about", a shared playlist page, a
+ * shared-session invite, or a shared profile (`?person=`), which opens over
+ * the reader and would otherwise leave Today behind it in the history.
  *
  * Shared by the server (which answers with a redirect) and the client (which
  * rewrites the address before the app is built, for a page the service
@@ -122,7 +124,8 @@ export function shouldRedirectToTodayPage(url: URL, basePath: string): boolean {
     // folds into a reading path before this is asked.
     url.searchParams.has("book") ||
     isNonReadingPagePath(url.pathname, basePath) ||
-    url.searchParams.has("sessionId")
+    url.searchParams.has("sessionId") ||
+    url.searchParams.has(PERSON_PARAM)
   );
 }
 
@@ -216,6 +219,8 @@ export interface TodayManager {
     endTime: number
   ) => Promise<Iterable<ReadingEvent>>;
   getTranslationBooks: (translation: string) => Promise<TranslationBooks>;
+  /** Every translation's book list loaded so far, by translation id. */
+  translationBooks: ReadonlySignal<Map<string, TranslationBooks>>;
   /** Navigates to the Today page, as a new history entry. */
   open: () => void;
   /**
@@ -547,6 +552,7 @@ export function createTodayManager(options: {
     getReadingHistoryEvents: fetchReadingHistoryEvents,
     getTranslationBooks: (translation: string) =>
       bibleData.getTranslationBooks(translation),
+    translationBooks: bibleData.translationBooks,
     open,
     close,
     dispose: () => {
@@ -585,16 +591,8 @@ export interface TodayPassageTarget {
 export function openTodayPassage(
   state: SeedBibleState,
   today: TodayManager,
-  target: TodayPassageTarget
-): ReaderTab {
-  return showTodayPassage(state, today, target).tab;
-}
-
-function showTodayPassage(
-  state: SeedBibleState,
-  today: TodayManager,
   { bookId, chapter, verse, translationId }: TodayPassageTarget
-): { tab: ReaderTab; reused: boolean } {
+): ReaderTab {
   // First, so leaving Today pushes a history entry that selecting the new tab
   // below then rewrites in place: Back returns to Today instead of skipping it.
   today.close();
@@ -624,32 +622,34 @@ function showTodayPassage(
   }
   if (existing) {
     showReusedTab(state, existing, verse);
-    return { tab, reused: true };
+    return tab;
   }
   const slotId = state.tabsLayout.selectedSlotId.value;
   if (slotId) {
     state.tabsLayout.openTabInSlot(slotId, tab.id);
   }
   state.app.selectTab(tab.id);
-  return { tab, reused: false };
+  return tab;
 }
 
 /**
- * Opens the passage a note is on, like `openTodayPassage`, and shows the note
- * in Discover: its thread unfolded, and its verse group scrolled to and
- * flashed the way clicking an annotated verse number does in the reader.
+ * Opens the passage a note is on, like `openTodayPassage`, in the note's
+ * translation when it has one, and shows the note in Discover: its thread
+ * unfolded, and its verse group scrolled to and flashed the way clicking an
+ * annotated verse number does in the reader.
  */
 export function openTodayAnnotationThread(
   state: SeedBibleState,
   today: TodayManager,
   annotation: Annotation
 ): void {
-  const { bookId, chapterNumber } = annotation;
+  const { bookId, chapterNumber, translationId } = annotation;
   const verseNumber = annotationVerseNumbers(annotation)[0];
-  const { tab, reused } = showTodayPassage(state, today, {
+  const tab = openTodayPassage(state, today, {
     bookId,
     chapter: chapterNumber,
     verse: verseNumber,
+    ...(translationId ? { translationId } : {}),
   });
 
   state.annotations.setThreadOpen(
@@ -657,11 +657,7 @@ export function openTodayAnnotationThread(
     true
   );
   if (state.settings.settings.value.discoveredContent.showContent) {
-    // Only on a tab opened for the note: a reader's own tab keeps the panel
-    // the way they left it.
-    if (!reused) {
-      tab.readingState.discoverContentPanelInline.value = true;
-    }
+    tab.readingState.discoverContentPanelInline.value = true;
   } else if (state.discover.view.peek() !== "create_annotation") {
     // Switching away from the note editor would throw away what's being
     // written. The thread is still unfolded and targeted, so it shows once

@@ -454,7 +454,7 @@ describe("Today pane wiring", () => {
       expect(tab.readingState.discoverContentPanelInline.value).toBe(true);
     });
 
-    it("leaves the panel where the reader put it when the note's chapter is already open", async () => {
+    it("puts the panel beside the note's verse when its chapter is already open", async () => {
       window.history.replaceState(null, "", "/en/AAB/exodus/2");
       const state = await createTestSeedBibleState();
       const [readerTab] = state.tabs.tabs.value;
@@ -465,7 +465,32 @@ describe("Today pane wiring", () => {
       expect(state.tabs.tabs.value).toHaveLength(1);
       expect(selectedTab(state).id).toBe(readerTab!.id);
       expect(readerTab!.readingState.discoverContentPanelInline.value).toBe(
-        false
+        true
+      );
+    });
+
+    it("opens the chapter in the translation the note was written in", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      setDiscoverSettings(state, true);
+
+      openTodayAnnotationThread(state, state.today, {
+        ...reply,
+        translationId: "BSB",
+      });
+
+      expect(selectedTab(state).readingState.translationId.value).toBe("BSB");
+    });
+
+    it("opens a note that names no translation in the default one", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      setDiscoverSettings(state, true);
+
+      openTodayAnnotationThread(state, state.today, reply);
+
+      expect(selectedTab(state).readingState.translationId.value).toBe(
+        state.today.getDefaultTranslation()
       );
     });
 

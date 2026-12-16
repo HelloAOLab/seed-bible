@@ -1,9 +1,11 @@
 import { z } from "zod";
 import {
+  CONTENT_ITEM_FILTERS,
   MAX_CONTENT_DESCRIPTION_LENGTH,
   MAX_CONTENT_TITLE_LENGTH,
   MAX_CONTENT_URL_LENGTH,
   contentReferenceSchema,
+  type ContentItemFilter,
 } from "./schema";
 
 /**
@@ -16,6 +18,36 @@ import {
 export const MAX_IMPORT_ITEMS = 10_000;
 
 /**
+ * Who sees what an import brings in (the item `filter`, §4.4), chosen once
+ * for the whole import. `translation` names the Bible for the `translation`
+ * filter, and is ignored with any other.
+ */
+export const importAudienceSchema = z.object({
+  filter: z.enum(CONTENT_ITEM_FILTERS).optional(),
+  translation: z.string().min(1).max(100).optional(),
+});
+
+export type ImportAudience = z.infer<typeof importAudienceSchema>;
+
+/**
+ * An audience as an item's fields: `{}` for the default, and nothing for a
+ * `translation` filter that names no translation, which would hide the
+ * item from everyone.
+ */
+export function audienceFields(audience: ImportAudience | undefined): {
+  filter?: Exclude<ContentItemFilter, "default">;
+  translation?: string;
+} {
+  if (audience?.filter === "always") {
+    return { filter: "always" };
+  }
+  if (audience?.filter === "translation" && audience.translation) {
+    return { filter: "translation", translation: audience.translation };
+  }
+  return {};
+}
+
+/**
  * One link to import. Anything the owner already supplied (from a CSV) is
  * kept as given instead of being filled in automatically.
  */
@@ -26,6 +58,22 @@ export const importItemInputSchema = z.object({
   author: z.string().max(200).optional(),
   categoryIds: z.array(z.string()).max(20).optional(),
   references: z.array(contentReferenceSchema).max(50).optional(),
+  /**
+   * The language the content is in, when the owner or its source said so
+   * (a CSV column, the import's language, a video's own). The worker
+   * normalizes it; without one it looks at the page itself.
+   */
+  language: z.string().max(40).optional(),
+  /**
+   * The Bible translation id the owner gave it (a CSV's `translation`
+   * column). The item is then shown only to that translation's readers.
+   */
+  translation: z.string().min(1).max(100).optional(),
+  /**
+   * Who sees it, when the import chose. Absent: `translation` when a
+   * translation is given, else the default.
+   */
+  filter: z.enum(CONTENT_ITEM_FILTERS).optional(),
   /** A thumbnail, for a video whose details came with it (a playlist's). */
   image: z.string().max(MAX_CONTENT_URL_LENGTH).optional(),
   /**
@@ -54,14 +102,24 @@ export const importItemInputSchema = z.object({
       filename: z.string().min(1).max(500),
       offset: z.number().int().nonnegative(),
       length: z.number().int().positive(),
+      /** The languages Common Crawl detected in the page's text, main one first (`"spa,eng"`). */
+      languages: z.string().max(100).optional(),
     })
     .optional(),
 });
 
 export type ImportItemInput = z.infer<typeof importItemInputSchema>;
 
+/**
+ * The studio a library belongs to, for a branding shared with a team. Work
+ * in it then runs as the studio's own account, which the worker adds to the
+ * studio, instead of with the starter's session key, which expires.
+ */
+const studioIdSchema = z.string().min(1).max(200).optional();
+
 export const startImportRequestSchema = z.object({
   contentRecordName: z.string().min(1).max(200),
+  studioId: studioIdSchema,
   items: z.array(importItemInputSchema).min(1).max(MAX_IMPORT_ITEMS),
 });
 
@@ -134,6 +192,7 @@ const pathPatternsSchema = z.array(z.string().trim().min(1).max(200)).max(20);
 
 export const startSiteImportRequestSchema = z.object({
   contentRecordName: z.string().min(1).max(200),
+  studioId: studioIdSchema,
   /** As the owner typed it, e.g. `gracecommunity.org/sermons/`. */
   site: z.string().min(1).max(500),
   include: pathPatternsSchema.optional(),
@@ -142,6 +201,10 @@ export const startSiteImportRequestSchema = z.object({
   sourceId: z.string().min(1).max(100).optional(),
   /** Only look in crawls newer than this one. */
   sinceCrawlId: z.string().min(1).max(100).optional(),
+  /** Every page's language, instead of the one found on each page. */
+  language: z.string().min(2).max(20).optional(),
+  /** Who sees every page imported. Absent: the default. */
+  audience: importAudienceSchema.optional(),
 });
 
 export type StartSiteImportRequest = z.infer<
@@ -174,6 +237,10 @@ export const siteImportSchema = z.object({
   }),
   /** More pages matched than {@link MAX_SITE_PAGES}; only the first are offered. */
   capped: z.boolean(),
+  /** The language the owner gave every page. Absent: each page's own. */
+  language: z.string().optional(),
+  /** Who sees the pages imported. Absent: the default. */
+  audience: importAudienceSchema.optional(),
   /** Present once the lookup has finished. */
   candidates: z.array(siteCandidateSchema).optional(),
 });
@@ -199,6 +266,8 @@ export const playlistVideoSchema = z.object({
   thumbnail: z.string().optional(),
   /** The channel that posted the video, which may not be the playlist's. */
   channelTitle: z.string().optional(),
+  /** The language YouTube says it's in, when the channel said. */
+  language: z.string().optional(),
 });
 
 export type PlaylistVideo = z.infer<typeof playlistVideoSchema>;
@@ -258,10 +327,13 @@ const feedSettingsShape = {
   autoPublish: z.enum(FEED_AUTO_PUBLISH_MODES),
   /** The category new entries get. Null or absent: none. */
   categoryId: z.string().min(1).max(100).nullable().optional(),
+  /** Who sees new entries. Absent: the default. */
+  audience: importAudienceSchema.optional(),
 };
 
 export const addFeedRequestSchema = z.object({
   contentRecordName: z.string().min(1).max(200),
+  studioId: studioIdSchema,
   url: z.string().min(1).max(MAX_CONTENT_URL_LENGTH),
   ...feedSettingsShape,
   /**
@@ -293,6 +365,8 @@ export const contentFeedSchema = z.object({
   title: z.string(),
   autoPublish: z.enum(FEED_AUTO_PUBLISH_MODES),
   categoryId: z.string().nullable(),
+  /** Who sees new entries. Absent: the default. */
+  audience: importAudienceSchema.optional(),
   status: z.enum(FEED_STATUSES),
   /** Whether the caller added it (and so whose sign-in it checks with). */
   mine: z.boolean(),
@@ -315,3 +389,14 @@ export const contentFeedSchema = z.object({
 });
 
 export type ContentFeed = z.infer<typeof contentFeedSchema>;
+
+/**
+ * Whether a studio's "Seed Bible importer" account, which its imports and
+ * feeds run as, is in the studio. `removed` when the studio took it out:
+ * the app then offers its managers to add it back.
+ */
+export const studioImporterSchema = z.object({
+  status: z.enum(["active", "removed", "none"]),
+});
+
+export type StudioImporter = z.infer<typeof studioImporterSchema>;

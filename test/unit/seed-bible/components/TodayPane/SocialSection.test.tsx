@@ -11,6 +11,7 @@ import type { BibleTheme } from "@packages/seed-bible/seed-bible/managers/ThemeM
 import type { UserProfile } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import type { CommunityFeedItem } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeed";
 import type { Friend } from "@packages/seed-bible/seed-bible/managers/FriendsManager";
+import type { TranslationBooks } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { todayStub, loginStub } from "../../testUtils/todayStubs";
 import { mockI18nState, mockTranslate } from "../../testUtils/mockI18n";
 import { getUserAnimalVisual } from "@packages/seed-bible/seed-bible/managers/SessionsManager";
@@ -115,6 +116,7 @@ function noteItem(
     userId: ME,
     bookId: "COL",
     chapter: 3,
+    translationId: null,
     verses: [12],
     html: "<p>Compassion is listed first, before patience.</p>",
     isReply: false,
@@ -213,6 +215,18 @@ describe("SocialSection", () => {
       communityMembers,
       friendReaders,
       bookNames,
+      translationBooks: signal(
+        new Map([
+          [
+            "arb_vdv",
+            {
+              translation: { id: "arb_vdv", shortName: "VDV" },
+              books: [],
+            } as unknown as TranslationBooks,
+          ],
+        ])
+      ),
+      getTranslationBooks: vi.fn(() => new Promise<TranslationBooks>(() => {})),
     });
     const login = loginStub({
       userId: signal(signedIn ? ME : null),
@@ -760,6 +774,36 @@ describe("SocialSection", () => {
         bookId: "COL",
         chapter: 3,
         verse: 12,
+      });
+    });
+
+    it("name the translation the note was written in beside its verse", async () => {
+      getCommunityFeed.mockResolvedValue([
+        noteItem({ id: "a", translationId: "arb_vdv" }),
+        noteItem({ id: "b", translationId: null }),
+      ]);
+      setup();
+      await flush();
+
+      expect(
+        qa(".sb-today-feed-reference").map((el) => el.textContent)
+      ).toEqual(["Colossians 3:12 • VDV", "Colossians 3:12"]);
+    });
+
+    it("open a note's verse in the translation it was written in", async () => {
+      getCommunityFeed.mockResolvedValue([
+        noteItem({ translationId: "arb_vdv" }),
+      ]);
+      setup();
+      await flush();
+
+      act(() => q<HTMLButtonElement>(".sb-today-feed-reference")!.click());
+
+      expect(onOpenPassage).toHaveBeenCalledWith({
+        bookId: "COL",
+        chapter: 3,
+        verse: 12,
+        translationId: "arb_vdv",
       });
     });
 

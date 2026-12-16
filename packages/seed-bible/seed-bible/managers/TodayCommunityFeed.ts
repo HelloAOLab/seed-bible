@@ -12,6 +12,8 @@ export interface NoteFeedItem {
   userId: string;
   bookId: string;
   chapter: number;
+  /** The translation the note was written in; null for notes that don't say. */
+  translationId: string | null;
   /** The verses the note is attached to, ascending; empty for a chapter note. */
   verses: number[];
   html: string;
@@ -262,6 +264,7 @@ export function noteFeedItems(
         userId,
         bookId: note.bookId,
         chapter: note.chapterNumber,
+        translationId: note.translationId ?? null,
         verses: sortedUnique(annotationVerseNumbers(note)),
         html: note.data.html,
         isReply: Boolean(note.data.replyTo),

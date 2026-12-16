@@ -64,6 +64,7 @@ import {
   parsePlaylistPagePath,
   parseRecordLocator,
 } from "./SharedPagePath";
+import { withCustomizationParam } from "./EmbedMode";
 import {
   createSharedPageLoader,
   loadSharedPageAuthorName,
@@ -76,6 +77,13 @@ import {
   LinkPreviewSchema,
 } from "./linkPreview";
 import { toShareableUrl } from "../app/publicLinks";
+import {
+  collectionPassagesSchema,
+  isContentLibraryRecord,
+  playlistMarker,
+} from "./customContent/schema";
+import { contentStoreFor } from "./customContent/osStore";
+import { saveCollection } from "./customContent/publish";
 
 export const VerseRefSchema = z.object({
   bookId: z.string(),
@@ -190,6 +198,22 @@ export const PlaylistSchema = z.object({
    */
   heroImageUrl: z.url().max(2048).nullable().optional(),
   items: z.array(PlaylistItem),
+  /**
+   * Saved to a Custom Branding's content library but not published: only the
+   * library's owner can open it. Only ever set on a library's playlist.
+   */
+  draft: z.boolean().optional(),
+  /**
+   * The passages Discover shows it beside once it's published. Only ever
+   * set on a library's playlist.
+   */
+  passages: collectionPassagesSchema,
+  /**
+   * The Custom Branding whose content library holds it (`recordName.id`), so
+   * its share link opens in that Custom Branding. Only ever set on a
+   * library's playlist.
+   */
+  customizationLocator: z.string().optional(),
   createdAtMs: z.number().positive(),
   updatedAtMs: z.number().positive(),
 });
@@ -478,6 +502,13 @@ export type PlaylistEditorOptions = {
    * of to the Discover list.
    */
   onBack?: () => void;
+  /**
+   * The record a new playlist is saved to, when not the signed-in user's own:
+   * a Custom Branding's content library, where it starts as a draft.
+   */
+  recordName?: string;
+  /** The Custom Branding that library belongs to (`recordName.id`). */
+  customizationLocator?: string;
 };
 
 export type PlaylistManager = ReturnType<typeof createPlaylistManager>;
@@ -1974,9 +2005,33 @@ export function createPlaylistManager(
   };
 
   const savePlaylist = async (playlist: Playlist) => {
-    await os.recordData(playlist.recordName, playlist.id, playlist, {
-      marker: "publicRead:playlists",
-    });
+    const write = async () => {
+      const result = await os.recordData(
+        playlist.recordName,
+        playlist.id,
+        playlist,
+        {
+          marker: playlistMarker(playlist),
+        }
+      );
+      // A library's playlist is saved from its screen, which reports a
+      // refused write instead of showing it as saved.
+      if (isContentLibraryRecord(playlist.recordName) && !result.success) {
+        throw new Error(`Failed to save playlist: ${result.errorCode}`);
+      }
+    };
+    if (!isContentLibraryRecord(playlist.recordName)) {
+      await write();
+      return;
+    }
+    // Discover shows it beside its passages, so their chapters follow.
+    await saveCollection(
+      contentStoreFor(os),
+      playlist.recordName,
+      playlist.id,
+      playlist,
+      write
+    );
   };
 
   const savePlayHistory = async (entry: PlaylistPlayHistory) => {
@@ -2349,6 +2404,8 @@ export function createPlaylistManager(
     loadedAtMs: number | null;
     /** The last read failed, so coming back to it reads again right away. */
     loadFailed: boolean;
+    /** True once the first read has finished, whether or not it worked. */
+    firstReadDone: Signal<boolean>;
   };
   const friendFreshness = createFriendContentFreshness(options.friendReads);
   const userPlaylistEntries = new Map<string, UserPlaylistsEntry>();
@@ -2370,6 +2427,7 @@ export function createPlaylistManager(
         load: null,
         loadedAtMs: null,
         loadFailed: false,
+        firstReadDone: signal(false),
       };
       entry = created;
       userPlaylistEntries.set(userId, entry);
@@ -2394,6 +2452,7 @@ export function createPlaylistManager(
       entry.loadedAtMs = Date.now();
       entry.loadFailed = false;
       entry.settled = true;
+      entry.firstReadDone.value = true;
     } catch (error) {
       if (!(error instanceof SkippedFriendRead)) {
         console.error(`Failed to load playlists for ${userId}:`, error);
@@ -2405,6 +2464,7 @@ export function createPlaylistManager(
           entry.data.value = [];
         }
         entry.settled = true;
+        entry.firstReadDone.value = true;
       }
     }
   };
@@ -2474,6 +2534,14 @@ export function createPlaylistManager(
   };
 
   /**
+   * Whether `getUserPlaylists(userId)` has finished its first read, so an
+   * empty list means they have none rather than that it's still loading.
+   * Doesn't start a read itself.
+   */
+  const hasReadUserPlaylists = (userId: string): ReadonlySignal<boolean> =>
+    getOrCreateUserPlaylistsEntry(userId).firstReadDone;
+
+  /**
    * Loads a single playlist by its `{recordName, id}` locator. Used to open a
    * playlist that isn't the current user's own — e.g. from a shared `?playlist=`
    * link. Playlists are stored with the `publicRead:playlists` marker, so this
@@ -2511,10 +2579,19 @@ export function createPlaylistManager(
       userId = userInfo.id;
     }
     const now = Date.now();
+    const recordName = options?.recordName ?? userId;
     const draft = PlaylistSchema.parse({
       id: `playlist_${uuid()}`,
-      recordName: userId,
+      recordName,
       authorUserId: userId,
+      ...(isContentLibraryRecord(recordName)
+        ? {
+            draft: true,
+            ...(options?.customizationLocator
+              ? { customizationLocator: options.customizationLocator }
+              : {}),
+          }
+        : {}),
       title: initial?.title ?? null,
       description: initial?.description ?? null,
       heroImageUrl: null,
@@ -2549,7 +2626,14 @@ export function createPlaylistManager(
   const restorePlaylistForEditing = (playlist: Playlist): void => {
     const kept = currentDraftFor(playlist);
     if (kept) {
-      openDraft(kept.draft, kept.baseline, true);
+      // Whether a library's playlist is published is decided by how it's
+      // stored now, which publishing from the library can have changed
+      // since these edits were kept.
+      const withState = (copy: Playlist): Playlist => {
+        const { draft: _kept, ...rest } = copy;
+        return playlist.draft ? { ...rest, draft: true } : rest;
+      };
+      openDraft(withState(kept.draft), withState(kept.baseline), true);
     } else {
       openDraft(clonePlaylist(playlist), clonePlaylist(playlist), true);
     }
@@ -2611,9 +2695,15 @@ export function createPlaylistManager(
     }
   };
 
-  /** Leaves the playlist being asked about closed, its draft still kept. */
+  /**
+   * Leaves the playlist being asked about closed, its draft still kept, and
+   * goes back to the screen that asked to edit it, which closed to make room
+   * for the editor.
+   */
   const dismissEditorDraftChoice = (): void => {
+    const choice = editorDraftChoice.peek();
     editorDraftChoice.value = null;
+    choice?.onBack?.();
   };
 
   /**
@@ -2621,8 +2711,22 @@ export function createPlaylistManager(
    * page of its own for closing the editor to show.
    */
   let editingSaved = false;
+  /** `editingSaved`, for the editor to show whether a library's playlist is saved. */
+  const editingPlaylistSaved = signal(false);
   /** The playlist whose page the editor is closing to, while it closes. */
   let closingToPage: Playlist | null = null;
+
+  /**
+   * The page closing the editor shows for `playlist`. A content library's
+   * playlist opened from the library goes back there instead, where its
+   * owner publishes and shares it.
+   */
+  const pageAfterEditor = (playlist: Playlist | null): Playlist | null =>
+    playlist &&
+    isContentLibraryRecord(playlist.recordName) &&
+    editingPlaylistOnBack.peek()
+      ? null
+      : playlist;
 
   /**
    * Leaves the editor: for `page`'s page when given (its playlist as saved),
@@ -2681,6 +2785,7 @@ export function createPlaylistManager(
   ): void => {
     keepDraftNow();
     editingSaved = saved;
+    editingPlaylistSaved.value = saved;
     editingPlaylistOnBack.value = null;
     linkPreviews.cancel();
     if (view.peek() !== "create_playlist") {
@@ -2701,8 +2806,13 @@ export function createPlaylistManager(
    * Persists the currently-edited playlist, upserts it into `userPlaylists`,
    * then clears the editor and returns to the discover view. No-op when there
    * is no playlist being edited.
+   *
+   * A content library's playlist is published by this, unless `draft` is
+   * set, which saves it unpublished: only the library's owner can open it.
    */
-  const saveEditingPlaylist = async (): Promise<void> => {
+  const saveEditingPlaylist = async (options?: {
+    draft?: boolean;
+  }): Promise<void> => {
     await linkPreviews.settle();
     linkPreviews.cancel();
     const current = editingPlaylist.value;
@@ -2715,19 +2825,34 @@ export function createPlaylistManager(
         `Step ${invalid[0]! + 1} is incomplete; a playlist saved with it would fail to load.`
       );
     }
+    const inLibrary = isContentLibraryRecord(current.recordName);
     const playlist: Playlist = { ...current, updatedAtMs: Date.now() };
+    if (inLibrary && options?.draft) {
+      playlist.draft = true;
+    } else {
+      delete playlist.draft;
+    }
     await savePlaylist(playlist);
-    const exists = userPlaylists.value.some((p) => p.id === playlist.id);
+    const exists =
+      editingSaved || userPlaylists.value.some((p) => p.id === playlist.id);
     capturePlaylistEvent(
       exists ? "playlist_updated" : "playlist_created",
       [playlist],
-      { itemCount: playlist.items.length }
+      {
+        itemCount: playlist.items.length,
+        ...(inLibrary ? { library: true } : {}),
+      }
     );
-    userPlaylists.value = exists
-      ? userPlaylists.value.map((p) => (p.id === playlist.id ? playlist : p))
-      : [...userPlaylists.value, playlist];
+    // Only the user's own playlists are listed as theirs.
+    if (playlist.recordName === login.userId.peek()) {
+      userPlaylists.value = userPlaylists.value.some(
+        (p) => p.id === playlist.id
+      )
+        ? userPlaylists.value.map((p) => (p.id === playlist.id ? playlist : p))
+        : [...userPlaylists.value, playlist];
+    }
     forgetDraft(getPlaylistLocator(playlist));
-    closeEditor(playlist);
+    closeEditor(pageAfterEditor(playlist));
   };
 
   /**
@@ -3163,7 +3288,9 @@ export function createPlaylistManager(
     if (draft) {
       forgetDraft(getPlaylistLocator(draft));
     }
-    closeEditor(editingSaved ? editingPlaylistBaseline.peek() : null);
+    closeEditor(
+      pageAfterEditor(editingSaved ? editingPlaylistBaseline.peek() : null)
+    );
   };
 
   /**
@@ -3173,7 +3300,9 @@ export function createPlaylistManager(
   const leaveEditorKeepingDraft = (): void => {
     linkPreviews.cancel();
     keepDraftNow();
-    closeEditor(editingSaved ? editingPlaylistBaseline.peek() : null);
+    closeEditor(
+      pageAfterEditor(editingSaved ? editingPlaylistBaseline.peek() : null)
+    );
   };
 
   /**
@@ -3659,6 +3788,21 @@ export function createPlaylistManager(
         navigation.currentUrl.value
       )
     ).toString();
+
+  /**
+   * The link to share a playlist by: its page, opening in the Custom Branding
+   * whose library it's from, when it is one.
+   */
+  const getPlaylistShareUrl = (
+    playlist: Pick<
+      Playlist,
+      "id" | "recordName" | "title" | "customizationLocator"
+    >
+  ): string =>
+    withCustomizationParam(
+      getPlaylistUrl(playlist),
+      playlist.customizationLocator
+    );
 
   /** The list of steps' back button: leaves the playlist. */
   const goBackFromPlayingView = () => {
@@ -4914,6 +5058,7 @@ export function createPlaylistManager(
     createNewPlaylist,
     editPlaylist,
     saveEditingPlaylist,
+    editingPlaylistSaved: editingPlaylistSaved as ReadonlySignal<boolean>,
     updateEditingPlaylistMetadata,
     uploadHeroImage,
     addEditingPlaylistItem,
@@ -4949,6 +5094,7 @@ export function createPlaylistManager(
     backFromPlaylistPage,
     listPlaylists,
     getUserPlaylists,
+    hasReadUserPlaylists,
     loadPlaylist,
     userPlaylists,
     userPlaylistHistory,
@@ -4968,6 +5114,7 @@ export function createPlaylistManager(
     playFromHistory,
     removePlayHistory,
     getPlaylistUrl,
+    getPlaylistShareUrl,
     playlistPage,
     playlistPageStep,
     initialPlaybackPromise,

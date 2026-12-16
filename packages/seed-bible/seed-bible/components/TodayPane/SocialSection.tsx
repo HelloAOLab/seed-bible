@@ -49,6 +49,7 @@ import type {
 import { displayNameOf, trimmedOrNull } from "../../managers/Utils";
 import { htmlToPlainText } from "../CreateAnnotationForm/PlainTextAnnotationEditor";
 import { IconButton } from "../IconButton/IconButton";
+import { useTranslationShortName } from "../useTranslationShortName";
 import { formatList } from "../../i18n/I18nContext";
 
 const FEED_KINDS = ["all", "notes", "reading"] as const;
@@ -467,10 +468,18 @@ function NoteRow(props: {
   const { t } = useI18n();
   const { userProfileMap } = useSocialSectionContext();
   const bookName = props.today.bookNames.value.get(item.bookId) ?? item.bookId;
-  const reference =
+  const translation = useTranslationShortName(props.today, item.translationId);
+  const passage =
     item.verses.length > 0
       ? `${bookName} ${item.chapter}:${formatAnnotationVerseNumbers(item.verses)}`
       : `${bookName} ${item.chapter}`;
+  const reference = translation
+    ? t("with-translation", {
+        label: passage,
+        translation,
+        defaultValue: "{{label}} • {{translation}}",
+      })
+    : passage;
   const name = displayName(
     item.userId,
     props.selfUserId,
@@ -505,6 +514,9 @@ function NoteRow(props: {
               bookId: item.bookId,
               chapter: item.chapter,
               verse: item.verses[0],
+              ...(item.translationId
+                ? { translationId: item.translationId }
+                : {}),
             })
           }
         />
