@@ -857,6 +857,8 @@
   flex-direction: column;
 }
 
+/* Rows that arrive while the feed is still loading land between the ones
+   already shown, so they fade in rather than appear with a jolt. */
 .sb-today-container .sb-today-feed-row {
   display: flex;
   align-items: center;
@@ -864,6 +866,19 @@
   padding: 0.875rem 0;
   border-top: solid 1px var(--sb-divider-color);
   color: var(--sb-font-color);
+  animation: sb-today-feed-row-in var(--sb-duration-slow) ease-out;
+}
+
+@keyframes sb-today-feed-row-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-today-container .sb-today-feed-row {
+    animation: none;
+  }
 }
 
 .sb-today-container .sb-today-feed-row:first-child {
@@ -942,6 +957,56 @@
 .sb-today-container .sb-today-feed-empty {
   --sb-empty-state-padding: 0.25rem 0 0.75rem;
   --sb-empty-state-color: var(--sb-today-muted-font-color);
+}
+
+/* Sticky within the card, so it rides over the rows while the card is
+   scrolled through and leaves with it. In the flow when the card's top is on
+   screen, so at rest it sits above the first row rather than over it. */
+.sb-today-container .sb-today-feed-loading-anchor {
+  position: sticky;
+  top: 0.75rem;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- orders the pill over the rows inside this card only */
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.sb-today-container .sb-today-feed-loading {
+  --sb-loading-status-color: var(--sb-today-muted-font-color);
+  --sb-loading-status-font-size: var(--sb-font-size-13);
+  --sb-loading-status-padding: 0.375rem 0.875rem;
+  background-color: var(--sb-reader-background);
+  border: solid 1px var(--sb-divider-color);
+  border-radius: var(--sb-radius-full);
+  box-shadow: var(--sb-shadow-raised);
+}
+
+.sb-today-container .sb-today-feed-skeleton {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Laid out like `.sb-today-feed-row`, so the real rows take the same room. */
+.sb-today-container .sb-today-feed-skeleton-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.875rem 0;
+  border-top: solid 1px var(--sb-divider-color);
+}
+
+.sb-today-container .sb-today-feed-skeleton-row:first-of-type {
+  border-top: none;
+}
+
+.sb-today-container .sb-today-feed-skeleton-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
 }
 
 /* Styled as a plain text link, like a section's "see all". */

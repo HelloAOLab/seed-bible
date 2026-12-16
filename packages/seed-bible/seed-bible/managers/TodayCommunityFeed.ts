@@ -53,6 +53,20 @@ export type CommunityFeedItem =
   | CrossedPathsFeedItem
   | ReadingFeedItem;
 
+export interface CommunityFeedOptions {
+  /**
+   * Folds chapters that several members read into shared items. Off for
+   * older activity, where it would pair readings months apart.
+   */
+  crossedPaths: boolean;
+  /**
+   * Called with the feed so far whenever a member's reading or notes arrive,
+   * so it can be shown before the slowest member's has. The returned promise
+   * still settles with the whole feed.
+   */
+  onProgress?: (items: CommunityFeedItem[]) => void;
+}
+
 /**
  * Events shorter than this are not reading. Matches the timeline's threshold
  * (`loadDailyReadingHistory`): a chapter the reader paged through on the way

@@ -4,6 +4,7 @@ import {
   openTodayPassage,
 } from "@packages/seed-bible/seed-bible/managers/TodayManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
+import type { CommunityFeedItem } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeed";
 import {
   createTestSeedBibleState,
   waitFor,
@@ -615,12 +616,17 @@ describe("Today's Community section", () => {
         );
       };
 
-      const feedNotes = async () =>
-        (await state.today.getCommunityFeed(SPAN, { crossedPaths: true }))
+      const noteKeys = (items: CommunityFeedItem[]) =>
+        items
           .flatMap((item) =>
             item.type === "note" ? [`${item.userId}:${item.bookId}`] : []
           )
           .sort();
+
+      const feedNotes = async () =>
+        noteKeys(
+          await state.today.getCommunityFeed(SPAN, { crossedPaths: true })
+        );
 
       it("shows them alongside the user's own", async () => {
         answerLikeTheServer(async () => ({
@@ -630,6 +636,30 @@ describe("Today's Community section", () => {
         await signInWithFriend();
 
         expect(await feedNotes()).toEqual(
+          [`${ME}:COL`, `${FRIEND}:PSA`].sort()
+        );
+      });
+
+      it("reports the user's own notes while a friend's are still loading", async () => {
+        let release: (() => void) | undefined;
+        answerLikeTheServer(
+          () =>
+            new Promise((resolve) => {
+              release = () => resolve({ success: true, items: [friendNote] });
+            })
+        );
+        await signInWithFriend();
+        const reported: string[][] = [];
+
+        const feed = state.today.getCommunityFeed(SPAN, {
+          crossedPaths: true,
+          onProgress: (items) => reported.push(noteKeys(items)),
+        });
+        await waitFor(() => release !== undefined && reported.length > 0);
+
+        expect(reported.at(-1)).toEqual([`${ME}:COL`]);
+        release!();
+        expect(noteKeys(await feed)).toEqual(
           [`${ME}:COL`, `${FRIEND}:PSA`].sort()
         );
       });

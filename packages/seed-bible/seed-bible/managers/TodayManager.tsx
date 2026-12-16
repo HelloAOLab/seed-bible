@@ -36,6 +36,7 @@ import { ALL_ANNOTATIONS_MARKER } from "./friendContentMarkers";
 import {
   buildCommunityFeed,
   type CommunityFeedItem,
+  type CommunityFeedOptions,
 } from "./TodayCommunityFeed";
 import {
   createReadingHistoryState,
@@ -177,7 +178,7 @@ export interface TodayManager {
    */
   getCommunityFeed: (
     span: Timespan,
-    options: { crossedPaths: boolean }
+    options: CommunityFeedOptions
   ) => Promise<CommunityFeedItem[]>;
   /** The signed-in user's friends, for naming them in the community feed. */
   friendReaders: ReadonlySignal<Friend[]>;
@@ -344,18 +345,27 @@ export function createTodayManager(options: {
 
   const getCommunityFeed = async (
     span: Timespan,
-    { crossedPaths }: { crossedPaths: boolean }
+    { crossedPaths, onProgress }: CommunityFeedOptions
   ): Promise<CommunityFeedItem[]> => {
     const members = communityMembers.peek();
 
     // One member's unreachable record costs that member's rows, not the feed.
     const eventsByReader = new Map<string, ReadingEvent[]>();
     const notesByUser = new Map<string, Annotation[]>();
+    const build = () =>
+      buildCommunityFeed({ eventsByReader, notesByUser, span, crossedPaths });
+    // A member who brought nothing doesn't change the feed, so there's
+    // nothing new to show.
+    const arrived = (count: number) => {
+      if (onProgress && count > 0) onProgress(build());
+    };
     await Promise.all([
       ...members.map((memberId) =>
         fetchReadingHistoryEvents(memberId, span.from, span.to)
           .then((events) => {
-            eventsByReader.set(memberId, Array.from(events));
+            const list = Array.from(events);
+            eventsByReader.set(memberId, list);
+            arrived(list.length);
           })
           .catch((error: unknown) => {
             console.warn(
@@ -369,6 +379,7 @@ export function createTodayManager(options: {
         getMemberNotes(memberId)
           .then((notes) => {
             notesByUser.set(memberId, notes);
+            arrived(notes.length);
           })
           .catch((error: unknown) => {
             console.warn(
@@ -380,12 +391,7 @@ export function createTodayManager(options: {
       ),
     ]);
 
-    return buildCommunityFeed({
-      eventsByReader,
-      notesByUser,
-      span,
-      crossedPaths,
-    });
+    return build();
   };
 
   // Latched so Today's cards keep their book names while the reader is between
