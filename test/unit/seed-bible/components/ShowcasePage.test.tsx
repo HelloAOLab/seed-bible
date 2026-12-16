@@ -226,6 +226,37 @@ describe("ShowcasePage", () => {
     expect(frames()[0]!.searchParams.has("verse")).toBe(false);
   });
 
+  it("shows what the ministry can do with it: read together and see who's reading", async () => {
+    await show(createState());
+
+    expect(
+      [...container.querySelectorAll("h2")].map((h) => h.textContent)
+    ).toEqual([
+      "Your teaching, beside the text",
+      "Read together, on Sunday and all week",
+      "On every screen, day and night",
+      "See your church growing in the Word",
+      "It's yours if you want it",
+    ]);
+    expect(
+      [...container.querySelectorAll("h3")].map((h) => h.textContent)
+    ).toEqual([
+      "Follow along with the sermon",
+      "Prepare readings for your small group",
+    ]);
+    // The chart has no real numbers, so screen readers get the caption
+    // that says it's an illustration rather than eight unlabeled bars.
+    expect(
+      container.querySelector(".sb-showcase-chart")?.getAttribute("aria-hidden")
+    ).toBe("true");
+    expect(
+      container.querySelector(".sb-showcase-insights figcaption")?.textContent
+    ).toContain("An illustration of weekly reading time");
+    expect(container.textContent).toContain(
+      "Nobody's personal reading is shown to anyone."
+    );
+  });
+
   it("switches each frame between a desktop window and a phone", async () => {
     await show(createState());
     const lightSection = container.querySelectorAll(".sb-showcase-frames")[0]!;

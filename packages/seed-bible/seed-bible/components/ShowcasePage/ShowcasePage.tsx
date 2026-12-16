@@ -17,6 +17,7 @@ import type { ShowcasePassage } from "../../managers/customContent/importApi";
 import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
 import { FilterPills } from "../FilterPills/FilterPills";
+import { MaterialIcon } from "../icons";
 import { Spinner } from "../Spinner/Spinner";
 
 type Device = "desktop" | "phone";
@@ -201,6 +202,8 @@ export function ShowcasePage({
             <ShowcaseFrames {...frameProps} themeId="light" locator={locator} />
           </section>
 
+          <ShowcaseTogether />
+
           <section className="sb-showcase-section sb-showcase-section-dark">
             <h2>
               {t("showcase-dark-title", {
@@ -215,6 +218,8 @@ export function ShowcasePage({
             </p>
             <ShowcaseFrames {...frameProps} themeId="dark" locator={locator} />
           </section>
+
+          <ShowcaseInsights />
 
           <section className="sb-showcase-section sb-showcase-actions">
             <h2>
@@ -252,6 +257,174 @@ export function ShowcasePage({
         </>
       )}
     </div>
+  );
+}
+
+function ShowcaseTogether() {
+  const { t } = useI18n();
+  return (
+    <section className="sb-showcase-section">
+      <p className="sb-showcase-eyebrow">
+        {t("showcase-together-eyebrow", {
+          defaultValue: "Playlists and sessions",
+        })}
+      </p>
+      <h2>
+        {t("showcase-together-title", {
+          defaultValue: "Read together, on Sunday and all week",
+        })}
+      </h2>
+      <p>
+        {t("showcase-together-text", {
+          defaultValue:
+            "Gather passages into a playlist and share it with one link. Or lead a live session, and everyone's Bible turns to the same passage at the same moment.",
+        })}
+      </p>
+      <div className="sb-showcase-cards">
+        <ShowcaseCard
+          icon="podcasts"
+          label={t("showcase-session-label", { defaultValue: "Live session" })}
+          title={t("showcase-session-title", {
+            defaultValue: "Follow along with the sermon",
+          })}
+          text={t("showcase-session-text", {
+            defaultValue:
+              "Start a session from the pulpit. As you move through your message, each passage opens for everyone who joined, in the room or watching online, so nobody is left flipping pages while you preach.",
+          })}
+        />
+        <ShowcaseCard
+          icon="playlist_play"
+          label={t("showcase-playlist-label", {
+            defaultValue: "Shared playlist",
+          })}
+          title={t("showcase-playlist-title", {
+            defaultValue: "Prepare readings for your small group",
+          })}
+          text={t("showcase-playlist-text", {
+            defaultValue:
+              "Build a playlist of the week's readings with your notes and questions beside them. Send the link to your group, and everyone arrives having read the same passages, ready to talk.",
+          })}
+        />
+      </div>
+    </section>
+  );
+}
+
+function ShowcaseCard({
+  icon,
+  label,
+  title,
+  text,
+}: {
+  icon: string;
+  label: string;
+  title: string;
+  text: string;
+}) {
+  return (
+    <div className="sb-showcase-card">
+      <MaterialIcon className="sb-showcase-card-icon" aria-hidden="true">
+        {icon}
+      </MaterialIcon>
+      <span className="sb-showcase-card-label">{label}</span>
+      <h3>{title}</h3>
+      <p>{text}</p>
+    </div>
+  );
+}
+
+/** Bar heights (percent) for the illustrated weekly reading chart. */
+const INSIGHTS_BARS = [34, 30, 38, 52, 61, 58, 72, 80];
+/** The bar where the illustrated series begins. */
+const INSIGHTS_SERIES_START = 3;
+
+function ShowcaseInsights() {
+  const { t } = useI18n();
+  const measures = [
+    {
+      title: t("showcase-insights-views", { defaultValue: "Page views" }),
+      text: t("showcase-insights-views-text", {
+        defaultValue: "How often your Bible is opened",
+      }),
+    },
+    {
+      title: t("showcase-insights-readers", { defaultValue: "Readers" }),
+      text: t("showcase-insights-readers-text", {
+        defaultValue: "How many people are reading",
+      }),
+    },
+    {
+      title: t("showcase-insights-time", {
+        defaultValue: "Time in Scripture",
+      }),
+      text: t("showcase-insights-time-text", {
+        defaultValue: "How long they stay with the text",
+      }),
+    },
+  ];
+  return (
+    <section className="sb-showcase-section">
+      <p className="sb-showcase-eyebrow">
+        {t("showcase-insights-eyebrow", { defaultValue: "Reading insights" })}
+      </p>
+      <h2>
+        {t("showcase-insights-title", {
+          defaultValue: "See your church growing in the Word",
+        })}
+      </h2>
+      <p>
+        {t("showcase-insights-text", {
+          defaultValue:
+            "Time spent in Scripture is the best measure of spiritual growth we have. Seed Bible shows you how much your congregation reads, day by day, so you can see whether Sunday's message carried into their week.",
+        })}
+      </p>
+      <figure className="sb-showcase-insights">
+        <ul className="sb-showcase-measures">
+          {measures.map((measure) => (
+            <li key={measure.title}>
+              <strong>{measure.title}</strong>
+              <span>{measure.text}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="sb-showcase-chart" aria-hidden="true">
+          {INSIGHTS_BARS.map((height, index) => (
+            <div
+              key={index}
+              className={
+                index >= INSIGHTS_SERIES_START
+                  ? "sb-showcase-bar sb-showcase-bar-series"
+                  : "sb-showcase-bar"
+              }
+              style={{
+                height: `${height}%`,
+                "--sb-showcase-bar-height": height / 100,
+              }}
+            >
+              {index === INSIGHTS_SERIES_START && (
+                <span>
+                  {t("showcase-insights-series", {
+                    defaultValue: "Series begins",
+                  })}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+        <figcaption>
+          {t("showcase-insights-caption", {
+            defaultValue:
+              "An illustration of weekly reading time. Your real numbers appear once your congregation starts reading.",
+          })}
+        </figcaption>
+      </figure>
+      <p className="sb-showcase-fine-print">
+        {t("showcase-insights-privacy", {
+          defaultValue:
+            "You see totals for the whole church, and only people who manage your Bible can see them. Nobody's personal reading is shown to anyone.",
+        })}
+      </p>
+    </section>
   );
 }
 
