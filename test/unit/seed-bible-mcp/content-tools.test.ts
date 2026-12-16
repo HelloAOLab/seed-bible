@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {} from "../../../workers/seed-bible-mcp/src/branding";
@@ -825,6 +824,8 @@ describe("with the import service", () => {
       queued: 30,
       importStarted: { status: "running", active: true, total: 30 },
     });
+    // A shared branding's import runs as its studio's account.
+    expect(importer.jobs[0]!.studioId).toBe("studio_a");
     expect(importer.jobs[0]!.items[0]).toEqual({
       url: "https://example.org/0",
       author: "Grace",

@@ -308,6 +308,7 @@ export const SANDBOX_SERVICE_SPECS: Partial<
   },
   "notes.create": {
     schema: z.object({
+      translationId: translationIdSchema.optional(),
       bookId: bookIdSchema,
       chapter: chapterSchema,
       verses: versesSchema.optional(),
@@ -995,6 +996,7 @@ export function createSandboxServices(
       );
       return notes.map((note) => ({
         id: note.id,
+        translationId: note.translationId ?? null,
         verses: annotationVerses(note),
         text: htmlToText(note.data.html),
         createdAt: note.data.createdAtMs ?? null,
@@ -1004,7 +1006,7 @@ export function createSandboxServices(
     },
 
     "notes.create": async (params) => {
-      const { bookId, chapter, verses, text } =
+      const { translationId, bookId, chapter, verses, text } =
         params as Params<"notes.create">;
       requireSignedIn();
       const now = Date.now();
@@ -1012,6 +1014,7 @@ export function createSandboxServices(
         id: `annotation_${uuid()}`,
         bookId,
         chapterNumber: chapter,
+        translationId: translationId ?? null,
         verseNumber: null,
         endVerseNumber: null,
         verseNumbers: verses ?? null,

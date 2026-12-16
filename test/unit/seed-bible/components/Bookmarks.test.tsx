@@ -3,6 +3,7 @@ import { act } from "preact/test-utils";
 import { formatV1SessionKey } from "@casual-simulation/aux-common";
 import { Sidebar } from "@packages/seed-bible/seed-bible/components/Tabs/Tabs";
 import {
+  BookmarkGlyph,
   BookmarkStackIcon,
   openBookmarkModal,
 } from "@packages/seed-bible/seed-bible/components/Bookmarks/Bookmarks";
@@ -526,6 +527,36 @@ describe("bookmarks", () => {
       );
     });
 
+    // Dashes mean "nothing bookmarked here", so a button that only opens the
+    // bookmarks list (the sidebar toggle, the toolbar's menu) keeps its solid
+    // outline, and so does an off toggle that outlines a real bookmark.
+    it("dashes its outline only when empty and asked to", () => {
+      const dashArray = (root: HTMLElement) =>
+        root.querySelector("path")!.getAttribute("stroke-dasharray");
+
+      const dashed = renderInto(
+        <BookmarkStackIcon bookmarks={[]} dashedWhenEmpty />
+      );
+      expect(dashArray(dashed)).not.toBeNull();
+      // The dash sizes are fractions of `pathLength`, which only counts on
+      // the path itself.
+      expect(
+        dashed.querySelector("path")!.getAttribute("pathLength")
+      ).not.toBeNull();
+      expect(dashArray(icon([]))).toBeNull();
+      expect(
+        dashArray(
+          renderInto(
+            <BookmarkStackIcon
+              bookmarks={[aBookmark()]}
+              paint="outline"
+              dashedWhenEmpty
+            />
+          )
+        )
+      ).toBeNull();
+    });
+
     it("is filled in the bookmark's color for one", () => {
       const root = icon([aBookmark({ colorId: "red" })]);
       expect(ribbonColors(root)).toEqual(["red"]);
@@ -553,9 +584,11 @@ describe("bookmarks", () => {
         root.querySelectorAll(".sb-bookmark-stack-ribbon[data-bookmark-color]")
       ).toHaveLength(2);
       // Each ribbon: fill path + clipped outline stroke.
-      expect(root.querySelectorAll("svg > g path")).toHaveLength(4);
       expect(
-        root.querySelector("svg > g g path")!.getAttribute("stroke-width")
+        root.querySelectorAll("svg > g > path, svg > g > g > path")
+      ).toHaveLength(4);
+      expect(
+        root.querySelector("svg > g > g > path")!.getAttribute("stroke-width")
       ).not.toBeNull();
     });
 
@@ -605,24 +638,90 @@ describe("bookmarks", () => {
       ).toBeNull();
     });
 
-    it("draws stacked outlines as heavy as a lone one", () => {
+    // A shrunk stack made the icon get smaller the moment a chapter held a
+    // second bookmark.
+    it("draws stacked ribbons as large, and outlined as heavily, as a lone one", () => {
       const lone = renderInto(
         <BookmarkStackIcon bookmarks={[aBookmark()]} paint="outline" />
       ).querySelector("path")!;
-      const stacked = renderInto(
-        <BookmarkStackIcon
-          bookmarks={[aBookmark({ id: "a" }), aBookmark({ id: "b" })]}
-          paint="outline"
-        />
-      ).querySelector(".sb-bookmark-stack-ribbon")!;
-      // Each stacked ribbon is scaled down, which thins its stroke with it.
-      const scale = Number(
-        stacked.getAttribute("transform")!.match(/scale\(([\d.]+)\)/)![1]
+      const stacked = Array.from(
+        renderInto(
+          <BookmarkStackIcon
+            bookmarks={[
+              aBookmark({ id: "a" }),
+              aBookmark({ id: "b" }),
+              aBookmark({ id: "c" }),
+            ]}
+            paint="outline"
+          />
+        ).querySelectorAll(".sb-bookmark-stack-ribbon")
       );
 
-      expect(Number(stacked.getAttribute("stroke-width")) * scale).toBeCloseTo(
-        Number(lone.getAttribute("stroke-width"))
-      );
+      expect(stacked).toHaveLength(3);
+      for (const ribbon of stacked) {
+        expect(ribbon.getAttribute("d")).toBe(lone.getAttribute("d"));
+        expect(ribbon.getAttribute("transform")).not.toMatch(/scale\(/);
+        expect(ribbon.getAttribute("stroke-width")).toBe(
+          lone.getAttribute("stroke-width")
+        );
+      }
+    });
+
+    // The weave is what keeps a white bookmark (or a black one in the dark
+    // theme) from passing for the empty outline.
+    describe("the woven texture", () => {
+      const weaves = (root: HTMLElement) =>
+        root.querySelectorAll(".sb-bookmark-texture").length;
+
+      it("is on a filled ribbon from 16px up, and left off smaller ones", () => {
+        const glyph = (size: number) =>
+          renderInto(<BookmarkGlyph colorId="white" size={size} />);
+        expect(weaves(glyph(22))).toBe(1);
+        expect(weaves(glyph(16))).toBe(1);
+        // A 12px tab marker is too small for it to read as anything but noise.
+        expect(weaves(glyph(12))).toBe(0);
+      });
+
+      it("is on every ribbon in a stack", () => {
+        const root = icon(
+          ["white", "orange", "black"].map((colorId, i) =>
+            aBookmark({ id: `bm-${i}`, colorId })
+          )
+        );
+        expect(weaves(root)).toBe(3);
+        // Each ribbon's weave is drawn in that ribbon's own tilted space.
+        const transforms = Array.from(
+          root.querySelectorAll(".sb-bookmark-texture")
+        ).map((weave) => weave.parentElement!.getAttribute("transform"));
+        expect(new Set(transforms).size).toBe(3);
+      });
+
+      it("stays off the empty outline and the text-color toggle", () => {
+        const bookmarks = [
+          aBookmark({ id: "a", colorId: "white" }),
+          aBookmark({ id: "b", colorId: "black" }),
+        ];
+        expect(weaves(icon([]))).toBe(0);
+        expect(
+          weaves(
+            renderInto(
+              <BookmarkStackIcon bookmarks={bookmarks} paint="outline" />
+            )
+          )
+        ).toBe(0);
+        expect(
+          weaves(
+            renderInto(
+              <BookmarkStackIcon bookmarks={bookmarks} paint="current" />
+            )
+          )
+        ).toBe(0);
+        expect(
+          weaves(
+            renderInto(<BookmarkGlyph colorId="white" color="currentColor" />)
+          )
+        ).toBe(0);
+      });
     });
 
     it("stops at three ribbons", () => {

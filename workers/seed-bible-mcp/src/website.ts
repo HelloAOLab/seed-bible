@@ -65,7 +65,8 @@ const ACCOUNT_TOOLS: { name: string; description: string }[] = [
   },
   {
     name: "setCustomBrandingLogo",
-    description: "Uploads a logo from a link or a file, or removes it.",
+    description:
+      "Uploads a logo from a link or a file, or removes it: the branding’s default logo, or one theme’s own.",
   },
   {
     name: "setCustomBrandingIcon",

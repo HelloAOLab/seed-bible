@@ -56,6 +56,12 @@
   flex-shrink: 0;
 }
 
+/* ── Search ── */
+
+.sb-dcp-search {
+  flex-shrink: 0;
+}
+
 /* ── Filter pills ── */
 .sb-dcp-filters {
   --sb-filter-pills-font-size: var(--sb-font-size-12);
@@ -71,6 +77,25 @@
   flex-direction: column;
   gap: 8px;
   color: var(--sb-font-color);
+}
+
+/* The categories stack in one column, except in the popup, which has room
+   to set them side by side: as many columns as fit, each category kept
+   whole so its heading stays with its items. A lone category keeps the full
+   width rather than filling only the first column. */
+.sb-dcp-sections {
+  display: contents;
+}
+
+.sb-discover-content-panel--popup .sb-dcp-sections:has(> :nth-child(2)) {
+  display: block;
+  flex: none;
+  columns: 20rem;
+  column-gap: 1.25rem;
+}
+
+.sb-discover-content-panel--popup .sb-dcp-sections > * {
+  break-inside: avoid;
 }
 
 /* The list scrolls, so it clips anything drawn past its edges. It reaches

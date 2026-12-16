@@ -233,24 +233,42 @@
 }
 
 .sb-inline-footnote-button {
-  margin-inline-end: 0.25rem;
+  position: relative;
+  /* Raised by offset rather than `vertical-align: super`, which would make
+     every line with a marker taller than the lines around it. */
+  top: -0.55em;
   border: none;
   background: transparent;
-  color: inherit;
+  color: var(--sb-primary-color);
   cursor: pointer;
-  width: 1.125rem;
-  height: 1.125rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--sb-radius-full);
   padding: 0;
-  vertical-align: super;
+  /* Hugs the word it marks; the end margin stands in for the space some
+     translations leave out after a footnote. */
+  margin-block: 0;
+  margin-inline: 0.05em 0.25em;
+  font-size: 0.7em;
+  line-height: 1;
+  vertical-align: baseline;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- sized to the marker, not a shared corner */
+  border-radius: 0.25em;
+}
+
+/* A larger tap target for fingers that doesn't push the text apart. It
+   stays off the word before the marker and the line above, where a tap
+   belongs to the verse, and grows down into the empty space under the
+   raised marker instead. */
+@media (pointer: coarse) {
+  .sb-inline-footnote-button::before {
+    content: "";
+    position: absolute;
+    inset-block: -0.2em -0.6em;
+    inset-inline: 0 -0.25em;
+  }
 }
 
 .sb-inline-footnote-button .material-symbols-outlined {
-  font-size: 0.8em;
-  line-height: 1;
+  font-size: 1em;
+  vertical-align: top;
 }
 
 .sb-inline-footnote-button:hover {
@@ -1236,9 +1254,10 @@
     align-items: unset;
   }
 
-  /* The "discover-content-panel" quick tool is off for this tab: keep the
-     discover panel stacked below the scripture text (after the license
-     notice) instead of letting it sit beside it. */
+  /* The reader's `discoverContentPanelInline` is off (a saved setting,
+     until the Discover popup's "Show Discover beside the text" turns it back
+     on) or a compare step is showing: keep the discover panel stacked below
+     the scripture text (after the license notice) instead of beside it. */
   .sb-bible-reader-content.sb-bible-reader-content--discover-below {
     flex-direction: column;
     align-items: stretch;
@@ -1263,37 +1282,6 @@
   flex: 1 1 22.5rem;
   justify-self: flex-end;
   max-width: 22.5rem;
-}
-
-/* On mobile the panel is a plain block inside the swipe panel's own scroll
-   (not a flex child), so it otherwise sits flush against the screen edges
-   and the bottom of the reader. Side and bottom margins match the rest of
-   the mobile chrome. The top margin is much taller on purpose: the panel
-   follows the chapter, and a short gap leaves it in view while you're still
-   reading the last verses. A tall gap keeps it a deliberate scroll away.
-
-   `justify-self: flex-end` above (needed on desktop, to hug the end of the
-   `.sb-bible-reader-content` row) also applies to plain block boxes per the
-   CSS Box Alignment spec — it makes the box size to its fit-content width
-   (pulled wide by the `flex-basis: 22.5rem` it carries as a sizing hint,
-   even outside a flex container) and right-align within its container,
-   instead of stretching to fill it. On phones as narrow as 320-375px that
-   fit-content width is wider than the screen, so the box's left edge renders
-   off-screen; reset back to the normal stretch-to-fill behavior here. */
-.sb-bible-reader-mobile .sb-bible-reader-discover-panel {
-  margin: 20rem 1rem 2rem;
-  justify-self: auto;
-}
-
-/* Belt-and-suspenders alongside the `justify-self` reset above: without this,
-   `.sb-discover-content-panel`'s own `min-width: 18rem` (see
-   DiscoverContentPanel.css — a floor meant to keep it readable as a flex item
-   in the desktop side-by-side layout) can still leave it a few pixels wider
-   than its now-correctly-stretched mobile container. */
-.sb-bible-reader-mobile .sb-discover-content-panel {
-  box-sizing: border-box;
-  min-width: 0;
-  max-width: 100%;
 }
 
 .sb-bible-reader-main-content {

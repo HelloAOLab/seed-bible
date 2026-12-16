@@ -1,5 +1,6 @@
 import {
   SITE_CRAWLS,
+  audienceFields,
   pickSitePagesRequestSchema,
   startSiteImportRequestSchema,
   type SiteImport,
@@ -22,6 +23,7 @@ import {
 } from "./commonCrawl/cdx";
 import { ArchiveError, COMMON_CRAWL_USER_AGENT } from "./commonCrawl/warc";
 import { isTransientError } from "./casualos";
+import { normalizeContentLanguage } from "../../../packages/seed-bible/seed-bible/managers/customContent/language";
 import type { WorkerDeps } from "./deps";
 import {
   HttpError,
@@ -42,7 +44,7 @@ import {
 } from "./jobs";
 import type { MessageOutcome } from "./consumer";
 import type { Env, ImportMessage, SiteLookupMessage } from "./platform";
-import { encryptSessionKey } from "./sessionKeys";
+import { importCredential } from "./serviceAccounts";
 import {
   addCandidates,
   createSiteJob,
@@ -138,6 +140,8 @@ export async function getSiteImport(
     crawls: details.crawls.map(({ id, name }) => ({ id, name })),
     lookups: await lookupCounts(env.DB, job.id),
     capped: job.capped === 1,
+    ...(details.language ? { language: details.language } : {}),
+    ...(details.audience ? { audience: details.audience } : {}),
     ...(job.status === "awaiting_pick"
       ? { candidates: await listCandidates(env.DB, job.id) }
       : {}),
@@ -173,12 +177,15 @@ export async function startSiteImport(
     SITE_CRAWLS,
     parsed.data.sinceCrawlId
   );
+  const language = normalizeContentLanguage(parsed.data.language);
+  const audience = audienceFields(parsed.data.audience);
   const jobId = `import_${crypto.randomUUID()}`;
   try {
     await createSiteJob(env.DB, {
       id: jobId,
       user_id: caller.userId,
       content_record_name: contentRecordName,
+      studio_id: parsed.data.studioId ?? null,
       created_at: now,
       details: {
         site: formatSiteAddress(address),
@@ -187,6 +194,8 @@ export async function startSiteImport(
         exclude: parsed.data.exclude ?? [],
         sourceId: parsed.data.sourceId ?? `site_${crypto.randomUUID()}`,
         crawls,
+        ...(language ? { language } : {}),
+        ...(audience.filter ? { audience } : {}),
       },
     });
   } catch (error) {
@@ -269,9 +278,12 @@ export async function pickSitePages(
   const total = await pickCandidates(env.DB, job.id, chosen);
   const started = await startPickedJob(env.DB, job.id, {
     total,
-    sessionKeyEnc: await encryptSessionKey(
-      caller.sessionKey,
-      env.SESSION_KEY_SECRET
+    credential: await importCredential(
+      env,
+      deps,
+      caller,
+      job.content_record_name,
+      job.studio_id
     ),
     defaultAuthor,
     now,
@@ -357,6 +369,8 @@ export async function processLookupMessage(
         sourceId: details.sourceId,
         include: details.include,
         exclude: details.exclude,
+        language: details.language,
+        audience: details.audience,
       });
       await addCandidates(
         env.DB,

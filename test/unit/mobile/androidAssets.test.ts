@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { readFileSync } from "fs";
 import path from "path";
 import { SEED_BIBLE_ICON_PATH } from "@packages/seed-bible/seed-bible/components/seedBibleIconShape";

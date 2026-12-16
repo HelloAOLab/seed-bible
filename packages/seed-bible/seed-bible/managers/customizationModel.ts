@@ -1,4 +1,5 @@
 import * as z from "zod/v4";
+import { todayLayoutSchema, type TodayLayout } from "./todayLayout";
 import { parseTypedUrl } from "./typedUrl";
 import type { ExtensionSettingValue } from "./ExtensionManager";
 import type { AppIcons } from "../app/brandingIcons";
@@ -138,6 +139,14 @@ function relativeLuminance(hex: string): number {
     0.7152 * srgbChannelToLinear(g) +
     0.0722 * srgbChannelToLinear(b)
   );
+}
+
+/** The logo to show while `variant` is the theme in effect: its own, else the customization's default one. */
+export function getCustomizationLogoUrl(
+  customization: Pick<SeedBibleCustomization, "logoUrl">,
+  variant: Pick<CustomizationThemeVariant, "logoUrl"> | null | undefined
+): string | null {
+  return variant?.logoUrl || customization.logoUrl || null;
 }
 
 /**
@@ -329,6 +338,8 @@ const customizationVariantSchema = z.object({
   highlightColors: z
     .record(z.string(), customizationVariantHighlightColorSchema)
     .default({}),
+  // A bad saved address drops just this theme's logo, not the theme.
+  logoUrl: z.url().max(1024).optional().nullable().catch(undefined),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -575,6 +586,8 @@ export const customizationSchema = z
     // A bad saved address drops just the link, not the whole customization.
     websiteUrl: webUrlSchema.optional().catch(undefined),
     about: brandAboutSchema.optional().catch(undefined),
+    /** The Today screen's sections. Absent means Seed Bible's own layout. */
+    todayLayout: todayLayoutSchema.optional().catch(undefined),
     /**
      * Uploaded SVG URLs replacing app icons, keyed by `CustomizationIconId`.
      * Keys are left as plain strings so a record carrying an icon id this
@@ -719,6 +732,8 @@ export interface CustomizationThemeVariant {
   themes: ThemeOverrides;
   /** Per-highlight-id color overrides, in the same shape as `ThemeManager`'s own `HighlightOverrides`. Absence follows the same inherit-from-`baseTheme` rule as `themes`. */
   highlightColors: HighlightOverrides;
+  /** This theme's own logo, shown instead of the customization's `logoUrl` while it's the theme in effect. Absent or null means it uses that one. */
+  logoUrl?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -786,11 +801,14 @@ export interface SeedBibleCustomization {
    */
   defaultVariantId: string;
 
+  /** The brand's default logo, for every theme that doesn't set its own (`CustomizationThemeVariant.logoUrl`). */
   logoUrl?: string | null;
   /** The organization's own website, which the sidebar logo links to. Absent means the logo isn't a link. */
   websiteUrl?: string;
   /** What the brand says about itself, shown when someone taps its logo and on the About page. Absent means nothing to show. */
   about?: BrandAbout;
+  /** Which sections the Today screen shows, in what order, including the church's own. Absent means Seed Bible's default. */
+  todayLayout?: TodayLayout;
   /** Uploaded SVG URLs replacing app icons. An id with no entry keeps the app's own icon. */
   icons?: CustomizationIcons;
   /**

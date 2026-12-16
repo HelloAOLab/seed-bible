@@ -3,10 +3,7 @@ import { useEffect } from "preact/hooks";
 import { useComputed, useSignal } from "@preact/signals";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { Annotation } from "../../managers/AnnotationsManager";
-import {
-  annotationVerseNumbers,
-  answeredNote,
-} from "../../managers/AnnotationsManager";
+import { annotationVerseNumbers } from "../../managers/AnnotationsManager";
 import type { StoredHighlight } from "../../managers/HighlightsManager";
 import {
   comparePlaylistSaves,
@@ -16,7 +13,6 @@ import {
   type PlaylistSave,
   type Save,
 } from "../../managers/SavesManager";
-import { translationShortName } from "../../managers/BibleDataManager";
 import type { Playlist } from "../../managers/PlaylistManager";
 import type { TodayPassageTarget } from "../../managers/TodayManager";
 import {
@@ -29,16 +25,10 @@ import {
 } from "../../managers/ReadingPlansManager";
 import {
   CONTENT_FILTERS,
-  annotationPlainText,
   highlightKey,
   type ContentFilter,
 } from "../../managers/YourContentManager";
-import {
-  AnnotationPreview,
-  openDeleteAnnotationConfirm,
-} from "../Discover/AnnotationsSection";
-import { useReplyToLabel } from "../Discover/useReplyToLabel";
-import type { LoginManager } from "../../managers/LoginManager";
+import { openDeleteAnnotationConfirm } from "../Discover/AnnotationsSection";
 import { PlaylistRow } from "../Discover/PlaylistRow";
 import { HeroImageThumb } from "../HeroImageField/HeroImageField";
 import type { Bookmark } from "../../managers/BookmarksManager";
@@ -59,10 +49,27 @@ import {
 import { MaterialIcon, SeedBibleIcon } from "../icons";
 import { SearchBar } from "../SearchBar/SearchBar";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
-import { Spinner } from "../Spinner/Spinner";
+import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import { ReadingPlanOptionsMenu } from "../ReadingPlansPane/ReadingPlanOptionsMenu";
 import { useI18n, type I18nHook } from "../../i18n";
 import { useAppConfig } from "../../app/appConfig";
+import {
+  AnnotationCard,
+  contentFilterLabel,
+  contentMatcher,
+  contentSections,
+  formatDate,
+  formatReference,
+  HighlightRow,
+  MetaSeparator,
+  PREVIEW_LIMIT,
+  referenceFields,
+  searchAnnotations,
+  searchHighlights,
+  SectionHeader,
+  verseNumbersOf,
+} from "./ContentParts";
+import { useTranslationShortName } from "../useTranslationShortName";
 import { Select } from "../Select/Select";
 import { UserImagesGrid } from "./UserImages";
 import {
@@ -74,9 +81,6 @@ import "./YourContentPane.css";
 import { Button } from "../Button/Button";
 
 export const YOUR_CONTENT_PANE_ID = "your-content-pane";
-
-/** How many items each section shows before "See all" opens the full list. */
-const PREVIEW_LIMIT = 3;
 
 export interface YourContentScreenProps {
   state: SeedBibleState;
@@ -119,166 +123,10 @@ export function YourContentPaneTitle() {
   return <>{t("your-content", { defaultValue: "Your content" })}</>;
 }
 
-/* ----------------------------------------------------------------- helpers */
-
-/** "Genesis 1:1", "Genesis 1:1-3", or "Genesis 1" with no verses. */
-function formatReference(
-  bookNames: Map<string, string>,
-  bookId: string,
-  chapterNumber: number,
-  verses: number[]
-): string {
-  const book = bookNames.get(bookId) ?? bookId;
-  const base = `${book} ${chapterNumber}`;
-  if (verses.length === 0) {
-    return base;
-  }
-  const first = verses[0];
-  const last = verses[verses.length - 1];
-  // A contiguous run reads as a range; anything gappier just names its ends.
-  return first === last ? `${base}:${first}` : `${base}:${first}-${last}`;
-}
-
-/**
- * Expands a stored verse target into its numbers. Highlights and saves
- * record a target the same way — one verse, or an inclusive `[start, end]`.
- */
-function verseNumbersOf(
-  verse: number | readonly [number, number] | undefined
-): number[] {
-  if (verse == null) {
-    return [];
-  }
-  if (typeof verse === "number") {
-    return [verse];
-  }
-  const [start, end] = verse;
-  return Array.from({ length: end - start + 1 }, (_, i) => start + i);
-}
-
-/**
- * "Nov 02, 2025", or "Nov 02" in `short` form.
- *
- * The short form is for the places the design puts a date inside a chip or a
- * tile, where the year would wrap the line. Undated content gets an empty
- * string rather than "Invalid Date".
- */
-function formatDate(
-  ms: number | null | undefined,
-  language: string,
-  form: "long" | "short" = "long"
-): string {
-  if (ms == null || !Number.isFinite(ms)) {
-    return "";
-  }
-  return new Date(ms).toLocaleDateString(language, {
-    month: "short",
-    day: "2-digit",
-    ...(form === "long" ? { year: "numeric" } : {}),
-  });
-}
-
-/**
- * A translation's short name ("VDV" for "arb_vdv"), the way the reader's
- * header gets it: from the translation's book list, which this loads if no
- * tab has (a save made in another translation, say). The id stands in until
- * then, or if it won't load.
- */
-function useTranslationShortName(
-  state: SeedBibleState,
-  translationId: string
-): string {
-  const { bibleData } = state;
-  const books = bibleData.translationBooks.value.get(translationId);
-
-  useEffect(() => {
-    if (!books) {
-      void bibleData.getTranslationBooks(translationId).catch(() => {});
-    }
-  }, [bibleData, translationId, books]);
-
-  return translationShortName(bibleData.translationBooks.value, translationId);
-}
-
-/**
- * The text of a verse, fetched on demand.
- *
- * Nothing stores the wording of a highlighted or annotated verse, only its
- * reference — so the quoted line in each card is read back from the
- * translation. Returns an empty string until it arrives (and if it never
- * does), which the cards render as just the reference.
- */
-function useVerseText(
-  state: SeedBibleState,
-  translationId: string | undefined,
-  bookId: string,
-  chapterNumber: number,
-  verse: number | undefined
-): string {
-  const text = useSignal("");
-
-  useEffect(() => {
-    let cancelled = false;
-    if (verse == null) {
-      text.value = "";
-      return;
-    }
-    const translation = translationId ?? state.today.getDefaultTranslation();
-    if (!translation) {
-      return;
-    }
-    void state.today
-      .getVerseText(translation, bookId, chapterNumber, verse)
-      .then((value) => {
-        if (!cancelled) {
-          text.value = value ?? "";
-        }
-      })
-      .catch(() => {
-        // A verse that won't load just shows as its reference.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [translationId, bookId, chapterNumber, verse]);
-
-  return text.value;
-}
-
 /* ---------------------------------------------------------------- sections */
 
-function SectionHeader(props: {
-  title: string;
-  /** Omitted when the section is already showing everything it has. */
-  onSeeAll?: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="sb-content-section-head">
-      <h3 className="sb-content-section-title">{props.title}</h3>
-      {props.onSeeAll ? (
-        <button
-          type="button"
-          className="sb-content-see-all"
-          onClick={props.onSeeAll}
-        >
-          {t("see-all", { defaultValue: "See all" })}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-/** "Reply to {author}" on a reply's card, or just "Reply" when it answers the user's own note. */
-function AnnotationReplyLabel(props: {
-  replyToUserId: string | null | undefined;
-  login: LoginManager;
-}) {
-  const label = useReplyToLabel(props.replyToUserId, props.login);
-  return <span className="sb-content-annotation-reply-to">{label}</span>;
-}
-
-function AnnotationCard(props: {
+/** One of the user's own notes, with its edit and delete menu. */
+function OwnAnnotationCard(props: {
   state: SeedBibleState;
   annotation: Annotation;
   /**
@@ -294,30 +142,14 @@ function AnnotationCard(props: {
   onDelete: () => Promise<void>;
 }) {
   const { state, annotation } = props;
-  const { t, language } = useI18n();
-  const bookNames = state.today.bookNames.value;
-  const verses = annotationVerseNumbers(annotation);
-  const verseText = useVerseText(
-    state,
-    undefined,
-    annotation.bookId,
-    annotation.chapterNumber,
-    verses[0]
-  );
+  const { t } = useI18n();
   const reference = formatReference(
-    bookNames,
+    state.today.bookNames.value,
     annotation.bookId,
     annotation.chapterNumber,
-    verses
+    annotationVerseNumbers(annotation)
   );
-
   const isReply = !!annotation.data.replyTo;
-  const openPassage = () =>
-    props.onOpenPassage({
-      bookId: annotation.bookId,
-      chapter: annotation.chapterNumber,
-      verse: verses[0],
-    });
 
   // Counts friends' replies as well as the user's own, which only the
   // chapter's notes can tell. When they couldn't all be read, the user's own
@@ -360,31 +192,13 @@ function AnnotationCard(props: {
     );
   };
 
-  const open = () => {
-    if (isReply) {
-      props.onOpenThread();
-    } else {
-      openPassage();
-    }
-  };
-
   return (
-    <div className="sb-content-annotation">
-      <div className="sb-content-annotation-head">
-        <span className="sb-content-annotation-meta">
-          <span className="sb-content-date">
-            {formatDate(annotation.data.createdAtMs, language)}
-          </span>
-          {isReply ? (
-            <>
-              <MetaSeparator />
-              <AnnotationReplyLabel
-                replyToUserId={answeredNote(annotation.data)?.userId}
-                login={state.login}
-              />
-            </>
-          ) : null}
-        </span>
+    <AnnotationCard
+      state={state}
+      annotation={annotation}
+      onOpenPassage={props.onOpenPassage}
+      onOpenThread={props.onOpenThread}
+      menu={
         <ContextMenuWithButton
           icon="more_horiz"
           buttonClassName="sb-content-kebab"
@@ -409,32 +223,13 @@ function AnnotationCard(props: {
             <span>{t("delete", { defaultValue: "Delete" })}</span>
           </ContextMenuItem>
         </ContextMenuWithButton>
-      </div>
-
-      <button type="button" className="sb-content-quote" onClick={open}>
-        {verseText ? (
-          <span className="sb-content-quote-text">{verseText}</span>
-        ) : null}
-        <span className="sb-content-quote-ref">{reference}</span>
-      </button>
-
-      <div className="sb-content-annotation-body">
-        <AnnotationPreview html={annotation.data.html} />
-      </div>
-    </div>
+      }
+    />
   );
 }
 
-/** The dot between a card's details, as on the sidebar's tab rows. */
-function MetaSeparator() {
-  return (
-    <span className="sb-content-meta-sep" aria-hidden="true">
-      •
-    </span>
-  );
-}
-
-function HighlightRow(props: {
+/** One of the user's own highlights, with its delete menu. */
+function OwnHighlightRow(props: {
   state: SeedBibleState;
   stored: StoredHighlight;
   onOpenPassage: (target: TodayPassageTarget) => void;
@@ -443,27 +238,11 @@ function HighlightRow(props: {
 }) {
   const { state, stored } = props;
   const { t } = useI18n();
-  const bookNames = state.today.bookNames.value;
-  const verses = verseNumbersOf(stored.highlight.verse);
-  const translation = useTranslationShortName(state, stored.translationId);
-  const verseText = useVerseText(
-    state,
-    stored.translationId,
-    stored.bookId,
-    stored.chapterNumber,
-    verses[0]
-  );
-
-  // Same variable the reader paints highlights with, so a custom colour and a
-  // theme's palette both come out right here.
-  const color =
-    stored.highlight.customColor ??
-    `var(--sb-highlight-${stored.highlight.colorId}-color, var(--sb-primary-color))`;
   const reference = formatReference(
-    bookNames,
+    state.today.bookNames.value,
     stored.bookId,
     stored.chapterNumber,
-    verses
+    verseNumbersOf(stored.highlight.verse)
   );
 
   const confirmDelete = () =>
@@ -488,49 +267,28 @@ function HighlightRow(props: {
     });
 
   return (
-    // The menu is a sibling of the quote, as on the annotation card above: a
-    // <button> cannot nest inside another one.
-    <div className="sb-content-highlight-row">
-      <button
-        type="button"
-        className="sb-content-highlight"
-        style={{ borderInlineStartColor: color }}
-        onClick={() =>
-          props.onOpenPassage({
-            bookId: stored.bookId,
-            chapter: stored.chapterNumber,
-            verse: verses[0],
-            translationId: stored.translationId,
-          })
-        }
-      >
-        {verseText ? (
-          <span className="sb-content-highlight-text">{verseText}</span>
-        ) : null}
-        <span className="sb-content-highlight-meta">
-          <span className="sb-content-highlight-ref">{reference}</span>
-          <MetaSeparator />
-          <span className="sb-content-highlight-translation">
-            {translation}
-          </span>
-        </span>
-      </button>
-      <ContextMenuWithButton
-        icon="more_horiz"
-        buttonClassName="sb-content-kebab"
-        label={t("more-options", { defaultValue: "More options" })}
-      >
-        <ContextMenuItem onClick={confirmDelete}>
-          <MaterialIcon
-            className="sb-context-menu-item-icon"
-            aria-hidden="true"
-          >
-            delete
-          </MaterialIcon>
-          <span>{t("delete", { defaultValue: "Delete" })}</span>
-        </ContextMenuItem>
-      </ContextMenuWithButton>
-    </div>
+    <HighlightRow
+      state={state}
+      stored={stored}
+      onOpenPassage={props.onOpenPassage}
+      menu={
+        <ContextMenuWithButton
+          icon="more_horiz"
+          buttonClassName="sb-content-kebab"
+          label={t("more-options", { defaultValue: "More options" })}
+        >
+          <ContextMenuItem onClick={confirmDelete}>
+            <MaterialIcon
+              className="sb-context-menu-item-icon"
+              aria-hidden="true"
+            >
+              delete
+            </MaterialIcon>
+            <span>{t("delete", { defaultValue: "Delete" })}</span>
+          </ContextMenuItem>
+        </ContextMenuWithButton>
+      }
+    />
   );
 }
 
@@ -653,7 +411,10 @@ function SavePill(props: {
   const bookNames = state.today.bookNames.value;
   const verse = verseNumbersOf(save.verse)[0];
   const book = bookNames.get(save.bookId) ?? save.bookId;
-  const translation = useTranslationShortName(state, save.translationId);
+  const translation = useTranslationShortName(
+    state.bibleData,
+    save.translationId
+  );
   // The whole range, so two saves that start on the same verse don't look
   // like duplicates.
   const name = `${book} ${save.chapterNumber}${formatSaveVerse(save.verse)}`;
@@ -770,7 +531,10 @@ function BookmarkRow(props: {
 }) {
   const { state, bookmark } = props;
   const { t } = useI18n();
-  const translation = useTranslationShortName(state, bookmark.translationId);
+  const translation = useTranslationShortName(
+    state.bibleData,
+    bookmark.translationId
+  );
 
   return (
     <div className="sb-content-bookmark-row">
@@ -997,11 +761,14 @@ export function YourContentPane(props: YourContentScreenProps) {
   // Highlights carry no words of their own, so searching them means reading
   // their chapters back. Kicked off on the first search rather than on open:
   // someone who never types costs nothing, and someone who does pays once.
+  // Again when highlights arrive mid-search, which reads only the new ones.
+  const searchingContent = yourContent.query.value.trim().length > 0;
+  const highlightList = yourContent.highlights.value;
   useEffect(() => {
-    if (yourContent.query.value.trim().length > 0) {
+    if (searchingContent) {
       void yourContent.readHighlightVerseText();
     }
-  }, [yourContent.query.value.trim().length > 0]);
+  }, [searchingContent, highlightList]);
 
   const filter = yourContent.filter.value;
   const status = yourContent.status.value;
@@ -1011,9 +778,7 @@ export function YourContentPane(props: YourContentScreenProps) {
     yourContent.query.value.trim().toLowerCase()
   ).value;
 
-  const matches = (...fields: (string | null | undefined)[]) =>
-    needle.length === 0 ||
-    fields.some((field) => field?.toLowerCase().includes(needle));
+  const matches = contentMatcher(needle);
 
   const bookNames = state.today.bookNames.value;
   // A bookmark is named in its own translation, as in the sidebar and on
@@ -1021,31 +786,10 @@ export function YourContentPane(props: YourContentScreenProps) {
   // bookmark should read the same wherever it shows.
   const bookmarkLocationText = useBookmarkLocationText(state);
 
-  /**
-   * What a reference is searchable by: the reference exactly as its own row
-   * prints it, so anything you can read on screen you can type — "John",
-   * "John 3" and "John 3:16" all reach a highlight of John 3:16. Plus the raw
-   * book id, which is both what a row falls back to before book names have
-   * loaded and what someone typing "JHN" means.
-   *
-   * Matching is substring, as everywhere in this box, so "Psalm 3" also
-   * reaches Psalm 30. Narrowing that would mean parsing the query as a
-   * reference rather than searching text.
-   */
-  const referenceFields = (
-    bookId: string,
-    chapterNumber: number,
-    verses: number[]
-  ): string[] => [
-    formatReference(bookNames, bookId, chapterNumber, verses),
-    bookId,
-  ];
-
-  const visibleAnnotations = yourContent.annotations.value.filter((a) =>
-    matches(
-      annotationPlainText(a),
-      ...referenceFields(a.bookId, a.chapterNumber, annotationVerseNumbers(a))
-    )
+  const visibleAnnotations = searchAnnotations(
+    yourContent.annotations.value,
+    matches,
+    bookNames
   );
   // From the whole list, not the search's matches: a reply still goes with
   // its note when the search hides it.
@@ -1056,25 +800,22 @@ export function YourContentPane(props: YourContentScreenProps) {
       ownReplyCounts.set(noteId, (ownReplyCounts.get(noteId) ?? 0) + 1);
     }
   }
-  const verseTextByHighlight = yourContent.highlightVerseText.value;
-  const visibleHighlights = yourContent.highlights.value.filter((h) =>
-    matches(
-      ...referenceFields(
-        h.bookId,
-        h.chapterNumber,
-        verseNumbersOf(h.highlight.verse)
-      ),
-      // The words the highlight is of, once they have been read back. A
-      // range matches on any of its verses, which is what the highlight
-      // covers even though the row quotes only the first.
-      verseTextByHighlight.get(highlightKey(h))
-    )
+  const visibleHighlights = searchHighlights(
+    yourContent.highlights.value,
+    matches,
+    bookNames,
+    yourContent.highlightVerseText.value
   );
   // In Bible order. The list arrives in the order the saves were made.
   const visibleSaves = saves.saves.value
     .filter((b) =>
       matches(
-        ...referenceFields(b.bookId, b.chapterNumber, verseNumbersOf(b.verse))
+        ...referenceFields(
+          bookNames,
+          b.bookId,
+          b.chapterNumber,
+          verseNumbersOf(b.verse)
+        )
       )
     )
     .sort(compareSaves);
@@ -1141,42 +882,10 @@ export function YourContentPane(props: YourContentScreenProps) {
       })
     : [];
 
-  const showing = (section: ContentFilter) =>
-    filter === "all" || filter === section;
-  /** In "all" each section is a preview; a chosen section shows everything. */
-  const limit = (items: unknown[]) =>
-    filter === "all" ? Math.min(items.length, PREVIEW_LIMIT) : items.length;
-  const seeAll = (section: ContentFilter, items: unknown[]) =>
-    filter === "all" && items.length > PREVIEW_LIMIT
-      ? () => {
-          yourContent.filter.value = section;
-        }
-      : undefined;
-
-  const filterLabel = (value: ContentFilter): string => {
-    switch (value) {
-      case "all":
-        return t("all", { defaultValue: "All" });
-      case "annotations":
-        return t("annotations", { defaultValue: "Annotations" });
-      case "highlights":
-        return t("highlights", { defaultValue: "Highlights" });
-      case "saves":
-        return t("saves", { defaultValue: "Saves" });
-      case "bookmarks":
-        return t("bookmarks", { defaultValue: "Bookmarks" });
-      case "playlists":
-        return t("playlists", { defaultValue: "Playlists" });
-      case "reading-plans":
-        return t("reading-plans", { defaultValue: "Reading plans" });
-      case "branding":
-        return t("branding", { defaultValue: "Branding" });
-      case "images":
-        return t("images", { defaultValue: "Images" });
-      case "extensions":
-        return t("extensions", { defaultValue: "Extensions" });
-    }
-  };
+  const { showing, limit, seeAll } = contentSections(filter, (section) => {
+    yourContent.filter.value = section;
+  });
+  const filterLabel = (value: ContentFilter) => contentFilterLabel(value, t);
 
   const sectionCounts: Record<Exclude<ContentFilter, "all">, number> = {
     annotations: visibleAnnotations.length,
@@ -1399,12 +1108,11 @@ export function YourContentPane(props: YourContentScreenProps) {
         stillSearching ||
         bookmarksPending ||
         extensionsPending ? (
-          <p className="sb-content-status sb-content-status--loading">
-            <Spinner />
+          <LoadingStatus size="pill" className="sb-content-loading">
             {t("loading-your-content", {
               defaultValue: "Gathering your content…",
             })}
-          </p>
+          </LoadingStatus>
         ) : null}
 
         {status === "error" ? (
@@ -1473,7 +1181,7 @@ export function YourContentPane(props: YourContentScreenProps) {
               {visibleAnnotations
                 .slice(0, limit(visibleAnnotations))
                 .map((annotation) => (
-                  <AnnotationCard
+                  <OwnAnnotationCard
                     key={annotation.id}
                     state={state}
                     annotation={annotation}
@@ -1514,7 +1222,7 @@ export function YourContentPane(props: YourContentScreenProps) {
               {visibleHighlights
                 .slice(0, limit(visibleHighlights))
                 .map((stored, index) => (
-                  <HighlightRow
+                  <OwnHighlightRow
                     onClear={async () => {
                       // Same optimistic pattern as deleting an annotation
                       // above: drop it now so a cleared highlight does not sit

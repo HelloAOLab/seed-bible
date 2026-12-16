@@ -11,11 +11,13 @@ import {
   describeCustomization,
   describeThemeOptions,
   describeVariant,
+  findVariant,
   newCustomization,
   newVariant,
   removeVariant,
   setDefaultVariant,
   summarizeCustomization,
+  type StoredCustomization,
   type ThemeEdit,
 } from "./branding";
 import {
@@ -283,9 +285,16 @@ export function registerBrandingTools(
     "setCustomBrandingLogo",
     {
       description:
-        "Set or remove a Custom Branding’s logo. The image is uploaded to Seed Bible, from a public URL or from base64 data. PNG, JPEG, WebP, GIF or SVG, up to 5 MB. Seed Bible shows the logo in a square, so a square image with some padding looks best. App icons for installing the branding’s domain as an app are made from it too.",
+        "Set or remove a Custom Branding’s logo. The image is uploaded to Seed Bible, from a public URL or from base64 data. PNG, JPEG, WebP, GIF or SVG, up to 5 MB. Seed Bible shows the logo in a square, so a square image with some padding looks best. Without themeId this is the branding’s default logo, shown on every theme; app icons for installing the branding’s domain as an app are made from it too. With themeId it’s that theme’s own logo, shown instead of the default one while the theme is on; use it when the default logo is hard to see on a theme, such as dark lettering on a dark theme. The browser tab icon follows the device’s light or dark setting, using the logo of the branding’s default Light or Dark theme.",
       inputSchema: {
         brandingId,
+        themeId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "To set or remove one theme’s own logo instead of the default one: the theme’s id (from getCustomBranding). Its exact name also works. Removing a theme’s logo makes it show the default logo again."
+          ),
         imageUrl: z
           .string()
           .url()
@@ -303,19 +312,36 @@ export function registerBrandingTools(
           .describe("true removes the logo instead of setting one."),
       },
     },
-    ({ brandingId, imageUrl, imageBase64, remove }) =>
+    ({ brandingId, themeId, imageUrl, imageBase64, remove }) =>
       run(async () => {
+        const withLogo = (
+          c: StoredCustomization,
+          url: string | null
+        ): StoredCustomization => {
+          if (!themeId) {
+            // Icons made from the previous default logo no longer match it.
+            const next = { ...c, logoUrl: url };
+            delete next.appIcons;
+            return next;
+          }
+          const variant = findVariant(c, themeId);
+          const updatedAt = service.timestamp();
+          return {
+            ...c,
+            variants: c.variants.map((v) =>
+              v.id === variant.id ? { ...v, logoUrl: url, updatedAt } : v
+            ),
+          };
+        };
         if (remove) {
           if (imageUrl || imageBase64) {
             throw new BrandingEditError(
               "Pass either remove or an image, not both."
             );
           }
-          const located = await service.update(brandingId, (c) => {
-            const next = { ...c, logoUrl: null };
-            delete next.appIcons;
-            return next;
-          });
+          const located = await service.update(brandingId, (c) =>
+            withLogo(c, null)
+          );
           return summarizeCustomization(located);
         }
         const image = await loadImage(
@@ -327,13 +353,24 @@ export function registerBrandingTools(
           }
         );
         const target = await service.get(brandingId);
+        if (themeId) {
+          // Before uploading, so a wrong theme doesn't leave a stray file.
+          findVariant(target.customization, themeId);
+        }
         const url = await service.uploadFile(
           target,
           image.bytes,
           image.mimeType
         );
-        // The same icons the editor makes, so the branding's domain can be
-        // installed as an app. The logo is set either way.
+        if (themeId) {
+          const located = await service.update(target.customization.id, (c) =>
+            withLogo(c, url)
+          );
+          return summarizeCustomization(located);
+        }
+        // The same icons the editor makes from the default logo, so the
+        // branding's domain can be installed as an app. The logo is set
+        // either way.
         let appIcons: AppIcons | null = null;
         try {
           appIcons = await makeAppIcons(
@@ -349,8 +386,7 @@ export function registerBrandingTools(
           console.warn("Couldn't make app icons from the logo:", error);
         }
         const located = await service.update(target.customization.id, (c) => {
-          const next = { ...c, logoUrl: url };
-          delete next.appIcons;
+          const next = withLogo(c, url);
           return appIcons ? { ...next, appIcons } : next;
         });
         return {
@@ -530,16 +566,7 @@ export function registerBrandingTools(
       run(async () => {
         let editedId = "";
         const located = await service.update(brandingId, (c) => {
-          const variant =
-            c.variants.find((v) => v.id === themeId) ??
-            c.variants.find(
-              (v) => v.name.toLowerCase() === themeId.toLowerCase()
-            );
-          if (!variant) {
-            throw new BrandingEditError(
-              `This Custom Branding has no theme "${themeId}". Its themes: ${c.variants.map((v) => `${v.name} (${v.id})`).join(", ")}.`
-            );
-          }
+          const variant = findVariant(c, themeId);
           editedId = variant.id;
           const edit: ThemeEdit = {
             name,

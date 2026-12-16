@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   acceptLanguageRedirect,
   legacyReadingUrlRedirect,
@@ -422,6 +423,7 @@ describe("todayPageRedirect", () => {
     ["a static page", "/en/about"],
     ["a shared playlist page", "/en/playlist/owner.playlist_shared"],
     ["a shared-session invite", "/?sessionId=abc"],
+    ["a shared profile", "/?person=abc"],
     ["a legacy ?book= link", "/?book=GEN&chapter=1"],
     ["?today=closed on a bare root", "/?today=closed"],
     ["any other ?today= value", "/?today=maybe"],
@@ -1650,6 +1652,41 @@ describe("render() server-rendered meta tags", () => {
         '<link rel="apple-touch-icon" href="https://example.com/apple-touch-icon.png"/>'
       );
       expect(html).not.toContain("/standalone/img/favicon.ico");
+    });
+
+    it("uses the app icon only for the scheme that shows the main logo, and a dark theme's own logo as it is", async () => {
+      const branding = brandingWithIcons(
+        savedIcons("https://example.com/logo.png")
+      );
+      branding.data.variants.push({
+        id: "variant_dark",
+        name: "Dark",
+        baseTheme: "dark",
+        logoUrl: "https://example.com/dark-logo.png",
+        themes: {},
+        createdAt: 1,
+        updatedAt: 1,
+      } as (typeof branding.data.variants)[number]);
+      Object.assign(branding.data, { defaultDarkVariantId: "variant_dark" });
+      mockFetchWithCustomizationResponse(branding);
+
+      const html = await renderHtml(
+        "/en/AAB/genesis/1?useFreeBibleAPI=true&customization=owner.customization_shared"
+      );
+
+      expect(html).toContain(
+        '<link rel="icon" href="https://example.com/icon-192.png" media="(prefers-color-scheme: light)"/>'
+      );
+      expect(html).toContain(
+        '<link rel="icon" href="https://example.com/dark-logo.png" media="(prefers-color-scheme: dark)"/>'
+      );
+      expect(html).toContain(
+        '<link rel="apple-touch-icon" href="https://example.com/apple-touch-icon.png"/>'
+      );
+      // A link preview shows the logo as uploaded, not the square icon.
+      expect(html).toContain(
+        '<meta property="og:image" content="https://example.com/logo.png"/>'
+      );
     });
 
     it("uses the logo itself when the saved icons are for an earlier logo", async () => {

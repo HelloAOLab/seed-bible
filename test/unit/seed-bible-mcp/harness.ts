@@ -552,6 +552,7 @@ export class FakeImportService {
   readonly jobs: {
     id: string;
     contentRecordName: string;
+    studioId?: string;
     status: string;
     items: any[];
   }[] = [];
@@ -619,6 +620,7 @@ export class FakeImportService {
       const job = {
         id: `job_${this.nextId++}`,
         contentRecordName: body.contentRecordName,
+        studioId: body.studioId,
         status: "running",
         items: body.items,
       };

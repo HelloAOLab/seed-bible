@@ -6,6 +6,39 @@ export const FAVICON_LINK_REL = "icon";
 /** `rel` of the "Add to Home Screen" icon `<link>`. */
 export const APPLE_TOUCH_ICON_LINK_REL = "apple-touch-icon";
 
+export const LIGHT_SCHEME_MEDIA = "(prefers-color-scheme: light)";
+export const DARK_SCHEME_MEDIA = "(prefers-color-scheme: dark)";
+
+/** One favicon `<link>`: its `href`, and the `media` query it's for, if only some devices should use it. */
+export interface CustomizationFavicon {
+  href: string;
+  media?: string;
+}
+
+/**
+ * The favicon links for a customization whose default Light and Dark themes
+ * show these logos: one link when they're the same, else one per device
+ * color scheme, so the browser picks by the device's setting. A scheme with
+ * no logo uses the other's. Null when neither has one. The light one, or
+ * the only one, is first.
+ */
+export function getCustomizationFavicons(
+  logos: { light: string | null; dark: string | null } | null
+): CustomizationFavicon[] | null {
+  const light = logos?.light || logos?.dark;
+  const dark = logos?.dark || logos?.light;
+  if (!light || !dark) {
+    return null;
+  }
+  if (light === dark) {
+    return [{ href: light }];
+  }
+  return [
+    { href: light, media: LIGHT_SCHEME_MEDIA },
+    { href: dark, media: DARK_SCHEME_MEDIA },
+  ];
+}
+
 /**
  * Each `rel`'s original default `href`, captured the first time
  * `applyCustomizationLinkOverride` runs for it — always index.html's real
@@ -43,8 +76,52 @@ export function applyCustomizationLinkOverride(
 }
 
 /**
+ * Makes the page's `<link rel="icon">` tags match `favicons`, or restores the
+ * original default when it's null. The first existing tag is reused (and
+ * its default `href` remembered, like `applyCustomizationLinkOverride`),
+ * a second is added for a second favicon, and any extra is removed, so
+ * there's never a leftover default beside an override.
+ */
+export function applyCustomizationFavicons(
+  favicons: CustomizationFavicon[] | null
+): void {
+  const links = Array.from(
+    document.querySelectorAll<HTMLLinkElement>(
+      `link[rel="${FAVICON_LINK_REL}"]`
+    )
+  );
+  const first = links[0];
+  if (!first) {
+    return;
+  }
+  if (!defaultHrefByRel.has(FAVICON_LINK_REL)) {
+    defaultHrefByRel.set(FAVICON_LINK_REL, first.getAttribute("href") ?? "");
+  }
+  const wanted = favicons ?? [
+    { href: defaultHrefByRel.get(FAVICON_LINK_REL)! },
+  ];
+  let previous: HTMLLinkElement | undefined;
+  wanted.forEach((favicon, index) => {
+    let link = links[index];
+    if (!link) {
+      link = document.createElement("link");
+      link.rel = FAVICON_LINK_REL;
+      previous!.after(link);
+    }
+    link.href = favicon.href;
+    if (favicon.media) {
+      link.media = favicon.media;
+    } else {
+      link.removeAttribute("media");
+    }
+    previous = link;
+  });
+  links.slice(wanted.length).forEach((link) => link.remove());
+}
+
+/**
  * Keeps the browser tab's favicon and apple-touch-icon in sync with the
- * active customization's logo on the client. `entry-ssr.tsx`'s meta block
+ * active customization's logos on the client. `entry-ssr.tsx`'s meta block
  * only covers the initial SSR response — without this, the tab icon would
  * stay stuck on whatever that first response had (or the site default)
  * through any later change: previewing a logo in the customization editor,
@@ -58,11 +135,10 @@ export function applyCustomizationLinkOverride(
  */
 export function useCustomizationLinkOverrides(state: SeedBibleState): void {
   useSignalEffect(() => {
-    const icons = state.app.customizationIcons.value;
-    applyCustomizationLinkOverride(FAVICON_LINK_REL, icons?.icon ?? null);
+    applyCustomizationFavicons(state.app.customizationFavicons.value);
     applyCustomizationLinkOverride(
       APPLE_TOUCH_ICON_LINK_REL,
-      icons?.appleTouchIcon ?? null
+      state.app.customizationAppleTouchIcon.value
     );
   });
 }
