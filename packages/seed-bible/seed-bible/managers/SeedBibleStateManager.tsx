@@ -4416,11 +4416,11 @@ export function createSeedBibleState(
     navigation,
     discover,
     bibleData: data,
-    annotations,
     defaultLanguage: i18n.defaultLanguage,
     language: i18n.language,
     leaveTodayPage: () => tabs.leaveStaticPage({ push: true }),
     currentReadingState,
+    friendReads,
   });
 
   const noIndex = computed(() => friendLinkPageUrl.value !== null);
@@ -5719,7 +5719,6 @@ export function createSeedBibleState(
       return;
     }
     const planPage = readingPlans.readingPlanPage.value;
-    let lengthLabel: string;
     let status: string | null = null;
     let actions: SharedPageModalAction[];
     const plan = planPage?.item;
@@ -5736,7 +5735,7 @@ export function createSeedBibleState(
           books.find((book) => book.id === bookId)
         )
       : null;
-    lengthLabel =
+    const lengthLabel =
       minutes != null
         ? `${sessionCount} · ${t("reading-plan-page-minutes-per-session", {
             count: minutes,

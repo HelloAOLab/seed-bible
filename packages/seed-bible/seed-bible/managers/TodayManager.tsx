@@ -24,10 +24,15 @@ import {
 import { isMinimalEmbedUrl } from "./EmbedMode";
 import type { Translation, TranslationBooks } from "./FreeUseBibleAPI";
 import {
+  annotationsOf,
   annotationVerseNumbers,
   type Annotation,
-  type AnnotationsManager,
 } from "./AnnotationsManager";
+import {
+  createFriendReadLimiter,
+  type FriendReadLimiter,
+} from "./friendContentFreshness";
+import { ALL_ANNOTATIONS_MARKER } from "./friendContentMarkers";
 import {
   buildCommunityFeed,
   type CommunityFeedItem,
@@ -238,7 +243,8 @@ export function createTodayManager(options: {
   navigation: NavigationManager;
   discover: Pick<DiscoverManager, "search">;
   bibleData: BibleDataManager;
-  annotations: Pick<AnnotationsManager, "listAllAnnotationsForUser">;
+  /** The limit shared with every other reader of friends' content. */
+  friendReads?: FriendReadLimiter;
   /** UI language used to pick a default translation when nothing is loaded. */
   defaultLanguage: string;
   /** The live UI language, which names the Today page's path. */
@@ -265,8 +271,8 @@ export function createTodayManager(options: {
     navigation,
     discover,
     bibleData,
-    annotations,
     currentReadingState,
+    friendReads = createFriendReadLimiter(),
   } = options;
 
   const fetchReadingHistoryEvents = (
@@ -283,8 +289,6 @@ export function createTodayManager(options: {
         queryUserLastReading(fetchReadingHistoryEvents, userId, range),
     });
 
-  // Reading history and notes are world-readable, so a friend's activity can be
-  // fetched the same way as the user's own.
   const communityMembers = computed(() => {
     const userId = login.userId.value;
     if (!userId) return [];
@@ -292,8 +296,8 @@ export function createTodayManager(options: {
     return [userId, ...friendIds];
   });
 
-  // Notes have no time-range query, so each fetch pages through the member's
-  // whole record. Kept per member so clicking from day to day on the timeline
+  // Notes have no time-range query, so each fetch reads all of a member's
+  // notes. Kept per member so clicking from day to day on the timeline
   // filters what was already fetched instead of sweeping every record again.
   // Cleared when the member list changes and whenever Today opens (see below),
   // so a note the user just wrote in the reader is there when they come back.
@@ -306,7 +310,27 @@ export function createTodayManager(options: {
     if (cached && Date.now() - cached.fetchedAtMs < NOTES_CACHE_MS) {
       return cached.notes;
     }
-    const notes = annotations.listAllAnnotationsForUser(memberId);
+    // Only a record's owner may sweep it, so a friend's notes are listed by
+    // the marker every note carries (see `friendContentMarkers.ts`). Notes
+    // saved before that marker existed show once the friend's app backfills it.
+    // The user's own record is swept by id rather than through the notes
+    // manager, whose `annotationRecordKey` override would put another record's
+    // notes under the user's name.
+    const listing =
+      memberId === login.userId.peek()
+        ? os.listAllData(memberId)
+        : friendReads.run(
+            (progress) =>
+              os.listAllDataByMarker(
+                memberId,
+                ALL_ANNOTATIONS_MARKER,
+                progress
+              ),
+            // A read still queued when Today closes, or for someone no longer
+            // a friend, would only hold up the reader's own friend reads.
+            () => isOpen.peek() && communityMembers.peek().includes(memberId)
+          );
+    const notes = listing.then((result) => annotationsOf(result.items));
     const entry = { notes, fetchedAtMs: Date.now() };
     notesCache.set(memberId, entry);
     // A failure isn't kept, so the next window asks again.
