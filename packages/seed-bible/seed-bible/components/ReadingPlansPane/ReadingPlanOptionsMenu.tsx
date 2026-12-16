@@ -159,10 +159,10 @@ function openDeleteReadingPlanConfirm(
   });
 }
 
-function openReadingPlanShareModal(
+export function openReadingPlanShareModal(
   modals: ModalManager,
   app: AppState,
-  plan: ReadingPlan,
+  plan: Pick<ReadingPlan, "recordName" | "address" | "title">,
   url: string
 ) {
   openLinkShareModal({

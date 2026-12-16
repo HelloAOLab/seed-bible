@@ -2218,7 +2218,7 @@ describe("BibleReader", () => {
     const markerIndex = text.indexOf(marker);
 
     expect(markerIndex).toBeGreaterThan(1);
-    expect(text[markerIndex - 1]).toBe("\u00A0");
+    expect(text[markerIndex - 1]).toBe("\u2060");
     expect(text[markerIndex - 2]).not.toBe(" ");
   });
 
@@ -3622,7 +3622,7 @@ describe("BibleReader", () => {
     expect(selectVerse).not.toHaveBeenCalled();
   });
 
-  it("clicking an annotated verse number on desktop opens the full Discover pane on its note when the compact discover panel is turned off", () => {
+  it("clicking an annotated verse number on desktop opens Discover on its note when the compact discover panel is turned off", () => {
     const { slot, selectorState, readingState, selectVerse } = createFixture();
     readingState.discoverContentPanelInline.value = false;
     const state = createStateWithAnnotatedVerse("GEN", 1, 1, false);
@@ -4296,7 +4296,7 @@ describe("BibleReader", () => {
     expect(container.querySelector(".sb-reader-swipe-viewport")).toBe(viewport);
   });
 
-  it("clicking the mobile header notes button targets the earliest annotated verse in the compact discover panel", () => {
+  it("clicking the mobile header notes button opens the full Discover pane on the earliest annotated verse, even with the compact discover panel turned on", () => {
     const { slot, selectorState, readingState } = createFixture();
     const state = createStateWithAnnotatedVerse("GEN", 1, 3, true);
 
@@ -4321,13 +4321,15 @@ describe("BibleReader", () => {
       notesButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
+    expect(state.settings.settings.value.discoveredContent.showContent).toBe(
+      true
+    );
+    expect(state.discover.view.value).toBe("discover");
     expect(state.discover.scrollToVerse.value).toEqual({
       bookId: "GEN",
       chapterNumber: 1,
       verseNumber: 3,
     });
-    expect(state.discover.view.value).toBeNull();
-    expect(state.app.openDiscover).not.toHaveBeenCalled();
   });
 
   it("clicking the mobile header notes button opens the full Discover pane on the earliest annotated verse when the compact discover panel is turned off", () => {
@@ -6370,6 +6372,81 @@ describe("BibleReader", () => {
       });
     });
 
+    it("leaves out a verse hidden under the header until a scroll brings it out", async () => {
+      const observed: Element[] = [];
+      let fire: ((entries: unknown[]) => void) | null = null;
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          constructor(callback: IntersectionObserverCallback) {
+            fire = (entries) =>
+              callback(
+                entries as IntersectionObserverEntry[],
+                this as unknown as IntersectionObserver
+              );
+          }
+          observe(el: Element) {
+            observed.push(el);
+          }
+          unobserve() {}
+          disconnect() {}
+          takeRecords() {
+            return [];
+          }
+        }
+      );
+
+      const fixture = createFixture();
+      act(() => {
+        render(
+          <BibleReader
+            currentSlot={fixture.slot}
+            selectorState={fixture.selectorState}
+            readingState={fixture.readingState}
+            state={createMobileState()}
+          />,
+          container
+        );
+      });
+
+      const place = (el: Element, top: number, bottom: number) => {
+        el.getBoundingClientRect = () =>
+          ({ top, bottom, left: 0, right: 300 }) as DOMRect;
+      };
+      const header = container.querySelector(".sb-bible-reader-mobile-header")!;
+      const verseOne = observed[0]!;
+      const verseTwo = observed[1]!;
+      place(header, 0, 60);
+      // Verse 1 is still in the viewport, but only behind the header.
+      place(verseOne, 10, 50);
+      place(verseTwo, 70, 130);
+
+      act(() => {
+        fire?.([
+          { target: verseOne, isIntersecting: true },
+          { target: verseTwo, isIntersecting: true },
+        ]);
+      });
+      expect(fixture.readingState.visibleVerseRange.value).toEqual({
+        first: 2,
+        last: 2,
+      });
+
+      // Scrolling up a little brings verse 1 out from under the header without
+      // it crossing the viewport's edge, so the observer has nothing to say.
+      place(verseOne, 40, 90);
+      place(verseTwo, 100, 160);
+      act(() => {
+        window.dispatchEvent(new Event("scroll"));
+      });
+      await vi.waitFor(() =>
+        expect(fixture.readingState.visibleVerseRange.value).toEqual({
+          first: 1,
+          last: 2,
+        })
+      );
+    });
+
     // Highlighting a verse re-parents its span into a run wrapper, so Preact
     // throws away the element the observer was watching and builds a new one.
     // The reader used to keep watching the detached element — which duly
@@ -6940,6 +7017,203 @@ describe("BibleReader", () => {
     expect(selectFootnote).toHaveBeenCalledWith(null);
   });
 
+  it("opens a footnote in a bottom sheet on a phone, and closes it from the sheet", () => {
+    const {
+      slot,
+      selectorState,
+      readingState,
+      selectedFootnote,
+      selectFootnote,
+      chapterData,
+    } = createFixture();
+
+    selectedFootnote.value = {
+      chapter: chapterData.value!,
+      verse: { type: "verse", number: 1, content: ["Text"] },
+      note: { noteId: 7, text: "Footnote text", caller: "+" },
+    };
+
+    act(() => {
+      render(
+        <BibleReader
+          currentSlot={slot}
+          selectorState={selectorState}
+          readingState={readingState}
+          state={createMobileState(selectorState)}
+        />,
+        container
+      );
+    });
+
+    const sheet = document.querySelector<HTMLElement>(
+      ".sb-footnote-dialog.sb-bottom-sheet"
+    );
+    expect(sheet).not.toBeNull();
+    expect(document.querySelector(".sb-dialog")).toBeNull();
+    expect(sheet?.getAttribute("aria-label")).toBe("Genesis 1:1");
+    expect(
+      sheet?.querySelector(".sb-bottom-sheet-title")?.textContent
+    ).toContain("Genesis 1:1");
+    expect(
+      sheet?.querySelector(".sb-bottom-sheet-body")?.textContent
+    ).toContain("Footnote text");
+
+    act(() => {
+      sheet
+        ?.querySelector<HTMLButtonElement>(".sb-bottom-sheet-close")
+        ?.click();
+    });
+
+    expect(selectFootnote).toHaveBeenCalledWith(null);
+  });
+
+  describe("closing the phone footnote sheet", () => {
+    function renderSheetWithFootnote() {
+      const fixture = createFixture();
+      fixture.selectedFootnote.value = {
+        chapter: fixture.chapterData.value!,
+        verse: { type: "verse", number: 1, content: ["Text"] },
+        note: fixture.chapterData.value!.chapter.footnotes[0]!,
+      };
+      act(() => {
+        render(
+          <BibleReader
+            currentSlot={fixture.slot}
+            selectorState={fixture.selectorState}
+            readingState={fixture.readingState}
+            state={createMobileState(fixture.selectorState)}
+          />,
+          container
+        );
+      });
+      const sheet = () =>
+        document.querySelector<HTMLElement>(
+          ".sb-footnote-dialog.sb-bottom-sheet"
+        );
+      // The stylesheet sets this outside reduced motion; tests don't load it.
+      sheet()!.style.setProperty("--sb-bottom-sheet-exit-duration", "200ms");
+      const startClosing = () =>
+        act(() => {
+          sheet()!
+            .querySelector<HTMLButtonElement>(".sb-bottom-sheet-close")!
+            .click();
+        });
+      const finishSliding = () =>
+        act(() => {
+          const slid = new Event("transitionend", { bubbles: true });
+          Object.defineProperty(slid, "propertyName", { value: "transform" });
+          sheet()!.dispatchEvent(slid);
+        });
+      const tapMarker = () =>
+        act(() => {
+          container
+            .querySelector<HTMLButtonElement>(
+              '.sb-inline-footnote-button[aria-label="Open footnote 7"]'
+            )!
+            .click();
+        });
+      return { ...fixture, sheet, startClosing, finishSliding, tapMarker };
+    }
+
+    it("clears the footnote once the sheet has slid out", () => {
+      const { selectFootnote, startClosing, finishSliding } =
+        renderSheetWithFootnote();
+
+      startClosing();
+      expect(selectFootnote).not.toHaveBeenCalledWith(null);
+
+      finishSliding();
+      expect(selectFootnote).toHaveBeenCalledWith(null);
+    });
+
+    it("keeps a footnote opened while the previous one slides out", () => {
+      const {
+        selectedFootnote,
+        selectFootnote,
+        chapterData,
+        sheet,
+        startClosing,
+        finishSliding,
+        tapMarker,
+      } = renderSheetWithFootnote();
+
+      startClosing();
+      // The chapter stays tappable during the slide: open another footnote.
+      tapMarker();
+      act(() => {
+        selectedFootnote.value = {
+          chapter: chapterData.value!,
+          verse: { type: "verse", number: 2, content: ["More"] },
+          note: { noteId: 8, text: "Second footnote", caller: "+" },
+        };
+      });
+      finishSliding();
+
+      expect(selectFootnote).not.toHaveBeenCalledWith(null);
+      expect(sheet()?.textContent).toContain("Second footnote");
+    });
+
+    it("keeps the footnote open when its own marker is tapped again during the slide", () => {
+      const { selectFootnote, sheet, startClosing, finishSliding, tapMarker } =
+        renderSheetWithFootnote();
+
+      startClosing();
+      // The same note is selected again, so the footnote itself doesn't change.
+      tapMarker();
+      finishSliding();
+
+      expect(selectFootnote).toHaveBeenLastCalledWith(7);
+      expect(selectFootnote).not.toHaveBeenCalledWith(null);
+      expect(sheet()?.textContent).toContain("Footnote text");
+    });
+
+    it("closes a footnote opened from its marker when the sheet has no slide", () => {
+      const { selectFootnote, sheet, tapMarker } = renderSheetWithFootnote();
+      sheet()!.style.removeProperty("--sb-bottom-sheet-exit-duration");
+
+      tapMarker();
+      act(() => {
+        sheet()!
+          .querySelector<HTMLButtonElement>(".sb-bottom-sheet-close")!
+          .click();
+      });
+
+      expect(selectFootnote).toHaveBeenLastCalledWith(null);
+    });
+
+    it("forgets a slide cut short when the sheet goes away", () => {
+      const {
+        selectedFootnote,
+        selectFootnote,
+        chapterData,
+        sheet,
+        startClosing,
+        tapMarker,
+      } = renderSheetWithFootnote();
+      const footnote = selectedFootnote.value;
+
+      // The sheet goes away mid-slide, after a tap, so its slide never ends.
+      startClosing();
+      tapMarker();
+      act(() => {
+        selectedFootnote.value = null;
+      });
+      expect(sheet()).toBeNull();
+
+      // Opened again, with no slide this time, its ✕ still closes it.
+      act(() => {
+        selectedFootnote.value = { ...footnote!, chapter: chapterData.value! };
+      });
+      act(() => {
+        sheet()!
+          .querySelector<HTMLButtonElement>(".sb-bottom-sheet-close")!
+          .click();
+      });
+
+      expect(selectFootnote).toHaveBeenLastCalledWith(null);
+    });
+  });
+
   function renderOpenFootnote(
     change: (fixture: ReaderFixture) => void = () => {}
   ) {
@@ -7177,6 +7451,62 @@ describe("BibleReader", () => {
       expect(bookmarkButton()!.getAttribute("aria-label")).toBe(
         "Bookmark this chapter"
       );
+    });
+
+    /**
+     * Paths in `root` drawn dashed, wherever the dash pattern was set. Each
+     * must carry its own `pathLength`: the dash sizes are fractions of it, and
+     * browsers ignore `pathLength` anywhere but the path, which would leave
+     * half-pixel dashes that read as a faint solid line.
+     */
+    const dashedPaths = (root: Element) => {
+      const dashed = Array.from(root.querySelectorAll("path")).filter(
+        (path) =>
+          (path.getAttribute("stroke-dasharray") ??
+            path.closest("svg")!.getAttribute("stroke-dasharray")) !== null
+      );
+      for (const path of dashed) {
+        expect(path.getAttribute("pathLength")).not.toBeNull();
+      }
+      return dashed;
+    };
+
+    // A solid empty outline looked just like a white bookmark in the light
+    // theme (and a black one in the dark theme): both are a pale ribbon with
+    // a thin edge.
+    it("dashes the bookmark outline only while nothing is bookmarked here", () => {
+      renderHeader(createMobileState());
+      expect(dashedPaths(bookmarkButton()!)).toHaveLength(1);
+
+      const bookmarked = createMobileState();
+      (bookmarked.bookmarks.getBookmarksForLocation as Mock).mockReturnValue([
+        {
+          id: "bm-1",
+          name: "Reading plan",
+          colorId: "white",
+          translationId: "BSB",
+          bookId: "GEN",
+          chapterNumber: 1,
+          createdAt: 1000,
+          updatedAt: 1000,
+        },
+      ]);
+      renderHeader(bookmarked);
+      expect(
+        bookmarkButton()!.querySelector("[data-bookmark-color='white']")
+      ).not.toBeNull();
+      expect(dashedPaths(bookmarkButton()!)).toHaveLength(0);
+    });
+
+    it("dashes the save star only while the chapter is unsaved, to match", () => {
+      renderHeader(createMobileState());
+      expect(dashedPaths(saveButton()!)).toHaveLength(1);
+
+      const saved = createMobileState();
+      (saved.saves.isLocationSaved as Mock).mockReturnValue(true);
+      (saved.saves.getSaveForLocation as Mock).mockReturnValue({ id: "s1" });
+      renderHeader(saved);
+      expect(dashedPaths(saveButton()!)).toHaveLength(0);
     });
 
     // The two header clusters are built separately, and they had drifted:
@@ -8059,7 +8389,7 @@ describe("BibleReader — compact embed header", () => {
     expect(container.querySelector(".sb-highlight")).toBeNull();
   });
 
-  it("hides Discover in an embed and still shows it outside one", () => {
+  it("shows the compact Discover panel only beside a full-size reader, never on a phone or in an embed", () => {
     const { slot, selectorState, readingState } = createFixture();
     (
       readingState.discoveredCrossReferences as Signal<
@@ -8089,14 +8419,14 @@ describe("BibleReader — compact embed header", () => {
       sharedChat: null,
     };
 
-    const withDiscover = (embedded: boolean) => {
+    const withDiscover = (embedded: boolean, compact = true) => {
       const base = createMobileState();
       return {
         ...base,
         app: {
           ...base.app,
           isMinimalEmbed: signal(embedded),
-          isCompactReader: signal(true),
+          isCompactReader: signal(compact),
         },
         discover: {
           scrollToVerse: signal(null),
@@ -8112,7 +8442,7 @@ describe("BibleReader — compact embed header", () => {
           currentSlot={slot}
           selectorState={selectorState}
           readingState={readingState}
-          state={withDiscover(false)}
+          state={withDiscover(false, false)}
         />,
         container
       );
@@ -8121,6 +8451,20 @@ describe("BibleReader — compact embed header", () => {
       container.querySelector(".sb-discover-content-panel")
     ).not.toBeNull();
     expect(container.textContent).toContain("Discover");
+
+    // A phone: the panel would only sit below the text, out of sight.
+    act(() => {
+      render(
+        <BibleReader
+          currentSlot={slot}
+          selectorState={selectorState}
+          readingState={readingState}
+          state={withDiscover(false)}
+        />,
+        container
+      );
+    });
+    expect(container.querySelector(".sb-discover-content-panel")).toBeNull();
 
     act(() => {
       render(
@@ -9272,7 +9616,7 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
           second.readingState
         );
 
-        // Once open, it shows in the same footnote box as the tab's own.
+        // Once open, it shows in the same footnote sheet as the tab's own.
         const chapter = second.chapterData.value!;
         act(() => {
           second.selectedFootnote.value = {
@@ -9282,10 +9626,12 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
           };
         });
         expect(
-          document.querySelector(".sb-footnote-dialog .sb-dialog-body")
+          document.querySelector(".sb-footnote-dialog .sb-bottom-sheet-body")
             ?.textContent
         ).toContain("Footnote text");
-        click(document.querySelector(".sb-footnote-dialog .sb-dialog-close"));
+        click(
+          document.querySelector(".sb-footnote-dialog .sb-bottom-sheet-close")
+        );
         expect(second.readingState.selectFootnote).toHaveBeenCalledWith(null);
       });
 
@@ -9333,11 +9679,66 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
           };
         });
         expect(
-          document.querySelector(".sb-footnote-dialog .sb-dialog-body")
+          document.querySelector(".sb-footnote-dialog .sb-bottom-sheet-body")
             ?.textContent
         ).toContain("Footnote text");
-        click(document.querySelector(".sb-footnote-dialog .sb-dialog-close"));
+        click(
+          document.querySelector(".sb-footnote-dialog .sb-bottom-sheet-close")
+        );
         expect(third.readingState.selectFootnote).toHaveBeenCalledWith(null);
+      });
+
+      it("swaps to a footnote tapped in the second passage while the tab's own slides out", async () => {
+        // Both passages are verse 1, which has a footnote.
+        const second = createFixture();
+        const playing = renderStep(
+          [
+            {
+              ...COMPARE,
+              compare: { ref: { bookId: "GEN", chapter: 1, verse: 1 } },
+            },
+          ],
+          { compact: true, compareReadingState: second.readingState }
+        );
+        await act(async () => {
+          await playing.jumpTo(0);
+        });
+        const own = stepTab.readingState as BibleReadingState & {
+          selectFootnote: Mock;
+          selectedFootnote: Signal<SelectedFootnote | null>;
+        };
+        act(() => {
+          own.selectedFootnote.value = {
+            note: { noteId: 7, text: "Own footnote", caller: "+" },
+            verse: null,
+            chapter: own.chapterData.value!,
+          };
+        });
+        const sheet = () =>
+          document.querySelector<HTMLElement>(
+            ".sb-footnote-dialog.sb-bottom-sheet"
+          )!;
+        sheet().style.setProperty("--sb-bottom-sheet-exit-duration", "200ms");
+
+        click(sheet().querySelector(".sb-bottom-sheet-close"));
+        click(secondColumn().querySelector(".sb-inline-footnote-button"));
+        act(() => {
+          second.selectedFootnote.value = {
+            note: second.chapterData.value!.chapter.footnotes[0]!,
+            verse: null,
+            chapter: second.chapterData.value!,
+          };
+        });
+        act(() => {
+          const slid = new Event("transitionend", { bubbles: true });
+          Object.defineProperty(slid, "propertyName", { value: "transform" });
+          sheet().dispatchEvent(slid);
+        });
+
+        expect(own.selectFootnote).toHaveBeenCalledWith(null);
+        expect(second.readingState.selectFootnote).not.toHaveBeenCalledWith(
+          null
+        );
       });
 
       it("lays out a footnote from its second passage in that passage's direction", async () => {

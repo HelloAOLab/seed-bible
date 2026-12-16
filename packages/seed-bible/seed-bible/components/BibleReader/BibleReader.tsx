@@ -125,6 +125,7 @@ import {
 import {
   findScrollContainer,
   measureReaderViewport,
+  measureVisibleReaderBounds,
   type ReaderViewport,
 } from "./readerViewport";
 import {
@@ -132,6 +133,7 @@ import {
   PlaylistReaderHint,
 } from "../PlaylistEditor/PlaylistEditorWorkspace";
 import { Dialog } from "../Dialog/Dialog";
+import { BottomSheet } from "../BottomSheet/BottomSheet";
 import { Button } from "../Button/Button";
 import { IconButton } from "../IconButton/IconButton";
 
@@ -164,7 +166,7 @@ function ReaderSaveButton(props: ReaderChapterActionProps) {
       className={`sb-bible-reader-save-button${
         isSaved ? " sb-bible-reader-save-button-saved" : ""
       }`}
-      icon={<SaveStarIcon isSaved={isSaved} />}
+      icon={<SaveStarIcon isSaved={isSaved} dashedWhenEmpty />}
       label={saveChapterLabel(t, isSaved)}
       onClick={() => {
         if (!canSave || !translationId || !bookId || !chapterNumber) {
@@ -249,7 +251,8 @@ function OfflineFallbackSwitch(props: {
 
 /**
  * Opens the bookmark modal for the chapter in the reader. The icon shows what
- * is already here: an outline for nothing, the bookmark's own color for one,
+ * is already here: a dashed outline for nothing (a solid one would pass for a
+ * white bookmark), the bookmark's own color for one,
  * and a fan of colors for several — only bookmarks in this translation count.
  */
 function ReaderBookmarkButton(props: ReaderChapterActionProps) {
@@ -268,7 +271,7 @@ function ReaderBookmarkButton(props: ReaderChapterActionProps) {
       className={`sb-bible-reader-bookmark-button${
         bookmarksHere.length > 0 ? " sb-bible-reader-bookmark-button-set" : ""
       }`}
-      icon={<BookmarkStackIcon bookmarks={bookmarksHere} />}
+      icon={<BookmarkStackIcon bookmarks={bookmarksHere} dashedWhenEmpty />}
       label={label}
       onClick={() => {
         if (!translationId || !bookId || !chapterNumber) {
@@ -289,13 +292,10 @@ interface ChapterNotesButtonProps {
 
 /**
  * Shows the note count for the chapter currently in view; hidden entirely
- * when the chapter has no annotations. Jumps to (scrolls to and highlights)
- * the earliest annotated verse's group in the compact discover panel, which
- * is always visible inline below the scripture text on mobile — see
- * `AnnotationsSection`'s `scrollToVerse` consumer. Falls back to opening the
- * full Discover pane when none of the chapter's annotations target a
- * specific verse (whole-chapter annotations only), since there's nothing for
- * the compact panel to scroll to in that case.
+ * when the chapter has no annotations. Opens the full-screen Discover pane
+ * scrolled to (and highlighting) the earliest annotated verse's group — see
+ * `AnnotationsSection`'s `scrollToVerse` consumer — or just opens it when
+ * none of the chapter's annotations target a specific verse.
  */
 function ChapterNotesButton(props: ChapterNotesButtonProps) {
   const { state, bookId, chapterNumber } = props;
@@ -344,15 +344,6 @@ function ChapterNotesButton(props: ChapterNotesButtonProps) {
             state.annotations.runAfterLeavingAnnotationEditor(() => {
               state.app.openDiscover();
             });
-            return;
-          }
-          if (state.settings.settings.value.discoveredContent.showContent) {
-            // Inline panel: no view change, so no note is at risk.
-            state.discover.scrollToVerse.value = {
-              bookId,
-              chapterNumber,
-              verseNumber: firstAnnotatedVerse,
-            };
             return;
           }
           // Don't yank Discover off an unsaved note — ask first, then show
@@ -896,7 +887,9 @@ function renderInlineContent(
     }
     return (
       <span key={index} className="sb-inline-footnote">
-        {"\u00A0"}
+        {/* A word joiner: no visible gap, but the marker can't wrap away
+            from the word it annotates. */}
+        {"\u2060"}
         <FootnoteButton noteId={part.noteId} onOpen={onOpenFootnote} />
       </span>
     );
@@ -2305,6 +2298,13 @@ interface ChapterContentProps {
    * embed so the page does not show highlights the visitor does not have.
    */
   hideHighlights?: boolean;
+  /**
+   * Leave out the reader's saved highlights while the page is still the
+   * server's. They come from the device or the account, which the server
+   * never sees, so drawing them during hydration would put them on elements
+   * the server rendered without them, where Preact doesn't add them.
+   */
+  hideSavedHighlights?: boolean;
 }
 
 /**
@@ -2507,6 +2507,7 @@ function ChapterContent(props: ChapterContentProps) {
     prefersReducedMotionValue,
     highlightAuthors,
     hideHighlights = false,
+    hideSavedHighlights = false,
     selectedVerseEl,
   } = props;
 
@@ -3020,8 +3021,12 @@ function ChapterContent(props: ChapterContentProps) {
     : "";
 
   // What this reader can see, reported as it scrolls. An IntersectionObserver
-  // rather than a scroll listener: it only wakes when a verse crosses the edge
-  // of the viewport, so a scroll doesn't measure every verse on every frame.
+  // finds the verses near the screen, so a scroll never measures the whole
+  // chapter. Of those, only the ones clear of the header floating over the
+  // top and the toolbar over the bottom count: a verse hidden under either
+  // isn't being read, and someone following this reader is sent to the first
+  // verse reported here. That edge moves without crossing the viewport's, so
+  // a scroll re-checks just the near-screen verses, once a frame.
   // Re-armed per chapter, because the verse elements are replaced wholesale.
   //
   // Which verses are on screen is tracked per element rather than per verse
@@ -3045,15 +3050,40 @@ function ChapterContent(props: ChapterContentProps) {
 
     const visible = new Map<Element, number>();
     const observed = new Set<Element>();
+    const scroller = findScrollContainer(content);
     const report = () => {
-      let first = Infinity;
-      let last = -Infinity;
-      for (const verseNumber of visible.values()) {
-        if (verseNumber < first) first = verseNumber;
-        if (verseNumber > last) last = verseNumber;
-      }
-      onVisibleVersesChange(first === Infinity ? null : { first, last });
+      const bounds = measureVisibleReaderBounds(content, scroller, {
+        toToolbar: true,
+      });
+      const range = (uncovered: boolean) => {
+        let first = Infinity;
+        let last = -Infinity;
+        for (const [el, verseNumber] of visible) {
+          if (uncovered) {
+            const rect = el.getBoundingClientRect();
+            if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) {
+              continue;
+            }
+          }
+          if (verseNumber < first) first = verseNumber;
+          if (verseNumber > last) last = verseNumber;
+        }
+        return first === Infinity ? null : { first, last };
+      };
+      // Header and toolbar covering every verse still on screen (a very short
+      // window) would otherwise read as nothing in view at all.
+      onVisibleVersesChange(range(true) ?? range(false));
     };
+    let reportFrame = 0;
+    const onScroll = () => {
+      if (reportFrame) return;
+      reportFrame = requestAnimationFrame(() => {
+        reportFrame = 0;
+        report();
+      });
+    };
+    const scrollTarget: HTMLElement | Window = scroller ?? window;
+    scrollTarget.addEventListener("scroll", onScroll, { passive: true });
 
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -3097,6 +3127,8 @@ function ChapterContent(props: ChapterContentProps) {
     return () => {
       syncVersesRef.current = () => {};
       observer.disconnect();
+      scrollTarget.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(reportFrame);
       onVisibleVersesChange(null);
     };
   }, [chapterKey, onVisibleVersesChange]);
@@ -3401,7 +3433,7 @@ function ChapterContent(props: ChapterContentProps) {
         },
         selectedVerses.value,
         (noteId) => selectFootnote(noteId),
-        highlights.value.highlights,
+        hideSavedHighlights ? [] : highlights.value.highlights,
         decorations.value,
         chapterAnnotations,
         scriptureElements,
@@ -3492,6 +3524,29 @@ export function BibleReader(props: BibleReaderProps) {
     selectFootnote,
   } = readingState;
   const readerRootRef = useRef<HTMLDivElement>(null);
+  /**
+   * Set while the phone footnote sheet slides out, noting the passage whose
+   * footnote marker was last tapped meanwhile. The selected note alone can't
+   * say: tapping the same marker again selects the same note and changes
+   * nothing.
+   */
+  const footnoteSheetSlide = useRef<{
+    tappedIn: BibleReadingState | null;
+  } | null>(null);
+  // Forgets the slide if the sheet goes away mid-slide (the chapter changes,
+  // footnotes are turned off), since its `onClose` then never runs. Stable,
+  // so the sheet doesn't detach and reattach it on every render.
+  const setFootnoteSheetEl = useCallback((el: HTMLDivElement | null) => {
+    if (!el) footnoteSheetSlide.current = null;
+  }, []);
+  const selectFootnoteFromMarker = (
+    reading: BibleReadingState,
+    noteId: number | null
+  ) => {
+    if (footnoteSheetSlide.current)
+      footnoteSheetSlide.current.tappedIn = reading;
+    reading.selectFootnote(noteId);
+  };
   // Needed above for presence / highlight author labels; hooks must run before
   // any early return, so this stays with the other hooks at the top.
   const { t, language, isRtl } = useI18n();
@@ -3542,6 +3597,8 @@ export function BibleReader(props: BibleReaderProps) {
   const mobileHeaderHidden = !isMinimalEmbed && !!mobileChrome?.isScrolled;
   const isCompactReader =
     state?.app.isCompactReader?.value ?? state?.app.isMobile.value ?? false;
+  // Without app state there's no server render to hydrate onto.
+  const hideSavedHighlights = !(state?.app.hydrated?.value ?? true);
 
   // Where the other people in this session are (#1692). Only participants
   // reading the same chapter can be placed against verses on this page, and
@@ -4193,6 +4250,7 @@ export function BibleReader(props: BibleReaderProps) {
       scriptureElements,
       isMobile: isCompactReader,
       hideHighlights: isMinimalEmbed,
+      hideSavedHighlights,
       verseSelectionEffects:
         state?.settings.settings.value.verseSelectionEffects ?? "default",
       prefersReducedMotionValue,
@@ -4224,7 +4282,7 @@ export function BibleReader(props: BibleReaderProps) {
                   }}
                   selectFootnote={(noteId) => {
                     focus(readingState);
-                    selectFootnote(noteId);
+                    selectFootnoteFromMarker(readingState, noteId);
                   }}
                   selectVersesFromTextSelection={selectVersesFromTextSelection}
                   justConvertedSelectionRef={justConvertedSelectionRef}
@@ -4268,7 +4326,7 @@ export function BibleReader(props: BibleReaderProps) {
                     }}
                     selectFootnote={(noteId) => {
                       focus(beside);
-                      beside.selectFootnote(noteId);
+                      selectFootnoteFromMarker(beside, noteId);
                     }}
                     selectVersesFromTextSelection={() =>
                       selectVersesFromTextSelectionIn(beside)
@@ -4311,6 +4369,69 @@ export function BibleReader(props: BibleReaderProps) {
     for (const beside of compareReadingStates) {
       beside.selectFootnote(null);
     }
+  };
+  // The sheet reports it closed only once its slide-out ends, and the page
+  // takes taps meanwhile. A footnote tapped during the slide, even the one
+  // closing, is the user changing their mind, so it stays open; any other
+  // passage's is cleared, since only one shows.
+  const finishClosingFootnoteSheet = () => {
+    const tappedIn = footnoteSheetSlide.current?.tappedIn;
+    footnoteSheetSlide.current = null;
+    for (const reading of [readingState, ...compareReadingStates]) {
+      if (reading !== tappedIn) reading.selectFootnote(null);
+    }
+  };
+  // A sheet on a phone, a centered dialog otherwise.
+  const renderOpenFootnote = () => {
+    if (!scriptureElements.showFootnotes || !openFootnote) return null;
+    const { chapter, verse, note } = openFootnote;
+    const title = `${chapter.book.name} ${chapter.chapter.number}${
+      verse ? ":" + verse.number : ""
+    }`;
+    // Rendered outside the reader, so it brings the reader's text size.
+    const className = `sb-footnote-dialog ${readerFontSizeClass}`;
+    const closeLabel = t("close-footnote", { defaultValue: "Close footnote" });
+    // From the passage it belongs to, which in a compare step can be the
+    // second one, in another translation.
+    const body = (
+      <div dir={chapter.translation.textDirection ?? "auto"}>
+        <VerseReferenceText
+          text={note.text}
+          books={translationBooks.value?.books}
+          onReferenceClick={(ref) => {
+            closeFootnote();
+            void state?.app.openVerseReference(ref);
+          }}
+        />
+      </div>
+    );
+    if (!isCompactReader) {
+      return (
+        <Dialog
+          className={className}
+          title={title}
+          closeLabel={closeLabel}
+          onClose={closeFootnote}
+        >
+          {body}
+        </Dialog>
+      );
+    }
+    return (
+      <BottomSheet
+        className={className}
+        label={title}
+        title={title}
+        closeLabel={closeLabel}
+        sheetRef={setFootnoteSheetEl}
+        onCloseStart={() => {
+          footnoteSheetSlide.current = { tappedIn: null };
+        }}
+        onClose={finishClosingFootnoteSheet}
+      >
+        {body}
+      </BottomSheet>
+    );
   };
 
   const renderMainContent = () =>
@@ -4500,9 +4621,12 @@ export function BibleReader(props: BibleReaderProps) {
                 decorations={decorations}
                 annotations={state?.annotations}
                 hideHighlights={isMinimalEmbed}
+                hideSavedHighlights={hideSavedHighlights}
                 friends={state?.friends}
                 selectVerse={selectVerse}
-                selectFootnote={selectFootnote}
+                selectFootnote={(noteId) =>
+                  selectFootnoteFromMarker(readingState, noteId)
+                }
                 scriptureElements={scriptureElements}
                 onAnnotationVerseClick={handleAnnotationVerseClick}
                 isMobile={isCompactReader}
@@ -4559,10 +4683,11 @@ export function BibleReader(props: BibleReaderProps) {
   // ) : null;
   // Discover follows the passage being read, so a playlist step that fills
   // the reader with something else (a note, question, video or link) leaves
-  // it out.
+  // it out. A phone has no room beside the text, and below it the panel is
+  // out of sight, so there Discover is only the full-screen pane.
   const extraContent =
     state &&
-    !isMinimalEmbed &&
+    !isCompactReader &&
     !stepPage &&
     !state.app.isDiscoverOpen.value &&
     state.settings.settings.value.discoveredContent.showContent ? (
@@ -5016,34 +5141,7 @@ export function BibleReader(props: BibleReaderProps) {
         </Fragment>
       )}
 
-      {scriptureElements.showFootnotes && openFootnote && (
-        <Dialog
-          // Rendered outside the reader, so it brings the reader's text size.
-          className={`sb-footnote-dialog ${readerFontSizeClass}`}
-          title={
-            <>
-              {openFootnote.chapter.book.name}{" "}
-              {openFootnote.chapter.chapter.number}
-              {openFootnote.verse ? ":" + openFootnote.verse.number : ""}
-            </>
-          }
-          closeLabel={t("close-footnote", { defaultValue: "Close footnote" })}
-          onClose={closeFootnote}
-        >
-          {/* From the passage it belongs to, which in a compare step can be
-              the second one, in another translation. */}
-          <div dir={openFootnote.chapter.translation.textDirection ?? "auto"}>
-            <VerseReferenceText
-              text={openFootnote.note.text}
-              books={translationBooks.value?.books}
-              onReferenceClick={(ref) => {
-                closeFootnote();
-                void state?.app.openVerseReference(ref);
-              }}
-            />
-          </div>
-        </Dialog>
-      )}
+      {renderOpenFootnote()}
     </div>
   );
 }

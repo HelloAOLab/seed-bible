@@ -54,7 +54,9 @@ import {
   parseCustomization,
   withoutEmptyAboutParts,
   type BrandAbout,
+  getCustomizationLogoUrl,
 } from "./customizationModel";
+import type { TodayLayout } from "./todayLayout";
 
 export * from "./customizationModel";
 
@@ -255,6 +257,9 @@ function withFileUrls(
     logoUrl: customization.logoUrl
       ? map(customization.logoUrl)
       : customization.logoUrl,
+    variants: customization.variants.map((variant) =>
+      variant.logoUrl ? { ...variant, logoUrl: map(variant.logoUrl) } : variant
+    ),
     ...(customization.icons
       ? {
           icons: Object.fromEntries(
@@ -419,6 +424,23 @@ export interface CustomizationsManager {
    * the viewer's own personal light/dark theme happens to be.
    */
   activeResolvedTheme: ReadonlySignal<BibleTheme | null>;
+  /**
+   * The active customization's logo for the theme on screen: `activeVariant`'s
+   * own logo, else the customization's default one. Null when nothing is
+   * active or neither is set.
+   */
+  activeLogoUrl: ReadonlySignal<string | null>;
+  /**
+   * The active customization's logo for each device color scheme, whatever
+   * the viewer has picked: the logo of its default Light theme and of its
+   * default Dark theme (falling back the way `activeVariant` does for a
+   * viewer who hasn't picked one). Used for the favicon, which the browser
+   * chooses by the device's scheme. Null when nothing is active.
+   */
+  activeSchemeLogoUrls: ReadonlySignal<{
+    light: string | null;
+    dark: string | null;
+  } | null>;
   /** Resolves a variant's `baseTheme` id to the actual preset, falling back to the viewer's current preset if the id is unrecognized (e.g. a preset was removed). */
   resolveVariantBaseTheme: (variant: CustomizationThemeVariant) => BibleTheme;
   /**
@@ -468,6 +490,14 @@ export interface CustomizationsManager {
   /** True once the initial `?customization=` load has settled — see above. */
   initialCustomizationLoadSettled: ReadonlySignal<boolean>;
   /**
+   * True while `activeCustomization` may still change into the link's real
+   * branding: the `?customization=` record is being fetched, or a copy that
+   * another build put in the page (which may lack newer fields) is being
+   * checked against the record. False while an editor draft is open, since
+   * the draft is what's shown then.
+   */
+  activeCustomizationPending: ReadonlySignal<boolean>;
+  /**
    * Builds a seed of the initial `?customization=...` load for the client to
    * reuse instead of re-fetching — see `InitialCustomizationSeed`. Called by
    * `entry-ssr.tsx` after rendering settles; null when there was no
@@ -514,8 +544,13 @@ export interface CustomizationsManager {
   saveEditingCustomization: () => Promise<void>;
   /** Rejects, keeping the customization, if it or one of its sensitive proxies can't be erased. */
   remove: (id: string) => Promise<void>;
-  /** Uploads the file, stages the resulting URL onto the open draft, and immediately persists it (unlike every other draft field, which auto-saves only after a short debounce). */
-  uploadLogo: (file: File) => Promise<void>;
+  /**
+   * Uploads the file as the draft's default logo, or given a `variantId` as
+   * that theme's own logo, and immediately persists the draft (unlike every
+   * other draft field, which auto-saves only after a short debounce). Does
+   * nothing if that theme was deleted while the file uploaded.
+   */
+  uploadLogo: (file: File, variantId?: string) => Promise<void>;
   /**
    * Uploads an SVG as one of the draft's custom icons and immediately
    * persists the draft, like `uploadLogo`. Throws, without uploading, when
@@ -549,14 +584,16 @@ export interface CustomizationsManager {
    * `parseWebsiteUrl` and an email from `parseEmailAddress`.
    */
   updateEditingAbout: (changes: Partial<BrandAbout>) => void;
+  /** Replaces the draft's Today screen layout; build it with the helpers in `todayLayout.ts`. */
+  updateEditingTodayLayout: (layout: TodayLayout) => void;
   /**
    * Points the open draft at a content library record (or at none), and
    * saves it right away: the library already exists by then, so the pointer
    * can't wait for the auto-save debounce.
    */
   setEditingContentRecordName: (recordName: string | null) => Promise<void>;
-  /** Clears the draft's logo and immediately persists it (unlike every other draft field, which auto-saves only after a short debounce). No-op with no open draft. */
-  removeEditingLogo: () => Promise<void>;
+  /** Clears the draft's default logo, or given a `variantId` that theme's own logo (so it goes back to the default one), and immediately persists it (unlike every other draft field, which auto-saves only after a short debounce). No-op with no open draft. */
+  removeEditingLogo: (variantId?: string) => Promise<void>;
   /** Adds a new variant to the draft, based on the viewer's current preset (no overrides of its own yet). */
   addEditingVariant: () => CustomizationThemeVariant | null;
   renameEditingVariant: (variantId: string, name: string) => void;
@@ -727,6 +764,9 @@ export interface InitialCustomizationSeed {
   customization: SeedBibleCustomization | null;
 }
 
+/** How long a branding link's download is waited on before Today stops waiting. */
+const LINKED_CUSTOMIZATION_WAIT_MS = 5000;
+
 export function createCustomizationsManager(
   os: CasualOSManager,
   login: LoginManager,
@@ -772,6 +812,25 @@ export function createCustomizationsManager(
   const linkedCustomizationLocator = signal<string | null>(null);
 
   const initialCustomizationLoadSettled = signal<boolean>(false);
+  const linkedCustomizationLoading = signal<boolean>(false);
+  const loadLinkedCustomization = (locator: string): Promise<void> => {
+    linkedCustomizationLoading.value = true;
+    // A stalled download mustn't hold Today empty for good: past this it
+    // shows the default sections, and the branding still applies if it
+    // arrives. Not during SSR, which has its own limit and must match the
+    // client's first render if it gives up.
+    const giveUp = import.meta.env.SSR
+      ? null
+      : setTimeout(() => {
+          linkedCustomizationLoading.value = false;
+        }, LINKED_CUSTOMIZATION_WAIT_MS);
+    return loadByLocator(locator).finally(() => {
+      if (giveUp !== null) {
+        clearTimeout(giveUp);
+      }
+      linkedCustomizationLoading.value = false;
+    });
+  };
   let resolveInitialCustomizationLoadPromise: () => void = () => {};
   const initialCustomizationLoadPromise = new Promise<void>((resolve) => {
     resolveInitialCustomizationLoadPromise = resolve;
@@ -924,7 +983,7 @@ export function createCustomizationsManager(
       initialCustomizationLoadCompleted = true;
       settleInitialCustomizationLoad();
       if (revalidateInitialCustomizationSeed) {
-        void loadByLocator(initialLocator);
+        void loadLinkedCustomization(initialLocator);
       }
     } else {
       if (seedForLocator) {
@@ -933,7 +992,7 @@ export function createCustomizationsManager(
           initialLocator
         );
       }
-      void loadByLocator(initialLocator).then(() => {
+      void loadLinkedCustomization(initialLocator).then(() => {
         initialCustomizationLoadCompleted = true;
         settleInitialCustomizationLoad();
       });
@@ -993,6 +1052,10 @@ export function createCustomizationsManager(
   // blocked by whatever happened to be loaded from the URL.
   const activeCustomization = computed<SeedBibleCustomization | null>(
     () => editingCustomization.value ?? linkedCustomization.value
+  );
+  const activeCustomizationPending = computed(
+    () =>
+      editingCustomization.value === null && linkedCustomizationLoading.value
   );
 
   const activeCustomizationLocator = computed<string | null>(() => {
@@ -1265,6 +1328,26 @@ export function createCustomizationsManager(
       return null;
     }
     return resolveEditingVariantTheme(variant);
+  });
+
+  const activeLogoUrl = computed<string | null>(() => {
+    const customization = activeCustomization.value;
+    return customization
+      ? getCustomizationLogoUrl(customization, activeVariant.value)
+      : null;
+  });
+
+  const activeSchemeLogoUrls = computed(() => {
+    const customization = activeCustomization.value;
+    if (!customization) {
+      return null;
+    }
+    const logoFor = (schemeThemeId: string) =>
+      getCustomizationLogoUrl(
+        customization,
+        resolveDefaultVariant(customization, schemeThemeId)
+      );
+    return { light: logoFor(LIGHT_THEME.id), dark: logoFor(DARK_THEME.id) };
   });
 
   /**
@@ -1729,6 +1812,19 @@ export function createCustomizationsManager(
     editingCustomization.value = {
       ...rest,
       ...(about ? { about } : {}),
+      updatedAt: Date.now(),
+    };
+    scheduleAutoSave();
+  };
+
+  const updateEditingTodayLayout = (layout: TodayLayout): void => {
+    const current = editingCustomization.value;
+    if (!current) {
+      return;
+    }
+    editingCustomization.value = {
+      ...current,
+      todayLayout: layout,
       updatedAt: Date.now(),
     };
     scheduleAutoSave();
@@ -2243,29 +2339,45 @@ export function createCustomizationsManager(
     return { draft, url: result.url };
   };
 
-  const uploadLogo = async (file: File): Promise<void> => {
+  /** `draft` with its default logo, or `variantId`'s, set to `url`. Null when there's no such theme. */
+  const withLogo = (
+    draft: SeedBibleCustomization,
+    variantId: string | undefined,
+    url: string | null
+  ): SeedBibleCustomization | null => {
+    const now = Date.now();
+    if (!variantId) {
+      return { ...draft, logoUrl: url, updatedAt: now };
+    }
+    if (!draft.variants.some((v) => v.id === variantId)) {
+      return null;
+    }
+    return {
+      ...draft,
+      variants: draft.variants.map((v) =>
+        v.id === variantId ? { ...v, logoUrl: url, updatedAt: now } : v
+      ),
+      updatedAt: now,
+    };
+  };
+
+  const uploadLogo = async (file: File, variantId?: string): Promise<void> => {
     const uploaded = await uploadCustomizationFile(file, file.type, "logo");
-    if (!uploaded) {
+    const next = uploaded && withLogo(uploaded.draft, variantId, uploaded.url);
+    if (!next) {
       return;
     }
-    editingCustomization.value = {
-      ...uploaded.draft,
-      logoUrl: uploaded.url,
-      updatedAt: Date.now(),
-    };
+    editingCustomization.value = next;
     await saveEditingCustomization();
   };
 
-  const removeEditingLogo = async (): Promise<void> => {
+  const removeEditingLogo = async (variantId?: string): Promise<void> => {
     const current = editingCustomization.value;
-    if (!current) {
+    const next = current && withLogo(current, variantId, null);
+    if (!next) {
       return;
     }
-    editingCustomization.value = {
-      ...current,
-      logoUrl: null,
-      updatedAt: Date.now(),
-    };
+    editingCustomization.value = next;
     await saveEditingCustomization();
   };
 
@@ -2796,12 +2908,14 @@ export function createCustomizationsManager(
       }
       const intoStudio = studioId;
 
-      const fileUrls = [
+      // A Set: a theme can reuse the default logo's file.
+      const fileUrls = new Set([
         ...(existing.logoUrl ? [existing.logoUrl] : []),
+        ...existing.variants.flatMap((v) => (v.logoUrl ? [v.logoUrl] : [])),
         ...Object.values(existing.icons ?? {}),
-      ];
+      ]);
       await Promise.all(
-        fileUrls.map(async (url) => {
+        [...fileUrls].map(async (url) => {
           copiedFileUrls.set(
             url,
             await copyFileToStudio(url, userId, intoStudio)
@@ -2953,6 +3067,8 @@ export function createCustomizationsManager(
     activeThemeOverrides,
     activeHighlightOverrides,
     activeResolvedTheme,
+    activeLogoUrl,
+    activeSchemeLogoUrls,
     resolveVariantBaseTheme,
     getPreviewVariant,
     resolveEditingVariantTheme,
@@ -2961,6 +3077,7 @@ export function createCustomizationsManager(
     linkedCustomization,
     initialCustomizationLoadPromise,
     initialCustomizationLoadSettled,
+    activeCustomizationPending,
     getInitialCustomizationSeed,
     editingCustomization,
     editingVariantId,
@@ -2983,6 +3100,7 @@ export function createCustomizationsManager(
     updateEditingDefaultTranslationId,
     updateEditingWebsiteUrl,
     updateEditingAbout,
+    updateEditingTodayLayout,
     setEditingContentRecordName,
     removeEditingLogo,
     addEditingVariant,

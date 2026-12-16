@@ -1253,6 +1253,13 @@
   min-width: 0;
 }
 
+/* Sized like the compact Discover panel's pills. */
+.sb-verse-toolbar-filters {
+  --sb-filter-pills-font-size: var(--sb-font-size-12);
+  flex: 0 0 100%;
+  min-width: 0;
+}
+
 /* No click-to-navigate here (unlike DiscoverPane's row, which jumps to the
    verse on click) — the row itself isn't a button, so the pointer cursor
    DiscoverPane's clickable row uses isn't appropriate. The edit/delete menu

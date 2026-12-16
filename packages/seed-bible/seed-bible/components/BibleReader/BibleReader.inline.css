@@ -233,24 +233,42 @@
 }
 
 .sb-inline-footnote-button {
-  margin-inline-end: 0.25rem;
+  position: relative;
+  /* Raised by offset rather than `vertical-align: super`, which would make
+     every line with a marker taller than the lines around it. */
+  top: -0.55em;
   border: none;
   background: transparent;
-  color: inherit;
+  color: var(--sb-primary-color);
   cursor: pointer;
-  width: 1.125rem;
-  height: 1.125rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--sb-radius-full);
   padding: 0;
-  vertical-align: super;
+  /* Hugs the word it marks; the end margin stands in for the space some
+     translations leave out after a footnote. */
+  margin-block: 0;
+  margin-inline: 0.05em 0.25em;
+  font-size: 0.7em;
+  line-height: 1;
+  vertical-align: baseline;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- sized to the marker, not a shared corner */
+  border-radius: 0.25em;
+}
+
+/* A larger tap target for fingers that doesn't push the text apart. It
+   stays off the word before the marker and the line above, where a tap
+   belongs to the verse, and grows down into the empty space under the
+   raised marker instead. */
+@media (pointer: coarse) {
+  .sb-inline-footnote-button::before {
+    content: "";
+    position: absolute;
+    inset-block: -0.2em -0.6em;
+    inset-inline: 0 -0.25em;
+  }
 }
 
 .sb-inline-footnote-button .material-symbols-outlined {
-  font-size: 0.8em;
-  line-height: 1;
+  font-size: 1em;
+  vertical-align: top;
 }
 
 .sb-inline-footnote-button:hover {
@@ -850,32 +868,44 @@
      dropping it mashes them together ("...had your fill.²Do not work..."). It
      has no bearing on the numbers-off case this fix is about: no number is
      rendered then, which is why the space is inserted in the markup instead
-     (see `needsVerseSpacing` in BibleReader.tsx). */
+     (see `needsVerseSpacing` in BibleReader.tsx).
+     The trailing gutter is also where a note's outline is drawn (see
+     `.sb-verse-number-annotated`), so it has to be wide enough to leave a
+     visible gap between that outline and the verse's first word. It's the
+     same with or without a note, so notes loading doesn't move the text. */
   margin-inline-start: 0.625em;
-  margin-inline-end: 0.3125em;
+  margin-inline-end: 0.55em;
   color: inherit;
   opacity: 0.7;
 }
 
-/* Notes load after the chapter is on screen, so this must not change how much
-   room the number takes: the 3px of border + padding on each side comes
-   straight back out of the margins, which keeps the lines from re-wrapping.
-   The margins can go negative at the smallest reader sizes; that lets the box
-   overlap its neighbours by under a pixel rather than push the text. */
+/* Notes load after the chapter is on screen, so the outline must not change
+   how much room the number takes, or lines would re-wrap under the reader.
+   It's drawn as an overlay that sits in the number's margins, and the number
+   keeps exactly the margins of a plain one (prose and poetry alike).
+   Clicks on the overlay reach the number, so the whole outline opens the
+   note.
+   2px out is the least that clears the tops of the digits. The 5px corners
+   are the selection flare's 3px corners grown by those 2px, so the two
+   curves stay parallel when a flare runs on a number with a note. */
 .sb-verse-number-annotated {
-  border: 1px solid var(--sb-verse-font-color);
-  /* stylelint-disable-next-line seed-bible/use-design-tokens -- reader box, sized in px on purpose (see above) */
-  border-radius: 4px;
-  padding: 2px;
-  margin-inline-start: calc(0.625em - 3px);
-  margin-inline-end: calc(0.3125em - 3px);
   cursor: pointer;
 }
 
-/* Poetry lines pull the number into the gutter with a more specific rule
-   (`.sb-verse-line .sb-verse-number`), which would otherwise win. */
-.sb-verse-line .sb-verse-number-annotated {
-  margin-inline-start: calc(-1.2em - 3px);
+.sb-verse-number-annotated::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 1px solid var(--sb-verse-font-color);
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- reader box, sized in px to match the px inset */
+  border-radius: 4px;
+}
+
+/* The focus ring is drawn around the number's own box, which the outline
+   sits 2px outside of; push it clear so the two don't draw over each
+   other. */
+.sb-verse-number-annotated:focus-visible {
+  outline-offset: 3px;
 }
 
 .sb-verse-annotation-icon {
@@ -1224,9 +1254,10 @@
     align-items: unset;
   }
 
-  /* The "discover-content-panel" quick tool is off for this tab: keep the
-     discover panel stacked below the scripture text (after the license
-     notice) instead of letting it sit beside it. */
+  /* The reader's `discoverContentPanelInline` is off (a saved setting,
+     until the Discover popup's "Show Discover beside the text" turns it back
+     on) or a compare step is showing: keep the discover panel stacked below
+     the scripture text (after the license notice) instead of beside it. */
   .sb-bible-reader-content.sb-bible-reader-content--discover-below {
     flex-direction: column;
     align-items: stretch;
@@ -1251,37 +1282,6 @@
   flex: 1 1 22.5rem;
   justify-self: flex-end;
   max-width: 22.5rem;
-}
-
-/* On mobile the panel is a plain block inside the swipe panel's own scroll
-   (not a flex child), so it otherwise sits flush against the screen edges
-   and the bottom of the reader. Side and bottom margins match the rest of
-   the mobile chrome. The top margin is much taller on purpose: the panel
-   follows the chapter, and a short gap leaves it in view while you're still
-   reading the last verses. A tall gap keeps it a deliberate scroll away.
-
-   `justify-self: flex-end` above (needed on desktop, to hug the end of the
-   `.sb-bible-reader-content` row) also applies to plain block boxes per the
-   CSS Box Alignment spec — it makes the box size to its fit-content width
-   (pulled wide by the `flex-basis: 22.5rem` it carries as a sizing hint,
-   even outside a flex container) and right-align within its container,
-   instead of stretching to fill it. On phones as narrow as 320-375px that
-   fit-content width is wider than the screen, so the box's left edge renders
-   off-screen; reset back to the normal stretch-to-fill behavior here. */
-.sb-bible-reader-mobile .sb-bible-reader-discover-panel {
-  margin: 20rem 1rem 2rem;
-  justify-self: auto;
-}
-
-/* Belt-and-suspenders alongside the `justify-self` reset above: without this,
-   `.sb-discover-content-panel`'s own `min-width: 18rem` (see
-   DiscoverContentPanel.css — a floor meant to keep it readable as a flex item
-   in the desktop side-by-side layout) can still leave it a few pixels wider
-   than its now-correctly-stretched mobile container. */
-.sb-bible-reader-mobile .sb-discover-content-panel {
-  box-sizing: border-box;
-  min-width: 0;
-  max-width: 100%;
 }
 
 .sb-bible-reader-main-content {

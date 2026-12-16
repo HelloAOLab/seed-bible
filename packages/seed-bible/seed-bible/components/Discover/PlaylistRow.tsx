@@ -198,7 +198,7 @@ export function openPlaylistShareModal(options: {
     id: `share-playlist-${playlist.recordName}-${playlist.id}`,
     modals,
     app,
-    url: playlists.getPlaylistUrl(playlist),
+    url: playlists.getPlaylistShareUrl(playlist),
     title:
       playlist.title ??
       i18n.t("untitled-playlist", { defaultValue: "Untitled playlist" }),

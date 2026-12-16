@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -234,6 +235,42 @@ describe("CustomizationsManager", () => {
     expect(manager.customizations.value[0]?.id).toBe("customization_good");
   });
 
+  it("load() keeps a theme's own logo", async () => {
+    listAllDataByMarkerMock.mockResolvedValue({
+      success: true,
+      items: [
+        {
+          address: "customization_logos",
+          data: {
+            id: "customization_logos",
+            name: "Two logos",
+            variants: [
+              {
+                id: "variant_a",
+                name: "Default",
+                themes: {},
+                logoUrl: "https://files.example.com/theme.png",
+                createdAt: 1,
+                updatedAt: 1,
+              },
+            ],
+            defaultVariantId: "variant_a",
+            logoUrl: "https://files.example.com/main.png",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      ],
+    });
+    const { manager } = createManager();
+
+    await manager.load();
+
+    expect(manager.customizations.value[0]?.variants[0]?.logoUrl).toBe(
+      "https://files.example.com/theme.png"
+    );
+  });
+
   it("load() skips a record persisted under the old flat-themes shape", async () => {
     listAllDataByMarkerMock.mockResolvedValue({
       success: true,
@@ -376,6 +413,12 @@ describe("CustomizationsManager", () => {
               email: "not an email",
               phone: "(555) 014-2290",
               address: "412 River Road",
+              officeHours: "x".repeat(201),
+              services: [
+                { name: "Sunday worship", time: "Sundays, 10:30 AM" },
+                { name: "No time" },
+                42,
+              ],
             },
             createdAt: 1,
             updatedAt: 1,
@@ -391,6 +434,7 @@ describe("CustomizationsManager", () => {
       links: [{ label: "Good", url: "https://example.org/" }],
       phone: "(555) 014-2290",
       address: "412 River Road",
+      services: [{ name: "Sunday worship", time: "Sundays, 10:30 AM" }],
     });
   });
 
@@ -2334,6 +2378,129 @@ describe("CustomizationsManager", () => {
     expect(manager.customizations.value[0]?.logoUrl).toBeNull();
   });
 
+  describe("a theme's own logo", () => {
+    const DEFAULT_LOGO = "https://files.example.com/default.png";
+    const LIGHT_LOGO = "https://files.example.com/light.png";
+    const DARK_LOGO = "https://files.example.com/dark.png";
+    const pngFile = () =>
+      new File(["fake image bytes"], "logo.png", { type: "image/png" });
+
+    async function uploadAs(
+      manager: ReturnType<typeof createManager>["manager"],
+      url: string,
+      variantId?: string
+    ) {
+      recordFileMock.mockResolvedValueOnce({ success: true, url });
+      await manager.uploadLogo(pngFile(), variantId);
+    }
+
+    /** A customization being edited with a Light theme and a Dark theme, each its scheme's default. */
+    async function editLightAndDark() {
+      const setup = createManager();
+      const created = await setup.manager.create();
+      setup.manager.startEditing(created.id);
+      const lightId = created.variants[0]!.id;
+      const darkId = setup.manager.addEditingVariant()!.id;
+      setup.manager.applyPresetToEditingVariant(darkId, DARK_THEME.id);
+      setup.manager.setEditingDefaultVariant(darkId);
+      return { ...setup, lightId, darkId };
+    }
+
+    it("uploadLogo(file, themeId) sets only that theme's logo, keeping the default one", async () => {
+      const { manager, lightId, darkId } = await editLightAndDark();
+      await uploadAs(manager, DEFAULT_LOGO);
+
+      await uploadAs(manager, DARK_LOGO, darkId);
+
+      const saved = manager.customizations.value[0]!;
+      expect(saved.logoUrl).toBe(DEFAULT_LOGO);
+      expect(saved.variants.find((v) => v.id === darkId)?.logoUrl).toBe(
+        DARK_LOGO
+      );
+      expect(
+        saved.variants.find((v) => v.id === lightId)?.logoUrl
+      ).toBeUndefined();
+    });
+
+    it("removeEditingLogo(themeId) clears only that theme's logo", async () => {
+      const { manager, darkId } = await editLightAndDark();
+      await uploadAs(manager, DEFAULT_LOGO);
+      await uploadAs(manager, DARK_LOGO, darkId);
+
+      await manager.removeEditingLogo(darkId);
+
+      const saved = manager.customizations.value[0]!;
+      expect(saved.logoUrl).toBe(DEFAULT_LOGO);
+      expect(saved.variants.find((v) => v.id === darkId)?.logoUrl).toBeNull();
+    });
+
+    it("uploadLogo(file, themeId) does nothing if the theme was deleted while the file uploaded", async () => {
+      const { manager, darkId } = await editLightAndDark();
+      let finishUpload: (value: { success: true; url: string }) => void = () =>
+        undefined;
+      recordFileMock.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishUpload = resolve;
+        })
+      );
+      const upload = manager.uploadLogo(pngFile(), darkId);
+      manager.removeEditingVariant(darkId);
+      const draftWithoutTheme = manager.editingCustomization.value;
+      recordDataMock.mockClear();
+
+      finishUpload({ success: true, url: DARK_LOGO });
+      await upload;
+
+      expect(manager.editingCustomization.value).toBe(draftWithoutTheme);
+      expect(recordDataMock).not.toHaveBeenCalled();
+    });
+
+    it("activeLogoUrl shows the theme in effect's own logo, else the default one", async () => {
+      const { manager, darkId } = await editLightAndDark();
+      await uploadAs(manager, DEFAULT_LOGO);
+      await uploadAs(manager, DARK_LOGO, darkId);
+      expect(manager.activeLogoUrl.value).toBe(DEFAULT_LOGO);
+
+      settings.setThemeId(DARK_THEME.id);
+
+      expect(manager.activeLogoUrl.value).toBe(DARK_LOGO);
+    });
+
+    it("activeLogoUrl is null with no customization active", () => {
+      const { manager } = createManager();
+
+      expect(manager.activeLogoUrl.value).toBeNull();
+      expect(manager.activeSchemeLogoUrls.value).toBeNull();
+    });
+
+    it("activeSchemeLogoUrls gives the default Light and Dark themes' logos, whatever theme the viewer is on", async () => {
+      const { manager, lightId, darkId } = await editLightAndDark();
+      await uploadAs(manager, LIGHT_LOGO, lightId);
+      await uploadAs(manager, DARK_LOGO, darkId);
+
+      expect(manager.activeSchemeLogoUrls.value).toEqual({
+        light: LIGHT_LOGO,
+        dark: DARK_LOGO,
+      });
+      settings.setThemeId(DARK_THEME.id);
+      expect(manager.activeSchemeLogoUrls.value).toEqual({
+        light: LIGHT_LOGO,
+        dark: DARK_LOGO,
+      });
+    });
+
+    it("activeSchemeLogoUrls falls back to the default logo for a theme without its own", async () => {
+      const { manager, darkId } = await editLightAndDark();
+      await uploadAs(manager, DEFAULT_LOGO);
+      await uploadAs(manager, DARK_LOGO, darkId);
+
+      expect(manager.activeSchemeLogoUrls.value).toEqual({
+        light: DEFAULT_LOGO,
+        dark: DARK_LOGO,
+      });
+    });
+  });
+
   it("uploadLogo() persists the whole draft, including other unsaved edits, not just the logo", async () => {
     const { manager } = createManager();
     const created = await manager.create();
@@ -3713,6 +3880,118 @@ describe("CustomizationsManager", () => {
         )
       );
       expect(manager.linkedCustomization.value).toEqual(sharedRecord);
+      expect(manager.activeCustomizationPending.value).toBe(false);
+      errorSpy.mockRestore();
+    });
+
+    it("with revalidation, counts the branding as still loading until the record arrives", async () => {
+      let answer: (value: unknown) => void = () => {};
+      getDataMock.mockImplementation(async (_recordName, address) =>
+        address === "customization_shared"
+          ? new Promise((resolve) => {
+              answer = resolve;
+            })
+          : {
+              success: false,
+              errorCode: "data_not_found",
+              errorMessage: "Data not found",
+            }
+      );
+      const linkedNavigation = createNavigationManager({
+        initialHref: `http://localhost/?customization=${LOCATOR}`,
+      });
+
+      const { manager } = createManager(
+        linkedNavigation,
+        { locator: LOCATOR, customization: sharedRecord },
+        true
+      );
+
+      expect(manager.activeCustomizationPending.value).toBe(true);
+      answer({ success: true, data: sharedRecord });
+      await vi.waitFor(() =>
+        expect(manager.activeCustomizationPending.value).toBe(false)
+      );
+    });
+
+    it("without revalidation, a seed is final straight away", () => {
+      const linkedNavigation = createNavigationManager({
+        initialHref: `http://localhost/?customization=${LOCATOR}`,
+      });
+
+      const { manager } = createManager(linkedNavigation, {
+        locator: LOCATOR,
+        customization: sharedRecord,
+      });
+
+      expect(manager.activeCustomizationPending.value).toBe(false);
+    });
+
+    it("stops waiting on a stalled download after five seconds, and applies the branding if it arrives", async () => {
+      vi.useFakeTimers();
+      try {
+        let answer: (value: unknown) => void = () => {};
+        getDataMock.mockImplementation(async (_recordName, address) =>
+          address === "customization_shared"
+            ? new Promise((resolve) => {
+                answer = resolve;
+              })
+            : {
+                success: false,
+                errorCode: "data_not_found",
+                errorMessage: "Data not found",
+              }
+        );
+        const linkedNavigation = createNavigationManager({
+          initialHref: `http://localhost/?customization=${LOCATOR}`,
+        });
+
+        const { manager } = createManager(linkedNavigation);
+
+        vi.advanceTimersByTime(4999);
+        expect(manager.activeCustomizationPending.value).toBe(true);
+        vi.advanceTimersByTime(1);
+        expect(manager.activeCustomizationPending.value).toBe(false);
+
+        answer({ success: true, data: sharedRecord });
+        await vi.waitFor(() =>
+          expect(manager.linkedCustomization.value?.id).toBe(
+            "customization_shared"
+          )
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("counts a link with no seed as still loading until its download ends, even when it fails", async () => {
+      let fail: (error: Error) => void = () => {};
+      getDataMock.mockImplementation(async (_recordName, address) =>
+        address === "customization_shared"
+          ? new Promise((_resolve, reject) => {
+              fail = reject;
+            })
+          : {
+              success: false,
+              errorCode: "data_not_found",
+              errorMessage: "Data not found",
+            }
+      );
+      const errorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      const linkedNavigation = createNavigationManager({
+        initialHref: `http://localhost/?customization=${LOCATOR}`,
+      });
+
+      const { manager } = createManager(linkedNavigation);
+
+      expect(manager.activeCustomizationPending.value).toBe(true);
+      fail(new Error("network down"));
+      await vi.waitFor(() =>
+        expect(manager.activeCustomizationPending.value).toBe(false)
+      );
+      expect(manager.linkedCustomization.value).toBeNull();
       errorSpy.mockRestore();
     });
 
