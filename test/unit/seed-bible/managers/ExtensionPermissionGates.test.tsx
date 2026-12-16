@@ -59,12 +59,23 @@ interface ProbeRecord {
 type Observed = "enabled" | "disabled" | `inconsistent: ${string}`;
 
 /**
- * `vi.waitFor` with a short poll. Every wait here is for a message to cross
- * the in-process channel, which takes about a millisecond, and each case makes
- * several of them, so the default 50ms poll is most of this file's run time.
+ * Like `vi.waitFor`, but checks again on every turn of the event loop instead
+ * of on a timer. Every wait here is for a message to cross the in-process
+ * channel, which takes a turn or two, and each case makes several of them. A
+ * timer fires no sooner than the system clock ticks (about 15ms on Windows),
+ * and waiting on that is most of what this file would otherwise spend.
  */
-const waitFor = <T,>(check: () => T | Promise<T>) =>
-  vi.waitFor(check, { interval: 2 });
+async function waitFor<T>(check: () => T | Promise<T>): Promise<T> {
+  const deadline = performance.now() + 1000;
+  for (;;) {
+    try {
+      return await check();
+    } catch (error) {
+      if (performance.now() > deadline) throw error;
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
 
 describe("permission gates", () => {
   const h = useSandboxHarness();
