@@ -1586,11 +1586,8 @@ describe("TabSlotReader integration", () => {
     expect(offsets.every((offset) => Math.abs(offset) <= 14)).toBe(true);
   });
 
-  describe("bottom toolbar returning when something covers the reader", () => {
-    function renderScrolledDownMobileReader(state: SeedBibleState) {
-      const { slot, readingState } = createFixture();
-      renderTabSlotReader(slot, readingState, state, container);
-
+  describe("bottom toolbar while something covers the reader", () => {
+    function scrollReaderDown() {
       const scroller = container.querySelector(
         ".sb-reader-swipe-panel-current"
       ) as HTMLDivElement;
@@ -1598,6 +1595,12 @@ describe("TabSlotReader integration", () => {
         scroller.scrollTop = 200;
         scroller.dispatchEvent(new Event("scroll"));
       });
+    }
+
+    function renderScrolledDownMobileReader(state: SeedBibleState) {
+      const { slot, readingState } = createFixture();
+      renderTabSlotReader(slot, readingState, state, container);
+      scrollReaderDown();
     }
 
     afterEach(() => {
@@ -1636,6 +1639,32 @@ describe("TabSlotReader integration", () => {
       act(() => {
         panes.value = [{ id: "compare" }];
       });
+
+      expect(document.body.classList.contains("sb-scroll-hide-bars")).toBe(
+        false
+      );
+    });
+
+    it("keeps the bottom toolbar when the reader scrolls down behind an open pane", () => {
+      const state = createMobileState();
+      (state as any).panes = { panes: signal<unknown[]>([{ id: "discover" }]) };
+      const { slot, readingState } = createFixture();
+      renderTabSlotReader(slot, readingState, state, container);
+
+      scrollReaderDown();
+
+      expect(document.body.classList.contains("sb-scroll-hide-bars")).toBe(
+        false
+      );
+    });
+
+    it("keeps the bottom toolbar when the reader scrolls down behind the AI chat", () => {
+      const state = createMobileState();
+      (state.sidebar as any).isChatPanelOpen = signal(true);
+      const { slot, readingState } = createFixture();
+      renderTabSlotReader(slot, readingState, state, container);
+
+      scrollReaderDown();
 
       expect(document.body.classList.contains("sb-scroll-hide-bars")).toBe(
         false
