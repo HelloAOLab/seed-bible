@@ -8,8 +8,9 @@ import {
   formatV1ConnectionKey,
   generateV1ConnectionToken,
 } from "@casual-simulation/aux-common";
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import { watchWebsocketAuth } from "@packages/seed-bible/seed-bible/managers/websocketAuth";
+import type { SessionReplacementResolver } from "@packages/seed-bible/seed-bible/managers/SessionGuard";
 
 const ORIGIN = "wss://auth.seedbible.org";
 const CONNECTION_ID = "connection-1";
@@ -32,16 +33,26 @@ function tokenFor(
   return generateV1ConnectionToken(key, CONNECTION_ID, recordName, inst)!;
 }
 
+/** Each session comes with a session key and a connection key. */
+const sessionKeyFor = (key: string) => `session-key-for:${key}`;
+
 function setup(initialKey: string | null) {
   const authSource = new PartitionAuthSource();
   const key = signal<string | null>(initialKey);
+  const sessionKey = computed(() =>
+    key.value ? sessionKeyFor(key.value) : null
+  );
   const responses: PartitionAuthResponse[] = [];
   authSource.onAuthResponse.subscribe((r) => responses.push(r));
   const onSessionRejected = vi.fn();
+  // No refresh in progress unless a test says otherwise.
+  const getSessionReplacement = vi.fn<SessionReplacementResolver>(() => null);
   const dispose = watchWebsocketAuth({
     authSource,
     connectionKey: key,
     connectionId: CONNECTION_ID,
+    getSessionKey: () => sessionKey.peek(),
+    getSessionReplacement,
     onSessionRejected,
   });
 
@@ -67,6 +78,22 @@ function setup(initialKey: string | null) {
       kind: "need_indicator",
     });
 
+  /** What the SDK sends when a shared document's branch refuses our token. */
+  const branchRefused = (resource: {
+    recordName?: string;
+    inst?: string;
+    branch?: string;
+  }) =>
+    authSource.sendAuthRequest({
+      type: "request",
+      origin: ORIGIN,
+      kind: "not_authorized",
+      errorCode: "not_authorized",
+      errorMessage: "You are not authorized to access this inst.",
+      reason: { type: "invalid_token" },
+      resource: { type: "inst", ...resource },
+    } as PartitionAuthRequest);
+
   return {
     key,
     responses,
@@ -74,6 +101,8 @@ function setup(initialKey: string | null) {
     dispose,
     loginRefused,
     needIndicator,
+    branchRefused,
+    getSessionReplacement,
   };
 }
 
@@ -107,11 +136,7 @@ describe("watchWebsocketAuth", () => {
     t.dispose();
   });
 
-  it.each([
-    "invalid_connection_token",
-    "invalid_token",
-    "unacceptable_connection_token",
-  ])(
+  it.each(["invalid_connection_token", "invalid_token"])(
     "stops retrying and asks for sign-in when the server refuses the current token with %s",
     async (errorCode) => {
       const key = connectionKey("s1");
@@ -138,6 +163,7 @@ describe("watchWebsocketAuth", () => {
     const key = connectionKey("s1");
     const expired = setup(key);
     expired.loginRefused({ connectionToken: tokenFor(key) }, "session_expired");
+    await flush();
     expect(expired.onSessionRejected).toHaveBeenCalledWith(
       "session_expired",
       "refused"
@@ -146,6 +172,7 @@ describe("watchWebsocketAuth", () => {
 
     const banned = setup(key);
     banned.loginRefused({ connectionToken: tokenFor(key) }, "user_is_banned");
+    await flush();
     expect(banned.onSessionRejected).toHaveBeenCalledWith(
       "user_is_banned",
       "refused"
@@ -239,6 +266,7 @@ describe("watchWebsocketAuth", () => {
       { connectionToken: tokenFor(first) },
       "invalid_connection_token"
     );
+    await flush();
 
     const second = connectionKey("second");
     t.key.value = second;
@@ -247,6 +275,7 @@ describe("watchWebsocketAuth", () => {
       { connectionToken: tokenFor(second) },
       "invalid_connection_token"
     );
+    await flush();
 
     expect(t.onSessionRejected).toHaveBeenCalledTimes(2);
     t.dispose();
@@ -274,5 +303,143 @@ describe("watchWebsocketAuth", () => {
     ]);
     expect(t.onSessionRejected).not.toHaveBeenCalled();
     t.dispose();
+  });
+
+  it("stops resending an unreadable token without signing anyone out", async () => {
+    const key = connectionKey("s1");
+    const t = setup(key);
+
+    t.loginRefused(
+      { connectionToken: tokenFor(key) },
+      "unacceptable_connection_token"
+    );
+    await flush();
+
+    expect(t.responses).toEqual([]);
+    // The session can still be fine over HTTP.
+    expect(t.onSessionRejected).not.toHaveBeenCalled();
+
+    // A new session brings a new token to try.
+    const newKey = connectionKey("s2");
+    t.key.value = newKey;
+    await flush();
+    expect(indicators(t.responses)).toEqual([
+      { connectionToken: tokenFor(newKey) },
+    ]);
+    t.dispose();
+  });
+
+  it("keeps the user signed in when the token was refused because a refresh retired its key", async () => {
+    const oldKey = connectionKey("old");
+    const newKey = connectionKey("new");
+    const t = setup(oldKey);
+    let finishRefresh!: () => void;
+    t.getSessionReplacement.mockImplementation((sessionKey) =>
+      sessionKey === sessionKeyFor(oldKey)
+        ? new Promise((resolve) => {
+            finishRefresh = () => {
+              t.key.value = newKey;
+              resolve(sessionKeyFor(newKey));
+            };
+          })
+        : null
+    );
+
+    // The socket reconnects with the old key while the refresh is in flight.
+    t.loginRefused(
+      { connectionToken: tokenFor(oldKey) },
+      "invalid_connection_token"
+    );
+    await flush();
+    expect(t.responses).toEqual([]);
+
+    finishRefresh();
+    await flush();
+
+    expect(t.onSessionRejected).not.toHaveBeenCalled();
+    expect(indicators(t.responses)).toEqual([
+      { connectionToken: tokenFor(newKey) },
+    ]);
+    t.dispose();
+  });
+
+  it("asks for sign-in when a refresh was in flight but failed", async () => {
+    const key = connectionKey("s1");
+    const t = setup(key);
+    t.getSessionReplacement.mockImplementation(() => Promise.resolve(null));
+
+    t.loginRefused(
+      { connectionToken: tokenFor(key) },
+      "invalid_connection_token",
+      "bad token"
+    );
+    await flush();
+
+    expect(t.onSessionRejected).toHaveBeenCalledExactlyOnceWith(
+      "invalid_key",
+      "bad token"
+    );
+    t.dispose();
+  });
+
+  it("retries a refused anonymous login instead of reporting a rejected session", async () => {
+    const t = setup(null);
+
+    t.loginRefused({ connectionId: CONNECTION_ID }, "invalid_connection_token");
+    await flush();
+
+    expect(t.onSessionRejected).not.toHaveBeenCalled();
+    expect(indicators(t.responses)).toEqual([{ connectionId: CONNECTION_ID }]);
+    t.dispose();
+  });
+
+  describe("shared document branches", () => {
+    it("logs in with a token scoped to the document's record", async () => {
+      const key = connectionKey("s1");
+      const t = setup(key);
+
+      t.branchRefused({
+        recordName: "friend-record",
+        inst: "reading-history",
+        branch: "doc/2026",
+      });
+      await flush();
+
+      expect(indicators(t.responses)).toEqual([
+        { connectionToken: tokenFor(key, "friend-record", "reading-history") },
+      ]);
+      t.dispose();
+    });
+
+    it("refuses to log in for a branch that isn't a document", async () => {
+      const t = setup(connectionKey("s1"));
+
+      t.branchRefused({
+        recordName: "friend-record",
+        inst: "reading-history",
+        branch: "main",
+      });
+      await flush();
+
+      expect(t.responses).toEqual([]);
+      t.dispose();
+    });
+
+    it.each([
+      { inst: "reading-history", branch: "doc/2026" },
+      { recordName: "friend-record", branch: "doc/2026" },
+      { recordName: "friend-record", inst: "reading-history" },
+    ])(
+      "ignores a request missing part of the resource: %o",
+      async (resource) => {
+        const t = setup(connectionKey("s1"));
+
+        t.branchRefused(resource);
+        await flush();
+
+        expect(t.responses).toEqual([]);
+        t.dispose();
+      }
+    );
   });
 });

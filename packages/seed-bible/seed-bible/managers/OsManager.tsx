@@ -435,6 +435,9 @@ export function CasualOSManager(
         authSource,
         connectionKey,
         connectionId,
+        getSessionKey: () => sessionKey.peek(),
+        getSessionReplacement: (key) =>
+          resolveSessionReplacement?.(key) ?? null,
         onSessionRejected: (errorCode, errorMessage) => {
           sessionInvalidated.value = {
             errorCode,
