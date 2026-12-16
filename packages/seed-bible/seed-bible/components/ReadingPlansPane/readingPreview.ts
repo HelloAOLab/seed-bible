@@ -1,6 +1,9 @@
 import type { useI18n } from "../../i18n/I18nManager";
 import type { PlanReading } from "../../managers/ReadingPlansManager";
-import { resolveLinkMedia } from "../../managers/resolveLinkMedia";
+import {
+  isPlayableVideo,
+  resolveLinkMedia,
+} from "../../managers/resolveLinkMedia";
 import { playlistItemIcon } from "../playlistItemIcon";
 
 /**
@@ -58,7 +61,7 @@ export function htmlExcerpt(
  * differently from one that opens a page, so it gets a play icon.
  */
 export function readingItemIcon(item: PlanReading["item"]): string {
-  if (item.type === "link" && resolveLinkMedia(item.url).kind !== "link") {
+  if (item.type === "link" && isPlayableVideo(item.url)) {
     return "play_circle";
   }
   return playlistItemIcon(item);

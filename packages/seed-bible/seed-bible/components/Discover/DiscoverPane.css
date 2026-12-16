@@ -123,28 +123,41 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  border-radius: var(--sb-radius-md);
+  border-radius: var(--sb-radius-sm);
 }
 
 /* Briefly flashed on the group a clicked annotated verse number just jumped
    to (see AnnotationsSection's `highlightedGroupKey`), and on the reply a
    "Replied to" link just jumped to (`jumpToAnnotation`). Duration must match
-   `HIGHLIGHT_DURATION_MS` in AnnotationsSection.tsx. */
+   `HIGHLIGHT_DURATION_MS` in AnnotationsSection.tsx. The spread shadow in the
+   tint's colour extends the highlight past the element's edges without moving
+   its content, so it stays aligned with its siblings. The spread is the
+   list's side gutter, `--sb-dcp-list-gutter` (see DiscoverContentPanel.css),
+   so the scrolling list never clips it. Outside the Discover panel there is
+   no gutter, so the spread falls back to 0 and the flash is the tint alone,
+   as in the verse toolbar's note list, which can't spare the room on mobile. */
 .sb-annotation-group--highlighted,
 .sb-annotation-item--highlighted {
+  --sb-annotation-highlight-color: color-mix(
+    in srgb,
+    var(--sb-primary-color),
+    transparent 75%
+  );
   animation: sb-annotation-group-highlight 2s ease-out;
 }
 
 @keyframes sb-annotation-group-highlight {
-  from {
-    background-color: color-mix(
-      in srgb,
-      var(--sb-primary-color),
-      transparent 75%
-    );
+  0%,
+  33% {
+    background-color: var(--sb-annotation-highlight-color);
+    box-shadow: 0 0 0 var(--sb-dcp-list-gutter, 0px)
+      var(--sb-annotation-highlight-color);
   }
-  to {
-    background-color: transparent;
+  /* No background-color: the browser eases it back to the element's own
+     background (a Discover card's, or none for a group), so it doesn't jump
+     when the class comes off. */
+  100% {
+    box-shadow: 0 0 0 var(--sb-dcp-list-gutter, 0px) transparent;
   }
 }
 

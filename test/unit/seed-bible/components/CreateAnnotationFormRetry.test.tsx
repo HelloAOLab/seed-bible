@@ -8,6 +8,8 @@ import type {
   LocalSaveReason,
 } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { TabsManager } from "@packages/seed-bible/seed-bible/managers/TabsManager";
+import type { BibleDataManager } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
+import type { TranslationBooks } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { createMockLogin } from "../testUtils/mockLogin";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
@@ -84,6 +86,15 @@ function setOnline(online: boolean) {
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(online);
 }
 
+function createMockBibleData(
+  translationBooks = new Map<string, TranslationBooks>()
+): BibleDataManager {
+  return {
+    translationBooks: signal(translationBooks),
+    getTranslationBooks: vi.fn(() => new Promise<TranslationBooks>(() => {})),
+  } as unknown as BibleDataManager;
+}
+
 describe("CreateAnnotationForm retrying the rich text editor", () => {
   let container: HTMLDivElement;
 
@@ -120,6 +131,7 @@ describe("CreateAnnotationForm retrying the rich text editor", () => {
           annotations={annotations}
           login={createMockLogin()}
           tabs={tabs}
+          bibleData={createMockBibleData()}
           toast={vi.fn()}
         />,
         container

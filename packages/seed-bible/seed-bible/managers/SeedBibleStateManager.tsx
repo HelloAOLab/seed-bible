@@ -1,4 +1,5 @@
 import { createBibleSelectorState } from "../managers/BibleSelectorManager";
+import { startInlineVideoAutoPause } from "./inlineVideoAutoPause";
 import type { BibleSelectorState } from "../managers/BibleSelectorManager";
 import {
   createBibleDataManager,
@@ -24,7 +25,11 @@ import {
   type TodayPassageTarget,
 } from "../managers/TodayManager";
 import { isMinimalEmbedUrl } from "../managers/EmbedMode";
-import { TodayPane, TodayPaneTitle } from "../components/TodayPane/TodayPane";
+import {
+  TodayPane,
+  TodayPaneTitle,
+  type TodayScreenProps,
+} from "../components/TodayPane/TodayPane";
 import { openExtensionConsentModal } from "../components/ExtensionConsentModal/ExtensionConsentModal";
 import { AboutPage, AboutPaneTitle } from "../components/AboutPage/AboutPage";
 import {
@@ -34,6 +39,7 @@ import {
   type SharedPageModalAction,
 } from "../components/SharedPageModal/SharedPageModal";
 import { PlaylistPagePane } from "../components/PlaylistPagePane/PlaylistPagePane";
+import { openSaveModalForPlaylist } from "../components/Tabs/Tabs";
 import { PlaylistFinishedPane } from "../components/PlaylistFinishedPane/PlaylistFinishedPane";
 import {
   openDeletePlaylistConfirm,
@@ -41,15 +47,18 @@ import {
 } from "../components/Discover/PlaylistRow";
 import {
   buildSharedPagePath,
+  parseRecordLocator,
   parseSharedPagePath,
   type SharedPageKind,
 } from "../managers/SharedPagePath";
+import type { TodayChurchSources } from "../components/TodayPane/ChurchSections";
 import type {
   FinishedPlaylist,
   PlaylistPageSeed,
 } from "../managers/PlaylistManager";
 import {
   averageSessionMinutes,
+  getReadingPlanLocator,
   type ReadingPlanPageSeed,
   type ReadingPlanProgress,
 } from "../managers/ReadingPlansManager";
@@ -77,8 +86,13 @@ import {
 } from "../components/YourContentPane/YourContentPane";
 import {
   buildCustomizationTutorialSteps,
-  openCustomizationEditPane,
+  customizationEditorPaneOptions,
 } from "../components/CustomizationEditPane/CustomizationEditPane";
+import { CUSTOMIZATION_EDIT_PANE_ID } from "../components/CustomizationEditPane/CustomizationCard";
+import {
+  parseCustomizationEditorSection,
+  type CustomizationEditorSection,
+} from "../components/CustomizationEditPane/customizationEditorSections";
 import {
   PLAYLIST_HISTORY_PANE_ID,
   PlaylistHistoryPane,
@@ -95,6 +109,17 @@ import {
   FriendsPaneTitle,
 } from "../components/FriendsPane/FriendsPane";
 import { setupFriendLinks } from "../components/FriendsPane/FriendLinkPrompts";
+import {
+  FRIEND_PROFILE_PANE_ID,
+  FriendProfilePane,
+  FriendProfilePaneTitle,
+} from "../components/FriendProfilePane/FriendProfilePane";
+import {
+  ADMIN_PANE_ID,
+  AdminPage,
+  AdminPaneTitle,
+} from "../components/AdminPage/AdminPage";
+import { createAdminManager, type AdminManager } from "./AdminManager";
 import {
   EXTENSIONS_PANE_ID,
   ExtensionsPage,
@@ -134,7 +159,10 @@ import type {
 } from "../managers/TabsLayoutManager";
 import { createLoginManager } from "../managers/LoginManager";
 import type { LoginManager } from "../managers/LoginManager";
-import { createSidebar } from "../managers/SidebarManager";
+import {
+  clearEarlySidebarCollapsed,
+  createSidebar,
+} from "../managers/SidebarManager";
 import { createTabs, readInitialReadingParams } from "../managers/TabsManager";
 import type { ReaderTab, TabsManager } from "../managers/TabsManager";
 import {
@@ -197,6 +225,8 @@ import {
 } from "../managers/HighlightsManager";
 import {
   createSavesManager,
+  playlistOfSave,
+  type PlaylistSave,
   type SavesManager,
 } from "../managers/SavesManager";
 import {
@@ -210,6 +240,11 @@ import {
   type FriendsManager,
 } from "../managers/FriendsManager";
 import { createFriendReadLimiter } from "./friendContentFreshness";
+import {
+  createFriendContentManager,
+  type FriendContentManager,
+} from "./FriendContentManager";
+import { scheduleWholeContentMarkersBackfill } from "./wholeContentMarkersBackfill";
 import {
   createChatsManager,
   type ChatSession,
@@ -245,13 +280,20 @@ import {
   createInvitationsManager,
   type InvitationsManager,
 } from "../managers/InvitationsManager";
-import { createSearchManager } from "../managers/SearchManager";
+import {
+  createBibleSearchProviders,
+  createSearchManager,
+} from "../managers/SearchManager";
 import {
   createNavigationManager,
   type NavigationManager,
 } from "../managers/NavigationManager";
 import { CasualOSManager } from "./OsManager";
 import { type AppConfig } from "../app/appConfig";
+import {
+  getCustomizationFavicons,
+  type CustomizationFavicon,
+} from "../app/customizationLinkOverrides";
 import { LAYOUT_ATTRIBUTE, layoutAttribute } from "../app/layoutAttribute";
 import {
   isMobileViewport,
@@ -402,6 +444,17 @@ export interface AppState {
   hydrateFromStorage: () => void;
 
   /**
+   * True once {@link hydrateFromStorage} has run, which is after the client's
+   * first commit. Anything the server can't know about (it has no device
+   * storage and no signed-in user) has to stay out of the markup until then:
+   * Preact's hydration doesn't add attributes the server's HTML lacks, so a
+   * difference in that first render is never painted. The reader's saved
+   * highlights wait for this; other client-only data that changes verse
+   * markup should too.
+   */
+  hydrated: ReadonlySignal<boolean>;
+
+  /**
    * Whether the app uses its mobile layout: the window is at or below the
    * mobile breakpoint (480px), or the device is a phone, held either way (see
    * `isMobileViewport` in `app/viewport.ts`).
@@ -493,13 +546,15 @@ export interface AppState {
   siteName: ReadonlySignal<string>;
 
   /**
-   * The active customization's uploaded logo, used as this page's favicon and
-   * its `og:image`/`og:image:alt` social-preview image (see entry-ssr.tsx's
-   * `<link rel="icon">` and meta block). Null when no customization is active
-   * or the active one hasn't uploaded a logo — either way, the page keeps the
-   * defaults already in index.html.
+   * This page's favicon links for the active customization (see
+   * `getCustomizationFavicons`): the logo of its default Light theme for a
+   * device set to light, and of its default Dark theme for one set to dark,
+   * whatever theme the viewer picked in the app. The first one is also the
+   * apple-touch-icon and the `og:image` (see entry-ssr.tsx's meta block).
+   * Null when no customization is active or it has no logo — either way, the
+   * page keeps the defaults already in index.html.
    */
-  customizationLogoUrl: ReadonlySignal<string | null>;
+  customizationFavicons: ReadonlySignal<CustomizationFavicon[] | null>;
 
   /**
    * The `og:image` this page should advertise instead of index.html's
@@ -618,6 +673,8 @@ export interface SeedBibleState {
    * highlights, notes, playlists, reading plans and reading history are shown.
    */
   friends: FriendsManager;
+  /** Access to the Admin page and the admin users it manages. */
+  admin: AdminManager;
   /** The profile behind the `?addFriend=` link the app was opened with, for its link preview. */
   friendLinkPreview: FriendLinkPreviewLoader;
   /** Annotation manager for notes/metadata. */
@@ -653,6 +710,11 @@ export interface SeedBibleState {
   /** The Today screen: its open state and the data its cards read. */
   today: TodayManager;
   /**
+   * What the Today screen is drawn with, so the Custom Branding editor can
+   * draw the same sections the screen shows.
+   */
+  getTodayScreenProps: () => TodayScreenProps;
+  /**
    * Registry of reading extensions that can be enabled per reading state to
    * enhance navigation, discovered content, and session-synced custom data.
    */
@@ -673,6 +735,8 @@ export interface SeedBibleState {
   audioPlayback: AudioPlaybackManager;
   /** Saved photos the user has uploaded, for reuse as covers and later features. */
   gallery: UserGalleryManager;
+  /** Extensions the user has published to their account from the CLI. */
+  publishedExtensions: PublishedExtensionsManager;
   /** Aggregated computed app state and top-level UI actions. */
   app: AppState;
   /** Extension loading and runtime manager. */
@@ -711,6 +775,22 @@ export interface SeedBibleState {
   /** Closes Friends (clears `friends` from the URL). */
   closeFriends: () => void;
 
+  /** One friend's notes and highlights, for their profile page. */
+  friendContent: FriendContentManager;
+  /** Whose full profile is showing, or null when none is. */
+  friendProfileUserId: ReadonlySignal<string | null>;
+  /** Opens a friend's full profile (reflected in the URL as `?person={userId}`). */
+  openFriendProfile: (userId: string) => void;
+  /** Closes a friend's full profile (clears `person` from the URL). */
+  closeFriendProfile: () => void;
+
+  /** True when the full-screen Admin page is showing. */
+  isAdminOpen: ReadonlySignal<boolean>;
+  /** Opens the Admin page (reflected in the URL as `?admin=open`). */
+  openAdmin: () => void;
+  /** Closes the Admin page (clears `admin` from the URL). */
+  closeAdmin: () => void;
+
   /** True when the full-screen Extensions page is showing (desktop). */
   isExtensionsOpen: ReadonlySignal<boolean>;
   /**
@@ -725,6 +805,45 @@ export interface SeedBibleState {
   openExtensions: (extensionId?: string | null) => void;
   /** Closes the Extensions page (clears `extensions` and `extension`). */
   closeExtensions: () => void;
+
+  /**
+   * The Custom Branding open in the full-screen editor, or null. Reflected in
+   * the URL as `?edit-branding=<id>`.
+   */
+  customizationEditorId: ReadonlySignal<string | null>;
+  /**
+   * The editor's screen (`?branding-section=`), with the theme being edited
+   * in `customizations.editingVariantId` (`?branding-theme=`). Null is the
+   * section list on a phone, and General on a wider screen.
+   */
+  customizationEditorSection: ReadonlySignal<CustomizationEditorSection | null>;
+  /**
+   * Where the editor's back button leads once it's left, when it was opened
+   * from another screen; null otherwise.
+   */
+  customizationEditorBack: ReadonlySignal<(() => void) | null>;
+  /**
+   * Opens the full-screen editor on a Custom Branding. `onBack` reopens the
+   * screen it was opened from, for the editor's back button.
+   */
+  openCustomizationEditor: (
+    id: string,
+    options?: { onBack?: () => void }
+  ) => void;
+  /** Moves the open editor to another screen. */
+  showCustomizationEditorSection: (
+    section: CustomizationEditorSection | null
+  ) => void;
+  /**
+   * A content library's playlists and reading plans are made and edited in
+   * the same editors as a person's own. These leave the Custom Branding
+   * editor for them, saving to its library, and come back to the library
+   * once the editor is left.
+   */
+  createLibraryPlaylist: () => void;
+  editLibraryPlaylist: (playlist: Playlist) => void;
+  createLibraryReadingPlan: () => void;
+  editLibraryReadingPlan: (plan: ReadingPlanMetadata) => void;
 
   /** True when the Profile screen is showing. */
   isProfileOpen: ReadonlySignal<boolean>;
@@ -795,6 +914,10 @@ import {
   type UserGalleryManager,
 } from "./UserGalleryManager";
 import {
+  createPublishedExtensionsManager,
+  type PublishedExtensionsManager,
+} from "./PublishedExtensionsManager";
+import {
   createTextToSpeechManager,
   type TextToSpeechManager,
 } from "./TextToSpeechManager";
@@ -822,7 +945,10 @@ import {
   type FriendLinkPreviewLoader,
   type FriendLinkSeed,
 } from "./FriendLinkPreviewLoader";
-import { ADD_FRIEND_PARAM } from "../components/FriendsPane/friendLinks";
+import {
+  ADD_FRIEND_PARAM,
+  PERSON_PARAM,
+} from "../components/FriendsPane/friendLinks";
 
 /**
  * Creates and wires the full Seed Bible application state graph.
@@ -918,8 +1044,6 @@ function getSessionStartPosition(
 export function createSeedBibleState(
   options: CreateSeedBibleStateOptions = {}
 ): SeedBibleState {
-  console.log("Creating SeedBibleState with options:", options);
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const features = createFeaturesManager((globalThis as any).posthog ?? null);
 
@@ -969,8 +1093,8 @@ export function createSeedBibleState(
   const os = CasualOSManager();
   const login = createLoginManager({ os });
   const modals = createModalManager();
-  // Both managers ask through the same prompt, so one sign-in raises one
-  // dialog even when the device holds highlights and notes.
+  // Every manager asks through the same prompt, so one sign-in raises one
+  // dialog even when the device holds highlights, notes and bookmarks.
   const askToAdopt = createAdoptionPrompt(modals);
   // One limit on reading friends' content, shared by every manager that does.
   const friendReads = createFriendReadLimiter();
@@ -981,6 +1105,7 @@ export function createSeedBibleState(
   const saves = createSavesManager(os, login);
   const bookmarks = createBookmarksManager(os, login, {
     store: options.bookmarksStore,
+    confirmAdoption: (owner) => askToAdopt(owner, "bookmarks"),
   });
   // The saves and bookmarks panels occupy the same spot in the sidebar, so
   // opening either one closes the other.
@@ -995,6 +1120,7 @@ export function createSeedBibleState(
     }
   });
   const friends = createFriendsManager(os, login);
+  const admin = createAdminManager(os, login);
   const friendLinkPreview = createFriendLinkPreviewLoader({
     login,
     navigation,
@@ -1043,15 +1169,37 @@ export function createSeedBibleState(
   );
   const chats = createChatsManager(login, i18n, selectedTabTranslationBooks);
   const sidebar = createSidebar({ navigation, chatsManager: chats });
-  const discover = createDiscoverManager();
+  // Both are read only when a video starts playing, after setup finishes.
+  const discover = createDiscoverManager({
+    selectedTabId: () => tabs.selectedTabId.peek(),
+    isCompactReader: () => isCompactReader.peek(),
+    modals,
+  });
+  const search = createSearchManager();
+  // Registered first so books and verses lead the search results.
+  for (const provider of createBibleSearchProviders({
+    search,
+    getTranslationBooks: data.getTranslationBooks,
+  })) {
+    discover.registerDiscoverProvider(provider);
+  }
   const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
   const customContent = createCustomContentManager({
     os,
     login,
     customizations,
     discover,
-    modals,
     chats,
+    uiLanguage: i18n.language,
+    openSharedPage: (kind, locator, title) =>
+      navigation.push(
+        buildSharedPagePath({
+          kind,
+          language: i18n.language.peek(),
+          locator,
+          title,
+        })
+      ),
     // Set at build time; without it bulk import is off and publishing
     // happens in the browser.
     importService:
@@ -1156,6 +1304,21 @@ export function createSeedBibleState(
     highlights,
     bibleData: data,
   });
+  const friendContent = createFriendContentManager({
+    os,
+    friendIds: friends.friendIds,
+    friendsLoaded: friends.hasLoaded,
+    friendReads,
+    bibleData: data,
+  });
+
+  if (!import.meta.env.SSR) {
+    scheduleWholeContentMarkersBackfill(
+      os,
+      login.userId,
+      () => window.localStorage
+    );
+  }
   const sessions = createSessionsManager(
     os,
     data,
@@ -1201,10 +1364,18 @@ export function createSeedBibleState(
   effect(() => {
     const active = customizations.activeCustomization.value;
     const targetIds = active ? customizations.activeExtensionIds.value : null;
+    const setUrls = customizations.activeExtensionSetUrls.value;
     if (targetIds === null && !hasEnteredCustomizationExtensionMode) {
       return;
     }
-    const key = targetIds === null ? "default" : [...targetIds].sort().join("");
+    const key =
+      targetIds === null
+        ? "default"
+        : JSON.stringify([
+            active?.id,
+            [...targetIds].sort(),
+            [...setUrls].sort(),
+          ]);
     if (key === previousExtensionTargetKey) {
       return;
     }
@@ -1212,10 +1383,11 @@ export function createSeedBibleState(
     if (targetIds !== null) {
       hasEnteredCustomizationExtensionMode = true;
     }
-    void extensions.reconcileInstalledExtensions(targetIds);
+    void extensions.reconcileInstalledExtensions(targetIds, {
+      extensionSetUrls: setUrls,
+      scope: active?.id,
+    });
   });
-  const search = createSearchManager();
-
   // When the app is opened via a content link — a shared-session invite
   // (`?sessionId=...`), a shared playlist (`?playlist=...` or a
   // `/{lang}/playlist/...` page), or a shared reading plan (`?readingPlan=...`
@@ -1328,6 +1500,54 @@ export function createSeedBibleState(
     friendsOpen.value = false;
   };
 
+  // A friend's full profile, opened from their profile card. Bound to
+  // `?person={userId}` on the same terms as Friends above.
+  const friendProfileUserIdSignal = signal<string | null>(
+    import.meta.env.SSR
+      ? null
+      : navigation.currentUrl.value.searchParams.get(PERSON_PARAM)
+  );
+  const friendProfileUserId = computed(() => friendProfileUserIdSignal.value);
+  // Whether its back button returns to Friends, which it was opened over.
+  let friendProfileReturnsToFriends = false;
+  const showFriendProfile = (userId: string, returnsToFriends: boolean) => {
+    friendProfileReturnsToFriends = returnsToFriends;
+    // Leaves Today first, as `openProfile` does, so `?person=` lands on the
+    // reader's URL rather than Today's, and as one history entry: Back from
+    // the page returns to Today.
+    navigation.batchWrites(() => {
+      if (today.isOpen.peek()) {
+        today.close();
+      }
+      friendProfileUserIdSignal.value = userId;
+    });
+  };
+  const openFriendProfile = (userId: string) => {
+    showFriendProfile(userId, friendsOpen.peek());
+  };
+  const closeFriendProfile = () => {
+    friendProfileReturnsToFriends = false;
+    friendProfileUserIdSignal.value = null;
+  };
+
+  // The full-screen Admin page, bound to `?admin=open`. Kept out of SSR
+  // like Profile below: it renders account data.
+  const adminOpen = signal(
+    import.meta.env.SSR
+      ? false
+      : navigation.currentUrl.value.searchParams.get("admin") === "open"
+  );
+  const isAdminOpen = computed(() => adminOpen.value);
+  const openAdmin = () => {
+    if (today.isOpen.peek()) {
+      today.close();
+    }
+    adminOpen.value = true;
+  };
+  const closeAdmin = () => {
+    adminOpen.value = false;
+  };
+
   // The full-screen Extensions page, bound to `?extensions=open` and, while
   // one extension's page is showing, `?extension=<id>`.
   const extensionsOpen = signal(
@@ -1358,6 +1578,73 @@ export function createSeedBibleState(
     batch(() => {
       extensionsOpen.value = false;
       extensionsPageEntry.value = null;
+    });
+  };
+
+  // The full-screen Custom Branding editor, bound to `?edit-branding=<id>`
+  // and `?branding-section=`. Kept out of SSR like Profile below: it renders
+  // account data.
+  const editorUrl = import.meta.env.SSR ? null : navigation.currentUrl.value;
+  const customizationEditorIdSignal = signal<string | null>(
+    editorUrl?.searchParams.get("edit-branding") ?? null
+  );
+  const customizationEditorSectionSignal =
+    signal<CustomizationEditorSection | null>(
+      parseCustomizationEditorSection(
+        editorUrl?.searchParams.get("branding-section") ?? null
+      )
+    );
+  if (customizationEditorSectionSignal.peek() === "theme") {
+    customizations.editingVariantId.value =
+      editorUrl?.searchParams.get("branding-theme") ?? null;
+  }
+  const customizationEditorBackSignal = signal<(() => void) | null>(null);
+  const customizationEditorId = computed(
+    () => customizationEditorIdSignal.value
+  );
+  const customizationEditorSection = computed(() => {
+    const id = customizationEditorIdSignal.value;
+    const section = customizationEditorSectionSignal.value;
+    if (!id || section !== "theme") {
+      return id ? section : null;
+    }
+    // A link to a theme that isn't named, or no longer exists (an old link
+    // after the theme was deleted), shows the theme list rather than an empty
+    // theme editor. Until the draft loads there's no telling, so it waits.
+    const variantId = customizations.editingVariantId.value;
+    const editing = customizations.editingCustomization.value;
+    const missing =
+      !variantId ||
+      (editing?.id === id &&
+        !editing.variants.some((variant) => variant.id === variantId));
+    return missing ? "themes" : section;
+  });
+  const customizationEditorBack = computed(
+    () => customizationEditorBackSignal.value
+  );
+  const openCustomizationEditor = (
+    id: string,
+    options?: { onBack?: () => void }
+  ) => {
+    if (today.isOpen.peek()) {
+      today.close();
+    }
+    batch(() => {
+      customizationEditorIdSignal.value = id;
+      customizationEditorSectionSignal.value = null;
+      customizationEditorBackSignal.value = options?.onBack ?? null;
+    });
+  };
+  const showCustomizationEditorSection = (
+    section: CustomizationEditorSection | null
+  ) => {
+    customizationEditorSectionSignal.value = section;
+  };
+  const closeCustomizationEditor = () => {
+    batch(() => {
+      customizationEditorIdSignal.value = null;
+      customizationEditorSectionSignal.value = null;
+      customizationEditorBackSignal.value = null;
     });
   };
 
@@ -1449,6 +1736,25 @@ export function createSeedBibleState(
         friendsOpen.value = newValue === "open";
       },
     },
+    [PERSON_PARAM]: {
+      get value() {
+        return friendProfileUserIdSignal.value;
+      },
+      // Only called when the URL changes the page (Back, Forward, a link),
+      // which says nothing about Friends being underneath.
+      set value(newValue) {
+        friendProfileReturnsToFriends = false;
+        friendProfileUserIdSignal.value = newValue;
+      },
+    },
+    admin: {
+      get value() {
+        return adminOpen.value ? "open" : null;
+      },
+      set value(newValue) {
+        adminOpen.value = newValue === "open";
+      },
+    },
     extensions: {
       get value() {
         return extensionsOpen.value ? "open" : null;
@@ -1463,6 +1769,43 @@ export function createSeedBibleState(
       },
       set value(newValue) {
         extensionsPageEntry.value = newValue;
+      },
+    },
+    "edit-branding": {
+      get value() {
+        return customizationEditorIdSignal.value;
+      },
+      set value(newValue) {
+        customizationEditorIdSignal.value = newValue;
+      },
+    },
+    "branding-section": {
+      get value() {
+        return customizationEditorSection.value;
+      },
+      set value(newValue) {
+        customizationEditorSectionSignal.value =
+          parseCustomizationEditorSection(newValue);
+      },
+    },
+    "branding-theme": {
+      get value() {
+        return customizationEditorSection.value === "theme"
+          ? customizations.editingVariantId.value
+          : null;
+      },
+      set value(newValue) {
+        // Leaving a theme is the section changing; the theme being edited is
+        // still worth keeping until another is chosen. Arriving at another one
+        // (Back or Forward between two themes) previews it in the app, as
+        // opening it from the theme list does.
+        if (
+          newValue !== null &&
+          newValue !== customizations.editingVariantId.peek()
+        ) {
+          customizations.editingVariantId.value = newValue;
+          void customizations.selectActiveVariant(newValue);
+        }
       },
     },
     "edit-profile": {
@@ -1504,6 +1847,12 @@ export function createSeedBibleState(
     friendReads,
   });
   const gallery = createUserGalleryManager(os, login);
+  const publishedExtensions = createPublishedExtensionsManager({
+    os,
+    login,
+    navigation,
+    recordsEndpoint: os.client.endpoint,
+  });
   const textToSpeech = createTextToSpeechManager();
   const audioPlayback = createAudioPlaybackManager();
 
@@ -1923,6 +2272,10 @@ export function createSeedBibleState(
         sidebar.isSidebarCollapsed.value = true;
       }
 
+      // The sidebar re-renders from the state settled above before the next
+      // paint, so the early rail hands over without a frame in between.
+      clearEarlySidebarCollapsed();
+
       if (!storedApplied && mobile) {
         return;
       }
@@ -1968,6 +2321,26 @@ export function createSeedBibleState(
       return [preferred];
     }
     return tabsLayout.slots.value;
+  });
+
+  const disposeInlineVideoAutoPause = startInlineVideoAutoPause({
+    discover,
+    audioPlayback,
+    readerCovered: computed(
+      () =>
+        isCompactReader.value &&
+        (panes.panes.value.length > 0 ||
+          sidebar.isMobileOpen.value ||
+          sidebar.isChatPanelOpen.value ||
+          selector.isOpen.value)
+    ),
+    onScreenTabIds: computed(() =>
+      effectiveSlots.value.flatMap((slot) => (slot.tab ? [slot.tab.id] : []))
+    ),
+    openTabIds: computed(() => tabs.tabs.value.map((tab) => tab.id)),
+    isPlaylistPlaying: computed(() => !!playlists.playing.value),
+    pauseInBackground: isCompactReader,
+    document: typeof document === "undefined" ? undefined : document,
   });
 
   const effectiveSlotLayout = computed<TabSlotLayoutId>(() => {
@@ -2051,6 +2424,9 @@ export function createSeedBibleState(
   // visitor's saved tabs with a one-tab state before anything ever restored
   // them — the saved session would be destroyed by the act of loading the page.
   const tabsRestored = signal(false);
+  // Separate from `tabsRestored`, and set even when a restore step throws, so
+  // a failure there can't hide the reader's highlights for the whole visit.
+  const hydrated = signal(false);
   const joinsInProgress = signal(0);
   // The initial URL is available during SSR and client initialization.
   const initialSessionId =
@@ -2196,6 +2572,7 @@ export function createSeedBibleState(
       });
     } finally {
       restoringStoredState = false;
+      hydrated.value = true;
     }
     // Restoring can replace the tab a playing playlist's URL started playback
     // on; start it again on whichever tab is active now.
@@ -2532,8 +2909,8 @@ export function createSeedBibleState(
     );
   });
 
-  const customizationLogoUrl = computed<string | null>(
-    () => customizations.activeCustomization.value?.logoUrl ?? null
+  const customizationFavicons = computed(() =>
+    getCustomizationFavicons(customizations.activeSchemeLogoUrls.value)
   );
 
   const socialImage = computed<{ url: string; alt: string } | null>(() => {
@@ -2545,7 +2922,7 @@ export function createSeedBibleState(
     if (person?.pictureUrl) {
       return { url: person.pictureUrl, alt: person.name };
     }
-    const logoUrl = customizationLogoUrl.value;
+    const logoUrl = customizationFavicons.value?.[0]?.href;
     if (logoUrl) {
       return { url: logoUrl, alt: siteName.value };
     }
@@ -3665,48 +4042,74 @@ export function createSeedBibleState(
     syncAnnotationConflictModal(modals, annotations.sync, toast);
   });
 
-  // Say something when a note can't be saved to the account. The composer now
-  // closes as soon as the note is on the device, so without this a server
-  // refusal would only ever appear in the console — the note would look saved.
-  let reportedSyncErrors = 0;
-  effect(() => {
-    const count = annotations.sync.syncErrors.value.size;
-    const isNew = count > reportedSyncErrors;
-    reportedSyncErrors = count;
-    if (!isNew || typeof window === "undefined") {
-      return;
-    }
-    // Destructured for the translation lint rules, which only recognise a bare
-    // `t` — see the sign-out toast above.
+  // Say something each time the server refuses a change to notes, highlights
+  // or bookmarks. Each saves on the device and closes its editor right away, so
+  // without this a refusal would only ever appear in the console — the change
+  // would look saved. Counted per refusal, so the same note refused twice is
+  // reported twice. Server errors get the single "couldn't reach" message
+  // below instead: those changes stay queued and are sent later.
+  const toastOnRefusal = (
+    refusals: ReadonlySignal<number>,
+    message: () => string
+  ): void => {
+    let reported = refusals.peek();
+    effect(() => {
+      const count = refusals.value;
+      const isNew = count > reported;
+      reported = count;
+      if (isNew && typeof window !== "undefined") {
+        toast(message());
+      }
+    });
+  };
+  // Destructured for the translation lint rules, which only recognise a bare
+  // `t` — see the sign-out toast above.
+  toastOnRefusal(annotations.sync.refusals, () => {
     const { t } = i18n;
-    toast(
-      t("annotation-sync-failed", {
-        defaultValue:
-          "Couldn't save a note to your account. It's still on this device.",
-      })
-    );
+    return t("annotation-sync-failed", {
+      defaultValue:
+        "Couldn't save a note to your account. It's still on this device.",
+    });
+  });
+  toastOnRefusal(highlights.sync.refusals, () => {
+    const { t } = i18n;
+    return t("highlight-sync-failed", {
+      defaultValue:
+        "Couldn't save a highlight to your account. It's still on this device.",
+    });
+  });
+  toastOnRefusal(bookmarks.sync.refusals, () => {
+    const { t } = i18n;
+    return t("bookmark-sync-failed", {
+      defaultValue:
+        "Couldn't save a bookmark to your account. It's still on this device.",
+    });
   });
 
-  // The same for bookmarks, which also close their editor once saved on the
-  // device. All of them are one record, so the error list never grows past
-  // one entry and a count can't tell a second refusal from the first. A
-  // refusal always swaps in a new list, even for a record already failing,
-  // and the list only shrinks when an error clears.
-  let reportedBookmarkSyncErrors = bookmarks.sync.syncErrors.peek();
+  // Say something once when the server keeps failing, so a highlight or
+  // bookmark doesn't look saved to the account when it isn't yet. One message
+  // for all three features, shown when the first of them stalls: an outage
+  // hits them together, and the retry every 15 minutes would otherwise repeat
+  // it for as long as the outage lasts.
+  const anySyncStalled = computed(
+    () =>
+      annotations.sync.stalled.value ||
+      highlights.sync.stalled.value ||
+      bookmarks.sync.stalled.value
+  );
+  let reportedStall = anySyncStalled.peek();
   effect(() => {
-    const errors = bookmarks.sync.syncErrors.value;
-    const isNew =
-      errors !== reportedBookmarkSyncErrors &&
-      errors.size >= reportedBookmarkSyncErrors.size;
-    reportedBookmarkSyncErrors = errors;
+    const stalledNow = anySyncStalled.value;
+    const isNew = stalledNow && !reportedStall;
+    reportedStall = stalledNow;
     if (!isNew || typeof window === "undefined") {
       return;
     }
     const { t } = i18n;
     toast(
-      t("bookmark-sync-failed", {
+      t("sync-stalled", {
         defaultValue:
-          "Couldn't save a bookmark to your account. It's still on this device.",
+          "Couldn't reach your account. Your changes are saved on this device and will be sent when it's back.",
       })
     );
   });
@@ -3936,6 +4339,7 @@ export function createSeedBibleState(
     modals,
     toast,
     friendLinkPreview,
+    openFriendProfile,
   });
 
   // A shared `?readingPlan=` link loads the plan, then opens the pane once a
@@ -4010,7 +4414,7 @@ export function createSeedBibleState(
     login,
     friends,
     navigation,
-    search,
+    discover,
     bibleData: data,
     annotations,
     defaultLanguage: i18n.defaultLanguage,
@@ -4020,6 +4424,99 @@ export function createSeedBibleState(
   });
 
   const noIndex = computed(() => friendLinkPageUrl.value !== null);
+
+  /**
+   * The open Custom Branding's content library, and how to come back to it
+   * from an editor; null when no library is open in the editor.
+   */
+  const libraryReturn = (): {
+    recordName: string;
+    /** The Custom Branding the library belongs to (`recordName.id`). */
+    customizationLocator: string | undefined;
+    reopen: () => void;
+  } | null => {
+    const id = customizationEditorIdSignal.peek();
+    const recordName =
+      customizations.editingCustomization.peek()?.contentRecordName;
+    if (!id || !recordName) {
+      return null;
+    }
+    const back = customizationEditorBackSignal.peek();
+    return {
+      recordName,
+      customizationLocator:
+        customContent.manifest.peek()?.customizationLocator ?? undefined,
+      reopen: () => {
+        openCustomizationEditor(id, back ? { onBack: back } : undefined);
+        showCustomizationEditorSection("content");
+      },
+    };
+  };
+  // The Custom Branding editor fills the screen, and the playlist editor
+  // opens in the Discover pane beside the reader, so it closes first.
+  const createLibraryPlaylist = () => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      closeCustomizationEditor();
+      void playlists.createNewPlaylist(undefined, {
+        onBack: library.reopen,
+        recordName: library.recordName,
+        customizationLocator: library.customizationLocator,
+      });
+    });
+  };
+  const editLibraryPlaylist = (playlist: Playlist) => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      closeCustomizationEditor();
+      playlists.editPlaylist(playlist, { onBack: library.reopen });
+    });
+  };
+  /** Swaps the Custom Branding editor for the reading plans pane. */
+  const openReadingPlansForLibrary = (library: {
+    reopen: () => void;
+  }): boolean => {
+    closeCustomizationEditor();
+    if (!openReadingPlansFromScreen(library.reopen)) {
+      library.reopen();
+      return false;
+    }
+    return true;
+  };
+  const createLibraryReadingPlan = () => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      if (openReadingPlansForLibrary(library)) {
+        openPlanCreate(readingPlans, {
+          fromAnotherScreen: true,
+          recordName: library.recordName,
+          customizationLocator: library.customizationLocator,
+        });
+      }
+    });
+  };
+  const editLibraryReadingPlan = (plan: ReadingPlanMetadata) => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      if (openReadingPlansForLibrary(library)) {
+        void openReadingPlanEditor(readingPlans, plan, {
+          fromAnotherScreen: true,
+        });
+      }
+    });
+  };
 
   const state: SeedBibleState = {
     os,
@@ -4043,6 +4540,7 @@ export function createSeedBibleState(
     saves,
     bookmarks,
     friends,
+    admin,
     friendLinkPreview,
     annotations,
     chats,
@@ -4056,6 +4554,7 @@ export function createSeedBibleState(
     discover,
     customContent,
     today,
+    getTodayScreenProps,
     readingExtensions,
     extensions,
     extensionReviews,
@@ -4063,6 +4562,7 @@ export function createSeedBibleState(
     readingPlans,
     playlists,
     gallery,
+    publishedExtensions,
     textToSpeech,
     audioPlayback,
     tutorial,
@@ -4077,10 +4577,26 @@ export function createSeedBibleState(
     isFriendsOpen,
     openFriends,
     closeFriends,
+    friendContent,
+    friendProfileUserId,
+    openFriendProfile,
+    closeFriendProfile,
+    isAdminOpen,
+    openAdmin,
+    closeAdmin,
     isExtensionsOpen,
     extensionsPageEntryId,
     openExtensions,
     closeExtensions,
+    customizationEditorId,
+    customizationEditorSection,
+    customizationEditorBack,
+    openCustomizationEditor,
+    showCustomizationEditorSection,
+    createLibraryPlaylist,
+    editLibraryPlaylist,
+    createLibraryReadingPlan,
+    editLibraryReadingPlan,
     isProfileOpen,
     openProfile,
     closeProfile,
@@ -4108,6 +4624,7 @@ export function createSeedBibleState(
       i18n.dispose();
       disposeReadingTicker();
       disposeLayoutAttribute();
+      disposeInlineVideoAutoPause();
     },
     app: {
       createSharedSession: handleCreateSharedSession,
@@ -4122,6 +4639,7 @@ export function createSeedBibleState(
       viewportHeight,
       applyViewport,
       hydrateFromStorage,
+      hydrated,
       isMobile,
       isMinimalEmbed,
       isCompactReader,
@@ -4140,7 +4658,7 @@ export function createSeedBibleState(
       title,
       description,
       siteName,
-      customizationLogoUrl,
+      customizationFavicons,
       socialImage,
       canonicalUrl,
       socialTitle,
@@ -4278,19 +4796,52 @@ export function createSeedBibleState(
       selector.setOpen(true, slot);
     }
   };
-  const renderTodayPane = () => (
-    <TodayPane
-      today={today}
-      login={login}
-      theme={themeManager.currentTheme}
-      isMobile={isMobile}
-      bookmarks={bookmarks.bookmarks}
-      onOpenPassage={(target) => openTodayPassage(state, today, target)}
-      onOpenBookSelector={openTodayBookSelector}
-      onTakeTour={() => tutorial.acceptPrompt()}
-      onClose={() => today.close()}
-    />
-  );
+  const noReadingPlan = signal<ReadingPlan | null>(null);
+  const todayChurchSources: TodayChurchSources = {
+    contentLibrary: customContent.activeLibrary,
+    getReadingPlan: (locator) => {
+      const parsed = parseRecordLocator(locator);
+      return parsed
+        ? readingPlans.getReadingPlanByLocator(
+            parsed.recordName,
+            parsed.address
+          )
+        : noReadingPlan;
+    },
+    readingPlanProgresses: readingPlans.userReadingPlanProgresses,
+    onOpenReadingPlan: (plan) => {
+      today.close();
+      navigation.push(
+        buildSharedPagePath({
+          kind: "readingPlan",
+          language: i18n.language.peek(),
+          locator: getReadingPlanLocator(plan),
+          title: plan.title,
+        })
+      );
+    },
+  };
+  const todayScreenProps: TodayScreenProps = {
+    today,
+    discover,
+    login,
+    theme: themeManager.currentTheme,
+    isMobile,
+    bookmarks: bookmarks.bookmarks,
+    customization: customizations.activeCustomization,
+    customizationLogoUrl: customizations.activeLogoUrl,
+    customizationPending: customizations.activeCustomizationPending,
+    onOpenPassage: (target) => openTodayPassage(state, today, target),
+    onOpenBookSelector: openTodayBookSelector,
+    onTakeTour: () => tutorial.acceptPrompt(),
+    onClose: () => today.close(),
+    church: todayChurchSources,
+  };
+  // A function declaration so the `state` object above can refer to it.
+  function getTodayScreenProps(): TodayScreenProps {
+    return todayScreenProps;
+  }
+  const renderTodayPane = () => <TodayPane {...todayScreenProps} />;
   const renderTodayPaneTitle = () => <TodayPaneTitle />;
 
   effect(() => {
@@ -4407,12 +4958,12 @@ export function createSeedBibleState(
     <ProfilePane
       state={state}
       onEditProfile={openEditProfile}
-      onEditPicture={editProfilePicture}
       onOpenReadingPlans={openReadingPlansFromProfile}
       onOpenPlaylistHistory={openPlaylistHistory}
       onContinuePlaylist={continuePlaylistFromProfile}
       onOpenYourContent={openYourContent}
       onOpenFriends={openFriends}
+      onOpenAdmin={openAdmin}
     />
   );
   const renderProfilePaneTitle = () => <ProfilePaneTitle />;
@@ -4490,6 +5041,12 @@ export function createSeedBibleState(
       closeProfile();
       playlists.openPlaylistPage(playlist);
     });
+  const openSavedPlaylistFromContent = (save: PlaylistSave) =>
+    navigation.batchWrites(() => {
+      closeYourContent();
+      closeProfile();
+      playlists.openPlaylistPageFor(playlistOfSave(save));
+    });
   const editPlaylistFromContent = (playlist: Playlist) =>
     navigation.batchWrites(() => {
       closeYourContent();
@@ -4511,12 +5068,10 @@ export function createSeedBibleState(
     closeProfile();
     void playlists.createNewPlaylist(undefined, { onBack: openYourContent });
   };
-  // The customization editor is a side pane beside the reader, so the
-  // fullscreen screens above it close first, as for the playlist editor.
   const editCustomizationFromContent = (customizationId: string) => {
     closeYourContent();
     closeProfile();
-    openCustomizationEditPane(state, customizationId);
+    openCustomizationEditor(customizationId, { onBack: openYourContent });
   };
   const createCustomizationFromContent = async () => {
     closeYourContent();
@@ -4536,7 +5091,7 @@ export function createSeedBibleState(
       );
       return;
     }
-    openCustomizationEditPane(state, created.id);
+    openCustomizationEditor(created.id, { onBack: openYourContent });
     // First-time-only overview: the customization name and logo, then a
     // deep-linked tour of the new theme's editor sections.
     tutorial.startContextual(
@@ -4581,6 +5136,7 @@ export function createSeedBibleState(
       onOpenPassage={openPassageFromContent}
       onOpenAnnotationThread={openAnnotationThreadFromContent}
       onPlayPlaylist={playPlaylistFromContent}
+      onOpenSavedPlaylist={openSavedPlaylistFromContent}
       onEditPlaylist={editPlaylistFromContent}
       onEditAnnotation={editAnnotationFromContent}
       onCreatePlaylist={createPlaylistFromContent}
@@ -4617,8 +5173,8 @@ export function createSeedBibleState(
   });
 
   // Playlist history, another fullscreen screen reached from Profile.
-  // Playing a row leaves once playback has started, so the reader (and, on
-  // desktop, the playlist player) is what's in front.
+  // Choosing a row leaves once its playlist's page is open, so that page is
+  // what's in front.
   const leavePlaylistHistory = () => {
     closePlaylistHistory();
     closeProfile();
@@ -4678,6 +5234,129 @@ export function createSeedBibleState(
     }
   });
 
+  // A friend's full profile, another fullscreen screen. Each way out closes
+  // it first, since the reader, a playlist and the plans pane sit behind it.
+  const backFromFriendProfile = () => {
+    const toFriends = friendProfileReturnsToFriends;
+    navigation.batchWrites(() => {
+      closeFriendProfile();
+      if (toFriends) {
+        openFriends();
+      }
+    });
+  };
+  const renderFriendProfileBackButton = () => (
+    <ProfileBackButton onBack={backFromFriendProfile} />
+  );
+  const openPassageFromFriendProfile = (target: TodayPassageTarget) => {
+    closeFriendProfile();
+    openTodayPassage(state, today, target);
+  };
+  const openAnnotationThreadFromFriendProfile = (annotation: Annotation) => {
+    closeFriendProfile();
+    openTodayAnnotationThread(state, today, annotation);
+  };
+  const playPlaylistFromFriendProfile = (playlist: Playlist) =>
+    navigation.batchWrites(() => {
+      closeFriendProfile();
+      playlists.openPlaylistPage(playlist);
+    });
+  // Only offered while there's a reader: the plans pane docks beside it.
+  const openReadingPlanFromFriendProfile = (plan: ReadingPlanMetadata) => {
+    const userId = friendProfileUserIdSignal.peek();
+    // Friends is closed by the time Back reopens the page, so where it was
+    // opened from is carried over rather than worked out again.
+    const returnsToFriends = friendProfileReturnsToFriends;
+    if (!userId || !selectedTab.peek()?.readingState) {
+      return;
+    }
+    closeFriendProfile();
+    openReadingPlansFromScreen(() =>
+      showFriendProfile(userId, returnsToFriends)
+    );
+    void openReadingPlanDetail(readingPlans, plan, {
+      fromAnotherScreen: true,
+    });
+  };
+
+  effect(() => {
+    const userId = friendProfileUserIdSignal.value;
+    if (userId) {
+      panes.openPane({
+        id: FRIEND_PROFILE_PANE_ID,
+        placement: "fullscreen",
+        title: () => <FriendProfilePaneTitle state={state} userId={userId} />,
+        leading: friendProfileReturnsToFriends
+          ? renderFriendProfileBackButton
+          : undefined,
+        component: () => (
+          <FriendProfilePane
+            key={userId}
+            state={state}
+            userId={userId}
+            onOpenPassage={openPassageFromFriendProfile}
+            onOpenAnnotationThread={openAnnotationThreadFromFriendProfile}
+            onPlayPlaylist={playPlaylistFromFriendProfile}
+            onOpenReadingPlan={
+              selectedTab.value?.readingState
+                ? openReadingPlanFromFriendProfile
+                : undefined
+            }
+          />
+        ),
+      });
+    } else {
+      panes.closePane(FRIEND_PROFILE_PANE_ID); // no-op when already closed
+    }
+  });
+
+  effect(() => {
+    const paneOpen = panes.panes.value.some(
+      (pane) => pane.id === FRIEND_PROFILE_PANE_ID
+    );
+    if (!paneOpen && friendProfileUserIdSignal.peek() !== null) {
+      closeFriendProfile();
+    }
+  });
+
+  // Your own ID in `?person=` shows your own Profile instead, once sign-in
+  // says whose it is. The link's history entry is replaced rather than
+  // pushed, or Back would land on it and bounce straight forward again.
+  effect(() => {
+    const userId = friendProfileUserIdSignal.value;
+    if (userId && userId === login.userId.value) {
+      navigation.updateQueryParams(
+        { [PERSON_PARAM]: null, profile: "open" },
+        true
+      );
+    }
+  });
+
+  const renderAdminPane = () => <AdminPage state={state} />;
+  const renderAdminPaneTitle = () => <AdminPaneTitle />;
+
+  effect(() => {
+    if (isAdminOpen.value) {
+      panes.openPane({
+        id: ADMIN_PANE_ID,
+        placement: "fullscreen",
+        title: renderAdminPaneTitle,
+        component: renderAdminPane,
+      });
+    } else {
+      panes.closePane(ADMIN_PANE_ID); // no-op when already closed
+    }
+  });
+
+  effect(() => {
+    const paneOpen = panes.panes.value.some(
+      (pane) => pane.id === ADMIN_PANE_ID
+    );
+    if (!paneOpen && isAdminOpen.peek()) {
+      closeAdmin();
+    }
+  });
+
   const renderExtensionsPane = () => <ExtensionsPage state={state} />;
   const renderExtensionsPaneTitle = () => <ExtensionsPaneTitle />;
   const renderExtensionsPaneLeading = () => (
@@ -4705,6 +5384,68 @@ export function createSeedBibleState(
     if (!paneOpen && isExtensionsOpen.peek()) {
       closeExtensions();
     }
+  });
+
+  effect(() => {
+    if (customizationEditorIdSignal.value) {
+      panes.openPane(customizationEditorPaneOptions(state));
+    } else {
+      panes.closePane(CUSTOMIZATION_EDIT_PANE_ID); // no-op when already closed
+    }
+  });
+
+  effect(() => {
+    const paneOpen = panes.panes.value.some(
+      (pane) => pane.id === CUSTOMIZATION_EDIT_PANE_ID
+    );
+    if (!paneOpen && customizationEditorIdSignal.peek()) {
+      closeCustomizationEditor();
+    }
+  });
+
+  // The full-screen editor covers the screen that normally loads the list,
+  // so a link or reload straight to the editor loads it here instead.
+  effect(() => {
+    const id = customizationEditorIdSignal.value;
+    if (!id || !login.userId.value) {
+      return;
+    }
+    untracked(() => {
+      const known = customizations.customizations
+        .peek()
+        .some((customization) => customization.id === id);
+      if (!known && !customizations.isLoading.peek()) {
+        void customizations.load();
+      }
+    });
+  });
+
+  // Seeds the draft once the Custom Branding is known, which on a link
+  // straight to the editor is only after the list has loaded.
+  effect(() => {
+    const id = customizationEditorIdSignal.value;
+    const known = customizations.customizations.value.some(
+      (customization) => customization.id === id
+    );
+    if (!id || !known) {
+      return;
+    }
+    const editing = customizations.editingCustomization.peek();
+    if (editing?.id === id) {
+      return;
+    }
+    untracked(() => {
+      // Read first: stopping the other draft clears it.
+      const variantId = customizations.editingVariantId.peek();
+      if (editing) {
+        customizations.stopEditing();
+      }
+      customizations.startEditing(id);
+      if (customizationEditorSectionSignal.peek() === "theme" && variantId) {
+        customizations.editingVariantId.value = variantId;
+        void customizations.selectActiveVariant(variantId);
+      }
+    });
   });
 
   const renderAboutPane = () => <AboutPage state={state} />;
@@ -4795,6 +5536,7 @@ export function createSeedBibleState(
     };
     const isOwner =
       !!login.userId.value && playlist.authorUserId === login.userId.value;
+    const resume = playlists.playlistPageResume.value;
     return (
       <PlaylistPagePane
         playlist={playlist}
@@ -4804,7 +5546,16 @@ export function createSeedBibleState(
           return book?.name ?? book?.commonName ?? bookId;
         }}
         onStart={startSharedPage}
+        {...(resume
+          ? {
+              onContinue: playlists.continuePlaylistPage,
+              resumeItemIndex: resume.itemIndex,
+            }
+          : {})}
+        progressLoading={playlists.playHistoryLoading.value}
         onBack={leave}
+        isSaved={saves.isPlaylistSaved(playlist.recordName, playlist.id)}
+        onSave={() => openSaveModalForPlaylist(state, playlist)}
         onShare={() => sharePlaylist(playlist)}
         {...(isOwner
           ? {

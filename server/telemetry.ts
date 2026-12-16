@@ -333,6 +333,9 @@ function createInstruments(meter: Meter): Instruments {
 export function routeLabel(pathname: string): string {
   if (pathname === "/healthz") return "/healthz";
   if (pathname.startsWith("/__invalidate")) return "/__invalidate";
+  if (pathname === "/api/customization-analytics") {
+    return "/api/customization-analytics";
+  }
 
   const segments = pathname.split("/").filter(Boolean);
   if (segments[0] === "b" && segments.length >= 2) {
@@ -509,10 +512,19 @@ export function recordRender(
 
 export type CacheName = "pointer" | "module" | "html";
 
-export function recordCacheLookup(cache: CacheName, hit: boolean): void {
+/**
+ * `stale` is an answer from an expired entry (the pointer cache serves those
+ * while it refreshes); counting it as a hit would hide a store outage.
+ */
+export type CacheLookupResult = "hit" | "miss" | "stale";
+
+export function recordCacheLookup(
+  cache: CacheName,
+  result: CacheLookupResult
+): void {
   instruments?.cacheLookups.add(1, {
     [APP_ATTR.cache]: cache,
-    [APP_ATTR.cacheResult]: hit ? "hit" : "miss",
+    [APP_ATTR.cacheResult]: result,
   });
 }
 

@@ -1,6 +1,6 @@
 import { TooltipTrigger } from "../TooltipTrigger/TooltipTrigger";
 import "./ColorPicker.css";
-import { signal, useSignal } from "@preact/signals";
+import { useSignal } from "@preact/signals";
 import type { JSX } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
@@ -9,17 +9,17 @@ import { hexToHsv, hsvToHex, normalizeHex, parseHex, type Hsv } from "./color";
 import { Button } from "../Button/Button";
 import { TextInput } from "../TextField/TextField";
 import { useModalLayer } from "../useModalFocus";
+import { activePickerId, COLOR_PICKER_HOST_ID } from "./colorPickerLayer";
 
 const POPOVER_GAP_PX = 8;
 const VIEWPORT_MARGIN_PX = 8;
-const PICKER_HOST_ID = "sb-color-picker-host";
 
 function getPickerHost(): HTMLElement | null {
   if (typeof document === "undefined") return null;
-  let host = document.getElementById(PICKER_HOST_ID);
+  let host = document.getElementById(COLOR_PICKER_HOST_ID);
   if (!host) {
     host = document.createElement("div");
-    host.id = PICKER_HOST_ID;
+    host.id = COLOR_PICKER_HOST_ID;
     document.body.appendChild(host);
   }
   return host;
@@ -27,14 +27,9 @@ function getPickerHost(): HTMLElement | null {
 
 function removePickerHost() {
   if (typeof document === "undefined") return;
-  document.getElementById(PICKER_HOST_ID)?.remove();
+  document.getElementById(COLOR_PICKER_HOST_ID)?.remove();
 }
 
-/**
- * Only one picker is open at a time. Opening another (or this same instance)
- * replaces the previous, so a settings list of swatches can't stack dialogs.
- */
-const activePickerId = signal<string | null>(null);
 let nextPickerId = 0;
 
 export interface ColorPickerProps {

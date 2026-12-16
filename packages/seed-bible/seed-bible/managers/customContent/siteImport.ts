@@ -1,3 +1,5 @@
+import { parseTypedUrl } from "../typedUrl";
+
 /**
  * Importing a whole website from Common Crawl (design doc §5.7): reading
  * the site the owner typed, and deciding which of its archived pages are
@@ -22,19 +24,9 @@ const HOST_PATTERN =
  * pattern for the archive's index.
  */
 export function parseSiteAddress(input: string): SiteAddress | null {
-  const trimmed = input.trim();
-  if (!trimmed) {
-    return null;
-  }
-  let url: URL;
-  try {
-    url = new URL(
-      /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
-    );
-  } catch {
-    return null;
-  }
+  const url = parseTypedUrl(input);
   if (
+    !url ||
     (url.protocol !== "http:" && url.protocol !== "https:") ||
     url.port ||
     url.username ||

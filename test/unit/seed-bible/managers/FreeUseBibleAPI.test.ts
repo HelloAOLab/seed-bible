@@ -1008,6 +1008,38 @@ describe("FreeUseBibleAPI", () => {
     await expect(result).rejects.toMatchObject({ name: "AbortError" });
   });
 
+  it("does not leave an unhandled rejection when the only caller's signal is already aborted", async () => {
+    fetchMock.mockImplementation(
+      (_url: string, options?: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () => {
+            reject(
+              new DOMException("signal is aborted without reason", "AbortError")
+            );
+          });
+        })
+    );
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+
+    try {
+      const api = new FreeUseBibleAPI("https://example.com/");
+      const controller = new AbortController();
+      controller.abort();
+
+      const result = api.getAvailableTranslations(undefined, {
+        signal: controller.signal,
+      });
+
+      await expect(result).rejects.toMatchObject({ name: "AbortError" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   it("aborting one caller's own signal only rejects that caller, leaving other subscribers to the same shared request unaffected", async () => {
     let resolveFetch: (() => void) | undefined;
     fetchMock.mockImplementation(

@@ -5,11 +5,15 @@ import { Main } from "@packages/seed-bible/seed-bible/app/main";
 import {
   DEFAULT_APP_CONFIG,
   readInjectedConfig,
+  type AppConfig,
 } from "@packages/seed-bible/seed-bible/app/appConfig";
 import { readInjectedApiResponseSnapshot } from "@packages/seed-bible/seed-bible/app/apiResponseSeed";
 import { readInjectedCustomizationSeed } from "@packages/seed-bible/seed-bible/app/customizationSeed";
 import { formatV1SessionKey } from "@casual-simulation/aux-common";
-import { createSeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
+import {
+  createSeedBibleState,
+  type SeedBibleState,
+} from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from "@packages/seed-bible/seed-bible/managers/SidebarManager";
 import {
   decideHydration,
@@ -51,6 +55,35 @@ vi.mock(
     };
   }
 );
+
+/**
+ * Every app a test hydrated, so it can be taken down after the test. Left
+ * running, its timers and loads go on after the file ends, and a redraw they
+ * set off once the environment is torn down throws "document is not
+ * defined", which fails the whole run.
+ */
+const hydratedApps: { container: Element; state: SeedBibleState }[] = [];
+
+function hydrateApp(
+  state: SeedBibleState,
+  config: AppConfig,
+  container: Element
+) {
+  hydratedApps.push({ container, state });
+  hydrate(<Main initialState={state} config={config} />, container);
+}
+
+/**
+ * Unmounts each hydrated app and stops its state's background work. Called
+ * first in each `afterEach`, while the test's stubs are still in place, so
+ * nothing an app does on its way out reaches the real `fetch` or storage.
+ */
+function unmountHydratedApps() {
+  for (const { container, state } of hydratedApps.splice(0)) {
+    render(null, container);
+    state.dispose();
+  }
+}
 
 const TEMPLATE = [
   "<!doctype html><html><head>",
@@ -144,6 +177,7 @@ describe("client hydration", () => {
   });
 
   afterEach(() => {
+    unmountHydratedApps();
     globalThis.fetch = originalFetch;
     localStorage.clear();
     vi.unstubAllGlobals();
@@ -242,7 +276,7 @@ describe("client hydration", () => {
     });
     expect(decision).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(state, config, container);
 
     // Preact does not warn on a hydration mismatch — it silently patches the
     // DOM to match what it thinks it should render. This is the actual
@@ -316,11 +350,37 @@ describe("client hydration", () => {
       })
     ).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(state, config, container);
 
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
       normalizeKnownSsrClientDivergences(beforeHtml)
     );
+  });
+
+  // The reader behind Today would otherwise take dozens of Tab presses before
+  // the Welcome screen's own buttons. The sidebar and bottom toolbar stay on
+  // screen beside Today, so they have to stay usable.
+  it("keeps the reader behind the Today page out of reach, but not the sidebar or toolbar", async () => {
+    const { container } = await installSsrDocument(TODAY_PATH);
+    const isInert = (selector: string) => {
+      const element = container.querySelector(selector);
+      expect(element).not.toBeNull();
+      return element!.closest("[inert]") !== null;
+    };
+
+    // Already true in the served HTML, before any script runs.
+    expect(isInert(".sb-main-content")).toBe(true);
+    expect(isInert(".sb-tabs-sidebar")).toBe(false);
+    expect(isInert(".sb-reader-toolbar-button")).toBe(false);
+
+    const { config, state } = await createClientState();
+    hydrateApp(state, config, container);
+
+    act(() => {
+      state.today.close();
+    });
+
+    expect(isInert(".sb-main-content")).toBe(false);
   });
 
   // A link to the terms has the server draw them open, so the policy text is
@@ -344,14 +404,12 @@ describe("client hydration", () => {
       })
     ).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(state, config, container);
 
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
       normalizeKnownSsrClientDivergences(beforeHtml)
     );
-
-    render(null, container);
   });
 
   it("hydrates cleanly when the visitor already has this chapter's tab saved", async () => {
@@ -377,7 +435,7 @@ describe("client hydration", () => {
       })
     ).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(state, config, container);
 
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
       normalizeKnownSsrClientDivergences(beforeHtml)
@@ -410,7 +468,7 @@ describe("client hydration", () => {
     expect(state.tabs.tabs.value).toHaveLength(1);
     expect(countTabRows(container)).toBe(1);
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(state, config, container);
 
     // The DOM the server sent is still exactly the DOM we have.
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
@@ -520,7 +578,7 @@ describe("client hydration", () => {
     );
 
     await act(async () => {
-      hydrate(<Main initialState={state} config={config} />, container);
+      hydrateApp(state, config, container);
     });
 
     const pictures = Array.from(
@@ -532,6 +590,65 @@ describe("client hydration", () => {
         "sb-tab-user-icon-has-image"
       );
     }
+  });
+
+  // A returning reader's highlights can come out of the device's copy while
+  // startup waits for the chapter, so they're loaded by the time the page is
+  // hydrated. The server drew the verses without them, and hydration doesn't
+  // add attributes the server's HTML lacks, so the highlight never showed.
+  it("paints a highlight that loaded before hydration", async () => {
+    const { container } = await installSsrDocument();
+    const ssrFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url === "https://auth.seedbible.org/api/v3/callProcedure") {
+        const body = JSON.parse(String(init?.body)) as {
+          procedure: string;
+          input: { address?: string };
+        };
+        const isHighlightsRead =
+          body.procedure === "getData" &&
+          body.input.address === "highlights:AAB/GEN/1";
+        return new Response(
+          JSON.stringify(
+            isHighlightsRead
+              ? {
+                  success: true,
+                  data: { highlights: [{ colorId: "color-5", verse: 1 }] },
+                }
+              : {
+                  success: false,
+                  errorCode: "data_not_found",
+                  errorMessage: "Not found",
+                }
+          ),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return ssrFetch(url, init);
+    }) as typeof globalThis.fetch;
+    localStorage.setItem(
+      "sessionKey",
+      formatV1SessionKey("user-1", "session-1", "secret-1", Date.now() + 864e5)
+    );
+
+    const { config, state } = await createClientState();
+    const chapterHighlights = state.highlights.getChapterHighlights(
+      "AAB",
+      "GEN",
+      1
+    );
+    await waitForCondition(() => chapterHighlights.value.highlights.length > 0);
+
+    await act(async () => {
+      hydrateApp(state, config, container);
+    });
+
+    await waitForCondition(
+      () =>
+        container.querySelector(
+          '[data-highlight-fill] [data-verse-number="1"]'
+        ) !== null
+    );
   });
 
   it("hydrates a load of / even though startup rewrites the address bar to the reading path", async () => {
@@ -552,7 +669,7 @@ describe("client hydration", () => {
       })
     ).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(state, config, container);
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
       normalizeKnownSsrClientDivergences(beforeHtml)
     );
@@ -826,7 +943,7 @@ describe("client hydration", () => {
       const { config, state } = await createClientState();
 
       await act(async () => {
-        hydrate(<Main initialState={state} config={config} />, container);
+        hydrateApp(state, config, container);
       });
 
       const expected = `--sb-background: ${expectedTheme.variables.background};`;
@@ -889,6 +1006,7 @@ describe("client hydration with a shared customization link", () => {
     resetSeedBibleIconIntroForTests();
   });
   afterEach(() => {
+    unmountHydratedApps();
     globalThis.fetch = originalFetch;
     localStorage.clear();
     vi.unstubAllGlobals();
@@ -933,7 +1051,7 @@ describe("client hydration with a shared customization link", () => {
     ]);
 
     await act(async () => {
-      hydrate(<Main initialState={state} config={config} />, container);
+      hydrateApp(state, config, container);
     });
 
     const inTreeCss = Array.from(container.querySelectorAll("style"))

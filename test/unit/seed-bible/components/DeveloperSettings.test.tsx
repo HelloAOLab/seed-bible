@@ -10,8 +10,13 @@ vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string, options?: { defaultValue?: string }) =>
-        options?.defaultValue ?? key,
+      t: (
+        key: string,
+        options?: { defaultValue?: string } & Record<string, unknown>
+      ) =>
+        (options?.defaultValue ?? key).replace(/\{\{(\w+)\}\}/g, (_, name) =>
+          String(options?.[name])
+        ),
       language: "en",
       availableLanguages: ["en"],
       setLanguage: vi.fn(),
@@ -21,6 +26,7 @@ vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
 
 function createMockState(): SeedBibleState {
   return {
+    customizations: { activeCustomization: signal(null) },
     sidebar: {
       requestedSettingsView: signal<string>("main"),
       closeSettings: vi.fn(),
@@ -150,6 +156,38 @@ describe("Settings → Developer", () => {
     await renderSettings("production");
     tapVersion(1);
     expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the version and commit, with no build number, on the website", async () => {
+    await renderSettings("production");
+    const version = container.querySelector(".sb-settings-version")!;
+    expect(version.textContent).toBe(
+      `v${__APP_VERSION__} · ${__GIT_COMMIT__.slice(0, 7)}`
+    );
+
+    tapVersion(1);
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+      `v${__APP_VERSION__} (${__GIT_COMMIT__})`
+    );
+  });
+
+  it("adds the app's build number in the iOS/Android apps, and copies it too", async () => {
+    await renderSettings("production");
+    const { nativeAppBuild } =
+      await import("@packages/seed-bible/seed-bible/app/nativeAppBuild");
+    act(() => {
+      nativeAppBuild.value = "42";
+    });
+
+    const version = container.querySelector(".sb-settings-version")!;
+    expect(version.textContent).toBe(
+      `v${__APP_VERSION__} · build 42 · ${__GIT_COMMIT__.slice(0, 7)}`
+    );
+
+    tapVersion(1);
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+      `v${__APP_VERSION__} build 42 (${__GIT_COMMIT__})`
+    );
   });
 
   it("says so, with a way back, when the Developer page can't be downloaded", async () => {

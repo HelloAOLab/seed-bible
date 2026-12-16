@@ -35,6 +35,7 @@ describe("ShareModal embed", () => {
 
   async function renderSheet(options?: {
     shareUrl?: URL;
+    hideEmbed?: boolean;
     customizationLocator?: string | null;
   }) {
     const themes = signal([
@@ -50,6 +51,7 @@ describe("ShareModal embed", () => {
             modals={state.modals}
             session={null}
             shareUrl={options?.shareUrl}
+            hideEmbed={options?.hideEmbed}
             themes={themes}
             customizationLocator={customizationLocator}
             onShareLink={() => undefined}
@@ -76,6 +78,13 @@ describe("ShareModal embed", () => {
     await renderSheet();
 
     expect(container.textContent).not.toContain("Embed");
+  });
+
+  it("hides Embed for a link that isn't a passage, still offering the link", async () => {
+    await renderSheet({ shareUrl, hideEmbed: true });
+
+    expect(container.textContent).not.toContain("Embed");
+    expect(container.textContent).toContain("Share a link");
   });
 
   it("builds an iframe for the passage, theme, and customization", async () => {

@@ -123,7 +123,7 @@ describe("FriendPlaylistsSection", () => {
     friends: Friend[],
     friendPlaylists: Record<string, Playlist[]>
   ) => {
-    const discover = createDiscoverManager();
+    const discover = createDiscoverManager({ modals: createModalManager() });
     const content = await createRealFriendContent({
       friendIds: friends.map((f) => f.userId),
       names: Object.fromEntries(friends.map((f) => [f.userId, f.name ?? ""])),

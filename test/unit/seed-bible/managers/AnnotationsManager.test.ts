@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   annotationCollection,
   annotationVerseNumbers,
@@ -16,6 +17,7 @@ import {
   type OfflineRecordStore,
 } from "@packages/seed-bible/seed-bible/managers/OfflineRecordStore";
 import { createDiscoverManager } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import {
   createLoginManager,
   type LoginManager,
@@ -56,6 +58,7 @@ function createMockTab(
     id?: string;
     bookId?: string | null;
     chapterNumber?: number;
+    translationId?: string;
     selectedVerses?: Array<{
       bookId: string;
       chapterNumber: number;
@@ -68,10 +71,10 @@ function createMockTab(
   return {
     id: overrides.id ?? "tab-1",
     readingState: {
-      translationId: signal("BSB"),
       translationBooks: signal<TranslationBooks | null>(null),
       bookId: signal(overrides.bookId === undefined ? "GEN" : overrides.bookId),
       chapterNumber: signal(overrides.chapterNumber ?? 1),
+      translationId: signal(overrides.translationId ?? "BSB"),
       selectedVerses,
       clearSelectedVerses: () => {
         selectedVerses.value = [];
@@ -154,7 +157,7 @@ describe("AnnotationsManager", () => {
 
     tab = createMockTab();
     tabs = createMockTabsManager(tab);
-    discover = createDiscoverManager();
+    discover = createDiscoverManager({ modals: createModalManager() });
   });
 
   function createManager() {
@@ -176,7 +179,7 @@ describe("AnnotationsManager", () => {
       },
     });
     expect(recordDataMock).toHaveBeenCalledWith("user-1", "ann-1", saved, {
-      marker: "publicRead:annotations/GEN/1",
+      marker: ["publicRead:annotations/GEN/1", "publicRead:annotations"],
     });
   });
 
@@ -217,9 +220,60 @@ describe("AnnotationsManager", () => {
       "ann-2",
       saved,
       {
-        marker: "publicRead:team_notes/GEN/1",
+        marker: ["publicRead:team_notes/GEN/1"],
       }
     );
+  });
+
+  it("saveAnnotation() files a note under its translation as well as its chapter", async () => {
+    const manager = createManager();
+
+    const saved = await manager.saveAnnotation(
+      createCommentAnnotation({ translationId: "KJV" })
+    );
+
+    expect(recordDataMock).toHaveBeenCalledWith("user-1", "ann-1", saved, {
+      marker: [
+        "publicRead:annotations/GEN/1",
+        "publicRead:annotations/KJV/GEN/1",
+        "publicRead:annotations",
+      ],
+    });
+  });
+
+  it("saveAnnotation() files a note's translation marker under a custom group too", async () => {
+    const manager = createManager();
+
+    const saved = await manager.saveAnnotation(
+      createCommentAnnotation({ translationId: "KJV" }),
+      { recordName: "shared-record", group: "team_notes" }
+    );
+
+    expect(recordDataMock).toHaveBeenCalledWith(
+      "shared-record",
+      "ann-1",
+      saved,
+      {
+        marker: [
+          "publicRead:team_notes/GEN/1",
+          "publicRead:team_notes/KJV/GEN/1",
+        ],
+      }
+    );
+  });
+
+  it("saveAnnotation() files an older note with no translation under no translation's marker", async () => {
+    const manager = createManager();
+    const older = createCommentAnnotation({
+      data: { type: "comment", html: "<p>Edited</p>", createdAtMs: 1000 },
+    });
+
+    const saved = await manager.saveAnnotation(older);
+
+    expect(saved.translationId).toBeUndefined();
+    expect(recordDataMock).toHaveBeenCalledWith("user-1", "ann-1", saved, {
+      marker: ["publicRead:annotations/GEN/1", "publicRead:annotations"],
+    });
   });
 
   it("saveAnnotation() fails rather than prompting to log in when signed out", async () => {
@@ -522,7 +576,7 @@ describe("AnnotationsManager", () => {
         "override-record",
         "ann-1",
         saved,
-        { marker: "publicRead:annotations/GEN/1" }
+        { marker: ["publicRead:annotations/GEN/1"] }
       );
     });
 
@@ -538,7 +592,7 @@ describe("AnnotationsManager", () => {
         "explicit-record",
         "ann-1",
         saved,
-        { marker: "publicRead:annotations/GEN/1" }
+        { marker: ["publicRead:annotations/GEN/1"] }
       );
     });
 
@@ -553,7 +607,7 @@ describe("AnnotationsManager", () => {
         "override-record",
         "ann-1",
         expect.any(Object),
-        { marker: "publicRead:annotations/GEN/1" }
+        { marker: ["publicRead:annotations/GEN/1"] }
       );
     });
 
@@ -2112,6 +2166,44 @@ describe("AnnotationsManager", () => {
 
       expect(manager.editingAnnotation.value).toBeNull();
     });
+
+    it("records the translation the author is reading and files the note under it", async () => {
+      tab = createMockTab({
+        bookId: "JHN",
+        chapterNumber: 3,
+        translationId: "KJV",
+      });
+      tabs = createMockTabsManager(tab);
+      const manager = createManager();
+
+      await manager.createNewAnnotation();
+      expect(manager.editingAnnotation.value?.translationId).toBe("KJV");
+      await manager.saveEditingAnnotation();
+
+      expect(recordDataMock).toHaveBeenCalledWith(
+        "user-1",
+        expect.any(String),
+        expect.objectContaining({ translationId: "KJV" }),
+        {
+          marker: [
+            "publicRead:annotations/JHN/3",
+            "publicRead:annotations/KJV/JHN/3",
+            "publicRead:annotations",
+          ],
+        }
+      );
+    });
+
+    it("records the translation on screen when the reader switches it during a draft", async () => {
+      tab = createMockTab({ translationId: "KJV" });
+      tabs = createMockTabsManager(tab);
+      const manager = createManager();
+
+      await manager.createNewAnnotation();
+      tab.readingState.translationId.value = "BSB";
+
+      expect(manager.editingAnnotation.value?.translationId).toBe("BSB");
+    });
   });
 
   describe("createReply", () => {
@@ -2145,6 +2237,74 @@ describe("AnnotationsManager", () => {
       });
       expect(draft?.id).not.toBe("parent");
       expect(discover.view.value).toBe("create_annotation");
+    });
+
+    it("records the translation the replier is reading, not the thread's, and files the reply under it", async () => {
+      tab = createMockTab({ translationId: "KJVA" });
+      tabs = createMockTabsManager(tab);
+      const manager = createManager();
+
+      await manager.createReply({ ...parent, translationId: "BSB" });
+      expect(manager.editingAnnotation.value?.translationId).toBe("KJVA");
+      await manager.saveEditingAnnotation();
+
+      expect(recordDataMock).toHaveBeenCalledWith(
+        "user-1",
+        expect.any(String),
+        expect.objectContaining({
+          translationId: "KJVA",
+          data: expect.objectContaining({ replyTo: "parent" }),
+        }),
+        {
+          marker: [
+            "publicRead:annotations/GEN/1",
+            "publicRead:annotations/KJVA/GEN/1",
+            "publicRead:annotations",
+          ],
+        }
+      );
+    });
+
+    it("records the replier's translation when the note it answers names none", async () => {
+      tab = createMockTab({ translationId: "KJVA" });
+      tabs = createMockTabsManager(tab);
+      const manager = createManager();
+
+      await manager.createReply(parent);
+
+      expect(manager.editingAnnotation.value?.translationId).toBe("KJVA");
+    });
+
+    it("records the translation on screen when the reader switches it during a reply, and stays on the parent's verses", async () => {
+      tab = createMockTab({ translationId: "KJVA" });
+      tabs = createMockTabsManager(tab);
+      const manager = createManager();
+
+      await manager.createReply({ ...parent, translationId: "BSB" });
+      tab.readingState.translationId.value = "WEB";
+
+      expect(manager.editingAnnotation.value).toMatchObject({
+        translationId: "WEB",
+        bookId: "GEN",
+        chapterNumber: 1,
+        verseNumbers: [2, 3],
+      });
+    });
+
+    it("keeps a reply's translation when it is edited in another one", async () => {
+      tab = createMockTab({ translationId: "WEB" });
+      tabs = createMockTabsManager(tab);
+      const manager = createManager();
+
+      manager.editAnnotation({
+        ...parent,
+        id: "a-reply",
+        translationId: "KJVA",
+        data: { ...parent.data, replyTo: "parent", userId: "user-1" },
+      });
+      tab.readingState.translationId.value = "BSB";
+
+      expect(manager.editingAnnotation.value?.translationId).toBe("KJVA");
     });
 
     it("stays in the thread of the note that started it when replying to a reply, and records which reply it answers", async () => {
@@ -2239,7 +2399,13 @@ describe("AnnotationsManager", () => {
             replyTo: "parent",
           }),
         }),
-        { marker: "publicRead:annotations/GEN/1" }
+        {
+          marker: [
+            "publicRead:annotations/GEN/1",
+            "publicRead:annotations/BSB/GEN/1",
+            "publicRead:annotations",
+          ],
+        }
       );
       expect(
         manager
@@ -2882,6 +3048,121 @@ describe("AnnotationsManager", () => {
       );
     }
 
+    describe("a note the server refused", () => {
+      const onServer = createCommentAnnotation({
+        id: "ann-1",
+        data: { type: "comment", html: "<p>server</p>", updatedAtMs: 2_000 },
+      });
+
+      /** Makes `getData` answer with `annotation`, or with nothing. */
+      function serverHolds(annotation: Annotation | null) {
+        vi.mocked(os.getData).mockResolvedValue(
+          (annotation
+            ? { success: true, data: annotation }
+            : { success: false, errorCode: "data_not_found" }) as never
+        );
+        serverList(annotation ? [annotation] : []);
+      }
+
+      const htmlInChapter = async (manager: AnnotationsManager) =>
+        (await manager.listAnnotationsForChapter("GEN", 1)).map(
+          (a) => a.data.type === "comment" && a.data.html
+        );
+
+      /** Edits the server's note here and has the server refuse it. */
+      async function editRefused() {
+        serverHolds(onServer);
+        await store.put(annotationSyncedRow("user-1", onServer));
+        const manager = createOfflineManager();
+        recordDataMock.mockResolvedValueOnce({
+          success: false,
+          errorCode: "not_authorized",
+        });
+        await manager.saveAnnotation({
+          ...onServer,
+          data: { ...onServer.data, html: "<p>mine</p>" },
+        });
+        await manager.sync.sync();
+        expect((await store.get("user-1", "ann-1"))?.pendingOp).toBeNull();
+        return manager;
+      }
+
+      it("stays when the chapter is reopened online", async () => {
+        await editRefused();
+
+        expect(await htmlInChapter(createOfflineManager())).toEqual([
+          "<p>mine</p>",
+        ]);
+      });
+
+      it("survives signing out and back in", async () => {
+        const manager = await editRefused();
+
+        login.userId.value = null;
+        await settle();
+        login.userId.value = "user-1";
+        await settle();
+
+        expect(await htmlInChapter(manager)).toEqual(["<p>mine</p>"]);
+      });
+
+      it("stays when the note was deleted on another device", async () => {
+        await editRefused();
+        serverHolds(null);
+
+        expect(await htmlInChapter(createOfflineManager())).toEqual([
+          "<p>mine</p>",
+        ]);
+      });
+
+      it("still lets the server's copy replace a note with nothing refused", async () => {
+        await store.put(annotationSyncedRow("user-1", onServer));
+        serverHolds({
+          ...onServer,
+          data: { ...onServer.data, html: "<p>newer</p>", updatedAtMs: 3_000 },
+        });
+
+        expect(await htmlInChapter(createOfflineManager())).toEqual([
+          "<p>newer</p>",
+        ]);
+      });
+
+      it.each([
+        [
+          "edited_elsewhere",
+          {
+            ...onServer,
+            data: {
+              ...onServer.data,
+              html: "<p>theirs</p>",
+              updatedAtMs: 3_000,
+            },
+          },
+        ],
+        ["deleted_elsewhere", null],
+      ] as const)(
+        "asks which to keep when the next edit finds the note %s",
+        async (kind, elsewhere) => {
+          await editRefused();
+          serverHolds(elsewhere);
+          const manager = createOfflineManager();
+          await manager.listAnnotationsForChapter("GEN", 1);
+          const writes = recordDataMock.mock.calls.length;
+
+          await manager.saveAnnotation({
+            ...onServer,
+            data: { ...onServer.data, html: "<p>mine, again</p>" },
+          });
+          await manager.sync.sync();
+
+          expect(manager.sync.conflicts.value.map((c) => c.kind)).toEqual([
+            kind,
+          ]);
+          expect(recordDataMock).toHaveBeenCalledTimes(writes);
+        }
+      );
+    });
+
     it("saves a note with no connection instead of failing", async () => {
       const manager = createOfflineManager();
       goOffline();
@@ -2991,9 +3272,33 @@ describe("AnnotationsManager", () => {
         "user-1",
         "offline-1",
         expect.objectContaining({ id: "offline-1" }),
-        { marker: "publicRead:annotations/GEN/1" }
+        { marker: ["publicRead:annotations/GEN/1", "publicRead:annotations"] }
       );
       expect(await store.listPending("user-1")).toEqual([]);
+    });
+
+    it("pushes a note under both its chapter and its translation markers", async () => {
+      const manager = createOfflineManager();
+      goOffline();
+      await manager.saveAnnotation(
+        createCommentAnnotation({ id: "offline-kjv", translationId: "KJV" })
+      );
+
+      window.dispatchEvent(new Event("online"));
+      await manager.sync.sync();
+
+      expect(recordDataMock).toHaveBeenCalledWith(
+        "user-1",
+        "offline-kjv",
+        expect.objectContaining({ translationId: "KJV" }),
+        {
+          marker: [
+            "publicRead:annotations/GEN/1",
+            "publicRead:annotations/KJV/GEN/1",
+            "publicRead:annotations",
+          ],
+        }
+      );
     });
 
     it("writes a signed-out note to the local bucket", async () => {
@@ -3330,7 +3635,7 @@ describe("AnnotationsManager", () => {
         "shared-record",
         "shared",
         expect.anything(),
-        { marker: "publicRead:team_notes/GEN/1" }
+        { marker: ["publicRead:team_notes/GEN/1"] }
       );
       expect(await store.get("user-1", "shared")).toBeNull();
     });
@@ -3405,7 +3710,7 @@ describe("AnnotationsManager", () => {
         const saved = await manager.saveAnnotation(createCommentAnnotation());
 
         expect(recordDataMock).toHaveBeenCalledWith("user-1", "ann-1", saved, {
-          marker: "publicRead:annotations/GEN/1",
+          marker: ["publicRead:annotations/GEN/1", "publicRead:annotations"],
         });
         warn.mockRestore();
       });

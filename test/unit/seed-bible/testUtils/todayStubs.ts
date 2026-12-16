@@ -5,6 +5,7 @@ import type {
 import type { TodayManager } from "@packages/seed-bible/seed-bible/managers/TodayManager";
 import type { BibleTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 import type { TodayScreenProps } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
+import type { TodayChurchSources } from "@packages/seed-bible/seed-bible/components/TodayPane/ChurchSections";
 import { signal } from "@preact/signals";
 
 /**
@@ -43,14 +44,32 @@ export function todayScreenPropsStub(
 ): TodayScreenProps {
   return {
     today: todayStub({}),
+    discover: { providers: signal([]), contentTypes: signal([]) },
     login: loginWithName("Tester"),
     theme: signal({ variables: {} } as unknown as BibleTheme),
     isMobile: signal(false),
     bookmarks: signal([]),
+    customization: signal(null),
+    customizationLogoUrl: signal(null),
+    customizationPending: signal(false),
     onOpenPassage: vi.fn(),
     onOpenBookSelector: vi.fn(),
     onTakeTour: vi.fn(),
     onClose: vi.fn(),
+    church: churchSourcesStub(),
+    ...overrides,
+  };
+}
+
+/** Church sources with no library, plans or progress, unless a test gives some. */
+export function churchSourcesStub(
+  overrides: Partial<TodayChurchSources> = {}
+): TodayChurchSources {
+  return {
+    contentLibrary: signal(null),
+    getReadingPlan: () => signal(null),
+    readingPlanProgresses: signal([]),
+    onOpenReadingPlan: vi.fn(),
     ...overrides,
   };
 }

@@ -104,6 +104,11 @@ export interface ExtensionReviewsManager {
    * there are none, null when they couldn't be read.
    */
   loadInternalNotes: (extensionId: string) => Promise<string | null>;
+  /**
+   * Every extension the record marks verified, by id, read fresh from the
+   * record. Null when it couldn't be listed (or this build has no record).
+   */
+  listVerified: () => Promise<string[] | null>;
   /** Marks an extension verified. False when the record refused it. */
   verify: (
     extensionId: string,
@@ -119,7 +124,11 @@ export interface ExtensionReviewsManager {
 export function createExtensionReviewsManager(
   os: Pick<
     CasualOSManager,
-    "getData" | "recordData" | "eraseData" | "isRecordAdmin"
+    | "getData"
+    | "recordData"
+    | "eraseData"
+    | "isRecordAdmin"
+    | "listAllDataByMarker"
   >,
   login: Pick<LoginManager, "userId">,
   recordName: string | null = EXTENSION_REVIEWS_RECORD
@@ -220,6 +229,32 @@ export function createExtensionReviewsManager(
     })();
     loading.set(extensionId, request);
     return request;
+  };
+
+  const listVerified = async (): Promise<string[] | null> => {
+    if (!recordName) {
+      return null;
+    }
+    try {
+      // Internal notes are marked `private`, so only the public entries,
+      // one per reviewed extension, come back.
+      const result = await os.listAllDataByMarker(recordName, "publicRead");
+      if (!result.success) {
+        return null;
+      }
+      const listed: Record<string, ExtensionVerification | null> = {};
+      for (const item of result.items) {
+        listed[item.address] = parseExtensionVerification(item.data);
+      }
+      reviews.value = { ...reviews.peek(), ...listed };
+      for (const extensionId of Object.keys(listed)) {
+        setFailed(extensionId, false);
+      }
+      return Object.keys(listed).filter((id) => listed[id]?.verified);
+    } catch (err) {
+      console.warn("Could not list verified extensions:", err);
+      return null;
+    }
   };
 
   const loadInternalNotes = async (
@@ -359,6 +394,7 @@ export function createExtensionReviewsManager(
       adminCheckWanted.value = true;
     },
     load,
+    listVerified,
     loadInternalNotes,
     verify,
     unverify,

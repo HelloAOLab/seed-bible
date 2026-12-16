@@ -76,6 +76,7 @@ export function DiscoverPane(props: DiscoverPaneProps) {
           // has unsaved text (Cancel/Back only leave the editor).
           annotations.runAfterLeavingAnnotationEditor(close);
         }}
+        bibleData={state.bibleData}
       />
     );
   }

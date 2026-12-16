@@ -233,24 +233,42 @@
 }
 
 .sb-inline-footnote-button {
-  margin-inline-end: 0.25rem;
+  position: relative;
+  /* Raised by offset rather than `vertical-align: super`, which would make
+     every line with a marker taller than the lines around it. */
+  top: -0.55em;
   border: none;
   background: transparent;
-  color: inherit;
+  color: var(--sb-primary-color);
   cursor: pointer;
-  width: 1.125rem;
-  height: 1.125rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--sb-radius-full);
   padding: 0;
-  vertical-align: super;
+  /* Hugs the word it marks; the end margin stands in for the space some
+     translations leave out after a footnote. */
+  margin-block: 0;
+  margin-inline: 0.05em 0.25em;
+  font-size: 0.7em;
+  line-height: 1;
+  vertical-align: baseline;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- sized to the marker, not a shared corner */
+  border-radius: 0.25em;
+}
+
+/* A larger tap target for fingers that doesn't push the text apart. It
+   stays off the word before the marker and the line above, where a tap
+   belongs to the verse, and grows down into the empty space under the
+   raised marker instead. */
+@media (pointer: coarse) {
+  .sb-inline-footnote-button::before {
+    content: "";
+    position: absolute;
+    inset-block: -0.2em -0.6em;
+    inset-inline: 0 -0.25em;
+  }
 }
 
 .sb-inline-footnote-button .material-symbols-outlined {
-  font-size: 0.8em;
-  line-height: 1;
+  font-size: 1em;
+  vertical-align: top;
 }
 
 .sb-inline-footnote-button:hover {
@@ -472,6 +490,87 @@
   .sb-tab-user-icon-generic
   .material-symbols-outlined {
   font-size: 1.75rem;
+}
+
+/* Holds the swipe viewport and, while a discovered video plays inline, the
+   player above the chapter, or beside it on a phone held sideways (the
+   `orientation: landscape` block below). */
+.sb-reader-mobile-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  width: 100%;
+  min-height: 0;
+  overflow: clip;
+}
+
+/* The player floats over the top of the chapter, as the mobile header does,
+   and slides up with the header when it hides. Moving it with `transform`
+   leaves the chapter's size alone, so the verses never shift: the room the
+   player gives up just shows more of the text scrolling behind it. The solid
+   strip hides that text around the card's rounded corners. */
+.sb-reader-mobile-body > .sb-inline-video-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  padding: 3.25rem 0.75rem 0.5rem;
+  background: var(--sb-reader-background);
+  transition: transform var(--sb-duration-slow) ease;
+}
+
+/* Matches the mobile header's slide (see `.sb-bible-reader-mobile-header`),
+   leaving the same 0.5rem above the card as below it. */
+.sb-reader-mobile-body > .sb-inline-video-slot--header-hidden {
+  transform: translateY(-2.75rem);
+}
+
+/* The chapter starts below the player; the slot publishes its height. */
+.sb-bible-reader-mobile
+  .sb-reader-mobile-body--inline-video
+  .sb-reader-swipe-panel {
+  padding-top: var(--sb-inline-video-height, 2.5rem);
+}
+
+/* A phone held sideways keeps this layout but is too short for the player
+   above the text, so the player docks beside the chapter instead. It still
+   slides with the header. Its width is also capped so the whole card fits
+   between the header and the bottom bars: the 16:9 video sets its height,
+   plus about 4rem for the card's title row and padding. The verse sheet is
+   left out of that (`--sb-reader-bottom-bars`), so it covers the player
+   instead of shrinking it. */
+@media (orientation: landscape) {
+  .sb-reader-mobile-body--inline-video {
+    flex-direction: row;
+  }
+
+  .sb-reader-mobile-body > .sb-inline-video-slot {
+    position: relative;
+    left: auto;
+    right: auto;
+    order: 1;
+    flex: 0 0
+      min(
+        40%,
+        22.5rem,
+        calc(
+          (100dvh - 7.75rem - var(--sb-reader-bottom-bars, 0px)) * 16 / 9 +
+            2.25rem
+        )
+      );
+    align-self: flex-start;
+    box-sizing: border-box;
+    min-width: 0;
+    padding-inline-start: 0;
+  }
+
+  .sb-bible-reader-mobile
+    .sb-reader-mobile-body--inline-video
+    .sb-reader-swipe-panel {
+    padding-top: 2.5rem;
+  }
 }
 
 .sb-reader-swipe-viewport {
@@ -769,32 +868,44 @@
      dropping it mashes them together ("...had your fill.²Do not work..."). It
      has no bearing on the numbers-off case this fix is about: no number is
      rendered then, which is why the space is inserted in the markup instead
-     (see `needsVerseSpacing` in BibleReader.tsx). */
+     (see `needsVerseSpacing` in BibleReader.tsx).
+     The trailing gutter is also where a note's outline is drawn (see
+     `.sb-verse-number-annotated`), so it has to be wide enough to leave a
+     visible gap between that outline and the verse's first word. It's the
+     same with or without a note, so notes loading doesn't move the text. */
   margin-inline-start: 0.625em;
-  margin-inline-end: 0.3125em;
+  margin-inline-end: 0.55em;
   color: inherit;
   opacity: 0.7;
 }
 
-/* Notes load after the chapter is on screen, so this must not change how much
-   room the number takes: the 3px of border + padding on each side comes
-   straight back out of the margins, which keeps the lines from re-wrapping.
-   The margins can go negative at the smallest reader sizes; that lets the box
-   overlap its neighbours by under a pixel rather than push the text. */
+/* Notes load after the chapter is on screen, so the outline must not change
+   how much room the number takes, or lines would re-wrap under the reader.
+   It's drawn as an overlay that sits in the number's margins, and the number
+   keeps exactly the margins of a plain one (prose and poetry alike).
+   Clicks on the overlay reach the number, so the whole outline opens the
+   note.
+   2px out is the least that clears the tops of the digits. The 5px corners
+   are the selection flare's 3px corners grown by those 2px, so the two
+   curves stay parallel when a flare runs on a number with a note. */
 .sb-verse-number-annotated {
-  border: 1px solid var(--sb-verse-font-color);
-  /* stylelint-disable-next-line seed-bible/use-design-tokens -- reader box, sized in px on purpose (see above) */
-  border-radius: 4px;
-  padding: 2px;
-  margin-inline-start: calc(0.625em - 3px);
-  margin-inline-end: calc(0.3125em - 3px);
   cursor: pointer;
 }
 
-/* Poetry lines pull the number into the gutter with a more specific rule
-   (`.sb-verse-line .sb-verse-number`), which would otherwise win. */
-.sb-verse-line .sb-verse-number-annotated {
-  margin-inline-start: calc(-1.2em - 3px);
+.sb-verse-number-annotated::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 1px solid var(--sb-verse-font-color);
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- reader box, sized in px to match the px inset */
+  border-radius: 4px;
+}
+
+/* The focus ring is drawn around the number's own box, which the outline
+   sits 2px outside of; push it clear so the two don't draw over each
+   other. */
+.sb-verse-number-annotated:focus-visible {
+  outline-offset: 3px;
 }
 
 .sb-verse-annotation-icon {
@@ -1150,13 +1261,14 @@
     flex-direction: column;
     align-items: stretch;
 
-    & > .sb-bible-reader-discover-panel {
+    & .sb-bible-reader-discover-panel {
       max-width: var(--sb-scripture-width, 68ch);
     }
 
     /* As wide as the passages above it when there are three to a row, and
        centred under them as they are. */
     &:has(.sb-playlist-compare-columns--many)
+      > .sb-bible-reader-side-column
       > .sb-bible-reader-discover-panel {
       max-width: calc(var(--sb-scripture-width, 68ch) * 1.5);
       margin-inline: auto;
@@ -1206,7 +1318,7 @@
   max-width: var(--sb-scripture-width, 68ch);
   padding-bottom: var(--sb-reader-bottom-inset);
 
-  &:has(+ .sb-bible-reader-discover-panel) {
+  &:has(+ .sb-bible-reader-side-column > .sb-bible-reader-discover-panel) {
     padding-bottom: 5rem;
   }
 
@@ -1246,7 +1358,148 @@
   }
 
   .sb-bible-reader-content:not(.sb-bible-reader-content--discover-below)
+    > .sb-bible-reader-side-column
     > .sb-bible-reader-discover-panel {
     width: 22.5rem;
+  }
+}
+
+/* ── Inline video (desktop layout) ──
+   The side column groups a discovered video playing inline with the compact
+   Discover panel. With no video it's `display: contents`, so the panel lays
+   out exactly as a direct child of `.sb-bible-reader-content`. */
+.sb-bible-reader-side-column {
+  display: contents;
+}
+
+/* Too narrow for a side column (a tablet held upright, a narrow window, a
+   reader narrowed by a side pane or split view): the player goes above the
+   scripture and stays there while the chapter scrolls
+   under it. The slot is a solid strip the width of the reader, so the text
+   disappears under it instead of showing around the card's rounded corners.
+   Its top padding keeps the card's border clear of the reader's top edge once
+   it sticks; the matching negative margin keeps the card where it starts. */
+.sb-bible-reader-content--inline-video .sb-inline-video-slot {
+  order: -1;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: -1rem;
+  padding: 1rem 0 0.5rem;
+  background: var(--sb-reader-background);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+
+  & > .sb-inline-video {
+    max-width: var(--sb-scripture-width, 68ch);
+    margin-inline: auto;
+  }
+}
+
+/* Beside the scripture, above the compact Discover panel, both sticking while
+   the chapter scrolls. The panel sticks just below the player (the slot
+   publishes its height), so the two never overlap. Only when the reader
+   itself has room (`--room-beside`, measured by BibleReader): a side pane or
+   a split view can narrow it on a wide window, and then the player goes
+   above the text as in a narrow window, rather than wrapping under the
+   whole chapter. */
+@media (min-width: 1024px) {
+  .sb-bible-reader-content--inline-video.sb-bible-reader-content--room-beside:not(
+      .sb-bible-reader-content--discover-below
+    )
+    > .sb-bible-reader-side-column {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    flex: 1 1 0;
+    min-width: 18rem;
+    max-width: 22.5rem;
+
+    & > .sb-inline-video-slot {
+      top: 1rem;
+      margin-top: 0;
+      padding: 0;
+      background: none;
+    }
+
+    & > .sb-bible-reader-discover-panel {
+      flex: 1 1 auto;
+      width: auto;
+      min-width: 0;
+      max-width: none;
+    }
+
+    & .sb-discover-content-panel {
+      top: calc(2rem + var(--sb-inline-video-height, 0px));
+    }
+  }
+
+  /* The Discover panel is set to sit below the scripture: the player still
+     goes beside it, and the panel wraps onto a line of its own. */
+  .sb-bible-reader-content--inline-video.sb-bible-reader-content--room-beside.sb-bible-reader-content--discover-below {
+    flex-direction: row;
+    flex-wrap: wrap;
+
+    & .sb-inline-video-slot {
+      order: 0;
+      flex: 1 1 0;
+      align-self: flex-start;
+      min-width: 18rem;
+      max-width: 22.5rem;
+      top: 1rem;
+      margin-top: 0;
+      padding: 0;
+      background: none;
+    }
+
+    /* `contain` keeps the panel's one-line item descriptions from setting
+       the row's minimum width, which otherwise stretched the reader far
+       past the screen. */
+    & .sb-bible-reader-discover-panel {
+      flex: 0 0 100%;
+      min-width: 0;
+      max-width: none;
+      contain: inline-size;
+    }
+
+    & .sb-discover-content-panel {
+      max-width: var(--sb-scripture-width, 68ch);
+    }
+  }
+}
+
+/* A short, wide desktop window: too short for the player above the text, so
+   it goes beside it, and the Discover panel wraps below the chapter. (A phone
+   held sideways keeps the mobile layout; see `.sb-reader-mobile-body`.) */
+@media (max-width: 1023px) and (orientation: landscape) and (max-height: 540px) {
+  .sb-bible-reader-content--inline-video {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: stretch;
+
+    & > .sb-bible-reader-main-content {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+
+    & .sb-inline-video-slot {
+      order: 0;
+      flex: 0 0 min(45%, 22.5rem);
+      align-self: flex-start;
+      top: 0.5rem;
+      margin-top: 0;
+      padding: 0;
+      background: none;
+    }
+
+    /* `contain` keeps the panel's one-line item descriptions from setting
+       the row's minimum width, which otherwise stretched the reader far
+       past the screen. */
+    & .sb-bible-reader-discover-panel {
+      flex: 0 0 100%;
+      min-width: 0;
+      max-width: none;
+      contain: inline-size;
+    }
   }
 }

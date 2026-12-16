@@ -213,7 +213,12 @@ export function createNavigationManager(
             currentUrl.value = destination;
           }
         }
-        event.intercept();
+        // By default the browser moves focus to the page body once an
+        // intercepted navigation finishes. In-page URL writes happen while the
+        // reader is being used (the scroll offset is saved as you scroll), so
+        // that would drop keyboard focus — and a Shift+Arrow verse selection
+        // with it. Focus stays where the user left it.
+        event.intercept({ focusReset: "manual" });
       };
       window.navigation.addEventListener("navigate", onNavigate);
       teardowns.push(() => {

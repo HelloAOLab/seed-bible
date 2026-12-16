@@ -5,7 +5,11 @@ import { TodayPane } from "@packages/seed-bible/seed-bible/components/TodayPane/
 import type { ReadingHistoryState } from "@packages/seed-bible/seed-bible/managers/TodayReadingHistory";
 import type { BibleTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 import type { UserProfile } from "@packages/seed-bible/seed-bible/managers/LoginManager";
-import { todayStub, loginStub } from "../../testUtils/todayStubs";
+import {
+  churchSourcesStub,
+  todayStub,
+  loginStub,
+} from "../../testUtils/todayStubs";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../../testUtils/mockI18n");
@@ -128,7 +132,7 @@ describe("Today screen reactivity", () => {
       getVerseText: async () => "In the beginning",
       getVerseOfTheDay: async () => null,
       getTranslationBooks: async () => ({ books: [] }) as never,
-      searchVerses: async () => [],
+      search: async function* () {},
       communityMembers: signal(["u1"]),
       getCommunityFeed: async () => [],
       friendReaders: signal([]),
@@ -140,14 +144,19 @@ describe("Today screen reactivity", () => {
       render(
         <TodayPane
           today={today}
+          discover={{ providers: signal([]), contentTypes: signal([]) }}
           login={login}
           theme={theme}
           isMobile={isMobile}
           bookmarks={signal([])}
+          customization={signal(null)}
+          customizationLogoUrl={signal(null)}
+          customizationPending={signal(false)}
           onOpenPassage={vi.fn()}
           onOpenBookSelector={vi.fn()}
           onTakeTour={vi.fn()}
           onClose={vi.fn()}
+          church={churchSourcesStub()}
         />,
         container
       )

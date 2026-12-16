@@ -36,6 +36,7 @@ import {
 import { Button } from "../Button/Button";
 import { BottomSheet } from "../BottomSheet/BottomSheet";
 import { TextInput } from "../TextField/TextField";
+import { isContentLibraryRecord } from "../../managers/customContent/schema";
 
 type ScriptureItem = Extract<PlaylistItemData, { type: "bible-verse" }>;
 
@@ -378,12 +379,20 @@ function UnfinishedStepsContent(props: { state: SeedBibleState }) {
 /**
  * Saves the playlist; or, while a step is unfinished (a video step with no
  * link, say), says which, as a playlist saved with one would fail to load.
+ * A Custom Branding's playlist can also be saved as a draft, which only the
+ * branding's owner can open until it's published.
  */
 export function PublishButton(props: { state: SeedBibleState }) {
   const { state } = props;
   const { t } = useI18n();
-  const [saving, setSaving] = useState(false);
-  const save = () => {
+  const [saving, setSaving] = useState<"draft" | "publish" | null>(null);
+  const editing = state.playlists.editingPlaylist.value;
+  // Only a library playlist not yet published saves as a draft there; a
+  // published one stays published (and its link working) until unpublished
+  // from the library.
+  const inLibrary = isContentLibraryRecord(editing?.recordName ?? "");
+  const canSaveDraft = inLibrary && editing?.draft === true;
+  const save = (draft: boolean) => {
     if (state.playlists.editingPlaylistInvalidSteps().length > 0) {
       state.modals.openModal({
         id: UNFINISHED_STEPS_MODAL_ID,
@@ -396,9 +405,22 @@ export function PublishButton(props: { state: SeedBibleState }) {
       });
       return;
     }
-    setSaving(true);
+    setSaving(draft ? "draft" : "publish");
     state.playlists
-      .saveEditingPlaylist()
+      .saveEditingPlaylist({ draft })
+      .then(() => {
+        if (inLibrary) {
+          state.app.toast(
+            draft
+              ? t("playlist-editor-draft-saved", {
+                  defaultValue: "Draft saved",
+                })
+              : t("playlist-editor-published", {
+                  defaultValue: "Playlist published",
+                })
+          );
+        }
+      })
       .catch((cause: unknown) => {
         console.error("Failed to save playlist:", cause);
         state.app.toast(
@@ -407,22 +429,37 @@ export function PublishButton(props: { state: SeedBibleState }) {
           })
         );
       })
-      .finally(() => setSaving(false));
+      .finally(() => setSaving(null));
   };
   return (
-    <Button
-      variant="primary"
-      size="lg"
-      className="sb-pe-publish"
-      loading={saving}
-      onClick={save}
-    >
-      {saving
-        ? t("saving", { defaultValue: "Saving…" })
-        : t("playlist-editor-save-and-publish", {
-            defaultValue: "Save & Publish",
-          })}
-    </Button>
+    <>
+      {canSaveDraft && (
+        <Button
+          variant="secondary"
+          size="lg"
+          className="sb-pe-save-draft"
+          loading={saving === "draft"}
+          disabled={saving !== null}
+          onClick={() => save(true)}
+        >
+          {t("playlist-editor-save-draft", { defaultValue: "Save Draft" })}
+        </Button>
+      )}
+      <Button
+        variant="primary"
+        size="lg"
+        className="sb-pe-publish"
+        loading={saving === "publish"}
+        disabled={saving === "draft"}
+        onClick={() => save(false)}
+      >
+        {saving === "publish"
+          ? t("saving", { defaultValue: "Saving…" })
+          : t("playlist-editor-save-and-publish", {
+              defaultValue: "Save & Publish",
+            })}
+      </Button>
+    </>
   );
 }
 

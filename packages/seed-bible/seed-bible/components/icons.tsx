@@ -152,11 +152,18 @@ export function resetSeedBibleIconIntroForTests(): void {
 /**
  * How far into the intro a newly mounted animated icon should start, or null
  * if the intro has already finished and the icon should render static.
+ * `"always"` plays the intro from the start on every mount, apart from the
+ * once-per-page intro the toolbar icons share.
  */
-function useSeedBibleIconIntroElapsed(animated: boolean): number | null {
+function useSeedBibleIconIntroElapsed(
+  animated: boolean | "always"
+): number | null {
   const [elapsed] = useState(() => {
     if (!animated) {
       return null;
+    }
+    if (animated === "always") {
+      return 0;
     }
     if (seedBibleIconIntroStartedAt === null) {
       return 0;
@@ -165,7 +172,11 @@ function useSeedBibleIconIntroElapsed(animated: boolean): number | null {
     return elapsed < SEED_BIBLE_ICON_INTRO_MS ? elapsed : null;
   });
   useEffect(() => {
-    if (elapsed !== null && seedBibleIconIntroStartedAt === null) {
+    if (
+      animated !== "always" &&
+      elapsed !== null &&
+      seedBibleIconIntroStartedAt === null
+    ) {
       seedBibleIconIntroStartedAt = Date.now();
     }
   }, [elapsed]);
@@ -176,7 +187,11 @@ export function SeedBibleIcon({
   size = 32,
   animated = false,
   ...props
-}: { size?: number; animated?: boolean; [key: string]: any } = {}) {
+}: {
+  size?: number;
+  animated?: boolean | "always";
+  [key: string]: any;
+} = {}) {
   const { branding } = useAppConfig();
   const introElapsed = useSeedBibleIconIntroElapsed(animated);
 
@@ -1707,8 +1722,15 @@ const BookmarkIcon = (props: any) => {
  * star through its variable `FILL` axis, and the app requests the font with
  * that axis pinned (see the Google Fonts link in `app/main.tsx`), so a filled
  * variant is not available without shipping a much larger font file.
+ *
+ * `pathLength` is the exception: it isn't inherited, so it goes on the path,
+ * where a dash pattern passed on the `<svg>` is measured against it.
+ *
+ * The path starts halfway along an edge rather than at the top point: a dash
+ * that crosses the start is drawn as two flat-ended halves with no join, which
+ * on a point would clip its rounded corner but on a straight edge can't show.
  */
-const StarIcon = (props: any) => {
+const StarIcon = ({ pathLength, ...props }: any) => {
   return (
     <svg
       width="24"
@@ -1721,8 +1743,9 @@ const StarIcon = (props: any) => {
       {...props}
     >
       <path
-        d="M12 2.5L15.09 8.76L22 9.77L17 14.64L18.18 21.52L12 18.27L5.82 21.52L7 14.64L2 9.77L8.91 8.76L12 2.5Z"
+        d="M13.545 5.63L15.09 8.76L22 9.77L17 14.64L18.18 21.52L12 18.27L5.82 21.52L7 14.64L2 9.77L8.91 8.76L12 2.5Z"
         stroke-linejoin="round"
+        pathLength={pathLength}
       />
     </svg>
   );

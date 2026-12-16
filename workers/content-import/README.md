@@ -6,6 +6,7 @@ Workers. Design: [`docs/custom-content-database.md`](../../docs/custom-content-d
 - **HTTP API** (`src/api.ts`, `src/siteImports.ts`): start an import, check on it, cancel, resume, publish, and look a website up in Common Crawl then import the pages the owner picks. Every call carries the owner's CasualOS session key and is checked with CasualOS (`getUserInfo`) first; the worker only ever acts as that owner.
 - **Queue** (`src/consumer.ts`): an import keeps one message per slot (3) on the queue, not one per link. Each message takes the next link that's ready, fills in its details (CasualOS `getLinkPreview`), saves it to the library for review, then sends one message to carry on with the next. Queuing a message per link had every link waiting for a slot re-sent every 10 seconds, which used up the queue's daily operations limit (10,000 on Cloudflare's free plan; every message costs about 3: send, read, delete). A link that fails for a passing reason waits longer before each retry, while the import carries on with other links; after 5 attempts it's marked failed. Those counts live on the link's D1 row, since the next message may take a different link.
 - **D1** (`migrations/`, `src/jobs.ts`): imports and their links, with the owner's session key encrypted (AES-GCM) and erased when the import stops.
+- **Feeds** (`src/feeds/`): RSS and Atom feeds libraries follow, checked by the Cron Trigger about hourly, ten feeds to a queue message. Unlike an import, a feed keeps the encrypted session key of whoever added it while it exists, refreshed by their app; see the design doc §5.7.2.
 - **`LibraryWriter` Durable Object** (`src/libraryWriter.ts`): the one writer of a library's chapter records.
 - **Common Crawl** (`src/siteImports.ts`, `src/commonCrawl/`): website imports read Common Crawl's index files and saved pages from `data.commoncrawl.org` with range requests: a binary search of each crawl's `cluster.idx` finds the blocks that hold the site. The worker never fetches the owner's site, and never uses `index.commoncrawl.org`, which wasn't reachable from Cloudflare.
 - **Cron** (`src/cleanup.ts`): every 15 minutes, re-queues links whose consumer died, restarts an import that has links waiting but hasn't started one in 20 minutes (its messages were lost, say because the queue refused sends), ends imports older than 7 days, offers what it found for a website lookup still listing pages a day after it started, and deletes old rows. A website lookup waiting for the owner to pick pages never expires: it holds no session key, and the owner can pick or cancel whenever they come back.
@@ -45,6 +46,32 @@ openssl rand -base64 32 | wrangler secret put SESSION_KEY_SECRET --env productio
 ```
 
 Use a different `SESSION_KEY_SECRET` for each. If the worker doesn't exist yet when you run `secret put`, wrangler offers to create it.
+
+**YouTube playlist import (optional).** Listing a playlist's videos uses the YouTube Data API, which needs an API key. Without one, the editor's "YouTube playlist" tab answers that playlist import isn't set up; everything else works. To turn it on, create a key in the Google Cloud console (enable "YouTube Data API v3", then Credentials → Create credentials → API key, and restrict the key to that API), then give it to each worker:
+
+```bash
+wrangler secret put YOUTUBE_API_KEY --env alpha
+wrangler secret put YOUTUBE_API_KEY --env production
+```
+
+Each page of 50 videos costs one unit of the key's free daily quota of 10,000, and looking up those 50 videos' languages costs one more, so even a 1,000-video playlist costs 41 units.
+
+**Studio service accounts (optional).** Without this, every import and feed runs with the session key of the person who started it. That key expires after two weeks, so a long import pauses and a feed stops until that person signs in again. With it, work in a studio's library runs as the studio's own CasualOS account instead. The worker makes one account per studio the first time someone there imports, and adds it to the studio as a member when that person is a studio admin. It then asks CasualOS for a session for that account whenever it needs one; each lasts about an hour. If a studio admin takes the account out of the studio, its imports and feeds pause and the worker won't add it back by itself. The app then shows a warning on the content library and People screens, with a button for Managers that adds it back and restarts what paused.
+
+CasualOS takes those requests only when they're signed with a key whose public half is in its config (`serviceAccounts.keys`; casual-simulation/casualos#940). The private half stays with the worker; CasualOS never sees it. Make a key for each environment with:
+
+```bash
+pnpm tsx workers/content-import/scripts/generateServiceKey.ts seed-bible-alpha-2026-12 seed-bible-alpha
+```
+
+The first argument is the key's id; use a new one each time you make a key. The second is the service id, which owns the studio accounts the worker makes: a key can only get sessions for accounts made under its own service id. Two rules for it:
+
+- **Give each environment its own service id and its own key** (`seed-bible-alpha`, `seed-bible-production`). Alpha and production share one CasualOS server, so with a shared id, alpha's key could act as every production studio's account, and a leaked alpha key would reach production libraries.
+- **Never change an environment's service id once it's in use.** The studio accounts belong to the id, not the key, so a new id can't get sessions for them; every studio would need a new account added. To rotate, make a new key with the same service id (below).
+
+It prints the two `wrangler secret put` commands to run (`SERVICE_KEY_ID`, `SERVICE_PRIVATE_KEY`) and the entry to add to that environment's CasualOS config. Signatures name an audience, which must match the config's `serviceAccounts.audience`; the worker uses the origin of `CASUALOS_ENDPOINT` unless `CASUALOS_SERVICE_AUDIENCE` says otherwise.
+
+Until both sides have the key, the worker uses the starter's key as before, so the order doesn't matter. To shut the worker out (a leaked key, say), take its entry out of CasualOS's config: requests and sessions under it stop at once, and the worker's studio imports pause until their starters continue them with their own sign-in. To change keys without a gap, add the new key's entry with the same `serviceId`, switch the worker's secrets, then remove the old entry; accounts belong to the service, not the key, so nothing has to be made again.
 
 Then in the GitHub repository settings:
 

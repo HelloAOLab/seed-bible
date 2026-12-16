@@ -12,6 +12,7 @@
  *      - GET /?pattern=<name>...          → 302 to ao.bot (legacy deep links)
  *      - GET /healthz                     → liveness probe
  *      - POST /__invalidate?branch=       → drop the cached pointer for a branch
+ *      - POST /api/customization-analytics → a Custom Branding's visitor numbers
  *    Per request it resolves the branch's live build. Only branches in the
  *    `ALLOWED_SSR_BRANCHES` whitelist are server-side rendered by their own
  *    bundle: for those, the branch's latest SSR bundle is lazily loaded into
@@ -48,8 +49,15 @@ import { createStore, type ArtifactStore, type BranchPointer } from "./store";
 import { BuildCache } from "./buildCache";
 import { startBuildWorker, type RenderFn } from "./buildWorker";
 import Bowser from "bowser";
+import { PointerCache } from "./pointerCache";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
+import {
+  CUSTOMIZATION_ANALYTICS_PATH,
+  createCustomizationAnalyticsService,
+  customizationAnalyticsConfigFromEnv,
+  handleCustomizationAnalytics,
+} from "./customizationAnalytics";
 import { SpanKind, type Span } from "@opentelemetry/api";
 import {
   expressSpanMiddleware,
@@ -102,6 +110,9 @@ const SSR_LOAD_FAILURE_TTL_MS = Number(
 
 const INVALIDATION_SECRET = process.env.INVALIDATION_SECRET ?? "";
 const APP_LINKS = appLinksConfigFromEnv(process.env);
+const customizationAnalytics = createCustomizationAnalyticsService(
+  customizationAnalyticsConfigFromEnv(process.env)
+);
 
 /**
  * Comma-separated whitelist of branches that are server-side rendered by their
@@ -150,8 +161,10 @@ export function clientConfigFromHeaders(
   headers: IncomingHttpHeaders
 ): ClientConfig {
   const userAgent = headers["user-agent"] ?? "";
-  const browser = Bowser.getParser(userAgent);
-  const renderedAsMobile = browser.getPlatformType(true) === "mobile";
+  // Bowser throws on an empty string, and scanners often send no User-Agent.
+  const renderedAsMobile =
+    userAgent !== "" &&
+    Bowser.getParser(userAgent).getPlatformType(true) === "mobile";
   const renderedAsWebKit = isWebKitUserAgent(userAgent);
   const acceptedLanguages = headers["accept-language"]
     ? parseAcceptLanguages(headers["accept-language"])
@@ -182,7 +195,7 @@ function acceptsGzip(headers: IncomingHttpHeaders): boolean {
  * latency on nearly every page. `close` is listened for as well as `finish` so
  * an aborted connection still settles this rather than leaking a span.
  */
-function responseFinished(
+export function responseFinished(
   req: IncomingMessage,
   res: ServerResponse
 ): Promise<void> {
@@ -196,7 +209,15 @@ function responseFinished(
     return Promise.resolve();
   }
   return new Promise((resolve) => {
-    const done = (): void => resolve();
+    // Removes every listener once any fires, because a kept-alive socket
+    // serves many requests and would otherwise collect one per request.
+    const done = (): void => {
+      res.off("finish", done);
+      res.off("close", done);
+      req.off("aborted", done);
+      socket?.off("close", done);
+      resolve();
+    };
     res.once("finish", done);
     res.once("close", done);
     // Bun is the reason for the next two. When a client disconnects mid-
@@ -209,14 +230,32 @@ function responseFinished(
   });
 }
 
+/** Whether a streaming error only means the client went away mid-response. */
+function isClientDisconnect(err: NodeJS.ErrnoException): boolean {
+  return (
+    err.code === "ERR_STREAM_PREMATURE_CLOSE" ||
+    err.code === "ERR_STREAM_UNABLE_TO_PIPE"
+  );
+}
+
 /** Logs a streaming response failure; `pipeline` has already torn down every stage. */
 function logStreamFailure(
   context: string,
   err: NodeJS.ErrnoException | null
 ): void {
-  if (err && err.code !== "ERR_STREAM_PREMATURE_CLOSE") {
+  if (err && !isClientDisconnect(err)) {
     console.error(`${context}:`, err);
   }
+}
+
+/**
+ * Whether the client already closed the connection, e.g. by reloading or
+ * navigating away during a long render. Under Bun, writing to such a response
+ * throws instead of failing quietly. Bun also leaves `res.destroyed` unset
+ * after a disconnect and only destroys the socket, hence the socket check.
+ */
+function clientGone(res: ServerResponse): boolean {
+  return res.writableEnded || res.destroyed || res.socket?.destroyed === true;
 }
 
 /**
@@ -267,6 +306,16 @@ function sendHtml(
   html: string,
   extraHeaders: Record<string, string> = {}
 ): void {
+  // A response already started must not get a second one, e.g. from a
+  // caller's error fallback after the first write failed.
+  if (res.headersSent) return;
+  if (clientGone(res)) {
+    // Nothing is written, but the request is still recorded with the status
+    // it would have had rather than the default 200.
+    res.statusCode = statusCode;
+    return;
+  }
+
   const body = Buffer.from(html, "utf8");
   const headers: Record<string, string> = {
     ...extraHeaders,
@@ -279,9 +328,25 @@ function sendHtml(
   if (body.length >= GZIP_THRESHOLD_BYTES && acceptsGzip(req.headers)) {
     headers["content-encoding"] = "gzip";
     res.writeHead(statusCode, headers);
-    pipeline(Readable.from(body), createGzip(), res, (err) =>
-      logStreamFailure("gzip HTML response failed", err)
-    );
+    const source = Readable.from(body);
+    const gzip = createGzip();
+    // The connection can still close between the check above and here; Bun
+    // reports that by throwing rather than through the callback.
+    try {
+      pipeline(source, gzip, res, (err) =>
+        logStreamFailure("gzip HTML response failed", err)
+      );
+    } catch (err) {
+      source.destroy();
+      gzip.destroy();
+      // Headers are already out, so the response can't be answered any other
+      // way. Closing it frees the client and lets `responseFinished` settle.
+      res.destroy(err as Error);
+      logStreamFailure(
+        "gzip HTML response failed",
+        err as NodeJS.ErrnoException
+      );
+    }
     return;
   }
 
@@ -295,23 +360,14 @@ function sendHtml(
 let store!: ArtifactStore;
 
 // ─── Pointer cache (branch → live buildId), short TTL ────────────────────────
-interface PointerEntry {
-  pointer: BranchPointer | null;
-  expires: number;
-}
-const pointerCache = new Map<string, PointerEntry>();
+const pointerCache = new PointerCache<BranchPointer | null>(
+  (branch) => store.readPointer(branch),
+  POINTER_TTL_MS,
+  (result) => recordCacheLookup("pointer", result)
+);
 
-async function resolvePointer(branch: string): Promise<BranchPointer | null> {
-  const cached = pointerCache.get(branch);
-  const now = Date.now();
-  if (cached && cached.expires > now) {
-    recordCacheLookup("pointer", true);
-    return cached.pointer;
-  }
-  recordCacheLookup("pointer", false);
-  const pointer = await store.readPointer(branch);
-  pointerCache.set(branch, { pointer, expires: now + POINTER_TTL_MS });
-  return pointer;
+function resolvePointer(branch: string): Promise<BranchPointer | null> {
+  return pointerCache.get(branch);
 }
 
 // ─── Module cache (buildId → SSR worker + pre-rendered html), LRU ────────────
@@ -371,7 +427,7 @@ async function loadBuild(
     };
     return loaded;
   });
-  recordCacheLookup("module", hit);
+  recordCacheLookup("module", hit ? "hit" : "miss");
   return entry;
 }
 
@@ -407,10 +463,10 @@ async function loadHtml(branch: string, buildId: string): Promise<string> {
     // Refresh LRU recency.
     htmlCache.delete(key);
     htmlCache.set(key, existing);
-    recordCacheLookup("html", true);
+    recordCacheLookup("html", "hit");
     return existing;
   }
-  recordCacheLookup("html", false);
+  recordCacheLookup("html", "miss");
 
   const html = await store.fetchHtml(branch, buildId);
   htmlCache.set(key, html);
@@ -529,6 +585,10 @@ export async function renderAndRespond(
   }
 
   if (typeof result === "object" && result !== null && "redirectTo" in result) {
+    if (clientGone(res)) {
+      res.statusCode = result.redirectStatus ?? 301;
+      return;
+    }
     res.writeHead(result.redirectStatus ?? 301, {
       location: result.redirectTo,
       ...(result.vary ? { vary: result.vary } : {}),
@@ -651,33 +711,47 @@ async function proxyAsset(
       const upstreamBody = Readable.fromWeb(
         upstream.body as NodeReadableStream<Uint8Array>
       );
+      const gzip = shouldGzip ? createGzip() : null;
+      // When the asset host fails mid-body, `pipeline` closes the response as
+      // it tears down, so `disconnected` below wins the race and the failure
+      // would pass for a client that left. Watching the stages themselves
+      // catches it. Attached before streaming starts so no error is missed.
+      let stageError: NodeJS.ErrnoException | undefined;
+      const noteStageError = (err: NodeJS.ErrnoException): void => {
+        stageError ??= err;
+      };
+      upstreamBody.on("error", noteStageError);
+      gzip?.on("error", noteStageError);
       // Listeners are attached before streaming starts, so a disconnect that
       // happens immediately is not missed.
       const disconnected = responseFinished(req, res);
-      const streaming = shouldGzip
-        ? streamPipeline(upstreamBody, createGzip(), res)
+      const streaming = gzip
+        ? streamPipeline(upstreamBody, gzip, res)
         : streamPipeline(upstreamBody, res);
       // Under Bun this promise never settles when the client goes away, hence
       // the race below. Marking it handled here keeps a late rejection from
       // surfacing as an unhandled one; `race` still sees the original.
       void streaming.catch(() => {});
+      let failure: NodeJS.ErrnoException | undefined;
       try {
         await Promise.race([streaming, disconnected]);
       } catch (err) {
-        const streamErr = err as NodeJS.ErrnoException;
+        failure = err as NodeJS.ErrnoException;
+      }
+      failure ??= stageError;
+      if (failure) {
         logStreamFailure(
           `Asset proxy${shouldGzip ? " gzip" : ""} failed for ${pathAndQuery}`,
-          streamErr
+          failure
         );
         // A client that navigates away mid-download aborts the stream. That is
         // normal browser behaviour, not a server fault, so it should not mark
         // the span as an error.
-        if (streamErr.code !== "ERR_STREAM_PREMATURE_CLOSE") {
-          recordError(span, err);
+        if (!isClientDisconnect(failure)) {
+          recordError(span, failure);
         }
-      } finally {
-        recordAssetProxy(proxyStart, upstream.status);
       }
+      recordAssetProxy(proxyStart, upstream.status);
     }
   );
 }
@@ -780,6 +854,11 @@ async function dispatch(
   isAssetRequest: boolean,
   span: Span
 ): Promise<void> {
+  if (parsedUrl.pathname === CUSTOMIZATION_ANALYTICS_PATH) {
+    await handleCustomizationAnalytics(req, res, customizationAnalytics);
+    return;
+  }
+
   // Legacy CasualOS deep links used a `?pattern=` query param. Redirect those
   // to the ao.bot host, preserving the full query string.
   if (parsedUrl.searchParams.has("pattern")) {
@@ -1035,6 +1114,10 @@ async function startDevServer(): Promise<void> {
   // unless an OTLP endpoint is configured.
   app.use(expressSpanMiddleware(ROOT_BRANCH));
 
+  app.use(CUSTOMIZATION_ANALYTICS_PATH, (req, res) => {
+    void handleCustomizationAnalytics(req, res, customizationAnalytics);
+  });
+
   // Create Vite server in middleware mode and configure the app type as
   // 'custom', disabling Vite's own HTML serving logic so the parent server
   // can take control.
@@ -1130,6 +1213,7 @@ async function startDevServer(): Promise<void> {
       // URLs being migrated to path-based routes, or a 404 for an
       // unrecognized book that couldn't be corrected).
       if (typeof result === "object" && result && "redirectTo" in result) {
+        if (clientGone(res)) return;
         if (result.vary) {
           res.set("Vary", result.vary);
         }

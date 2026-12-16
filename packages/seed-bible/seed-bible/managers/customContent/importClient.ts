@@ -1,12 +1,23 @@
+import { z } from "zod";
 import {
+  contentFeedSchema,
+  feedLookupSchema,
   importApiErrorSchema,
   importProgressSchema,
+  playlistLookupSchema,
   siteImportSchema,
+  studioImporterSchema,
+  type AddFeedRequest,
+  type ContentFeed,
+  type FeedLookup,
   type ImportProgress,
+  type UpdateFeedRequest,
+  type PlaylistLookup,
   type PublishRequest,
   type SiteImport,
   type StartImportRequest,
   type StartSiteImportRequest,
+  type StudioImporter,
 } from "./importApi";
 import { ContentLibraryError } from "./publish";
 import { contentChapterIndexSchema, type ContentChapterIndex } from "./schema";
@@ -43,6 +54,47 @@ export interface ContentImportService {
     id: string,
     itemIds: readonly string[]
   ) => Promise<ImportProgress>;
+  /** A YouTube playlist's public videos, looked up before anything is imported. */
+  getPlaylist: (
+    sessionKey: string,
+    playlistId: string
+  ) => Promise<PlaylistLookup>;
+  /** A feed's name and current entries, looked up before it's added. */
+  lookUpFeed: (sessionKey: string, url: string) => Promise<FeedLookup>;
+  /** The feeds a library follows. */
+  listFeeds: (
+    sessionKey: string,
+    contentRecordName: string
+  ) => Promise<ContentFeed[]>;
+  addFeed: (
+    sessionKey: string,
+    request: AddFeedRequest
+  ) => Promise<ContentFeed>;
+  updateFeed: (
+    sessionKey: string,
+    id: string,
+    request: UpdateFeedRequest
+  ) => Promise<ContentFeed>;
+  checkFeed: (sessionKey: string, id: string) => Promise<ContentFeed>;
+  removeFeed: (sessionKey: string, id: string) => Promise<void>;
+  /**
+   * Hands the worker the owner's newest session key, so the feeds they
+   * added keep being checked after their old key is replaced.
+   */
+  updateFeedSession: (sessionKey: string) => Promise<void>;
+  /** Whether the studio's "Seed Bible importer" account is in the studio. */
+  getStudioImporter: (
+    sessionKey: string,
+    studioId: string
+  ) => Promise<StudioImporter>;
+  /**
+   * Puts the importer back in the studio (a manager only), carrying on the
+   * studio's imports and feeds that paused without it.
+   */
+  restoreStudioImporter: (
+    sessionKey: string,
+    studioId: string
+  ) => Promise<StudioImporter>;
 }
 
 /** The import worker's HTTP API, at `baseUrl`. */
@@ -98,6 +150,17 @@ export function createContentImportClient(
     return parsed.data;
   };
 
+  const studioImporter = (json: unknown): StudioImporter => {
+    const parsed = studioImporterSchema.safeParse(json);
+    if (!parsed.success) {
+      throw new ContentLibraryError(
+        "invalid_response",
+        "The import service sent an unexpected answer."
+      );
+    }
+    return parsed.data;
+  };
+
   const site = (json: unknown): SiteImport => {
     const parsed = siteImportSchema.safeParse(json);
     if (!parsed.success) {
@@ -109,7 +172,94 @@ export function createContentImportClient(
     return parsed.data;
   };
 
+  const playlist = (json: unknown): PlaylistLookup => {
+    const parsed = playlistLookupSchema.safeParse(json);
+    if (!parsed.success) {
+      throw new ContentLibraryError(
+        "invalid_response",
+        "The import service sent an unexpected answer."
+      );
+    }
+    return parsed.data;
+  };
+
+  const parse = <T>(schema: z.ZodType<T>, json: unknown): T => {
+    const parsed = schema.safeParse(json);
+    if (!parsed.success) {
+      throw new ContentLibraryError(
+        "invalid_response",
+        "The import service sent an unexpected answer."
+      );
+    }
+    return parsed.data;
+  };
+  const feedPath = (id: string, action?: string) =>
+    `/feeds/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
+
   return {
+    lookUpFeed: async (sessionKey, url) =>
+      parse(
+        feedLookupSchema,
+        await call(
+          sessionKey,
+          "GET",
+          `/feeds/lookup?url=${encodeURIComponent(url)}`
+        )
+      ),
+    listFeeds: async (sessionKey, contentRecordName) =>
+      parse(
+        z.array(contentFeedSchema),
+        await call(
+          sessionKey,
+          "GET",
+          `/feeds?contentRecordName=${encodeURIComponent(contentRecordName)}`
+        )
+      ),
+    addFeed: async (sessionKey, request) =>
+      parse(
+        contentFeedSchema,
+        await call(sessionKey, "POST", "/feeds", request)
+      ),
+    updateFeed: async (sessionKey, id, request) =>
+      parse(
+        contentFeedSchema,
+        await call(sessionKey, "POST", feedPath(id), request)
+      ),
+    checkFeed: async (sessionKey, id) =>
+      parse(
+        contentFeedSchema,
+        await call(sessionKey, "POST", feedPath(id, "check"))
+      ),
+    removeFeed: async (sessionKey, id) => {
+      await call(sessionKey, "POST", feedPath(id, "remove"));
+    },
+    updateFeedSession: async (sessionKey) => {
+      await call(sessionKey, "POST", "/feeds/session");
+    },
+    getStudioImporter: async (sessionKey, studioId) =>
+      studioImporter(
+        await call(
+          sessionKey,
+          "GET",
+          `/studios/${encodeURIComponent(studioId)}/importer`
+        )
+      ),
+    restoreStudioImporter: async (sessionKey, studioId) =>
+      studioImporter(
+        await call(
+          sessionKey,
+          "POST",
+          `/studios/${encodeURIComponent(studioId)}/importer`
+        )
+      ),
+    getPlaylist: async (sessionKey, playlistId) =>
+      playlist(
+        await call(
+          sessionKey,
+          "GET",
+          `/playlists/${encodeURIComponent(playlistId)}`
+        )
+      ),
     startSiteImport: async (sessionKey, request) =>
       site(await call(sessionKey, "POST", "/site-imports", request)),
     getSiteImport: async (sessionKey, id) =>

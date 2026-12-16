@@ -35,6 +35,11 @@ interface Layer {
 const layers: Layer[] = [];
 let opened = 0;
 
+/** Whether a modal layer (dialog, modal sheet, tour tip) is open right now. */
+export function hasOpenModalLayer(): boolean {
+  return layers.length > 0;
+}
+
 const top = () => layers[layers.length - 1];
 const containerOf = (layer: Layer) => layer.container.current ?? layer.element;
 

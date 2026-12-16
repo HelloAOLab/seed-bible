@@ -30,8 +30,8 @@ export const PLAYLIST_HISTORY_PANE_ID = "playlist-history-pane";
 export interface PlaylistHistoryPaneProps {
   state: SeedBibleState;
   /**
-   * Closes this screen once playback has started, so the reader is what the
-   * user lands on. Not called when the playlist cannot be opened.
+   * Closes this screen once the playlist's page has opened, so that's what
+   * the user lands on. Not called when the playlist cannot be opened.
    */
   onLeave: () => void;
 }
@@ -92,7 +92,8 @@ function formatHistorySessionTime(
 
 /**
  * Playlist history, reached from the Profile screen. Sessions are grouped by
- * day. Play continues or replays a session, and a menu drops one.
+ * day. Play opens the playlist's page, which continues a session left partway
+ * or starts it again, and a menu drops one.
  */
 export function PlaylistHistoryPane(props: PlaylistHistoryPaneProps) {
   const { state, onLeave } = props;
@@ -116,13 +117,9 @@ export function PlaylistHistoryPane(props: PlaylistHistoryPaneProps) {
     }
     openingId.value = entry.id;
     void playlists.playFromHistory(entry).then(
-      (started) => {
+      () => {
         openingId.value = null;
-        // Declining to pause Audio Reader stays on this list. Anything else
-        // (including a caller that doesn't report a boolean) leaves for the reader.
-        if (started !== false) {
-          onLeave();
-        }
+        onLeave();
       },
       () => {
         openingId.value = null;

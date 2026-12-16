@@ -166,6 +166,18 @@ export function isRightToLeftLanguage(languageCode: string): boolean {
   return false;
 }
 
+/** "a, b, and c" in English, in the language's own idiom elsewhere. */
+export function formatList(items: string[], language: string): string {
+  try {
+    return new Intl.ListFormat(language, {
+      style: "long",
+      type: "conjunction",
+    }).format(items);
+  } catch {
+    return items.join(", ");
+  }
+}
+
 export type I18nHook = ReturnType<typeof useI18n>;
 
 /**

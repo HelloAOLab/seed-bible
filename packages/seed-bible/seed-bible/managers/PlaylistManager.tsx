@@ -63,6 +63,7 @@ import {
   parsePlaylistPagePath,
   parseRecordLocator,
 } from "./SharedPagePath";
+import { withCustomizationParam } from "./EmbedMode";
 import {
   createSharedPageLoader,
   loadSharedPageAuthorName,
@@ -75,6 +76,13 @@ import {
   LinkPreviewSchema,
 } from "./linkPreview";
 import { toShareableUrl } from "../app/publicLinks";
+import {
+  collectionPassagesSchema,
+  isContentLibraryRecord,
+  playlistMarker,
+} from "./customContent/schema";
+import { contentStoreFor } from "./customContent/osStore";
+import { saveCollection } from "./customContent/publish";
 
 export const VerseRefSchema = z.object({
   bookId: z.string(),
@@ -189,6 +197,22 @@ export const PlaylistSchema = z.object({
    */
   heroImageUrl: z.url().max(2048).nullable().optional(),
   items: z.array(PlaylistItem),
+  /**
+   * Saved to a Custom Branding's content library but not published: only the
+   * library's owner can open it. Only ever set on a library's playlist.
+   */
+  draft: z.boolean().optional(),
+  /**
+   * The passages Discover shows it beside once it's published. Only ever
+   * set on a library's playlist.
+   */
+  passages: collectionPassagesSchema,
+  /**
+   * The Custom Branding whose content library holds it (`recordName.id`), so
+   * its share link opens in that Custom Branding. Only ever set on a
+   * library's playlist.
+   */
+  customizationLocator: z.string().optional(),
   createdAtMs: z.number().positive(),
   updatedAtMs: z.number().positive(),
 });
@@ -237,15 +261,15 @@ export type PlaylistPage = SharedPage<Playlist>;
 /** A completed playlist-page load, embedded by SSR — see `SharedPageSeed`. */
 export type PlaylistPageSeed = SharedPageSeed<Playlist>;
 
+/** A saved playlist, the only kind that finishes (see `canFinish`). */
+export type FinishedPlaylist = SimplePlaylist & Pick<Playlist, "recordName">;
+
 /**
  * True when a playlist is backed by a record, so a play-history row can reload
  * it later by `{recordName, id}`. Ad-hoc queues (a reading plan's day, say)
  * carry no record name and so can't be resumed from history.
  */
-/** A saved playlist, the only kind that finishes (see `canFinish`). */
-export type FinishedPlaylist = SimplePlaylist & Pick<Playlist, "recordName">;
-
-function isRecordedPlaylist(
+export function isRecordedPlaylist(
   playlist: SimplePlaylist
 ): playlist is SimplePlaylist & Pick<Playlist, "recordName"> {
   return typeof (playlist as Partial<Playlist>).recordName === "string";
@@ -477,12 +501,27 @@ export type PlaylistEditorOptions = {
    * of to the Discover list.
    */
   onBack?: () => void;
+  /**
+   * The record a new playlist is saved to, when not the signed-in user's own:
+   * a Custom Branding's content library, where it starts as a draft.
+   */
+  recordName?: string;
+  /** The Custom Branding that library belongs to (`recordName.id`). */
+  customizationLocator?: string;
 };
 
 export type PlaylistManager = ReturnType<typeof createPlaylistManager>;
 export type PlayingState = ReturnType<typeof createPlayingState>;
 
 const PLAYLIST_PLAY_HISTORY_MARKER = "publicRead:playlistPlayHistory";
+
+/**
+ * How long a playlist's page waits for the play history before offering Start
+ * Reading anyway. Long enough for a long history on a normal connection, so
+ * the button doesn't switch to Continue Reading under the user's finger; a
+ * slow or stuck load shouldn't keep them from starting the playlist.
+ */
+const PLAY_HISTORY_WAIT_MS = 5000;
 
 /**
  * Bound on how many playlists we keep in history. One row per playlist, so
@@ -671,6 +710,25 @@ function jsonEqual(a: unknown, b: unknown): boolean {
 
 /** No book of the Bible (Psalms, the longest) has more than 150 chapters. */
 const MAX_CHAPTER_NUMBER = 150;
+
+/**
+ * Which of a playlist's items a step of its queue belongs to. Playback steps
+ * through the queue, where an item spanning chapters is one step per chapter,
+ * so the two are numbered differently. Null when the step is past the end.
+ */
+export function playlistItemIndexOfStep(
+  items: readonly PlaylistItemData[],
+  step: number
+): number | null {
+  let start = 0;
+  for (let index = 0; index < items.length; index++) {
+    start += expandCrossChapterItem(items[index]!).length;
+    if (step < start) {
+      return index;
+    }
+  }
+  return null;
+}
 
 /**
  * Expands a `bible-verse` item spanning multiple chapters into one item per
@@ -1953,9 +2011,33 @@ export function createPlaylistManager(
   };
 
   const savePlaylist = async (playlist: Playlist) => {
-    await os.recordData(playlist.recordName, playlist.id, playlist, {
-      marker: "publicRead:playlists",
-    });
+    const write = async () => {
+      const result = await os.recordData(
+        playlist.recordName,
+        playlist.id,
+        playlist,
+        {
+          marker: playlistMarker(playlist),
+        }
+      );
+      // A library's playlist is saved from its screen, which reports a
+      // refused write instead of showing it as saved.
+      if (isContentLibraryRecord(playlist.recordName) && !result.success) {
+        throw new Error(`Failed to save playlist: ${result.errorCode}`);
+      }
+    };
+    if (!isContentLibraryRecord(playlist.recordName)) {
+      await write();
+      return;
+    }
+    // Discover shows it beside its passages, so their chapters follow.
+    await saveCollection(
+      contentStoreFor(os),
+      playlist.recordName,
+      playlist.id,
+      playlist,
+      write
+    );
   };
 
   const savePlayHistory = async (entry: PlaylistPlayHistory) => {
@@ -2328,6 +2410,8 @@ export function createPlaylistManager(
     loadedAtMs: number | null;
     /** The last read failed, so coming back to it reads again right away. */
     loadFailed: boolean;
+    /** True once the first read has finished, whether or not it worked. */
+    firstReadDone: Signal<boolean>;
   };
   const friendFreshness = createFriendContentFreshness(options.friendReads);
   const userPlaylistEntries = new Map<string, UserPlaylistsEntry>();
@@ -2349,6 +2433,7 @@ export function createPlaylistManager(
         load: null,
         loadedAtMs: null,
         loadFailed: false,
+        firstReadDone: signal(false),
       };
       entry = created;
       userPlaylistEntries.set(userId, entry);
@@ -2373,6 +2458,7 @@ export function createPlaylistManager(
       entry.loadedAtMs = Date.now();
       entry.loadFailed = false;
       entry.settled = true;
+      entry.firstReadDone.value = true;
     } catch (error) {
       if (!(error instanceof SkippedFriendRead)) {
         console.error(`Failed to load playlists for ${userId}:`, error);
@@ -2384,6 +2470,7 @@ export function createPlaylistManager(
           entry.data.value = [];
         }
         entry.settled = true;
+        entry.firstReadDone.value = true;
       }
     }
   };
@@ -2453,6 +2540,14 @@ export function createPlaylistManager(
   };
 
   /**
+   * Whether `getUserPlaylists(userId)` has finished its first read, so an
+   * empty list means they have none rather than that it's still loading.
+   * Doesn't start a read itself.
+   */
+  const hasReadUserPlaylists = (userId: string): ReadonlySignal<boolean> =>
+    getOrCreateUserPlaylistsEntry(userId).firstReadDone;
+
+  /**
    * Loads a single playlist by its `{recordName, id}` locator. Used to open a
    * playlist that isn't the current user's own — e.g. from a shared `?playlist=`
    * link. Playlists are stored with the `publicRead:playlists` marker, so this
@@ -2490,10 +2585,19 @@ export function createPlaylistManager(
       userId = userInfo.id;
     }
     const now = Date.now();
+    const recordName = options?.recordName ?? userId;
     const draft = PlaylistSchema.parse({
       id: `playlist_${uuid()}`,
-      recordName: userId,
+      recordName,
       authorUserId: userId,
+      ...(isContentLibraryRecord(recordName)
+        ? {
+            draft: true,
+            ...(options?.customizationLocator
+              ? { customizationLocator: options.customizationLocator }
+              : {}),
+          }
+        : {}),
       title: initial?.title ?? null,
       description: initial?.description ?? null,
       heroImageUrl: null,
@@ -2528,7 +2632,14 @@ export function createPlaylistManager(
   const restorePlaylistForEditing = (playlist: Playlist): void => {
     const kept = currentDraftFor(playlist);
     if (kept) {
-      openDraft(kept.draft, kept.baseline, true);
+      // Whether a library's playlist is published is decided by how it's
+      // stored now, which publishing from the library can have changed
+      // since these edits were kept.
+      const withState = (copy: Playlist): Playlist => {
+        const { draft: _kept, ...rest } = copy;
+        return playlist.draft ? { ...rest, draft: true } : rest;
+      };
+      openDraft(withState(kept.draft), withState(kept.baseline), true);
     } else {
       openDraft(clonePlaylist(playlist), clonePlaylist(playlist), true);
     }
@@ -2590,9 +2701,15 @@ export function createPlaylistManager(
     }
   };
 
-  /** Leaves the playlist being asked about closed, its draft still kept. */
+  /**
+   * Leaves the playlist being asked about closed, its draft still kept, and
+   * goes back to the screen that asked to edit it, which closed to make room
+   * for the editor.
+   */
   const dismissEditorDraftChoice = (): void => {
+    const choice = editorDraftChoice.peek();
     editorDraftChoice.value = null;
+    choice?.onBack?.();
   };
 
   /**
@@ -2600,8 +2717,22 @@ export function createPlaylistManager(
    * page of its own for closing the editor to show.
    */
   let editingSaved = false;
+  /** `editingSaved`, for the editor to show whether a library's playlist is saved. */
+  const editingPlaylistSaved = signal(false);
   /** The playlist whose page the editor is closing to, while it closes. */
   let closingToPage: Playlist | null = null;
+
+  /**
+   * The page closing the editor shows for `playlist`. A content library's
+   * playlist opened from the library goes back there instead, where its
+   * owner publishes and shares it.
+   */
+  const pageAfterEditor = (playlist: Playlist | null): Playlist | null =>
+    playlist &&
+    isContentLibraryRecord(playlist.recordName) &&
+    editingPlaylistOnBack.peek()
+      ? null
+      : playlist;
 
   /**
    * Leaves the editor: for `page`'s page when given (its playlist as saved),
@@ -2660,6 +2791,7 @@ export function createPlaylistManager(
   ): void => {
     keepDraftNow();
     editingSaved = saved;
+    editingPlaylistSaved.value = saved;
     editingPlaylistOnBack.value = null;
     linkPreviews.cancel();
     if (view.peek() !== "create_playlist") {
@@ -2680,8 +2812,13 @@ export function createPlaylistManager(
    * Persists the currently-edited playlist, upserts it into `userPlaylists`,
    * then clears the editor and returns to the discover view. No-op when there
    * is no playlist being edited.
+   *
+   * A content library's playlist is published by this, unless `draft` is
+   * set, which saves it unpublished: only the library's owner can open it.
    */
-  const saveEditingPlaylist = async (): Promise<void> => {
+  const saveEditingPlaylist = async (options?: {
+    draft?: boolean;
+  }): Promise<void> => {
     await linkPreviews.settle();
     linkPreviews.cancel();
     const current = editingPlaylist.value;
@@ -2694,19 +2831,34 @@ export function createPlaylistManager(
         `Step ${invalid[0]! + 1} is incomplete; a playlist saved with it would fail to load.`
       );
     }
+    const inLibrary = isContentLibraryRecord(current.recordName);
     const playlist: Playlist = { ...current, updatedAtMs: Date.now() };
+    if (inLibrary && options?.draft) {
+      playlist.draft = true;
+    } else {
+      delete playlist.draft;
+    }
     await savePlaylist(playlist);
-    const exists = userPlaylists.value.some((p) => p.id === playlist.id);
+    const exists =
+      editingSaved || userPlaylists.value.some((p) => p.id === playlist.id);
     capturePlaylistEvent(
       exists ? "playlist_updated" : "playlist_created",
       [playlist],
-      { itemCount: playlist.items.length }
+      {
+        itemCount: playlist.items.length,
+        ...(inLibrary ? { library: true } : {}),
+      }
     );
-    userPlaylists.value = exists
-      ? userPlaylists.value.map((p) => (p.id === playlist.id ? playlist : p))
-      : [...userPlaylists.value, playlist];
+    // Only the user's own playlists are listed as theirs.
+    if (playlist.recordName === login.userId.peek()) {
+      userPlaylists.value = userPlaylists.value.some(
+        (p) => p.id === playlist.id
+      )
+        ? userPlaylists.value.map((p) => (p.id === playlist.id ? playlist : p))
+        : [...userPlaylists.value, playlist];
+    }
     forgetDraft(getPlaylistLocator(playlist));
-    closeEditor(playlist);
+    closeEditor(pageAfterEditor(playlist));
   };
 
   /**
@@ -3142,7 +3294,9 @@ export function createPlaylistManager(
     if (draft) {
       forgetDraft(getPlaylistLocator(draft));
     }
-    closeEditor(editingSaved ? editingPlaylistBaseline.peek() : null);
+    closeEditor(
+      pageAfterEditor(editingSaved ? editingPlaylistBaseline.peek() : null)
+    );
   };
 
   /**
@@ -3152,7 +3306,9 @@ export function createPlaylistManager(
   const leaveEditorKeepingDraft = (): void => {
     linkPreviews.cancel();
     keepDraftNow();
-    closeEditor(editingSaved ? editingPlaylistBaseline.peek() : null);
+    closeEditor(
+      pageAfterEditor(editingSaved ? editingPlaylistBaseline.peek() : null)
+    );
   };
 
   /**
@@ -3639,6 +3795,21 @@ export function createPlaylistManager(
       )
     ).toString();
 
+  /**
+   * The link to share a playlist by: its page, opening in the Custom Branding
+   * whose library it's from, when it is one.
+   */
+  const getPlaylistShareUrl = (
+    playlist: Pick<
+      Playlist,
+      "id" | "recordName" | "title" | "customizationLocator"
+    >
+  ): string =>
+    withCustomizationParam(
+      getPlaylistUrl(playlist),
+      playlist.customizationLocator
+    );
+
   /** The list of steps' back button: leaves the playlist. */
   const goBackFromPlayingView = () => {
     stopPlaying();
@@ -3701,70 +3872,18 @@ export function createPlaylistManager(
   };
 
   /**
-   * Loads a history row's playlist and starts it at `step`. Resolves false
-   * when the user declines to pause Audio Reader, without starting and
-   * without an error, so the screen that asked can stay put.
+   * Loads a history row's playlist and opens its page, as pressing play on it
+   * anywhere else does. A session left partway shows there as Continue Reading
+   * (see `playlistPageResume`); starting from the page resets the
+   * playlist's history row to the new session.
    */
-  const openHistoryPlayback = async (
-    entry: PlaylistPlayHistory,
-    step: number
-  ): Promise<boolean> => {
-    const generation = beginOpeningPlayback();
-    try {
-      const playlist = await loadPlaylist(
-        entry.playlistRecordName,
-        entry.playlistId
-      );
-      const agreed = await confirmPauseIfNarrationPlaying();
-      if (!agreed) {
-        finishOpeningPlayback(generation);
-        return false;
-      }
-      const playingState = startPlayingNow(playlist, step, { openItem: true });
-      if (!playingState) {
-        throw new Error("Cannot play a playlist without an open tab.");
-      }
-      await playingState.whenSettled();
-      return true;
-    } catch (error) {
-      finishOpeningPlayback(generation);
-      throw error;
-    }
-  };
-
-  /**
-   * Loads the playlist for a history row and starts playback at the saved step.
-   * The playlist's history row is reset to this new session.
-   * Resolves false when the user declines to pause Audio Reader.
-   */
-  const continueFromHistory = (entry: PlaylistPlayHistory): Promise<boolean> =>
-    openHistoryPlayback(entry, Math.max(0, entry.currentStep));
-
-  /**
-   * Loads the playlist for a history row and opens its page, as pressing play
-   * on it anywhere else does. Starting it from there resets the playlist's
-   * history row to the new session.
-   */
-  const replayFromHistory = async (
-    entry: PlaylistPlayHistory
-  ): Promise<boolean> => {
+  const playFromHistory = async (entry: PlaylistPlayHistory): Promise<void> => {
     const playlist = await loadPlaylist(
       entry.playlistRecordName,
       entry.playlistId
     );
     openPlaylistPage(playlist);
-    return true;
   };
-
-  /**
-   * Continues a history row, or replays it when that session already finished.
-   * Resolves true once the first item (or the replayed playlist's page) is on
-   * screen, or false when the user declines to pause Audio Reader.
-   */
-  const playFromHistory = (entry: PlaylistPlayHistory): Promise<boolean> =>
-    isPlaylistPlayHistoryComplete(entry)
-      ? replayFromHistory(entry)
-      : continueFromHistory(entry);
 
   const syncPlaylists = async () => {
     if (!login.userId.value) {
@@ -3780,18 +3899,51 @@ export function createPlaylistManager(
     }
   };
 
+  /**
+   * Whose play history `userPlaylistHistory` holds, once it has finished
+   * loading (or failed to). A long history takes several requests, one after
+   * another, so a screen that depends on it can say it's still loading.
+   */
+  const playHistoryLoadedFor = signal<string | null>(null);
+  /** Whose play history has taken longer than `PLAY_HISTORY_WAIT_MS`. */
+  const playHistoryWaitOverFor = signal<string | null>(null);
+
+  /**
+   * True while the signed-in user's play history is still loading, for up to
+   * `PLAY_HISTORY_WAIT_MS`.
+   */
+  const playHistoryLoading = computed(() => {
+    const userId = login.userId.value;
+    return (
+      userId !== null &&
+      playHistoryLoadedFor.value !== userId &&
+      playHistoryWaitOverFor.value !== userId
+    );
+  });
+
   const syncPlayHistory = async () => {
-    if (!login.userId.value) {
+    const userId = login.userId.value;
+    if (!userId) {
       userPlaylistHistory.value = [];
       activePlayHistoryId.value = null;
       activePlayHistoryStartedAtMs.value = null;
+      playHistoryLoadedFor.value = null;
+      playHistoryWaitOverFor.value = null;
       return;
     }
 
+    setTimeout(() => {
+      if (login.userId.peek() === userId) {
+        playHistoryWaitOverFor.value = userId;
+      }
+    }, PLAY_HISTORY_WAIT_MS);
     try {
-      userPlaylistHistory.value = await loadPlayHistory(login.userId.value);
+      userPlaylistHistory.value = await loadPlayHistory(userId);
     } catch (error) {
       console.error("Failed to sync playlist play history:", error);
+    }
+    if (login.userId.peek() === userId) {
+      playHistoryLoadedFor.value = userId;
     }
   };
 
@@ -4219,13 +4371,31 @@ export function createPlaylistManager(
       startPlaying(playlist);
       return;
     }
+    const parsed = PlaylistSchema.safeParse(playlist);
+    goToPlaylistPage(playlist, parsed.success ? parsed.data : null);
+  };
+
+  /**
+   * Goes to a playlist's page knowing only where it's stored, as a saved
+   * playlist does; the page loads the playlist itself, as from its link.
+   */
+  const openPlaylistPageFor = (
+    playlist: Pick<Playlist, "recordName" | "id" | "title">
+  ): void => {
+    goToPlaylistPage(playlist, null);
+  };
+
+  /** Shows `loaded` straight away when the caller already has it. */
+  const goToPlaylistPage = (
+    playlist: Pick<Playlist, "recordName" | "id" | "title">,
+    loaded: Playlist | null
+  ): void => {
     // As opening the link would, so the page isn't a layer over playback.
     if (playing.peek()) {
       stopPlaying();
     }
-    const parsed = PlaylistSchema.safeParse(playlist);
-    if (parsed.success) {
-      playlistPageLoader.show(getPlaylistLocator(playlist), parsed.data);
+    if (loaded) {
+      playlistPageLoader.show(getPlaylistLocator(playlist), loaded);
     }
     navigation.push(getPlaylistUrl(playlist));
     playlistPageOpenedHere = navigation.currentUrl.peek().href;
@@ -4254,10 +4424,43 @@ export function createPlaylistManager(
   };
 
   /**
-   * Starts the current playlist page's playlist from its first item and
-   * leaves the playlist page for the reader.
+   * Where to continue the current playlist page's playlist from, when the
+   * user's play history has them partway through it; else null. Past the
+   * first step and not finished, since continuing from the first step is
+   * just starting. `step` is the queue step to start at; `itemIndex` is the
+   * item it belongs to, for the page's list of items. Null as well when the
+   * playlist has since lost that step, so the page offers Start Reading.
    */
-  const startPlaylistPage = (): void => {
+  const playlistPageResume = computed<{
+    step: number;
+    itemIndex: number;
+  } | null>(() => {
+    const page = playlistPage.value;
+    if (!page) {
+      return null;
+    }
+    const key = playlistPlayHistoryKey({
+      playlistRecordName: page.item.recordName,
+      playlistId: page.item.id,
+    });
+    const entry = userPlaylistHistory.value.find(
+      (row) => playlistPlayHistoryKey(row) === key
+    );
+    if (
+      !entry ||
+      entry.currentStep <= 0 ||
+      isPlaylistPlayHistoryComplete(entry)
+    ) {
+      return null;
+    }
+    const itemIndex = playlistItemIndexOfStep(
+      page.item.items,
+      entry.currentStep
+    );
+    return itemIndex === null ? null : { step: entry.currentStep, itemIndex };
+  });
+
+  const startPlaylistPageAt = (step: number): void => {
     const page = playlistPage.peek();
     if (!page) {
       return;
@@ -4267,11 +4470,24 @@ export function createPlaylistManager(
     // the page's own entry into the first step's path (enabling playback
     // replaces the current URL), leaving nothing to go back to. Wait until
     // playback is actually starting: Cancel must leave the user on this page.
-    startPlaying(page.item, 0, {
+    startPlaying(page.item, step, {
       sharedOpening: true,
       onStart: () => tabs.leaveStaticPage({ push: true }),
     });
   };
+
+  /**
+   * Starts the current playlist page's playlist from its first item and
+   * leaves the playlist page for the reader.
+   */
+  const startPlaylistPage = (): void => startPlaylistPageAt(0);
+
+  /**
+   * Starts the current playlist page's playlist where the user left off
+   * (`playlistPageResume`), or from the first item when they hadn't.
+   */
+  const continuePlaylistPage = (): void =>
+    startPlaylistPageAt(playlistPageResume.peek()?.step ?? 0);
 
   /**
    * The step the URL is playing, 1-based, when it's a playing playlist's own
@@ -4848,6 +5064,7 @@ export function createPlaylistManager(
     createNewPlaylist,
     editPlaylist,
     saveEditingPlaylist,
+    editingPlaylistSaved: editingPlaylistSaved as ReadonlySignal<boolean>,
     updateEditingPlaylistMetadata,
     uploadHeroImage,
     addEditingPlaylistItem,
@@ -4883,6 +5100,7 @@ export function createPlaylistManager(
     backFromPlaylistPage,
     listPlaylists,
     getUserPlaylists,
+    hasReadUserPlaylists,
     loadPlaylist,
     userPlaylists,
     userPlaylistHistory,
@@ -4899,11 +5117,10 @@ export function createPlaylistManager(
     openQueueItem,
     startPlaying,
     stopPlaying,
-    continueFromHistory,
-    replayFromHistory,
     playFromHistory,
     removePlayHistory,
     getPlaylistUrl,
+    getPlaylistShareUrl,
     playlistPage,
     playlistPageStep,
     initialPlaybackPromise,
@@ -4916,7 +5133,11 @@ export function createPlaylistManager(
     initialPlaylistPageLoadPromise: playlistPageLoader.initialLoadPromise,
     getPlaylistPageSeed: playlistPageLoader.getSeed,
     startPlaylistPage,
+    continuePlaylistPage,
+    playlistPageResume,
+    playHistoryLoading,
     openPlaylistPage,
+    openPlaylistPageFor,
     finishedPlaylist:
       finishedPlaylist as ReadonlySignal<FinishedPlaylist | null>,
     closeFinishedPlaylist,

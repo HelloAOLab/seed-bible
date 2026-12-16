@@ -1,3 +1,4 @@
+import type { ComponentChild } from "preact";
 import type { LoginManager } from "../../managers/LoginManager";
 import { useI18n } from "../../i18n";
 import { useMemo } from "preact/hooks";
@@ -16,7 +17,12 @@ import { CloseButton } from "../CloseButton/CloseButton";
  */
 const NAME_PLACEHOLDER = "\uE000";
 
-export const Header = (props: { login: LoginManager; onClose: () => void }) => {
+export const Header = (props: {
+  login: LoginManager;
+  onClose: () => void;
+  /** Shown before the date and greeting, spanning both lines. */
+  logo?: ComponentChild;
+}) => {
   const username = trimmedOrNull(props.login.profile.value?.name);
   const { t, language } = useI18n();
   // `TimeProvider` re-renders this subtree every ten seconds so the date and
@@ -73,8 +79,11 @@ export const Header = (props: { login: LoginManager; onClose: () => void }) => {
   const [beforeName, afterName] = greeting.split(NAME_PLACEHOLDER);
 
   return (
-    <div className="sb-today-header">
-      <span>{date}</span>
+    <div
+      className={`sb-today-header${props.logo ? " sb-today-header-with-logo" : ""}`}
+    >
+      {props.logo}
+      <span className="sb-today-header-date">{date}</span>
       <h1>
         {beforeName}
         {afterName === undefined ? null : <span>{username}</span>}

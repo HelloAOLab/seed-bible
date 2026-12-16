@@ -2155,6 +2155,10 @@ export class FreeUseBibleAPI {
           // Reachable by navigating back to a chapter whose request was just
           // superseded.
           subscription.evict();
+          // When the caller's signal was already aborted on arrival, nobody
+          // has attached a handler to the shared promise yet, so its abort
+          // rejection would surface as an unhandled error.
+          sharedPromise.catch(() => {});
           subscription.controller.abort();
         }
         reject(this._abortError());

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   createFriendsManager,
   FRIEND_REQUEST_LIFETIME_MS,

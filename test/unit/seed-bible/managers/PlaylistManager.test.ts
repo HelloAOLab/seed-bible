@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createI18nManager } from "@packages/seed-bible/seed-bible/i18n";
 import { I18nProvider } from "@packages/seed-bible/seed-bible/i18n/I18nManager";
 import { FRIEND_READ_TIMEOUT_MS } from "@packages/seed-bible/seed-bible/managers/friendContentFreshness";
@@ -51,8 +52,12 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { stubPageVisibility } from "../testUtils/pageVisibility";
 import { forgetPlaylistDrafts } from "../testUtils/createTestSeedBibleState";
-import { readPlaylistDraft } from "@packages/seed-bible/seed-bible/managers/PlaylistDrafts";
+import {
+  readPlaylistDraft,
+  writePlaylistDraft,
+} from "@packages/seed-bible/seed-bible/managers/PlaylistDrafts";
 import type { Mock } from "vitest";
+import { CONTENT_PLAYLIST_DRAFT_MARKER } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
 import { injectNativeAppConfig } from "../testUtils/nativeAppConfig";
 import type { ReaderTab } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 
@@ -523,7 +528,7 @@ describe("createPlaylistManager", () => {
     const { chats, addContext, removeContext } = makeChats();
     lastNavigation = navigation;
     lastReadingExtensionManager = readingExtensionManager;
-    const discover = createDiscoverManager();
+    const discover = createDiscoverManager({ modals: createModalManager() });
     lastChatsAddContext = addContext;
     lastChatsRemoveContext = removeContext;
     const audioPlayback = createAudioPlaybackManager();
@@ -1158,6 +1163,34 @@ describe("createPlaylistManager", () => {
       expect(view.value).toEqual([]);
       expect(errorSpy).toHaveBeenCalled();
     });
+
+    it("says when an account's first read is done, so empty means none", async () => {
+      mockPerUserPlaylists();
+      const manager = makeManager("user-1");
+      await flush();
+
+      const read = manager.hasReadUserPlaylists("friend-user");
+      expect(read.value).toBe(false);
+      manager.getUserPlaylists("friend-user");
+      await flush();
+
+      expect(read.value).toBe(true);
+    });
+
+    it("counts a failed first read as done, rather than loading forever", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      listDataByMarkerMock.mockResolvedValueOnce({
+        success: false,
+        errorCode: "not_authorized",
+        errorMessage: "nope",
+      });
+
+      manager.getUserPlaylists("broken-user");
+      await flush();
+
+      expect(manager.hasReadUserPlaylists("broken-user").value).toBe(true);
+    });
   });
 
   it("loadPlaylist fetches by locator and parses the record on success", async () => {
@@ -1386,6 +1419,152 @@ describe("createPlaylistManager", () => {
       `/en/playlist/user-1.${draftId}/favorites`
     );
     expect(manager.playlistPage.value?.item.title).toBe("Favorites");
+  });
+
+  describe("a Custom Branding's playlist", () => {
+    const LIBRARY = "seedbible-content-1234";
+
+    /** Opens a new playlist for the library, as its content screen does. */
+    const startLibraryPlaylist = async (onBack = vi.fn()) => {
+      const manager = makeManager("user-1");
+      await flush();
+      recordDataMock.mockResolvedValue({ success: true });
+      await manager.createNewPlaylist(undefined, {
+        recordName: LIBRARY,
+        onBack,
+      });
+      manager.updateEditingPlaylistMetadata({ title: "Holy Week" });
+      recordDataMock.mockClear();
+      return { manager, onBack };
+    };
+
+    it("saves a draft to the library, readable only by its owner, and returns to the library", async () => {
+      const { manager, onBack } = await startLibraryPlaylist();
+
+      await manager.saveEditingPlaylist({ draft: true });
+
+      const [record, , data, options] = recordDataMock.mock.calls.at(-1)!;
+      expect(record).toBe(LIBRARY);
+      expect(options).toEqual({ marker: CONTENT_PLAYLIST_DRAFT_MARKER });
+      expect((data as Playlist).draft).toBe(true);
+      expect((data as Playlist).authorUserId).toBe("user-1");
+      // It's the library's, so the owner's own list doesn't gain it.
+      expect(manager.userPlaylists.value).toEqual([]);
+      expect(manager.editingPlaylist.value).toBeNull();
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it("publishes it with the public marker, dropping the draft flag", async () => {
+      const { manager } = await startLibraryPlaylist();
+
+      await manager.saveEditingPlaylist();
+
+      const [record, , data, options] = recordDataMock.mock.calls.at(-1)!;
+      expect(record).toBe(LIBRARY);
+      expect(options).toEqual({ marker: MARKER });
+      expect((data as Playlist).draft).toBeUndefined();
+    });
+
+    it("keeps the editor open when the library refuses the save", async () => {
+      const { manager, onBack } = await startLibraryPlaylist();
+      recordDataMock.mockResolvedValue({
+        success: false,
+        errorCode: "not_authorized",
+      });
+
+      await expect(
+        manager.saveEditingPlaylist({ draft: true })
+      ).rejects.toThrow();
+
+      expect(manager.editingPlaylist.value?.title).toBe("Holy Week");
+      expect(onBack).not.toHaveBeenCalled();
+    });
+
+    /** A library playlist as saved, with unsaved edits kept in this browser. */
+    const withKeptEdits = (stored: { draft: boolean }) => {
+      const saved: Playlist = {
+        ...makePlaylist({ id: "playlist-lib", title: "Holy Week" }),
+        recordName: LIBRARY,
+        ...(stored.draft ? { draft: true } : {}),
+      };
+      // The edits were kept while the playlist was still a draft.
+      const keptBaseline: Playlist = { ...saved, draft: true };
+      writePlaylistDraft(`${LIBRARY}.playlist-lib`, {
+        draft: { ...keptBaseline, title: "Holy Week, revised" },
+        baseline: keptBaseline,
+        saved: true,
+        editedAtMs: 1,
+      });
+      return saved;
+    };
+
+    it("goes back to the library when asked about kept edits and closed without choosing", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      const onBack = vi.fn();
+
+      manager.editPlaylist(withKeptEdits({ draft: true }), { onBack });
+      expect(manager.editorDraftChoice.value).not.toBeNull();
+      manager.dismissEditorDraftChoice();
+
+      expect(manager.editingPlaylist.value).toBeNull();
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it("continues kept edits as published when the playlist was published since", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      const onBack = vi.fn();
+
+      manager.editPlaylist(withKeptEdits({ draft: false }), { onBack });
+      manager.continueEditorDraft();
+
+      expect(manager.editingPlaylist.value?.title).toBe("Holy Week, revised");
+      expect(manager.editingPlaylist.value?.draft).toBeUndefined();
+      // Choosing isn't backing out.
+      expect(onBack).not.toHaveBeenCalled();
+    });
+
+    it("shares a library's playlist with a link that opens in its Custom Branding", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      recordDataMock.mockResolvedValue({ success: true });
+      await manager.createNewPlaylist(undefined, {
+        recordName: LIBRARY,
+        customizationLocator: "studio-1.grace",
+      });
+      manager.updateEditingPlaylistMetadata({ title: "Holy Week" });
+      await manager.saveEditingPlaylist();
+
+      const [, , saved] = recordDataMock.mock.calls.at(-1)!;
+      const url = new URL(manager.getPlaylistShareUrl(saved as Playlist));
+      expect(url.pathname).toContain(`/playlist/${LIBRARY}.`);
+      expect(url.searchParams.get("customization")).toBe("studio-1.grace");
+    });
+
+    it("shares a person's own playlist without a Custom Branding", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      const url = new URL(
+        manager.getPlaylistShareUrl(makePlaylist({ title: "Mine" }))
+      );
+      expect(url.searchParams.has("customization")).toBe(false);
+    });
+
+    it("can't make a person's own playlist a draft: it's public once saved", async () => {
+      const manager = makeManager("user-1");
+      await flush();
+      await manager.createNewPlaylist();
+      recordDataMock.mockClear();
+
+      await manager.saveEditingPlaylist({ draft: true });
+
+      const [record, , data, options] = recordDataMock.mock.calls.at(-1)!;
+      expect(record).toBe("user-1");
+      expect(options).toEqual({ marker: MARKER });
+      expect((data as Playlist).draft).toBeUndefined();
+      expect(manager.userPlaylists.value).toHaveLength(1);
+    });
   });
 
   it("saveEditingPlaylist updates an existing playlist in place", async () => {
@@ -3145,55 +3324,6 @@ describe("createPlaylistManager", () => {
       expect(lastNavigation.currentUrl.value.pathname).toBe("/en/BSB/exodus/2");
     });
 
-    it("continueFromHistory waits for the answer and does not start on cancel", async () => {
-      const tab = makeTab("tab-1", selectTranslationAndChapterMock);
-      const playlist = htmlPlaylist();
-      getDataMock.mockResolvedValue({ success: true, data: playlist });
-      const manager = makeManager("user-1", makeTabs(tab));
-      await flush();
-      const audio = listen(tab.readingState, 12);
-
-      const pending = manager.continueFromHistory(makeHistory());
-      await flush();
-
-      expect(manager.playing.value).toBeNull();
-      expect(audio.isPlaying.value).toBe(true);
-
-      const dialog = renderPauseDialog();
-      try {
-        dialog.click("Cancel");
-      } finally {
-        dialog.cleanup();
-      }
-      await expect(pending).resolves.toBe(false);
-      expect(manager.playing.value).toBeNull();
-      expect(audio.pause).not.toHaveBeenCalled();
-      expect(audio.isPlaying.value).toBe(true);
-    });
-
-    it("continueFromHistory starts after the user agrees to pause Audio Reader", async () => {
-      const tab = makeTab("tab-1", selectTranslationAndChapterMock);
-      const playlist = htmlPlaylist();
-      getDataMock.mockResolvedValue({ success: true, data: playlist });
-      const manager = makeManager("user-1", makeTabs(tab));
-      await flush();
-      listen(tab.readingState, 12);
-
-      const pending = manager.playFromHistory(makeHistory());
-      await flush();
-      expect(manager.playing.value).toBeNull();
-
-      const dialog = renderPauseDialog();
-      try {
-        dialog.click("Play playlist");
-      } finally {
-        dialog.cleanup();
-      }
-
-      await expect(pending).resolves.toBe(true);
-      expect(manager.playing.value).not.toBeNull();
-    });
-
     it("switching tabs does not resume Audio Reader or move the playlist's chapter", async () => {
       const first = makeTab("tab-1", selectTranslationAndChapterMock);
       const second = makeTab("tab-2", selectTranslationAndChapterMock);
@@ -3778,7 +3908,7 @@ describe("createPlaylistManager", () => {
       expect(entry.currentStep).toBe(1);
     });
 
-    it("continueFromHistory resumes at the saved step and resets the same playlist row", async () => {
+    it("continuing from history opens the page, whose Continue Reading resumes at the saved step on the same playlist row", async () => {
       const prior = makeHistory({
         id: "hist-prior",
         currentStep: 1,
@@ -3805,7 +3935,13 @@ describe("createPlaylistManager", () => {
       await flush();
       expect(manager.userPlaylistHistory.value).toHaveLength(1);
 
-      await manager.continueFromHistory(prior);
+      await manager.playFromHistory(prior);
+      await flush();
+      expect(manager.playing.value).toBeNull();
+      expect(manager.playlistPage.value?.item).toEqual(playlist);
+      expect(manager.playlistPageResume.value?.step).toBe(1);
+
+      manager.continuePlaylistPage();
       await flush();
 
       expect(manager.playing.value?.currentIndex.value).toBe(1);
@@ -3845,8 +3981,9 @@ describe("createPlaylistManager", () => {
       const manager = makeManager("user-1");
       await flush();
 
-      await manager.replayFromHistory(prior);
+      await manager.playFromHistory(prior);
       await flush();
+      expect(manager.playlistPageResume.value).toBeNull();
       manager.startPlaylistPage();
       await flush();
 
@@ -4891,44 +5028,7 @@ describe("createPlaylistManager", () => {
     expect(manager.openingPlayback.value).toBe(false);
   });
 
-  it("continueFromHistory stays pending until the chapter loads", async () => {
-    let resolveChapter: () => void = () => {};
-    selectTranslationAndChapterMock.mockReturnValue(
-      new Promise<void>((resolve) => {
-        resolveChapter = resolve;
-      })
-    );
-    const playlist = makePlaylist({
-      items: [
-        {
-          type: "bible-verse",
-          ref: { bookId: "JHN", chapter: 3, verse: 16 },
-        },
-      ],
-    });
-    getDataMock.mockResolvedValue({ success: true, data: playlist });
-    const manager = makeManager("user-1");
-    await flush();
-
-    let settled = false;
-    const pending = manager.continueFromHistory(
-      makeHistory({ currentStep: 0, totalSteps: 2 })
-    );
-    void pending.then(() => {
-      settled = true;
-    });
-
-    await flush();
-    expect(settled).toBe(false);
-    expect(manager.openingPlayback.value).toBe(true);
-
-    resolveChapter();
-    await pending;
-    expect(settled).toBe(true);
-    expect(manager.openingPlayback.value).toBe(false);
-  });
-
-  it("replayFromHistory opens the playlist's page, leaving the reader where it is", async () => {
+  it("playFromHistory opens the playlist's page, leaving the reader where it is", async () => {
     const playlist = makePlaylist({
       items: [
         {
@@ -4942,7 +5042,7 @@ describe("createPlaylistManager", () => {
     const manager = makeManager("user-1");
     await flush();
 
-    await manager.replayFromHistory(
+    await manager.playFromHistory(
       makeHistory({ currentStep: 1, totalSteps: 2 })
     );
     await flush();
@@ -5013,6 +5113,211 @@ describe("createPlaylistManager", () => {
       expect(manager.playlistPage.value?.item.id).toBe("second");
     });
 
+    it("goes to a saved playlist's page knowing only where it's stored, and loads it there", async () => {
+      const playlist = makePlaylist({
+        title: "Evening Reading",
+        items: [{ type: "html", html: "a" }],
+      });
+      getDataMock.mockResolvedValue({ success: true, data: playlist });
+      const manager = makeManager("user-1");
+      await flush();
+
+      manager.openPlaylistPageFor({
+        recordName: playlist.recordName,
+        id: playlist.id,
+        title: playlist.title,
+      });
+      await flush();
+
+      expect(lastNavigation.currentUrl.value.toString()).toBe(
+        manager.getPlaylistUrl(playlist)
+      );
+      expect(manager.playlistPage.value?.item).toEqual(playlist);
+      expect(getDataMock).toHaveBeenCalledWith(
+        playlist.recordName,
+        playlist.id
+      );
+    });
+
+    describe("when the user is partway through it", () => {
+      const threeSteps = (): Playlist["items"] => [
+        { type: "html", html: "a" },
+        { type: "html", html: "b" },
+        { type: "html", html: "c" },
+      ];
+
+      /** Opens the playlist's page with `rows` as the user's play history. */
+      async function openPageWithHistory(rows: PlaylistPlayHistory[]) {
+        listAllDataByMarkerMock.mockResolvedValue({
+          success: true,
+          items: rows.map((data) => ({ data })),
+        });
+        const manager = makeManager("user-1");
+        await flush();
+        manager.openPlaylistPage(makePlaylist({ items: threeSteps() }));
+        await flush();
+        return manager;
+      }
+
+      it("points at the item they were on when an item spans chapters", async () => {
+        listAllDataByMarkerMock.mockResolvedValue({
+          success: true,
+          items: [{ data: makeHistory({ currentStep: 3, totalSteps: 5 }) }],
+        });
+        const manager = makeManager("user-1");
+        await flush();
+        // John 1–3 plays as three steps, one per chapter, so step 3 is the
+        // second item.
+        manager.openPlaylistPage(
+          makePlaylist({
+            items: [
+              {
+                type: "bible-verse",
+                ref: { bookId: "JHN", chapter: 1, endChapter: 3 },
+              },
+              { type: "html", html: "b" },
+              { type: "html", html: "c" },
+            ],
+          })
+        );
+        await flush();
+
+        expect(manager.playlistPageResume.value).toEqual({
+          step: 3,
+          itemIndex: 1,
+        });
+      });
+
+      it("offers to continue from the step they were on", async () => {
+        const manager = await openPageWithHistory([
+          makeHistory({ currentStep: 1, totalSteps: 3 }),
+        ]);
+
+        expect(manager.playlistPageResume.value?.step).toBe(1);
+
+        manager.continuePlaylistPage();
+        await flush();
+        expect(manager.playing.value?.currentIndex.value).toBe(1);
+      });
+
+      it("starts over from the first step when asked", async () => {
+        const manager = await openPageWithHistory([
+          makeHistory({ currentStep: 1, totalSteps: 3 }),
+        ]);
+
+        manager.startPlaylistPage();
+        await flush();
+        expect(manager.playing.value?.currentIndex.value).toBe(0);
+      });
+
+      it("doesn't offer to continue a playlist they finished, never started, or only began", async () => {
+        const finished = await openPageWithHistory([
+          makeHistory({ currentStep: 2, totalSteps: 3 }),
+        ]);
+        expect(finished.playlistPageResume.value).toBeNull();
+
+        const neverPlayed = await openPageWithHistory([]);
+        expect(neverPlayed.playlistPageResume.value).toBeNull();
+
+        const onFirstStep = await openPageWithHistory([
+          makeHistory({ currentStep: 0, totalSteps: 3 }),
+        ]);
+        expect(onFirstStep.playlistPageResume.value).toBeNull();
+      });
+
+      it("doesn't offer to continue from a step the playlist no longer has", async () => {
+        // They stopped on step 5 of 6; the owner has since cut it to three.
+        const manager = await openPageWithHistory([
+          makeHistory({ currentStep: 4, totalSteps: 6 }),
+        ]);
+
+        expect(manager.playlistPageResume.value).toBeNull();
+      });
+
+      it("goes by this playlist's history, not another one's", async () => {
+        const manager = await openPageWithHistory([
+          makeHistory({
+            playlistRecordName: "someone-else",
+            currentStep: 1,
+            totalSteps: 3,
+          }),
+        ]);
+
+        expect(manager.playlistPageResume.value).toBeNull();
+      });
+    });
+
+    describe("the user's play history loading", () => {
+      it("is loading until the history arrives", async () => {
+        let resolveHistory: (value: unknown) => void = () => {};
+        listAllDataByMarkerMock.mockReturnValue(
+          new Promise((resolve) => {
+            resolveHistory = resolve;
+          })
+        );
+        const manager = makeManager("user-1");
+        await flush();
+        expect(manager.playHistoryLoading.value).toBe(true);
+
+        resolveHistory({ success: true, items: [] });
+        await flush();
+        expect(manager.playHistoryLoading.value).toBe(false);
+      });
+
+      it("stops loading when the history can't be read", async () => {
+        listAllDataByMarkerMock.mockRejectedValue(new Error("offline"));
+        const manager = makeManager("user-1");
+        await flush();
+
+        expect(manager.playHistoryLoading.value).toBe(false);
+      });
+
+      it("stops waiting after five seconds, and still offers to continue once the history arrives", async () => {
+        let resolveHistory: (value: unknown) => void = () => {};
+        listAllDataByMarkerMock.mockReturnValue(
+          new Promise((resolve) => {
+            resolveHistory = resolve;
+          })
+        );
+        vi.useFakeTimers();
+        try {
+          const manager = makeManager("user-1");
+          await vi.advanceTimersByTimeAsync(0);
+          manager.openPlaylistPage(
+            makePlaylist({
+              items: [
+                { type: "html", html: "a" },
+                { type: "html", html: "b" },
+                { type: "html", html: "c" },
+              ],
+            })
+          );
+          await vi.advanceTimersByTimeAsync(4900);
+          expect(manager.playHistoryLoading.value).toBe(true);
+
+          await vi.advanceTimersByTimeAsync(100);
+          expect(manager.playHistoryLoading.value).toBe(false);
+          expect(manager.playlistPageResume.value).toBeNull();
+
+          resolveHistory({
+            success: true,
+            items: [{ data: makeHistory({ currentStep: 1, totalSteps: 3 }) }],
+          });
+          await vi.advanceTimersByTimeAsync(0);
+          expect(manager.playlistPageResume.value?.step).toBe(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("isn't loading for someone signed out, who has none", async () => {
+        const manager = makeManager(null);
+        await flush();
+
+        expect(manager.playHistoryLoading.value).toBe(false);
+      });
+    });
+
     it("just plays a playlist that has no record, so no page", async () => {
       const manager = makeManager("user-1");
       await flush();
@@ -5031,7 +5336,7 @@ describe("createPlaylistManager", () => {
     });
   });
 
-  it("playFromHistory opens a finished session's page and continues an unfinished one", async () => {
+  it("playFromHistory opens the page for a finished session and an unfinished one alike", async () => {
     const playlist = makePlaylist({
       items: [
         { type: "html", html: "a" },
@@ -5053,26 +5358,9 @@ describe("createPlaylistManager", () => {
     await manager.playFromHistory(
       makeHistory({ currentStep: 1, totalSteps: 3 })
     );
-    expect(manager.playing.value?.currentIndex.value).toBe(1);
-  });
-
-  it("continueFromHistory rejects when there is no tab to play on", async () => {
-    const tabs = {
-      tabs: signal([]),
-      selectedTabId: signal(""),
-    } as unknown as TabsArg;
-    const playlist = makePlaylist({
-      items: [{ type: "html", html: "a" }],
-    });
-    getDataMock.mockResolvedValue({ success: true, data: playlist });
-    const manager = makeManager("user-1", tabs);
     await flush();
-
-    await expect(manager.continueFromHistory(makeHistory())).rejects.toThrow(
-      "Cannot play a playlist without an open tab."
-    );
-    await flush();
-    expect(manager.openingPlayback.value).toBe(false);
+    expect(manager.playing.value).toBeNull();
+    expect(manager.playlistPage.value?.item).toEqual(playlist);
   });
 
   describe("moving between a playing playlist's steps and its list", () => {

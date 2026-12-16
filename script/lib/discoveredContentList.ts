@@ -1,4 +1,5 @@
 import { scanVerseReferencesInText } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
+import { isPlayableVideo } from "@packages/seed-bible/seed-bible/managers/resolveLinkMedia";
 import { createRequire } from "node:module";
 
 // Loaded via createRequire rather than a static `import { createRecordsClient }`
@@ -25,6 +26,12 @@ export interface DiscoveredContentItem {
   url: string;
   imageUrl: string;
   references: DiscoveredContentReference[];
+  /**
+   * Whether the video plays beside the scripture instead of in a modal. Only
+   * written when the sheet says so; when absent, the extension plays any
+   * video link inline.
+   */
+  playInline?: boolean;
 }
 
 export interface BuildDiscoveredContentListResult {
@@ -39,6 +46,17 @@ const REQUIRED_COLUMNS = [
   "URL",
   "Description",
 ] as const;
+
+/**
+ * Optional "Play Inline" column. Video links play inline by default, so a
+ * blank cell (or no column at all) leaves that default; `FALSE`/`no` keeps a
+ * video in a modal, and `TRUE`/`yes` asks for inline explicitly. A Google
+ * Sheets checkbox exports every unticked box as `FALSE`, so this column
+ * should be plain text or a dropdown, not checkboxes.
+ */
+const PLAY_INLINE_COLUMN = "Play Inline";
+const PLAY_INLINE_YES = new Set(["true", "yes", "y", "x", "1"]);
+const PLAY_INLINE_NO = new Set(["false", "no", "n", "0"]);
 
 /**
  * A minimal RFC 4180 CSV parser: quoted fields (with embedded commas,
@@ -167,7 +185,8 @@ function defaultFetchLinkPreview(url: string) {
 
 /**
  * Parses a "Seed Bible Discover Content Master List" CSV export (columns:
- * Name, Author, Bible Reference, URL, Description) into the flat item list
+ * Name, Author, Bible Reference, URL, Description, and optionally Play
+ * Inline) into the flat item list
  * the default content extension's discover provider reads. Rows that are
  * missing required data, or whose "Bible Reference" cell can't be resolved
  * to at least one book, are skipped and reported in `warnings` rather than
@@ -197,6 +216,14 @@ export async function buildDiscoveredContentList(
 
   const cell = (row: string[], column: (typeof REQUIRED_COLUMNS)[number]) =>
     (row[columnIndexes.get(column)!] ?? "").trim();
+  const playInlineIndex = findColumnIndex(header, PLAY_INLINE_COLUMN);
+  const playInlineCell = (row: string[]): boolean | undefined => {
+    if (playInlineIndex === -1) return undefined;
+    const value = (row[playInlineIndex] ?? "").trim().toLowerCase();
+    if (PLAY_INLINE_YES.has(value)) return true;
+    if (PLAY_INLINE_NO.has(value)) return false;
+    return undefined;
+  };
 
   const items: DiscoveredContentItem[] = [];
   const usedIds = new Set<string>();
@@ -291,6 +318,16 @@ export async function buildDiscoveredContentList(
       continue;
     }
 
+    // The reader's inline player can only play a video; anything else would
+    // leave an empty player with just an "Open" link in it.
+    let playInline = playInlineCell(row);
+    if (playInline && !isPlayableVideo(url)) {
+      warnings.push(
+        `Row ${sheetRow} ("${title}"): Play Inline is ticked but "${url}" isn't a video, so it will open in a pop-up.`
+      );
+      playInline = undefined;
+    }
+
     items.push({
       id: uniqueSlug(title, usedIds),
       title,
@@ -299,6 +336,7 @@ export async function buildDiscoveredContentList(
       url: cell(row, "URL"),
       imageUrl,
       references,
+      ...(playInline !== undefined ? { playInline } : {}),
     });
   }
 

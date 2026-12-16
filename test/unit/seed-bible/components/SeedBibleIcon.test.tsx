@@ -72,6 +72,30 @@ describe("SeedBibleIcon intro animation", () => {
     expect(elapsedVar()).toBe("400ms");
   });
 
+  it('plays the intro from the start with `animated="always"`, even after the shared intro has finished', async () => {
+    const SeedBibleIcon = await loadSeedBibleIcon();
+    act(() => render(<SeedBibleIcon animated />, container));
+    act(() => render(null, container));
+
+    vi.advanceTimersByTime(5000);
+    act(() => render(<SeedBibleIcon animated="always" />, container));
+
+    expect(isAnimating()).toBe(true);
+    expect(elapsedVar()).toBe("0ms");
+  });
+
+  it('doesn\'t count an `animated="always"` icon as having played the shared intro', async () => {
+    const SeedBibleIcon = await loadSeedBibleIcon();
+    act(() => render(<SeedBibleIcon animated="always" />, container));
+    act(() => render(null, container));
+
+    vi.advanceTimersByTime(5000);
+    act(() => render(<SeedBibleIcon animated />, container));
+
+    expect(isAnimating()).toBe(true);
+    expect(elapsedVar()).toBe("0ms");
+  });
+
   it("doesn't count a static icon as having played the intro", async () => {
     const SeedBibleIcon = await loadSeedBibleIcon();
     act(() => render(<SeedBibleIcon />, container));

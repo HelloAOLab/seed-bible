@@ -49,6 +49,8 @@ import type {
 import { displayNameOf, trimmedOrNull } from "../../managers/Utils";
 import { htmlToPlainText } from "../CreateAnnotationForm/PlainTextAnnotationEditor";
 import { IconButton } from "../IconButton/IconButton";
+import { useTranslationShortName } from "../useTranslationShortName";
+import { formatList } from "../../i18n/I18nContext";
 
 const FEED_KINDS = ["all", "notes", "reading"] as const;
 
@@ -466,10 +468,18 @@ function NoteRow(props: {
   const { t } = useI18n();
   const { userProfileMap } = useSocialSectionContext();
   const bookName = props.today.bookNames.value.get(item.bookId) ?? item.bookId;
-  const reference =
+  const translation = useTranslationShortName(props.today, item.translationId);
+  const passage =
     item.verses.length > 0
       ? `${bookName} ${item.chapter}:${formatAnnotationVerseNumbers(item.verses)}`
       : `${bookName} ${item.chapter}`;
+  const reference = translation
+    ? t("with-translation", {
+        label: passage,
+        translation,
+        defaultValue: "{{label}} • {{translation}}",
+      })
+    : passage;
   const name = displayName(
     item.userId,
     props.selfUserId,
@@ -504,6 +514,9 @@ function NoteRow(props: {
               bookId: item.bookId,
               chapter: item.chapter,
               verse: item.verses[0],
+              ...(item.translationId
+                ? { translationId: item.translationId }
+                : {}),
             })
           }
         />
@@ -533,7 +546,7 @@ function CrossedPathsRow(props: {
     ...item.userIds.filter((id) => id === props.selfUserId),
     ...item.userIds.filter((id) => id !== props.selfUserId),
   ];
-  const names = formatNameList(
+  const names = formatList(
     orderedIds.map((id) =>
       displayName(id, props.selfUserId, userProfileMap.get(id), t)
     ),
@@ -781,16 +794,4 @@ function displayName(
     return t("you", { defaultValue: "You" });
   }
   return profile?.name ?? t("anonymous", { defaultValue: "Anonymous" });
-}
-
-/** "You and Jonah", "You, Jonah and Ruth" — in the language's own idiom. */
-function formatNameList(names: string[], language: string): string {
-  try {
-    return new Intl.ListFormat(language, {
-      style: "long",
-      type: "conjunction",
-    }).format(names);
-  } catch {
-    return names.join(", ");
-  }
 }

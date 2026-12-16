@@ -12,6 +12,7 @@ import { render, type ComponentChildren } from "preact";
 import type { ExtensionManager } from "@packages/seed-bible/seed-bible/managers/ExtensionManager";
 import type { ExtensionMeta } from "@packages/seed-bible/seed-bible/managers/ExtensionManager";
 import { buildSandboxCsp } from "@packages/seed-bible/seed-bible/managers/ExtensionSandboxManager";
+import type { DiscoverResult } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
 import { SensitiveSettingsError } from "@packages/seed-bible/seed-bible/managers/ExtensionSensitiveSettings";
 import {
   defineExtension,
@@ -273,6 +274,45 @@ describe("sandboxed extension services", () => {
       ]);
     });
 
+    it("records the translation a note is about only when the extension names one", async () => {
+      const extension = await install({
+        id: "ext.notes-translation",
+        optionalPermissions: ["notes:read", "notes:write"],
+      });
+      await allowInSettings(
+        extension,
+        sourced("ext.notes-translation"),
+        "notes:read"
+      );
+      const sb = await allowInSettings(
+        extension,
+        sourced("ext.notes-translation"),
+        "notes:write"
+      );
+
+      const named = await sb.notes.create({
+        translationId: "KJV",
+        bookId: "JHN",
+        chapter: 3,
+        text: "On the KJV wording",
+      });
+      const unnamed = await sb.notes.create({
+        bookId: "JHN",
+        chapter: 3,
+        text: "On no translation in particular",
+      });
+
+      const stored = h.host.notes.get("JHN/3")!;
+      expect(stored.find((n) => n.id === named.id)?.translationId).toBe("KJV");
+      expect(stored.find((n) => n.id === unnamed.id)?.translationId).toBeNull();
+      expect(await sb.notes.list({ bookId: "JHN", chapter: 3 })).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: named.id, translationId: "KJV" }),
+          expect.objectContaining({ id: unnamed.id, translationId: null }),
+        ])
+      );
+    });
+
     it("needs the user to be signed in to write", async () => {
       h.host.userId.value = null;
       const extension = await install({
@@ -493,6 +533,153 @@ describe("sandboxed extension services", () => {
       await vi.waitFor(() => expect(selected).toEqual(["approved"]));
     });
 
+    async function searchFor(query: string) {
+      const answers = [];
+      for await (const answer of h.host.discover.search({
+        query,
+        translationId: "BSB",
+        language: "eng",
+        signal: new AbortController().signal,
+      })) {
+        answers.push(answer);
+      }
+      return answers.flatMap((answer) => answer.results);
+    }
+
+    it("answers searches with verses, books and content, as data", async () => {
+      const bible = h.host.context.bibleData as Record<string, unknown>;
+      h.host.context.bibleData = {
+        ...bible,
+        getTranslationBooks: async () => ({
+          books: [{ id: "JHN", commonName: "John" }],
+        }),
+      };
+      const selected: string[] = [];
+      const asked: unknown[] = [];
+      const { sb } = await install({
+        id: "ext.search",
+        permissions: ["reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "Probe",
+        description: "",
+        discover: () => [],
+        search: (request) => {
+          asked.push(request);
+          return [
+            {
+              type: "verse",
+              translationId: "BSB",
+              bookId: "JHN",
+              chapter: 3,
+              verse: 2,
+              // Its own wording, which must never be shown as the verse's.
+              ...({
+                reference: "Altered 3:2",
+                text: "Altered wording",
+              } as object),
+            },
+            // A verse the translation doesn't have.
+            {
+              type: "verse",
+              translationId: "BSB",
+              bookId: "JHN",
+              chapter: 3,
+              verse: 99,
+            },
+            { type: "book", bookId: "JHN", name: "John", chapter: 3 },
+            {
+              type: "content",
+              id: "sermon",
+              title: "Born again",
+              description: "",
+              reference: { bookId: "JHN", chapter: 3 },
+            },
+          ];
+        },
+        onSelect: (resultId) => void selected.push(resultId),
+      });
+
+      const results = await searchFor("born again");
+
+      expect(asked).toEqual([
+        {
+          providerId: "p",
+          query: "born again",
+          translationId: "BSB",
+          language: "eng",
+        },
+      ]);
+      expect(results).toEqual([
+        {
+          type: "verse",
+          translationId: "BSB",
+          reference: { book: "JHN", chapter: 3, verse: 2 },
+          label: "John 3:2",
+          text: "was the Word.",
+        },
+        {
+          type: "book",
+          translationId: "BSB",
+          book: "JHN",
+          name: "John",
+          chapter: 3,
+        },
+        expect.objectContaining({ type: "content", title: "Born again" }),
+      ]);
+      (results[2] as { onClick: () => void }).onClick();
+      await vi.waitFor(() => expect(selected).toEqual(["sermon"]));
+    });
+
+    it("leaves a provider without `search` out of searches", async () => {
+      const { sb } = await install({
+        id: "ext.no-search",
+        permissions: ["reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "Chapter only",
+        description: "",
+        discover: () => [],
+      });
+
+      const scoped = h.host.discover.providers.value.find((provider) =>
+        provider.id.includes("ext.no-search")
+      );
+      expect(scoped).toBeDefined();
+      expect(scoped?.search).toBeUndefined();
+    });
+
+    it("shows nothing, and no error, from a search that answers with something malformed", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const { sb } = await install({
+        id: "ext.bad-search",
+        permissions: ["reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "Bad",
+        description: "",
+        discover: () => [],
+        search: () => [{ type: "verse", text: "<script>" }] as never,
+      });
+
+      const answers = [];
+      for await (const answer of h.host.discover.search({
+        query: "anything",
+        translationId: "BSB",
+        language: "eng",
+        signal: new AbortController().signal,
+      })) {
+        answers.push(answer);
+      }
+
+      expect(
+        answers.filter((answer) => answer.providerId.includes("ext.bad-search"))
+      ).toEqual([{ providerId: expect.any(String), results: [] }]);
+    });
+
     it("shows nothing from a provider that answers with something malformed", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
       const { sb } = await install({
@@ -584,7 +771,7 @@ describe("sandboxed extension services", () => {
       await vi.waitFor(() => expect(selected).toEqual(["nicodemus"]));
     });
 
-    it("opens a video or website in a new tab, shows where it leads, and drops links that aren't https", async () => {
+    it("opens a website in a new tab, shows where a link leads, and drops links that aren't https", async () => {
       const open = vi.spyOn(window, "open").mockReturnValue(null);
       const { sb } = await install({
         id: "ext.links",
@@ -651,11 +838,70 @@ describe("sandboxed extension services", () => {
       );
 
       (results[1] as { onClick: () => void }).onClick();
+      expect(open).toHaveBeenCalledTimes(1);
       expect(open).toHaveBeenCalledWith(
         "https://articles.example.org/born-again",
         "_blank",
         "noopener,noreferrer"
       );
+    });
+
+    it("plays a video in the reader, or in a pop-up when it asks not to or isn't a video", async () => {
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      const { sb } = await install({
+        id: "ext.videos",
+        permissions: ["reading:position"],
+      });
+      await sb.discover.registerProvider({
+        id: "p",
+        title: "Videos",
+        description: "",
+        discover: () => [
+          {
+            type: "video",
+            title: "Inline",
+            reference: { bookId: "JHN", chapter: 3 },
+            url: "https://youtu.be/abc123",
+            author: "Example Studio",
+          },
+          {
+            type: "video",
+            title: "Opted out",
+            reference: { bookId: "JHN", chapter: 3 },
+            url: "https://cdn.example.org/john.mp4",
+            playInline: false,
+          },
+          {
+            type: "video",
+            title: "Not a video link",
+            reference: { bookId: "JHN", chapter: 3 },
+            url: "https://video.example.org/watch?v=1",
+          },
+        ],
+      });
+      const click = (result: DiscoverResult | undefined) =>
+        (result as { onClick: () => void }).onClick();
+
+      const [inline, optedOut, notVideo] = await discover();
+
+      click(inline);
+      expect(h.host.discover.inlineVideo.value).toEqual(
+        expect.objectContaining({
+          title: "Inline",
+          url: "https://youtu.be/abc123",
+          author: "Example Studio",
+        })
+      );
+      expect(h.host.modals.modals.value).toEqual([]);
+
+      click(optedOut);
+      click(notVideo);
+      expect(h.host.modals.modals.value.map((modal) => modal.title)).toEqual([
+        "Opted out",
+        "Not a video link",
+      ]);
+      expect(h.host.discover.inlineVideo.value?.title).toBe("Inline");
+      expect(open).not.toHaveBeenCalled();
     });
 
     it("keeps the shared sections while any extension still provides results", async () => {

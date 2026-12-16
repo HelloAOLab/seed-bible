@@ -10,6 +10,7 @@
     "test:watch": "vitest watch",
     "test:coverage": "vitest run --coverage",
     "dev": "bun server/index.ts",
+    "mcp:dev": "tsx script/mcp-dev.ts",
     "build": "pnpm build:client && pnpm build:ssr && pnpm build:server && pnpm sitemap && pnpm build:extension-tools && pnpm build:seed-bible-package",
     "build:client": "vite build && tsx script/check-dev-tools-bundle.ts",
     "build:native": "vite build --mode native && tsx script/check-dev-tools-bundle.ts --native",
@@ -143,7 +144,9 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1069.0",
+    "@cfworker/json-schema": "^4.1.7",
     "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/exporter-metrics-otlp-http": "^0.221.0",
     "@opentelemetry/exporter-trace-otlp-http": "^0.221.0",
