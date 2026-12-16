@@ -383,21 +383,25 @@ export function createTodayManager(options: {
 
   const getCommunityFeed = async (
     span: Timespan,
-    { crossedPaths, onProgress }: CommunityFeedOptions
+    { crossedPaths, onProgress, strict }: CommunityFeedOptions
   ): Promise<CommunityFeedItem[]> => {
     const members = communityMembers.peek();
 
-    // One member's unreachable record costs that member's rows, not the feed.
+    // One member's unreachable record costs that member's rows, not the feed,
+    // unless the caller asked for all or nothing.
     const eventsByReader = new Map<string, ReadingEvent[]>();
     const notesByUser = new Map<string, Annotation[]>();
     const build = () =>
       buildCommunityFeed({ eventsByReader, notesByUser, span, crossedPaths });
+    // Once the feed has failed, members still on their way report nothing:
+    // a partial feed arriving late would replace whatever was shown since.
+    let failed = false;
     // A member who brought nothing doesn't change the feed, so there's
     // nothing new to show.
     const arrived = (count: number) => {
-      if (onProgress && count > 0) onProgress(build());
+      if (!failed && onProgress && count > 0) onProgress(build());
     };
-    await Promise.all([
+    const reads = Promise.all([
       ...members.map((memberId) =>
         fetchReadingHistoryEvents(memberId, span.from, span.to)
           .then((events) => {
@@ -406,6 +410,7 @@ export function createTodayManager(options: {
             arrived(list.length);
           })
           .catch((error: unknown) => {
+            if (strict) throw error;
             console.warn(
               `[TodayManager] Could not read ${memberId}'s reading history for the community feed.`,
               error
@@ -424,7 +429,7 @@ export function createTodayManager(options: {
             // before their turn: not "no notes". The feed that's missing them
             // fails as a whole, so it's asked for again rather than kept
             // short.
-            if (error instanceof SkippedFriendRead) throw error;
+            if (strict || error instanceof SkippedFriendRead) throw error;
             console.warn(
               `[TodayManager] Could not read ${memberId}'s notes for the community feed.`,
               error
@@ -433,6 +438,12 @@ export function createTodayManager(options: {
           })
       ),
     ]);
+    try {
+      await reads;
+    } catch (error) {
+      failed = true;
+      throw error;
+    }
 
     return build();
   };

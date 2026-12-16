@@ -175,9 +175,11 @@ export function createCommunityFeedPager(
     // The first load, or a refresh, is already bringing fresh rows.
     if (disposed || loadingRecent.peek() || refreshing) return true;
     refreshing = true;
+    // Strict: a friend whose read fails would otherwise come back with no
+    // rows, and replace the ones on screen with a feed missing them.
     getCommunityFeed(
       { from: recentFrom, to: laterSeconds },
-      { crossedPaths: true }
+      { crossedPaths: true, strict: true }
     )
       .then((items) => {
         if (!disposed) recent.value = items;
@@ -192,7 +194,14 @@ export function createCommunityFeedPager(
       .finally(() => {
         refreshing = false;
       });
-    refreshOlder();
+    if (olderBoundary === recentFrom && mayHaveOlder.peek()) {
+      // The look-ahead that decides whether "See more" shows never finished
+      // (Today closed before it could), so it's run again rather than leave
+      // the link up for a feed that may have nothing older.
+      void loadOlder(1, () => true);
+    } else {
+      refreshOlder();
+    }
     return true;
   };
 
@@ -209,7 +218,7 @@ export function createCommunityFeedPager(
         if (disposed || olderBoundary >= recentFrom) return;
         const items = await getCommunityFeed(
           { from: olderBoundary, to: recentFrom - 1 },
-          { crossedPaths: false }
+          { crossedPaths: false, strict: true }
         );
         if (!disposed) older.value = items;
       } catch (error: unknown) {

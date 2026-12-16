@@ -65,6 +65,12 @@ export interface CommunityFeedOptions {
    * still settles with the whole feed.
    */
   onProgress?: (items: CommunityFeedItem[]) => void;
+  /**
+   * Fails as a whole when any member's activity can't be read, instead of
+   * leaving them out. For a refresh, which keeps the rows already shown
+   * rather than swap in a feed missing someone.
+   */
+  strict?: boolean;
 }
 
 /**

@@ -752,6 +752,57 @@ describe("Today's Community section", () => {
         expect(await feedNotes()).toEqual([`${ME}:COL`]);
       });
 
+      // A refresh keeps the rows already shown when it fails, so it asks for
+      // all or nothing rather than a feed with that friend left out.
+      it("fails a strict fetch instead of leaving them out", async () => {
+        answerLikeTheServer(async () => {
+          throw new Error("records server down");
+        });
+        await signInWithFriend();
+
+        await expect(
+          state.today.getCommunityFeed(SPAN, {
+            crossedPaths: true,
+            strict: true,
+          })
+        ).rejects.toThrow("records server down");
+      });
+
+      it("reports nothing more once the fetch has failed", async () => {
+        let releaseMine: () => void = () => {};
+        answerLikeTheServer(async () => {
+          throw new Error("records server down");
+        });
+        listAllData.mockImplementation(
+          (recordName: string) =>
+            new Promise((resolve, reject) => {
+              if (recordName !== ME) {
+                reject(new Error("Error listing data: not_authorized"));
+                return;
+              }
+              releaseMine = () =>
+                resolve({ success: true, items: [noteRecord] });
+            })
+        );
+        await signInWithFriend();
+        const reported: string[][] = [];
+
+        await expect(
+          state.today.getCommunityFeed(SPAN, {
+            crossedPaths: true,
+            strict: true,
+            onProgress: (items) => reported.push(noteKeys(items)),
+          })
+        ).rejects.toThrow("records server down");
+        const reportedBeforeFailing = reported.length;
+        // The user's own notes, still on their way, arrive after it failed.
+        releaseMine();
+        await waitFor(() => listAllData.mock.results.length > 0);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(reported).toHaveLength(reportedBeforeFailing);
+      });
+
       // More friends than reads run at once, so the last one waits its turn.
       describe("with a read waiting its turn", () => {
         const FRIENDS = [1, 2, 3, 4, 5].map(

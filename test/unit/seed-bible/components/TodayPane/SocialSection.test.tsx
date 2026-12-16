@@ -791,6 +791,29 @@ describe("SocialSection", () => {
       });
     });
 
+    it("keeps History's rows when their quiet refresh can't read everyone", async () => {
+      setup();
+      await flush();
+      await toggleHistory();
+      getCommunityFeed.mockResolvedValue([noteItem({ userId: JONAH })]);
+      await pickDay();
+      getCommunityFeed.mockImplementation(async (_span, options) => {
+        // A strict refresh fails rather than leave out a friend it couldn't read.
+        if (options.strict) throw new Error("records server down");
+        return [];
+      });
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      await closeAndReopen();
+      await flush();
+
+      expect(rows()).toHaveLength(1);
+      expect(emptyText()).toBeNull();
+      consoleError.mockRestore();
+    });
+
     it("starts over when the people in the feed have changed", async () => {
       feedBySpan({ recent: [readingItem()] });
       setup();

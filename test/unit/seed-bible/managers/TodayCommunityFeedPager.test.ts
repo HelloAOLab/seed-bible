@@ -169,7 +169,7 @@ describe("createCommunityFeedPager", () => {
       expect(pager.refresh(LATER)).toBe(true);
       expect(getFeed).toHaveBeenLastCalledWith(
         { from: RECENT.from, to: LATER_SECONDS },
-        { crossedPaths: true }
+        { crossedPaths: true, strict: true }
       );
       expect(ids(pager.recent.value)).toEqual(["mine"]);
       expect(pager.loadingRecent.value).toBe(false);
@@ -233,6 +233,7 @@ describe("createCommunityFeedPager", () => {
       await vi.waitFor(() => expect(olderCalls).toBe(2));
       expect(getFeed).toHaveBeenLastCalledWith(olderStretch(YEAR_1.from), {
         crossedPaths: false,
+        strict: true,
       });
       expect(ids(pager.older.value)).toEqual(["old-note", "old-read"]);
 
@@ -259,6 +260,7 @@ describe("createCommunityFeedPager", () => {
       await vi.waitFor(() =>
         expect(getFeed).toHaveBeenCalledWith(olderStretch(YEAR_2.from), {
           crossedPaths: false,
+          strict: true,
         })
       );
     });
@@ -282,6 +284,26 @@ describe("createCommunityFeedPager", () => {
 
       expect(ids(pager.older.value)).toEqual(["old-note"]);
       consoleError.mockRestore();
+    });
+
+    // Left before the look-ahead finished, it can't say whether there's
+    // anything older, so "See more" would stay up for a feed with nothing.
+    it("runs the look-ahead again when it never finished", async () => {
+      let lookAheads = 0;
+      const getFeed = vi.fn<GetCommunityFeed>(async (span) => {
+        if (span.from !== YEAR_1.from) return [];
+        lookAheads++;
+        if (lookAheads === 1) throw new SkippedFriendRead();
+        return [];
+      });
+      const pager = createCommunityFeedPager(getFeed, NOW);
+      await settle(pager);
+      expect(pager.mayHaveOlder.value).toBe(true);
+
+      pager.refresh(LATER);
+
+      await vi.waitFor(() => expect(pager.mayHaveOlder.value).toBe(false));
+      expect(lookAheads).toBe(2);
     });
 
     it("asks nothing more while the first load is still running", () => {
