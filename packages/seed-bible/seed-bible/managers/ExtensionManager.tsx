@@ -1,3 +1,15 @@
+import {
+  fetchRegistryBundle,
+  type ExtensionRegistry,
+} from "./extensionRegistry";
+import { mergeRegistryCatalog } from "./registryCatalog";
+import {
+  createExtensionSources,
+  isRegistrySource,
+  parseRegistrySource,
+  type RegistryPin,
+} from "./extensionSources";
+import { createRegistryInstaller } from "./registryInstaller";
 import { MAX_SCREENSHOTS } from "../extensions/mediaLimits";
 import { effect, signal, type ReadonlySignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
@@ -32,6 +44,7 @@ import {
 } from "../extensions/protocol";
 import {
   fetchSandboxBundle,
+  verifySandboxBundle,
   startSandboxSession,
   type SandboxFrameConnector,
 } from "./ExtensionSandboxManager";
@@ -566,6 +579,9 @@ export function setupExtensionContext(context: SeedBibleState) {
 export type ExtensionManager = ReturnType<typeof createExtensionManager>;
 
 export interface ExtensionManagerOptions {
+  registry?: ExtensionRegistry;
+  isExtensionHidden?: (id: string) => boolean;
+
   /**
    * The source of the default extension set that loadDefaultExtensions() loads.
    * Defaults to no extensions.
@@ -991,6 +1007,11 @@ export function createExtensionManager(
   login: LoginManager,
   options: ExtensionManagerOptions = {}
 ) {
+  const registry =
+    linkedExtensionsSupported() && !import.meta.env.SSR
+      ? options.registry
+      : undefined;
+  const hidden = options.isExtensionHidden ?? (() => false);
   const defaultExtensions = options.defaultExtensions ?? null;
   const knownExtensionsById = new Map<string, Extension>();
   const knownExtensionsSetsByExtensionId = new Map<string, ExtensionSet>();
@@ -1286,16 +1307,7 @@ export function createExtensionManager(
     saveProfileConfigValue(login, AUTOINSTALL_HANDLED_CONFIG_KEY, [...ids]);
   };
 
-  /**
-   * Where each installed third-party extension came from: the URL of the
-   * `ExtensionSet` it was discovered in, by extension id. The app's own set
-   * is always loaded, but a discovered one is forgotten on reload, so
-   * without this an installed extension would be skipped as unknown the
-   * next time the page loads. Kept on the device and in the profile config,
-   * like the installed ids themselves.
-   */
-  const EXTENSION_SOURCES_STORAGE_KEY = "sb-extension-sources";
-  const EXTENSION_SOURCES_CONFIG_KEY = "extensionSources";
+  const extensionSources = createExtensionSources(login);
 
   /** The set each discovered extension was found in, this visit. */
   const discoveredSetUrlById = new Map<string, string>();
@@ -1306,69 +1318,15 @@ export function createExtensionManager(
    */
   const discoveredIdsBySetUrl = new Map<string, Set<string>>();
 
-  const parseExtensionSources = (value: unknown): Record<string, string> => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
-      return {};
-    }
-    return Object.fromEntries(
-      Object.entries(value).filter(
-        (entry): entry is [string, string] => typeof entry[1] === "string"
-      )
-    );
-  };
-
-  const readExtensionSources = (): Record<string, string> => {
-    let local: Record<string, string> = {};
-    try {
-      const raw = safeLocalStorage.getItem(EXTENSION_SOURCES_STORAGE_KEY);
-      local = raw ? parseExtensionSources(JSON.parse(raw)) : {};
-    } catch (err) {
-      console.error("Failed to read extension sources:", err);
-    }
-    return {
-      ...local,
-      ...parseExtensionSources(
-        getProfileConfigValue(login.profile.value, EXTENSION_SOURCES_CONFIG_KEY)
-      ),
-    };
-  };
-
-  const writeExtensionSources = (sources: Record<string, string>) => {
-    try {
-      safeLocalStorage.setItem(
-        EXTENSION_SOURCES_STORAGE_KEY,
-        JSON.stringify(sources)
-      );
-    } catch (err) {
-      console.error("Failed to persist extension sources:", err);
-    }
-    if (login.userId.peek()) {
-      saveProfileConfigValue(login, EXTENSION_SOURCES_CONFIG_KEY, sources);
-    }
-  };
-
-  /** Remembers, or forgets, where an extension came from. */
-  const updateExtensionSource = (id: string, url: string | null) => {
-    const sources = readExtensionSources();
-    if ((sources[id] ?? null) === url) {
-      return;
-    }
-    if (url) {
-      sources[id] = url;
-    } else {
-      delete sources[id];
-    }
-    writeExtensionSources(sources);
-  };
-
   /** Records that the extension with the given ID has been installed. */
   const persistInstalledExtensionId = (id: string): void | Promise<void> => {
     const now = Date.now();
     const discoveredAt = discoveredSetUrlById.get(id);
     if (discoveredAt) {
-      void Promise.resolve(awaitProfileLoaded()).then(() =>
-        updateExtensionSource(id, discoveredAt)
-      );
+      void Promise.resolve(awaitProfileLoaded()).then(() => {
+        if (!registryInstaller.protectsSource(id))
+          extensionSources.update(id, discoveredAt);
+      });
     }
     const ids = readPersistedExtensionIds();
     if (!ids.has(id)) {
@@ -1410,9 +1368,6 @@ export function createExtensionManager(
   /** Removes the extension with the given ID from the persisted set. */
   const forgetInstalledExtensionId = (id: string): void | Promise<void> => {
     const now = Date.now();
-    void Promise.resolve(awaitProfileLoaded()).then(() =>
-      updateExtensionSource(id, null)
-    );
     const ids = readPersistedExtensionIds();
     if (ids.delete(id)) {
       writePersistedExtensionIds(ids);
@@ -1423,6 +1378,7 @@ export function createExtensionManager(
     }
 
     const forgetFromProfile = () => {
+      extensionSources.update(id, null);
       const profileIds = readProfileExtensionIds();
       if (profileIds.delete(id)) {
         const profileMeta = readProfileExtensionsMeta();
@@ -1437,7 +1393,7 @@ export function createExtensionManager(
       forgetFromProfile();
       return;
     }
-    return pendingLoad.then(forgetFromProfile);
+    return pendingLoad.then(forgetFromProfile).then(refreshExtensionsSignal);
   };
 
   /**
@@ -1497,6 +1453,27 @@ export function createExtensionManager(
   const extensionsSignal = signal<ExtensionListEntry[]>([]);
   const refreshExtensionsSignal = () => {
     extensionsSignal.value = computeExtensions();
+  };
+
+  // Direct and registry installs share a slot so neither can replace an
+  // extension while the other is starting it.
+  const trackInstallation = async (
+    extensionId: string,
+    installationPromise: Promise<boolean>,
+    persist = false
+  ) => {
+    pendingInstallations.set(extensionId, installationPromise);
+    refreshExtensionsSignal();
+    try {
+      const result = await installationPromise;
+      if (result && persist) {
+        await persistInstalledExtensionId(extensionId);
+      }
+      return result;
+    } finally {
+      pendingInstallations.delete(extensionId);
+      refreshExtensionsSignal();
+    }
   };
 
   // Fetching list strings is a client-only concern, for two reasons. The
@@ -1658,7 +1635,11 @@ export function createExtensionManager(
   >({});
   const sandboxedExtensions = new Map<
     string,
-    { setGranted: (granted: SandboxPermission[]) => Promise<void> }
+    {
+      activating: boolean;
+      start: () => Promise<void> | undefined;
+      setGranted: (granted: SandboxPermission[]) => Promise<void>;
+    }
   >();
   // Each extension's `sb.storage`, kept across restarts (a Settings change)
   // so writes waiting to sync aren't dropped.
@@ -1707,7 +1688,12 @@ export function createExtensionManager(
   ): Promise<boolean> => {
     const summary = sandboxPermissionsSignal.peek()[id];
     const running = sandboxedExtensions.get(id);
-    if (!summary || !running || !summary.optional.includes(permission)) {
+    if (
+      !summary ||
+      !running ||
+      running.activating ||
+      !summary.optional.includes(permission)
+    ) {
       return false;
     }
     const next = enabled
@@ -1785,9 +1771,13 @@ export function createExtensionManager(
    */
   const installSandboxedExtension = async (
     uploaded: UploadedExtension,
-    translations: ExtensionMeta["translations"]
+    translations: ExtensionMeta["translations"],
+    registryPin?: RegistryPin
   ): Promise<boolean> => {
+    const registryRelease = !!registryPin;
     const extensionId = uploaded.meta.id;
+    const prior = sandboxedExtensions.get(extensionId);
+    const priorAccess = sandboxPermissionsSignal.peek()[extensionId]?.granted;
     const fail = (reason: unknown) => {
       console.error(`Failed to install extension '${extensionId}':`, reason);
       refreshExtensionsSignal();
@@ -1812,12 +1802,21 @@ export function createExtensionManager(
     }
 
     // Looked up alongside the bundle, and only waited for to ask the user.
-    const uploaderPromise = describeUploader(uploaded.url);
+    const uploaderPromise = registryPin
+      ? Promise.resolve(undefined)
+      : describeUploader(uploaded.url);
     let uploader: SandboxUploader | undefined;
 
     let code: string;
     try {
-      code = await fetchSandboxBundle(uploaded.url, manifest.integrity);
+      // The original URL identifies a publisher. Store code always comes
+      // from the reviewed artifact, even when that URL changes or disappears.
+      code = registryPin
+        ? await verifySandboxBundle(
+            await fetchRegistryBundle(registryPin.baseUrl, manifest.integrity),
+            manifest.integrity
+          )
+        : await fetchSandboxBundle(uploaded.url, manifest.integrity);
     } catch (err) {
       return fail(err);
     }
@@ -1853,12 +1852,12 @@ export function createExtensionManager(
       ...manifest.permissions,
       ...keptOptional,
     ];
-    if (
+    const needsConsent =
       !previous ||
       previous.source !== source ||
       missing.permissions.length > 0 ||
-      missing.network.length > 0
-    ) {
+      missing.network.length > 0;
+    if (needsConsent) {
       const agreed = await askConsent({
         reason: previous?.source === source ? "update" : "install",
         permissions: manifest.permissions,
@@ -1877,13 +1876,16 @@ export function createExtensionManager(
         refreshExtensionsSignal();
         return false;
       }
-      await saveExtensionGrant(extensionId, {
-        permissions: granted,
-        network: manifest.network,
-        version: manifest.version,
-        source,
-        grantedAtMs: Date.now(),
-      });
+    }
+    if (
+      (registryRelease
+        ? !registryInstaller.canActivate(extensionId)
+        : registryInstaller.protectsSource(extensionId)) ||
+      sandboxedExtensions.get(extensionId) !== prior ||
+      sandboxPermissionsSignal.peek()[extensionId]?.granted !== priorAccess
+    ) {
+      // Respect removals and permission changes made while waiting for consent.
+      return false;
     }
 
     /**
@@ -1903,7 +1905,11 @@ export function createExtensionManager(
         alreadyAllowed: { permissions: granted, network: manifest.network },
       });
       // Uninstalled while the dialog was open: nothing left to grant to.
-      if (!agreed || !installedExtensionIds.has(extensionId)) {
+      if (
+        !agreed ||
+        sandboxedExtensions.get(extensionId) !== running ||
+        running.activating
+      ) {
         return false;
       }
       granted = [...new Set([...granted, ...permissions])];
@@ -1941,12 +1947,18 @@ export function createExtensionManager(
     // Settings shows the host until the uploader is known.
     void uploaderPromise.then((found) => {
       uploader = found;
-      if (found && sandboxPermissionsSignal.peek()[extensionId]) {
+      if (
+        found &&
+        sandboxedExtensions.get(extensionId) === running &&
+        !running.activating
+      ) {
         publishPermissions();
       }
     });
 
-    const start = () =>
+    const staged = registryPin ? storageFor(extensionId).stage() : undefined;
+    const start = () => {
+      let ready: Promise<void> | undefined;
       registerExtension({
         id: extensionId,
         init: function* (context: SeedBibleState) {
@@ -1961,11 +1973,16 @@ export function createExtensionManager(
             code,
             context,
             connector: options.sandboxFrameConnector,
-            storage: storageFor(extensionId),
+            storage: staged?.storage ?? storageFor(extensionId),
             heartbeatIntervalMs: options.sandboxHeartbeatIntervalMs,
             // Stopped for the rest of the visit, but still installed: the
             // next page load starts it again.
             onUnresponsive: () => {
+              if (running.activating) {
+                // Destroying the session rejects ready and triggers rollback.
+                unregisterExtension(extensionId);
+                return;
+              }
               context.app.toast(
                 context.i18n.t("extension-stopped-responding", {
                   name: translation.title,
@@ -1974,27 +1991,122 @@ export function createExtensionManager(
               stopSandboxedExtension(extensionId);
             },
           });
+          ready = session.ready;
           yield () => session.destroy();
           return {};
         },
       });
 
-    sandboxedExtensions.set(extensionId, {
-      setGranted: async (next) => {
+      return ready;
+    };
+
+    const running = {
+      activating: registryRelease,
+      start,
+      setGranted: async (next: SandboxPermission[]) => {
         granted = next;
         await saveGranted();
         // Restarted, so every frame starts over with exactly the new set.
         unregisterExtension(extensionId);
         start();
       },
-    });
+    };
+
+    // Download, integrity checking and consent happen with the working session
+    // intact. Only one session may own an extension's named tools and panes.
+    if (prior) {
+      unregisterExtension(extensionId);
+    }
+    sandboxedExtensions.set(extensionId, running);
+    if (!registryPin || !staged) {
+      start();
+    } else {
+      try {
+        await registryInstaller.activate(extensionId, registryPin, staged, {
+          start,
+          isCurrent: () => sandboxedExtensions.get(extensionId) === running,
+          rollback: () => {
+            if (!prior) return stopSandboxedExtension(extensionId);
+            unregisterExtension(extensionId);
+            sandboxedExtensions.set(extensionId, prior);
+            prior.start();
+          },
+        });
+      } catch (err) {
+        return fail(err);
+      }
+      if (sandboxedExtensions.get(extensionId) !== running) {
+        return false;
+      }
+      knownExtensionsById.set(extensionId, uploaded);
+      addTranslations(extensionId, translations, { overwrite: true });
+    }
+    running.activating = false;
     publishPermissions();
-    start();
     installedExtensionIds.add(extensionId);
+    // An approved release can also drop access. Do not silently grant it back
+    // to a later release, even if the publisher reused a version number.
+    if (
+      needsConsent ||
+      (registryRelease &&
+        (previous?.version !== manifest.version ||
+          previous.permissions.length !== granted.length ||
+          previous.network.length !== manifest.network.length))
+    ) {
+      await saveExtensionGrant(extensionId, {
+        permissions: granted,
+        network: manifest.network,
+        version: manifest.version,
+        source,
+        grantedAtMs: Date.now(),
+      });
+    }
     refreshExtensionsSignal();
     console.log(`Successfully installed sandboxed extension: ${extensionId}`);
     return true;
   };
+
+  const registryInstaller = createRegistryInstaller({
+    registry,
+    sources: extensionSources,
+    hidden,
+    awaitProfileLoaded,
+    isPending: (id) => pendingInstallations.has(id),
+    isInstalled: (id) => installedExtensionIds.has(id),
+    trackInstallation,
+    isSatisfiedDependency,
+    applyRelease: (uploaded, pin) =>
+      installSandboxedExtension(uploaded, uploaded.meta.translations, pin),
+    onInstalled: (id) => {
+      forgetDirectSource(id);
+      return persistInstalledExtensionId(id);
+    },
+  });
+
+  const forgetDirectSource = (id: string) => {
+    discoveredSetUrlById.delete(id);
+    knownExtensionsSetsByExtensionId.delete(id);
+  };
+
+  // A profile pin supersedes a direct installation even when the registry
+  // is offline. Never keep executing the mutable bundle under the pin.
+  const detachDirectExtension = (id: string) => {
+    if (
+      registryInstaller.isRunning(id) ||
+      sandboxedExtensions.get(id)?.activating
+    )
+      return;
+    if (isSatisfiedDependency(id)) unloadExtension(id, { persist: false });
+    forgetDirectSource(id);
+    knownExtensionsById.delete(id);
+  };
+  const getRegistryCatalog = () =>
+    mergeRegistryCatalog(
+      extensionsSignal.value,
+      registry?.listings.value ?? [],
+      linkedExtensionsSupported() ? extensionSources.read() : {},
+      hidden
+    );
 
   /**
    * Loads the given extension, along with its dependencies if they are not already registered. If a dependency is not registered but is included in the known extensions map, then it will be loaded first. Circular dependencies are detected and will cause the loading to fail.
@@ -2012,12 +2124,16 @@ export function createExtensionManager(
     }
     uploaded = sourced;
     const extensionId = uploaded.meta.id;
+    if (isSandboxedExtension(uploaded)) {
+      const loading = awaitProfileLoaded();
+      if (loading) await loading;
+      if (registryInstaller.protectsSource(extensionId)) return false;
+    }
     knownExtensionsById.set(extensionId, uploaded);
     refreshExtensionsSignal();
 
-    if (pendingInstallations.has(extensionId)) {
-      return pendingInstallations.get(extensionId)!;
-    }
+    const pending = pendingInstallations.get(extensionId);
+    if (pending) return pending;
 
     const installationPromise = (async () => {
       if (isSatisfiedDependency(extensionId)) {
@@ -2115,18 +2231,11 @@ export function createExtensionManager(
       return true;
     })();
 
-    pendingInstallations.set(extensionId, installationPromise);
-    refreshExtensionsSignal();
-    try {
-      const result = await installationPromise;
-      if (result && options?.persist !== false) {
-        await persistInstalledExtensionId(extensionId);
-      }
-      return result;
-    } finally {
-      pendingInstallations.delete(extensionId);
-      refreshExtensionsSignal();
-    }
+    return trackInstallation(
+      extensionId,
+      installationPromise,
+      options?.persist !== false
+    );
   };
 
   /**
@@ -2140,6 +2249,11 @@ export function createExtensionManager(
     filter: (ext: Extension) => boolean = () => true
   ): Promise<Map<string, boolean>> => {
     set = withSourcedIds(set);
+    const extensions = set.extensions.filter(
+      (ext) => !registryInstaller.protectsSource(ext.meta.id)
+    );
+    if (extensions.length !== set.extensions.length)
+      set = { ...set, extensions };
     trackExtensionSet(set);
     hasLoadedExtensionSet = true;
 
@@ -2224,7 +2338,8 @@ export function createExtensionManager(
         ),
       });
       for (const extension of set.extensions) {
-        discoveredSetUrlById.set(extension.meta.id, url);
+        if (!registryInstaller.protectsSource(extension.meta.id))
+          discoveredSetUrlById.set(extension.meta.id, url);
       }
       discoveredIdsBySetUrl.set(
         url,
@@ -2308,6 +2423,21 @@ export function createExtensionManager(
       writeProfileExtensionState(savedIds, merged.profileMeta);
     }
 
+    // Mirror provenance even offline. Removed IDs must lose their pins too,
+    // otherwise they would still appear installed after a remote uninstall.
+    const sources = extensionSources.read();
+    let hasPins = false;
+    for (const id of Object.keys(sources)) {
+      if (!extensionSources.hasPin(id, sources)) continue;
+      hasPins = true;
+      if (!savedIds.has(id)) {
+        unloadExtension(id, { persist: false });
+        delete sources[id];
+      } else {
+        detachDirectExtension(id);
+      }
+    }
+    if (hasPins) extensionSources.write(sources);
     return savedIds;
   };
 
@@ -2322,10 +2452,15 @@ export function createExtensionManager(
    * they're known again before they're loaded.
    */
   const rediscoverSavedSources = async (savedIds: Set<string>) => {
-    const sources = readExtensionSources();
+    const sources = extensionSources.read();
     const urls = new Set(
       [...savedIds]
-        .filter((id) => !knownExtensionsById.has(id) && sources[id])
+        .filter(
+          (id) =>
+            !knownExtensionsById.has(id) &&
+            sources[id] &&
+            !isRegistrySource(sources[id])
+        )
         .map((id) => sources[id]!)
     );
     await Promise.all([...urls].map((url) => discoverExtensionSet(url)));
@@ -2356,6 +2491,7 @@ export function createExtensionManager(
       );
       return;
     }
+    await awaitProfileLoaded();
     const set = await discoverExtensionSet(setUrl);
     for (const extension of set?.extensions ?? []) {
       const ids = [
@@ -2382,7 +2518,13 @@ export function createExtensionManager(
     await rediscoverSavedSources(savedIds);
 
     const promises: Promise<boolean>[] = [];
+    const sources = extensionSources.read();
     for (const id of savedIds) {
+      if (isRegistrySource(sources[id])) {
+        const pin = parseRegistrySource(sources[id]);
+        if (pin) promises.push(registryInstaller.restore(id, pin));
+        continue;
+      }
       if (isSatisfiedDependency(id)) {
         continue;
       }
@@ -2498,10 +2640,14 @@ export function createExtensionManager(
    */
   const unloadExtension = (id: string, options?: { persist?: boolean }) => {
     const known = knownExtensionsById.get(id);
+    if (registryInstaller.unload(id)) {
+      knownExtensionsSetsByExtensionId.delete(id);
+      knownExtensionsById.delete(id);
+    }
     const uninstallingSandboxed =
       options?.persist !== false &&
-      known !== undefined &&
-      isSandboxedExtension(known);
+      (registryInstaller.protectsSource(id) ||
+        (known !== undefined && isSandboxedExtension(known)));
     // Taken out before stopping, so its pending writes and the clear below
     // go out in order: a late write must not undo the clear.
     const storageToClear = uninstallingSandboxed ? storageFor(id) : null;
@@ -2574,6 +2720,10 @@ export function createExtensionManager(
         target.add(dependencyId);
       }
     }
+    registryInstaller.cancelOutside(target, (id) => {
+      if (sandboxedExtensions.get(id)?.activating)
+        unloadExtension(id, { persist: false });
+    });
     // Bundled extensions count as installed by being registered, without
     // ever entering `installedExtensionIds`, so check both.
     const current = new Set(
@@ -2587,7 +2737,14 @@ export function createExtensionManager(
         unloadExtension(id, { persist: false });
       }
     }
+    const sources = extensionSources.read();
     for (const id of target) {
+      if (extensionSources.hasPin(id, sources)) detachDirectExtension(id);
+      const pin = parseRegistrySource(sources[id]);
+      if (pin && !isSatisfiedDependency(id) && !declinedIds.has(id)) {
+        await registryInstaller.restore(id, pin);
+        continue;
+      }
       if (isSatisfiedDependency(id) || declinedIds.has(id)) {
         continue;
       }
@@ -2678,6 +2835,9 @@ export function createExtensionManager(
   refreshExtensionsSignal();
 
   return {
+    registry,
+    getRegistryCatalog,
+    installRegistryExtension: registryInstaller.install,
     loadDefaultExtensions,
     loadSavedExtensions,
     loadExtensionSet,

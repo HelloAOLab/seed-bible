@@ -684,10 +684,10 @@ export function createLoginManager({
   // account; consumed (and cleared) only by the signed-in user's own load so a
   // peer-profile fetch can't flip the prompt for the wrong person.
   let createdBlankProfileForUserId: string | null = null;
-  // Counts profile writes currently in flight so overlapping writes (e.g. a
-  // manual save while a background config write is still persisting) don't let
-  // the first one to finish clear the "Saving…" state out from under the other.
-  let pendingProfileWrites = 0;
+  // Each write replaces the entire profile. While one is in flight, only the
+  // latest optimistic snapshot needs to follow it.
+  type ProfileWriter = { owner: string; pending: UserProfile | null };
+  let profileWriter: ProfileWriter | null = null;
   let profilePromise: Promise<UserProfile> | null = null;
   // Tracks which account `profile.value` currently belongs to, so an account
   // switch can never leave the previous account's profile in place (which a
@@ -1235,6 +1235,11 @@ export function createLoginManager({
   };
 
   effect(() => {
+    if (profileWriter && profileWriter.owner !== userId.value) {
+      // Detach the old request and discard unsent edits on logout or switch.
+      profileWriter = null;
+      isSavingProfile.value = false;
+    }
     if (!userId.value) {
       profile.value = null;
       profileUserId = null;
@@ -1381,6 +1386,23 @@ export function createLoginManager({
     needsDisplayNamePrompt.value = false;
   };
 
+  async function persistProfile(writer: ProfileWriter) {
+    isSavingProfile.value = true;
+    while (writer === profileWriter && writer.pending) {
+      const snapshot = writer.pending;
+      writer.pending = null;
+      try {
+        await updateUserProfile(writer.owner, snapshot);
+      } catch (err) {
+        console.error("[LoginManager] Failed to persist profile", err);
+      }
+    }
+    if (writer === profileWriter) {
+      profileWriter = null;
+      isSavingProfile.value = false;
+    }
+  }
+
   const updateProfile = (newData: Partial<UserProfile>) => {
     if (!userId.value) {
       console.warn("Cannot update profile: no authenticated user");
@@ -1407,26 +1429,19 @@ export function createLoginManager({
       nextProfile.displayNameAnswered = true;
       needsDisplayNamePrompt.value = false;
     }
-    profile.value = nextProfile;
-    cachedProfile.value = nextProfile;
-    writeCachedProfile(userId.value, nextProfile);
+    const owner = userId.value;
+    batch(() => {
+      profile.value = nextProfile;
+      cachedProfile.value = nextProfile;
+      writeCachedProfile(owner, nextProfile);
 
-    // The signal update above is optimistic; the write below is what actually
-    // persists it. Track it so the UI can show a "Saving…" indicator, and
-    // catch failures here so this fire-and-forget call can't surface as an
-    // unhandled rejection (callers like the config sync don't await it).
-    pendingProfileWrites += 1;
-    isSavingProfile.value = true;
-    updateUserProfile(userId.value, nextProfile)
-      .catch((err) => {
-        console.error("[LoginManager] Failed to persist profile", err);
-      })
-      .finally(() => {
-        pendingProfileWrites -= 1;
-        if (pendingProfileWrites === 0) {
-          isSavingProfile.value = false;
-        }
-      });
+      if (profileWriter) {
+        profileWriter.pending = nextProfile;
+      } else {
+        profileWriter = { owner, pending: nextProfile };
+        void persistProfile(profileWriter);
+      }
+    });
   };
 
   const uploadProfilePicture = async (file: File): Promise<void> => {
