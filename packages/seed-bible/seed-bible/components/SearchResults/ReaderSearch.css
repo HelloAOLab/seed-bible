@@ -1,0 +1,217 @@
+.sb-search-results {
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-search-results-status {
+  padding: 0.875rem 0.75rem;
+  font-size: var(--sb-font-size-14);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
+  --sb-loading-status-color: color-mix(
+    in srgb,
+    var(--sb-font-color),
+    transparent 30%
+  );
+}
+
+.sb-search-results-status-error {
+  color: #b42318;
+}
+
+/* --- Result sections: books, verses, then each provider's kinds --- */
+
+.sb-search-results-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sb-search-results-section + .sb-search-results-section,
+.sb-search-results-section + .sb-search-results-status {
+  margin-top: 0.75rem;
+}
+
+.sb-search-results-section-title {
+  font-size: var(--sb-font-size-11);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 45%);
+  padding-inline: 0.25rem;
+}
+
+.sb-search-results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.sb-search-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-reader-background);
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  transition:
+    background-color var(--sb-duration-fast) ease,
+    border-color var(--sb-duration-fast) ease;
+}
+
+.sb-search-result:hover,
+.sb-search-result-highlighted {
+  background: color-mix(in srgb, var(--sb-font-color), transparent 96%);
+  border-color: color-mix(in srgb, var(--sb-font-color), transparent 80%);
+}
+
+.sb-search-result-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--sb-font-size-14);
+}
+
+.sb-search-result-icon {
+  font-size: 1.125rem;
+  line-height: 1;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 30%);
+  flex-shrink: 0;
+}
+
+.sb-search-result-ref {
+  font-weight: 700;
+  color: var(--sb-font-color);
+}
+
+.sb-search-result-sep {
+  color: color-mix(in srgb, var(--sb-font-color), transparent 55%);
+  font-size: var(--sb-font-size-11);
+  line-height: 1;
+}
+
+.sb-search-result-meta {
+  font-weight: 500;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 45%);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.sb-search-result-action {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--sb-radius-sm);
+  color: color-mix(in srgb, var(--sb-font-color), transparent 35%);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--sb-duration-fast) ease,
+    background-color var(--sb-duration-fast) ease,
+    color var(--sb-duration-fast) ease;
+  flex-shrink: 0;
+}
+
+.sb-search-result:hover .sb-search-result-action,
+.sb-search-result-highlighted .sb-search-result-action,
+.sb-search-result-action:focus-visible {
+  opacity: 1;
+}
+
+/* No hover on touch: keep the action visible on each card. */
+@media (hover: none) {
+  .sb-search-result-action {
+    opacity: 1;
+  }
+}
+
+.sb-search-result-action:hover {
+  background: color-mix(in srgb, var(--sb-font-color), transparent 90%);
+  color: var(--sb-font-color);
+}
+
+.sb-search-result-action svg {
+  display: block;
+}
+
+.sb-search-result-text {
+  margin: 0;
+  font-size: var(--sb-font-size-14);
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 15%);
+}
+
+.sb-search-result-image {
+  width: 100%;
+  max-height: 8rem;
+  object-fit: cover;
+  border-radius: var(--sb-radius-md);
+}
+
+.sb-search-result-content {
+  font-size: var(--sb-font-size-14);
+}
+
+/* Provider content often starts or ends with a paragraph, whose default
+   margins would add to the card's own spacing. */
+.sb-search-result-content > :first-child {
+  margin-top: 0;
+}
+
+.sb-search-result-content > :last-child {
+  margin-bottom: 0;
+}
+
+/* People, places, videos and other non-scripture results sit three to a row
+   on wide surfaces (`grid`); narrow ones keep one column. */
+.sb-search-results-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.sb-search-results-grid .sb-search-result {
+  min-width: 0;
+  padding: 0.625rem;
+  overflow-wrap: anywhere;
+}
+
+.sb-search-results-grid .sb-search-result-header {
+  flex-wrap: wrap;
+  row-gap: 0.125rem;
+}
+
+/* Too narrow for "Title • Author" on one line: the author goes under the
+   title, after the open-in-new-tab button that ends the first row. */
+.sb-search-results-grid .sb-search-result-ref {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.sb-search-results-grid .sb-search-result-sep {
+  display: none;
+}
+
+.sb-search-results-grid .sb-search-result-meta {
+  flex-basis: 100%;
+  order: 1;
+}
+
+.sb-search-results-grid .sb-search-result-image {
+  max-height: none;
+  aspect-ratio: 16 / 9;
+}
+
+.sb-search-results-grid .sb-search-result-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
