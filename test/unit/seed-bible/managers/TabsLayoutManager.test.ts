@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createTabsLayout } from "@packages/seed-bible/seed-bible/managers/TabsLayoutManager";
 import {
   createTabs,

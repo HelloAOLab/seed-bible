@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { batch, effect, signal } from "@preact/signals";
 import {
   ABANDONED_AUDIO_GRACE_MS,

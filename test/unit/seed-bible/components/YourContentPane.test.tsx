@@ -1141,7 +1141,9 @@ describe("YourContentPane", () => {
     });
 
     const statusText = () =>
-      Array.from(container.querySelectorAll(".sb-content-status"))
+      Array.from(
+        container.querySelectorAll(".sb-content-status, .sb-content-loading")
+      )
         .map((el) => el.textContent)
         .join(" | ");
 
@@ -1654,7 +1656,7 @@ describe("YourContentPane", () => {
       renderPane(state);
       await settle();
 
-      const status = container.querySelector(".sb-content-status");
+      const status = container.querySelector("[role='status']");
       expect(status?.textContent).toContain("Gathering your content");
       expect(container.textContent).not.toContain("will show up here");
 
@@ -1968,9 +1970,7 @@ describe("YourContentPane", () => {
       });
       search(state, query, "so loved");
 
-      expect(
-        container.querySelector(".sb-content-status")?.textContent
-      ).not.toContain("Nothing matches");
+      expect(container.textContent).not.toContain("Nothing matches");
     });
 
     it("says nothing matches once the read has finished", async () => {
@@ -2629,6 +2629,62 @@ describe("YourContentPane", () => {
 
     expect(onOpenAnnotationThread).toHaveBeenCalledWith(note);
     expect(onOpenPassage).not.toHaveBeenCalled();
+  });
+
+  describe("a note's translation", () => {
+    const kjvNote = (): Annotation => ({
+      ...annotation("a", "<p>note</p>", 5),
+      translationId: "arb_vdv",
+    });
+
+    it("quotes the verse in the translation the note was written in, and names it", () => {
+      const { state } = createState({
+        annotations: [kjvNote()],
+        translations: [translation("arb_vdv", "VDV")],
+      });
+      renderPane(state);
+
+      expect(state.today.getVerseText).toHaveBeenCalledWith(
+        "arb_vdv",
+        "GEN",
+        1,
+        5
+      );
+      expect(
+        container.querySelector(".sb-content-quote-translation")?.textContent
+      ).toBe("VDV");
+    });
+
+    it("opens the note with its translation, so the passage opens in it", () => {
+      const { state } = createState({
+        annotations: [kjvNote()],
+        translations: [translation("arb_vdv", "VDV")],
+      });
+      renderPane(state);
+
+      act(() => {
+        (
+          container.querySelector(".sb-content-quote") as HTMLButtonElement
+        ).click();
+      });
+
+      expect(onOpenAnnotationThread).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "a", translationId: "arb_vdv" })
+      );
+      expect(onOpenPassage).not.toHaveBeenCalled();
+    });
+
+    it("quotes an older note that names no translation in the default one, untagged", () => {
+      const { state } = createState({
+        annotations: [annotation("a", "<p>note</p>", 5)],
+      });
+      renderPane(state);
+
+      expect(state.today.getVerseText).toHaveBeenCalledWith("BSB", "GEN", 1, 5);
+      expect(
+        container.querySelector(".sb-content-quote-translation")
+      ).toBeNull();
+    });
   });
 
   describe("replies", () => {

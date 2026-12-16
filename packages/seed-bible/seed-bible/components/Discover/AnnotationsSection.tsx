@@ -13,6 +13,8 @@ import type {
 import type { ModalManager } from "../../managers/ModalManager";
 import type { LoginManager } from "../../managers/LoginManager";
 import type { FriendsManager } from "../../managers/FriendsManager";
+import type { BibleDataManager } from "../../managers/BibleDataManager";
+import { useTranslationShortName } from "../useTranslationShortName";
 import {
   annotationVerseNumbers,
   annotationListHasOtherAuthors,
@@ -81,7 +83,8 @@ function annotationGroupKey(group: AnnotationGroup): string {
  * raw book id when neither knows the book.
  */
 export function annotationBookName(
-  annotation: Pick<Annotation, "bookId" | "chapterNumber">,
+  annotation: Pick<Annotation, "bookId" | "chapterNumber"> &
+    Partial<Pick<Annotation, "translationId">>,
   tabs: TabsManager
 ): string {
   const chapter = findAnnotationChapterData(annotation, tabs);
@@ -234,8 +237,11 @@ export function AnnotationCommentMeta(props: {
   t: ReturnType<typeof useI18n>["t"];
   language: string;
   otherPeoplePresent?: boolean;
+  /** The short name of the translation the note was written in, if it says. */
+  translation?: string | null;
 }) {
-  const { annotation, login, language, otherPeoplePresent } = props;
+  const { annotation, login, language, otherPeoplePresent, translation } =
+    props;
   if (annotation.data.type !== "comment") {
     return null;
   }
@@ -258,6 +264,11 @@ export function AnnotationCommentMeta(props: {
           )}
         </span>
       ) : null}
+      {translation ? (
+        <span className="sb-annotation-comment-translation">
+          | {translation}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -271,6 +282,7 @@ function AnnotationItem(props: {
   modals: ModalManager;
   toast: SeedBibleState["app"]["toast"];
   login: LoginManager;
+  bibleData: BibleDataManager;
   /** Runs when the note itself is clicked. Omitted where a click does nothing. */
   onSelect?: (annotation: Annotation) => void;
   onReferenceClick?: (ref: VerseRef) => void;
@@ -289,6 +301,7 @@ function AnnotationItem(props: {
     modals,
     toast,
     login,
+    bibleData,
     onSelect,
     onReferenceClick,
     otherPeoplePresent,
@@ -298,6 +311,10 @@ function AnnotationItem(props: {
     repliedTo,
   } = props;
   const { t, language } = useI18n();
+  const translation = useTranslationShortName(
+    bibleData,
+    annotation.translationId
+  );
 
   const replyAuthorIds = [
     ...new Set(
@@ -326,6 +343,7 @@ function AnnotationItem(props: {
           t={t}
           language={language}
           otherPeoplePresent={otherPeoplePresent}
+          translation={translation}
         />
         <div className="sb-annotation-item-footer">
           <button
@@ -539,6 +557,7 @@ export function AnnotationThread(props: {
   modals: ModalManager;
   toast: SeedBibleState["app"]["toast"];
   login: LoginManager;
+  bibleData: BibleDataManager;
   /** Runs when a note in the thread is clicked. Omitted where a click does nothing. */
   onSelect?: (annotation: Annotation) => void;
   onReferenceClick?: (ref: VerseRef) => void;
@@ -558,6 +577,7 @@ export function AnnotationThread(props: {
     modals,
     toast,
     login,
+    bibleData,
     onSelect,
     onReferenceClick,
     otherPeoplePresent,
@@ -611,6 +631,7 @@ export function AnnotationThread(props: {
         modals={modals}
         toast={toast}
         login={login}
+        bibleData={bibleData}
         onSelect={onSelect}
         onReferenceClick={onReferenceClick}
         otherPeoplePresent={otherPeoplePresent}
@@ -630,6 +651,7 @@ export function AnnotationThread(props: {
                   modals={modals}
                   toast={toast}
                   login={login}
+                  bibleData={bibleData}
                   onSelect={onSelect}
                   onReferenceClick={onReferenceClick}
                   otherPeoplePresent={otherPeoplePresent}
@@ -658,6 +680,7 @@ function AnnotationGroupSection(props: {
   modals: ModalManager;
   toast: SeedBibleState["app"]["toast"];
   login: LoginManager;
+  bibleData: BibleDataManager;
   tabs: TabsManager;
   panes: PanesManager;
   onReferenceClick?: (ref: VerseRef) => void;
@@ -680,6 +703,7 @@ function AnnotationGroupSection(props: {
     modals,
     toast,
     login,
+    bibleData,
     tabs,
     panes,
     onReferenceClick,
@@ -774,6 +798,7 @@ function AnnotationGroupSection(props: {
                 modals={modals}
                 toast={toast}
                 login={login}
+                bibleData={bibleData}
                 onSelect={(annotation) => void selectAnnotation(annotation)}
                 onReferenceClick={onReferenceClick}
                 otherPeoplePresent={otherPeoplePresent}
@@ -795,6 +820,7 @@ export function AnnotationsSection(props: {
   modals: ModalManager;
   toast: SeedBibleState["app"]["toast"];
   login: LoginManager;
+  bibleData: BibleDataManager;
   friends: FriendsManager;
   tabs: TabsManager;
   discover: DiscoverManager;
@@ -807,6 +833,7 @@ export function AnnotationsSection(props: {
     modals,
     toast,
     login,
+    bibleData,
     friends,
     tabs,
     discover,
@@ -1107,6 +1134,7 @@ export function AnnotationsSection(props: {
               modals={modals}
               toast={toast}
               login={login}
+              bibleData={bibleData}
               tabs={tabs}
               panes={panes}
               onReferenceClick={onReferenceClick}

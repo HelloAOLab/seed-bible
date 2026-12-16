@@ -25,7 +25,11 @@ import {
   type TodayPassageTarget,
 } from "../managers/TodayManager";
 import { isMinimalEmbedUrl } from "../managers/EmbedMode";
-import { TodayPane, TodayPaneTitle } from "../components/TodayPane/TodayPane";
+import {
+  TodayPane,
+  TodayPaneTitle,
+  type TodayScreenProps,
+} from "../components/TodayPane/TodayPane";
 import { openExtensionConsentModal } from "../components/ExtensionConsentModal/ExtensionConsentModal";
 import { AboutPage, AboutPaneTitle } from "../components/AboutPage/AboutPage";
 import {
@@ -43,15 +47,18 @@ import {
 } from "../components/Discover/PlaylistRow";
 import {
   buildSharedPagePath,
+  parseRecordLocator,
   parseSharedPagePath,
   type SharedPageKind,
 } from "../managers/SharedPagePath";
+import type { TodayChurchSources } from "../components/TodayPane/ChurchSections";
 import type {
   FinishedPlaylist,
   PlaylistPageSeed,
 } from "../managers/PlaylistManager";
 import {
   averageSessionMinutes,
+  getReadingPlanLocator,
   type ReadingPlanPageSeed,
   type ReadingPlanProgress,
 } from "../managers/ReadingPlansManager";
@@ -283,6 +290,10 @@ import {
 } from "../managers/NavigationManager";
 import { CasualOSManager } from "./OsManager";
 import { type AppConfig } from "../app/appConfig";
+import {
+  getCustomizationFavicons,
+  type CustomizationFavicon,
+} from "../app/customizationLinkOverrides";
 import { LAYOUT_ATTRIBUTE, layoutAttribute } from "../app/layoutAttribute";
 import {
   isMobileViewport,
@@ -433,6 +444,17 @@ export interface AppState {
   hydrateFromStorage: () => void;
 
   /**
+   * True once {@link hydrateFromStorage} has run, which is after the client's
+   * first commit. Anything the server can't know about (it has no device
+   * storage and no signed-in user) has to stay out of the markup until then:
+   * Preact's hydration doesn't add attributes the server's HTML lacks, so a
+   * difference in that first render is never painted. The reader's saved
+   * highlights wait for this; other client-only data that changes verse
+   * markup should too.
+   */
+  hydrated: ReadonlySignal<boolean>;
+
+  /**
    * Whether the app uses its mobile layout: the window is at or below the
    * mobile breakpoint (480px), or the device is a phone, held either way (see
    * `isMobileViewport` in `app/viewport.ts`).
@@ -524,13 +546,15 @@ export interface AppState {
   siteName: ReadonlySignal<string>;
 
   /**
-   * The active customization's uploaded logo, used as this page's favicon and
-   * its `og:image`/`og:image:alt` social-preview image (see entry-ssr.tsx's
-   * `<link rel="icon">` and meta block). Null when no customization is active
-   * or the active one hasn't uploaded a logo — either way, the page keeps the
-   * defaults already in index.html.
+   * This page's favicon links for the active customization (see
+   * `getCustomizationFavicons`): the logo of its default Light theme for a
+   * device set to light, and of its default Dark theme for one set to dark,
+   * whatever theme the viewer picked in the app. The first one is also the
+   * apple-touch-icon and the `og:image` (see entry-ssr.tsx's meta block).
+   * Null when no customization is active or it has no logo — either way, the
+   * page keeps the defaults already in index.html.
    */
-  customizationLogoUrl: ReadonlySignal<string | null>;
+  customizationFavicons: ReadonlySignal<CustomizationFavicon[] | null>;
 
   /**
    * The `og:image` this page should advertise instead of index.html's
@@ -686,6 +710,11 @@ export interface SeedBibleState {
   /** The Today screen: its open state and the data its cards read. */
   today: TodayManager;
   /**
+   * What the Today screen is drawn with, so the Custom Branding editor can
+   * draw the same sections the screen shows.
+   */
+  getTodayScreenProps: () => TodayScreenProps;
+  /**
    * Registry of reading extensions that can be enabled per reading state to
    * enhance navigation, discovered content, and session-synced custom data.
    */
@@ -805,6 +834,16 @@ export interface SeedBibleState {
   showCustomizationEditorSection: (
     section: CustomizationEditorSection | null
   ) => void;
+  /**
+   * A content library's playlists and reading plans are made and edited in
+   * the same editors as a person's own. These leave the Custom Branding
+   * editor for them, saving to its library, and come back to the library
+   * once the editor is left.
+   */
+  createLibraryPlaylist: () => void;
+  editLibraryPlaylist: (playlist: Playlist) => void;
+  createLibraryReadingPlan: () => void;
+  editLibraryReadingPlan: (plan: ReadingPlanMetadata) => void;
 
   /** True when the Profile screen is showing. */
   isProfileOpen: ReadonlySignal<boolean>;
@@ -1151,6 +1190,16 @@ export function createSeedBibleState(
     customizations,
     discover,
     chats,
+    uiLanguage: i18n.language,
+    openSharedPage: (kind, locator, title) =>
+      navigation.push(
+        buildSharedPagePath({
+          kind,
+          language: i18n.language.peek(),
+          locator,
+          title,
+        })
+      ),
     // Set at build time; without it bulk import is off and publishing
     // happens in the browser.
     importService:
@@ -2375,6 +2424,9 @@ export function createSeedBibleState(
   // visitor's saved tabs with a one-tab state before anything ever restored
   // them — the saved session would be destroyed by the act of loading the page.
   const tabsRestored = signal(false);
+  // Separate from `tabsRestored`, and set even when a restore step throws, so
+  // a failure there can't hide the reader's highlights for the whole visit.
+  const hydrated = signal(false);
   const joinsInProgress = signal(0);
   // The initial URL is available during SSR and client initialization.
   const initialSessionId =
@@ -2520,6 +2572,7 @@ export function createSeedBibleState(
       });
     } finally {
       restoringStoredState = false;
+      hydrated.value = true;
     }
     // Restoring can replace the tab a playing playlist's URL started playback
     // on; start it again on whichever tab is active now.
@@ -2856,8 +2909,8 @@ export function createSeedBibleState(
     );
   });
 
-  const customizationLogoUrl = computed<string | null>(
-    () => customizations.activeCustomization.value?.logoUrl ?? null
+  const customizationFavicons = computed(() =>
+    getCustomizationFavicons(customizations.activeSchemeLogoUrls.value)
   );
 
   const socialImage = computed<{ url: string; alt: string } | null>(() => {
@@ -2869,7 +2922,7 @@ export function createSeedBibleState(
     if (person?.pictureUrl) {
       return { url: person.pictureUrl, alt: person.name };
     }
-    const logoUrl = customizationLogoUrl.value;
+    const logoUrl = customizationFavicons.value?.[0]?.href;
     if (logoUrl) {
       return { url: logoUrl, alt: siteName.value };
     }
@@ -3989,48 +4042,74 @@ export function createSeedBibleState(
     syncAnnotationConflictModal(modals, annotations.sync, toast);
   });
 
-  // Say something when a note can't be saved to the account. The composer now
-  // closes as soon as the note is on the device, so without this a server
-  // refusal would only ever appear in the console — the note would look saved.
-  let reportedSyncErrors = 0;
-  effect(() => {
-    const count = annotations.sync.syncErrors.value.size;
-    const isNew = count > reportedSyncErrors;
-    reportedSyncErrors = count;
-    if (!isNew || typeof window === "undefined") {
-      return;
-    }
-    // Destructured for the translation lint rules, which only recognise a bare
-    // `t` — see the sign-out toast above.
+  // Say something each time the server refuses a change to notes, highlights
+  // or bookmarks. Each saves on the device and closes its editor right away, so
+  // without this a refusal would only ever appear in the console — the change
+  // would look saved. Counted per refusal, so the same note refused twice is
+  // reported twice. Server errors get the single "couldn't reach" message
+  // below instead: those changes stay queued and are sent later.
+  const toastOnRefusal = (
+    refusals: ReadonlySignal<number>,
+    message: () => string
+  ): void => {
+    let reported = refusals.peek();
+    effect(() => {
+      const count = refusals.value;
+      const isNew = count > reported;
+      reported = count;
+      if (isNew && typeof window !== "undefined") {
+        toast(message());
+      }
+    });
+  };
+  // Destructured for the translation lint rules, which only recognise a bare
+  // `t` — see the sign-out toast above.
+  toastOnRefusal(annotations.sync.refusals, () => {
     const { t } = i18n;
-    toast(
-      t("annotation-sync-failed", {
-        defaultValue:
-          "Couldn't save a note to your account. It's still on this device.",
-      })
-    );
+    return t("annotation-sync-failed", {
+      defaultValue:
+        "Couldn't save a note to your account. It's still on this device.",
+    });
+  });
+  toastOnRefusal(highlights.sync.refusals, () => {
+    const { t } = i18n;
+    return t("highlight-sync-failed", {
+      defaultValue:
+        "Couldn't save a highlight to your account. It's still on this device.",
+    });
+  });
+  toastOnRefusal(bookmarks.sync.refusals, () => {
+    const { t } = i18n;
+    return t("bookmark-sync-failed", {
+      defaultValue:
+        "Couldn't save a bookmark to your account. It's still on this device.",
+    });
   });
 
-  // The same for bookmarks, which also close their editor once saved on the
-  // device. All of them are one record, so the error list never grows past
-  // one entry and a count can't tell a second refusal from the first. A
-  // refusal always swaps in a new list, even for a record already failing,
-  // and the list only shrinks when an error clears.
-  let reportedBookmarkSyncErrors = bookmarks.sync.syncErrors.peek();
+  // Say something once when the server keeps failing, so a highlight or
+  // bookmark doesn't look saved to the account when it isn't yet. One message
+  // for all three features, shown when the first of them stalls: an outage
+  // hits them together, and the retry every 15 minutes would otherwise repeat
+  // it for as long as the outage lasts.
+  const anySyncStalled = computed(
+    () =>
+      annotations.sync.stalled.value ||
+      highlights.sync.stalled.value ||
+      bookmarks.sync.stalled.value
+  );
+  let reportedStall = anySyncStalled.peek();
   effect(() => {
-    const errors = bookmarks.sync.syncErrors.value;
-    const isNew =
-      errors !== reportedBookmarkSyncErrors &&
-      errors.size >= reportedBookmarkSyncErrors.size;
-    reportedBookmarkSyncErrors = errors;
+    const stalledNow = anySyncStalled.value;
+    const isNew = stalledNow && !reportedStall;
+    reportedStall = stalledNow;
     if (!isNew || typeof window === "undefined") {
       return;
     }
     const { t } = i18n;
     toast(
-      t("bookmark-sync-failed", {
+      t("sync-stalled", {
         defaultValue:
-          "Couldn't save a bookmark to your account. It's still on this device.",
+          "Couldn't reach your account. Your changes are saved on this device and will be sent when it's back.",
       })
     );
   });
@@ -4337,14 +4416,107 @@ export function createSeedBibleState(
     navigation,
     discover,
     bibleData: data,
-    annotations,
     defaultLanguage: i18n.defaultLanguage,
     language: i18n.language,
     leaveTodayPage: () => tabs.leaveStaticPage({ push: true }),
     currentReadingState,
+    friendReads,
   });
 
   const noIndex = computed(() => friendLinkPageUrl.value !== null);
+
+  /**
+   * The open Custom Branding's content library, and how to come back to it
+   * from an editor; null when no library is open in the editor.
+   */
+  const libraryReturn = (): {
+    recordName: string;
+    /** The Custom Branding the library belongs to (`recordName.id`). */
+    customizationLocator: string | undefined;
+    reopen: () => void;
+  } | null => {
+    const id = customizationEditorIdSignal.peek();
+    const recordName =
+      customizations.editingCustomization.peek()?.contentRecordName;
+    if (!id || !recordName) {
+      return null;
+    }
+    const back = customizationEditorBackSignal.peek();
+    return {
+      recordName,
+      customizationLocator:
+        customContent.manifest.peek()?.customizationLocator ?? undefined,
+      reopen: () => {
+        openCustomizationEditor(id, back ? { onBack: back } : undefined);
+        showCustomizationEditorSection("content");
+      },
+    };
+  };
+  // The Custom Branding editor fills the screen, and the playlist editor
+  // opens in the Discover pane beside the reader, so it closes first.
+  const createLibraryPlaylist = () => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      closeCustomizationEditor();
+      void playlists.createNewPlaylist(undefined, {
+        onBack: library.reopen,
+        recordName: library.recordName,
+        customizationLocator: library.customizationLocator,
+      });
+    });
+  };
+  const editLibraryPlaylist = (playlist: Playlist) => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      closeCustomizationEditor();
+      playlists.editPlaylist(playlist, { onBack: library.reopen });
+    });
+  };
+  /** Swaps the Custom Branding editor for the reading plans pane. */
+  const openReadingPlansForLibrary = (library: {
+    reopen: () => void;
+  }): boolean => {
+    closeCustomizationEditor();
+    if (!openReadingPlansFromScreen(library.reopen)) {
+      library.reopen();
+      return false;
+    }
+    return true;
+  };
+  const createLibraryReadingPlan = () => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      if (openReadingPlansForLibrary(library)) {
+        openPlanCreate(readingPlans, {
+          fromAnotherScreen: true,
+          recordName: library.recordName,
+          customizationLocator: library.customizationLocator,
+        });
+      }
+    });
+  };
+  const editLibraryReadingPlan = (plan: ReadingPlanMetadata) => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      if (openReadingPlansForLibrary(library)) {
+        void openReadingPlanEditor(readingPlans, plan, {
+          fromAnotherScreen: true,
+        });
+      }
+    });
+  };
 
   const state: SeedBibleState = {
     os,
@@ -4382,6 +4554,7 @@ export function createSeedBibleState(
     discover,
     customContent,
     today,
+    getTodayScreenProps,
     readingExtensions,
     extensions,
     extensionReviews,
@@ -4420,6 +4593,10 @@ export function createSeedBibleState(
     customizationEditorBack,
     openCustomizationEditor,
     showCustomizationEditorSection,
+    createLibraryPlaylist,
+    editLibraryPlaylist,
+    createLibraryReadingPlan,
+    editLibraryReadingPlan,
     isProfileOpen,
     openProfile,
     closeProfile,
@@ -4462,6 +4639,7 @@ export function createSeedBibleState(
       viewportHeight,
       applyViewport,
       hydrateFromStorage,
+      hydrated,
       isMobile,
       isMinimalEmbed,
       isCompactReader,
@@ -4480,7 +4658,7 @@ export function createSeedBibleState(
       title,
       description,
       siteName,
-      customizationLogoUrl,
+      customizationFavicons,
       socialImage,
       canonicalUrl,
       socialTitle,
@@ -4618,21 +4796,52 @@ export function createSeedBibleState(
       selector.setOpen(true, slot);
     }
   };
-  const renderTodayPane = () => (
-    <TodayPane
-      today={today}
-      discover={discover}
-      login={login}
-      theme={themeManager.currentTheme}
-      isMobile={isMobile}
-      bookmarks={bookmarks.bookmarks}
-      customization={customizations.activeCustomization}
-      onOpenPassage={(target) => openTodayPassage(state, today, target)}
-      onOpenBookSelector={openTodayBookSelector}
-      onTakeTour={() => tutorial.acceptPrompt()}
-      onClose={() => today.close()}
-    />
-  );
+  const noReadingPlan = signal<ReadingPlan | null>(null);
+  const todayChurchSources: TodayChurchSources = {
+    contentLibrary: customContent.activeLibrary,
+    getReadingPlan: (locator) => {
+      const parsed = parseRecordLocator(locator);
+      return parsed
+        ? readingPlans.getReadingPlanByLocator(
+            parsed.recordName,
+            parsed.address
+          )
+        : noReadingPlan;
+    },
+    readingPlanProgresses: readingPlans.userReadingPlanProgresses,
+    onOpenReadingPlan: (plan) => {
+      today.close();
+      navigation.push(
+        buildSharedPagePath({
+          kind: "readingPlan",
+          language: i18n.language.peek(),
+          locator: getReadingPlanLocator(plan),
+          title: plan.title,
+        })
+      );
+    },
+  };
+  const todayScreenProps: TodayScreenProps = {
+    today,
+    discover,
+    login,
+    theme: themeManager.currentTheme,
+    isMobile,
+    bookmarks: bookmarks.bookmarks,
+    customization: customizations.activeCustomization,
+    customizationLogoUrl: customizations.activeLogoUrl,
+    customizationPending: customizations.activeCustomizationPending,
+    onOpenPassage: (target) => openTodayPassage(state, today, target),
+    onOpenBookSelector: openTodayBookSelector,
+    onTakeTour: () => tutorial.acceptPrompt(),
+    onClose: () => today.close(),
+    church: todayChurchSources,
+  };
+  // A function declaration so the `state` object above can refer to it.
+  function getTodayScreenProps(): TodayScreenProps {
+    return todayScreenProps;
+  }
+  const renderTodayPane = () => <TodayPane {...todayScreenProps} />;
   const renderTodayPaneTitle = () => <TodayPaneTitle />;
 
   effect(() => {
@@ -5510,7 +5719,6 @@ export function createSeedBibleState(
       return;
     }
     const planPage = readingPlans.readingPlanPage.value;
-    let lengthLabel: string;
     let status: string | null = null;
     let actions: SharedPageModalAction[];
     const plan = planPage?.item;
@@ -5527,7 +5735,7 @@ export function createSeedBibleState(
           books.find((book) => book.id === bookId)
         )
       : null;
-    lengthLabel =
+    const lengthLabel =
       minutes != null
         ? `${sessionCount} · ${t("reading-plan-page-minutes-per-session", {
             count: minutes,

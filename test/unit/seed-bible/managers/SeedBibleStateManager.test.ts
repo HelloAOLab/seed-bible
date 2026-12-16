@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   ABOUT_PANE_ID,
   MOBILE_BREAKPOINT,
@@ -170,6 +171,7 @@ function anySpanFor(bookId: string, chapter: number) {
 const mockHighlightsManager = {
   getChapterHighlights: vi.fn().mockReturnValue(signal({ highlights: [] })),
   saveChapterHighlights: vi.fn(),
+  sync: { refusals: signal(0), stalled: signal(false) },
 };
 const mockSessionsManager = {
   createSession: vi.fn(),
@@ -374,6 +376,53 @@ describe("createSeedBibleState", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("tells the user once per outage when changes can't reach the account", async () => {
+    mockHighlightsManager.sync.stalled.value = false;
+    const state = await createState();
+    vi.useFakeTimers();
+    try {
+      const shown = recordShownToasts(state);
+      const message =
+        "Couldn't reach your account. Your changes are saved on this device and will be sent when it's back.";
+      const stalled = mockHighlightsManager.sync.stalled;
+
+      stalled.value = true;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+      // Still the same outage: nothing more.
+      vi.advanceTimersByTime(60 * 60_000);
+      expect(shown.filter((m) => m === message)).toHaveLength(1);
+
+      // Everything was sent, then a later outage starts.
+      stalled.value = false;
+      stalled.value = true;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+
+      expect(shown.filter((m) => m === message)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+      mockHighlightsManager.sync.stalled.value = false;
+    }
+  });
+
+  it("tells the user each time the server refuses a highlight, not just the first time", async () => {
+    const state = await createState();
+    vi.useFakeTimers();
+    try {
+      const shown = recordShownToasts(state);
+      const message =
+        "Couldn't save a highlight to your account. It's still on this device.";
+
+      mockHighlightsManager.sync.refusals.value += 1;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+      mockHighlightsManager.sync.refusals.value += 1;
+      vi.advanceTimersByTime(FULL_TOAST_MS);
+
+      expect(shown.filter((m) => m === message)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("created with default values", async () => {
@@ -3012,7 +3061,7 @@ describe("createSeedBibleState", () => {
         "custom-record",
         "ann-1",
         expect.any(Object),
-        { marker: "publicRead:annotations/GEN/1" }
+        { marker: ["publicRead:annotations/GEN/1"] }
       );
     });
 
@@ -3222,75 +3271,105 @@ describe("createSeedBibleState", () => {
     });
   });
 
-  describe("customizationLogoUrl", () => {
-    it("is null with no active customization", async () => {
-      const state = await createState();
+  describe("customizationFavicons", () => {
+    function variant(id: string, baseTheme: string, logoUrl?: string) {
+      return {
+        id,
+        name: id,
+        baseTheme,
+        themes: {},
+        highlightColors: {},
+        ...(logoUrl ? { logoUrl } : {}),
+        createdAt: 0,
+        updatedAt: 0,
+      };
+    }
 
-      expect(state.app.customizationLogoUrl.value).toBeNull();
-    });
-
-    it("is null when the active customization has no uploaded logo", async () => {
-      const state = await createState();
-
-      state.customizations.editingCustomization.value = {
+    function brand(options: {
+      logoUrl: string | null;
+      lightLogo?: string;
+      darkLogo?: string;
+    }): SeedBibleCustomization {
+      return {
         id: "customization_test",
         name: "Grandma's Bible",
         variants: [
-          {
-            id: "variant_test",
-            name: "Default",
-            baseTheme: "light",
-            themes: {},
-            highlightColors: {},
-            createdAt: 0,
-            updatedAt: 0,
-          },
+          variant("light_theme", "light", options.lightLogo),
+          variant("dark_theme", "dark", options.darkLogo),
         ],
-        defaultVariantId: "variant_test",
+        defaultVariantId: "light_theme",
+        defaultLightVariantId: "light_theme",
+        defaultDarkVariantId: "dark_theme",
+        logoUrl: options.logoUrl,
+        createdAt: 0,
+        updatedAt: 0,
+        extensionSettings: {},
+        extensionSettingDefaults: {},
+        extensionSensitiveProxies: {},
+      };
+    }
+
+    it("is null with no active customization, or one without any logo", async () => {
+      const state = await createState();
+      expect(state.app.customizationFavicons.value).toBeNull();
+
+      state.customizations.editingCustomization.value = brand({
         logoUrl: null,
-        createdAt: 0,
-        updatedAt: 0,
-        extensionSettings: {},
-        extensionSettingDefaults: {},
-        extensionSensitiveProxies: {},
-      };
+      });
 
-      expect(state.app.customizationLogoUrl.value).toBeNull();
+      expect(state.app.customizationFavicons.value).toBeNull();
     });
 
-    it("is the active customization's logo when one is uploaded", async () => {
+    it("is one favicon, for every device, when both default themes show the same logo", async () => {
       const state = await createState();
 
-      state.customizations.editingCustomization.value = {
-        id: "customization_test",
-        name: "Grandma's Bible",
-        variants: [
-          {
-            id: "variant_test",
-            name: "Default",
-            baseTheme: "light",
-            themes: {},
-            highlightColors: {},
-            createdAt: 0,
-            updatedAt: 0,
-          },
-        ],
-        defaultVariantId: "variant_test",
+      state.customizations.editingCustomization.value = brand({
         logoUrl: "https://example.com/logo.png",
-        createdAt: 0,
-        updatedAt: 0,
-        extensionSettings: {},
-        extensionSettingDefaults: {},
-        extensionSensitiveProxies: {},
-      };
+      });
 
-      expect(state.app.customizationLogoUrl.value).toBe(
+      expect(state.app.customizationFavicons.value).toEqual([
+        { href: "https://example.com/logo.png" },
+      ]);
+      expect(state.app.socialImage.value?.url).toBe(
         "https://example.com/logo.png"
       );
+    });
 
-      state.customizations.editingCustomization.value = null;
+    it("is one favicon per device color scheme when the default Light and Dark themes show different logos", async () => {
+      const state = await createState();
 
-      expect(state.app.customizationLogoUrl.value).toBeNull();
+      state.customizations.editingCustomization.value = brand({
+        logoUrl: "https://example.com/logo.png",
+        darkLogo: "https://example.com/dark.png",
+      });
+
+      expect(state.app.customizationFavicons.value).toEqual([
+        {
+          href: "https://example.com/logo.png",
+          media: "(prefers-color-scheme: light)",
+        },
+        {
+          href: "https://example.com/dark.png",
+          media: "(prefers-color-scheme: dark)",
+        },
+      ]);
+      // A link preview isn't shown on a dark theme: it takes the light logo.
+      expect(state.app.socialImage.value?.url).toBe(
+        "https://example.com/logo.png"
+      );
+    });
+
+    it("gives a scheme whose theme has no logo the other scheme's logo", async () => {
+      const state = await createState();
+
+      state.customizations.editingCustomization.value = brand({
+        logoUrl: null,
+        darkLogo: "https://example.com/dark.png",
+      });
+
+      expect(state.app.customizationFavicons.value).toEqual([
+        { href: "https://example.com/dark.png" },
+      ]);
     });
   });
 

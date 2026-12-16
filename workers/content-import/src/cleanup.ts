@@ -11,10 +11,15 @@ import {
   requeueExpiredLeases,
   setJobStatus,
   stalledJobs,
+  unfinishedJobs,
 } from "./jobs";
 import type { Env } from "./platform";
 import { startLinks } from "./queue";
-import { decryptSessionKey } from "./sessionKeys";
+import {
+  credentialSessionKey,
+  hasCredential,
+  keyForFinishing,
+} from "./serviceAccounts";
 import { finishFeedImport, scheduleDueFeeds } from "./feeds/feeds";
 import {
   failQueuedLookups,
@@ -48,16 +53,19 @@ async function finishIfLast(
   now: number
 ): Promise<void> {
   const job = await getJob(env.DB, jobId);
-  if (!job?.session_key_enc || !(await finishIfComplete(env.DB, jobId, now))) {
+  if (!job || job.status !== "running" || !hasCredential(job)) {
+    return;
+  }
+  const sessionKey = await keyForFinishing(env, deps, job);
+  if (sessionKey === "later" || !(await finishIfComplete(env.DB, jobId, now))) {
     return;
   }
   try {
-    const sessionKey = await decryptSessionKey(
-      job.session_key_enc,
-      env.SESSION_KEY_SECRET
-    );
     if (job.feed_id) {
       await finishFeedImport(env, sessionKey, jobId, now);
+      return;
+    }
+    if (!sessionKey) {
       return;
     }
     await writeImportStatus(
@@ -107,6 +115,9 @@ export async function runCleanup(env: Env, deps: WorkerDeps): Promise<void> {
       await finishIfLast(env, deps, jobId, now);
     }
   }
+  for (const jobId of await unfinishedJobs(env.DB, now)) {
+    await finishIfLast(env, deps, jobId, now);
+  }
   for (const job of await stalledJobs(env.DB, now)) {
     if (!restarted.has(job.id)) {
       await restart(env, job.id, job.queued);
@@ -126,14 +137,11 @@ export async function runCleanup(env: Env, deps: WorkerDeps): Promise<void> {
       await finishFeedImport(env, null, job.id, now);
       continue;
     }
-    if (!job.session_key_enc) {
+    if (!hasCredential(job)) {
       continue;
     }
     try {
-      const sessionKey = await decryptSessionKey(
-        job.session_key_enc,
-        env.SESSION_KEY_SECRET
-      );
+      const sessionKey = (await credentialSessionKey(env, deps, job))!;
       const expired = (await getJob(env.DB, job.id))!;
       await writeImportStatus(
         createCasualOSClient(env, sessionKey, deps.fetch).store,

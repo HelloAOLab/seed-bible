@@ -24,13 +24,19 @@ import {
 import { isMinimalEmbedUrl } from "./EmbedMode";
 import type { Translation, TranslationBooks } from "./FreeUseBibleAPI";
 import {
+  annotationsOf,
   annotationVerseNumbers,
   type Annotation,
-  type AnnotationsManager,
 } from "./AnnotationsManager";
+import {
+  createFriendReadLimiter,
+  type FriendReadLimiter,
+} from "./friendContentFreshness";
+import { ALL_ANNOTATIONS_MARKER } from "./friendContentMarkers";
 import {
   buildCommunityFeed,
   type CommunityFeedItem,
+  type CommunityFeedOptions,
 } from "./TodayCommunityFeed";
 import {
   createReadingHistoryState,
@@ -172,7 +178,7 @@ export interface TodayManager {
    */
   getCommunityFeed: (
     span: Timespan,
-    options: { crossedPaths: boolean }
+    options: CommunityFeedOptions
   ) => Promise<CommunityFeedItem[]>;
   /** The signed-in user's friends, for naming them in the community feed. */
   friendReaders: ReadonlySignal<Friend[]>;
@@ -218,6 +224,8 @@ export interface TodayManager {
     endTime: number
   ) => Promise<Iterable<ReadingEvent>>;
   getTranslationBooks: (translation: string) => Promise<TranslationBooks>;
+  /** Every translation's book list loaded so far, by translation id. */
+  translationBooks: ReadonlySignal<Map<string, TranslationBooks>>;
   /** Navigates to the Today page, as a new history entry. */
   open: () => void;
   /**
@@ -236,7 +244,8 @@ export function createTodayManager(options: {
   navigation: NavigationManager;
   discover: Pick<DiscoverManager, "search">;
   bibleData: BibleDataManager;
-  annotations: Pick<AnnotationsManager, "listAllAnnotationsForUser">;
+  /** The limit shared with every other reader of friends' content. */
+  friendReads?: FriendReadLimiter;
   /** UI language used to pick a default translation when nothing is loaded. */
   defaultLanguage: string;
   /** The live UI language, which names the Today page's path. */
@@ -263,8 +272,8 @@ export function createTodayManager(options: {
     navigation,
     discover,
     bibleData,
-    annotations,
     currentReadingState,
+    friendReads = createFriendReadLimiter(),
   } = options;
 
   const fetchReadingHistoryEvents = (
@@ -281,8 +290,6 @@ export function createTodayManager(options: {
         queryUserLastReading(fetchReadingHistoryEvents, userId, range),
     });
 
-  // Reading history and notes are world-readable, so a friend's activity can be
-  // fetched the same way as the user's own.
   const communityMembers = computed(() => {
     const userId = login.userId.value;
     if (!userId) return [];
@@ -290,8 +297,8 @@ export function createTodayManager(options: {
     return [userId, ...friendIds];
   });
 
-  // Notes have no time-range query, so each fetch pages through the member's
-  // whole record. Kept per member so clicking from day to day on the timeline
+  // Notes have no time-range query, so each fetch reads all of a member's
+  // notes. Kept per member so clicking from day to day on the timeline
   // filters what was already fetched instead of sweeping every record again.
   // Cleared when the member list changes and whenever Today opens (see below),
   // so a note the user just wrote in the reader is there when they come back.
@@ -304,7 +311,27 @@ export function createTodayManager(options: {
     if (cached && Date.now() - cached.fetchedAtMs < NOTES_CACHE_MS) {
       return cached.notes;
     }
-    const notes = annotations.listAllAnnotationsForUser(memberId);
+    // Only a record's owner may sweep it, so a friend's notes are listed by
+    // the marker every note carries (see `friendContentMarkers.ts`). Notes
+    // saved before that marker existed show once the friend's app backfills it.
+    // The user's own record is swept by id rather than through the notes
+    // manager, whose `annotationRecordKey` override would put another record's
+    // notes under the user's name.
+    const listing =
+      memberId === login.userId.peek()
+        ? os.listAllData(memberId)
+        : friendReads.run(
+            (progress) =>
+              os.listAllDataByMarker(
+                memberId,
+                ALL_ANNOTATIONS_MARKER,
+                progress
+              ),
+            // A read still queued when Today closes, or for someone no longer
+            // a friend, would only hold up the reader's own friend reads.
+            () => isOpen.peek() && communityMembers.peek().includes(memberId)
+          );
+    const notes = listing.then((result) => annotationsOf(result.items));
     const entry = { notes, fetchedAtMs: Date.now() };
     notesCache.set(memberId, entry);
     // A failure isn't kept, so the next window asks again.
@@ -318,18 +345,27 @@ export function createTodayManager(options: {
 
   const getCommunityFeed = async (
     span: Timespan,
-    { crossedPaths }: { crossedPaths: boolean }
+    { crossedPaths, onProgress }: CommunityFeedOptions
   ): Promise<CommunityFeedItem[]> => {
     const members = communityMembers.peek();
 
     // One member's unreachable record costs that member's rows, not the feed.
     const eventsByReader = new Map<string, ReadingEvent[]>();
     const notesByUser = new Map<string, Annotation[]>();
+    const build = () =>
+      buildCommunityFeed({ eventsByReader, notesByUser, span, crossedPaths });
+    // A member who brought nothing doesn't change the feed, so there's
+    // nothing new to show.
+    const arrived = (count: number) => {
+      if (onProgress && count > 0) onProgress(build());
+    };
     await Promise.all([
       ...members.map((memberId) =>
         fetchReadingHistoryEvents(memberId, span.from, span.to)
           .then((events) => {
-            eventsByReader.set(memberId, Array.from(events));
+            const list = Array.from(events);
+            eventsByReader.set(memberId, list);
+            arrived(list.length);
           })
           .catch((error: unknown) => {
             console.warn(
@@ -343,6 +379,7 @@ export function createTodayManager(options: {
         getMemberNotes(memberId)
           .then((notes) => {
             notesByUser.set(memberId, notes);
+            arrived(notes.length);
           })
           .catch((error: unknown) => {
             console.warn(
@@ -354,12 +391,7 @@ export function createTodayManager(options: {
       ),
     ]);
 
-    return buildCommunityFeed({
-      eventsByReader,
-      notesByUser,
-      span,
-      crossedPaths,
-    });
+    return build();
   };
 
   // Latched so Today's cards keep their book names while the reader is between
@@ -549,6 +581,7 @@ export function createTodayManager(options: {
     getReadingHistoryEvents: fetchReadingHistoryEvents,
     getTranslationBooks: (translation: string) =>
       bibleData.getTranslationBooks(translation),
+    translationBooks: bibleData.translationBooks,
     open,
     close,
     dispose: () => {
@@ -611,20 +644,22 @@ export function openTodayPassage(
 }
 
 /**
- * Opens the passage a note is on, like `openTodayPassage`, and shows the note
- * in Discover: its thread unfolded, scrolled to and flashed. Works the same
- * for notes and replies, on a verse or on the whole chapter.
+ * Opens the passage a note is on, like `openTodayPassage`, in the note's
+ * translation when it has one, and shows the note in Discover: its thread
+ * unfolded, scrolled to and flashed. Works the same for notes and replies, on
+ * a verse or on the whole chapter.
  */
 export function openTodayAnnotationThread(
   state: SeedBibleState,
   today: TodayManager,
   annotation: Annotation
 ): void {
-  const { bookId, chapterNumber } = annotation;
+  const { bookId, chapterNumber, translationId } = annotation;
   const tab = openTodayPassage(state, today, {
     bookId,
     chapter: chapterNumber,
     verse: annotationVerseNumbers(annotation)[0],
+    ...(translationId ? { translationId } : {}),
   });
 
   state.annotations.setThreadOpen(

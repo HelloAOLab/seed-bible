@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import type { SharedDocument } from "@casual-simulation/aux-common/documents/SharedDocument";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import {

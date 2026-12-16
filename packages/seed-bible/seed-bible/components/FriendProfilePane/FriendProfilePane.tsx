@@ -17,6 +17,7 @@ import { useI18n } from "../../i18n";
 import { ExpandableText } from "../ExpandableText/ExpandableText";
 import { MaterialIcon } from "../icons";
 import { Spinner } from "../Spinner/Spinner";
+import { LoadingStatus } from "../LoadingStatus/LoadingStatus";
 import { Skeleton, SkeletonContainer } from "../Skeleton/Skeleton";
 import { Button } from "../Button/Button";
 import { SearchBar } from "../SearchBar/SearchBar";
@@ -568,13 +569,12 @@ function FriendContentList(props: {
       </div>
 
       {gathering ? (
-        <p className="sb-content-status sb-content-status--loading">
-          <Spinner />
+        <LoadingStatus size="pill" className="sb-content-loading">
           {t("loading-friend-content", {
             name,
             defaultValue: "Gathering {{name}}'s content…",
           })}
-        </p>
+        </LoadingStatus>
       ) : null}
 
       {status === "error" ? (

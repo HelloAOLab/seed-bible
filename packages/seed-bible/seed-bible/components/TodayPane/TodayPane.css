@@ -51,6 +51,18 @@
   --sb-today-muted-font-color: #989898;
 }
 
+/* On desktop the reader toolbar floats over the bottom of the page, so the
+   end of the page clears its height (mirroring BibleReaderToolbar's own
+   variables) and then some, which stops the last line ("See more") well
+   above it instead of just over it. A phone's pane already sits above its
+   bar. */
+:where(html:not([data-sb-app-layout="mobile"])) .sb-today-container {
+  padding-bottom: calc(
+    var(--sb-reader-toolbar-bottom, 1.125rem) +
+      var(--sb-reader-toolbar-button-height, 3.25rem) + 8rem
+  );
+}
+
 .sb-today-container .sb-today-divider {
   width: 100%;
   height: 0.5px;
@@ -857,6 +869,8 @@
   flex-direction: column;
 }
 
+/* Rows that arrive while the feed is still loading land between the ones
+   already shown, so they fade in rather than appear with a jolt. */
 .sb-today-container .sb-today-feed-row {
   display: flex;
   align-items: center;
@@ -864,6 +878,19 @@
   padding: 0.875rem 0;
   border-top: solid 1px var(--sb-divider-color);
   color: var(--sb-font-color);
+  animation: sb-today-feed-row-in var(--sb-duration-slow) ease-out;
+}
+
+@keyframes sb-today-feed-row-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-today-container .sb-today-feed-row {
+    animation: none;
+  }
 }
 
 .sb-today-container .sb-today-feed-row:first-child {
@@ -942,6 +969,33 @@
 .sb-today-container .sb-today-feed-empty {
   --sb-empty-state-padding: 0.25rem 0 0.75rem;
   --sb-empty-state-color: var(--sb-today-muted-font-color);
+}
+
+.sb-today-container .sb-today-feed-skeleton {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Laid out like `.sb-today-feed-row`, so the real rows take the same room. */
+.sb-today-container .sb-today-feed-skeleton-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.875rem 0;
+  border-top: solid 1px var(--sb-divider-color);
+}
+
+.sb-today-container .sb-today-feed-skeleton-row:first-of-type {
+  border-top: none;
+}
+
+.sb-today-container .sb-today-feed-skeleton-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
 }
 
 /* Styled as a plain text link, like a section's "see all". */

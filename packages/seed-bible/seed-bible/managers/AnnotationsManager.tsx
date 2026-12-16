@@ -64,18 +64,13 @@ export interface AnnotationsManager {
 
   /**
    * Every annotation in the effective record, across the whole Bible, for the
-   * "Your content" screen. Unsorted — callers order it themselves. Empty when
-   * the user is signed out and no record override is in play.
+   * "Your content" screen and the user's own notes in the Today feed.
+   * Unsorted — callers order it themselves. Empty when the user is signed out
+   * and no record override is in play. Only a record's owner may sweep it, so
+   * this can't read a friend's notes; those are listed by
+   * `ALL_ANNOTATIONS_MARKER`.
    */
   listAllAnnotations: () => Promise<Annotation[]>;
-
-  /**
-   * Every annotation in one user's record, across the whole Bible. Notes are
-   * written `publicRead`, so this reads another user's notes as well as the
-   * signed-in user's own; the Today community feed uses it for each reader it
-   * follows. Unsorted.
-   */
-  listAllAnnotationsForUser: (userId: string) => Promise<Annotation[]>;
 
   /**
    * Reactive view of one chapter's annotations, sorted the same way
@@ -290,6 +285,11 @@ export const annotationSchema = z.object({
   id: z.string().min(1),
   bookId: z.string().min(1),
   chapterNumber: z.number().int().positive(),
+  /**
+   * The translation the note's author was reading when they wrote it, for a
+   * reply too. Absent on notes written before it was recorded.
+   */
+  translationId: z.string().min(1).nullable().optional(),
   verseNumber: z.number().int().positive().nullable().optional(),
   endVerseNumber: z.number().int().positive().nullable().optional(),
   verseNumbers: z.array(z.number().int().positive()).nullable().optional(),
@@ -339,10 +339,7 @@ export const annotationSyncDomain: SyncDomain<Annotation> = {
   collection: (_address, a) => annotationCollection(a.bookId, a.chapterNumber),
   // Only the user's own notes sync, so every one gets the marker that lists
   // them all together.
-  marker: (_address, a) => [
-    getAnnotationMarker(a.bookId, a.chapterNumber),
-    ALL_ANNOTATIONS_MARKER,
-  ],
+  marker: (_address, a) => [...getAnnotationMarkers(a), ALL_ANNOTATIONS_MARKER],
   duplicate: (a) => {
     const copy: Annotation = { ...a, id: `annotation_${uuid()}` };
     return { address: copy.id, payload: copy };
@@ -386,18 +383,24 @@ export function annotationVerseNumbers(
  * has since navigated away from).
  */
 export function findAnnotationChapterData(
-  annotation: Pick<Annotation, "bookId" | "chapterNumber">,
+  annotation: Pick<Annotation, "bookId" | "chapterNumber"> &
+    Partial<Pick<Annotation, "translationId">>,
   tabs: TabsManager
 ): TranslationBookChapter | null {
-  return (
-    tabs.tabs.value
-      .map((tab) => tab.readingState.chapterData.value)
-      .find(
-        (c) =>
-          c?.book.id === annotation.bookId &&
-          c?.chapter.number === annotation.chapterNumber
-      ) ?? null
-  );
+  const chapters = tabs.tabs.value
+    .map((tab) => tab.readingState.chapterData.value)
+    .filter(
+      (c): c is TranslationBookChapter =>
+        c?.book.id === annotation.bookId &&
+        c?.chapter.number === annotation.chapterNumber
+    );
+  // The note's own translation when a tab has it open, so the quoted wording
+  // is the one the note was written about.
+  const { translationId } = annotation;
+  const own = translationId
+    ? chapters.find((c) => c.translation.id === translationId)
+    : undefined;
+  return own ?? chapters[0] ?? null;
 }
 
 /**
@@ -566,6 +569,39 @@ export function getAnnotationMarker(
   group: string = "annotations"
 ): string {
   return `publicRead:${group}/${bookId}/${chapterNumber}`;
+}
+
+export function getAnnotationTranslationMarker(
+  translationId: string,
+  bookId: string,
+  chapterNumber: number,
+  group: string = "annotations"
+): string {
+  return `publicRead:${group}/${translationId}/${bookId}/${chapterNumber}`;
+}
+
+/**
+ * Every marker a note is filed under: its chapter's, which the reader lists
+ * so notes show in every translation, plus its translation's when it has one,
+ * so the notes written in one translation can be listed on their own.
+ */
+export function getAnnotationMarkers(
+  annotation: Pick<Annotation, "bookId" | "chapterNumber" | "translationId">,
+  group: string = "annotations"
+): string[] {
+  const { bookId, chapterNumber, translationId } = annotation;
+  const markers = [getAnnotationMarker(bookId, chapterNumber, group)];
+  if (translationId) {
+    markers.push(
+      getAnnotationTranslationMarker(
+        translationId,
+        bookId,
+        chapterNumber,
+        group
+      )
+    );
+  }
+  return markers;
 }
 
 /**
@@ -828,17 +864,13 @@ export function createAnnotationsManager(
     parsed: Annotation,
     query?: AnnotationQuery
   ): Promise<void> => {
-    const chapterMarker = getAnnotationMarker(
-      parsed.bookId,
-      parsed.chapterNumber,
-      query?.group
-    );
-    // A team record's notes keep their one marker: the whole-Bible one is
-    // for listing a person's own notes.
+    const markers = getAnnotationMarkers(parsed, query?.group);
+    // A team record's notes don't get the whole-Bible marker: it is for
+    // listing a person's own notes.
     const ownNote =
       !isForeignQuery(query) && recordName === login.userId.peek();
     const result = await os.recordData(recordName, parsed.id, parsed, {
-      marker: ownNote ? [chapterMarker, ALL_ANNOTATIONS_MARKER] : chapterMarker,
+      marker: ownNote ? [...markers, ALL_ANNOTATIONS_MARKER] : markers,
     });
 
     if (!result.success) {
@@ -1026,11 +1058,10 @@ export function createAnnotationsManager(
   /**
    * Every annotation the user has, across the whole Bible.
    *
-   * Annotations are marked per chapter, so there is no marker that means "all
-   * of mine" — collecting them by marker would take one request per chapter.
-   * This sweeps the record instead and keeps the items that parse as an
-   * annotation; anything else stored there (highlights, bookmarks, playlists)
-   * simply fails the schema and is skipped.
+   * Sweeps the record rather than listing by `ALL_ANNOTATIONS_MARKER`, so
+   * notes saved before that marker existed are found too. Only the items that
+   * parse as an annotation are kept; anything else stored there (highlights,
+   * bookmarks, playlists) fails the schema and is skipped.
    *
    * Returns an empty list for a signed-out user, who has no record to read.
    */
@@ -1039,13 +1070,7 @@ export function createAnnotationsManager(
     if (!recordName) {
       return [];
     }
-    return listAllAnnotationsForUser(recordName);
-  };
-
-  const listAllAnnotationsForUser = async (
-    userId: string
-  ): Promise<Annotation[]> => {
-    const result = await os.listAllData(userId);
+    const result = await os.listAllData(recordName);
     return annotationsOf(result.items);
   };
 
@@ -1122,7 +1147,8 @@ export function createAnnotationsManager(
           owner,
           annotationCollection(bookId, chapterNumber),
           fromServer.map((a) => ({ address: a.id, payload: a })),
-          Date.now()
+          Date.now(),
+          annotationSyncDomain
         );
       } catch (error) {
         // Couldn't refresh. The mirror still holds whatever we last knew, which
@@ -1687,11 +1713,23 @@ export function createAnnotationsManager(
       return;
     }
     const current = editingAnnotation.value;
+    if (current?.data.replyTo) {
+      // A reply stays on the verses of the note it answers, but records the
+      // translation its author is reading, as a new note does.
+      const replyTab = activeTab.value;
+      const translationId =
+        (replyTab && tabs.activeReadingState(replyTab).translationId.value) ||
+        current.translationId;
+      if (translationId !== current.translationId) {
+        editingAnnotation.value = { ...current, translationId };
+      }
+      return;
+    }
     const tabId = draftTabId.value;
     const tab = tabId
       ? (tabs.tabs.value.find((t) => t.id === tabId) ?? null)
       : null;
-    if (!current || !!current.data.replyTo || !tab) {
+    if (!current || !tab) {
       return;
     }
     // The passage the user is working in, which in a compare step can be
@@ -1702,10 +1740,13 @@ export function createAnnotationsManager(
     const bookId = readingState.bookId.value ?? current.bookId;
     const chapterNumber =
       readingState.chapterNumber.value || current.chapterNumber;
+    const translationId =
+      readingState.translationId.value || current.translationId;
     const targeting = deriveVerseTargeting(readingState, bookId, chapterNumber);
     if (
       current.bookId === bookId &&
       current.chapterNumber === chapterNumber &&
+      current.translationId === translationId &&
       current.verseNumber === targeting.verseNumber &&
       current.endVerseNumber === targeting.endVerseNumber &&
       verseNumbersEqual(current.verseNumbers ?? null, targeting.verseNumbers)
@@ -1716,6 +1757,7 @@ export function createAnnotationsManager(
       ...current,
       bookId,
       chapterNumber,
+      translationId,
       ...targeting,
     };
   });
@@ -1734,6 +1776,7 @@ export function createAnnotationsManager(
     tab: ReaderTab,
     bookId: string,
     chapterNumber: number,
+    translationId: string | null,
     userId: string | null
   ): void => {
     const now = Date.now();
@@ -1745,6 +1788,7 @@ export function createAnnotationsManager(
       id: `annotation_${uuid()}`,
       bookId,
       chapterNumber,
+      translationId,
       verseNumber: null,
       endVerseNumber: null,
       verseNumbers: null,
@@ -1795,6 +1839,7 @@ export function createAnnotationsManager(
     const readingState = tab ? tabs.activeReadingState(tab) : null;
     const bookId = readingState?.bookId.value ?? null;
     const chapterNumber = readingState?.chapterNumber.value ?? null;
+    const translationId = readingState?.translationId.value || null;
     if (!tab || !bookId || !chapterNumber) {
       console.warn("Cannot create an annotation: no active chapter.");
       return;
@@ -1803,7 +1848,13 @@ export function createAnnotationsManager(
     // Opening a new draft while another note is mid-edit would otherwise
     // replace it (and drop typed text) without asking.
     runAfterLeavingAnnotationEditor(() => {
-      beginNewAnnotationDraft(tab, bookId, chapterNumber, author.userId);
+      beginNewAnnotationDraft(
+        tab,
+        bookId,
+        chapterNumber,
+        translationId,
+        author.userId
+      );
     });
   };
 
@@ -1834,10 +1885,15 @@ export function createAnnotationsManager(
       draftTabId.value = null;
       setThreadOpen(threadId, true);
 
+      // The replier's translation, not the thread's: the tag sits beside the
+      // reply's author, so it says what they were reading.
+      const tab = activeTab.peek();
       editingAnnotation.value = annotationSchema.parse({
         id: `annotation_${uuid()}`,
         bookId,
         chapterNumber,
+        translationId:
+          (tab && tabs.activeReadingState(tab).translationId.peek()) || null,
         verseNumber,
         endVerseNumber,
         verseNumbers,
@@ -1946,7 +2002,6 @@ export function createAnnotationsManager(
     deleteAnnotation,
     listAnnotationsForChapter,
     listAllAnnotations,
-    listAllAnnotationsForUser,
     getAnnotationsForChapter,
     getUserAnnotationsForChapter,
     visibleAnnotationsForChapter: (bookId, chapterNumber) =>
