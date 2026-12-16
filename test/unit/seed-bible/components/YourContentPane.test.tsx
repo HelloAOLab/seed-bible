@@ -1141,7 +1141,9 @@ describe("YourContentPane", () => {
     });
 
     const statusText = () =>
-      Array.from(container.querySelectorAll(".sb-content-status"))
+      Array.from(
+        container.querySelectorAll(".sb-content-status, .sb-content-loading")
+      )
         .map((el) => el.textContent)
         .join(" | ");
 
@@ -1654,7 +1656,7 @@ describe("YourContentPane", () => {
       renderPane(state);
       await settle();
 
-      const status = container.querySelector(".sb-content-status");
+      const status = container.querySelector("[role='status']");
       expect(status?.textContent).toContain("Gathering your content");
       expect(container.textContent).not.toContain("will show up here");
 
@@ -1968,9 +1970,7 @@ describe("YourContentPane", () => {
       });
       search(state, query, "so loved");
 
-      expect(
-        container.querySelector(".sb-content-status")?.textContent
-      ).not.toContain("Nothing matches");
+      expect(container.textContent).not.toContain("Nothing matches");
     });
 
     it("says nothing matches once the read has finished", async () => {

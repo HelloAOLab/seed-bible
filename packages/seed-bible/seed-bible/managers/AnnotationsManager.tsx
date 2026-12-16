@@ -64,18 +64,13 @@ export interface AnnotationsManager {
 
   /**
    * Every annotation in the effective record, across the whole Bible, for the
-   * "Your content" screen. Unsorted — callers order it themselves. Empty when
-   * the user is signed out and no record override is in play.
+   * "Your content" screen and the user's own notes in the Today feed.
+   * Unsorted — callers order it themselves. Empty when the user is signed out
+   * and no record override is in play. Only a record's owner may sweep it, so
+   * this can't read a friend's notes; those are listed by
+   * `ALL_ANNOTATIONS_MARKER`.
    */
   listAllAnnotations: () => Promise<Annotation[]>;
-
-  /**
-   * Every annotation in one user's record, across the whole Bible. Notes are
-   * written `publicRead`, so this reads another user's notes as well as the
-   * signed-in user's own; the Today community feed uses it for each reader it
-   * follows. Unsorted.
-   */
-  listAllAnnotationsForUser: (userId: string) => Promise<Annotation[]>;
 
   /**
    * Reactive view of one chapter's annotations, sorted the same way
@@ -1063,11 +1058,10 @@ export function createAnnotationsManager(
   /**
    * Every annotation the user has, across the whole Bible.
    *
-   * Annotations are marked per chapter, so there is no marker that means "all
-   * of mine" — collecting them by marker would take one request per chapter.
-   * This sweeps the record instead and keeps the items that parse as an
-   * annotation; anything else stored there (highlights, bookmarks, playlists)
-   * simply fails the schema and is skipped.
+   * Sweeps the record rather than listing by `ALL_ANNOTATIONS_MARKER`, so
+   * notes saved before that marker existed are found too. Only the items that
+   * parse as an annotation are kept; anything else stored there (highlights,
+   * bookmarks, playlists) fails the schema and is skipped.
    *
    * Returns an empty list for a signed-out user, who has no record to read.
    */
@@ -1076,13 +1070,7 @@ export function createAnnotationsManager(
     if (!recordName) {
       return [];
     }
-    return listAllAnnotationsForUser(recordName);
-  };
-
-  const listAllAnnotationsForUser = async (
-    userId: string
-  ): Promise<Annotation[]> => {
-    const result = await os.listAllData(userId);
+    const result = await os.listAllData(recordName);
     return annotationsOf(result.items);
   };
 
@@ -2014,7 +2002,6 @@ export function createAnnotationsManager(
     deleteAnnotation,
     listAnnotationsForChapter,
     listAllAnnotations,
-    listAllAnnotationsForUser,
     getAnnotationsForChapter,
     getUserAnnotationsForChapter,
     visibleAnnotationsForChapter: (bookId, chapterNumber) =>

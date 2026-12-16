@@ -1137,6 +1137,8 @@
   "feed-both-read": "{{names}} both read {{reference}}",
   "feed-all-read": "{{names}} all read {{reference}}",
   "feed-empty": "No activity in this time frame yet.",
+  "feed-loading": "Loading activity…",
+  "feed-loading-more": "Loading more activity…",
   "feed-empty-notes": "No notes in this time frame yet.",
   "feed-empty-reading": "No reading in this time frame yet.",
   "extension-consent-from": "From {{host}}",

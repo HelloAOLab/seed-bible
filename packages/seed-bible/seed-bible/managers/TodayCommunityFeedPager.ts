@@ -1,5 +1,8 @@
 import { signal, type ReadonlySignal } from "@preact/signals";
-import type { CommunityFeedItem } from "./TodayCommunityFeed";
+import type {
+  CommunityFeedItem,
+  CommunityFeedOptions,
+} from "./TodayCommunityFeed";
 import { startOfLocalDay } from "./TodayCommunityFeed";
 import type { Timespan } from "./TodayReadingHistory";
 
@@ -10,7 +13,7 @@ const DAY_SECONDS = 24 * 60 * 60;
 
 export type GetCommunityFeed = (
   span: Timespan,
-  options: { crossedPaths: boolean }
+  options: CommunityFeedOptions
 ) => Promise<CommunityFeedItem[]>;
 
 export interface CommunityFeedPager {
@@ -18,12 +21,13 @@ export interface CommunityFeedPager {
    * The recent rows, shown without asking: everything since local midnight
    * two days back, so they always cover at least the last 48 hours and never
    * cut a day in half (a reader's day is one row; splitting it at an exact
-   * hour would give that day two rows).
+   * hour would give that day two rows). Fills in as each member's activity
+   * arrives.
    */
   recent: ReadonlySignal<CommunityFeedItem[]>;
   /** Older rows loaded so far, newest first. */
   older: ReadonlySignal<CommunityFeedItem[]>;
-  /** True until the recent rows have arrived. */
+  /** True until every member's recent activity has arrived. */
   loadingRecent: ReadonlySignal<boolean>;
   /** True while older rows are being fetched. */
   loadingOlder: ReadonlySignal<boolean>;
@@ -75,7 +79,15 @@ export function createCommunityFeedPager(
   let olderBoundary = recentFrom;
   let queue: Promise<void> = Promise.resolve();
 
-  getCommunityFeed({ from: recentFrom, to: nowSeconds }, { crossedPaths: true })
+  getCommunityFeed(
+    { from: recentFrom, to: nowSeconds },
+    {
+      crossedPaths: true,
+      onProgress: (items) => {
+        if (!disposed) recent.value = items;
+      },
+    }
+  )
     .then((items) => {
       if (!disposed) recent.value = items;
     })
