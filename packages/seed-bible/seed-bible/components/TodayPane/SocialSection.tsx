@@ -19,7 +19,7 @@ import {
   useReadingHistoryTimeline,
   type TimelineTooltipContent,
 } from "./useReadingHistoryTimeline";
-import { MaterialIcon } from "../icons";
+import { Avatar } from "../Avatar/Avatar";
 import { ReadingHistoryTimeline } from "../ReadingHistoryTimeline/ReadingHistoryTimeline";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { useTimeContext } from "./TimeContext";
@@ -797,13 +797,11 @@ function FeedAvatars(props: {
         const profile = userProfileMap.get(id);
         // A reader can appear in the feed before their profile has loaded;
         // their colour and icon are a hash of their id, so those still show.
-        const visual = getUserAnimalVisual(id);
         const icon = (
-          <UserIcon
-            pictureUrl={profile?.pictureUrl ?? undefined}
-            color={profile?.color ?? visual.color}
-            icon={profile?.icon ?? visual.defaultIcon}
-            title={profile?.name}
+          <Avatar
+            imageUrl={profile?.pictureUrl ?? null}
+            visual={getUserAnimalVisual(id)}
+            title={profile?.name ?? ""}
           />
         );
         if (id === props.selfUserId || !onOpenProfile) {
@@ -835,34 +833,6 @@ function FeedAvatars(props: {
       {extra > 0 && (
         <span className="sb-today-feed-avatars-extra">{`+${extra}`}</span>
       )}
-    </div>
-  );
-}
-
-function UserIcon(props: {
-  pictureUrl?: string | undefined;
-  color: string;
-  icon: string;
-  title?: string | undefined;
-}) {
-  if (props.pictureUrl) {
-    return (
-      <img
-        src={props.pictureUrl}
-        alt=""
-        title={props.title}
-        className="sb-today-feed-avatar"
-      />
-    );
-  }
-
-  return (
-    <div
-      className="sb-today-feed-avatar"
-      title={props.title}
-      style={{ backgroundColor: props.color }}
-    >
-      <MaterialIcon>{props.icon}</MaterialIcon>
     </div>
   );
 }

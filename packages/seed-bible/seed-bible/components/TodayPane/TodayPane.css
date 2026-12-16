@@ -1045,16 +1045,13 @@
   flex-shrink: 0;
 }
 
-.sb-today-container .sb-today-feed-avatar {
+/* The shared avatar, with its ring in the person's color, at the feed's
+   size. The thin page-colored halo keeps overlapping ones in a stack apart,
+   as the chat's presence stack does. */
+.sb-today-container .sb-today-feed-avatars .sb-tab-user-icon {
   width: 2.25rem;
   height: 2.25rem;
-  border-radius: 50%;
-  border: solid 2px var(--sb-reader-background);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  object-fit: cover;
-  color: #000000;
+  box-shadow: 0 0 0 2px var(--sb-reader-background);
 }
 
 /* Each avatar sits in a slot, a button for a friend's, which overlaps the one
@@ -1077,7 +1074,10 @@
   cursor: pointer;
 }
 
-.sb-today-container .sb-today-feed-avatar > span {
+.sb-today-container
+  .sb-today-feed-avatars
+  .sb-tab-user-icon-animal
+  .material-symbols-outlined {
   /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
   font-size: 1.125rem;
 }

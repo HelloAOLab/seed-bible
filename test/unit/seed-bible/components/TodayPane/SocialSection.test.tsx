@@ -975,7 +975,7 @@ describe("SocialSection", () => {
       expect(nameButtons()).toHaveLength(0);
       expect(pictureButtons()).toHaveLength(0);
       expect(q(".sb-today-feed-name")!.textContent).toBe("You");
-      expect(qa(".sb-today-feed-avatar")).toHaveLength(1);
+      expect(qa(".sb-tab-user-icon")).toHaveLength(1);
     });
 
     it("gives each friend who read the same chapter their own name to click", async () => {
@@ -1008,7 +1008,7 @@ describe("SocialSection", () => {
       await flush();
 
       expect(sentences()).toEqual(["You and Jonah both read Colossians 3"]);
-      expect(qa(".sb-today-feed-avatar")).toHaveLength(2);
+      expect(qa(".sb-tab-user-icon")).toHaveLength(2);
     });
 
     it("say 'all read' for three or more", async () => {
@@ -1054,7 +1054,7 @@ describe("SocialSection", () => {
       setup();
       await flush();
 
-      expect(qa(".sb-today-feed-avatar")).toHaveLength(2);
+      expect(qa(".sb-tab-user-icon")).toHaveLength(2);
     });
   });
 
