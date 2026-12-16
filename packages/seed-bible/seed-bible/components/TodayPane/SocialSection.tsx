@@ -28,11 +28,7 @@ import {
   getTimelineYearTimespan,
   type Timespan,
 } from "../../managers/TodayReadingHistory";
-import {
-  createCommunityFeedPager,
-  FEED_PAGE_SIZE,
-  type CommunityFeedPager,
-} from "../../managers/TodayCommunityFeedPager";
+import { FEED_PAGE_SIZE } from "../../managers/TodayCommunityFeedPager";
 import type {
   CommunityFeedItem,
   CommunityFeedKind,
@@ -67,10 +63,6 @@ const MAX_AVATARS = 4;
 const NAME_PLACEHOLDER = "";
 const REFERENCE_PLACEHOLDER = "";
 
-type FeedState =
-  | { status: "loading"; items: CommunityFeedItem[] }
-  | { status: "ready"; items: CommunityFeedItem[] };
-
 export const SocialSection = (props: {
   today: TodayManager;
   login: LoginManager;
@@ -82,7 +74,7 @@ export const SocialSection = (props: {
    */
   onOpenProfile?: (userId: string) => void;
 }) => {
-  const { getCommunityFeed, communityMembers } = props.today;
+  const { communityMembers } = props.today;
   const { t } = useI18n();
   const userId = props.login.userId.value;
   const profile = props.login.profile.value;
@@ -128,14 +120,19 @@ export const SocialSection = (props: {
     t,
   ]);
 
-  const historyOpen = useSignal(false);
-  const year = useSignal<number>(new Date().getFullYear());
-  const timespan = useSignal<Timespan | undefined>(undefined);
-  const kind = useSignal<CommunityFeedKind>("all");
-  const history = useSignal<FeedState>({ status: "loading", items: [] });
-  const pager = useSignal<CommunityFeedPager | null>(null);
-  // How many older rows "See more" has revealed, counted after the kind filter.
-  const olderShown = useSignal(0);
+  // Held by the manager, not here: the card is gone while Today is closed,
+  // and coming back should show what was there.
+  const {
+    historyOpen,
+    year,
+    timespan,
+    kind,
+    history,
+    pager,
+    olderShown,
+    showRecent,
+    showHistory,
+  } = props.today.communityFeed;
   const seeMoreBusy = useSignal(false);
 
   // Stable identities, and that is load-bearing rather than tidiness: the
@@ -168,16 +165,11 @@ export const SocialSection = (props: {
 
   // The default view: recent rows up front, older ones as "See more" asks.
   // Started afresh when the member list changes, so signing in fills the feed,
-  // and whenever history closes, so coming back to it is up to date.
+  // and refreshed whenever the card appears or history closes, so coming back
+  // to it is up to date.
   useSignalEffect(() => {
     if (historyOpen.value) return;
-    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-    communityMembers.value;
-
-    const next = createCommunityFeedPager(getCommunityFeed);
-    pager.value = next;
-    olderShown.value = 0;
-    return () => next.dispose();
+    showRecent(communityMembers.value);
   });
 
   // The history view: the day picked in the timeline, else the whole timeline
@@ -185,39 +177,7 @@ export const SocialSection = (props: {
   useSignalEffect(() => {
     if (!historyOpen.value) return;
     const span = timespan.value ?? getTimelineYearTimespan(year.value);
-    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-    communityMembers.value;
-
-    let cancelled = false;
-    // Keep the previous rows up while the next span loads: a blank card for
-    // every day clicked reads as "nothing here" when it isn't.
-    history.value = { status: "loading", items: history.peek().items };
-    getCommunityFeed(span, {
-      crossedPaths: false,
-      onProgress: (items) => {
-        if (!cancelled) {
-          history.value = { status: "loading", items };
-        }
-      },
-    })
-      .then((items) => {
-        if (!cancelled) {
-          history.value = { status: "ready", items };
-        }
-      })
-      .catch((error: unknown) => {
-        console.error(
-          "[SocialSection] Could not load the community feed",
-          error
-        );
-        if (!cancelled) {
-          history.value = { status: "ready", items: [] };
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    return showHistory(span, communityMembers.value);
   });
 
   const seeMore = async () => {

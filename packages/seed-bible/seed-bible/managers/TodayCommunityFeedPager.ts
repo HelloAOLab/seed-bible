@@ -44,6 +44,14 @@ export interface CommunityFeedPager {
     count: number,
     accept: (item: CommunityFeedItem) => boolean
   ) => Promise<void>;
+  /**
+   * Asks for the recent rows again, for a feed being shown again after a
+   * while. The rows already there stay until the new ones have all arrived,
+   * then are replaced in one go, so nothing blinks out meanwhile. False when
+   * the recent window has moved on to a new day since the pager was made:
+   * the older years no longer line up with it, so the caller starts afresh.
+   */
+  refresh: (now?: Date) => boolean;
   /** Drops results still in flight, for a pager that has been replaced. */
   dispose: () => void;
 }
@@ -75,6 +83,7 @@ export function createCommunityFeedPager(
   const loadingOlder = signal(false);
   const mayHaveOlder = signal(true);
   let disposed = false;
+  let refreshing = false;
   // Everything before this instant is still unfetched.
   let olderBoundary = recentFrom;
   let queue: Promise<void> = Promise.resolve();
@@ -146,6 +155,34 @@ export function createCommunityFeedPager(
   // there is something to see and its first click answers at once.
   void loadOlder(1, () => true);
 
+  const refresh: CommunityFeedPager["refresh"] = (later = new Date()) => {
+    const laterSeconds = Math.floor(later.getTime() / 1000);
+    if (startOfLocalDay(laterSeconds - 2 * DAY_SECONDS) !== recentFrom) {
+      return false;
+    }
+    // The first load, or a refresh, is already bringing fresh rows.
+    if (disposed || loadingRecent.peek() || refreshing) return true;
+    refreshing = true;
+    getCommunityFeed(
+      { from: recentFrom, to: laterSeconds },
+      { crossedPaths: true }
+    )
+      .then((items) => {
+        if (!disposed) recent.value = items;
+      })
+      .catch((error: unknown) => {
+        // The rows already shown stand; the next refresh tries again.
+        console.error(
+          "[CommunityFeedPager] Could not refresh recent activity",
+          error
+        );
+      })
+      .finally(() => {
+        refreshing = false;
+      });
+    return true;
+  };
+
   return {
     recent,
     older,
@@ -153,6 +190,7 @@ export function createCommunityFeedPager(
     loadingOlder,
     mayHaveOlder,
     loadOlder,
+    refresh,
     dispose: () => {
       disposed = true;
     },

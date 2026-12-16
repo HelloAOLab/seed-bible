@@ -19,7 +19,13 @@ import { signal } from "@preact/signals";
  * "undefined is not a function", which is the failure you want.
  */
 export function todayStub(parts: Partial<TodayManager>): TodayManager {
-  return parts as unknown as TodayManager;
+  return {
+    // Every Today screen remembers its scroll position, so these are always
+    // called; a test about something else shouldn't have to name them.
+    rememberScrollPosition: () => {},
+    returnScrollPosition: () => undefined,
+    ...parts,
+  } as unknown as TodayManager;
 }
 
 export function loginStub(parts: Partial<LoginManager>): LoginManager {

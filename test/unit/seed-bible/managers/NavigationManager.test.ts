@@ -391,6 +391,27 @@ describe("createNavigationManager history state", () => {
     expect(window.location.pathname).toBe("/exodus/2");
   });
 
+  it("keeps Today's scroll on its own entry, for Back to find, but not the next", () => {
+    const navigation = createNavigationManager();
+    navigation.push("/en/today");
+
+    navigation.stampCurrentState({ todayScrollPosition: 900 });
+    expect(navigation.getCurrentScrollPosition("todayScrollPosition")).toBe(
+      900
+    );
+    // The reader's own offset is a separate thing.
+    expect(navigation.getCurrentScrollPosition()).toBe(0);
+
+    navigation.push("/genesis/1");
+    expect(
+      navigation.getCurrentScrollPosition("todayScrollPosition")
+    ).toBeUndefined();
+    navigation.push("/en/today");
+    expect(
+      navigation.getCurrentScrollPosition("todayScrollPosition")
+    ).toBeUndefined();
+  });
+
   it("does not stamp after dispose", () => {
     const navigation = createNavigationManager();
     navigation.push("/genesis/1");

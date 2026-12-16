@@ -2,6 +2,7 @@ import { options, render, type VNode } from "preact";
 import { act } from "preact/test-utils";
 import { signal, type Signal } from "@preact/signals";
 import { TodayPane } from "@packages/seed-bible/seed-bible/components/TodayPane/TodayPane";
+import { createCommunityFeedSession } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeedSession";
 import type { ReadingHistoryState } from "@packages/seed-bible/seed-bible/managers/TodayReadingHistory";
 import type { BibleTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 import type { UserProfile } from "@packages/seed-bible/seed-bible/managers/LoginManager";
@@ -135,6 +136,7 @@ describe("Today screen reactivity", () => {
       search: async function* () {},
       communityMembers: signal(["u1"]),
       getCommunityFeed: async () => [],
+      communityFeed: createCommunityFeedSession(async () => []),
       friendReaders: signal([]),
       getReadingHistoryEvents: async () => [],
     });

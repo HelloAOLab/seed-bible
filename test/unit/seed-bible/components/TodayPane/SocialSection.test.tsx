@@ -16,6 +16,10 @@ import type {
 import type { Friend } from "@packages/seed-bible/seed-bible/managers/FriendsManager";
 import type { TranslationBooks } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { todayStub, loginStub } from "../../testUtils/todayStubs";
+import {
+  createCommunityFeedSession,
+  type CommunityFeedSession,
+} from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeedSession";
 import { mockI18nState, mockTranslate } from "../../testUtils/mockI18n";
 import { getUserAnimalVisual } from "@packages/seed-bible/seed-bible/managers/SessionsManager";
 import { visualAnonymousLabel } from "@packages/seed-bible/seed-bible/managers/Utils";
@@ -200,23 +204,39 @@ describe("SocialSection", () => {
 
   afterEach(() => {
     act(() => render(null, container));
+    communityFeed?.dispose();
     container.remove();
     vi.clearAllMocks();
     vi.useRealTimers();
   });
 
+  // The real session, over the stubbed feed query: it holds what the card
+  // shows across renders.
+  let communityFeed: CommunityFeedSession;
+
   function setup(
     options: {
       signedIn?: boolean;
       profileName?: string;
+      /** Shows the card again over the feed it showed last, as Today does. */
+      returning?: boolean;
     } = {}
   ) {
     const signedIn = options.signedIn ?? true;
+    if (!options.returning) {
+      // This test's own query, so a fetch left running when it ends can't
+      // land in the next test's.
+      const query = getCommunityFeed;
+      communityFeed = createCommunityFeedSession((span, feedOptions) =>
+        query(span, feedOptions)
+      );
+    }
     if (!signedIn) {
       communityMembers.value = [];
     }
     const today = todayStub({
       getCommunityFeed,
+      communityFeed,
       communityMembers,
       friendReaders,
       bookNames,
@@ -641,6 +661,100 @@ describe("SocialSection", () => {
 
   // ─── history ───────────────────────────────────────────────────────────────
 
+  describe("coming back to Today", () => {
+    /** Today closes, taking the card with it, and opens again. */
+    async function closeAndReopen() {
+      act(() => render(null, container));
+      setup({ returning: true });
+    }
+
+    it("shows the rows it had at once, and refreshes them quietly", async () => {
+      feedBySpan({ recent: [readingItem()] });
+      setup();
+      await flush();
+      let finish: (items: CommunityFeedItem[]) => void = () => {};
+      getCommunityFeed.mockImplementation((span) =>
+        span.from === RECENT_FROM
+          ? new Promise((resolve) => (finish = resolve))
+          : Promise.resolve([])
+      );
+
+      await closeAndReopen();
+
+      expect(rows()).toHaveLength(1);
+      expect(q(".sb-today-feed-skeleton")).toBeNull();
+      expect(q(".sb-today-feed-loading")).toBeNull();
+      expect(recentCalls()).toHaveLength(2);
+
+      await act(async () => {
+        finish([noteItem(), readingItem()]);
+        await Promise.resolve();
+      });
+      expect(rows()).toHaveLength(2);
+    });
+
+    it("keeps the older rows 'See more' revealed", async () => {
+      feedBySpan({
+        recent: [readingItem({ id: "recent" })],
+        years: [olderRows("older", 12, YEAR_1_FROM + 100 * DAY)],
+      });
+      setup();
+      await flush();
+      await seeMore();
+      expect(rows()).toHaveLength(1 + 8);
+
+      await closeAndReopen();
+      await flush();
+
+      expect(rows()).toHaveLength(1 + 8);
+      expect(seeMoreLink()).not.toBeNull();
+    });
+
+    it("keeps the kind picked", async () => {
+      feedBySpan({ recent: [noteItem(), readingItem()] });
+      setup();
+      await flush();
+      selectKind("Notes");
+
+      await closeAndReopen();
+
+      expect(selectedKind()).toBe("Notes");
+      expect(rows()).toHaveLength(1);
+    });
+
+    it("keeps History open on the day picked, its rows still showing", async () => {
+      setup();
+      await flush();
+      await toggleHistory();
+      getCommunityFeed.mockResolvedValue([noteItem()]);
+      await pickDay();
+      getCommunityFeed.mockImplementation(() => new Promise(() => {}));
+
+      await closeAndReopen();
+
+      expect(historyButton().getAttribute("aria-pressed")).toBe("true");
+      expect(q(".sb-today-date-label")!.textContent).toBe("May 16, 2026");
+      expect(rows()).toHaveLength(1);
+      expect(q(".sb-today-feed-loading")).toBeNull();
+    });
+
+    it("starts over when the people in the feed have changed", async () => {
+      feedBySpan({ recent: [readingItem()] });
+      setup();
+      await flush();
+      getCommunityFeed.mockImplementation(() => new Promise(() => {}));
+
+      act(() => {
+        communityMembers.value = [ME, RUTH];
+      });
+      await closeAndReopen();
+      await flush();
+
+      expect(rows()).toHaveLength(0);
+      expect(q(".sb-today-feed-skeleton")).not.toBeNull();
+    });
+  });
+
   describe("history", () => {
     const yearSpan = () => {
       const yearStart = new Date(NOW);
@@ -667,7 +781,7 @@ describe("SocialSection", () => {
       expect(historyButton().getAttribute("aria-pressed")).toBe("true");
       expect(q("[data-testid='timeline']")).not.toBeNull();
       expect(q(".sb-today-date-label")).toBeNull();
-      expect(getCommunityFeed).toHaveBeenLastCalledWith(
+      expect(getCommunityFeed).toHaveBeenCalledWith(
         yearSpan(),
         expect.objectContaining({ crossedPaths: false })
       );

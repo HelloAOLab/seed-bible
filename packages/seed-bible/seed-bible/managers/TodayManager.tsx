@@ -39,6 +39,10 @@ import {
   type CommunityFeedOptions,
 } from "./TodayCommunityFeed";
 import {
+  createCommunityFeedSession,
+  type CommunityFeedSession,
+} from "./TodayCommunityFeedSession";
+import {
   createReadingHistoryState,
   getUserLastReading as queryUserLastReading,
   type ReadingHistoryState,
@@ -180,6 +184,11 @@ export interface TodayManager {
     span: Timespan,
     options: CommunityFeedOptions
   ) => Promise<CommunityFeedItem[]>;
+  /**
+   * The community feed as Today last showed it, kept while Today is closed so
+   * coming back shows it at once.
+   */
+  communityFeed: CommunityFeedSession;
   /** The signed-in user's friends, for naming them in the community feed. */
   friendReaders: ReadonlySignal<Friend[]>;
   /** Book id -> display name for the translation the reader has loaded. */
@@ -226,6 +235,16 @@ export interface TodayManager {
   getTranslationBooks: (translation: string) => Promise<TranslationBooks>;
   /** Every translation's book list loaded so far, by translation id. */
   translationBooks: ReadonlySignal<Map<string, TranslationBooks>>;
+  /**
+   * Saves how far down Today is scrolled on its history entry, so coming
+   * Back to it can land there.
+   */
+  rememberScrollPosition: (top: number) => void;
+  /**
+   * Where Today was scrolled when the user left it, if they've come Back to
+   * that visit; undefined for a fresh visit, which starts at the top.
+   */
+  returnScrollPosition: () => number | undefined;
   /** Navigates to the Today page, as a new history entry. */
   open: () => void;
   /**
@@ -393,6 +412,8 @@ export function createTodayManager(options: {
 
     return build();
   };
+
+  const communityFeed = createCommunityFeedSession(getCommunityFeed);
 
   // Latched so Today's cards keep their book names while the reader is between
   // chapters — the live signals blink to null during a translation switch, and
@@ -569,6 +590,7 @@ export function createTodayManager(options: {
     readingHistory,
     communityMembers,
     getCommunityFeed,
+    communityFeed,
     friendReaders: friends.friends,
     bookNames,
     lastTranslationBooks,
@@ -582,6 +604,10 @@ export function createTodayManager(options: {
     getTranslationBooks: (translation: string) =>
       bibleData.getTranslationBooks(translation),
     translationBooks: bibleData.translationBooks,
+    rememberScrollPosition: (top) =>
+      navigation.stampCurrentState({ todayScrollPosition: top }),
+    returnScrollPosition: () =>
+      navigation.getCurrentScrollPosition("todayScrollPosition"),
     open,
     close,
     dispose: () => {
@@ -589,6 +615,7 @@ export function createTodayManager(options: {
       disposeTranslationBooks();
       disposeTranslationId();
       disposeNotesCache();
+      communityFeed.dispose();
     },
   };
 }

@@ -149,6 +149,79 @@ describe("createCommunityFeedPager", () => {
     });
   });
 
+  describe("refresh()", () => {
+    const LATER = new Date(NOW.getTime() + 10 * 60 * 1000);
+    const LATER_SECONDS = Math.floor(LATER.getTime() / 1000);
+
+    it("keeps the rows shown until the fresh ones have all arrived", async () => {
+      let finish: (items: CommunityFeedItem[]) => void = () => {};
+      const getFeed = vi.fn<GetCommunityFeed>(async (span) => {
+        if (span.from !== RECENT.from) return [];
+        if (getFeed.mock.calls.length === 1) {
+          return [reading("mine", NOW_SECONDS - 60)];
+        }
+        return new Promise((resolve) => (finish = resolve));
+      });
+      const pager = createCommunityFeedPager(getFeed, NOW);
+      await settle(pager);
+
+      expect(pager.refresh(LATER)).toBe(true);
+      expect(getFeed).toHaveBeenLastCalledWith(
+        { from: RECENT.from, to: LATER_SECONDS },
+        { crossedPaths: true }
+      );
+      expect(ids(pager.recent.value)).toEqual(["mine"]);
+      expect(pager.loadingRecent.value).toBe(false);
+
+      finish([
+        note("friend", LATER_SECONDS - 30),
+        reading("mine", NOW_SECONDS - 60),
+      ]);
+      await vi.waitFor(() =>
+        expect(ids(pager.recent.value)).toEqual(["friend", "mine"])
+      );
+    });
+
+    it("keeps the rows shown when the refresh fails", async () => {
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      const getFeed = vi.fn<GetCommunityFeed>(async (span) => {
+        if (span.from !== RECENT.from) return [];
+        if (
+          getFeed.mock.calls.filter(([s]) => s.from === RECENT.from).length > 1
+        ) {
+          throw new Error("offline");
+        }
+        return [reading("mine", NOW_SECONDS - 60)];
+      });
+      const pager = createCommunityFeedPager(getFeed, NOW);
+      await settle(pager);
+
+      pager.refresh(LATER);
+      await vi.waitFor(() => expect(consoleError).toHaveBeenCalled());
+
+      expect(ids(pager.recent.value)).toEqual(["mine"]);
+      consoleError.mockRestore();
+    });
+
+    it("asks nothing more while the first load is still running", () => {
+      const getFeed = vi.fn<GetCommunityFeed>(() => new Promise(() => {}));
+      const pager = createCommunityFeedPager(getFeed, NOW);
+      const calls = getFeed.mock.calls.length;
+
+      expect(pager.refresh(LATER)).toBe(true);
+      expect(getFeed.mock.calls.length).toBe(calls);
+    });
+
+    it("declines once the recent window has moved to a new day", async () => {
+      const pager = createCommunityFeedPager(feedBySpan(new Map()), NOW);
+      await settle(pager);
+
+      expect(pager.refresh(new Date(2026, 4, 18, 9, 0, 0))).toBe(false);
+    });
+  });
+
   it("looks a year further back up front, without crossed paths", async () => {
     const getFeed = feedBySpan(
       new Map([[YEAR_1.from, [reading("older", YEAR_1.to)]]])

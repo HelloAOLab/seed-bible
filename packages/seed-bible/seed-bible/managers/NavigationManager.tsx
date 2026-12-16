@@ -6,7 +6,16 @@ export type NavigationDestination = number | string | URL;
 /** Fields this app stores on `history.state`. Other keys are left untouched. */
 export interface NavigationHistoryStatePatch {
   scrollPosition?: number;
+  /**
+   * How far down the Today page was when it was left, so coming Back to it
+   * lands there. Cleared on every new entry, so opening Today afresh starts
+   * at the top.
+   */
+  todayScrollPosition?: number | undefined;
 }
+
+/** The scroll offsets an entry can carry: the reader's, and Today's. */
+export type HistoryScrollKey = "scrollPosition" | "todayScrollPosition";
 
 function toAbsoluteUrl(url: string | URL): string {
   if (typeof window === "undefined") {
@@ -31,9 +40,10 @@ function mergeHistoryState(
 }
 
 function readScrollPositionFromHistoryState(
-  state: unknown
+  state: unknown,
+  key: HistoryScrollKey = "scrollPosition"
 ): number | undefined {
-  const value = asHistoryStateObject(state).scrollPosition;
+  const value = asHistoryStateObject(state)[key];
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
     return undefined;
   }
@@ -319,7 +329,10 @@ export function createNavigationManager(
       // `stampCurrentState` just wrote the departing chapter's offset onto
       // that entry, and the destination should start at the heading.
       window.history.pushState(
-        mergeHistoryState(window.history.state, { scrollPosition: 0 }),
+        mergeHistoryState(window.history.state, {
+          scrollPosition: 0,
+          todayScrollPosition: undefined,
+        }),
         "",
         href
       );
@@ -348,11 +361,13 @@ export function createNavigationManager(
     );
   };
 
-  const getCurrentScrollPosition = (): number | undefined => {
+  const getCurrentScrollPosition = (
+    key: HistoryScrollKey = "scrollPosition"
+  ): number | undefined => {
     if (typeof window === "undefined") {
       return undefined;
     }
-    return readScrollPositionFromHistoryState(window.history.state);
+    return readScrollPositionFromHistoryState(window.history.state, key);
   };
 
   const push = (url: string | URL) => {
