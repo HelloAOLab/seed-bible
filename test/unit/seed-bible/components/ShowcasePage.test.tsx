@@ -88,13 +88,35 @@ function fakeWorker(answer: () => Response) {
   };
 }
 
+const PLAYLIST_RECORD = "user.craig";
+const PLAYLIST_ID = "series_john";
+
+function seriesPlaylist(overrides: Record<string, unknown> = {}) {
+  return {
+    id: PLAYLIST_ID,
+    recordName: PLAYLIST_RECORD,
+    authorUserId: "craig",
+    title: "Life in His Name",
+    description: "Our fall series through the Gospel of John.",
+    heroImageUrl: "https://cdn.test/john.jpg",
+    items: [],
+    passages: [],
+    createdAtMs: 1,
+    updatedAtMs: 1,
+    ...overrides,
+  };
+}
+
 function createState(
   answer: () => Response = () => Response.json(showcaseBody()),
   options: {
     isMobile?: boolean;
     customization?: SeedBibleCustomization | null;
+    /** The records the page can read, by `{recordName}/{address}`. */
+    records?: Record<string, unknown>;
   } = {}
 ) {
+  const records = options.records ?? {};
   const worker = fakeWorker(answer);
   const service = createContentImportClient(
     "https://import.test",
@@ -104,6 +126,12 @@ function createState(
     token: TOKEN,
     brandingId: () => BRANDING,
     service,
+    getData: async (recordName: string, address: string) => {
+      const key = `${recordName}/${address}`;
+      return key in records
+        ? { success: true, data: records[key] }
+        : { success: false };
+    },
   });
   const state = {
     customizations: {
@@ -255,6 +283,54 @@ describe("ShowcasePage", () => {
     expect(container.textContent).toContain(
       "Nobody's personal reading is shown to anyone."
     );
+  });
+
+  it("features the series playlist the showcase names, in the sample's branding", async () => {
+    const locator = `${PLAYLIST_RECORD}.${PLAYLIST_ID}`;
+    await show(
+      createState(() => Response.json(showcaseBody({ playlist: locator })), {
+        records: { [`${PLAYLIST_RECORD}/${PLAYLIST_ID}`]: seriesPlaylist() },
+      })
+    );
+
+    expect(container.textContent).toContain(
+      "Your current series is already a playlist"
+    );
+    const card = [...container.querySelectorAll("a")].find((a) =>
+      a.textContent?.includes("Life in His Name")
+    )!;
+    expect(card.textContent).toContain(
+      "Our fall series through the Gospel of John."
+    );
+    expect(card.getAttribute("href")).toBe(
+      `/en/playlist/${encodeURIComponent(locator)}/life-in-his-name?customization=${STUDIO}.${BRANDING}`
+    );
+    expect(card.querySelector("img")?.getAttribute("src")).toBe(
+      "https://cdn.test/john.jpg"
+    );
+  });
+
+  it("leaves the series out when its playlist can't be opened", async () => {
+    const locator = `${PLAYLIST_RECORD}.${PLAYLIST_ID}`;
+    const answer = () => Response.json(showcaseBody({ playlist: locator }));
+
+    await show(createState(answer));
+    expect(container.textContent).not.toContain("already a playlist");
+    expect(container.textContent).toContain(
+      "Read together, on Sunday and all week"
+    );
+
+    act(() => render(null, container));
+    await show(
+      createState(answer, {
+        records: {
+          [`${PLAYLIST_RECORD}/${PLAYLIST_ID}`]: seriesPlaylist({
+            draft: true,
+          }),
+        },
+      })
+    );
+    expect(container.textContent).not.toContain("already a playlist");
   });
 
   it("switches each frame between a desktop window and a phone", async () => {

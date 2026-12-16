@@ -1244,6 +1244,7 @@ export function createSeedBibleState(
               .slice(1)
               .join(".") ?? null,
           service: contentImportService,
+          getData: os.getData,
         })
       : null;
   const customContent = createCustomContentManager({

@@ -204,6 +204,31 @@ describe("showcase pages", () => {
     ).toBe(token);
   });
 
+  it("features a playlist on the page, until it's taken off", async () => {
+    const { worker, craigKey } = await registered();
+    const { token } = (
+      await create(worker, craigKey, { playlist: "user.craig.series_john" })
+    ).body;
+
+    expect(
+      (await call(worker, "GET", `/showcases/${token}`)).body.playlist
+    ).toBe("user.craig.series_john");
+
+    await call(worker, "PATCH", `/samples/${STUDIO}/showcase`, {
+      key: craigKey,
+      body: { playlist: null },
+    });
+    expect(
+      (await call(worker, "GET", `/showcases/${token}`)).body.playlist
+    ).toBeNull();
+
+    const unnamed = await call(worker, "PATCH", `/samples/${STUDIO}/showcase`, {
+      key: craigKey,
+      body: { playlist: "no-address" },
+    });
+    expect(unnamed.status).toBe(400);
+  });
+
   it("says when the sample was claimed, and then can't be changed or removed from the page", async () => {
     const { casualos, worker, craigKey } = await registered();
     const { token } = (await create(worker, craigKey)).body;

@@ -147,6 +147,90 @@
   max-width: none;
 }
 
+.sb-showcase-series {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 2.5rem;
+}
+
+.sb-showcase-section .sb-showcase-series-intro {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* The text wraps under the cover when there's no room beside it. */
+.sb-showcase-series-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+  width: 100%;
+  max-width: 36rem;
+  padding: 1.25rem;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-2xl);
+  background: var(--sb-reader-background);
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+}
+
+.sb-showcase-series-card:hover {
+  box-shadow: var(--sb-shadow-raised);
+}
+
+.sb-showcase-series-card:focus-visible {
+  outline: 2px solid var(--sb-primary-color);
+  outline-offset: 2px;
+}
+
+/* Playlist covers are 4:3. */
+.sb-showcase-series-art {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 7rem;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--sb-radius-lg);
+  background: color-mix(in srgb, var(--sb-primary-color) 14%, transparent);
+  color: var(--sb-primary-color);
+  object-fit: cover;
+}
+
+.sb-showcase-series-text {
+  flex: 1 1 12rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.sb-showcase-series-text strong {
+  font-size: var(--sb-font-size-18);
+  overflow-wrap: anywhere;
+}
+
+.sb-showcase-series-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  opacity: 0.8;
+}
+
+.sb-showcase-series-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--sb-primary-color);
+  font-weight: 600;
+}
+
 .sb-showcase-insights {
   display: flex;
   flex-direction: column;

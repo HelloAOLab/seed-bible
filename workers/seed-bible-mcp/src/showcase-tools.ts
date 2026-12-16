@@ -15,11 +15,17 @@ import {
   parsePassages,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/passages";
 import {
+  buildSharedPagePath,
+  parsePlaylistPagePath,
+  parseRecordLocator,
+} from "../../../packages/seed-bible/seed-bible/managers/SharedPagePath";
+import {
   BrandingEditError,
   shareLink,
   type LocatedCustomization,
 } from "./branding";
-import type { BrandingService } from "./branding-service";
+import { fail, type BrandingService } from "./branding-service";
+import type { RecordsClient } from "./seed-bible-records";
 import { runStructured } from "./branding-tools";
 
 /** The translation a passage opens in when the branding names none. */
@@ -72,6 +78,89 @@ export function showcasePassage(
   };
 }
 
+/**
+ * The `{recordName}.{address}` locator of the playlist `text` names: a
+ * playlist's link (`…/en/playlist/{locator}/…`) or the locator itself.
+ */
+export function playlistLocatorFrom(text: string): string | null {
+  const trimmed = text.trim();
+  let locator = trimmed;
+  if (/^https?:\/\//i.test(trimmed)) {
+    let url: URL;
+    try {
+      url = new URL(trimmed);
+    } catch {
+      return null;
+    }
+    locator =
+      parsePlaylistPagePath(url.pathname, "")?.locator ??
+      url.searchParams.get("playlist") ??
+      "";
+  }
+  return parseRecordLocator(locator) ? locator : null;
+}
+
+/** What the tool checks of a playlist; the app's `PlaylistSchema` has the rest. */
+const playlistShape = z.object({
+  title: z.string().nullable(),
+  items: z.array(z.unknown()),
+  draft: z.boolean().optional(),
+});
+
+/**
+ * The locator of the playlist `text` names, once it's known to be one the
+ * ministry can open: it exists and isn't a draft.
+ */
+async function featuredPlaylist(
+  client: RecordsClient,
+  text: string
+): Promise<string> {
+  const locator = playlistLocatorFrom(text);
+  const parts = locator ? parseRecordLocator(locator) : null;
+  if (!locator || !parts) {
+    throw new BrandingEditError(
+      `"${text}" isn’t a Seed Bible playlist. Give the playlist’s link, from its Share button in Seed Bible.`
+    );
+  }
+  const result = await client.getData(parts.recordName, parts.address);
+  if (!result.success) {
+    if (result.errorCode === "data_not_found") {
+      throw new BrandingEditError(
+        "That playlist couldn’t be found. It may have been deleted; check the link."
+      );
+    }
+    fail(result, "read the playlist");
+  }
+  const playlist = playlistShape.safeParse(result.data);
+  if (!playlist.success) {
+    throw new BrandingEditError("That link isn’t to a playlist.");
+  }
+  if (playlist.data.draft) {
+    throw new BrandingEditError(
+      `"${playlist.data.title ?? "That playlist"}" is a draft, so the ministry couldn’t open it. Publish it in Seed Bible first.`
+    );
+  }
+  return locator;
+}
+
+/** A featured playlist's page, opened in the sample's branding. */
+function playlistLink(locator: string, located: LocatedCustomization): string {
+  const branding = new URL(
+    shareLink(located.recordName, located.customization.id)
+  );
+  const url = new URL(
+    buildSharedPagePath({
+      kind: "playlist",
+      language: "en",
+      locator,
+      title: null,
+    }),
+    branding.origin
+  );
+  url.search = branding.search;
+  return url.toString();
+}
+
 const showcaseOutputSchema = {
   showcaseLink: z
     .string()
@@ -85,6 +174,10 @@ const showcaseOutputSchema = {
     .object({ name: z.string(), email: z.string().nullable() })
     .nullable(),
   passage: z.string().nullable().describe("The passage its reader opens at."),
+  playlistLink: z
+    .string()
+    .nullable()
+    .describe("The playlist it features as the ministry’s current series."),
   claimed: z.boolean(),
 };
 
@@ -100,6 +193,9 @@ function describeShowcase(located: LocatedCustomization, showcase: Showcase) {
     note: showcase.note,
     contact: showcase.contact,
     passage: showcase.passage?.label ?? null,
+    playlistLink: showcase.playlist
+      ? playlistLink(showcase.playlist, located)
+      : null,
     claimed: showcase.claimed,
   };
 }
@@ -145,6 +241,15 @@ const showcaseInput = {
     .describe(
       'The passage the page’s reader frames open at, within one chapter, e.g. "John 3:16-17". Pick one of the sample’s strongest chapters (from getCustomBrandingPreview), so its teaching shows beside the text. null opens at John 3.'
     ),
+  playlist: z
+    .string()
+    .min(1)
+    .max(2048)
+    .nullable()
+    .optional()
+    .describe(
+      "A Seed Bible playlist the page features as the ministry’s current series: its link (seedbible.org/en/playlist/…), which the user copies from the playlist’s Share button. It must be published, since the ministry opens it signed out. The page shows its title, description and cover as they are when someone visits. null takes it off the page."
+    ),
 };
 
 type ShowcaseInput = {
@@ -152,13 +257,15 @@ type ShowcaseInput = {
   contactName?: string | null;
   contactEmail?: string | null;
   passage?: string | null;
+  playlist?: string | null;
 };
 
-function fieldsFrom(
+async function fieldsFrom(
+  client: RecordsClient,
   input: ShowcaseInput,
   located: LocatedCustomization,
   current: Showcase | null
-): ShowcaseFields {
+): Promise<ShowcaseFields> {
   const fields: ShowcaseFields = {};
   if (input.note !== undefined) {
     fields.note = input.note;
@@ -187,6 +294,12 @@ function fieldsFrom(
             input.passage,
             located.customization.defaultTranslationId ?? FALLBACK_TRANSLATION
           );
+  }
+  if (input.playlist !== undefined) {
+    fields.playlist =
+      input.playlist === null
+        ? null
+        : await featuredPlaylist(client, input.playlist);
   }
   return fields;
 }
@@ -242,7 +355,7 @@ export function registerShowcaseTools(
           {
             brandingId: c.id,
             preparedFor: c.sample!.preparedFor,
-            ...fieldsFrom(input, located, null),
+            ...(await fieldsFrom(service.client, input, located, null)),
           }
         );
         return describeShowcase(located, showcase);
@@ -253,7 +366,7 @@ export function registerShowcaseTools(
     "updateBrandingShowcase",
     {
       description:
-        "Change a sample’s showcase page: its note, contact or passage. Only the fields you pass change; null removes one. Its link stays the same. Pass only brandingId to get the page’s link and what it shows.",
+        "Change a sample’s showcase page: its note, contact, passage or featured playlist. Only the fields you pass change; null removes one. Its link stays the same. Pass only brandingId to get the page’s link and what it shows.",
       inputSchema: showcaseInput,
       outputSchema: showcaseOutputSchema,
       annotations: { idempotentHint: true },
@@ -268,6 +381,7 @@ export function registerShowcaseTools(
           contactName: input.contactName,
           contactEmail: input.contactEmail,
           passage: input.passage,
+          playlist: input.playlist,
         };
         if (Object.values(changes).every((value) => value === undefined)) {
           const current = await client.getStudioShowcase(
@@ -289,7 +403,7 @@ export function registerShowcaseTools(
         const showcase = await client.updateShowcase(
           sessionKey,
           located.recordName,
-          fieldsFrom(changes, located, current)
+          await fieldsFrom(service.client, changes, located, current)
         );
         return describeShowcase(located, showcase);
       })

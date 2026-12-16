@@ -237,6 +237,80 @@ describe("updateBrandingShowcase", () => {
   });
 });
 
+describe("featured playlist", () => {
+  const PLAYLIST_RECORD = "user.craig";
+
+  function putPlaylist(id: string, overrides: Record<string, unknown> = {}) {
+    records.put(
+      PLAYLIST_RECORD,
+      id,
+      {
+        id,
+        recordName: PLAYLIST_RECORD,
+        authorUserId: "craig",
+        title: "Life in His Name",
+        description: null,
+        items: [],
+        createdAtMs: 1,
+        updatedAtMs: 1,
+        ...overrides,
+      },
+      ["publicRead:playlists"]
+    );
+  }
+
+  it("features a playlist from its share link, and takes it off with null", async () => {
+    putPlaylist("series_john");
+    const sample = await createSample();
+    await call("createBrandingShowcase", { brandingId: sample.id });
+
+    const updated = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      playlist: `https://seedbible.org/en/playlist/${PLAYLIST_RECORD}.series_john/life-in-his-name`,
+    });
+
+    expect(importer.showcases.get(sample.studioId)!.playlist).toBe(
+      `${PLAYLIST_RECORD}.series_john`
+    );
+    const link = new URL(updated.playlistLink);
+    expect(link.pathname).toBe(
+      `/en/playlist/${encodeURIComponent(`${PLAYLIST_RECORD}.series_john`)}`
+    );
+    expect(link.searchParams.get("customization")).toBe(sample.locator);
+
+    const cleared = await call("updateBrandingShowcase", {
+      brandingId: sample.id,
+      playlist: null,
+    });
+    expect(cleared.playlistLink).toBeNull();
+    expect(importer.showcases.get(sample.studioId)!.playlist).toBeNull();
+  });
+
+  it("refuses a playlist the ministry couldn't open", async () => {
+    putPlaylist("draft_series", { title: "Next Series", draft: true });
+    const sample = await createSample();
+
+    const draft = await call("createBrandingShowcase", {
+      brandingId: sample.id,
+      playlist: `${PLAYLIST_RECORD}.draft_series`,
+    });
+    expect(draft.error).toMatch(/"Next Series" is a draft/);
+
+    const missing = await call("createBrandingShowcase", {
+      brandingId: sample.id,
+      playlist: `${PLAYLIST_RECORD}.gone`,
+    });
+    expect(missing.error).toMatch(/couldn’t be found/);
+
+    const notAPlaylist = await call("createBrandingShowcase", {
+      brandingId: sample.id,
+      playlist: "https://www.youtube.com/playlist?list=PL123",
+    });
+    expect(notAPlaylist.error).toMatch(/isn’t a Seed Bible playlist/);
+    expect(importer.showcases.has(sample.studioId)).toBe(false);
+  });
+});
+
 describe("showcasePassage", () => {
   it("writes a whole chapter without verses, in the branding's translation", () => {
     expect(showcasePassage("Psalm 23", "WEB")).toEqual({

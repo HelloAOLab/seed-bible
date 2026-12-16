@@ -10,6 +10,7 @@ import {
   showcaseBibleUrl,
   showcaseFrameUrl,
   showcaseOpenLabel,
+  showcasePlaylistUrl,
   showcaseTitle,
   type ShowcaseManager,
 } from "../../managers/ShowcaseManager";
@@ -202,7 +203,12 @@ export function ShowcasePage({
             <ShowcaseFrames {...frameProps} themeId="light" locator={locator} />
           </section>
 
-          <ShowcaseTogether />
+          <ShowcaseTogether
+            showcase={showcase}
+            basePath={basePath}
+            language={frameProps.language}
+            locator={locator}
+          />
 
           <section className="sb-showcase-section sb-showcase-section-dark">
             <h2>
@@ -260,8 +266,20 @@ export function ShowcasePage({
   );
 }
 
-function ShowcaseTogether() {
+function ShowcaseTogether({
+  showcase,
+  basePath,
+  language,
+  locator,
+}: {
+  showcase: ShowcaseManager;
+  basePath: string;
+  language: string;
+  locator: string;
+}) {
   const { t } = useI18n();
+  const playlistLocator = showcase.showcase.value?.playlist;
+  const playlist = showcase.playlist.value;
   return (
     <section className="sb-showcase-section">
       <p className="sb-showcase-eyebrow">
@@ -306,6 +324,63 @@ function ShowcaseTogether() {
           })}
         />
       </div>
+      {playlistLocator && playlist && (
+        <div className="sb-showcase-series">
+          <p className="sb-showcase-series-intro">
+            {t("showcase-series-intro", {
+              defaultValue: "Your current series is already a playlist",
+            })}
+          </p>
+          <a
+            className="sb-showcase-series-card"
+            href={showcasePlaylistUrl({
+              basePath,
+              language,
+              playlistLocator,
+              title: playlist.title,
+              customizationLocator: locator,
+            })}
+          >
+            {playlist.heroImageUrl ? (
+              <img
+                className="sb-showcase-series-art"
+                src={playlist.heroImageUrl}
+                alt=""
+              />
+            ) : (
+              <MaterialIcon
+                className="sb-showcase-series-art"
+                aria-hidden="true"
+              >
+                playlist_play
+              </MaterialIcon>
+            )}
+            <span className="sb-showcase-series-text">
+              <strong>
+                {playlist.title ||
+                  t("showcase-series-untitled", {
+                    defaultValue: "Your series",
+                  })}
+              </strong>
+              <span className="sb-showcase-series-description">
+                {playlist.description ||
+                  t("showcase-series-description", {
+                    defaultValue:
+                      "A playlist of your messages, each opened beside its passage",
+                  })}
+              </span>
+              <span className="sb-showcase-series-open">
+                {t("showcase-series-open", {
+                  defaultValue: "Open the playlist",
+                })}
+                <MaterialIcon className="rtl-mirror" aria-hidden="true">
+                  arrow_forward
+                </MaterialIcon>
+              </span>
+            </span>
+          </a>
+        </div>
+      )}
     </section>
   );
 }

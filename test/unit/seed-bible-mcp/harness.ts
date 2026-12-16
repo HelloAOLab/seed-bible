@@ -580,6 +580,7 @@ export class FakeImportService {
           note: null,
           contact: null,
           passage: null,
+          playlist: null,
           claimed: false,
           createdAt: 1,
           updatedAt: 1,

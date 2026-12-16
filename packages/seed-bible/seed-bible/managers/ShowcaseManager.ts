@@ -8,7 +8,9 @@ import {
   EMBED_MINIMAL_VALUE,
   EMBED_THEME_QUERY_PARAM,
 } from "./EmbedMode";
+import { PlaylistSchema, type Playlist } from "./PlaylistManager";
 import { buildReadingPath } from "./ReadingUrlPath";
+import { buildSharedPagePath, parseRecordLocator } from "./SharedPagePath";
 
 /**
  * The query param that opens a sample's showcase page, beside the
@@ -85,6 +87,12 @@ export interface ShowcaseManager {
   readonly token: string;
   readonly showcase: ReadonlySignal<Showcase | null>;
   readonly status: ReadonlySignal<ShowcaseStatus>;
+  /**
+   * The playlist the showcase features, once read. Null while it's read,
+   * when there's none, and when it can't be opened (deleted, or a draft),
+   * so the page leaves it out rather than link somewhere that fails.
+   */
+  readonly playlist: ReadonlySignal<Playlist | null>;
   /** Set while the sample is being removed. */
   readonly isRemoving: ReadonlySignal<boolean>;
   /**
@@ -103,8 +111,14 @@ export function createShowcaseManager(deps: {
   /** The branding the page's link names; a showcase for another isn't shown. */
   brandingId: () => string | null;
   service: ContentImportService;
+  /** Reads a record, signed in or not (`OsManager.getData`). */
+  getData: (
+    recordName: string,
+    address: string
+  ) => Promise<{ success: boolean; data?: unknown }>;
 }): ShowcaseManager {
   const showcase = signal<Showcase | null>(null);
+  const playlist = signal<Playlist | null>(null);
   const status = signal<ShowcaseStatus>("loading");
   const isRemoving = signal(false);
   const removeError = signal<{ message: string | null } | null>(null);
@@ -118,6 +132,9 @@ export function createShowcaseManager(deps: {
       }
       showcase.value = found;
       status.value = "ready";
+      if (found.playlist) {
+        playlist.value = await readPlaylist(found.playlist);
+      }
     } catch (error) {
       if (
         error instanceof ContentLibraryError &&
@@ -129,6 +146,26 @@ export function createShowcaseManager(deps: {
       console.error("Couldn't read the showcase.", error);
       status.value = "error";
     }
+  };
+
+  const readPlaylist = async (locator: string): Promise<Playlist | null> => {
+    const parts = parseRecordLocator(locator);
+    if (!parts) {
+      return null;
+    }
+    try {
+      const result = await deps.getData(parts.recordName, parts.address);
+      const parsed = result.success
+        ? PlaylistSchema.safeParse(result.data)
+        : null;
+      if (parsed?.success && !parsed.data.draft) {
+        return parsed.data;
+      }
+      console.warn(`The showcase's playlist ${locator} can't be opened.`);
+    } catch (error) {
+      console.warn(`Couldn't read the showcase's playlist ${locator}.`, error);
+    }
+    return null;
   };
 
   const remove = async () => {
@@ -154,6 +191,7 @@ export function createShowcaseManager(deps: {
     token: deps.token,
     showcase,
     status,
+    playlist,
     isRemoving,
     removeError,
     load,
@@ -202,4 +240,26 @@ export function showcaseBibleUrl(
     params.set("claim", "1");
   }
   return `${basePath}/?${params.toString()}`;
+}
+
+/**
+ * A featured playlist's page, from the site's root, opened in the sample's
+ * branding so it keeps the sample's look.
+ */
+export function showcasePlaylistUrl(options: {
+  basePath: string;
+  language: string;
+  playlistLocator: string;
+  title: string | null;
+  customizationLocator: string;
+}): string {
+  const params = new URLSearchParams({
+    [EMBED_CUSTOMIZATION_QUERY_PARAM]: options.customizationLocator,
+  });
+  return `${options.basePath}${buildSharedPagePath({
+    kind: "playlist",
+    language: options.language,
+    locator: options.playlistLocator,
+    title: options.title,
+  })}?${params.toString()}`;
 }

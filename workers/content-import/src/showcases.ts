@@ -32,6 +32,7 @@ interface ShowcaseRow {
   contact_name: string | null;
   contact_email: string | null;
   passage: string | null;
+  playlist: string | null;
   created_by: string;
   created_at: number;
   updated_at: number;
@@ -60,6 +61,7 @@ function toShowcase(row: ShowcaseRow, sample: SampleRow | null): Showcase {
       ? { name: row.contact_name, email: row.contact_email }
       : null,
     passage: passage?.success ? passage.data : null,
+    playlist: row.playlist,
     claimed: !!sample?.claimed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -116,6 +118,9 @@ function columnsFor(fields: ShowcaseFields): Record<string, string | null> {
   if (fields.passage !== undefined) {
     columns.passage = fields.passage ? JSON.stringify(fields.passage) : null;
   }
+  if (fields.playlist !== undefined) {
+    columns.playlist = fields.playlist;
+  }
   return columns;
 }
 
@@ -152,13 +157,15 @@ export async function createShowcase(
     contact_name: null,
     contact_email: null,
     passage: null,
+    playlist: null,
     ...columnsFor(parsed.data),
   };
   const token = newToken();
   await env.DB.prepare(
     `INSERT INTO showcases (token, studio_id, branding_id, prepared_for, note,
-       contact_name, contact_email, passage, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       contact_name, contact_email, passage, playlist, created_by, created_at,
+       updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       token,
@@ -169,6 +176,7 @@ export async function createShowcase(
       columns.contact_name,
       columns.contact_email,
       columns.passage,
+      columns.playlist,
       caller.userId,
       now,
       now
