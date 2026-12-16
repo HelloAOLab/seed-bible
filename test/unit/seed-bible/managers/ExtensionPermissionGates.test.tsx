@@ -58,6 +58,14 @@ interface ProbeRecord {
 
 type Observed = "enabled" | "disabled" | `inconsistent: ${string}`;
 
+/**
+ * `vi.waitFor` with a short poll. Every wait here is for a message to cross
+ * the in-process channel, which takes about a millisecond, and each case makes
+ * several of them, so the default 50ms poll is most of this file's run time.
+ */
+const waitFor = <T,>(check: () => T | Promise<T>) =>
+  vi.waitFor(check, { interval: 2 });
+
 describe("permission gates", () => {
   const h = useSandboxHarness();
   const probes = new Map<string, ProbeRecord>();
@@ -144,7 +152,7 @@ describe("permission gates", () => {
       await h.publish(probeExtension(id, ask), { id, ...meta })
     );
     expect(installed).toBe(true);
-    await vi.waitFor(() => expect(probes.get(id)?.ready).toBe(true));
+    await waitFor(() => expect(probes.get(id)?.ready).toBe(true));
   }
 
   /** The user selects the probe's "Ask" tool and answers the request. */
@@ -156,7 +164,7 @@ describe("permission gates", () => {
     const record = probes.get(id)!;
     const before = record.askResults.length;
     h.host.surfaces.toolbar.get(`sandbox:${sourced(id)}:ask`)!.onSelect!();
-    await vi.waitFor(() => expect(record.askResults).toHaveLength(before + 1));
+    await waitFor(() => expect(record.askResults).toHaveLength(before + 1));
     expect(record.askResults.at(-1)).toBe(answer);
     h.setUserActivation(false);
     h.consent.mockImplementation(async () => true);
@@ -216,7 +224,7 @@ describe("permission gates", () => {
         h.host.surfaces.verse.get(
           `sandbox:${record.sb!.extensionId}:probe-verse`
         )!.onSelect!();
-        await vi.waitFor(() =>
+        await waitFor(() =>
           expect(record.toolSelections).toHaveLength(before + 1)
         );
         h.host.selectedVerses.value = [];
@@ -263,7 +271,7 @@ describe("permission gates", () => {
             .component(),
           container
         );
-        await vi.waitFor(() =>
+        await waitFor(() =>
           expect(record.viewPositions).toHaveLength(before + 1)
         );
         render(null, container);
@@ -458,9 +466,7 @@ describe("permission gates", () => {
           .finally(() => {
             settled = true;
           });
-        await vi.waitFor(() =>
-          expect(settled || runs.length > before).toBe(true)
-        );
+        await waitFor(() => expect(settled || runs.length > before).toBe(true));
         const spoke = runs.length > before;
         h.host.speech.finish();
         const result = await outcome;
@@ -486,7 +492,7 @@ describe("permission gates", () => {
           .finally(() => {
             settled = true;
           });
-        await vi.waitFor(() =>
+        await waitFor(() =>
           expect(settled || h.host.media.played.length > before).toBe(true)
         );
         const played = h.host.media.played.length > before;
@@ -575,7 +581,7 @@ describe("permission gates", () => {
       .finally(() => {
         settled = true;
       });
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(settled || h.host.modals.modals.value.length > 0).toBe(true)
     );
     const dialog = h.host.modals.modals.value[0];
@@ -780,7 +786,7 @@ describe("permission gates", () => {
         expect(await manager.setOptionalPermission(sourced(id), p, false)).toBe(
           true
         );
-        await vi.waitFor(() => expect(probes.get(id)?.ready).toBe(true));
+        await waitFor(() => expect(probes.get(id)?.ready).toBe(true));
       },
     },
     {
@@ -790,7 +796,7 @@ describe("permission gates", () => {
         await installProbe(id, p, { optionalPermissions: [p] });
         await ask(id, true);
         manager.unloadExtension(sourced(id));
-        await vi.waitFor(() =>
+        await waitFor(() =>
           expect(
             JSON.parse(localStorage.getItem("sb-extension-grants")!)[
               sourced(id)
@@ -809,7 +815,7 @@ describe("permission gates", () => {
         expect(await manager.setOptionalPermission(sourced(id), p, true)).toBe(
           true
         );
-        await vi.waitFor(() => expect(probes.get(id)?.ready).toBe(true));
+        await waitFor(() => expect(probes.get(id)?.ready).toBe(true));
       },
     },
   ];
@@ -892,7 +898,7 @@ describe("permission gates", () => {
         { id: "ext.view-first", optionalPermissions: ["reading:position"] }
       )
     );
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(
         h.host.panes.panes.value.some((p) =>
           p.id.startsWith(`sandbox:${sourced("ext.view-first")}:`)
@@ -907,7 +913,7 @@ describe("permission gates", () => {
         .component(),
       container
     );
-    await vi.waitFor(() => expect(viewSb).toBeTruthy());
+    await waitFor(() => expect(viewSb).toBeTruthy());
     expect(viewSb!.reading.position.value).toBeNull();
 
     // The user, inside that pane, allows the request it makes.
@@ -916,7 +922,7 @@ describe("permission gates", () => {
     expect(await viewSb!.permissions.request("reading:position")).toBe(true);
 
     expect(viewSb!.permissions.has("reading:position")).toBe(true);
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(viewSb!.reading.position.value?.bookId).toBe("JHN")
     );
     // The other extension, which never asked, still has nothing.
@@ -994,7 +1000,7 @@ describe("permission gates", () => {
     it("ignores a frame that tells the host it has permissions", async () => {
       const raw = createRawFrame();
       await manager.loadExtension(await h.publish(raw, { id: "ext.raw-liar" }));
-      await vi.waitFor(() => expect(raw.started).toBe(true));
+      await waitFor(() => expect(raw.started).toBe(true));
 
       raw.send({ type: "permissions", granted: [...SANDBOX_PERMISSIONS] });
       raw.send({
@@ -1024,7 +1030,7 @@ describe("permission gates", () => {
           optionalPermissions: ["reading:position"],
         })
       );
-      await vi.waitFor(() => expect(raw.started).toBe(true));
+      await waitFor(() => expect(raw.started).toBe(true));
       h.setUserActivation(true);
       h.focusedFrame = h.frames[0]!;
 
@@ -1055,7 +1061,7 @@ describe("permission gates", () => {
       const container = document.createElement("div");
       document.body.appendChild(container);
       render(h.host.panes.panes.value[0]!.component(), container);
-      await vi.waitFor(() => expect(h.frames).toHaveLength(2));
+      await waitFor(() => expect(h.frames).toHaveLength(2));
 
       // Granting a permission doesn't widen what any frame can reach.
       for (const frame of h.frames) {
