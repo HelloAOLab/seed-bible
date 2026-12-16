@@ -758,10 +758,6 @@ function PreviousItemIcon() {
   return <MaterialIcon>skip_previous</MaterialIcon>;
 }
 
-function CopyVerseIcon() {
-  return <MaterialIcon>content_copy</MaterialIcon>;
-}
-
 function ShareIcon() {
   return (
     <CustomizableIcon id="share">
@@ -1483,26 +1479,6 @@ function getDefaultVerseToolbarTools(): ManagedBibleVerseToolbarTool[] {
       },
     },
     {
-      id: "copy-verse",
-      priority: 200,
-      showInEmbedded: true,
-      title: { key: "copy-verse", defaultValue: "Copy" },
-      icon: CopyVerseIcon,
-      isVisible: (context) =>
-        context.readingState.selectedVerses.value.length > 0,
-      onSelect: async (context) => {
-        if (context.readingState.selectedVerses.value.length === 0) return;
-        const verseTexts = formatSelectedVerses(context.readingState);
-        try {
-          await navigator.clipboard.writeText(verseTexts);
-          context.toast(i18n.t("copied", { defaultValue: "Copied" }));
-        } catch (err) {
-          console.error("Failed to copy verse:", err);
-          throw err;
-        }
-      },
-    },
-    {
       id: "share-verse",
       priority: 300,
       showInEmbedded: true,
@@ -1710,13 +1686,19 @@ type ShareSheetContext = {
   customizationLocator?: { readonly value: string | null };
 };
 
+function buildCopyText(shareText: string, url: string) {
+  return `${shareText}\n\n${url}`;
+}
+
 /**
  * Opens the unified share sheet for a reading surface. Shared by the verse
  * toolbar's "Share" tool, the reader toolbar's "Share" tool, the mobile
  * quick-toolbar "Share" tool, and the tabs-screen Share control so every
  * surface opens the exact same modal. `shareText` is only passed by the verse
- * flow (the selected verses' text) for the native share sheet; the reader
- * flow shares a link only. The session comes from `context.sharedSession` —
+ * flow (the selected verses' text, read when the sheet opens because the
+ * toolbar clears the selection right after): Copy puts it ahead of the link and
+ * the native share sheet sends it along. The reader flow shares a link only.
+ * The session comes from `context.sharedSession` —
  * the tool's own reading surface — never from global app state, so a
  * background surface can't be shared by mistake.
  */
@@ -1744,8 +1726,21 @@ export function openShareModal(
         themes={context.embedThemes}
         customizationLocator={context.customizationLocator}
         onClose={() => modals.closeModal(modalId)}
-        onShareLink={() => {
-          navigator.clipboard.writeText(shareUrl.toString());
+        onShareLink={async () => {
+          const url = shareUrl.toString();
+          try {
+            await navigator.clipboard.writeText(
+              shareText ? buildCopyText(shareText, url) : url
+            );
+          } catch (error) {
+            console.error("Failed to copy from the share sheet:", error);
+            context.toast?.(
+              i18n.t("copy-failed", {
+                defaultValue: "Couldn't copy to your clipboard.",
+              })
+            );
+            return;
+          }
           context.toast?.(i18n.t("copied", { defaultValue: "Copied" }));
           modals.closeModal(modalId);
         }}

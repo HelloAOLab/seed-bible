@@ -83,6 +83,8 @@ export const ShareModal = (props: ShareModalProps) => {
   const { t } = useI18n();
   const [view, setView] = useState<"actions" | "embed">("actions");
   const [themeId, setThemeId] = useState(SYSTEM_THEME_ID);
+  const [showMore, setShowMore] = useState(false);
+  const isMobile = props.app.isMobile.value;
 
   const sessionActive = props.session !== null;
   // A partner-site embed shares a link to the passage, not a live session.
@@ -148,29 +150,18 @@ export const ShareModal = (props: ShareModalProps) => {
   const actions = [
     {
       key: "link",
-      icon: "link",
-      title: t("share-link", { defaultValue: "Share a link" }),
+      icon: "content_copy",
+      title: t("share-link", { defaultValue: "Copy" }),
       subtitle: t("share-link-subtitle", { defaultValue: "Copy to clipboard" }),
       onClick: () => props.onShareLink?.(),
     },
-    props.shareUrl && !props.hideEmbed
-      ? {
-          key: "embed",
-          icon: "code",
-          title: t("share-embed", { defaultValue: "Embed" }),
-          subtitle: t("share-embed-subtitle", {
-            defaultValue: "Add this passage to a website",
-          }),
-          onClick: () => setView("embed"),
-        }
-      : null,
     canShareVia
       ? {
           key: "via",
           icon: "ios_share",
           title: t("share-via", { defaultValue: "Share via…" }),
           subtitle: t("share-via-subtitle", {
-            defaultValue: "Use your device share sheet",
+            defaultValue: "Text, email, WhatsApp, and more",
           }),
           onClick: () => props.onShareVia?.(),
         }
@@ -211,11 +202,45 @@ export const ShareModal = (props: ShareModalProps) => {
             }
           },
         },
+    props.shareUrl && !props.hideEmbed
+      ? {
+          key: "embed",
+          icon: "code",
+          title: t("share-embed", { defaultValue: "Embed" }),
+          subtitle: t("share-embed-subtitle", {
+            defaultValue: "Add this passage to a website",
+          }),
+          onClick: () => setView("embed"),
+        }
+      : null,
   ].filter(
     (action): action is NonNullable<typeof action> =>
       action !== null &&
       !(props.hideShareLink && action.key === "link") &&
       !(hideSharedSession && action.key === "session")
+  );
+
+  const primaryActions = actions.filter((action) => action.key !== "embed");
+  const embedAction = actions.find((action) => action.key === "embed");
+
+  const renderAction = (action: (typeof actions)[number]) => (
+    <button
+      key={action.key}
+      type="button"
+      className="sb-share-action"
+      onClick={action.onClick}
+    >
+      <span className="sb-share-action-icon material-symbols-outlined">
+        {action.icon}
+      </span>
+      <span className="sb-share-action-text">
+        <span className="sb-share-action-title">{action.title}</span>
+        <span className="sb-share-action-subtitle">{action.subtitle}</span>
+      </span>
+      <span className="sb-share-action-chevron material-symbols-outlined rtl-mirror">
+        chevron_right
+      </span>
+    </button>
   );
 
   if (view === "embed" && embedUrl) {
@@ -280,27 +305,8 @@ export const ShareModal = (props: ShareModalProps) => {
   return (
     <div className="sb-share">
       <div className="sb-share-actions">
-        {actions.map((action) => (
-          <button
-            key={action.key}
-            type="button"
-            className="sb-share-action"
-            onClick={action.onClick}
-          >
-            <span className="sb-share-action-icon material-symbols-outlined">
-              {action.icon}
-            </span>
-            <span className="sb-share-action-text">
-              <span className="sb-share-action-title">{action.title}</span>
-              <span className="sb-share-action-subtitle">
-                {action.subtitle}
-              </span>
-            </span>
-            <span className="sb-share-action-chevron material-symbols-outlined rtl-mirror">
-              chevron_right
-            </span>
-          </button>
-        ))}
+        {primaryActions.map(renderAction)}
+        {embedAction && !isMobile && renderAction(embedAction)}
       </div>
       {props.session ? (
         <SessionQRCode
@@ -314,6 +320,22 @@ export const ShareModal = (props: ShareModalProps) => {
           modals={props.modals}
         />
       ) : null}
+      {embedAction && isMobile && (
+        <div className="sb-share-more">
+          <button
+            type="button"
+            className="sb-share-more-toggle"
+            aria-expanded={showMore}
+            onClick={() => setShowMore((curr) => !curr)}
+          >
+            {t("more-options", { defaultValue: "More options" })}
+            <span className="material-symbols-outlined">
+              {showMore ? "expand_less" : "expand_more"}
+            </span>
+          </button>
+          {showMore && renderAction(embedAction)}
+        </div>
+      )}
     </div>
   );
 };

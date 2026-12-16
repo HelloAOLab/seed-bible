@@ -511,7 +511,12 @@ function createState(options: StateOptions = {}) {
       deletePlaylist: vi.fn(async () => {}),
     },
     modals: { openModal, closeModal },
-    app: { toast, isMinimalEmbed: signal(false), siteName: signal("") },
+    app: {
+      toast,
+      isMinimalEmbed: signal(false),
+      isMobile: signal(false),
+      siteName: signal(""),
+    },
     annotations: {
       deleteAnnotationAndRefresh,
       loadVisibleAnnotationsForChapter: vi.fn(
@@ -1579,7 +1584,7 @@ describe("YourContentPane", () => {
 
       await act(async () => {
         Array.from(sheet.querySelectorAll<HTMLButtonElement>("button"))
-          .find((button) => button.textContent?.includes("Share a link"))!
+          .find((button) => button.textContent?.includes("Copy to clipboard"))!
           .click();
       });
 

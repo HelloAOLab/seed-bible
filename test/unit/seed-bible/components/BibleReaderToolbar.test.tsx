@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { formatV1SessionKey } from "@casual-simulation/aux-common";
 import { BibleReaderToolbar } from "@packages/seed-bible/seed-bible/components/BibleReaderToolbar/BibleReaderToolbar";
+import { ModalHost } from "@packages/seed-bible/seed-bible/components/ModalHost/ModalHost";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { BibleReadingState } from "@packages/seed-bible/seed-bible/managers/BibleReadingManager";
 import type { ChapterVerse } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
@@ -240,9 +241,8 @@ describe("BibleReaderToolbar — verse toolbar vs. fullscreen panes", () => {
       ],
     });
 
-    // Keep the tool on the sheet's first row: Highlight, Save, Note, Copy, and
-    // Share otherwise take every slot ahead of it.
-    state.tools.unregisterVerseToolbarTool("copy-verse");
+    // Keep the tool on the sheet's first row: Highlight, Save, Note, and Share
+    // otherwise take every slot ahead of it.
     state.tools.unregisterVerseToolbarTool("share-verse");
 
     const readingState = await selectFirstVerse();
@@ -1539,71 +1539,50 @@ describe("BibleReaderToolbar — verse tool actions", () => {
     // Toolbar must stay open.
     expect(container.querySelector(".sb-verse-toolbar")).not.toBeNull();
   });
-  it("clears the selection after copying successfully", async () => {
+  it("copies the selected verses with their link from the share sheet, after the selection clears", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
-
-    (window.navigator as any).clipboard = {
-      writeText,
-    };
+    (window.navigator as any).clipboard = { writeText };
 
     const { readingState } = await selectFirstVerse();
-    await renderToolbar();
+    await act(async () => {
+      render(
+        <TestHost state={state}>
+          <BibleReaderToolbar state={state} />
+          <ModalHost manager={state.modals} isMobile={state.app.isMobile} />
+        </TestHost>,
+        container
+      );
+    });
 
-    expect(readingState.selectedVerses.value).toHaveLength(1);
-
-    const copyButton = Array.from(
+    const shareButton = Array.from(
       container.querySelectorAll<HTMLButtonElement>(".sb-verse-toolbar-action")
-    ).find((button) => button.getAttribute("aria-label") === "Copy");
-
-    expect(copyButton).not.toBeUndefined();
+    ).find((button) => button.getAttribute("aria-label") === "Share");
+    expect(shareButton).not.toBeUndefined();
 
     await act(async () => {
-      copyButton!.click();
+      shareButton!.click();
       await Promise.resolve();
     });
 
-    expect(writeText).toHaveBeenCalled();
-
-    // Successful copy → selection clears.
     expect(readingState.selectedVerses.value).toHaveLength(0);
-    expect(state.app.currentToast.value?.message).toBe("Copied");
 
-    // Toolbar closes because there is no longer a selection.
-    expect(container.querySelector(".sb-verse-toolbar")).toBeNull();
-  });
-
-  it("keeps the selection and does not show a Copied toast when copy fails", async () => {
-    const writeText = vi.fn().mockRejectedValue(new Error("Clipboard failed"));
-
-    (window.navigator as any).clipboard = {
-      writeText,
-    };
-
-    const { readingState } = await selectFirstVerse();
-    await renderToolbar();
-
-    expect(readingState.selectedVerses.value).toHaveLength(1);
-
-    const copyButton = Array.from(
-      container.querySelectorAll<HTMLButtonElement>(".sb-verse-toolbar-action")
-    ).find((button) => button.getAttribute("aria-label") === "Copy");
-
-    expect(copyButton).not.toBeUndefined();
+    const copyAction = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(".sb-share-action")
+    ).find(
+      (button) =>
+        button.querySelector(".sb-share-action-title")?.textContent === "Copy"
+    );
+    expect(copyAction).not.toBeUndefined();
 
     await act(async () => {
-      copyButton!.click();
+      copyAction!.click();
+      await Promise.resolve();
     });
 
-    expect(writeText).toHaveBeenCalled();
-
-    // Copy failed, so selection must remain.
-    expect(readingState.selectedVerses.value).toHaveLength(1);
-
-    // Toolbar must remain open.
-    expect(container.querySelector(".sb-verse-toolbar")).not.toBeNull();
-
-    // There should be no Copied toast.
-    expect(state.app.currentToast.value).toBeNull();
+    expect(writeText).toHaveBeenCalledWith(
+      "Verse 1 (Genesis 1:1 AAB)\n\nhttp://localhost:3000/en/AAB/genesis/1?verse=1"
+    );
+    expect(state.app.currentToast.value?.message).toBe("Copied");
   });
 
   it("clears the verse selection after clicking Save", async () => {
@@ -2629,9 +2608,9 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
       responses: createPrivateEndpointResponses(),
     });
 
-    // The default collapsed row is highlight, save, note, and copy, with Share
-    // already in the drawer. The two extra tools stand in for extension
-    // actions that follow it there.
+    // The default collapsed row is highlight, save, note, and share, leaving
+    // the drawer empty. The two extra tools stand in for extension actions
+    // that land there.
     for (const id of ["test-extra-one", "test-extra-two"]) {
       state.tools.registerVerseToolbarTool({
         id,
@@ -2851,7 +2830,7 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
       ),
     ].map((el) => el.textContent);
 
-  it("keeps Highlight, Save, Note, and Copy on the collapsed row ahead of higher-priority extension tools", async () => {
+  it("keeps Highlight, Save, Note, and Share on the collapsed row ahead of higher-priority extension tools", async () => {
     state.tools.registerVerseToolbarTool({
       id: "compare-verses",
       priority: 250,
@@ -2859,7 +2838,7 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
       icon: () => <span className="material-symbols-outlined">compare</span>,
       onSelect: () => {},
     });
-    // Sorts before Note and Copy by priority, as Ask AI does.
+    // Sorts before Note and Share by priority, as Ask AI does.
     state.tools.registerVerseToolbarTool({
       id: "test-ask-ai",
       priority: 80,
@@ -2869,14 +2848,8 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
     });
     const handle = await renderSheet();
 
-    const collapsedRow = ["Highlight", "Save", "Note", "Copy"];
-    const drawer = [
-      "Share",
-      "Compare",
-      "Ask AI",
-      "test-extra-one",
-      "test-extra-two",
-    ];
+    const collapsedRow = ["Highlight", "Save", "Note", "Share"];
+    const drawer = ["Compare", "Ask AI", "test-extra-one", "test-extra-two"];
     expect(alwaysVisibleLabels()).toEqual(collapsedRow);
 
     // In the drawer, but clipped shut until it opens.
@@ -2893,14 +2866,10 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
     expect(pinnedLabels()).toEqual(drawer);
   });
 
-  it("starts the drawer with Share when Compare is not installed", async () => {
+  it("starts the drawer with the extension tools when Compare is not installed", async () => {
     await renderSheet();
 
-    expect(pinnedLabels()).toEqual([
-      "Share",
-      "test-extra-one",
-      "test-extra-two",
-    ]);
+    expect(pinnedLabels()).toEqual(["test-extra-one", "test-extra-two"]);
   });
 
   it("keeps the drawer's actions pinned when the note still has room below them", async () => {
@@ -3789,10 +3758,9 @@ describe("BibleReaderToolbar — mobile verse sheet drag", () => {
   it("keeps a first-row submenu inline, on the card", async () => {
     const onSelect = vi.fn();
     registerMenuTool("primary-menu", "Primary menu", 1, onSelect);
-    // Highlight, Save, Note, Copy, then Share fill the sheet ahead of any
-    // other tool whatever its priority; dropping Copy and Share frees the
-    // fourth slot for this tool.
-    state.tools.unregisterVerseToolbarTool("copy-verse");
+    // Highlight, Save, Note, then Share fill the sheet ahead of any other tool
+    // whatever its priority; dropping Share frees the fourth slot for this
+    // tool.
     state.tools.unregisterVerseToolbarTool("share-verse");
     await renderSheet();
 
@@ -4159,6 +4127,18 @@ describe("BibleReaderToolbar — mobile verse sheet annotations", () => {
     });
   }
 
+  // Highlight, Save, Note, and Share fill the collapsed row, so the drawer
+  // only shows pinned actions once a tool lands past them.
+  function registerDrawerTool() {
+    state.tools.registerVerseToolbarTool({
+      id: "test-drawer-tool",
+      priority: 500,
+      title: "Drawer tool",
+      icon: () => <span className="material-symbols-outlined">star</span>,
+      onSelect: () => {},
+    });
+  }
+
   it("opens a verse marker's note below the pinned actions instead of underneath them", async () => {
     const { readingState, chapter, firstVerse } = getFirstVerse();
     const verses = chapter.chapter.content.filter(
@@ -4186,6 +4166,7 @@ describe("BibleReaderToolbar — mobile verse sheet annotations", () => {
         data: { type: "comment", html: "<p>Target</p>" },
       },
     ]);
+    registerDrawerTool();
     await renderSheet();
 
     const scroll = trackScrollTop(overflow()!);
@@ -4253,6 +4234,7 @@ describe("BibleReaderToolbar — mobile verse sheet annotations", () => {
         data: { type: "comment", html: "<p>Target</p>" },
       },
     ]);
+    registerDrawerTool();
     await renderSheet();
 
     // The note has to already be in the document. The jump looks it up on
@@ -4361,6 +4343,7 @@ describe("BibleReaderToolbar — mobile verse sheet annotations", () => {
           data: { type: "comment", html: "<p>Target</p>" },
         },
       ]);
+      registerDrawerTool();
       await renderSheet();
 
       const pinned = container.querySelector<HTMLElement>(
@@ -6278,7 +6261,7 @@ describe("BibleReaderToolbar — compact embed", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("keeps copy and share on the verse toolbar and drops the other verse actions", async () => {
+  it("keeps share on the verse toolbar and drops the other verse actions", async () => {
     const state = await renderToolbar({
       width: MOBILE_VIEWPORT_WIDTH,
       embed: true,
@@ -6309,13 +6292,12 @@ describe("BibleReaderToolbar — compact embed", () => {
       container.querySelectorAll(".sb-verse-toolbar-action")
     ).map((button) => button.getAttribute("aria-label"));
 
-    expect(labels).toContain("Copy");
     expect(labels).toContain("Share");
     expect(labels).not.toContain("Highlight selection");
     expect(labels).not.toContain("Save");
     expect(labels).not.toContain("Note");
     expect(labels).not.toContain("Cancel");
-    // Copy and Share fit on the first row, so there is nothing the swipe
+    // Share fits on the first row, so there is nothing the swipe
     // hint could reveal.
     expect(container.querySelector(".sb-verse-toolbar-overflow")).toBeNull();
     expect(container.querySelector(".sb-verse-toolbar-swipe-hint")).toBeNull();

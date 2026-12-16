@@ -242,6 +242,7 @@ async function createPage(options: Options = {}) {
     app: {
       toast: vi.fn(),
       isMinimalEmbed: signal(false),
+      isMobile: signal(false),
       siteName: signal("Seed Bible"),
     },
     bibleData,
@@ -937,7 +938,7 @@ describe("the menu in the corner of their card", () => {
     act(() => menuItem("Share profile")!.click());
     const sheet = renderModal(state, `share-person-${ADA}`);
     const shareLink = [...sheet.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Share a link")
+      b.textContent?.includes("Copy to clipboard")
     );
     await act(async () => shareLink!.click());
 
