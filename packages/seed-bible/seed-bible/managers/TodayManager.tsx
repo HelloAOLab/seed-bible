@@ -256,6 +256,13 @@ export interface TodayManager {
   dispose: () => void;
 }
 
+/** Whether this page load was the user reloading the page. */
+function wasPageReloaded(): boolean {
+  if (typeof performance === "undefined") return false;
+  const [entry] = performance.getEntriesByType?.("navigation") ?? [];
+  return (entry as PerformanceNavigationTiming | undefined)?.type === "reload";
+}
+
 export function createTodayManager(options: {
   os: CasualOSManager;
   login: LoginManager;
@@ -414,6 +421,12 @@ export function createTodayManager(options: {
   };
 
   const communityFeed = createCommunityFeedSession(getCommunityFeed);
+
+  // A reload keeps the entry's saved state, so it would look like coming
+  // Back; it's a fresh visit, though, and starts Today at the top.
+  if (wasPageReloaded()) {
+    navigation.stampCurrentState({ todayScrollPosition: undefined });
+  }
 
   // Latched so Today's cards keep their book names while the reader is between
   // chapters — the live signals blink to null during a translation switch, and

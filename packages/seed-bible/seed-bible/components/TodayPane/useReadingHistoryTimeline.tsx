@@ -515,18 +515,24 @@ export const useReadingHistoryTimeline: UseReadingHistoryTimeline = ({
   // Wheel → horizontal scroll is shared via the injected hook.
   useHorizontalScroll(timelineRef);
 
+  // Opens on the latest day by scrolling the timeline sideways to center it.
+  // Only the timeline: `scrollIntoView` would scroll the page around it too,
+  // pulling Today to the timeline and away from wherever the reader was.
   useEffect(() => {
     const lastKey = Array.from(dayRangesMap.keys()).pop();
-    if (lastKey) {
-      const element = document.getElementById(lastKey);
-
-      if (element) {
-        element.scrollIntoView({
-          behavior: "smooth", // smooth scrolling animation
-          block: "center", // scroll so it's centered in the viewport
-        });
-      }
-    }
+    const timeline = timelineRef.current;
+    const element = lastKey ? document.getElementById(lastKey) : null;
+    if (!timeline || !element) return;
+    const offset =
+      element.getBoundingClientRect().left -
+      timeline.getBoundingClientRect().left;
+    timeline.scrollTo({
+      left:
+        timeline.scrollLeft +
+        offset -
+        (timeline.clientWidth - element.offsetWidth) / 2,
+      behavior: "smooth",
+    });
   }, []);
 
   return { itemsData, timelineRef, footer };

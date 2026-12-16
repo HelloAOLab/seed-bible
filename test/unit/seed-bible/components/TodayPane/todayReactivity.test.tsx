@@ -71,7 +71,7 @@ function renderCounts(body: () => void): Map<string, number> {
 describe("Today screen reactivity", () => {
   let container: HTMLDivElement;
   let originalResizeObserver: unknown;
-  let originalScrollIntoView: unknown;
+  let originalScrollTo: unknown;
 
   // One signal per input the screen takes.
   let readingHistory: Signal<ReadingHistoryState>;
@@ -91,9 +91,9 @@ describe("Today screen reactivity", () => {
     ).ResizeObserver;
     (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver =
       MockResizeObserver;
-    // jsdom has no scrollIntoView, which the timeline calls on mount.
-    originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    // jsdom has no scrollTo, which the timeline calls on mount.
+    originalScrollTo = HTMLElement.prototype.scrollTo;
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", {
       configurable: true,
       value: () => {},
     });
@@ -113,9 +113,9 @@ describe("Today screen reactivity", () => {
     container.remove();
     (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver =
       originalResizeObserver;
-    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    Object.defineProperty(HTMLElement.prototype, "scrollTo", {
       configurable: true,
-      value: originalScrollIntoView,
+      value: originalScrollTo,
     });
     vi.clearAllMocks();
   });

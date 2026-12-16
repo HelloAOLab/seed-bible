@@ -23,6 +23,40 @@ import {
   makeUrl,
 } from "./testUtils/mockBibleApiData";
 
+describe("Today's scroll position", () => {
+  // jsdom has no navigation timing, so each test says how the page loaded.
+  const pageLoad = (type: NavigationTimingType) =>
+    Object.defineProperty(performance, "getEntriesByType", {
+      configurable: true,
+      value: () => [{ type } as PerformanceNavigationTiming],
+    });
+
+  beforeEach(() => {
+    window.history.replaceState({ todayScrollPosition: 640 }, "", "/en/today");
+  });
+
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+    Reflect.deleteProperty(performance, "getEntriesByType");
+  });
+
+  it("is where the user left it when they come back to the entry", async () => {
+    pageLoad("back_forward");
+    // Left as the entry is, saved state and all.
+    const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+
+    expect(state.today.returnScrollPosition()).toBe(640);
+  });
+
+  it("starts at the top after a reload", async () => {
+    pageLoad("reload");
+    // Left as the entry is, saved state and all.
+    const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+
+    expect(state.today.returnScrollPosition()).toBeUndefined();
+  });
+});
+
 describe("Today pane wiring", () => {
   const paneIsOpen = (
     state: Awaited<ReturnType<typeof createTestSeedBibleState>>
