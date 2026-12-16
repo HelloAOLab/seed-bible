@@ -11,6 +11,11 @@ import {
 } from "../testUtils/createTestSeedBibleState";
 import { clearReadingHistoryDocs } from "@packages/seed-bible/seed-bible/managers/ReadingHistoryManager";
 import { act } from "preact/test-utils";
+import {
+  restoreViewport,
+  SIDEWAYS_PHONE,
+  stubViewport,
+} from "../testUtils/stubViewport";
 import { formatV1SessionKey } from "@casual-simulation/aux-common";
 import type { SharedDocument } from "@casual-simulation/aux-common/documents/SharedDocument";
 import { fakeSharedPermissions, ME } from "../testUtils/fakeSharedPermissions";
@@ -185,6 +190,27 @@ describe("Today pane wiring", () => {
       expect(
         selectedTab(state).readingState.discoverContentPanelInline.value
       ).toBe(false);
+    });
+
+    it("opens full-screen Discover on a phone, even with the compact panel turned on", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      stubViewport(SIDEWAYS_PHONE);
+      try {
+        const state = await createTestSeedBibleState();
+        act(() => state.app.applyViewport());
+        setDiscoverSettings(state, true);
+
+        openTodayAnnotationThread(state, state.today, reply);
+
+        expect(state.discover.view.value).toBe("discover");
+        expect(state.discover.scrollToVerse.value).toMatchObject({
+          bookId: "EXO",
+          chapterNumber: 2,
+          verseNumber: 3,
+        });
+      } finally {
+        restoreViewport();
+      }
     });
 
     it("leaves a note being written open in the Discover pane, so it isn't lost", async () => {
