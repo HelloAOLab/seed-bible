@@ -32,8 +32,8 @@ const MAX_CLAIMS_PER_HOUR = 10;
 /** Wrong codes a claim takes before it ends. */
 const MAX_CODE_ATTEMPTS = 5;
 
-/** The longest a claim waits for its code, even if CasualOS's request lasts longer. */
-const CLAIM_LIFETIME_MS = 30 * 60 * 1000;
+/** How long a claim waits for its code, even if CasualOS's request lasts longer. */
+const CLAIM_LIFETIME_MS = 5 * 60 * 1000;
 
 const HOUR_MS = 60 * 60 * 1000;
 
