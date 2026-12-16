@@ -4447,21 +4447,6 @@ export function BibleReader(props: BibleReaderProps) {
     );
   };
 
-  // A playing step's own page isn't a chapter, so nothing is featured on it.
-  const featuredResults = readingState.featuredContent.value;
-  const featuredContent =
-    state &&
-    !isMinimalEmbed &&
-    !stepPage &&
-    !comparePage &&
-    featuredResults.length > 0 ? (
-      <FeaturedContent
-        results={featuredResults}
-        from={state.customizations.activeCustomization.value?.name}
-        className={isCompactReader ? "sb-featured-content--compact" : undefined}
-      />
-    ) : null;
-
   const renderMainContent = () =>
     comparePage ? (
       <>
@@ -4742,6 +4727,24 @@ export function BibleReader(props: BibleReaderProps) {
       : state.tabs.selectedTabId.value === currentSlot.tab.id;
   })();
   const inlineVideo = inlineVideoHere ? playingInlineVideo : null;
+  // A playing step's own page isn't a chapter, so nothing is featured on it.
+  // While a video plays in this reader the featured content steps aside, so
+  // the player and the text have the reader's attention.
+  const featuredResults = readingState.featuredContent.value;
+  const featuredContent =
+    state &&
+    !isMinimalEmbed &&
+    !stepPage &&
+    !comparePage &&
+    !inlineVideo &&
+    featuredResults.length > 0 ? (
+      <FeaturedContent
+        results={featuredResults}
+        from={state.customizations.activeCustomization.value?.name}
+        className={isCompactReader ? "sb-featured-content--compact" : undefined}
+      />
+    ) : null;
+
   const inlineVideoPanel =
     state && inlineVideo ? (
       <InlineVideoPanel

@@ -4107,6 +4107,23 @@ describe("BibleReader", () => {
     );
   });
 
+  it("hides featured content while a video plays inline, and brings it back when the video closes", () => {
+    for (const compact of [false, true]) {
+      const { section, item, discover } = renderReaderWithFeaturedContent({
+        compact,
+        featured: (discover) => [featuredVideo(discover)],
+      });
+
+      act(() => item("The Good Shepherd")!.click());
+      expect(container.querySelector(".sb-inline-video")).not.toBeNull();
+      expect(section()).toBeNull();
+
+      act(() => discover.closeInlineVideo());
+      expect(section()).not.toBeNull();
+      act(() => render(null, container));
+    }
+  });
+
   it("shows nothing above the heading when nothing is featured, and updates when the chapter's featured content arrives", () => {
     const { section, featured, discover } = renderReaderWithFeaturedContent({
       compact: false,

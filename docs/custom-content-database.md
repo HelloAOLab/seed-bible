@@ -776,7 +776,7 @@ The owner can **feature** any item, playlist or reading plan: the item's _Featur
 
 - **Stored** as `featured: true` on the item (§4.4), and on a library playlist or a reading plan's metadata beside its `passages`. Publishing copies it into each chapter entry, so it changes nothing about when an item is shown: it has to be published, have passages, and pass the reader's language and translation filters, as any other entry does.
 - **Read through Discover.** The provider puts `featured: true` on the result. `BibleReadingState.featuredContent` holds the current chapter's featured results, and `discoveredContent` leaves them out. A shared session that hides discovered content hides these too.
-- **Opens like any Discover result**: a video plays in the reader's inline player beside the text (above it on an upright phone), a playlist or reading plan opens its page, and other links open in a pop-up.
+- **Opens like any Discover result**: a video plays in the reader's inline player beside the text (above it on an upright phone), a playlist or reading plan opens its page, and other links open in a pop-up. While a video plays in that reader, the featured content is hidden, and it comes back when the player closes.
 - The MCP server's `addContent` and `updateContent` take `featured` for items.
 
 ### 6.4 Freshness
