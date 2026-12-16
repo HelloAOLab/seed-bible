@@ -144,7 +144,10 @@ export function getExtensionSettingDefault(
 /** PostHog event/person property holding the `recordName.id` locator of the customization the viewer arrived through. */
 export const POSTHOG_CUSTOMIZATION_PROPERTY = "customization_id";
 
-function buildCustomizationLocator(recordName: string, id: string): string {
+export function buildCustomizationLocator(
+  recordName: string,
+  id: string
+): string {
   return `${recordName}.${id}`;
 }
 
@@ -165,7 +168,7 @@ const movedCustomizationSchema = z.object({
 });
 
 /** Where a customization was found, so its edits are saved back there. */
-function customizationRecordName(
+export function customizationRecordName(
   customization: Pick<SeedBibleCustomization, "studioId">,
   ownerId: string
 ): string {

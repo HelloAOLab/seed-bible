@@ -6,8 +6,10 @@ import {
   countSessionPeople,
   GROUP_MOVE_GRACE_MS,
   createSessionsManager,
+  getSessionUrl,
   getUserAnimalVisual,
   isConnectedUserHost,
+  largeGroupSessionOptions,
   resolveViewingAreaVisibility,
   sharedAudioClockNow,
   type BibleReadingSession,
@@ -561,7 +563,110 @@ describe("SessionsManager", () => {
       verseSelectionEffectVisibility: "hosts-only",
       followMode: "everyone",
       viewingAreaVisibility: "auto",
+      title: null,
+      streamUrl: null,
+      customization: null,
     });
+  });
+
+  it("createSession(position, largeGroupSessionOptions()) leaves navigating, highlighting and viewing areas to the host, with joiners following them", async () => {
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+
+    const session = await manager.createSession(undefined, {
+      ...largeGroupSessionOptions(),
+      title: "Sunday service",
+      streamUrl: "https://youtube.com/live/abc",
+      customization: "studio-1.brand-1",
+    });
+
+    expect(session.options.value).toEqual({
+      allowedNavigators: ["test-config-bot-id"],
+      allowedDecorators: ["test-config-bot-id"],
+      hostUserId: "test-config-bot-id",
+      highlightDurationSeconds: 16,
+      endedAt: null,
+      shareTranslation: false,
+      coHostUserIds: [],
+      verseSelectionEffectVisibility: "hosts-only",
+      followMode: "auto-host",
+      viewingAreaVisibility: "hosts-only",
+      title: "Sunday service",
+      streamUrl: "https://youtube.com/live/abc",
+      customization: "studio-1.brand-1",
+    });
+    // Written to the shared document, so everyone who joins gets them too.
+    expect(mockOptionsMap.set).toHaveBeenCalledWith("allowedDecorators", [
+      "test-config-bot-id",
+    ]);
+    expect(mockOptionsMap.set).toHaveBeenCalledWith("followMode", "auto-host");
+    expect(mockOptionsMap.set).toHaveBeenCalledWith(
+      "viewingAreaVisibility",
+      "hosts-only"
+    );
+    expect(mockOptionsMap.set).toHaveBeenCalledWith("title", "Sunday service");
+    expect(mockOptionsMap.set).toHaveBeenCalledWith(
+      "streamUrl",
+      "https://youtube.com/live/abc"
+    );
+  });
+
+  it("getSessionUrl() keeps the session's Custom Branding on the join link", async () => {
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+
+    const branded = await manager.createSession(undefined, {
+      customization: "studio-1.brand-1",
+    });
+    const url = getSessionUrl(branded);
+    expect(url.searchParams.get("sessionId")).toBe(branded.id);
+    expect(url.searchParams.get("customization")).toBe("studio-1.brand-1");
+  });
+
+  it("getSessionUrl() adds no Custom Branding to a session started without one", async () => {
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+
+    const plain = await manager.createSession();
+    expect(getSessionUrl(plain).searchParams.has("customization")).toBe(false);
+  });
+
+  it("updateOptions() changes the session's title and stream link for everyone", async () => {
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+    const session = await manager.createSession(undefined, {
+      title: "Morning",
+    });
+
+    session.updateOptions({ title: "Evening", streamUrl: null });
+
+    expect(mockOptionsMap.set).toHaveBeenCalledWith("title", "Evening");
+    expect(session.options.value.title).toBe("Evening");
+    expect(session.options.value.streamUrl).toBeNull();
   });
 
   it("createSession(startPosition) builds the session's reader at that position", async () => {
@@ -772,6 +877,9 @@ describe("SessionsManager", () => {
       verseSelectionEffectVisibility: "hosts-only",
       followMode: "everyone",
       viewingAreaVisibility: "auto",
+      title: null,
+      streamUrl: null,
+      customization: null,
     });
   });
 
@@ -809,6 +917,9 @@ describe("SessionsManager", () => {
       verseSelectionEffectVisibility: "hosts-only",
       followMode: "everyone",
       viewingAreaVisibility: "auto",
+      title: null,
+      streamUrl: null,
+      customization: null,
     });
     expect(mockOptionsMap.set).not.toHaveBeenCalled();
   });
@@ -852,6 +963,9 @@ describe("SessionsManager", () => {
       verseSelectionEffectVisibility: "everyone",
       followMode: "everyone",
       viewingAreaVisibility: "auto",
+      title: null,
+      streamUrl: null,
+      customization: null,
     });
   });
   it("updateOptions(newOptions) updates verse selection effect visibility", async () => {
@@ -1182,6 +1296,9 @@ describe("SessionsManager", () => {
       verseSelectionEffectVisibility: "hosts-only",
       followMode: "everyone",
       viewingAreaVisibility: "auto",
+      title: null,
+      streamUrl: null,
+      customization: null,
     });
   });
 

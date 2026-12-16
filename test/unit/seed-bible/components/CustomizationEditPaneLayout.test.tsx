@@ -3,6 +3,7 @@ import { act } from "preact/test-utils";
 import {
   CustomizationEditPane,
   CustomizationEditPaneActions,
+  CustomizationEditPaneLeading,
 } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationEditPane";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
@@ -116,6 +117,28 @@ describe("CustomizationEditPane layout", () => {
       expect(container.querySelector(".sb-cz-theme-card")).not.toBeNull();
     });
 
+    it("keeps Live current while a new live session is set up, and goes back to Live from it", () => {
+      renderEditor({ isMobile: false });
+
+      act(() => state.showCustomizationEditorSection("live-setup"));
+
+      expect(heading()).toBe("New live session");
+      expect(
+        sectionList()?.querySelector('[aria-current="page"]')?.textContent
+      ).toContain("Live");
+      expect(container.textContent).toContain("Stream link");
+
+      const header = document.createElement("div");
+      document.body.appendChild(header);
+      act(() => {
+        render(<CustomizationEditPaneLeading state={state} />, header);
+      });
+      click(header.querySelector("button"));
+      expect(state.customizationEditorSection.value).toBe("live");
+      render(null, header);
+      header.remove();
+    });
+
     it("keeps the theme list's entry current while a theme is open, with the preview beside it", () => {
       renderEditor({ isMobile: false });
       click(
@@ -215,6 +238,7 @@ describe("CustomizationEditPane layout", () => {
         "Extensions",
         "Content library",
         "People",
+        "Live",
         "Analytics",
       ]);
       expect(rows[1]!.querySelector(".sb-cz-row-hint")?.textContent).toBe(

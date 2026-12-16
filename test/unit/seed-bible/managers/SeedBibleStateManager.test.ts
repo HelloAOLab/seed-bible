@@ -651,10 +651,111 @@ describe("createSeedBibleState", () => {
 
     await state.app.createSharedSession();
 
-    expect(mockSessionsManager.createSession).toHaveBeenCalledWith({
-      initialTranslationId: "AAB",
-      initialBookId: "EXO",
-      initialChapterNumber: 2,
+    expect(mockSessionsManager.createSession).toHaveBeenCalledWith(
+      {
+        initialTranslationId: "AAB",
+        initialBookId: "EXO",
+        initialChapterNumber: 2,
+      },
+      undefined
+    );
+  });
+
+  describe("startBrandingLiveSession()", () => {
+    const BRANDING = {
+      id: "brand-1",
+      studioId: "studio-1",
+    } as SeedBibleCustomization;
+
+    it("starts a session for a large group led by this user, with the branding on its join link, and lists it for the branding's members", async () => {
+      const state = await createState();
+      const session = createMockSharedSession("session-live");
+      mockSessionsManager.createSession.mockResolvedValue(session);
+      const recordData = vi
+        .spyOn(state.os, "recordData")
+        .mockResolvedValue({ success: true } as never);
+
+      const result = await state.app.startBrandingLiveSession(BRANDING, {
+        title: "Sunday service",
+        streamUrl: "https://youtube.com/live/abc",
+      });
+
+      expect(result).toBe(session);
+      expect(state.tabs.tabs.value.at(-1)?.sharedSession).toBe(session);
+      expect(mockSessionsManager.createSession).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          onlyHostDecorates: true,
+          followMode: "auto-host",
+          viewingAreaVisibility: "hosts-only",
+          verseSelectionEffectVisibility: "hosts-only",
+          title: "Sunday service",
+          streamUrl: "https://youtube.com/live/abc",
+          customization: "studio-1.brand-1",
+        })
+      );
+      expect(recordData).toHaveBeenCalledWith(
+        "studio-1",
+        "liveSession/brand-1/session-live",
+        expect.objectContaining({
+          sessionId: "session-live",
+          customizationId: "brand-1",
+          title: "Sunday service",
+          streamUrl: "https://youtube.com/live/abc",
+          endedAt: null,
+        }),
+        { marker: "private" }
+      );
+    });
+
+    it("marks the listed session ended once the session ends", async () => {
+      const state = await createState();
+      const session = createMockSharedSession("session-live");
+      mockSessionsManager.createSession.mockResolvedValue(session);
+      const recordData = vi
+        .spyOn(state.os, "recordData")
+        .mockResolvedValue({ success: true } as never);
+      await state.app.startBrandingLiveSession(BRANDING, {
+        title: "Sunday service",
+        streamUrl: null,
+      });
+      recordData.mockClear();
+
+      session.options.value = { ...session.options.value, endedAt: 1234 };
+      await waitFor(() => recordData.mock.calls.length > 0);
+
+      expect(recordData).toHaveBeenCalledTimes(1);
+      expect(recordData).toHaveBeenCalledWith(
+        "studio-1",
+        "liveSession/brand-1/session-live",
+        expect.objectContaining({ endedAt: 1234 }),
+        { marker: "private" }
+      );
+    });
+
+    it("keeps the session going, and says members won't see it, when it can't be listed", async () => {
+      const state = await createState();
+      const toasts = recordShownToasts(state);
+      const session = createMockSharedSession("session-live");
+      mockSessionsManager.createSession.mockResolvedValue(session);
+      vi.spyOn(state.os, "recordData").mockResolvedValue({
+        success: false,
+        errorCode: "not_authorized",
+        errorMessage: "Not authorized",
+      } as never);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+      const result = await state.app.startBrandingLiveSession(BRANDING, {
+        title: "Sunday service",
+        streamUrl: null,
+      });
+
+      expect(result).toBe(session);
+      expect(state.tabs.tabs.value.at(-1)?.sharedSession).toBe(session);
+      await waitFor(() => toasts.length > 0);
+      expect(toasts[0]).toBe(
+        "Your session started, but other members won't see it in the Live list"
+      );
     });
   });
 

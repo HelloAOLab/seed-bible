@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
+import { signal } from "@preact/signals";
 import {
   getSessionUrl,
   type BibleReadingSession,
 } from "@packages/seed-bible/seed-bible/managers/SessionsManager";
 import { injectNativeAppConfig } from "../testUtils/nativeAppConfig";
 
-const session = { id: "session-1" } as BibleReadingSession;
+const session = {
+  id: "session-1",
+  options: signal({ customization: null }),
+} as unknown as BibleReadingSession;
 
 describe("getSessionUrl", () => {
   afterEach(() => {

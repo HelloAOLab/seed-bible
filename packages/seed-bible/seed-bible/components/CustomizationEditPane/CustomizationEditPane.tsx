@@ -12,7 +12,16 @@ import type { ComponentChildren } from "preact";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import type { ModalManager } from "../../managers/ModalManager";
 import type { PaneOpenOptions } from "../../managers/PanesManager";
-import type { CustomizationEditorSection } from "./customizationEditorSections";
+import {
+  customizationEditorListSection,
+  type CustomizationEditorSection,
+  type CustomizationEditorSubsection,
+} from "./customizationEditorSections";
+import {
+  CustomizationLiveSetupView,
+  CustomizationLiveView,
+  type LeaveEditorFor,
+} from "./CustomizationLiveView";
 import {
   SectionNavDivider,
   SectionNavItem,
@@ -367,7 +376,7 @@ export function CustomizationEditPaneIcon() {
 
 /** The sections in the editor's list, in order, with their icons. */
 const SECTION_LIST: {
-  section: Exclude<CustomizationEditorSection, "theme">;
+  section: Exclude<CustomizationEditorSection, CustomizationEditorSubsection>;
   icon: string;
 }[] = [
   { section: "general", icon: "tune" },
@@ -377,6 +386,7 @@ const SECTION_LIST: {
   { section: "extensions", icon: "extension" },
   { section: "content", icon: "video_library" },
   { section: "people", icon: "group" },
+  { section: "live", icon: "podcasts" },
   { section: "analytics", icon: "bar_chart" },
 ];
 
@@ -399,6 +409,12 @@ function sectionLabel(
       return t("custom-content-library", { defaultValue: "Content library" });
     case "people":
       return t("customization-people", { defaultValue: "People" });
+    case "live":
+      return t("customization-live", { defaultValue: "Live" });
+    case "live-setup":
+      return t("customization-live-setup", {
+        defaultValue: "New live session",
+      });
     case "analytics":
       return t("customization-analytics", { defaultValue: "Analytics" });
   }
@@ -522,8 +538,11 @@ export function CustomizationEditPaneLeading(props: { state: SeedBibleState }) {
   const backOut = state.customizationEditorBack.value;
 
   let onBack: (() => void) | null = null;
-  if (section === "theme") {
-    onBack = () => state.showCustomizationEditorSection("themes");
+  if (section === "theme" || section === "live-setup") {
+    onBack = () =>
+      state.showCustomizationEditorSection(
+        customizationEditorListSection(section)
+      );
   } else if (state.app.isMobile.value && section !== null) {
     onBack = () => state.showCustomizationEditorSection(null);
   } else if (backOut) {
@@ -708,6 +727,23 @@ function whenEditsSettled(state: SeedBibleState, leave: () => void): void {
 }
 
 /**
+ * Runs `run` once the draft's edits are settled, and closes the editor if it
+ * resolves true, so whatever it opened shows.
+ */
+function leaveEditorFor(
+  state: SeedBibleState,
+  run: Parameters<LeaveEditorFor>[0]
+): void {
+  whenEditsSettled(state, () => {
+    void run().then((done) => {
+      if (done) {
+        closeCustomizationEditor(state);
+      }
+    });
+  });
+}
+
+/**
  * The full-screen pane the editor opens in. The state manager opens it
  * while `customizationEditorId` is set, and clears that when it closes.
  */
@@ -833,8 +869,8 @@ export function CustomizationEditPane(props: { state: SeedBibleState }) {
               icon={item.icon}
               label={sectionLabel(t, item.section)}
               selected={
-                item.section === section ||
-                (item.section === "themes" && section === "theme")
+                section !== null &&
+                item.section === customizationEditorListSection(section)
               }
               onClick={() => state.showCustomizationEditorSection(item.section)}
             />
@@ -909,6 +945,20 @@ function CustomizationSectionView(props: {
       );
     case "people":
       return <CustomizationPeopleView state={state} />;
+    case "live":
+      return (
+        <CustomizationLiveView
+          state={state}
+          leaveEditorFor={(run) => leaveEditorFor(state, run)}
+        />
+      );
+    case "live-setup":
+      return (
+        <CustomizationLiveSetupView
+          state={state}
+          leaveEditorFor={(run) => leaveEditorFor(state, run)}
+        />
+      );
     case "analytics":
       return <CustomizationAnalyticsView state={state} />;
   }
@@ -969,6 +1019,9 @@ function CustomizationSectionList(props: {
       : t("customization-people-row-hint-private", {
           defaultValue: "Only you can edit this",
         }),
+    live: t("customization-live-row-hint", {
+      defaultValue: "Lead a group in a shared session",
+    }),
     analytics: t("customization-analytics-row-hint", {
       defaultValue: "Page views, visitors and time spent",
     }),

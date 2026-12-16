@@ -184,14 +184,22 @@ import {
 } from "../managers/CustomContentManager";
 import { createContentImportClient } from "../managers/customContent/importClient";
 import {
+  buildCustomizationLocator,
   createCustomizationsManager,
+  customizationRecordName,
   CUSTOMIZATION_FONT_FIELDS,
   CUSTOMIZATION_FONT_PRESETS,
 } from "../managers/CustomizationsManager";
 import type {
   CustomizationsManager,
   InitialCustomizationSeed,
+  SeedBibleCustomization,
 } from "../managers/CustomizationsManager";
+import {
+  createBrandingLiveSessionsManager,
+  type BrandingLiveSession,
+  type BrandingLiveSessionsManager,
+} from "../managers/BrandingLiveSessionsManager";
 import { createCustomizationVariantSelectionsManager } from "../managers/CustomizationVariantSelectionsManager";
 import { createCustomizationExtensionPreferencesManager } from "../managers/CustomizationExtensionPreferencesManager";
 import {
@@ -253,7 +261,9 @@ import {
 import {
   createSessionsManager,
   isConnectedUserHost,
+  largeGroupSessionOptions,
   type BibleReadingSession,
+  type NewSessionOptions,
   type SessionsManager,
   type SessionStartPosition,
 } from "../managers/SessionsManager";
@@ -523,6 +533,15 @@ export interface AppState {
   createSharedSession: () => Promise<BibleReadingSession>;
   /** Joins an existing shared session and opens it in a new tab. */
   joinSharedSession: (id: string) => Promise<BibleReadingSession>;
+  /**
+   * Starts a shared session for a Custom Branding, set up for a large group
+   * led by this user, opens it in a new tab, and lists it in the branding's
+   * live sessions for its other members.
+   */
+  startBrandingLiveSession: (
+    customization: SeedBibleCustomization,
+    details: { title: string; streamUrl: string | null }
+  ) => Promise<BibleReadingSession>;
   /** True while one or more shared sessions are being joined. */
   isJoiningSession: ReadonlySignal<boolean>;
 
@@ -660,6 +679,8 @@ export interface SeedBibleState {
   };
   /** Saved, named "look and feel" color profiles the user can create/activate. */
   customizations: CustomizationsManager;
+  /** The shared sessions members have started for their Custom Brandings. */
+  brandingLiveSessions: BrandingLiveSessionsManager;
   /** Sidebar/settings visibility manager. */
   sidebar: SidebarManager;
   /** Reader tab lifecycle manager. */
@@ -1171,6 +1192,7 @@ export function createSeedBibleState(
     options.initialCustomizationSeed,
     options.revalidateInitialCustomizationSeed
   );
+  const brandingLiveSessions = createBrandingLiveSessionsManager(os, login);
   // The active Customization's chosen default translation, if any — see
   // `createTabs`'s `activeCustomizationDefaultTranslationId` parameter for how
   // it overrides Seed Bible's per-language default the same way
@@ -3828,7 +3850,11 @@ export function createSeedBibleState(
     }
   });
 
-  const handleCreateSharedSession = async () => {
+  const handleCreateSharedSession = () => createSharedSessionWith();
+
+  const createSharedSessionWith = async (
+    sessionOptions?: NewSessionOptions
+  ) => {
     closeSidebarAndSettings();
     // Start the session where the user is reading, not at the default book,
     // and carry on with the playlist they're playing, from the same step.
@@ -3837,7 +3863,8 @@ export function createSeedBibleState(
     const session = await sessions.createSession(
       activeReadingState
         ? getSessionStartPosition(activeReadingState)
-        : undefined
+        : undefined,
+      sessionOptions
     );
     captureEvent("create_session", {
       sessionId: session.id,
@@ -3853,6 +3880,64 @@ export function createSeedBibleState(
     if (carriedPlayback) {
       playlists.carryPlaybackToActiveTab(carriedPlayback);
     }
+    return session;
+  };
+
+  const startBrandingLiveSession = async (
+    customization: SeedBibleCustomization,
+    details: { title: string; streamUrl: string | null }
+  ) => {
+    const userId = login.userId.peek();
+    const locator = buildCustomizationLocator(
+      customizationRecordName(customization, userId ?? ""),
+      customization.id
+    );
+    const session = await createSharedSessionWith({
+      ...largeGroupSessionOptions(),
+      title: details.title,
+      streamUrl: details.streamUrl,
+      customization: locator,
+    });
+    const entry: BrandingLiveSession = {
+      sessionId: session.id,
+      customizationId: customization.id,
+      title: details.title,
+      streamUrl: details.streamUrl,
+      startedAt: Date.now(),
+      startedBy: userId ?? os.connectionId,
+      startedByName: login.profile.peek()?.name || null,
+      endedAt: null,
+    };
+    try {
+      await brandingLiveSessions.save(customization, entry);
+    } catch (error) {
+      console.error("Failed to list the live session:", error);
+      const { t } = i18n;
+      toast(
+        t("customization-live-list-failed", {
+          defaultValue:
+            "Your session started, but other members won't see it in the Live list",
+        })
+      );
+      return session;
+    }
+    // Ending the session takes it off the branding's live list. Watched
+    // here, on the starter's device, since other people in the session may
+    // not be members of the branding and can't change its list.
+    let ended = false;
+    const stopWatching = effect(() => {
+      const endedAt = session.options.value.endedAt;
+      if (ended || endedAt === null) {
+        return;
+      }
+      ended = true;
+      queueMicrotask(() => stopWatching());
+      brandingLiveSessions
+        .save(customization, { ...entry, endedAt })
+        .catch((error) => {
+          console.error("Failed to mark the live session ended:", error);
+        });
+    });
     return session;
   };
 
@@ -4652,6 +4737,7 @@ export function createSeedBibleState(
       googleFontFamiliesToLoad,
     },
     customizations,
+    brandingLiveSessions,
     sidebar,
     tabs,
     tabsLayout,
@@ -4753,6 +4839,7 @@ export function createSeedBibleState(
     app: {
       createSharedSession: handleCreateSharedSession,
       joinSharedSession: handleJoinSharedSession,
+      startBrandingLiveSession,
       isJoiningSession,
       panelsEnabled,
       selectedTab,

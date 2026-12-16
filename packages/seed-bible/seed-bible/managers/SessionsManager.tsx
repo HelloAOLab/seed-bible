@@ -278,6 +278,15 @@ export interface SessionOptions {
    * their own screen. They cannot widen a hosts-only session.
    */
   viewingAreaVisibility: ViewingAreaVisibility;
+  /** A name the host gave the session, shown to everyone in it. */
+  title: string | null;
+  /** A link to a livestream that goes with the session, e.g. a YouTube live. */
+  streamUrl: string | null;
+  /**
+   * The `recordName.id` locator of the Custom Branding the session was
+   * started for. Join links carry it so joiners see that branding.
+   */
+  customization: string | null;
 }
 
 /**
@@ -763,7 +772,36 @@ const DEFAULT_SESSION_OPTIONS: SessionOptions = {
   verseSelectionEffectVisibility: "hosts-only",
   followMode: DEFAULT_FOLLOW_MODE,
   viewingAreaVisibility: "auto",
+  title: null,
+  streamUrl: null,
+  customization: null,
 };
+
+/**
+ * Settings a new session can start with. The creator is always the host and
+ * the only one who can navigate, so those aren't among them.
+ */
+export type NewSessionOptions = Partial<
+  Omit<SessionOptions, "hostUserId" | "allowedNavigators" | "allowedDecorators">
+> & {
+  /** Only the host and co-hosts can highlight. */
+  onlyHostDecorates?: boolean;
+};
+
+/**
+ * Settings for a large group led by one host: only hosts move the group,
+ * highlight, show their viewing area and lead the audio (audio is always
+ * host-led), and everyone follows the host when they join.
+ */
+export function largeGroupSessionOptions(): NewSessionOptions {
+  return {
+    onlyHostDecorates: true,
+    verseSelectionEffectVisibility: "hosts-only",
+    followMode: "auto-host",
+    viewingAreaVisibility: "hosts-only",
+    shareTranslation: false,
+  };
+}
 
 function parseViewingAreaVisibility(value: unknown): ViewingAreaVisibility {
   return value === "auto" || value === "everyone" || value === "hosts-only"
@@ -845,6 +883,9 @@ function getSessionOptionsFromMap(
         : DEFAULT_SESSION_OPTIONS.shareTranslation,
     coHostUserIds: toStringArrayOrNull(optionsMap.get("coHostUserIds")) ?? [],
     followMode: parseFollowMode(optionsMap.get("followMode")),
+    title: toStringOrNull(optionsMap.get("title")),
+    streamUrl: toStringOrNull(optionsMap.get("streamUrl")),
+    customization: toStringOrNull(optionsMap.get("customization")),
   };
 }
 
@@ -878,7 +919,10 @@ function sessionOptionsMatch(
     left.endedAt === right.endedAt &&
     left.shareTranslation === right.shareTranslation &&
     stringArraysMatch(left.coHostUserIds, right.coHostUserIds) &&
-    left.followMode === right.followMode
+    left.followMode === right.followMode &&
+    left.title === right.title &&
+    left.streamUrl === right.streamUrl &&
+    left.customization === right.customization
   );
 }
 
@@ -1282,6 +1326,10 @@ export function getSessionUrl(session: BibleReadingSession): URL {
   if (pattern) {
     url.searchParams.set("pattern", pattern);
   }
+  const customization = session.options.peek().customization;
+  if (customization) {
+    url.searchParams.set("customization", customization);
+  }
   return toShareableUrl(url);
 }
 
@@ -1454,6 +1502,17 @@ async function createBibleReadingSession(
           "viewingAreaVisibility",
           defaultOptions.viewingAreaVisibility
         );
+      }
+      if (optionsMap.get("verseSelectionEffectVisibility") === undefined) {
+        optionsMap.set(
+          "verseSelectionEffectVisibility",
+          defaultOptions.verseSelectionEffectVisibility
+        );
+      }
+      for (const key of ["title", "streamUrl", "customization"] as const) {
+        if (optionsMap.get(key) === undefined && defaultOptions[key]) {
+          optionsMap.set(key, defaultOptions[key]);
+        }
       }
     });
   }
@@ -3112,6 +3171,18 @@ async function createBibleReadingSession(
         typeof newOptions.followMode === "undefined"
           ? currentOptions.followMode
           : newOptions.followMode,
+      title:
+        typeof newOptions.title === "undefined"
+          ? currentOptions.title
+          : newOptions.title,
+      streamUrl:
+        typeof newOptions.streamUrl === "undefined"
+          ? currentOptions.streamUrl
+          : newOptions.streamUrl,
+      customization:
+        typeof newOptions.customization === "undefined"
+          ? currentOptions.customization
+          : newOptions.customization,
     };
 
     if (sessionOptionsMatch(currentOptions, nextOptions)) {
@@ -3188,6 +3259,12 @@ async function createBibleReadingSession(
 
       if (currentOptions.followMode !== nextOptions.followMode) {
         optionsMap.set("followMode", nextOptions.followMode);
+      }
+
+      for (const key of ["title", "streamUrl", "customization"] as const) {
+        if (currentOptions[key] !== nextOptions[key]) {
+          optionsMap.set(key, nextOptions[key]);
+        }
       }
     });
 
@@ -3696,9 +3773,11 @@ export interface SessionsManager {
    * @param startPosition Where the session should open. Defaults to the
    * reading state's own default position (the first book of the default
    * translation) when omitted.
+   * @param options Settings to start with in place of the defaults.
    */
   createSession: (
-    startPosition?: SessionStartPosition
+    startPosition?: SessionStartPosition,
+    options?: NewSessionOptions
   ) => Promise<BibleReadingSession>;
   /**
    * Joins an existing session.
@@ -3728,7 +3807,11 @@ export function createSessionsManager(
   // session is open (see `createBibleReadingSession`).
   const serverClock = createServerClock(() => os.sampleServerTime());
 
-  const createSession = async (startPosition?: SessionStartPosition) => {
+  const createSession = async (
+    startPosition?: SessionStartPosition,
+    options: NewSessionOptions = {}
+  ) => {
+    const { onlyHostDecorates, ...rest } = options;
     const id = createSessionId();
     // Claim host at create time so the settings UI knows which connected
     // user is allowed to change session-wide toggles.
@@ -3746,8 +3829,10 @@ export function createSessionsManager(
       // participant can't move the whole group until the host allows it.
       {
         ...DEFAULT_SESSION_OPTIONS,
+        ...rest,
         hostUserId,
         allowedNavigators: [hostUserId],
+        allowedDecorators: onlyHostDecorates ? [hostUserId] : null,
       },
       startPosition,
       getAnnotationsManager,

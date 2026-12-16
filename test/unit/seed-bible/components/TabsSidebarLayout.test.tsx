@@ -341,7 +341,10 @@ describe("tabs Share control", () => {
 
   it("opens a shared session's share sheet as a bottom sheet on phones", async () => {
     const state = await createState();
-    const session = { id: "session-1" } as BibleReadingSession;
+    const session = {
+      id: "session-1",
+      options: signal({ customization: null }),
+    } as unknown as BibleReadingSession;
 
     act(() => openShareSessionModal(state, session));
 
@@ -350,7 +353,10 @@ describe("tabs Share control", () => {
 
   it("opens a shared session's settings as a bottom sheet on phones", async () => {
     const state = await createState();
-    const session = { id: "session-1" } as BibleReadingSession;
+    const session = {
+      id: "session-1",
+      options: signal({ customization: null }),
+    } as unknown as BibleReadingSession;
 
     act(() => openSessionSettingsModal(state, session));
 
