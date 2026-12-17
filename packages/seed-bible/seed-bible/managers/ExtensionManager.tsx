@@ -1726,6 +1726,13 @@ export function createExtensionManager(
   const describeUploader = async (
     url: string
   ): Promise<SandboxUploader | undefined> => {
+    // Local uploads have a synthetic source and no CasualOS file record.
+    if (
+      import.meta.env.DEV &&
+      import.meta.env.VITE_LOCAL_REGISTRY === "true" &&
+      url.startsWith("https://registry.invalid/publishers/")
+    )
+      return undefined;
     if (!options.fileRecords) {
       return undefined;
     }

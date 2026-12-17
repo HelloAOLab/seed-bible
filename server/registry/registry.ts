@@ -120,7 +120,12 @@ async function initial(base: string, store: Storage): Promise<Index> {
   return state;
 }
 
-export function createRegistry(base: string, store: Storage, journal: Journal) {
+export function createRegistry(
+  base: string,
+  store: Storage,
+  journal: Journal,
+  publisherBase = base
+) {
   const key = "index.json";
   async function load() {
     let object = await store.read(key);
@@ -181,7 +186,7 @@ export function createRegistry(base: string, store: Storage, journal: Journal) {
         ).length >= 5
       )
         invalid("Review or withdraw your pending submissions first.");
-      const { item } = candidate(base, user, cmd.input);
+      const { item } = candidate(base, user, cmd.input, publisherBase);
       const id = item.listing.id;
       const history = state.submissions.filter((x) => x.listing.id === id);
       if (history.some((x) => x.owner !== user && x.status === "approved"))
@@ -202,7 +207,8 @@ export function createRegistry(base: string, store: Storage, journal: Journal) {
           base,
           user,
           cmd.input,
-          state.challenges.find((x) => x.owner === user)
+          state.challenges.find((x) => x.owner === user),
+          publisherBase
         );
         state.challenges = state.challenges.filter((x) => x.owner !== user);
         target = result.submission;

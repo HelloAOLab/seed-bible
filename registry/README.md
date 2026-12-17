@@ -1,5 +1,33 @@
 # Seed Bible extension marketplace
 
+## Run the marketplace locally
+
+Install Bun, pnpm and mkcert. Run `mkcert -install` once to trust its local CA
+if you have not already done so. From the repository root run `pnpm install`
+and `pnpm dev:registry`. Open https://127.0.0.1:8443 in a fresh browser profile.
+No AWS credentials, CasualOS account or proxy are needed.
+
+1. Open **Extensions → My submissions**. Leave **Local registry identity** on
+   **Publisher**. Select both files in `~/.seed-bible/dev-registry/samples/1.0.0/`
+   and submit. The pending demo should be absent from public discovery.
+2. Choose **Administrator** in the same panel. Reject with feedback, switch
+   back to **Publisher** to read it and resubmit, then approve as administrator.
+3. Choose **Anonymous reader** and return to Extensions. Install **Registry demo**,
+   confirm consent and open its star tool to see the version.
+4. Repeat with `2.0.0/` to check the added reading position permission. Try
+   unlisting and restoring a release from the review queue.
+
+Only registry requests use these simulated identities. The selector opens the
+same review queue as Admin without granting studio access. Direct uploads use
+a synthetic `registry.invalid` identity. Hosted proof still needs a real public
+HTTPS source. Use test files only. Anyone on this machine can act as reviewer.
+The server binds to loopback. Do not expose it through a tunnel.
+
+Stop the server and run `pnpm dev:registry:reset` to remove local submissions,
+artifacts and journal entries under `~/.seed-bible/dev-registry/data/` across
+checkouts. Restart to seed the built-ins. Clear site data separately for a
+clean reader install. Real roles, service signing and S3 policies need staging.
+
 ## Submit a release
 
 1. Sign in to the main Seed Bible website. Open **Extensions → My submissions**.

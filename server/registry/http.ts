@@ -26,6 +26,14 @@ export function registryHandler(env: NodeJS.ProcessEnv) {
   const auth = records(env);
   const registry = createRegistry(base, bucketStorage(bucket), auth.journal);
   const origin = env.RECORDS_ORIGIN || "https://seedbible.org";
+  return serveRegistry(origin, registry, auth.identify);
+}
+
+export function serveRegistry(
+  origin: string,
+  registry: ReturnType<typeof createRegistry>,
+  identify: ReturnType<typeof records>["identify"]
+) {
   return async (req: IncomingMessage, res: ServerResponse, path: string) => {
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -65,7 +73,7 @@ export function registryHandler(env: NodeJS.ProcessEnv) {
         !req.headers["content-type"]?.startsWith("application/json")
       )
         throw new RegistryError(400, "Expected JSON.");
-      const caller = await auth.identify(
+      const caller = await identify(
         req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] ?? ""
       );
       const parts: Buffer[] = [];

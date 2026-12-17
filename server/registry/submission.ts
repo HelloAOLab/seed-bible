@@ -16,7 +16,12 @@ export const upload = z.strictObject({
   files: z.record(z.string().regex(/^[\w.-]+$/), z.string()),
 });
 export type Upload = z.infer<typeof upload>;
-export function candidate(base: string, user: string, input: Upload) {
+export function candidate(
+  base: string,
+  user: string,
+  input: Upload,
+  publisherBase = base
+) {
   if (Object.keys(input.files).length > 11)
     throw new IngestionError(
       "Choose one bundle, its manifest and referenced media."
@@ -47,7 +52,8 @@ export function candidate(base: string, user: string, input: Upload) {
   )
     throw new IngestionError("Choose one packaged extension.");
   const source =
-    input.source || base + "publishers/" + digest(user) + "/extension-set.json";
+    input.source ||
+    publisherBase + "publishers/" + digest(user) + "/extension-set.json";
   if (input.source && new URL(base).origin === URL.parse(input.source)?.origin)
     throw new IngestionError("Use a separate publisher host.");
   const media = Object.fromEntries(
@@ -89,9 +95,10 @@ export async function freeze(
   base: string,
   user: string,
   input: Upload,
-  challenge?: Challenge
+  challenge?: Challenge,
+  publisherBase = base
 ) {
-  const { item, files } = candidate(base, user, input);
+  const { item, files } = candidate(base, user, input, publisherBase);
   if (
     input.source &&
     (!challenge ||

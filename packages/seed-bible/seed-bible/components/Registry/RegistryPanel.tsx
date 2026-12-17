@@ -355,6 +355,12 @@ export function RegistryPanel({
 }) {
   const { t } = useI18n();
 
+  if (
+    import.meta.env.DEV &&
+    import.meta.env.VITE_LOCAL_REGISTRY === "true" &&
+    canSubmit(state)
+  )
+    return <LocalRegistry state={state} />;
   const token = state.os.sessionKey.value;
   if (!token)
     return (
@@ -371,13 +377,48 @@ export function RegistryPanel({
     />
   );
 }
+// A registry-only identity. Never change the app session or studio permissions.
+function LocalRegistry({ state }: { state: SeedBibleState }) {
+  const { t } = useI18n();
+  const role = useSignal("local-publisher");
+  return (
+    <div className="sb-registry-panel">
+      <label>
+        {t("registry-local-identity")}
+        <select
+          value={role.value}
+          onChange={(event) => {
+            role.value = event.currentTarget.value;
+          }}
+        >
+          <option value="local-publisher">
+            {t("registry-local-publisher")}
+          </option>
+          <option value="local-admin">{t("registry-local-admin")}</option>
+          <option value="">{t("registry-local-reader")}</option>
+        </select>
+      </label>
+      {role.value && (
+        <Queue
+          key={role.value}
+          state={state}
+          token={role.value}
+          admin={role.value === "local-admin"}
+          session={role}
+        />
+      )}
+    </div>
+  );
+}
 function Queue({
   state,
   token,
+  session = state.os.sessionKey,
   admin,
 }: {
   state: SeedBibleState;
   token: string;
+  session?: { peek(): string | null | undefined };
   admin: boolean;
 }) {
   const { t } = useI18n();
@@ -386,7 +427,7 @@ function Queue({
   const busy = useSignal(false);
   const message = useSignal("");
   const send: Action = async (body) => {
-    if (busy.peek() || state.os.sessionKey.peek() !== token) return;
+    if (busy.peek() || session.peek() !== token) return;
     busy.value = true;
     message.value = "";
     try {
@@ -400,7 +441,7 @@ function Queue({
         },
         body: JSON.stringify(body),
       });
-      if (state.os.sessionKey.peek() !== token) return;
+      if (session.peek() !== token) return;
       if (!result.ok)
         throw Error(
           (await result.json()).error || t("registry-refresh-and-try-again")

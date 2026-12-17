@@ -61,3 +61,32 @@ it("opens the private review queue separately from publisher uploads", async () 
   });
   expect(screen.querySelector('input[type="file"]')).toBeNull();
 });
+it("switches local queues without changing the signed-in account", async () => {
+  vi.stubEnv("VITE_LOCAL_REGISTRY", "true");
+  try {
+    const { state, sessionKey, request } = fixture();
+    await act(async () => render(<RegistryPanel state={state} />, screen));
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    expect(request.mock.calls[0]![1].headers.Authorization).toBe(
+      "Bearer local-publisher"
+    );
+    const role = screen.querySelector("select")!;
+    await act(async () => {
+      role.value = "local-admin";
+      role.dispatchEvent(new Event("change"));
+    });
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    expect(request.mock.calls[1]![1]).toMatchObject({
+      headers: { Authorization: "Bearer local-admin" },
+      body: '{"action":"review"}',
+    });
+    await act(async () => {
+      role.value = "";
+      role.dispatchEvent(new Event("change"));
+    });
+    expect(screen.querySelector("fieldset")).toBeNull();
+    expect(sessionKey.value).toBe("secret");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
