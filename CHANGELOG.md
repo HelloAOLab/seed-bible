@@ -17,6 +17,7 @@
   - Its share link opens Seed Bible in your Custom Branding, so readers see your look and your library beside it.
   - Choose the passages a playlist or reading plan goes with, and once it's published, readers find it in Discover beside them, under "Playlists & reading plans".
   - They're kept in the library rather than in your own lists, and deleting the library deletes them too.
+- Make the chat panel larger on desktop with the new expand button in its header; it reopens at the size you last used on that device.
 
 ### 🔧 Changed
 

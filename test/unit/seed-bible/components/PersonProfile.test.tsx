@@ -952,7 +952,11 @@ describe("person profile card", () => {
         const chat = buildChat(participants);
         const panelState = {
           ...state,
-          sidebar: { isChatPanelOpen: signal(true), closeChatPanel: vi.fn() },
+          sidebar: {
+            isChatPanelOpen: signal(true),
+            isChatPanelExpanded: signal(false),
+            closeChatPanel: vi.fn(),
+          },
           chats: {
             selectedChat: signal(chat),
             chats: signal([chat]),
