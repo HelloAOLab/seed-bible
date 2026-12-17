@@ -14,6 +14,7 @@ import {
   describeThemeOptions,
   describeVariant,
   findVariant,
+  kindOf,
   newCustomization,
   newVariant,
   removeVariant,
@@ -27,9 +28,13 @@ import {
   CUSTOMIZATION_ICON_IDS,
   DEFAULT_EXTENSION_AVAILABILITY_VALUES,
   MAX_CUSTOM_ICON_BYTES,
+  MAX_SAMPLE_PREPARED_FOR_LENGTH,
+  parseEmailDomain,
 } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import { DEFAULT_HIGHLIGHT_IDS } from "../../../packages/seed-bible/seed-bible/managers/ThemeManager";
 import { SeedBibleError, type BrandingService } from "./branding-service";
+import type { ContentImportService } from "../../../packages/seed-bible/seed-bible/managers/customContent/importClient";
+import { ContentLibraryError } from "../../../packages/seed-bible/seed-bible/managers/customContent/publish";
 import {
   EXTENSION_MODES,
   applyExtensionsEdit,
@@ -79,6 +84,7 @@ async function runWith<T, R>(body: () => Promise<T>, respond: (value: T) => R) {
     if (
       err instanceof SeedBibleError ||
       err instanceof BrandingEditError ||
+      err instanceof ContentLibraryError ||
       err instanceof ImageInputError
     ) {
       return error(err.message);
@@ -194,6 +200,11 @@ export interface BrandingToolsOptions {
   /** The signed-in user's branding service. */
   service: BrandingService;
   fetchImpl?: typeof fetch;
+  /**
+   * The content import worker, as the signed-in user: it runs samples, as
+   * each sample's studio's service account. Without it, samples can't be made.
+   */
+  importService?: { client: ContentImportService; sessionKey: string };
 }
 
 export function registerBrandingTools(
@@ -227,13 +238,22 @@ export function registerBrandingTools(
     "listCustomBrandings",
     {
       description:
-        "List the signed-in user’s Seed Bible Custom Brandings: the ones they made and the ones shared with them. A Custom Branding gives a ministry or church its own Seed Bible, with its name, logo, colors, fonts and default translation. Each result has its id, name, the user’s role, its themes, and the link that opens Seed Bible with it applied.",
-      inputSchema: {},
+        "List the signed-in user’s Seed Bible Custom Brandings: the ones they made and the ones shared with them. A Custom Branding gives a ministry or church its own Seed Bible, with its name, logo, colors, fonts and default translation. Each result has its id, name, the user’s role, its themes, its kind, and the link that opens Seed Bible with it applied. A sample also has the ministry it was prepared for, the email domain that can claim it, and its claim link.",
+      inputSchema: {
+        kind: z
+          .enum(["standard", "sample"])
+          .optional()
+          .describe(
+            '"sample" lists only samples nobody has claimed yet; "standard" only the rest. Leave it out for all.'
+          ),
+      },
       annotations: { readOnlyHint: true },
     },
-    () =>
+    ({ kind }) =>
       run(async () => {
-        const all = await service.list();
+        const all = (await service.list()).filter(
+          (l) => !kind || kindOf(l.customization) === kind
+        );
         return {
           total: all.length,
           brandings: all.map(summarizeCustomization),
@@ -257,7 +277,7 @@ export function registerBrandingTools(
     "createCustomBranding",
     {
       description:
-        "Create a new Custom Branding for the signed-in user. It starts with one theme based on the built-in Light theme; use the other tools to set its logo, details and themes. Returns the new branding’s details, including its link.",
+        'Create a new Custom Branding for the signed-in user. It starts with one theme based on the built-in Light theme; use the other tools to set its logo, details and themes. Returns the new branding’s details, including its link. With kind "sample", it’s a sample prepared for a ministry that hasn’t asked for one yet: Seed Bible shows a "Sample prepared for …" banner with a Make it yours button, and someone who signs in with an email address at `domain` can claim it, becoming its Manager while the user is taken off its team. The result’s claimLink opens it with the claim started. Check listCustomBrandings({ kind: "sample" }) for an existing sample for the ministry first.',
       inputSchema: {
         name: z
           .string()
@@ -270,30 +290,149 @@ export function registerBrandingTools(
           .describe(
             'The translation readers start in, e.g. "BSB" or a translation id from listTranslations(). Leave it out to use Seed Bible’s default for each reader’s language.'
           ),
+        kind: z
+          .enum(["standard", "sample"])
+          .optional()
+          .describe(
+            '"sample" for a sample prepared for a ministry, which they can claim. Leave it out for an ordinary branding.'
+          ),
+        preparedFor: z
+          .string()
+          .min(1)
+          .max(MAX_SAMPLE_PREPARED_FOR_LENGTH)
+          .optional()
+          .describe(
+            'For a sample: the ministry it’s for, as its banner names it, e.g. "Grace Fellowship". Required with kind "sample".'
+          ),
+        domain: z
+          .string()
+          .min(1)
+          .max(253)
+          .optional()
+          .describe(
+            'For a sample: the email domain that can claim it, e.g. "gracefellowship.org", usually the ministry’s website’s. Anyone who signs in with an address at exactly this domain can claim it, so a pastor can forward the link to a colleague. Required with kind "sample".'
+          ),
       },
     },
-    ({ name, defaultTranslationId }) =>
+    ({ name, defaultTranslationId, kind, preparedFor, domain }) =>
       run(async () => {
+        const isSample = kind === "sample";
+        const sampleDomain = domain ? parseEmailDomain(domain) : null;
+        if (isSample) {
+          if (!preparedFor?.trim() || !domain) {
+            throw new BrandingEditError(
+              "A sample needs preparedFor (the ministry’s name) and domain (the email domain that can claim it)."
+            );
+          }
+          if (!sampleDomain) {
+            throw new BrandingEditError(
+              `"${domain}" isn't an email domain. Use one such as "gracefellowship.org".`
+            );
+          }
+          if (!options.importService) {
+            throw new BrandingEditError(
+              "Samples aren’t set up on this server (it needs CONTENT_IMPORT_URL)."
+            );
+          }
+        } else if (preparedFor !== undefined || domain !== undefined) {
+          throw new BrandingEditError(
+            'preparedFor and domain are only for kind "sample".'
+          );
+        }
         const translation = defaultTranslationId
           ? await resolveTranslation(defaultTranslationId)
           : undefined;
         const now = service.timestamp();
-        const located = await service.create(name.trim(), (studioId) => {
-          const c = newCustomization({
-            id: service.generateId("customization"),
-            name: name.trim(),
-            studioId,
-            variant: newVariant(
-              service.generateId("variant"),
-              "Light",
-              "light",
-              now
-            ),
-            now,
-          });
-          return translation ? { ...c, defaultTranslationId: translation } : c;
-        });
+        const located = await service.create(
+          name.trim(),
+          (studioId) => {
+            const c = newCustomization({
+              id: service.generateId("customization"),
+              name: name.trim(),
+              studioId,
+              variant: newVariant(
+                service.generateId("variant"),
+                "Light",
+                "light",
+                now
+              ),
+              now,
+            });
+            return {
+              ...c,
+              ...(translation ? { defaultTranslationId: translation } : {}),
+              ...(isSample
+                ? {
+                    sample: {
+                      preparedFor: preparedFor!.trim(),
+                      domain: sampleDomain!,
+                      createdBy: service.userId,
+                      createdAt: now,
+                    },
+                  }
+                : {}),
+            };
+          },
+          isSample
+            ? async (created) => {
+                const { client, sessionKey } = options.importService!;
+                await client.registerSample(sessionKey, {
+                  studioId: created.recordName,
+                  brandingId: created.customization.id,
+                  domain: sampleDomain!,
+                });
+              }
+            : undefined
+        );
         return describeCustomization(located);
+      })
+  );
+
+  server.registerTool(
+    "deleteCustomBranding",
+    {
+      description:
+        "Delete a sample Custom Branding nobody has claimed, so its link stops working and it can’t be claimed. Only samples can be deleted here; other brandings are deleted in Seed Bible. This can’t be undone: ask the user first, and pass confirm: true only once they’ve said yes.",
+      inputSchema: {
+        brandingId,
+        confirm: z
+          .boolean()
+          .optional()
+          .describe(
+            "true once the user has agreed to delete it. Without it, nothing is deleted."
+          ),
+      },
+      outputSchema: {
+        deleted: z.string(),
+        name: z.string(),
+      },
+      annotations: { destructiveHint: true },
+    },
+    ({ brandingId, confirm }) =>
+      runStructured(async () => {
+        const located = await service.get(brandingId);
+        const c = located.customization;
+        if (!c.sample) {
+          throw new BrandingEditError(
+            `"${c.name}" isn’t a sample, so it can’t be deleted here. Delete it in Seed Bible.`
+          );
+        }
+        if (located.role === "member") {
+          throw new BrandingEditError(
+            "Only a Manager of this branding’s team can delete it."
+          );
+        }
+        if (confirm !== true) {
+          throw new BrandingEditError(
+            `Nothing was deleted. Ask the user to confirm deleting the sample "${c.name}" prepared for ${c.sample.preparedFor}, then call again with confirm: true.`
+          );
+        }
+        await service.remove(located);
+        if (options.importService) {
+          const { client, sessionKey } = options.importService;
+          await client.forgetSample(sessionKey, located.recordName);
+        }
+        return { deleted: c.id, name: c.name };
       })
   );
 

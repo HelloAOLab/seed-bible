@@ -46,6 +46,7 @@ import { DisplayNamePrompt } from "../components/DisplayNamePrompt/DisplayNamePr
 import { OfflineDownloadPrompt } from "../components/OfflineDownloadPrompt/OfflineDownloadPrompt";
 import { OfflineUpdatePrompt } from "../components/OfflineDownloadPrompt/OfflineUpdatePrompt";
 import { OfflineRecoveryToast } from "../components/OfflineDownloadPrompt/OfflineRecoveryToast";
+import { SampleClaim } from "../components/SampleClaim/SampleClaim";
 import { customFontStylesheet } from "./fontStylesheets";
 import { JoiningSessionModal } from "../components/JoinSessionModal/JoinSessionModal";
 
@@ -387,6 +388,8 @@ function MainContent(props: {
             state.customizations.activeCustomization.value?.name
           }
         />
+
+        <SampleClaim state={state} className={`${webkitClass}`} />
 
         <OfflineDownloadPrompt
           offline={state.bibleData.offline}

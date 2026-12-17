@@ -400,3 +400,71 @@ export const studioImporterSchema = z.object({
 });
 
 export type StudioImporter = z.infer<typeof studioImporterSchema>;
+
+/**
+ * `POST /samples`: makes a branding's studio a sample's, run by the
+ * studio's service account so it can hand the branding over when it's
+ * claimed. The caller must be an admin of the studio.
+ */
+export const registerSampleRequestSchema = z.object({
+  studioId: z.string().min(1).max(200),
+  brandingId: z.string().min(1).max(200),
+  /** Only an address at this domain can claim it. */
+  domain: z.string().min(1).max(253),
+});
+
+export type RegisterSampleRequest = z.infer<typeof registerSampleRequestSchema>;
+
+export const registeredSampleSchema = z.object({
+  studioId: z.string(),
+  brandingId: z.string(),
+  domain: z.string(),
+  /** The service account's user id, an admin of the studio. */
+  serviceAccountUserId: z.string(),
+});
+
+export type RegisteredSample = z.infer<typeof registeredSampleSchema>;
+
+/**
+ * `POST /samples/claims`: starts claiming a sample. Signed out, since the
+ * person claiming usually has no account yet: the worker emails the sign-in
+ * code itself, so it knows the address it went to is at the sample's domain.
+ */
+export const startSampleClaimRequestSchema = z.object({
+  studioId: z.string().min(1).max(200),
+  brandingId: z.string().min(1).max(200),
+  email: z.string().min(3).max(320),
+});
+
+export type StartSampleClaimRequest = z.infer<
+  typeof startSampleClaimRequestSchema
+>;
+
+export const sampleClaimStartedSchema = z.object({
+  claimId: z.string(),
+  /** Where the code was sent. */
+  email: z.string(),
+  expiresAt: z.number(),
+});
+
+export type SampleClaimStarted = z.infer<typeof sampleClaimStartedSchema>;
+
+/** `POST /samples/claims/:claimId/complete`: the code from the email. */
+export const completeSampleClaimRequestSchema = z.object({
+  code: z.string().min(1).max(100),
+});
+
+/**
+ * A finished claim: the claimer is now a manager of the branding, and
+ * signed in with this session.
+ */
+export const sampleClaimedSchema = z.object({
+  userId: z.string(),
+  sessionKey: z.string(),
+  connectionKey: z.string(),
+  expireTimeMs: z.number().nullable(),
+  studioId: z.string(),
+  brandingId: z.string(),
+});
+
+export type SampleClaimed = z.infer<typeof sampleClaimedSchema>;

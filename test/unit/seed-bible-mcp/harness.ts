@@ -562,6 +562,14 @@ export class FakeImportService {
     full?: boolean;
   }[] = [];
   readonly playlists = new Map<string, unknown>();
+  /** Samples registered, by studio id. */
+  readonly samples = new Map<
+    string,
+    { brandingId: string; domain: string; userId: string }
+  >();
+  /** What the next POST /samples answers instead, as when the worker isn't set up for samples. */
+  sampleFailure: { status: number; error: string; message: string } | null =
+    null;
   private nextId = 1;
 
   constructor(private readonly records: FakeRecordsServer) {}
@@ -674,6 +682,31 @@ export class FakeImportService {
         }
       );
       return Response.json(index);
+    }
+    if (method === "POST" && path === "/samples") {
+      if (this.sampleFailure) {
+        const { status, ...failure } = this.sampleFailure;
+        return Response.json(failure, { status });
+      }
+      // Like the worker: the branding must already be saved as this sample.
+      const saved = this.records.get(body.studioId, body.brandingId) as any;
+      if (saved?.sample?.domain !== body.domain) {
+        return Response.json({ error: "sample_not_found" }, { status: 404 });
+      }
+      this.samples.set(body.studioId, {
+        brandingId: body.brandingId,
+        domain: body.domain,
+        userId: this.records.sessions.get(key)!.userId,
+      });
+      return Response.json(
+        { ...body, serviceAccountUserId: "service-1" },
+        { status: 201 }
+      );
+    }
+    const sample = /^\/samples\/([^/]+)$/.exec(path);
+    if (method === "DELETE" && sample) {
+      const deleted = this.samples.delete(decodeURIComponent(sample[1]!));
+      return Response.json({ deleted });
     }
     const playlist = /^\/playlists\/([^/]+)$/.exec(path);
     if (method === "GET" && playlist) {

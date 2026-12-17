@@ -23,6 +23,7 @@ import {
   TERTIARY_LIGHTEN_AMOUNT,
   withoutEmptyAboutParts,
   type BrandAbout,
+  type CustomizationSample,
   type VariantDefaultRole,
 } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import {
@@ -89,6 +90,8 @@ export interface StoredCustomization {
   logoUrl?: string | null;
   websiteUrl?: string;
   about?: BrandAbout;
+  /** Set while it's a sample nobody has claimed. */
+  sample?: CustomizationSample;
   icons?: Record<string, string>;
   defaultTranslationId?: string;
   contentRecordName?: string;
@@ -154,6 +157,22 @@ export function shareLink(recordName: string, id: string): string {
   const url = new URL("/", SEED_BIBLE_ORIGIN);
   url.searchParams.set("customization", `${recordName}.${id}`);
   return url.toString();
+}
+
+/**
+ * The link that opens a sample with its "Make it yours" claim open. A sample
+ * can be claimed from its ordinary link too; this one just starts there.
+ */
+export function claimLink(recordName: string, id: string): string {
+  const url = new URL(shareLink(recordName, id));
+  url.searchParams.set("claim", "1");
+  return url.toString();
+}
+
+export type BrandingKind = "standard" | "sample";
+
+export function kindOf(c: StoredCustomization): BrandingKind {
+  return c.sample ? "sample" : "standard";
 }
 
 export function newVariant(
@@ -636,6 +655,14 @@ export function summarizeCustomization(located: LocatedCustomization) {
     link: c.customDomain
       ? `https://${c.customDomain}/`
       : shareLink(recordName, c.id),
+    kind: kindOf(c),
+    ...(c.sample
+      ? {
+          preparedFor: c.sample.preparedFor,
+          claimDomain: c.sample.domain,
+          claimLink: claimLink(recordName, c.id),
+        }
+      : {}),
     updatedAt: new Date(c.updatedAt).toISOString(),
   };
 }

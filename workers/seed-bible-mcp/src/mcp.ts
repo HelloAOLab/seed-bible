@@ -92,6 +92,7 @@ const ACCOUNT_INSTRUCTIONS =
   "listAvailableExtensions() shows the extensions a branding can offer, and setCustomBrandingExtensions() makes each one available, auto-installed or hidden. " +
   "Before changing colors or fonts, call getThemeOptions() for the keys and the base themes’ values, then use updateCustomBrandingTheme(), addCustomBrandingTheme() or deleteCustomBrandingTheme(). " +
   "Changes are saved right away and seen by everyone using the branding, so confirm what the user wants before changing a branding that’s in use. " +
+  'A sample is a branding prepared for a ministry before they’ve asked for one: createCustomBranding() with kind "sample", preparedFor (the ministry’s name) and domain (the email domain that can claim it). Someone who signs in with an address at that domain can claim it from its claimLink and becomes its Manager, and the user is taken off its team. Check listCustomBrandings({ kind: "sample" }) before making another for the same ministry. Never share a sample’s link with anyone but the user. deleteCustomBranding() deletes a sample nobody has claimed, only with confirm: true after the user agrees. ' +
   "Share a branding’s link (from listCustomBrandings) so people can open Seed Bible with it applied. " +
   "A shared branding’s Managers can give it its own domain, such as bible.church.org: getCustomBrandingDomain() shows how its setup stands and the DNS records to add at the domain’s DNS provider, setCustomBrandingDomain() adds, changes or removes it, and checkCustomBrandingDomain() asks for its DNS records to be checked now. " +
   "A branding can have a content library: links (sermons, videos, articles) tied to Bible passages, which readers find beside those passages. " +
@@ -656,29 +657,28 @@ export function createBibleMcpServer(
       ),
       userId: account.userId,
     });
+    const importService = options.contentImportUrl
+      ? {
+          client: createContentImportClient(
+            options.contentImportUrl,
+            options.fetch
+          ),
+          sessionKey: account.sessionKey,
+        }
+      : undefined;
     registerBrandingTools(server, {
       apiBase,
       seedBibleOrigin: options.seedBibleOrigin,
       service: brandings,
       fetchImpl: options.fetch,
+      importService,
     });
     registerDomainTools(server, {
       service: brandings,
       target: options.customDomainTarget?.trim().toLowerCase() || null,
     });
     registerContentTools(server, {
-      service: new ContentService({
-        brandings,
-        importService: options.contentImportUrl
-          ? {
-              client: createContentImportClient(
-                options.contentImportUrl,
-                options.fetch
-              ),
-              sessionKey: account.sessionKey,
-            }
-          : undefined,
-      }),
+      service: new ContentService({ brandings, importService }),
     });
   }
 
