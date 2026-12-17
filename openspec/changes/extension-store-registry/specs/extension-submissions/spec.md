@@ -1,12 +1,12 @@
 ## Purpose
 
-Allow publishers to propose releases for public review without granting publication access.
+Allow publishers to propose releases for private review without granting publication access.
 
 ## ADDED Requirements
 
 ### Requirement: Public submission by publishers
 
-Developers SHALL be able to propose an extension through a GitHub pull request. A submission alone MUST NOT change the public catalog.
+Developers SHALL be able to propose an extension from Extensions using their existing CasualOS identity. A submission alone MUST NOT change the public catalog.
 
 #### Scenario: First submission
 
@@ -20,9 +20,24 @@ Developers SHALL be able to propose an extension through a GitHub pull request. 
 
 ### Requirement: Reproducible submission
 
-Validation SHALL check the exact release without executing submitted code. Public review feedback SHALL remain available through the pull request.
+Validation SHALL check the exact release without executing submitted code. Private feedback SHALL be available only to the publisher and authorized reviewers.
 
 #### Scenario: Invalid release
 
 - **WHEN** a proposed release fails validation
 - **THEN** the publisher sees actionable feedback and can submit a correction for review
+
+#### Scenario: Private project submits a public build
+
+- **WHEN** a developer uploads compiled files or proves control of a hosted release
+- **THEN** a private snapshot can be reviewed without private repository access or source code
+
+#### Scenario: Publisher bytes change after review
+
+- **WHEN** the external source changes after submission
+- **THEN** approval and installation use only the stored snapshot
+
+#### Scenario: Another publisher requests feedback
+
+- **WHEN** a different account lists submissions
+- **THEN** the response omits the original publisher's release and feedback

@@ -89,10 +89,10 @@ export function createExtensionSources(login: LoginManager) {
 
   const writeExtensionSources = (sources: Record<string, string>) => {
     try {
-      safeLocalStorage.setItem(
-        EXTENSION_SOURCES_STORAGE_KEY,
-        JSON.stringify(sources)
-      );
+      const next = JSON.stringify(sources);
+      if (safeLocalStorage.getItem(EXTENSION_SOURCES_STORAGE_KEY) !== next) {
+        safeLocalStorage.setItem(EXTENSION_SOURCES_STORAGE_KEY, next);
+      }
     } catch (err) {
       console.error("Failed to persist extension sources:", err);
     }
@@ -137,7 +137,7 @@ export function createExtensionSources(login: LoginManager) {
       else safeLocalStorage.setItem(key, previous);
       throw error;
     }
-    if (previous !== next) syncProfile(sources);
+    syncProfile(sources);
   };
 
   return {

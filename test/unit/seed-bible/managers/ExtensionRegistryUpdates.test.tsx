@@ -192,6 +192,38 @@ describe("sandboxed registry updates", () => {
     expectOriginal();
   });
 
+  it.each(["timeout", "heartbeat"])(
+    "rolls back a stalled provisional session on %s",
+    async (reason) => {
+      const { install, expectOriginal } = await setup();
+      const started = Promise.withResolvers<void>();
+      const gate = Promise.withResolvers<void>();
+      vi.useFakeTimers({
+        toFake:
+          reason === "timeout"
+            ? ["setTimeout", "clearTimeout"]
+            : ["setInterval", "clearInterval"],
+      });
+      try {
+        const pending = install(
+          "2",
+          () => {
+            started.resolve();
+            return gate.promise;
+          },
+          increased
+        );
+        await started.promise;
+        vi.advanceTimersByTime(reason === "timeout" ? 30000 : 90000);
+        expect(await pending).toBe(false);
+        expectOriginal();
+      } finally {
+        gate.resolve();
+        vi.useRealTimers();
+      }
+    }
+  );
+
   it("restarts the prior code with its original grant if the new session fails to initialize", async () => {
     const { install, main, expectOriginal } = await setup();
     const broken = () => {

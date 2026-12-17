@@ -27,11 +27,12 @@ describe("registry installations", () => {
   const baseUrl = "https://store.example.org/subpath/";
   const sources = () =>
     JSON.parse(localStorage.getItem("sb-extension-sources") ?? "{}");
-  async function setup() {
+  async function setup(optionalPermissions?: string[]) {
     const main = vi.fn();
     const extension = await h.publish(defineExtension({ main }), {
       id: "guide",
       version: "1",
+      ...(optionalPermissions ? { optionalPermissions } : {}),
     });
     extension.meta.id = id;
     const snapshot = parseRegistryRelease({
@@ -131,6 +132,98 @@ describe("registry installations", () => {
     ]);
     expect(await manager.installRegistryExtension(id)).toBe(false);
     expect(readRegistry).not.toHaveBeenCalled();
+  });
+
+  it("ignores a registry source under a built-in ID", async () => {
+    const { manager } = await setup();
+    localStorage.setItem(
+      "sb-extension-sources",
+      JSON.stringify({
+        guide: registrySource({
+          baseUrl,
+          publisherId: "publisher",
+          releaseId: "a".repeat(64),
+        }),
+      })
+    );
+    expect(manager.getRegistryCatalog()).toEqual([]);
+  });
+
+  it("saves the installed ID alongside the pin before concurrent reconciliation", async () => {
+    const { manager } = await setup();
+    const write = Storage.prototype.setItem;
+    let reconcile: Promise<void> | undefined;
+    let idsAtCommit: string[] = [];
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key,
+      value
+    ) {
+      write.call(this, key, value);
+      if (key === "sb-extension-sources" && !reconcile) {
+        queueMicrotask(() => {
+          idsAtCommit = JSON.parse(
+            localStorage.getItem("sb-installed-extensions") ?? "[]"
+          );
+        });
+        reconcile = manager.loadSavedExtensions();
+      }
+    });
+    expect(await manager.installRegistryExtension(id)).toBe(true);
+    await reconcile;
+    expect(idsAtCommit).toContain(id);
+    expect(sources()[id]).toBeDefined();
+    expect(h.frames).toHaveLength(1);
+  });
+
+  it("declines optional access during provisional startup without showing a prompt", async () => {
+    const { manager, main } = await setup(["reading:selection"]);
+    let result: unknown;
+    main.mockImplementation(async (sb) => {
+      h.focusedFrame = h.frames[0]!;
+      h.setUserActivation(true);
+      result = await sb.permissions.request("reading:selection");
+    });
+    expect(await manager.installRegistryExtension(id)).toBe(true);
+    expect(result).toBe(false);
+    expect(h.consent).toHaveBeenCalledOnce();
+  });
+
+  it("skips rewriting unchanged local sources during reconciliation", async () => {
+    const { manager } = await setup();
+    await manager.installRegistryExtension(id);
+    const writes = vi.spyOn(Storage.prototype, "setItem");
+    await manager.loadSavedExtensions();
+    expect(writes).not.toHaveBeenCalledWith(
+      "sb-extension-sources",
+      expect.any(String)
+    );
+  });
+
+  it("restores the pinned publisher if the new offer belongs to someone else", async () => {
+    const { manager, registry, listing, extension, main, readRegistry } =
+      await setup();
+    await manager.installRegistryExtension(id);
+    const pin = sources()[id];
+    h.reload(id);
+    const other = parseRegistryRelease({
+      schemaVersion: 1,
+      id,
+      extension,
+      publisherId: "other",
+      releaseId: "0".repeat(64),
+    })!;
+    other.releaseId = registryReleaseId(other);
+    listing.publisherId = other.publisherId;
+    listing.releaseId = other.releaseId;
+    readRegistry
+      .mockResolvedValueOnce(
+        Response.json({ schemaVersion: 1, listings: [listing] })
+      )
+      .mockResolvedValueOnce(Response.json(other));
+    await h.createManager({ registry }).loadSavedExtensions();
+    expect(main).toHaveBeenCalledTimes(2);
+    expect(sources()[id]).toBe(pin);
   });
 
   it("downloads only archived bytes even when the publisher replaces the original", async () => {
@@ -384,7 +477,8 @@ describe("registry installations", () => {
   it.each(["registry:v1:invalid", "registry:v2:unknown"])(
     "keeps a hosted ID protected when its saved pin cannot be read (%s)",
     async (source) => {
-      const { manager, extension, main, readRegistry } = await setup();
+      const { manager, registry, extension, main, readRegistry } =
+        await setup();
       localStorage.setItem(
         "sb-extension-sources",
         JSON.stringify({ [id]: source })
@@ -394,6 +488,22 @@ describe("registry installations", () => {
       expect(readRegistry).not.toHaveBeenCalled();
       expect(main).not.toHaveBeenCalled();
       expect(sources()[id]).toBe(source);
+      expect(manager.getRegistryCatalog()[0]).toMatchObject({
+        id,
+        installed: true,
+        pin: null,
+        discoverable: false,
+      });
+      await registry.refresh();
+      expect(manager.getRegistryCatalog()[0]).toMatchObject({
+        id,
+        installed: true,
+        pin: null,
+        discoverable: true,
+      });
+      manager.unloadExtension(id);
+      await vi.waitFor(() => expect(sources()[id]).toBeUndefined());
+      expect(manager.getRegistryCatalog()[0]?.installed).toBe(false);
     }
   );
 

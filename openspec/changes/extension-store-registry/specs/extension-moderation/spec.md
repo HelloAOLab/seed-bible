@@ -4,9 +4,9 @@ Let administrators review specific releases, manage public visibility and choose
 
 ## ADDED Requirements
 
-### Requirement: Maintainer review
+### Requirement: Administrator review
 
-Reviews SHALL take place in GitHub pull requests. Only authorized maintainers SHALL be able to approve publication, unlist or curate listings. Reviewers SHALL see publisher identity, source, version, integrity, description, media, permissions, network access and changes from the live release.
+Reviews SHALL take place in the Seed Bible Admin pane. Only authorized administrators SHALL be able to approve publication, unlist or curate listings. Reviewers SHALL see publisher identity, source, version, integrity, description, media, permissions, network access and changes from the live release.
 
 #### Scenario: Inspect an update
 
@@ -55,3 +55,17 @@ Administrators SHALL be able to assign categories, order featured picks and supp
 
 - **WHEN** a new hosted release replaces a verified release
 - **THEN** the previous verification does not transfer to the new release without a matching review
+
+### Requirement: Safe catalog promotion
+
+Publication SHALL verify its submission revision and file digests, retain immutable files and conditionally replace the catalog last.
+
+#### Scenario: Competing promotions
+
+- **WHEN** a newer catalog replaces the one observed by a publisher
+- **THEN** the stale conditional write fails and leaves the newer catalog intact
+
+#### Scenario: Archived rollback
+
+- **WHEN** administrators restore a previously approved revision and its archived bytes are intact
+- **THEN** review and publication can reuse that exact release even if the original site is offline

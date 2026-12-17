@@ -7,6 +7,7 @@ import {
 import { saveProfileConfigValue } from "@packages/seed-bible/seed-bible/managers/ProfileConfigSync";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import { formatV1SessionKey } from "@casual-simulation/aux-common";
+import { batch } from "@preact/signals";
 import type { Mock } from "vitest";
 
 vi.setConfig({ testTimeout: 5000 });
@@ -1843,6 +1844,37 @@ describe("createLoginManager", () => {
       expect(recordDataMock).toHaveBeenCalledTimes(2);
       expect(recordDataMock.mock.calls[1]![2].name).toBe("Last");
       errorSpy.mockRestore();
+    });
+
+    it("applies an edit batched with a session switch to the new profile only", async () => {
+      const manager = createAuthenticatedManager();
+      await waitFor(() => manager.profile.value !== null);
+      const first = Promise.withResolvers<void>();
+      recordDataMock.mockReturnValueOnce(first.promise);
+      manager.updateProfile({ name: "First", config: { old: true } });
+      getDataMock.mockResolvedValueOnce({
+        success: true,
+        data: { name: "Second", config: { new: true } },
+      });
+      batch(() => {
+        os.sessionKey.value = formatV1SessionKey(
+          "user-2",
+          "session-2",
+          "secret-2",
+          Date.now() + 14 * 86400000
+        );
+        manager.updateProfile({ name: "Edited" });
+      });
+      await flush();
+      expect(recordDataMock).toHaveBeenLastCalledWith(
+        "user-2",
+        "profile",
+        { name: "Edited", config: { new: true }, displayNameAnswered: true },
+        { marker: "publicRead" }
+      );
+      first.resolve();
+      await flush();
+      expect(recordDataMock).toHaveBeenCalledTimes(2);
     });
 
     it("drops queued writes on account change and keeps the new account's saving state independent", async () => {
