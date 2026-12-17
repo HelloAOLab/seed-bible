@@ -51,6 +51,7 @@ import {
   type SandboxJsonValue,
   type SandboxMethod,
   type SandboxMethods,
+  type SandboxEmbedOptions,
   type SandboxPaneOptions,
   type SandboxPermission,
   type SandboxPlayback,
@@ -116,6 +117,7 @@ export type {
   SandboxErrorCode,
   SandboxIcon,
   SandboxJsonValue,
+  SandboxEmbedOptions,
   SandboxPaneOptions,
   SandboxPermission,
   SandboxPlayback,
@@ -265,7 +267,7 @@ export interface SandboxPortalHandle extends SandboxPaneHandle {
   onMessage: (listener: (message: unknown) => void) => void;
 }
 
-/** Returned by `sb.panes.open`. */
+/** Returned by `sb.panes.open` and `sb.embeds.open`. */
 export interface SandboxPaneHandle {
   /** The pane's id, for `sb.panes.close`. */
   paneId: string;
@@ -428,7 +430,7 @@ export interface SandboxContext {
   /**
    * Panes (the app's windows) showing one of your `views`. The host draws
    * the frame: title, close button and a badge with the extension's name.
-   * At most 5 open at once, portals included.
+   * At most 5 open at once, including portals and external sites.
    */
   panes: {
     /**
@@ -735,6 +737,14 @@ export interface SandboxContext {
   clipboard: {
     /** Copies up to 100,000 characters of text. */
     writeText: (text: string) => Promise<void>;
+  };
+  /**
+   * Open a website in a host-managed pane. Requires `embed:external` in
+   * `permissions` and the exact HTTPS origin in `embedOrigins`. This grants
+   * no access to the website's contents or to the extension's frame.
+   */
+  embeds: {
+    open: (options: SandboxEmbedOptions) => Promise<SandboxPaneHandle>;
   };
   /**
    * CasualOS grid and map portals (`ao.bot` patterns), each in a pane the
@@ -1483,6 +1493,10 @@ export function createSandboxClient(port: MessagePort, init: SandboxInit) {
     },
     clipboard: {
       writeText: (text) => call("clipboard.writeText", { text }).then(() => {}),
+    },
+    embeds: {
+      open: async (options) =>
+        paneHandle((await call("embeds.open", options)).paneId),
     },
     portals: {
       open: async (options) => {

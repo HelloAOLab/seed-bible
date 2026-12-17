@@ -217,6 +217,11 @@
   font-weight: 600;
 }
 
+.sb-extension-consent-lines,
+.sb-extension-request-already-lines {
+  overflow-wrap: anywhere;
+}
+
 .sb-extension-consent-lines {
   margin: 0;
   padding: 0;
@@ -490,4 +495,17 @@
 
 .sb-extension-permissions-uninstall:hover {
   background: color-mix(in srgb, #c62828, transparent 90%);
+}
+
+.sb-extension-embed-choice {
+  display: grid;
+  gap: 0.5rem;
+  padding-block: 0.5rem;
+}
+.sb-extension-embed-switch {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
 }

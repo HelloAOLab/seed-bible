@@ -72,6 +72,13 @@ declarations, integrity and images. Download the bundle as text for inspection.
 Never execute submitted code. Review publisher claims, rights and privacy.
 Approval requires another administrator for your own release.
 
+For releases using `embed:external`, **External websites** compares the candidate
+against the current published release. Check added and removed origins, including
+non-default ports. Equivalent host spelling and an explicit HTTPS default port
+count as retained. Compare the original `embedOrigins` values under **Release
+details and permissions**. Reviewing a submission makes no request to these
+websites. Their content can change independently of the approved bundle.
+
 Reject with private feedback or approve the exact candidate. Feedback is
 visible to the publisher and authorized administrators. Staff identities and
 audit events stay private. Refresh after a conflict and inspect the current

@@ -35,6 +35,7 @@ export const SANDBOX_PERMISSIONS = [
   "audio:playback",
   "clipboard:write",
   "embed:casualos",
+  "embed:external",
   "device:microphone",
   "device:camera",
 ] as const;
@@ -114,6 +115,7 @@ export const SANDBOX_PERMISSION_INFO: Record<
   "audio:playback": { risk: "low", requirable: true },
   "clipboard:write": { risk: "low", requirable: true },
   "embed:casualos": { risk: "low", requirable: true },
+  "embed:external": { risk: "medium", requirable: true },
   "device:microphone": { risk: "high", requirable: false },
   "device:camera": { risk: "high", requirable: false },
 };
@@ -351,6 +353,16 @@ export interface SandboxCapture {
 
 /** A CasualOS pattern: published, by name, or an `.aux` file by `https:` URL. */
 export type SandboxCasualOSPattern = { name: string } | { aux: string };
+
+/** What `sb.embeds.open` takes. */
+export interface SandboxEmbedOptions {
+  /** HTTPS URL on one of the exact origins declared in `embedOrigins`. */
+  url: string;
+  title: SandboxTitle;
+  placement?: SandboxPanePlacement;
+  /** Initial floating pane size in pixels. */
+  size?: { width: number; height: number };
+}
 
 /** What `sb.portals.open` takes. */
 export interface SandboxPortalOptions {
@@ -1147,6 +1159,10 @@ export interface SandboxMethods {
   "audio.seek": { params: { position: number }; result: null };
   "audio.stop": { params: Record<string, never>; result: null };
   "clipboard.writeText": { params: { text: string }; result: null };
+  "embeds.open": {
+    params: SandboxEmbedOptions;
+    result: { paneId: string };
+  };
   "portals.open": {
     params: SandboxPortalOptions;
     result: { paneId: string };
@@ -1219,6 +1235,7 @@ export const SANDBOX_METHOD_PERMISSIONS: Partial<
   "clipboard.writeText": "clipboard:write",
   "devices.recordAudio": "device:microphone",
   "devices.takePhoto": "device:camera",
+  "embeds.open": "embed:external",
   "portals.open": "embed:casualos",
   "portals.send": "embed:casualos",
 };

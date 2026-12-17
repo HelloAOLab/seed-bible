@@ -265,6 +265,8 @@ function makePaneState() {
   const state = {
     app: {
       effectivePanes: computed(() => panes.panes.value),
+      viewportWidth: signal(1024),
+      viewportHeight: signal(768),
       selectPane: panes.selectPane,
     },
     panes,

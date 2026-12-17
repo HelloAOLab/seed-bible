@@ -12,6 +12,7 @@ import {
   type ReviewQueue,
   type Submission,
 } from "../../registry/contracts";
+import { WebsiteAccess } from "./WebsiteAccess";
 import "./RegistryPanel.css";
 
 export function canSubmit(state: SeedBibleState) {
@@ -288,9 +289,10 @@ function Entry({
       {admin && (
         <>
           <p>
-            {t("registry-publisher-account")} {item.owner}
+            {t("registry-publisher-account")} <bdi>{item.owner}</bdi>
           </p>
           <code>{release.releaseId}</code>
+          <WebsiteAccess release={release} published={prior?.release} />
           <details>
             <summary>{t("registry-release-details-and-permissions")}</summary>
             {prior && (

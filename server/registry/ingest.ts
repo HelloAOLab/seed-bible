@@ -194,7 +194,7 @@ export function parseSubmission(input: unknown, base: string) {
   });
   if (!release)
     throw new IngestionError(
-      "Check the version, permissions, network hosts, settings, translations and media in the manifest."
+      "Check the version, permissions, network hosts, embedded website origins, settings, translations and media in the manifest."
     );
   const { translations, version, icon } = release.extension.meta;
   for (const { caption } of meta.screenshots ?? []) {

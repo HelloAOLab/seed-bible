@@ -71,7 +71,12 @@ describe("the dev extension server", () => {
       path.join(root, "extension.json"),
       JSON.stringify({
         id: "my-ext",
-        permissions: ["reading:position", "reading:selection"],
+        permissions: [
+          "reading:position",
+          "reading:selection",
+          "embed:external",
+        ],
+        embedOrigins: ["https://maps.example.org"],
         translations: { en: { title: "Mine", description: "" } },
       })
     );
@@ -79,7 +84,8 @@ describe("the dev extension server", () => {
     const set = await (await fetch(server.setUrl)).json();
 
     expect(set.extensions[0].meta).toMatchObject({
-      permissions: ["reading:position", "reading:selection"],
+      permissions: ["reading:position", "reading:selection", "embed:external"],
+      embedOrigins: ["https://maps.example.org"],
       integrity: sha384("export default 2;"),
     });
   });

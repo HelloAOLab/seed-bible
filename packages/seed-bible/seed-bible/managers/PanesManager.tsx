@@ -233,8 +233,27 @@ export interface PanesManager {
     paneId: string,
     deltaWidth: number,
     deltaHeight: number,
-    uiScale: number
+    uiScale: number,
+    viewport?: { width: number; height: number }
   ) => void;
+}
+
+/** Keep the entire floating window reachable, even after the viewport shrinks.
+ * The rendered bounds leave the reader's preferred size intact until a drag. */
+export function fitFloatingPane(
+  pane: Pane,
+  viewport: { width: number; height: number },
+  scale: number
+): Pane {
+  const width = Math.min(viewport.width, Math.max(280 * scale, pane.width));
+  const height = Math.min(viewport.height, Math.max(180 * scale, pane.height));
+  return {
+    ...pane,
+    width,
+    height,
+    x: Math.min(pane.x, viewport.width - width),
+    y: Math.min(pane.y, viewport.height - height),
+  };
 }
 
 function createPaneFactory() {
@@ -248,7 +267,8 @@ function createPaneFactory() {
   }: PaneOpenOptions): Pane => {
     const paneId = nextPaneId;
     nextPaneId += 1;
-    const offset = (paneId - 1) * 24;
+    // Keep IDs unique, but restart the cascade after five windows.
+    const offset = ((paneId - 1) % 5) * 24;
 
     return {
       ...options,
@@ -421,7 +441,8 @@ export function createPanes(isMobile?: ReadonlySignal<boolean>): PanesManager {
     paneId: string,
     deltaWidth: number,
     deltaHeight: number,
-    uiScale: number
+    uiScale: number,
+    viewport?: { width: number; height: number }
   ) => {
     panes.value = panes.peek().map((pane) => {
       if (pane.id !== paneId) {
@@ -439,10 +460,14 @@ export function createPanes(isMobile?: ReadonlySignal<boolean>): PanesManager {
         };
       }
 
+      // Resize from the visible edge, not an oversized request off screen.
+      const visible = viewport
+        ? fitFloatingPane(pane, viewport, uiScale)
+        : pane;
       return {
-        ...pane,
-        width: Math.max(280 * uiScale, pane.width + deltaWidth),
-        height: Math.max(180 * uiScale, pane.height + deltaHeight),
+        ...visible,
+        width: Math.max(280 * uiScale, visible.width + deltaWidth),
+        height: Math.max(180 * uiScale, visible.height + deltaHeight),
       };
     });
   };

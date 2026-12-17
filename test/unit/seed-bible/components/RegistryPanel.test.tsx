@@ -61,6 +61,79 @@ it("opens the private review queue separately from publisher uploads", async () 
   });
   expect(screen.querySelector('input[type="file"]')).toBeNull();
 });
+
+it("compares website access to the live approval only in Admin", async () => {
+  const { state, request, sessionKey } = fixture();
+  const id = "https://publisher.example.org/#maps";
+  const listing = {
+    id,
+    kind: "hosted",
+    version: "1",
+    editorial: { category: "visual" },
+    translations: { en: { title: "Maps", description: "Explore places" } },
+  };
+  const entry = (key: string, status: string, origins: string[]) => ({
+    key,
+    status,
+    listing: { ...listing, releaseId: key },
+    release: {
+      releaseId: key,
+      extension: {
+        url: "https://publisher.example.org/maps.js",
+        meta: {
+          permissions: ["embed:external"],
+          embedOrigins: origins,
+          integrity: "sha384-" + "A".repeat(64),
+        },
+      },
+    },
+  });
+  const live = entry("live", "approved", [
+    "https://MAPS.example.org:443/",
+    "https://old.example.org",
+  ]);
+  const pending = entry("candidate", "pending", [
+    "https://maps.example.org",
+    "https://maps.example.org:8443",
+  ]);
+  request.mockImplementation(async () =>
+    Response.json({
+      revision: 3,
+      hidden: [],
+      listings: [live.listing],
+      submissions: [
+        pending,
+        entry("other", "approved", ["https://unlisted.example.org"]),
+        live,
+      ],
+    })
+  );
+  await act(async () => render(<RegistryPanel state={state} admin />, screen));
+  const summary = () =>
+    screen.querySelector("details[open] .sb-registry-sites");
+  await vi.waitFor(() => expect(summary()).toBeTruthy());
+  expect(summary()!.textContent).toContain("embed:external");
+  expect(
+    [...summary()!.querySelectorAll("dl > div")].map((group) => [
+      group.querySelector("dt")!.textContent,
+      group.querySelector("dd")!.textContent,
+    ])
+  ).toEqual([
+    ["registry-sites-added", "https://maps.example.org:8443"],
+    ["registry-sites-retained", "https://maps.example.org"],
+    ["registry-sites-removed", "https://old.example.org"],
+  ]);
+  expect(summary()!.querySelector("a, iframe")).toBeNull();
+  await act(async () => render(<RegistryPanel state={state} />, screen));
+  await vi.waitFor(() =>
+    expect(screen.querySelector("details[open]")).toBeTruthy()
+  );
+  expect(screen.querySelector(".sb-registry-sites")).toBeNull();
+  await act(async () => {
+    sessionKey.value = null;
+  });
+  expect(screen.textContent).not.toContain("maps.example.org");
+});
 it("switches local queues without changing the signed-in account", async () => {
   vi.stubEnv("VITE_LOCAL_REGISTRY", "true");
   try {
