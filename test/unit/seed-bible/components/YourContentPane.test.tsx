@@ -3,6 +3,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { signal, type Signal } from "@preact/signals";
 import { YourContentPane } from "@packages/seed-bible/seed-bible/components/YourContentPane/YourContentPane";
+import {
+  AppConfigProvider,
+  DEFAULT_APP_CONFIG,
+  type AppConfig,
+} from "@packages/seed-bible/seed-bible/app/appConfig";
 import { highlightKey } from "@packages/seed-bible/seed-bible/managers/YourContentManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
@@ -666,24 +671,31 @@ describe("YourContentPane", () => {
     }
   });
 
-  function renderPane(state: SeedBibleState) {
+  function renderPane(state: SeedBibleState, config?: AppConfig) {
+    const pane = (
+      <YourContentPane
+        state={state}
+        onOpenPassage={onOpenPassage}
+        onOpenAnnotationThread={onOpenAnnotationThread}
+        onPlayPlaylist={onPlayPlaylist}
+        onOpenSavedPlaylist={onOpenSavedPlaylist}
+        onEditPlaylist={onEditPlaylist}
+        onEditAnnotation={onEditAnnotation}
+        onCreatePlaylist={onCreatePlaylist}
+        onOpenReadingPlan={onOpenReadingPlan}
+        onEditReadingPlan={onEditReadingPlan}
+        onCreateReadingPlan={onCreateReadingPlan}
+        onEditCustomization={onEditCustomization}
+        onCreateCustomization={onCreateCustomization}
+      />
+    );
     act(() => {
       render(
-        <YourContentPane
-          state={state}
-          onOpenPassage={onOpenPassage}
-          onOpenAnnotationThread={onOpenAnnotationThread}
-          onPlayPlaylist={onPlayPlaylist}
-          onOpenSavedPlaylist={onOpenSavedPlaylist}
-          onEditPlaylist={onEditPlaylist}
-          onEditAnnotation={onEditAnnotation}
-          onCreatePlaylist={onCreatePlaylist}
-          onOpenReadingPlan={onOpenReadingPlan}
-          onEditReadingPlan={onEditReadingPlan}
-          onCreateReadingPlan={onCreateReadingPlan}
-          onEditCustomization={onEditCustomization}
-          onCreateCustomization={onCreateCustomization}
-        />,
+        config ? (
+          <AppConfigProvider value={config}>{pane}</AppConfigProvider>
+        ) : (
+          pane
+        ),
         container
       );
     });
@@ -1141,7 +1153,9 @@ describe("YourContentPane", () => {
     });
 
     const statusText = () =>
-      Array.from(container.querySelectorAll(".sb-content-status"))
+      Array.from(
+        container.querySelectorAll(".sb-content-status, .sb-content-loading")
+      )
         .map((el) => el.textContent)
         .join(" | ");
 
@@ -1654,7 +1668,7 @@ describe("YourContentPane", () => {
       renderPane(state);
       await settle();
 
-      const status = container.querySelector(".sb-content-status");
+      const status = container.querySelector("[role='status']");
       expect(status?.textContent).toContain("Gathering your content");
       expect(container.textContent).not.toContain("will show up here");
 
@@ -1968,9 +1982,7 @@ describe("YourContentPane", () => {
       });
       search(state, query, "so loved");
 
-      expect(
-        container.querySelector(".sb-content-status")?.textContent
-      ).not.toContain("Nothing matches");
+      expect(container.textContent).not.toContain("Nothing matches");
     });
 
     it("says nothing matches once the read has finished", async () => {
@@ -2538,6 +2550,39 @@ describe("YourContentPane", () => {
     });
 
     expect(onCreateCustomization).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends Custom Branding to Seed Bible's own site on a Custom Branding's domain", () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    const { state } = createState();
+    renderPane(state, {
+      ...DEFAULT_APP_CONFIG,
+      customDomain: {
+        hostname: "bible.grace.test",
+        customization: "studio-1.customization_1",
+        mainSiteOrigin: "https://seedbible.org",
+      },
+    });
+    openCreateMenu();
+
+    const item = menuItems()[2];
+    if (!item) throw new Error("Custom Branding was not in the menu.");
+    expect(item.getAttribute("aria-label")).toBe(
+      "Custom Branding (opens seedbible.org)"
+    );
+    act(() => {
+      item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    // Making a branding needs a studio, which CasualOS only creates from
+    // Seed Bible's own site.
+    expect(onCreateCustomization).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledWith(
+      "https://seedbible.org/?content=open",
+      "_blank",
+      "noopener,noreferrer"
+    );
+    open.mockRestore();
   });
 
   it("starts a new playlist from the Create menu", () => {

@@ -9,10 +9,18 @@ import {
 import { TimeProvider } from "@packages/seed-bible/seed-bible/components/TodayPane/TimeContext";
 import type { BibleTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 import type { UserProfile } from "@packages/seed-bible/seed-bible/managers/LoginManager";
-import type { CommunityFeedItem } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeed";
+import type {
+  CommunityFeedItem,
+  CommunityFeedOptions,
+} from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeed";
 import type { Friend } from "@packages/seed-bible/seed-bible/managers/FriendsManager";
 import type { TranslationBooks } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { todayStub, loginStub } from "../../testUtils/todayStubs";
+import { SkippedFriendRead } from "@packages/seed-bible/seed-bible/managers/friendContentFreshness";
+import {
+  createCommunityFeedSession,
+  type CommunityFeedSession,
+} from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeedSession";
 import { mockI18nState, mockTranslate } from "../../testUtils/mockI18n";
 import { getUserAnimalVisual } from "@packages/seed-bible/seed-bible/managers/SessionsManager";
 import { visualAnonymousLabel } from "@packages/seed-bible/seed-bible/managers/Utils";
@@ -167,12 +175,13 @@ describe("SocialSection", () => {
   let getCommunityFeed: Mock<
     (
       span: { from: number; to: number },
-      options: { crossedPaths: boolean }
+      options: CommunityFeedOptions
     ) => Promise<CommunityFeedItem[]>
   >;
   let communityMembers: Signal<string[]>;
   let friendReaders: Signal<Friend[]>;
   let onOpenPassage: Mock;
+  let onOpenProfile: Mock;
   let bookNames: Signal<Map<string, string>>;
 
   beforeEach(() => {
@@ -185,6 +194,7 @@ describe("SocialSection", () => {
     communityMembers = signal([ME]);
     friendReaders = signal([friend(), friend({ userId: RUTH, name: "Ruth" })]);
     onOpenPassage = vi.fn();
+    onOpenProfile = vi.fn();
     bookNames = signal(
       new Map([
         ["COL", "Colossians"],
@@ -195,23 +205,39 @@ describe("SocialSection", () => {
 
   afterEach(() => {
     act(() => render(null, container));
+    communityFeed?.dispose();
     container.remove();
     vi.clearAllMocks();
     vi.useRealTimers();
   });
 
+  // The real session, over the stubbed feed query: it holds what the card
+  // shows across renders.
+  let communityFeed: CommunityFeedSession;
+
   function setup(
     options: {
       signedIn?: boolean;
       profileName?: string;
+      /** Shows the card again over the feed it showed last, as Today does. */
+      returning?: boolean;
     } = {}
   ) {
     const signedIn = options.signedIn ?? true;
+    if (!options.returning) {
+      // This test's own query, so a fetch left running when it ends can't
+      // land in the next test's.
+      const query = getCommunityFeed;
+      communityFeed = createCommunityFeedSession((span, feedOptions) =>
+        query(span, feedOptions)
+      );
+    }
     if (!signedIn) {
       communityMembers.value = [];
     }
     const today = todayStub({
       getCommunityFeed,
+      communityFeed,
       communityMembers,
       friendReaders,
       bookNames,
@@ -242,6 +268,7 @@ describe("SocialSection", () => {
             login={login}
             theme={signal({ variables: {} } as unknown as BibleTheme)}
             onOpenPassage={onOpenPassage}
+            onOpenProfile={onOpenProfile}
           />
         </TimeProvider>,
         container
@@ -324,6 +351,16 @@ describe("SocialSection", () => {
       expect(historyButton().getAttribute("aria-pressed")).toBe("false");
     });
 
+    // Friends' notes it asked for are read only while a card shows them, on
+    // the Today page or in the layout editor's preview.
+    it("counts as showing the feed only while it's on screen", () => {
+      setup();
+      expect(communityFeed.isShowing()).toBe(true);
+
+      act(() => render(null, container));
+      expect(communityFeed.isShowing()).toBe(false);
+    });
+
     it("has no 'see all' link or time-frame dropdown", () => {
       setup();
       expect(q(".sb-today-titled-section-header > button")).toBeNull();
@@ -401,7 +438,7 @@ describe("SocialSection", () => {
       setup();
       expect(getCommunityFeed).toHaveBeenCalledWith(
         { from: RECENT_FROM, to: NOW_SECONDS },
-        { crossedPaths: true }
+        expect.objectContaining({ crossedPaths: true })
       );
     });
 
@@ -455,6 +492,81 @@ describe("SocialSection", () => {
       expect(emptyText()).toBe("No activity in this time frame yet.");
       expect(consoleError).toHaveBeenCalled();
       consoleError.mockRestore();
+    });
+
+    describe("while it's still loading", () => {
+      const skeleton = () => q(".sb-today-feed-skeleton");
+      const loadingLine = () => q(".sb-today-feed-loading");
+
+      /**
+       * Reports `early` as the recent rows that have arrived, and holds the
+       * rest back until the returned function is called with them.
+       */
+      function holdRecent(early: CommunityFeedItem[]) {
+        let finish: (items: CommunityFeedItem[]) => void = () => {};
+        getCommunityFeed.mockImplementation((span, options) => {
+          if (span.from !== RECENT_FROM) return Promise.resolve([]);
+          if (early.length > 0) options.onProgress?.(early);
+          return new Promise((resolve) => (finish = resolve));
+        });
+        return async (items: CommunityFeedItem[]) => {
+          await act(async () => {
+            finish(items);
+            await Promise.resolve();
+          });
+          await flush();
+        };
+      }
+
+      it("draws placeholder rows, not the empty state, before anything arrives", async () => {
+        holdRecent([]);
+        setup();
+        await flush();
+
+        expect(skeleton()).not.toBeNull();
+        expect(skeleton()!.getAttribute("aria-busy")).toBe("true");
+        expect(skeleton()!.textContent).toBe("Loading activity…");
+        expect(emptyText()).toBeNull();
+        expect(rows()).toHaveLength(0);
+      });
+
+      it("shows the rows that have arrived, under a line saying more are coming", async () => {
+        holdRecent([readingItem()]);
+        setup();
+        await flush();
+
+        expect(rows()).toHaveLength(1);
+        expect(skeleton()).toBeNull();
+        expect(loadingLine()!.textContent).toContain("Loading more activity…");
+        // Above the list, where a long list can't push it out of sight.
+        expect(
+          loadingLine()!.compareDocumentPosition(q(".sb-today-feed-list")!) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+      });
+
+      it("drops the loading line once everyone's activity is in", async () => {
+        const finish = holdRecent([readingItem()]);
+        setup();
+        await flush();
+
+        await finish([noteItem(), readingItem()]);
+
+        expect(rows()).toHaveLength(2);
+        expect(loadingLine()).toBeNull();
+        expect(skeleton()).toBeNull();
+      });
+
+      it("doesn't say there are no notes while notes may still be coming", async () => {
+        holdRecent([readingItem()]);
+        setup();
+        await flush();
+
+        selectKind("Notes");
+
+        expect(emptyText()).toBeNull();
+        expect(skeleton()).not.toBeNull();
+      });
     });
   });
 
@@ -560,6 +672,161 @@ describe("SocialSection", () => {
 
   // ─── history ───────────────────────────────────────────────────────────────
 
+  describe("coming back to Today", () => {
+    /** Today closes, taking the card with it, and opens again. */
+    async function closeAndReopen() {
+      act(() => render(null, container));
+      setup({ returning: true });
+    }
+
+    it("shows the rows it had at once, and refreshes them quietly", async () => {
+      feedBySpan({ recent: [readingItem()] });
+      setup();
+      await flush();
+      let finish: (items: CommunityFeedItem[]) => void = () => {};
+      getCommunityFeed.mockImplementation((span) =>
+        span.from === RECENT_FROM
+          ? new Promise((resolve) => (finish = resolve))
+          : Promise.resolve([])
+      );
+
+      await closeAndReopen();
+
+      expect(rows()).toHaveLength(1);
+      expect(q(".sb-today-feed-skeleton")).toBeNull();
+      expect(q(".sb-today-feed-loading")).toBeNull();
+      expect(recentCalls()).toHaveLength(2);
+
+      await act(async () => {
+        finish([noteItem(), readingItem()]);
+        await Promise.resolve();
+      });
+      expect(rows()).toHaveLength(2);
+    });
+
+    it("keeps the older rows 'See more' revealed", async () => {
+      feedBySpan({
+        recent: [readingItem({ id: "recent" })],
+        years: [olderRows("older", 12, YEAR_1_FROM + 100 * DAY)],
+      });
+      setup();
+      await flush();
+      await seeMore();
+      expect(rows()).toHaveLength(1 + 8);
+
+      await closeAndReopen();
+      await flush();
+
+      expect(rows()).toHaveLength(1 + 8);
+      expect(seeMoreLink()).not.toBeNull();
+    });
+
+    it("keeps the kind picked", async () => {
+      feedBySpan({ recent: [noteItem(), readingItem()] });
+      setup();
+      await flush();
+      selectKind("Notes");
+
+      await closeAndReopen();
+
+      expect(selectedKind()).toBe("Notes");
+      expect(rows()).toHaveLength(1);
+    });
+
+    it("keeps History open on the day picked, its rows still showing", async () => {
+      setup();
+      await flush();
+      await toggleHistory();
+      getCommunityFeed.mockResolvedValue([noteItem()]);
+      await pickDay();
+      getCommunityFeed.mockImplementation(() => new Promise(() => {}));
+
+      await closeAndReopen();
+
+      expect(historyButton().getAttribute("aria-pressed")).toBe("true");
+      expect(q(".sb-today-date-label")!.textContent).toBe("May 16, 2026");
+      expect(rows()).toHaveLength(1);
+      expect(q(".sb-today-feed-loading")).toBeNull();
+    });
+
+    describe("after someone else signs in", () => {
+      const OTHER = "user-9";
+
+      /** History open on a day with a friend's note in it. */
+      async function showHistoryWithAFriendsNote() {
+        communityMembers.value = [ME, JONAH];
+        setup();
+        await flush();
+        await toggleHistory();
+        getCommunityFeed.mockResolvedValue([noteItem({ userId: JONAH })]);
+        await pickDay();
+        expect(rows()).toHaveLength(1);
+        getCommunityFeed.mockImplementation(() => new Promise(() => {}));
+      }
+
+      it("shows none of the last account's community on coming back", async () => {
+        await showHistoryWithAFriendsNote();
+        act(() => render(null, container));
+
+        // What TodayManager does as the signed-in user changes.
+        communityFeed.resetFor(OTHER);
+        communityMembers.value = [OTHER];
+        setup({ returning: true });
+
+        expect(historyButton().getAttribute("aria-pressed")).toBe("false");
+        expect(rows()).toHaveLength(0);
+        expect(q(".sb-today-feed-skeleton")).not.toBeNull();
+      });
+
+      it("clears it from the screen when another tab signs in as them", async () => {
+        await showHistoryWithAFriendsNote();
+
+        act(() => {
+          communityMembers.value = [OTHER];
+        });
+        await flush();
+
+        expect(historyButton().getAttribute("aria-pressed")).toBe("false");
+        expect(rows()).toHaveLength(0);
+      });
+    });
+
+    it("keeps History's rows when their quiet refresh fails", async () => {
+      setup();
+      await flush();
+      await toggleHistory();
+      getCommunityFeed.mockResolvedValue([noteItem({ userId: JONAH })]);
+      await pickDay();
+      getCommunityFeed.mockRejectedValue(new Error("records server down"));
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      await closeAndReopen();
+      await flush();
+
+      expect(rows()).toHaveLength(1);
+      expect(emptyText()).toBeNull();
+      consoleError.mockRestore();
+    });
+
+    it("starts over when the people in the feed have changed", async () => {
+      feedBySpan({ recent: [readingItem()] });
+      setup();
+      await flush();
+      getCommunityFeed.mockImplementation(() => new Promise(() => {}));
+
+      act(() => {
+        communityMembers.value = [ME, RUTH];
+      });
+      await closeAndReopen();
+      await flush();
+
+      expect(rows()).toHaveLength(0);
+      expect(q(".sb-today-feed-skeleton")).not.toBeNull();
+    });
+  });
+
   describe("history", () => {
     const yearSpan = () => {
       const yearStart = new Date(NOW);
@@ -586,9 +853,10 @@ describe("SocialSection", () => {
       expect(historyButton().getAttribute("aria-pressed")).toBe("true");
       expect(q("[data-testid='timeline']")).not.toBeNull();
       expect(q(".sb-today-date-label")).toBeNull();
-      expect(getCommunityFeed).toHaveBeenLastCalledWith(yearSpan(), {
-        crossedPaths: false,
-      });
+      expect(getCommunityFeed).toHaveBeenCalledWith(
+        yearSpan(),
+        expect.objectContaining({ crossedPaths: false })
+      );
     });
 
     it("has no 'See more' link", async () => {
@@ -611,9 +879,10 @@ describe("SocialSection", () => {
 
       await pickDay();
 
-      expect(getCommunityFeed).toHaveBeenLastCalledWith(SELECTED_DAY, {
-        crossedPaths: false,
-      });
+      expect(getCommunityFeed).toHaveBeenLastCalledWith(
+        SELECTED_DAY,
+        expect.objectContaining({ crossedPaths: false })
+      );
       expect(q(".sb-today-date-label")!.textContent).toBe("May 16, 2026");
     });
 
@@ -625,9 +894,10 @@ describe("SocialSection", () => {
       act(() => q<HTMLButtonElement>("[data-testid='clear-day']")!.click());
       await flush();
 
-      expect(getCommunityFeed).toHaveBeenLastCalledWith(yearSpan(), {
-        crossedPaths: false,
-      });
+      expect(getCommunityFeed).toHaveBeenLastCalledWith(
+        yearSpan(),
+        expect.objectContaining({ crossedPaths: false })
+      );
       expect(q(".sb-today-date-label")).toBeNull();
     });
 
@@ -647,6 +917,38 @@ describe("SocialSection", () => {
       getCommunityFeed.mockResolvedValueOnce([readingItem()]);
       await toggleHistory();
       getCommunityFeed.mockImplementationOnce(() => new Promise(() => {}));
+
+      await pickDay();
+
+      expect(rows()).toHaveLength(1);
+      expect(emptyText()).toBeNull();
+    });
+
+    it("shows a picked day's rows as they arrive, under a loading line", async () => {
+      setup();
+      await flush();
+      await toggleHistory();
+      getCommunityFeed.mockImplementation((_span, options) => {
+        options.onProgress?.([noteItem()]);
+        return new Promise(() => {});
+      });
+
+      await pickDay();
+
+      expect(rows()).toHaveLength(1);
+      expect(q(".sb-today-feed-row-note")).not.toBeNull();
+      expect(q(".sb-today-feed-loading")).not.toBeNull();
+    });
+
+    it("keeps the day's rows when a load is skipped, rather than calling it empty", async () => {
+      setup();
+      await flush();
+      getCommunityFeed.mockResolvedValue([readingItem()]);
+      await toggleHistory();
+      getCommunityFeed.mockImplementation((_span, options) => {
+        options.onProgress?.([readingItem()]);
+        return Promise.reject(new SkippedFriendRead());
+      });
 
       await pickDay();
 
@@ -688,9 +990,10 @@ describe("SocialSection", () => {
       expect(recentCalls()).toHaveLength(2);
 
       await toggleHistory();
-      expect(getCommunityFeed).toHaveBeenLastCalledWith(yearSpan(), {
-        crossedPaths: false,
-      });
+      expect(getCommunityFeed).toHaveBeenLastCalledWith(
+        yearSpan(),
+        expect.objectContaining({ crossedPaths: false })
+      );
     });
   });
 
@@ -831,6 +1134,74 @@ describe("SocialSection", () => {
     });
   });
 
+  describe("opening someone's profile", () => {
+    const nameButtons = () =>
+      qa(".sb-today-feed-person") as HTMLButtonElement[];
+    const pictureButtons = () =>
+      qa(".sb-today-feed-avatar-button") as HTMLButtonElement[];
+
+    it("opens a friend's profile card from their name", async () => {
+      communityMembers.value = [ME, JONAH];
+      getCommunityFeed.mockResolvedValue([noteItem({ userId: JONAH })]);
+      setup();
+      await flush();
+
+      expect(nameButtons().map((b) => b.getAttribute("aria-label"))).toEqual([
+        "View Jonah's profile",
+      ]);
+      act(() => nameButtons()[0]!.click());
+
+      expect(onOpenProfile).toHaveBeenCalledWith(JONAH);
+      expect(sentences()).toEqual(["Jonah noted on Colossians 3:12"]);
+    });
+
+    it("opens it from their picture, which stays out of the keyboard's way", async () => {
+      communityMembers.value = [ME, JONAH];
+      getCommunityFeed.mockResolvedValue([readingItem()]);
+      setup();
+      await flush();
+
+      const [picture] = pictureButtons();
+      expect(picture!.tabIndex).toBe(-1);
+      expect(picture!.getAttribute("aria-hidden")).toBe("true");
+      act(() => picture!.click());
+
+      expect(onOpenProfile).toHaveBeenCalledWith(JONAH);
+    });
+
+    it("leaves the user's own name and picture as they are", async () => {
+      getCommunityFeed.mockResolvedValue([noteItem()]);
+      setup();
+      await flush();
+
+      expect(nameButtons()).toHaveLength(0);
+      expect(pictureButtons()).toHaveLength(0);
+      expect(q(".sb-today-feed-name")!.textContent).toBe("You");
+      expect(qa(".sb-tab-user-icon")).toHaveLength(1);
+    });
+
+    it("gives each friend who read the same chapter their own name to click", async () => {
+      communityMembers.value = [ME, JONAH, RUTH];
+      getCommunityFeed.mockResolvedValue([
+        crossedPathsItem({ userIds: [JONAH, ME, RUTH] }),
+      ]);
+      setup();
+      await flush();
+
+      expect(sentences()).toEqual([
+        "You, Jonah, and Ruth all read Colossians 3",
+      ]);
+      expect(nameButtons().map((b) => b.textContent)).toEqual([
+        "Jonah",
+        "Ruth",
+      ]);
+      expect(pictureButtons()).toHaveLength(2);
+
+      act(() => nameButtons()[1]!.click());
+      expect(onOpenProfile).toHaveBeenCalledWith(RUTH);
+    });
+  });
+
   describe("crossed-paths rows", () => {
     it("put 'You' first and say 'both read'", async () => {
       communityMembers.value = [ME, JONAH];
@@ -839,7 +1210,7 @@ describe("SocialSection", () => {
       await flush();
 
       expect(sentences()).toEqual(["You and Jonah both read Colossians 3"]);
-      expect(qa(".sb-today-feed-avatar")).toHaveLength(2);
+      expect(qa(".sb-tab-user-icon")).toHaveLength(2);
     });
 
     it("say 'all read' for three or more", async () => {
@@ -885,7 +1256,7 @@ describe("SocialSection", () => {
       setup();
       await flush();
 
-      expect(qa(".sb-today-feed-avatar")).toHaveLength(2);
+      expect(qa(".sb-tab-user-icon")).toHaveLength(2);
     });
   });
 

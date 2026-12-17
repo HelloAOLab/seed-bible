@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { openReaderLocation } from "@packages/seed-bible/seed-bible/components/Tabs/openReaderLocation";
 import type { ReaderTab } from "@packages/seed-bible/seed-bible/managers/TabsManager";
 import { TABS_STORAGE_KEY } from "@packages/seed-bible/seed-bible/managers/TabsPersistence";

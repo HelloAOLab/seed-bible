@@ -1645,6 +1645,17 @@ export function createPlaylistManager(
   const view = discover.view;
   const isDiscoverOpen = discover.isDiscoverOpen;
 
+  /**
+   * Set while Discover covers the phone playlist editor, which isn't a pane
+   * and so is still open beneath it: the editor keeps its draft, step and URL
+   * rather than closing back to where it opened from.
+   */
+  const editorBehindDiscover = signal(false);
+  /** Whether the editor is open, shown or beneath Discover. */
+  const isEditorViewOpen = () =>
+    view.value === "create_playlist" ||
+    (view.value === "discover" && editorBehindDiscover.value);
+
   /** The playlist currently being edited/created in the pane, or null. */
   const editingPlaylist = signal<Playlist | null>(null);
   /** Copy of the draft when the editor opened, for unsaved-change detection. */
@@ -4728,7 +4739,7 @@ export function createPlaylistManager(
 
   /** The open draft, while the editor is showing. */
   const openEditorDraft = () =>
-    view.peek() === "create_playlist" ? editingPlaylist.peek() : null;
+    untracked(isEditorViewOpen) ? editingPlaylist.peek() : null;
 
   /** Puts the open editor on the step and sheets `route` names. */
   const showEditorRoute = (route: EditorRoute) => {
@@ -4864,8 +4875,7 @@ export function createPlaylistManager(
     });
 
     effect(() => {
-      const draft =
-        view.value === "create_playlist" ? editingPlaylist.value : null;
+      const draft = isEditorViewOpen() ? editingPlaylist.value : null;
       const pending = pendingEditorRoute.value;
       const step = editorStepIndex.value;
       const details = editorDetailsSheetOpen.value;
@@ -5137,6 +5147,7 @@ export function createPlaylistManager(
     closeFinishedPlaylist,
     dismissFinishedPlaylist,
     isDiscoverOpen,
+    editorBehindDiscover,
     goBackFromPlayingView,
     isMobile,
   };

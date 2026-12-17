@@ -507,6 +507,34 @@ export const TodayIcon = (props: any) => (
   </svg>
 );
 
+/** Discover's icon: a magnifying glass with a compass needle in its lens. */
+export const DiscoverSearchIcon = (props: any) => (
+  <svg
+    width={24}
+    height={24}
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+    {...props}
+  >
+    <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth={1.75} />
+    <path
+      d="M15.2 15.2L21 21"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+    />
+    <path
+      d="M13.2 6.8L11.3 11.3L6.8 13.2L8.7 8.7Z"
+      fill="currentColor"
+      stroke="currentColor"
+      strokeWidth={0.75}
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 export const ApologistIcon = () => {
   return (
     <svg
