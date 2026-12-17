@@ -267,6 +267,43 @@ describe("mapPlaylistVideos", () => {
     ]);
   });
 
+  it("counts only descriptions that name a passage when looking for a sign-off", () => {
+    const signOff = "Our verse: John 3:16.";
+    const mapped = mapPlaylistVideos({
+      title: "Sunday sermons",
+      videos: [
+        video("Week 1", 0, `Today: Genesis 1. ${signOff}`),
+        video("Week 2", 1, `Today: Genesis 2. ${signOff}`),
+        video("Week 3", 2, `Today: Genesis 3. ${signOff}`),
+        video("Announcements", 3),
+        video("Worship night", 4),
+        video("Baptisms", 5),
+        video("Picnic", 6),
+      ],
+    });
+    expect(mapped.slice(0, 3).map((v) => v.references)).toEqual([
+      [{ book: "GEN", chapter: 1, ...explicit }],
+      [{ book: "GEN", chapter: 2, ...explicit }],
+      [{ book: "GEN", chapter: 3, ...explicit }],
+    ]);
+  });
+
+  it("says how many passages came from the title", () => {
+    const mapped = mapPlaylistVideos({
+      title: "Sunday sermons",
+      videos: [
+        video("Romans 8", 0, "See also John 3:16."),
+        video("Finding rest", 1, "Text: Matthew 11:28-30"),
+        video("Picnic", 2),
+      ],
+    });
+    expect(mapped.map((v) => [v.references.length, v.titlePassages])).toEqual([
+      [2, 1],
+      [1, 0],
+      [0, 0],
+    ]);
+  });
+
   it("keeps a shared passage when the playlist is too small to call it a sign-off", () => {
     const mapped = mapPlaylistVideos({
       title: "Two-part series",

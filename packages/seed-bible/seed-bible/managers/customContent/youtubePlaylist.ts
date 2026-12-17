@@ -55,6 +55,11 @@ export function parsePlaylistId(input: string): string | null {
 export interface MappedPlaylistVideo extends PlaylistVideo {
   /** The passages its title and description name. Empty when they name none. */
   references: ContentReference[];
+  /**
+   * How many of `references`, from the start, its title names. The rest
+   * come from its description, which can mention a passage only in passing.
+   */
+  titlePassages: number;
 }
 
 /**
@@ -70,7 +75,7 @@ export interface MappedPlaylistVideo extends PlaylistVideo {
  *
  * Then the passages the full description names outright follow, the most
  * named first, up to {@link MAX_BODY_PASSAGES} in all. A passage named in
- * most of the playlist's descriptions is left out: it's the channel's
+ * most of the descriptions that name any is left out: it's the channel's
  * sign-off ("Our verse: John 3:16"), not what the video is about. These are
  * read here because the imported item keeps only the start of a long
  * description, which could cut off the passages.
@@ -96,7 +101,8 @@ export function mapPlaylistVideos(
         references.push(reference);
       }
     }
-    const limit = Math.max(MAX_BODY_PASSAGES, references.length);
+    const titlePassages = references.length;
+    const limit = Math.max(MAX_BODY_PASSAGES, titlePassages);
     for (const reference of described[index]!) {
       const key = referenceKey(reference);
       if (references.length >= limit) {
@@ -107,28 +113,31 @@ export function mapPlaylistVideos(
         references.push(reference);
       }
     }
-    return { ...video, references };
+    return { ...video, references, titlePassages };
   });
 }
 
 /**
- * The passages named in more than half of the descriptions, once there are
- * enough videos for that to say anything (three or more).
+ * The passages named in more than half of the descriptions that name any,
+ * once there are enough of those for that to say anything (three or more).
+ * Descriptions naming nothing aren't counted, or a playlist of short
+ * descriptions would hide a sign-off the rest all share.
  */
 function repeatedPassages(described: ContentReference[][]): Set<string> {
   const repeated = new Set<string>();
-  if (described.length < 3) {
+  const naming = described.filter((references) => references.length > 0);
+  if (naming.length < 3) {
     return repeated;
   }
   const counts = new Map<string, number>();
-  for (const references of described) {
+  for (const references of naming) {
     for (const reference of references) {
       const key = referenceKey(reference);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
   }
   for (const [key, count] of counts) {
-    if (count > described.length / 2) {
+    if (count > naming.length / 2) {
       repeated.add(key);
     }
   }
