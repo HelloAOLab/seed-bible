@@ -88,6 +88,8 @@ const ACCOUNT_INSTRUCTIONS =
   "A Custom Branding gives a ministry or church its own Seed Bible: its name, logo, navigation icons, theme colors and fonts, and default translation. " +
   "Use listCustomBrandings() to find the user’s brandings and their ids, and getCustomBranding() for one’s details. " +
   "createCustomBranding() makes a new one; updateCustomBranding() changes its name and default translation; setCustomBrandingLogo() and setCustomBrandingIcon() set its images. " +
+  "updateCustomBrandingAbout() fills in its website and the About card readers see when they tap its logo (description, links, contact details, service times). " +
+  "listAvailableExtensions() shows the extensions a branding can offer, and setCustomBrandingExtensions() makes each one available, auto-installed or hidden. " +
   "Before changing colors or fonts, call getThemeOptions() for the keys and the base themes’ values, then use updateCustomBrandingTheme(), addCustomBrandingTheme() or deleteCustomBrandingTheme(). " +
   "Changes are saved right away and seen by everyone using the branding, so confirm what the user wants before changing a branding that’s in use. " +
   "Share a branding’s link (from listCustomBrandings) so people can open Seed Bible with it applied. " +
