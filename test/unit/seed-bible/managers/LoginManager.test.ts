@@ -95,6 +95,7 @@ describe("createLoginManager", () => {
     completeLoginMock.mockReset();
     getUserInfoMock.mockReset();
     replaceSessionMock.mockReset();
+    revokeSessionMock.mockReset();
 
     requestLoginMock.mockResolvedValue({
       success: true,
@@ -157,6 +158,44 @@ describe("createLoginManager", () => {
     return manager;
   }
 
+  describe("adoptSession", () => {
+    it("signs in with a session made elsewhere, as claiming a sample does", async () => {
+      const manager = createLoginManager({ os });
+
+      const info = await manager.adoptSession({
+        sessionKey: SESSION_KEY,
+        connectionKey: "connection-key-1",
+      });
+
+      expect(info).toEqual({ id: USER_ID, email: EMAIL });
+      expect(manager.userId.value).toBe(USER_ID);
+      expect(os.client.sessionKey).toBe(SESSION_KEY);
+      await waitFor(() => localStorage.getItem("sessionKey") === SESSION_KEY);
+    });
+
+    it("signs out whoever was signed in before", async () => {
+      const otherKey = formatV1SessionKey(
+        "someone-else",
+        "session-9",
+        "secret",
+        Date.now() + 1000 * 60 * 60 * 24 * 30
+      );
+      localStorage.setItem("sessionKey", otherKey);
+      const manager = createLoginManager({ os });
+      revokeSessionMock.mockResolvedValue({ success: true });
+
+      await manager.adoptSession({
+        sessionKey: SESSION_KEY,
+        connectionKey: "connection-key-1",
+      });
+
+      expect(revokeSessionMock).toHaveBeenCalledWith({
+        sessionKey: otherKey,
+      });
+      expect(manager.userId.value).toBe(USER_ID);
+    });
+  });
+
   describe("login flow", () => {
     it("login() opens the login UI and waits for user info before resolving", async () => {
       const manager = createLoginManager({ os });
@@ -182,6 +221,30 @@ describe("createLoginManager", () => {
       expect(resolvedInfo).toEqual({ id: USER_ID, email: EMAIL });
       // The UI is closed once login resolves.
       await waitFor(() => manager.isLoginOpen.value === false);
+    });
+
+    it("asks CasualOS for Seed Bible's own accounts on Seed Bible's site", async () => {
+      const manager = createLoginManager({ os });
+
+      await manager.requestLoginByEmail(EMAIL);
+
+      expect(requestLoginMock).toHaveBeenCalledWith({
+        address: EMAIL,
+        addressType: "email",
+        comId: "seed-bible",
+      });
+    });
+
+    it("leaves the accounts to CasualOS on a Custom Branding's own domain", async () => {
+      const manager = createLoginManager({ os, onCustomDomain: true });
+
+      await manager.requestLoginByEmail(EMAIL);
+
+      // CasualOS refuses `comId: "seed-bible"` from a domain another studio owns.
+      expect(requestLoginMock).toHaveBeenCalledWith({
+        address: EMAIL,
+        addressType: "email",
+      });
     });
 
     it("login() called twice resolves with the same promise", async () => {

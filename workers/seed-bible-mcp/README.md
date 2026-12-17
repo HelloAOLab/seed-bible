@@ -15,17 +15,52 @@ Without a translation, the text tools (`getBibleReference`, `fetchVerse`, and `g
 
 ## Custom Brandings (signed in)
 
-A second endpoint, `/account/mcp`, signs people in with their [Seed Bible](https://seedbible.org) account and adds tools for managing their [Custom Brandings](https://bible.helloao.org/docs/seed-bible/use-cases.html#give-your-ministry-or-church-its-own-bible) (a ministry's own Seed Bible, with its name, logo, colors, fonts, and default translation). It has every Bible tool above as well, plus:
+A second endpoint, `/account/mcp`, signs people in with their [Seed Bible](https://seedbible.org) account and adds tools for managing their [Custom Brandings](https://bible.helloao.org/docs/seed-bible/use-cases.html#give-your-ministry-or-church-its-own-bible) (a ministry's own Seed Bible, with its name, logo, colors, fonts, and default translation). It has every Bible tool above as well, plus the tools below. When signing in is turned on, the instructions `/mcp` gives agents name this endpoint's full address and what it adds, so an agent can tell someone who asks for a branding or content task to connect it instead.
+
+The extra tools are:
 
 - `getSeedBibleAccount`: shows which account the connection is signed in as.
-- `listCustomBrandings`: lists the brandings the person made and the ones shared with them (through a studio), with their share links.
+- `listCustomBrandings` (with `kind` to list only samples or only the rest): lists the brandings the person made and the ones shared with them (through a studio), with their share links.
 - `getCustomBranding`: shows one branding's name, logo, icons, default translation, themes (with the colors, fonts, and highlight colors each sets and which are the Light, Dark, and fallback defaults), and extension settings.
-- `createCustomBranding`: makes a new branding, in its own studio as the app does.
+- `createCustomBranding`: makes a new branding, in its own studio as the app does. With `kind: "sample"`, `preparedFor` and `domain` it's a sample prepared for a ministry: the content import worker makes the studio's service account an admin, and the result has a `claimLink` (the branding's link with `&claim=1`). Someone who signs in with an address at `domain` can claim it, becoming its Manager while its maker is taken off the team. Samples need `CONTENT_IMPORT_URL`, and service accounts set up on that worker.
+- `deleteCustomBranding`: deletes a sample nobody has claimed. It refuses without `confirm: true`. The server answers each request with plain JSON (`enableJsonResponse`), so it can't ask the client to confirm through elicitation in the middle of a call.
 - `updateCustomBranding`: changes its name and default translation.
-- `setCustomBrandingLogo`: uploads a logo (PNG, JPEG, WebP, GIF, or SVG, up to 5 MB) from a public URL or base64, or removes it. Without `themeId` it's the branding's default logo; with one it's that theme's own logo, shown instead of the default while the theme is on (for example a white logo for a dark theme).
+- `setCustomBrandingLogo`: uploads a logo (PNG, JPEG, WebP, GIF, or SVG, up to 5 MB) from a public URL or base64, or removes it. Without `themeId` it's the branding's default logo; with one it's that theme's own logo, shown instead of the default while the theme is on (for example a white logo for a dark theme). Setting the default logo also has the host server at `SEED_BIBLE_ORIGIN` draw the branding's app icons from it and saves them with it, as the editor does, so its domain can be installed as an app.
 - `setCustomBrandingIcon`: replaces a navigation icon (`books`, `search`, `today`, `share`, `chat`, `discover`) with an SVG, or restores the app's own.
+- `updateCustomBrandingAbout`: sets the website the sidebar logo links to and the About card (description, up to six links, email, phone, address, office hours, service times), with the app editor's limits. Only the parts passed change; `null` clears one.
+- `listAvailableExtensions`: lists the extensions built into Seed Bible; with `brandingId`, also the extensions from that branding's extension links and how the branding offers each one (`available`, `auto` or `hidden`).
+- `setCustomBrandingExtensions`: sets extensions by id, adds or removes extension links (hosted extension sets, fetched with the same private-address checks as logo downloads), and sets the default for every extension without its own setting. The built-in list is copied into `src/built-in-extensions.ts`; a unit test fails when it drifts from `packages/`.
+- `getCustomBrandingPreview`: a read-only readiness check for any branding. It reports what's set and what's missing (logo, light and dark themes, default translation, About card, website, published and unpublished content), the theme and logo readers get in each mode, coverage by book, items tied to no passage, and the three chapters with the most published items, each with a link that opens it with the branding. It renders no screenshots.
+- `createBrandingShowcase`, `updateBrandingShowcase`: make and change a sample's showcase page, the page the user sends the ministry it was made for: a personal note, who to contact (with their Seed Bible user ID, the page shows their profile picture beside the note, or their initials; given only the ID, the note is signed with their profile's name), the passage its reader frames open at (within one chapter, in the branding's default translation), and optionally a published playlist to feature as the ministry's current series (its share link, from the [playlist tools](#playlists) or the app's Share button; drafts and missing playlists are refused, since the ministry opens it signed out). The import worker stores it, one per sample; the tools answer with its link, `https://seedbible.org/?customization=…&showcase=…`. `updateBrandingShowcase` with only `brandingId` answers the link again.
 - `getThemeOptions`: lists the color keys, fonts, presets, highlight colors, and the Light and Dark base themes' values.
 - `addCustomBrandingTheme`, `updateCustomBrandingTheme`, `deleteCustomBrandingTheme`: add, configure, and delete a branding's themes. Setting `primaryColor` moves `secondaryColor` and `tertiaryColor` along with it unless they were set by hand, as in the app's editor.
+- `getCustomBrandingDomain`, `setCustomBrandingDomain`, `checkCustomBrandingDomain`: a shared branding's own domain (such as `bible.church.org`), for its Managers. The first shows whether it has one, whether it's live, when CasualOS last checked it, and the TXT and CNAME records to add at the DNS provider (each also given the way most providers want it typed, without the domain on the end). The second adds, replaces (`replace: true`) or removes it; the third asks CasualOS to look for the records now. They run the app's own setup rules (`managers/customDomainSetup.ts`), so a domain set up here behaves exactly like one set up in the editor's Domain screen, and once one is verified the branding's link becomes `https://<domain>/`. Adding a domain needs `CUSTOM_DOMAIN_TARGET`. The whole setup, for operators and Managers, is in [docs/custom-domains.md](../../docs/custom-domains.md).
+
+### Playlists
+
+A playlist is a series readers go through step by step, such as a sermon series. The playlist tools make and change them the way the app's playlist editor does:
+
+- `createPlaylist`: makes one with its title, description, cover image (downloaded from a public link and copied into the user's own files, as the editor uploads one) and, optionally, its first steps. Without `brandingId` it's saved in the user's own account, where every playlist is public as soon as it's saved. With `brandingId` it's saved in that branding's content library as a draft only its team can open, and its link opens in the branding's look.
+- `updatePlaylist`: changes a playlist in one call: its title, description and cover, and a list of `changes` to its steps, applied in order and saved once. Each change is one of:
+  - `add`: new steps, at the end or `before`/`after` a step. A step is a passage (`John 3:1-21`, within or across chapters) with an optional plain-text note and note title beside it, a link (a YouTube or Vimeo video, or a video file, plays inside the step; the page's title and image are saved with it, from Seed Bible's link preview), or a note on its own. Notes are stored as the editor's HTML, a paragraph for each blank-line-separated block.
+  - `update`: one step in place, keeping whatever isn't passed: a passage step's passage, note, note title or translation; a link step's URL (fetching the new page's preview), title or transcript setting; a note step's title or text. `null` removes an optional field. A note or text sent in an update replaces any formatting the old one had (lists, headings, bold) with plain paragraphs; `getPlaylist` shows a formatted note's list items as `- ` lines and its headings and paragraphs as separate blocks, so its structure is visible. A field the step's kind doesn't have is refused, and so is a compare step's passage, which is changed in the editor. A step can't change kind; delete it and add the new one in its place.
+  - `move`: one step to just `before` or `after` another.
+  - `delete`: steps by number.
+
+  Every step number in a batch means the step that had that number before the call, as `getPlaylist` listed them, so changes don't renumber each other: "delete 2, then update 5" updates the step that was fifth. Several adds or moves placed after the same step keep their order. One call can add at most 50 steps, and a playlist can have at most 200; both are checked before anything is fetched. If any change can't be made (a step that isn't there, one an earlier change deleted, a field that doesn't fit), the whole call fails and nothing is saved. With `ifUnchangedSince` (the `updatedAt` a playlist tool last answered with), the call is refused, changing nothing, when the playlist has been saved since, in the app or by another call, so changes made against an old read don't land on the wrong steps. The playlist is also read again just before the save, after link previews and the cover are fetched, and the call is refused if a save landed in the meantime. This narrows the gap to the moment between that read and the write but can't close it: the records server has no write-only-if-unchanged.
+
+- `publishPlaylist`: publishes a library's draft, so anyone with its link can open it (and a showcase can feature it), or with `unpublish` takes it back to a draft. It needs a title and at least one step. A playlist in the user's own account is always public.
+- `getPlaylist`, `listPlaylists`: show one with its steps, or list the user's own (or, with `brandingId`, a library's drafts and published playlists), each with the link the app's Share button gives.
+
+Steps the editor makes that these tools don't (question and compare steps) are kept and listed, but not added; their notes and titles can be changed with an `update`. A library's playlists are saved with the app's `saveCollection`, so Discover's chapters follow them if they're ever given passages in the editor. The playlist record's schema is `managers/playlistSchema.ts`, shared with the app.
+
+This is what lets an agent turn a ministry's sermon series into a playlist in a sample's library, publish it, and pass its share link to `createBrandingShowcase` in the same run.
+
+### Building a sample Bible
+
+The `build-sample-bible` prompt (arguments: `ministry`, and optionally `website` and `channels`) walks an agent through building a sample for a ministry from its public website and media: research, check for an existing sample, create it and set its look, fill the library with confident matches only, check it with `getCustomBrandingPreview`, make its current sermon series a playlist, make its showcase page featuring it, and report the links and anything it guessed. A short version is in the server's instructions, so agents that don't use prompts get it too. Both are in `src/sample-prompt.ts`. A unit test fails if the prompt names a tool the server doesn't have.
+
+Pages that open a sample nobody has claimed are sent with `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer` by the web server (`standalone/entry-ssr.tsx`), so they stay out of search results and don't leak their link to the sites they link to.
 
 ### Content libraries
 
@@ -39,7 +74,7 @@ A branding's content library holds links (sermons, videos, articles, podcasts) t
 - `updateContent`: changes an item's link, text, image, author, passages (replace, add, or remove), categories, or status.
 - `publishContent`, `unpublishContent`, `deleteContent`: publish items (by id, or everything waiting for review), take them down, or delete them. `publishContent` with `rebuildAll` rewrites every chapter record from the items.
 - `addContentFromLinks`: adds many links, skipping ones already in the library. Up to 25 are added right away (for review, or published with `publish`). With the import service configured, more (up to 10,000) are imported in the background, where Seed Bible reads each page to suggest passages; `getContentImportStatus` and `cancelContentImport` follow and stop it.
-- `importYouTubePlaylist`: reads a playlist and matches each video to the passage its title names (`Romans 8`, `Gospel of Mark - Chapter 3`, or `Chapter 3` in a playlist whose title names one book). `preview` shows the matches without adding anything; `passages` sets them for particular videos. Up to 200 new videos are added at a time, or more through the import service.
+- `importYouTubePlaylist`: reads a playlist and matches each video to the passages its title names (`Romans 8`, `Gospel of Mark - Chapter 3`, or `Chapter 3` in a playlist whose title names one book), then the ones its description names. `preview` shows the matches without adding anything, marking videos matched only from their description; `passages` sets them for particular videos. With `publish`, videos matched only from their description are still left for review. Up to 200 new videos are added at a time, or more through the import service.
 
 Libraries use the app's format ([`docs/custom-content-database.md`](../../docs/custom-content-database.md)). Reading, publishing and the chapter rebuild run the app's own code from `packages/seed-bible/seed-bible/managers/customContent/`, and passages are read and written by the app's parser, so the tools accept and name passages exactly as the app's editor does. With `CONTENT_IMPORT_URL` set, publishing goes through the content import worker, the library's single writer, as in the app; background imports and YouTube playlists need it too.
 
@@ -81,10 +116,15 @@ The server speaks the Streamable HTTP transport at `/mcp` and runs statelessly o
 | `src/branding.ts`           | Custom Branding records and the edits the tools make            |
 | `src/branding-service.ts`   | Finds, reads and saves a signed-in user's brandings             |
 | `src/branding-tools.ts`     | The Custom Branding MCP tools                                   |
+| `src/domain-tools.ts`       | The Custom Branding domain MCP tools                            |
 | `src/images.ts`             | Loads and checks logos and icons before upload                  |
 | `src/content-library.ts`    | What the tools add to the app's content library schemas         |
 | `src/content-service.ts`    | Opens, reads and saves a branding's content library             |
 | `src/content-tools.ts`      | The content library MCP tools                                   |
+| `src/preview.ts`            | `getCustomBrandingPreview`: how ready a branding is to show     |
+| `src/sample-prompt.ts`      | The `build-sample-bible` prompt and its short instructions      |
+| `src/showcase-tools.ts`     | `createBrandingShowcase`, `updateBrandingShowcase`              |
+| `src/playlist-tools.ts`     | The playlist MCP tools                                          |
 | `src/note-tools.ts`         | The branding notes MCP tools                                    |
 | `src/website.ts`            | The setup page served to browsers                               |
 
@@ -99,7 +139,7 @@ Tests are in `test/unit/seed-bible-mcp/`, with in-memory stand-ins for the recor
 
 `mcp.seedbible.io` is a custom domain attached to the production worker in the Cloudflare dashboard, not in `wrangler.toml`, so deploys don't touch it and don't need permission over the `seedbible.io` zone. If the worker is ever recreated or moved to another Cloudflare account, attach the domain again there (the worker's Settings → Domains & Routes), or `mcp.seedbible.io` stops answering.
 
-The `deploy-seed-bible-mcp-worker` job in `.github/workflows/cd.yml` deploys it after the app's own checks pass, with the same Cloudflare secrets as the content import worker. It passes `CONTENT_IMPORT_URL` from the `CONTENT_IMPORT_URL` / `CONTENT_IMPORT_ALPHA_URL` variables the app's build uses, so the server and the app share one import worker. Every `wrangler` command takes `--env alpha` or `--env production`.
+The `deploy-seed-bible-mcp-worker` job in `.github/workflows/cd.yml` deploys it after the app's own checks pass, with the same Cloudflare secrets as the content import worker. It passes `CONTENT_IMPORT_URL` from the `CONTENT_IMPORT_URL` / `CONTENT_IMPORT_ALPHA_URL` variables the app's build uses, so the server and the app share one import worker. It passes `CUSTOM_DOMAIN_TARGET` from the repository variable of the same name, when set. Every `wrangler` command takes `--env alpha` or `--env production`.
 
 ## One-time setup
 
@@ -127,13 +167,14 @@ Add `CONTENT_IMPORT_URL=...` to `.dev.vars` to use an import worker. The local s
 
 ## Configuration
 
-| Variable                      | Default                         | Description                                                                                                           |
-| ----------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `BIBLE_API_BASE`              | `https://bible.helloao.org/api` | Upstream Free Use Bible API                                                                                           |
-| `AUTH_SECRET`                 | (none)                          | Secret. Seals sign-in tokens; required for `/account/mcp`                                                             |
-| `SEED_BIBLE_RECORDS_ENDPOINT` | `https://auth.seedbible.org`    | Seed Bible's accounts and records server                                                                              |
-| `SEED_BIBLE_ORIGIN`           | `https://seedbible.org`         | The `Origin` sent to the records server, which only answers origins it allows. Set per environment in `wrangler.toml` |
-| `CONTENT_IMPORT_URL`          | (none)                          | The content import worker (`workers/content-import`), for publishing, background imports and YouTube playlists        |
+| Variable                      | Default                         | Description                                                                                                                                                                                         |
+| ----------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BIBLE_API_BASE`              | `https://bible.helloao.org/api` | Upstream Free Use Bible API                                                                                                                                                                         |
+| `AUTH_SECRET`                 | (none)                          | Secret. Seals sign-in tokens; required for `/account/mcp`                                                                                                                                           |
+| `SEED_BIBLE_RECORDS_ENDPOINT` | `https://auth.seedbible.org`    | Seed Bible's accounts and records server                                                                                                                                                            |
+| `SEED_BIBLE_ORIGIN`           | `https://seedbible.org`         | The `Origin` sent to the records server, which only answers origins it allows. Set per environment in `wrangler.toml`                                                                               |
+| `CONTENT_IMPORT_URL`          | (none)                          | The content import worker (`workers/content-import`), for publishing, background imports and YouTube playlists                                                                                      |
+| `CUSTOM_DOMAIN_TARGET`        | (none)                          | Where branding domains point their CNAME record, the same as the app server's `CUSTOM_DOMAIN_TARGET` (e.g. `domains.seedbible.org`). Without it, domains can be looked at and checked but not added |
 
 ## Setup page
 

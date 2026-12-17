@@ -82,6 +82,9 @@ export async function handleRequest(
         fetchImpl: options.fetch,
       }
     : null;
+  const accountEndpointUrl = oauth
+    ? new URL(accountEndpoint, url.origin).toString()
+    : undefined;
 
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -94,9 +97,6 @@ export async function handleRequest(
     isBrowserPageRequest(request)
   ) {
     const endpointUrl = new URL(endpoint, url.origin).toString();
-    const accountEndpointUrl = oauth
-      ? new URL(accountEndpoint, url.origin).toString()
-      : undefined;
     return withCors(
       new Response(renderWebsite({ endpointUrl, accountEndpointUrl }), {
         headers: { "Content-Type": "text/html; charset=utf-8" },
@@ -154,7 +154,10 @@ export async function handleRequest(
     return withCors(handled ?? new Response("Not Found", { status: 404 }));
   }
 
-  const server = createBibleMcpServer(options, account);
+  const server = createBibleMcpServer(
+    { ...options, accountEndpointUrl },
+    account
+  );
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

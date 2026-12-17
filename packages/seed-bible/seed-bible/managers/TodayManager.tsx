@@ -30,6 +30,7 @@ import {
 } from "./AnnotationsManager";
 import {
   createFriendReadLimiter,
+  SkippedFriendRead,
   type FriendReadLimiter,
 } from "./friendContentFreshness";
 import { ALL_ANNOTATIONS_MARKER } from "./friendContentMarkers";
@@ -38,6 +39,10 @@ import {
   type CommunityFeedItem,
   type CommunityFeedOptions,
 } from "./TodayCommunityFeed";
+import {
+  createCommunityFeedSession,
+  type CommunityFeedSession,
+} from "./TodayCommunityFeedSession";
 import {
   createReadingHistoryState,
   getUserLastReading as queryUserLastReading,
@@ -180,6 +185,11 @@ export interface TodayManager {
     span: Timespan,
     options: CommunityFeedOptions
   ) => Promise<CommunityFeedItem[]>;
+  /**
+   * The community feed as Today last showed it, kept while Today is closed so
+   * coming back shows it at once.
+   */
+  communityFeed: CommunityFeedSession;
   /** The signed-in user's friends, for naming them in the community feed. */
   friendReaders: ReadonlySignal<Friend[]>;
   /** Book id -> display name for the translation the reader has loaded. */
@@ -226,6 +236,23 @@ export interface TodayManager {
   getTranslationBooks: (translation: string) => Promise<TranslationBooks>;
   /** Every translation's book list loaded so far, by translation id. */
   translationBooks: ReadonlySignal<Map<string, TranslationBooks>>;
+  /**
+   * Saves how far down Today is scrolled on its history entry, so coming
+   * Back to it can land there. Needed only for leaving with Back or Forward,
+   * which add no entry: any other way out saves the position set with
+   * `trackScrollPosition` just before it leaves.
+   */
+  rememberScrollPosition: (top: number) => void;
+  /**
+   * Where Today is scrolled to now, kept up to date while it's on screen so
+   * whatever leaves it saves the exact spot; undefined once it's gone.
+   */
+  trackScrollPosition: (top: number | undefined) => void;
+  /**
+   * Where Today was scrolled when the user left it, if they've come Back to
+   * that visit; undefined for a fresh visit, which starts at the top.
+   */
+  returnScrollPosition: () => number | undefined;
   /** Navigates to the Today page, as a new history entry. */
   open: () => void;
   /**
@@ -235,6 +262,13 @@ export interface TodayManager {
   close: () => void;
   /** Tears down the internal effects. The app never calls this; tests do. */
   dispose: () => void;
+}
+
+/** Whether this page load was the user reloading the page. */
+function wasPageReloaded(): boolean {
+  if (typeof performance === "undefined") return false;
+  const [entry] = performance.getEntriesByType?.("navigation") ?? [];
+  return (entry as PerformanceNavigationTiming | undefined)?.type === "reload";
 }
 
 export function createTodayManager(options: {
@@ -297,6 +331,13 @@ export function createTodayManager(options: {
     return [userId, ...friendIds];
   });
 
+  // Each member's notes as last read successfully, this session. A read that
+  // fails falls back to them rather than to none, so a friend whose record
+  // can't be read keeps the notes already shown instead of dropping out of a
+  // refresh, and everyone else's still come in fresh. Not cleared when Today
+  // opens, only when the member list changes.
+  const lastReadNotes = new Map<string, Annotation[]>();
+
   // Notes have no time-range query, so each fetch reads all of a member's
   // notes. Kept per member so clicking from day to day on the timeline
   // filters what was already fetched instead of sweeping every record again.
@@ -327,11 +368,19 @@ export function createTodayManager(options: {
                 ALL_ANNOTATIONS_MARKER,
                 progress
               ),
-            // A read still queued when Today closes, or for someone no longer
-            // a friend, would only hold up the reader's own friend reads.
-            () => isOpen.peek() && communityMembers.peek().includes(memberId)
+            // A read still queued once no COMMUNITY card is on screen, or for
+            // someone no longer a friend, would only hold up the reader's own
+            // friend reads. A card, not the Today page: the Today layout
+            // editor's preview shows one with Today closed.
+            () =>
+              communityFeed.isShowing() &&
+              communityMembers.peek().includes(memberId)
           );
-    const notes = listing.then((result) => annotationsOf(result.items));
+    const notes = listing.then((result) => {
+      const read = annotationsOf(result.items);
+      lastReadNotes.set(memberId, read);
+      return read;
+    });
     const entry = { notes, fetchedAtMs: Date.now() };
     notesCache.set(memberId, entry);
     // A failure isn't kept, so the next window asks again.
@@ -349,17 +398,21 @@ export function createTodayManager(options: {
   ): Promise<CommunityFeedItem[]> => {
     const members = communityMembers.peek();
 
-    // One member's unreachable record costs that member's rows, not the feed.
+    // One member's unreachable record costs that member's fresh rows, not the
+    // feed.
     const eventsByReader = new Map<string, ReadingEvent[]>();
     const notesByUser = new Map<string, Annotation[]>();
     const build = () =>
       buildCommunityFeed({ eventsByReader, notesByUser, span, crossedPaths });
+    // Once the feed has failed, members still on their way report nothing:
+    // a partial feed arriving late would replace whatever was shown since.
+    let failed = false;
     // A member who brought nothing doesn't change the feed, so there's
     // nothing new to show.
     const arrived = (count: number) => {
-      if (onProgress && count > 0) onProgress(build());
+      if (!failed && onProgress && count > 0) onProgress(build());
     };
-    await Promise.all([
+    const reads = Promise.all([
       ...members.map((memberId) =>
         fetchReadingHistoryEvents(memberId, span.from, span.to)
           .then((events) => {
@@ -382,17 +435,43 @@ export function createTodayManager(options: {
             arrived(notes.length);
           })
           .catch((error: unknown) => {
+            // Skipped because Today closed, or they stopped being a friend,
+            // before their turn: not "no notes". The feed that's missing them
+            // fails as a whole, so it's asked for again rather than kept
+            // short.
+            if (error instanceof SkippedFriendRead) throw error;
             console.warn(
               `[TodayManager] Could not read ${memberId}'s notes for the community feed.`,
               error
             );
-            notesByUser.set(memberId, []);
+            const last = lastReadNotes.get(memberId) ?? [];
+            notesByUser.set(memberId, last);
+            arrived(last.length);
           })
       ),
     ]);
+    try {
+      await reads;
+    } catch (error) {
+      failed = true;
+      throw error;
+    }
 
     return build();
   };
+
+  const communityFeed = createCommunityFeedSession(getCommunityFeed);
+  // Right away, not when Today next shows the feed: what's kept is drawn
+  // the moment the card appears, before it asks for anything.
+  const disposeFeedOwner = effect(() => {
+    communityFeed.resetFor(login.userId.value);
+  });
+
+  // A reload keeps the entry's saved state, so it would look like coming
+  // Back; it's a fresh visit, though, and starts Today at the top.
+  if (wasPageReloaded()) {
+    navigation.stampCurrentState({ todayScrollPosition: undefined });
+  }
 
   // Latched so Today's cards keep their book names while the reader is between
   // chapters — the live signals blink to null during a translation switch, and
@@ -541,6 +620,13 @@ export function createTodayManager(options: {
     isOpen.value;
     notesCache.clear();
   });
+  // Someone no longer in the feed, or another account's friends, aren't
+  // kept for it.
+  const disposeLastReadNotes = effect(() => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
+    communityMembers.value;
+    lastReadNotes.clear();
+  });
 
   const open = () => {
     const current = navigation.currentUrl.peek();
@@ -569,6 +655,7 @@ export function createTodayManager(options: {
     readingHistory,
     communityMembers,
     getCommunityFeed,
+    communityFeed,
     friendReaders: friends.friends,
     bookNames,
     lastTranslationBooks,
@@ -582,6 +669,24 @@ export function createTodayManager(options: {
     getTranslationBooks: (translation: string) =>
       bibleData.getTranslationBooks(translation),
     translationBooks: bibleData.translationBooks,
+    rememberScrollPosition: (top) =>
+      navigation.stampCurrentState({ todayScrollPosition: top }),
+    // Has navigation save Today's place onto its entry the moment anything
+    // leaves it for a new one: a feed row, a search result, the menu, its
+    // close button. Waiting for Today to close would be too late; by then
+    // the current entry is the page it went to.
+    trackScrollPosition: (top) => {
+      const onToday = isTodayPagePath(
+        navigation.currentUrl.peek().pathname,
+        navigation.basePath
+      );
+      navigation.saveScrollPositionOnLeave(
+        "todayScrollPosition",
+        onToday ? top : undefined
+      );
+    },
+    returnScrollPosition: () =>
+      navigation.getCurrentScrollPosition("todayScrollPosition"),
     open,
     close,
     dispose: () => {
@@ -589,6 +694,10 @@ export function createTodayManager(options: {
       disposeTranslationBooks();
       disposeTranslationId();
       disposeNotesCache();
+      disposeLastReadNotes();
+      disposeFeedOwner();
+      navigation.saveScrollPositionOnLeave("todayScrollPosition", undefined);
+      communityFeed.dispose();
     },
   };
 }
