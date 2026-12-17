@@ -2051,6 +2051,38 @@ export function createPlaylistManager(
     );
   };
 
+  /** Puts a just-saved playlist in `userPlaylists`, if it's the user's own. */
+  const rememberOwnPlaylist = (playlist: Playlist): void => {
+    if (playlist.recordName !== login.userId.peek()) {
+      return;
+    }
+    userPlaylists.value = userPlaylists.value.some((p) => p.id === playlist.id)
+      ? userPlaylists.value.map((p) => (p.id === playlist.id ? playlist : p))
+      : [...userPlaylists.value, playlist];
+  };
+
+  /**
+   * Saves a playlist in the signed-in user's own record, made or changed
+   * somewhere other than the editor (an extension, say), and lists it as
+   * theirs. Unlike `savePlaylist`, it throws when the playlist doesn't fit
+   * the schema or the records server refuses it, so the caller can say so.
+   */
+  const saveOwnPlaylist = async (playlist: Playlist): Promise<Playlist> => {
+    const userId = login.userId.peek();
+    if (!userId || playlist.recordName !== userId) {
+      throw new Error("Only the signed-in user's own playlists can be saved.");
+    }
+    const parsed = PlaylistSchema.parse(playlist);
+    const result = await os.recordData(parsed.recordName, parsed.id, parsed, {
+      marker: playlistMarker(parsed),
+    });
+    if (!result.success) {
+      throw new Error(`Failed to save playlist: ${result.errorCode}`);
+    }
+    rememberOwnPlaylist(parsed);
+    return parsed;
+  };
+
   const savePlayHistory = async (entry: PlaylistPlayHistory) => {
     const parsed = PlaylistPlayHistorySchema.parse(entry);
     await os.recordData(parsed.recordName, parsed.id, parsed, {
@@ -2860,14 +2892,7 @@ export function createPlaylistManager(
         ...(inLibrary ? { library: true } : {}),
       }
     );
-    // Only the user's own playlists are listed as theirs.
-    if (playlist.recordName === login.userId.peek()) {
-      userPlaylists.value = userPlaylists.value.some(
-        (p) => p.id === playlist.id
-      )
-        ? userPlaylists.value.map((p) => (p.id === playlist.id ? playlist : p))
-        : [...userPlaylists.value, playlist];
-    }
+    rememberOwnPlaylist(playlist);
     forgetDraft(getPlaylistLocator(playlist));
     closeEditor(pageAfterEditor(playlist));
   };
@@ -5069,6 +5094,7 @@ export function createPlaylistManager(
 
   return {
     savePlaylist,
+    saveOwnPlaylist,
     deletePlaylist,
     clearHeroImage,
     createNewPlaylist,

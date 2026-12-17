@@ -29,6 +29,20 @@ import {
   createI18nManager,
 } from "@packages/seed-bible/seed-bible/i18n";
 import { createNavigationManager } from "@packages/seed-bible/seed-bible/managers/NavigationManager";
+import { signal } from "@preact/signals";
+import {
+  createPlaylistManager,
+  type Playlist,
+} from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
+import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
+import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
+import { createDiscoverManager } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
+import { createBibleReadingExtensionManager } from "@packages/seed-bible/seed-bible/managers/BibleReadingExtensionManager";
+import { createAudioPlaybackManager } from "@packages/seed-bible/seed-bible/managers/AudioPlaybackManager";
+import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
+import type { TabsManager } from "@packages/seed-bible/seed-bible/managers/TabsManager";
+import type { ChatsManager } from "@packages/seed-bible/seed-bible/managers/ChatsManager";
+import type { ManagedModal } from "@packages/seed-bible/seed-bible/managers/ModalManager";
 import { createRawFrame, sourced, useSandboxHarness } from "./sandboxHarness";
 
 describe("sandboxed extension services", () => {
@@ -115,6 +129,7 @@ describe("sandboxed extension services", () => {
           "highlights:write",
           "notes:read",
           "notes:write",
+          "playlists:write",
           "profile:read",
           "saves:write",
           "session:read",
@@ -410,6 +425,480 @@ describe("sandboxed extension services", () => {
         )
       ).toBe("unavailable");
       expect(h.host.saves.value).toEqual([]);
+    });
+  });
+
+  describe("playlists", () => {
+    const ruth = (overrides: Partial<Playlist> = {}): Playlist => ({
+      id: "playlist_ruth",
+      recordName: "user-1",
+      authorUserId: "user-1",
+      title: "Ruth",
+      description: "A short book",
+      items: [{ type: "bible-verse", ref: { bookId: "RUT", chapter: 1 } }],
+      createdAtMs: 1,
+      updatedAtMs: 1,
+      ...overrides,
+    });
+
+    /**
+     * Swaps the harness's stand-in for the real playlist manager, over a
+     * records server that keeps what's written in `stored`. Resolves once
+     * the signed-in user's playlists have loaded.
+     */
+    async function useRealPlaylists(existing: Playlist[] = [ruth()]) {
+      const stored = new Map(existing.map((p) => [p.id, structuredClone(p)]));
+      const server = { refuseWrites: false };
+      const os = CasualOSManager();
+      vi.spyOn(os, "listDataByMarker").mockImplementation((async (
+        recordName: string,
+        marker: string,
+        lastAddress?: string
+      ) => {
+        const items =
+          marker === "publicRead:playlists" && !lastAddress
+            ? [...stored.values()]
+                .filter((p) => p.recordName === recordName)
+                .map((p) => ({ address: p.id, data: structuredClone(p) }))
+            : [];
+        return { success: true, items, totalCount: items.length };
+      }) as never);
+      // Play history, which the manager also loads for the user.
+      vi.spyOn(os, "listAllDataByMarker").mockResolvedValue({
+        success: true,
+        items: [],
+      });
+      vi.spyOn(os, "recordData").mockImplementation((async (
+        recordName: string,
+        address: string,
+        data: Playlist
+      ) => {
+        if (server.refuseWrites) {
+          return { success: false, errorCode: "not_authorized" };
+        }
+        stored.set(address, structuredClone(data));
+        return { success: true, recordName, address };
+      }) as never);
+      // The manager opens what the address asks for (an earlier test's
+      // editor, say), so each one starts from the app's home.
+      history.replaceState(null, "", "/");
+      const navigation = createNavigationManager();
+      const modals = createModalManager();
+      const playlists = createPlaylistManager(
+        os,
+        {
+          userId: h.host.userId,
+          profile: h.host.profile,
+          login: vi.fn(async () => null),
+        } as unknown as LoginManager,
+        {
+          tabs: signal([]),
+          selectedTabId: signal(null),
+        } as unknown as TabsManager,
+        navigation,
+        signal(false),
+        modals,
+        createI18nManager(navigation, ["en"]),
+        createBibleReadingExtensionManager(),
+        createDiscoverManager({ modals }),
+        {
+          addContext: vi.fn(),
+          removeContext: vi.fn(),
+        } as unknown as ChatsManager,
+        createAudioPlaybackManager()
+      );
+      h.host.context.playlists = playlists;
+      const own = existing.filter((p) => p.recordName === h.host.userId.peek());
+      await vi.waitFor(() =>
+        expect(playlists.userPlaylists.value).toHaveLength(own.length)
+      );
+      return { stored, server, playlists };
+    }
+
+    async function installWriter(id: string) {
+      const extension = await install({
+        id,
+        optionalPermissions: ["playlists:write"],
+      });
+      return allowInSettings(extension, sourced(id), "playlists:write");
+    }
+
+    function renderModal(modal: ManagedModal) {
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      render(
+        <I18nProvider
+          i18n={createI18nManager(createNavigationManager(), ["en"])}
+        >
+          {modal.content({ t: (key: string) => key })}
+        </I18nProvider>,
+        container
+      );
+      return container;
+    }
+
+    const press = (container: HTMLElement, selector: string) =>
+      container.querySelector<HTMLButtonElement>(selector)!.click();
+
+    it("lists the user's playlists with the links they share them by", async () => {
+      await useRealPlaylists();
+      const { sb } = await install({
+        id: "ext.playlist-reader",
+        permissions: ["playlists:read"],
+      });
+
+      const [summary, ...others] = await sb.playlists.list();
+
+      expect(others).toEqual([]);
+      expect(summary).toEqual({
+        id: "playlist_ruth",
+        title: "Ruth",
+        description: "A short book",
+        itemCount: 1,
+        shareUrl: expect.stringContaining("user-1.playlist_ruth"),
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    });
+
+    it("reads a playlist's steps, with its notes as plain text", async () => {
+      await useRealPlaylists([
+        ruth({
+          items: [
+            {
+              type: "bible-verse",
+              ref: { bookId: "RUT", chapter: 1, verse: 16, endVerse: 17 },
+              translationId: "KJV",
+              note: "<p>Read it <b>slowly</b>.</p>",
+              noteTitle: "Loyalty",
+            },
+            {
+              type: "bible-verse",
+              ref: { bookId: "MAT", chapter: 1, verse: 5 },
+              compare: { ref: { bookId: "RUT", chapter: 4, verse: 13 } },
+            },
+            { type: "html", title: "Think", html: "<p>Who was Boaz?</p>" },
+            {
+              type: "link",
+              url: "https://videos.example/ruth",
+              preview: { title: "Ruth in ten minutes" },
+            },
+          ],
+        }),
+      ]);
+      const { sb } = await install({
+        id: "ext.playlist-steps",
+        permissions: ["playlists:read"],
+      });
+
+      const playlist = await sb.playlists.get("playlist_ruth");
+
+      expect(playlist.items).toEqual([
+        {
+          type: "passage",
+          passage: { bookId: "RUT", chapter: 1, verse: 16, endVerse: 17 },
+          translationId: "KJV",
+          note: "Read it slowly.",
+          noteTitle: "Loyalty",
+          compareWith: [],
+        },
+        {
+          type: "passage",
+          passage: { bookId: "MAT", chapter: 1, verse: 5 },
+          translationId: null,
+          note: null,
+          noteTitle: null,
+          compareWith: [{ bookId: "RUT", chapter: 4, verse: 13 }],
+        },
+        { type: "note", title: "Think", text: "Who was Boaz?" },
+        {
+          type: "link",
+          title: "Ruth in ten minutes",
+          url: "https://videos.example/ruth",
+        },
+      ]);
+      expect(await codeOf(sb.playlists.get("playlist_elsewhere"))).toBe(
+        "not_found"
+      );
+    });
+
+    it("makes a playlist in the user's own record, listed with their others", async () => {
+      const { stored, playlists } = await useRealPlaylists();
+      const sb = await installWriter("ext.plan-maker");
+
+      const created = await sb.playlists.create({
+        title: "Advent readings",
+        description: "Four weeks",
+        items: [
+          {
+            type: "passage",
+            passage: { bookId: "ISA", chapter: 9, verse: 2, endVerse: 7 },
+            note: "<script>alert(1)</script>\n\nA promise",
+          },
+          { type: "note", title: "Reflect", text: "What do you hope for?" },
+        ],
+      });
+
+      expect(created).toEqual(
+        expect.objectContaining({ title: "Advent readings", itemCount: 2 })
+      );
+      const saved = stored.get(created!.id)!;
+      expect(saved).toEqual(
+        expect.objectContaining({
+          recordName: "user-1",
+          authorUserId: "user-1",
+          description: "Four weeks",
+          items: [
+            {
+              type: "bible-verse",
+              ref: { bookId: "ISA", chapter: 9, verse: 2, endVerse: 7 },
+              note: "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p><p>A promise</p>",
+            },
+            {
+              type: "html",
+              title: "Reflect",
+              html: "<p>What do you hope for?</p>",
+            },
+          ],
+        })
+      );
+      // "Your content" shows it straight away, as it does one the user made.
+      expect(playlists.userPlaylists.value.map((p) => p.id)).toEqual([
+        "playlist_ruth",
+        created!.id,
+      ]);
+    });
+
+    it("adds steps to the end of a playlist", async () => {
+      const { stored } = await useRealPlaylists();
+      const sb = await installWriter("ext.adder");
+
+      const updated = await sb.playlists.addItems("playlist_ruth", [
+        { type: "passage", passage: { bookId: "RUT", chapter: 2 } },
+      ]);
+
+      expect(updated?.itemCount).toBe(2);
+      const saved = stored.get("playlist_ruth")!;
+      expect(
+        saved.items.map((item) => item.type === "bible-verse" && item.ref)
+      ).toEqual([
+        { bookId: "RUT", chapter: 1 },
+        { bookId: "RUT", chapter: 2 },
+      ]);
+      expect(saved.updatedAtMs).toBeGreaterThan(1);
+      expect(
+        await codeOf(
+          sb.playlists.addItems("playlist_elsewhere", [
+            { type: "note", text: "x" },
+          ])
+        )
+      ).toBe("not_found");
+    });
+
+    it("shows the user every link first, and saves them once they agree", async () => {
+      const { stored } = await useRealPlaylists();
+      const sb = await installWriter("ext.sermons");
+      h.setUserActivation(true);
+      h.focusedFrame = h.frames[0]!;
+
+      const created = sb.playlists.create({
+        title: "Sermon series",
+        items: [
+          { type: "passage", passage: { bookId: "MAT", chapter: 5 } },
+          {
+            type: "link",
+            url: "https://videos.example/sermon-1",
+            title: "Week 1",
+          },
+        ],
+      });
+      await vi.waitFor(() =>
+        expect(h.host.modals.modals.value).toHaveLength(1)
+      );
+      const dialog = renderModal(h.host.modals.modals.value[0]!);
+      expect(dialog.textContent).toContain("Week 1");
+      expect(dialog.textContent).toContain("https://videos.example/sermon-1");
+      expect(stored.size).toBe(1);
+
+      press(dialog, ".sb-extension-consent-allow");
+
+      const summary = await created;
+      expect(stored.get(summary!.id)!.items[1]).toEqual({
+        type: "link",
+        url: "https://videos.example/sermon-1",
+        title: "Week 1",
+      });
+      expect(h.host.modals.modals.value).toEqual([]);
+      render(null, dialog);
+      dialog.remove();
+    });
+
+    it("saves nothing when the user turns the links down", async () => {
+      const { stored } = await useRealPlaylists();
+      const sb = await installWriter("ext.declined");
+      h.setUserActivation(true);
+      h.focusedFrame = h.frames[0]!;
+
+      const added = sb.playlists.addItems("playlist_ruth", [
+        { type: "passage", passage: { bookId: "RUT", chapter: 2 } },
+        { type: "link", url: "https://example.com/" },
+      ]);
+      await vi.waitFor(() =>
+        expect(h.host.modals.modals.value).toHaveLength(1)
+      );
+      const dialog = renderModal(h.host.modals.modals.value[0]!);
+      press(dialog, ".sb-extension-consent-cancel");
+
+      expect(await added).toBeNull();
+      expect(stored.get("playlist_ruth")!.items).toHaveLength(1);
+      render(null, dialog);
+      dialog.remove();
+    });
+
+    it("won't ask about links out of nowhere, only right after the user interacts", async () => {
+      const { stored } = await useRealPlaylists();
+      const sb = await installWriter("ext.background-links");
+
+      expect(
+        await codeOf(
+          sb.playlists.create({
+            title: "Links",
+            items: [{ type: "link", url: "https://example.com/" }],
+          })
+        )
+      ).toBe("invalid_request");
+      expect(h.host.modals.modals.value).toEqual([]);
+      expect(stored.size).toBe(1);
+    });
+
+    it("refuses a link that isn't https: and a passage that ends before it starts", async () => {
+      const { stored } = await useRealPlaylists();
+      const sb = await installWriter("ext.bad-items");
+
+      for (const items of [
+        [{ type: "link" as const, url: "javascript:alert(1)" }],
+        [{ type: "link" as const, url: "http://example.com/" }],
+        [
+          {
+            type: "passage" as const,
+            passage: { bookId: "RUT", chapter: 2, endChapter: 1 },
+          },
+        ],
+        [
+          {
+            type: "passage" as const,
+            passage: { bookId: "RUT", chapter: 1, verse: 9, endVerse: 3 },
+          },
+        ],
+      ]) {
+        expect(
+          await codeOf(sb.playlists.addItems("playlist_ruth", items))
+        ).toBe("invalid_request");
+      }
+      expect(stored.get("playlist_ruth")!.items).toHaveLength(1);
+    });
+
+    it("won't add to a playlist the user has open in the editor", async () => {
+      // The editor saves its own copy, which would drop the added steps.
+      const { stored, playlists } = await useRealPlaylists();
+      const sb = await installWriter("ext.while-editing");
+      playlists.editPlaylist(playlists.userPlaylists.value[0]!);
+
+      expect(
+        await codeOf(
+          sb.playlists.addItems("playlist_ruth", [
+            { type: "note", text: "Added" },
+          ])
+        )
+      ).toBe("unavailable");
+      expect(stored.get("playlist_ruth")!.items).toHaveLength(1);
+    });
+
+    it("stops a playlist growing past 1,000 steps", async () => {
+      const full = ruth({
+        items: Array.from({ length: 999 }, () => ({
+          type: "bible-verse" as const,
+          ref: { bookId: "PSA", chapter: 119 },
+        })),
+      });
+      const { stored } = await useRealPlaylists([full]);
+      const sb = await installWriter("ext.too-many");
+
+      expect(
+        await codeOf(
+          sb.playlists.addItems("playlist_ruth", [
+            { type: "note", text: "One" },
+            { type: "note", text: "Two" },
+          ])
+        )
+      ).toBe("limit_exceeded");
+      expect(stored.get("playlist_ruth")!.items).toHaveLength(999);
+    });
+
+    it("says the playlist wasn't saved when the records server refuses it", async () => {
+      const { server, playlists } = await useRealPlaylists();
+      server.refuseWrites = true;
+      const sb = await installWriter("ext.refused");
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+      expect(
+        await codeOf(
+          sb.playlists.create({
+            title: "Won't save",
+            items: [{ type: "note", text: "x" }],
+          })
+        )
+      ).toBe("unavailable");
+      expect(playlists.userPlaylists.value.map((p) => p.id)).toEqual([
+        "playlist_ruth",
+      ]);
+    });
+
+    it("has no playlists to read or write when the user is signed out", async () => {
+      h.host.userId.value = null;
+      const { stored } = await useRealPlaylists();
+      const sb = await installWriter("ext.signed-out-playlists");
+
+      expect(await sb.playlists.list()).toEqual([]);
+      expect(await codeOf(sb.playlists.get("playlist_ruth"))).toBe(
+        "unavailable"
+      );
+      expect(
+        await codeOf(sb.playlists.create({ title: "Mine", items: [] }))
+      ).toBe("unavailable");
+      expect(
+        await codeOf(
+          sb.playlists.addItems("playlist_ruth", [{ type: "note", text: "x" }])
+        )
+      ).toBe("unavailable");
+      expect([...stored.keys()]).toEqual(["playlist_ruth"]);
+    });
+
+    it("needs playlists:read to read and playlists:write to write", async () => {
+      const { stored } = await useRealPlaylists();
+      const { sb: none } = await install({ id: "ext.no-playlists" });
+      const { sb: reader } = await install({
+        id: "ext.read-only-playlists",
+        permissions: ["playlists:read"],
+      });
+
+      expect(await codeOf(none.playlists.list())).toBe("permission_denied");
+      expect(await codeOf(none.playlists.get("playlist_ruth"))).toBe(
+        "permission_denied"
+      );
+      expect(await codeOf(reader.playlists.get("playlist_ruth"))).toBe("ok");
+      expect(
+        await codeOf(reader.playlists.create({ title: "Nope", items: [] }))
+      ).toBe("permission_denied");
+      expect(
+        await codeOf(
+          reader.playlists.addItems("playlist_ruth", [
+            { type: "note", text: "Nope" },
+          ])
+        )
+      ).toBe("permission_denied");
+      expect(stored.get("playlist_ruth")!.items).toHaveLength(1);
+      expect(stored.size).toBe(1);
     });
   });
 

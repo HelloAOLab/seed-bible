@@ -17,7 +17,7 @@ This document covers extensions written with `defineExtension` from `seed-bible/
    - [`sb.tools`](#sbtools) · [`sb.panes`](#sbpanes) · [`sb.modals`](#sbmodals)
    - [`sb.storage`](#sbstorage) · [`sb.settings`](#sbsettings) · [`sb.sensitive`](#sbsensitive)
    - [`sb.reading`](#sbreading) · [`sb.bible`](#sbbible) · [`sb.history`](#sbhistory)
-   - [`sb.highlights`](#sbhighlights) · [`sb.notes`](#sbnotes) · [`sb.saves`](#sbsaves)
+   - [`sb.highlights`](#sbhighlights) · [`sb.notes`](#sbnotes) · [`sb.saves`](#sbsaves) · [`sb.playlists`](#sbplaylists)
    - [`sb.profile`](#sbprofile) · [`sb.friends`](#sbfriends) · [`sb.session`](#sbsession)
    - [`sb.discover`](#sbdiscover) · [`sb.chats`](#sbchats)
    - [`sb.audio`](#sbaudio) · [`sb.clipboard`](#sbclipboard) · [`sb.devices`](#sbdevices) · [`sb.portals`](#sbportals)
@@ -572,6 +572,44 @@ saves: {
 - **`remove(id)`**: rejects with `not_found` if there's no save with that id.
 - `add` and `remove` reject with `unavailable` when the user is signed out.
 
+### `sb.playlists`
+
+The user's own playlists: lists of passages, notes and links that they play through and share with other people. Reading needs **`playlists:read`**; writing needs **`playlists:write`** (which can only be optional, because a playlist the user shares shows everyone what your extension wrote into it).
+
+```ts
+playlists: {
+  list(): Promise<SandboxPlaylistSummary[]>;
+  get(id: string): Promise<SandboxPlaylist>;
+  create(playlist: { title: string; description?: string; items?: SandboxNewPlaylistItem[] }): Promise<SandboxPlaylistSummary | null>;
+  addItems(id: string, items: SandboxNewPlaylistItem[]): Promise<SandboxPlaylistSummary | null>;
+};
+```
+
+- **Only the user's own playlists.** Playlists in a Custom Branding's content library, and friends' playlists, aren't listed and can't be read or changed here.
+- **`list()`**: each playlist without its steps, as `{ id, title, description, itemCount, shareUrl, createdAt, updatedAt }`. `shareUrl` is the playlist's page, the link the user shares it by. Resolves `[]` when signed out.
+- **`get(id)`**: the same, plus `items`, its steps in order (see [`SandboxPlaylistItem`](#4-shared-types)). Notes come back as plain text. Rejects with `not_found` for an id that isn't one of the user's playlists.
+- **`create(playlist)`**: makes a playlist with a title (1–200 characters) and up to 200 steps, saved straight away in the user's account.
+- **`addItems(id, items)`**: adds 1–200 steps to the end of a playlist. Rejects with `unavailable` while the user has that playlist open in the editor, since saving there would drop what you added; try again later. A playlist can have at most 1,000 steps (`limit_exceeded`).
+- **Steps** (`SandboxNewPlaylistItem`) are a `passage` (a chapter, verse or range, with an optional translation and a note), a `note` (text between passages, such as a question to think about), or a `link` (an `https:` web page or video). Text is plain: blank lines become paragraphs, as for notes.
+- **Links are shown to the user first.** If `items` has any links, Seed Bible lists each one, with its full address, and asks the user before saving anything. If they say no, the call resolves `null` and nothing is saved. Because this opens a dialog, it only works right after the user interacts with your extension (`invalid_request` otherwise). Steps without links need no confirmation, and can be written from your main code at any time.
+- `get`, `create` and `addItems` reject with `unavailable` when the user is signed out, or when the playlist couldn't be saved.
+
+```ts
+const plan = await sb.playlists.create({
+  title: "Advent readings",
+  items: [
+    {
+      type: "passage",
+      passage: { bookId: "ISA", chapter: 9, verse: 2, endVerse: 7 },
+    },
+    { type: "note", text: "What does this promise mean to you?" },
+  ],
+});
+if (plan) {
+  await sb.clipboard.writeText(plan.shareUrl);
+}
+```
+
 ### `sb.profile`
 
 **Needs `profile:read`** (which can only be optional, since it identifies the user).
@@ -892,6 +930,43 @@ interface SandboxSave {
   createdAt: number;
 }
 
+interface SandboxPlaylistSummary {
+  id: string;
+  title: string | null;
+  description: string | null;
+  itemCount: number;
+  shareUrl: string; // the playlist's page
+  createdAt: number; // ms since 1970
+  updatedAt: number;
+}
+
+interface SandboxPlaylist extends SandboxPlaylistSummary {
+  items: SandboxPlaylistItem[];
+}
+
+type SandboxPlaylistItem =
+  | {
+      type: "passage";
+      passage: SandboxReference;
+      translationId: string | null; // null: follows the reader's translation
+      note: string | null; // plain text
+      noteTitle: string | null;
+      compareWith: SandboxReference[]; // a compare step's other passages; else []
+    }
+  | { type: "note"; title: string | null; text: string }
+  | { type: "link"; title: string | null; url: string };
+
+type SandboxNewPlaylistItem =
+  | {
+      type: "passage";
+      passage: SandboxReference;
+      translationId?: string;
+      note?: string; // up to 10,000 characters
+      noteTitle?: string; // up to 200
+    }
+  | { type: "note"; title?: string; text: string } // text: 1–10,000 characters
+  | { type: "link"; url: string; title?: string }; // https: only; shown to the user first
+
 interface SandboxReadingEvent {
   bookId: string;
   chapter: number;
@@ -1109,9 +1184,9 @@ class SandboxError extends Error {
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `permission_denied` | The call needs a permission your extension doesn't have right now (or, for notes, it isn't your note).                                              | Check `sb.permissions.has()` first, or ask with `sb.permissions.request()`. |
 | `invalid_request`   | The arguments are the wrong shape or out of range; a main-only call came from a view; or a call that needs a user interaction came at another time. | A bug in your code. The `message` says exactly what was wrong.              |
-| `not_found`         | The thing you named doesn't exist: a pane that's closed, a note or save id, narration for a chapter that has none.                                  | Handle it as an ordinary outcome.                                           |
-| `limit_exceeded`    | Too many tools or panes, storage is full, a dialog is already open, or a response is too large. See [§6](#6-limits).                                | Free something up, or do less at once.                                      |
-| `unavailable`       | Not possible right now: the user is signed out, a service failed, a device couldn't be used, or there's no reader open.                             | Tell the user, and let them try again later.                                |
+| `not_found`         | The thing you named doesn't exist: a pane that's closed, a note, save or playlist id, narration for a chapter that has none.                        | Handle it as an ordinary outcome.                                           |
+| `limit_exceeded`    | Too many tools or panes, storage is full, a dialog is already open, a playlist is full, or a response is too large. See [§6](#6-limits).            | Free something up, or do less at once.                                      |
+| `unavailable`       | Not possible right now: the user is signed out, a service failed, a device couldn't be used, there's no reader open, or a playlist is being edited. | Tell the user, and let them try again later.                                |
 | `internal`          | Something went wrong in the app itself.                                                                                                             | Report it to Seed Bible.                                                    |
 
 ```ts
@@ -1152,6 +1227,8 @@ Errors thrown inside your own callbacks (a tool's `onSelect`, a provider's `disc
 | Title                                                            | 120 (a translation key: 200)         |
 | SVG icon                                                         | 16 KB                                |
 | Note text                                                        | 10,000 characters                    |
+| Playlist steps per `create` or `addItems` / in one playlist      | 200 / 1,000                          |
+| Playlist title                                                   | 200 characters                       |
 | Clipboard text                                                   | 100,000 characters                   |
 | `sb.sensitive.fetch` response                                    | 1 MB                                 |
 | `sb.history.list` range / results                                | 1 year / 5,000 events                |
@@ -1178,6 +1255,8 @@ Errors thrown inside your own callbacks (a tool's `onSelect`, a provider's `disc
 | `notes:write`       | `sb.notes.create`, `update`, `delete`                          | Optional only   | `notes:read`      |
 | `saves:read`        | `sb.saves.list`                                                | Yes             |                   |
 | `saves:write`       | `sb.saves.add`, `sb.saves.remove`                              | Optional only   | `saves:read`      |
+| `playlists:read`    | `sb.playlists.list`, `sb.playlists.get`                        | Yes             |                   |
+| `playlists:write`   | `sb.playlists.create`, `sb.playlists.addItems`                 | Optional only   | `playlists:read`  |
 | `profile:read`      | `sb.profile.get`                                               | Optional only   |                   |
 | `chat:respond`      | `sb.chats.registerProvider`                                    | Yes             |                   |
 | `chat:shared`       | `shared: true` on a chat provider                              | Optional only   | `chat:respond`    |

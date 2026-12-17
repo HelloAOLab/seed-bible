@@ -45,6 +45,9 @@ import {
   type SandboxProfile,
   type SandboxReadingEvent,
   type SandboxSave,
+  type SandboxNewPlaylistItem,
+  type SandboxPlaylist,
+  type SandboxPlaylistSummary,
   type SandboxHostMessage,
   type SandboxIcon,
   type SandboxInit,
@@ -109,6 +112,10 @@ export type {
   SandboxReadingEvent,
   SandboxReference,
   SandboxSave,
+  SandboxNewPlaylistItem,
+  SandboxPlaylist,
+  SandboxPlaylistItem,
+  SandboxPlaylistSummary,
   SandboxSessionParticipant,
 } from "./protocol";
 import { LAYOUT_ATTRIBUTE, layoutAttribute } from "../app/layoutAttribute";
@@ -652,6 +659,48 @@ export interface SandboxContext {
      * `saves:write`; `unavailable` when signed out.
      */
     remove: (id: string) => Promise<void>;
+  };
+  /**
+   * The user's own playlists. Reading needs `playlists:read`; writing,
+   * `playlists:write` and a signed-in user. Playlists are shared with other
+   * people, so Seed Bible shows the user any links before they're saved.
+   */
+  playlists: {
+    /** The user's playlists, without their steps; empty when signed out. */
+    list: () => Promise<SandboxPlaylistSummary[]>;
+    /**
+     * A playlist and its steps. `not_found` if it isn't one of the user's;
+     * `unavailable` when signed out. Needs `playlists:read`.
+     */
+    get: (id: string) => Promise<SandboxPlaylist>;
+    /**
+     * Makes a playlist with up to 200 steps. Resolves null if `items` has
+     * links and the user doesn't agree to them; asking needs the user to be
+     * interacting with this extension. Needs `playlists:write`.
+     *
+     * @example
+     * const playlist = await sb.playlists.create({
+     *   title: "Advent readings",
+     *   items: [
+     *     { type: "passage", passage: { bookId: "ISA", chapter: 9, verse: 2, endVerse: 7 } },
+     *     { type: "note", text: "What does this promise mean to you?" },
+     *   ],
+     * });
+     */
+    create: (playlist: {
+      title: string;
+      description?: string;
+      items?: SandboxNewPlaylistItem[];
+    }) => Promise<SandboxPlaylistSummary | null>;
+    /**
+     * Adds 1–200 steps to the end of one of the user's playlists, as
+     * `create` does. `unavailable` while the user has it open in the editor.
+     * Needs `playlists:write`.
+     */
+    addItems: (
+      id: string,
+      items: SandboxNewPlaylistItem[]
+    ) => Promise<SandboxPlaylistSummary | null>;
   };
   /** Needs `reading:history`. Times in ms since the epoch, at most a year apart. */
   history: {
@@ -1413,6 +1462,12 @@ export function createSandboxClient(port: MessagePort, init: SandboxInit) {
       list: () => call("saves.list", {}),
       add: (save) => call("saves.add", save).then(() => {}),
       remove: (id) => call("saves.remove", { id }).then(() => {}),
+    },
+    playlists: {
+      list: () => call("playlists.list", {}),
+      get: (id) => call("playlists.get", { id }),
+      create: (playlist) => call("playlists.create", playlist),
+      addItems: (id, items) => call("playlists.addItems", { id, items }),
     },
     history: {
       list: (range) => call("history.list", range),
