@@ -1893,6 +1893,28 @@ describe("AnnotationsManager", () => {
         });
       });
 
+      it("keeps its verses when Back returns the reader from the fallback to the note's passage", async () => {
+        const manager = await draftOnVerse3ThenSwitchTranslation(
+          { bookId: "MAT", chapterNumber: 1 },
+          newTestamentOnly
+        );
+
+        batch(() => {
+          tab.readingState.translationId.value = "BSB";
+          (
+            tab.readingState.translationBooks as Signal<TranslationBooks | null>
+          ).value = fullBible;
+          tab.readingState.bookId.value = "GEN";
+          tab.readingState.chapterNumber.value = 1;
+        });
+
+        await writeAndSave(manager, "<p>Let there be light</p>");
+
+        expect(manager.getAnnotationsForChapter("GEN", 1).value).toMatchObject([
+          { translationId: "BSB", verseNumber: 3, verseNumbers: [3] },
+        ]);
+      });
+
       it("stays on its passage when the fallback book keeps the reader's chapter number", async () => {
         // Restoring the profile's translation after signing in keeps the
         // chapter number when it falls back to the translation's first book.

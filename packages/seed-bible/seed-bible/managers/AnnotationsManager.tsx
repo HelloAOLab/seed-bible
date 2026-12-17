@@ -1785,18 +1785,23 @@ export function createAnnotationsManager(
     // clamped. Signing in mid-draft does this when the account prefers another
     // translation. Neither is the user choosing another passage, so the draft
     // stays put until they select verses, navigate, or switch reader. A switch
-    // that lands anywhere else (Back, or a link to a passage in another
-    // translation) was the user's choice, and the draft follows, even when the
-    // new translation lacks the draft's passage. Without a catalog there can't
-    // have been a fallback, since that needs one. The effect re-runs on every
+    // that lands back on the draft's own passage (Back after a fallback) keeps
+    // it too, since the user never unselected its verses. A switch that lands
+    // anywhere else (Back, or a link to a passage in another translation) was
+    // the user's choice, and the draft follows, even when the new translation
+    // lacks the draft's passage. Without a catalog there can't have been a
+    // fallback, since that needs one. The effect re-runs on every
     // draft edit (including the text written in just before saving), so one
     // run's guard isn't enough.
     if (targeting.verseNumbers !== null || !sameReader) {
       keepDraftUntilSelectionChanges = false;
     } else if (switchedTranslation) {
       const books = readingState.translationBooks.peek()?.books ?? null;
+      const backOnDraftPassage =
+        bookId === current.bookId && chapterNumber === current.chapterNumber;
       keepDraftUntilSelectionChanges =
         !readerMoved ||
+        backOnDraftPassage ||
         (books !== null &&
           !catalogContainsPassage(
             books,
