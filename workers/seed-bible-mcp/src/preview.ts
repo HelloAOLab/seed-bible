@@ -26,7 +26,7 @@ import {
   type StoredVariant,
 } from "./branding";
 import { runStructured } from "./branding-tools";
-import { themeContrastWarnings } from "./contrast";
+import { themeContrastWarnings, themeUnmeasuredPairs } from "./contrast";
 import type { ContentService } from "./content-service";
 import { seedBibleLinks } from "./seed-bible-link";
 
@@ -219,6 +219,15 @@ export function buildBrandingPreview(
     }))
   );
   const themesWithIssues = [...new Set(contrast.map((w) => w.theme))];
+  const unmeasured = c.variants.flatMap((v) =>
+    themeUnmeasuredPairs(v, baseThemeOf(v)).map(
+      (pair) => `${pair} in “${v.name}”`
+    )
+  );
+  const unmeasuredNote =
+    unmeasured.length > 0
+      ? ` Not measured, because a color is transparent, inherited or see-through: ${unmeasured.join("; ")}.`
+      : "";
 
   const content = items ? describeContent(items, c, locator) : null;
   const published = content?.items.byStatus.published ?? 0;
@@ -249,8 +258,8 @@ export function buildBrandingPreview(
     check(
       "contrast",
       contrast.length === 0,
-      `Text in every theme has at least ${MIN_READABLE_CONTRAST_RATIO}:1 contrast with what it sits on.`,
-      `${contrast.length} color pair${contrast.length === 1 ? " is" : "s are"} hard to read (under ${MIN_READABLE_CONTRAST_RATIO}:1) in ${themesWithIssues.map((t) => `“${t}”`).join(", ")}. contrast lists each pair, with the nearest shade of one of its colors that reaches it.`
+      `Text the themes change has at least ${MIN_READABLE_CONTRAST_RATIO}:1 contrast with what it sits on.${unmeasuredNote}`,
+      `${contrast.length} color pair${contrast.length === 1 ? " is" : "s are"} hard to read (under ${MIN_READABLE_CONTRAST_RATIO}:1) in ${themesWithIssues.map((t) => `“${t}”`).join(", ")}. contrast lists each pair, with the nearest shade of one of its colors that reaches it.${unmeasuredNote}`
     ),
     check(
       "defaultTranslation",

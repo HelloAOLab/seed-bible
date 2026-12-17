@@ -322,6 +322,38 @@ describe("getCustomBrandingPreview", () => {
     expect(dark.nearestContrastFixedColor).toMatch(/^#[0-9a-f]{6}$/);
   });
 
+  it("checks colors written as names, and says which pairs it couldn't measure", async () => {
+    saveBranding(
+      finishedSample({
+        variants: [
+          variant("Grace Light", "light", {
+            themes: { primaryColor: "yellow", primaryFontColor: "white" },
+          }),
+          variant("Grace Dark", "dark", {
+            logoUrl: "https://cdn.test/white.png",
+            themes: { readerToolbarBackground: "transparent" },
+          }),
+        ],
+      })
+    );
+    addItem("a", "published", [["JHN", 3]]);
+
+    const result = await preview();
+
+    expect(failing(result)).toEqual(["contrast"]);
+    expect(
+      result.contrast.find((w: any) => w.pair === "Primary text on primary")
+    ).toMatchObject({
+      foreground: { key: "primaryFontColor", color: "#ffffff" },
+      background: { key: "primaryColor", color: "#ffff00" },
+    });
+    expect(
+      result.checks.find((c: any) => c.check === "contrast").detail
+    ).toContain(
+      "Not measured, because a color is transparent, inherited or see-through: Reader toolbar text on reader toolbar background in “Grace Dark”"
+    );
+  });
+
   it("answers an unknown branding with an error, not a preview", async () => {
     const result = await client.callTool({
       name: "getCustomBrandingPreview",

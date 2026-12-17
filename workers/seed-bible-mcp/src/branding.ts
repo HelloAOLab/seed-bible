@@ -307,8 +307,9 @@ export function baseThemeOf(
  * `variant` with `edit` applied. As in the app, setting the primary color
  * also moves the primary text, secondary and tertiary colors along with it,
  * picking ones that stay readable, unless they've been set to something else
- * (or are set in the same edit). Changing the base theme moves them too,
- * since a dark base takes darker shades than a light one.
+ * (or are set in the same edit). Changing the text or background colors or
+ * the base theme moves them too, since a dark base takes darker shades than
+ * a light one.
  */
 export function applyThemeEdit(
   variant: StoredVariant,
@@ -347,22 +348,17 @@ export function applyThemeEdit(
     themes[key] = value;
   }
 
-  const setInEdit = (key: string) => !!edit.colors && key in edit.colors;
-  const rebased =
-    edit.baseTheme !== undefined && edit.baseTheme !== variant.baseTheme;
-  if ((setInEdit("primaryColor") || rebased) && themes.primaryColor) {
-    const followed = followPrimaryColor({
-      previous: variant.themes,
-      next: themes,
-      previousBase: baseThemeOf(variant).variables,
-      base: baseThemeOf(next).variables,
-      setInEdit,
-    });
-    for (const key of PRIMARY_FOLLOWER_KEYS) {
-      const value = followed[key];
-      if (value === undefined) delete themes[key];
-      else themes[key] = value;
-    }
+  const followed = followPrimaryColor({
+    previous: variant.themes,
+    next: themes,
+    previousBase: baseThemeOf(variant).variables,
+    base: baseThemeOf(next).variables,
+    setInEdit: (key) => !!edit.colors && key in edit.colors,
+  });
+  for (const key of PRIMARY_FOLLOWER_KEYS) {
+    const value = followed[key];
+    if (value === undefined) delete themes[key];
+    else themes[key] = value;
   }
 
   for (const [key, raw] of Object.entries(edit.fonts ?? {})) {

@@ -13,6 +13,9 @@ import {
   MOVED_CUSTOMIZATION_MARKER,
   NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
   getContrastRatio,
+  findContrastIssues,
+  findUnmeasuredContrastPairs,
+  toHexColor,
   getExtensionAvailability,
   getFontPresetsForField,
   getReadableWordsOfJesusColor,
@@ -744,6 +747,51 @@ describe("CustomizationsManager", () => {
     expect(r2).toBeLessThanOrEqual(255);
     expect(g2).toBeLessThanOrEqual(255);
     expect(b2).toBeLessThanOrEqual(255);
+  });
+
+  it("findContrastIssues() measures colors written as names, rgb() and hsl(), and lists the ones it can't measure", () => {
+    const theme = {
+      ...LIGHT_THEME,
+      variables: {
+        ...LIGHT_THEME.variables,
+        primaryColor: "yellow",
+        primaryFontColor: "white",
+        dangerColor: "rgb(255, 255, 0)",
+        dangerFontColor: "hsl(0deg 0% 100%)",
+        secondaryColor: "rgba(250, 221, 209, 0.5)",
+      },
+    };
+    const issues = findContrastIssues(theme, LIGHT_THEME);
+    expect(issues.map((i) => i.label)).toEqual(
+      expect.arrayContaining([
+        "Primary text on primary",
+        "Danger text on danger",
+      ])
+    );
+    expect(
+      issues.find((i) => i.label === "Primary text on primary")
+    ).toMatchObject({ foregroundColor: "#ffffff", backgroundColor: "#ffff00" });
+    // A see-through color takes part of its look from what's behind it.
+    expect(findUnmeasuredContrastPairs(theme, LIGHT_THEME)).toEqual(
+      expect.arrayContaining(["Secondary text on secondary"])
+    );
+    expect(toHexColor("rgba(0, 0, 0, 0.5)")).toBeNull();
+    expect(toHexColor("transparent")).toBeNull();
+    expect(toHexColor("RebeccaPurple")).toBe("#663399");
+  });
+
+  it("findContrastIssues() with a base leaves out pairs that are all the base's own colors", () => {
+    // The stock Light theme's orange falls short itself, so without a base
+    // its pairs are flagged.
+    expect(findContrastIssues(LIGHT_THEME).length).toBeGreaterThan(0);
+    expect(findContrastIssues(LIGHT_THEME, LIGHT_THEME)).toEqual([]);
+    const changed = {
+      ...LIGHT_THEME,
+      variables: { ...LIGHT_THEME.variables, secondaryColor: "#f0c0a8" },
+    };
+    expect(
+      findContrastIssues(changed, LIGHT_THEME).map((i) => i.label)
+    ).toContain("Primary on secondary (selected tabs)");
   });
 
   it("getContrastRatio() returns 21:1 for black on white and 1:1 for identical colors", () => {
@@ -1830,6 +1878,49 @@ describe("CustomizationsManager", () => {
     const themes = manager.editingCustomization.value?.variants[0]?.themes;
     expect(
       getContrastRatio("#7c3aed", themes!.secondaryColor!)
+    ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
+  });
+
+  it("setEditingVariantColor() keeps secondary and tertiary following the primary color after the text color changes", async () => {
+    const { manager } = createManager();
+    const created = await manager.create();
+    const variantId = created.variants[0]!.id;
+    manager.startEditing(created.id);
+
+    manager.setEditingVariantColor(variantId, "primaryColor", "#123456");
+    const blue = manager.editingCustomization.value!.variants[0]!.themes;
+    manager.setEditingVariantColor(variantId, "fontColor", "#555555");
+    manager.setEditingVariantColor(variantId, "primaryColor", "#6b21a8");
+
+    const purple = manager.editingCustomization.value!.variants[0]!.themes;
+    expect(purple.fontColor).toBe("#555555");
+    expect(purple.secondaryColor).not.toBe(blue.secondaryColor);
+    expect(purple.tertiaryColor).not.toBe(blue.tertiaryColor);
+    expect(
+      getContrastRatio("#555555", purple.secondaryColor!)
+    ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
+  });
+
+  it("applyPresetToEditingVariant() moves the colors following the primary color to the new base", async () => {
+    const { manager, theme } = createManager();
+    const darkPreset = theme.themes.value.find((t) => t.id === "dark")!;
+    const created = await manager.create();
+    const variantId = created.variants[0]!.id;
+    manager.startEditing(created.id);
+    manager.setEditingVariantColor(variantId, "primaryColor", "#60a5fa");
+    const light = manager.editingCustomization.value!.variants[0]!.themes;
+
+    manager.applyPresetToEditingVariant(variantId, "dark");
+
+    const dark = manager.editingCustomization.value!.variants[0]!.themes;
+    expect(dark.primaryColor).toBe("#60a5fa");
+    expect(dark.secondaryColor).not.toBe(light.secondaryColor);
+    // The dark base's light text reads on the new, darker secondary.
+    expect(
+      getContrastRatio(
+        darkPreset.variables.secondaryFontColor,
+        dark.secondaryColor!
+      )
     ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
   });
 

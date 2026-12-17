@@ -224,6 +224,43 @@ describe("applyThemeEdit()", () => {
     expect(dark.themes.secondaryColor).not.toBe(light.themes.secondaryColor);
   });
 
+  it("keeps the shades following the primary color after the text color changes", () => {
+    let v = applyThemeEdit(
+      variant("v", "light"),
+      { colors: { primaryColor: "#123456" } },
+      5
+    );
+    const blue = v.themes.secondaryColor;
+    v = applyThemeEdit(v, { colors: { fontColor: "#555555" } }, 6);
+    v = applyThemeEdit(v, { colors: { primaryColor: "#6b21a8" } }, 7);
+    expect(v.themes.secondaryColor).not.toBe(blue);
+    expect(reads("#555555", v.themes.secondaryColor!)).toBe(true);
+  });
+
+  it("takes the shades following a removed primary color away with it", () => {
+    const set = applyThemeEdit(
+      variant("v", "light", { fontColor: "#222222" }),
+      { colors: { primaryColor: "#facc15" } },
+      5
+    );
+    const removed = applyThemeEdit(set, { colors: { primaryColor: null } }, 6);
+    expect(removed.themes).toEqual({ fontColor: "#222222" });
+  });
+
+  it("keeps the secondary and tertiary shades apart for a strong primary color", () => {
+    const edited = applyThemeEdit(
+      variant("v", "light"),
+      { colors: { primaryColor: "#2563eb" } },
+      5
+    );
+    const { secondaryColor, tertiaryColor } = edited.themes;
+    expect(secondaryColor).not.toBe(tertiaryColor);
+    // The tab label gets as close to readable as it can while leaving room.
+    expect(getContrastRatio("#2563eb", secondaryColor!)).toBeGreaterThanOrEqual(
+      3
+    );
+  });
+
   it("uses a secondary color given in the same edit", () => {
     const edited = applyThemeEdit(
       variant("v", "light"),

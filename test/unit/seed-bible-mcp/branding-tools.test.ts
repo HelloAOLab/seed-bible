@@ -495,12 +495,12 @@ describe("branding tools", () => {
     const ratios = theme.contrastWarnings.map((w: any) => w.ratio);
     expect(ratios).toEqual([...ratios].sort((a, b) => a - b));
 
-    // Setting each nearest readable shade clears the warnings.
+    // Setting a pair's nearest readable shade clears its warning. (Not the
+    // primary color's: a new primary color moves the secondary along.)
     const fixed = await callTool("updateCustomBrandingTheme", {
       brandingId: "c_a1",
       themeId: "Light",
       colors: {
-        primaryColor: tab.nearestContrastFixedColor,
         fontColor: byPair["Text on app background"].nearestContrastFixedColor,
       },
       highlightColors: {
@@ -509,7 +509,9 @@ describe("branding tools", () => {
         },
       },
     });
-    expect(fixed.contrastWarnings).toEqual([]);
+    expect(fixed.contrastWarnings.map((w: any) => w.pair)).toEqual([
+      "Primary on secondary (selected tabs)",
+    ]);
   });
 
   it("doesn't warn about Seed Bible's own colors a theme leaves alone", async () => {

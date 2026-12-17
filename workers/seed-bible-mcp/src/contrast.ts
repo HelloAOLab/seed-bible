@@ -3,6 +3,7 @@
 // colors that reaches it, so an agent can judge a fix without the app.
 import {
   findContrastIssues,
+  findUnmeasuredContrastPairs,
   getContrastRatio,
   MIN_READABLE_CONTRAST_RATIO,
   readableShadeAgainst,
@@ -86,33 +87,25 @@ export function resolveVariantTheme(
   );
 }
 
-/** Whether `variant` sets `key` (a theme color key or `highlightColors.<id>.<field>`) itself. */
-function setsColor(variant: StoredVariant, key: string): boolean {
-  const highlight = /^highlightColors\.([^.]+)\.([^.]+)$/.exec(key);
-  if (highlight) {
-    const entry = variant.highlightColors?.[highlight[1]!] as
-      | Record<string, string | undefined>
-      | undefined;
-    return entry?.[highlight[2]!] !== undefined;
-  }
-  return variant.themes[key] !== undefined;
-}
-
 /**
  * Each pair of `variant`'s colors meant to hold text that isn't readable,
- * worst first. Only pairs the theme sets at least one color of: a pair that's
- * all the base theme's own is how Seed Bible itself looks, not something the
- * branding can be asked to fix.
+ * worst first. Only pairs the theme changes at least one color of: a pair
+ * that's all the base theme's own is how Seed Bible itself looks, not
+ * something the branding can be asked to fix.
  */
 export function themeContrastWarnings(
   variant: StoredVariant,
   base: BibleTheme
 ): ContrastWarning[] {
-  return findContrastIssues(resolveVariantTheme(variant, base))
-    .filter(
-      (issue) =>
-        setsColor(variant, issue.foreground) ||
-        setsColor(variant, issue.background)
-    )
-    .map(warningFor);
+  return findContrastIssues(resolveVariantTheme(variant, base), base).map(
+    warningFor
+  );
+}
+
+/** The labels of `variant`'s own text pairs whose colors can't be measured (`transparent`, `inherit`, see-through). */
+export function themeUnmeasuredPairs(
+  variant: StoredVariant,
+  base: BibleTheme
+): string[] {
+  return findUnmeasuredContrastPairs(resolveVariantTheme(variant, base), base);
 }
