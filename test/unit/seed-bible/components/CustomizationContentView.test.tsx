@@ -55,6 +55,11 @@ function stubFeedService(
     forgetSample: vi.fn(),
     startSampleClaim: vi.fn(),
     completeSampleClaim: vi.fn(),
+    createShowcase: vi.fn(),
+    updateShowcase: vi.fn(),
+    getStudioShowcase: vi.fn(),
+    getShowcase: vi.fn(),
+    removeShowcase: vi.fn(),
     feeds,
     lookUpFeed: vi.fn(async (_key: string, url: string) => {
       if (url !== lookup.url) {

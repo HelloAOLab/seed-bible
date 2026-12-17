@@ -77,7 +77,8 @@ export interface RenderOptions {
    *   skip re-fetching a customization record the server already resolved.
    * - `<!--PLAYLIST_PAGE_JSON-->` and `<!--READING_PLAN_PAGE_JSON-->` where
    *   the JSON-serialized load results for a shared playlist or reading plan
-   *   page should be injected, likewise.
+   *   page should be injected, likewise. `<!--SHOWCASE_JSON-->` likewise, for
+   *   a sample's showcase page.
    * - `<!--THEME_STYLE_TAG-->` where the active theme's composed CSS text
    *   should be injected, inside a `<style id="sb-theme-styles">` tag.
    * - `<!--THEME_PRESETS_JSON-->` where the built-in theme presets' composed
@@ -750,6 +751,8 @@ async function renderState(
       "ssr.wait.friendLinkPreview",
       state.friendLinkPreview.initialLoadPromise
     ),
+    // So a showcase page arrives drawn whole: its note, frames and sections.
+    timer.wait("ssr.wait.showcase", state.showcase?.initialLoadPromise),
   ]);
   // A reload mid-playlist names only its step, not the chapter; the reader
   // moves there once the playlist has loaded, so wait for that too before
@@ -905,6 +908,9 @@ async function renderState(
   const readingPlanPageSeedJson = escapeForScript(
     JSON.stringify(state.readingPlans.getReadingPlanPageSeed())
   );
+  const showcaseSeedJson = escapeForScript(
+    JSON.stringify(state.showcase?.getSeed() ?? null)
+  );
   const friendLinkSeedJson = escapeForScript(
     JSON.stringify(state.friendLinkPreview.getSeed())
   );
@@ -924,6 +930,7 @@ async function renderState(
     ["<!-- PLAYLIST_PAGE_JSON -->", playlistPageSeedJson],
     ["<!-- READING_PLAN_PAGE_JSON -->", readingPlanPageSeedJson],
     ["<!-- FRIEND_LINK_JSON -->", friendLinkSeedJson],
+    ["<!-- SHOWCASE_JSON -->", showcaseSeedJson],
     ["<!-- APP_HTML -->", appHtml],
   ];
 
@@ -948,14 +955,16 @@ async function renderState(
       baseHtml
     ),
     ...(notFound || sharedPageNotFound ? { notFound: true as const } : {}),
-    ...(state.app.isSamplePage.value ? { headers: SAMPLE_PAGE_HEADERS } : {}),
+    ...(state.app.isSamplePage.value || state.showcase
+      ? { headers: SAMPLE_PAGE_HEADERS }
+      : {}),
   };
 }
 
 /**
- * A sample branding's page stays out of search results, and links clicked
- * from it don't tell other sites where the visitor came from, which would
- * leak the sample's private link.
+ * A sample branding's page, and a sample's showcase page, stay out of
+ * search results, and links clicked from them don't tell other sites where
+ * the visitor came from, which would leak the private link.
  */
 export const SAMPLE_PAGE_HEADERS: Readonly<Record<string, string>> = {
   "x-robots-tag": "noindex, nofollow",

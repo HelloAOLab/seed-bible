@@ -468,3 +468,86 @@ export const sampleClaimedSchema = z.object({
 });
 
 export type SampleClaimed = z.infer<typeof sampleClaimedSchema>;
+
+/** Longest note a showcase may carry. */
+export const MAX_SHOWCASE_NOTE_LENGTH = 600;
+
+/**
+ * The passage a showcase opens its reader frames at. `book` is a book id
+ * ("JHN") and `verses` is the `?verse=` value ("16-17"), or null for the
+ * whole chapter.
+ */
+export const showcasePassageSchema = z.object({
+  translation: z.string().min(1).max(100),
+  book: z.string().min(1).max(10),
+  chapter: z.number().int().min(1).max(200),
+  verses: z.string().min(1).max(50).nullable(),
+  /** How the page writes it: "John 3:16-17". */
+  label: z.string().min(1).max(100),
+});
+
+export type ShowcasePassage = z.infer<typeof showcasePassageSchema>;
+
+/**
+ * The playlist a showcase features as the ministry's current series: its
+ * `{recordName}.{address}` locator. The page reads the playlist itself, so
+ * a new title or cover shows without changing the showcase.
+ */
+export const showcasePlaylistSchema = z
+  .string()
+  .max(500)
+  // As `parseRecordLocator` splits one: on the last dot, with both sides set.
+  .regex(/^.+\.[^.]+$/, "A playlist is named as {recordName}.{address}.");
+
+/** Who the showcase's questions go to: the person who prepared the sample. */
+export const showcaseContactSchema = z.object({
+  name: z.string().min(1).max(100),
+  email: z.string().min(3).max(320).nullable(),
+  /** Their Seed Bible account, whose profile picture the page shows. */
+  userId: z.string().min(1).max(200).nullable().default(null),
+});
+
+export type ShowcaseContact = z.infer<typeof showcaseContactSchema>;
+
+/**
+ * `POST /samples/:studioId/showcase` makes a sample's showcase page;
+ * `PATCH` changes it (only the fields sent; null clears one). A studio
+ * admin only.
+ */
+export const showcaseFieldsSchema = z.object({
+  note: z.string().max(MAX_SHOWCASE_NOTE_LENGTH).nullable().optional(),
+  contact: showcaseContactSchema.nullable().optional(),
+  passage: showcasePassageSchema.nullable().optional(),
+  playlist: showcasePlaylistSchema.nullable().optional(),
+});
+
+export type ShowcaseFields = z.infer<typeof showcaseFieldsSchema>;
+
+export const createShowcaseRequestSchema = showcaseFieldsSchema.extend({
+  brandingId: z.string().min(1).max(200),
+  /** The ministry it was prepared for, kept for after the sample is claimed. */
+  preparedFor: z.string().min(1).max(200),
+});
+
+export type CreateShowcaseRequest = z.infer<typeof createShowcaseRequestSchema>;
+
+/**
+ * A showcase page, as anyone with its token sees it (`GET
+ * /showcases/:token`, signed out). `claimed` once the ministry has made the
+ * sample theirs, when the page says it's live instead.
+ */
+export const showcaseSchema = z.object({
+  token: z.string(),
+  studioId: z.string(),
+  brandingId: z.string(),
+  preparedFor: z.string(),
+  note: z.string().nullable(),
+  contact: showcaseContactSchema.nullable(),
+  passage: showcasePassageSchema.nullable(),
+  playlist: showcasePlaylistSchema.nullable().default(null),
+  claimed: z.boolean(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
+export type Showcase = z.infer<typeof showcaseSchema>;
