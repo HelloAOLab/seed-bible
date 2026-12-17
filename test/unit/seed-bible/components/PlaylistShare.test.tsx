@@ -96,7 +96,7 @@ describe("sharing a playlist", () => {
     await openShareSheet();
 
     expect(writeText).not.toHaveBeenCalled();
-    expect(action("Copy to clipboard")).toBeDefined();
+    expect(action("Copy playlist link")).toBeDefined();
     expect(action("Start and share session")).toBeDefined();
   });
 
@@ -120,7 +120,7 @@ describe("sharing a playlist", () => {
     await openShareSheet();
 
     await act(async () => {
-      action("Copy to clipboard")!.click();
+      action("Copy playlist link")!.click();
     });
 
     expect(writeText).toHaveBeenCalledWith(
@@ -142,7 +142,7 @@ describe("sharing a playlist", () => {
     await openShareSheet();
 
     await act(async () => {
-      action("Copy to clipboard")!.click();
+      action("Copy playlist link")!.click();
     });
 
     await waitFor(() =>

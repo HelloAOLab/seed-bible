@@ -1584,7 +1584,9 @@ describe("YourContentPane", () => {
 
       await act(async () => {
         Array.from(sheet.querySelectorAll<HTMLButtonElement>("button"))
-          .find((button) => button.textContent?.includes("Copy to clipboard"))!
+          .find((button) =>
+            button.textContent?.includes("Copy extension link")
+          )!
           .click();
       });
 

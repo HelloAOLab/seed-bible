@@ -1570,7 +1570,8 @@ describe("BibleReaderToolbar — verse tool actions", () => {
       document.querySelectorAll<HTMLButtonElement>(".sb-share-action")
     ).find(
       (button) =>
-        button.querySelector(".sb-share-action-title")?.textContent === "Copy"
+        button.querySelector(".sb-share-action-title")?.textContent ===
+        "Copy verse"
     );
     expect(copyAction).not.toBeUndefined();
 

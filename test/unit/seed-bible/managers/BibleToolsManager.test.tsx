@@ -343,6 +343,10 @@ describe("getShareUrl", () => {
 });
 
 describe("getReaderShareLink", () => {
+  beforeAll(async () => {
+    await i18next.init({ lng: "en", fallbackLng: "en", resources: {} });
+  });
+
   beforeEach(() => {
     jsdom.reconfigure({ url: "https://example.test/en/NIV/genesis/1" });
   });
@@ -358,6 +362,7 @@ describe("getReaderShareLink", () => {
 
     expect(link.url.toString()).toBe("https://example.test/en/NIV/genesis/1");
     expect(link.embeddable).toBe(true);
+    expect(link.copyTitle).toBe("Copy chapter link");
   });
 
   it("shares the playlist step the reader is on, which can't be embedded", () => {
@@ -369,6 +374,8 @@ describe("getReaderShareLink", () => {
       "https://example.test/en/playlist/user-1.playlist-9/psalms/2"
     );
     expect(link.embeddable).toBe(false);
+    // Any extension can own the reader's address, so it isn't named further.
+    expect(link.copyTitle).toBe("Copy link");
   });
 
   it("points a playlist step at the public website when shared from the native apps", () => {
@@ -830,6 +837,31 @@ describe("createBibleToolsManager", () => {
       expect((context.modals as any).closeModal).toHaveBeenCalledWith(
         "modal-1"
       );
+    });
+
+    it("names a single verse on Copy", () => {
+      const sheet = openVerseShareSheet(createVerseContext());
+
+      expect(sheet.copyTitle).toBe("Copy verse");
+    });
+
+    it("names several verses on Copy", () => {
+      const context = createVerseContext();
+      const [verse] = context.readingState.selectedVerses.value;
+      context.readingState.selectedVerses.value = [
+        verse!,
+        {
+          ...verse!,
+          verse: {
+            type: "verse",
+            number: 3,
+            content: ["Let us break their chains"],
+          },
+        },
+      ];
+      const sheet = openVerseShareSheet(context);
+
+      expect(sheet.copyTitle).toBe("Copy verses");
     });
 
     it("Copy still copies the verses after the toolbar clears the selection", async () => {
@@ -2135,6 +2167,9 @@ describe("createBibleToolsManager", () => {
         defaultValue: "Share",
       });
       expect(openModal.mock.calls[0]?.[0]?.mobileSheet).toBe(true);
+      expect(openModal.mock.calls[0]?.[0]?.content().props.copyTitle).toBe(
+        "Copy chapter link"
+      );
     });
 
     describe("while a saved playlist plays", () => {

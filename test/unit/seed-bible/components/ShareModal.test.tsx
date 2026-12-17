@@ -309,7 +309,7 @@ describe("ShareModal actions", () => {
     });
   });
 
-  async function renderSheetAt(viewportWidth: number) {
+  async function renderSheetAt(viewportWidth: number, copyTitle?: string) {
     window.innerWidth = viewportWidth;
     state = await createTestSeedBibleState();
     await act(async () => {
@@ -323,6 +323,7 @@ describe("ShareModal actions", () => {
             modals={state.modals}
             session={null}
             shareUrl={shareUrl}
+            copyTitle={copyTitle}
             onShareLink={() => undefined}
             onShareVia={() => undefined}
           />
@@ -346,11 +347,11 @@ describe("ShareModal actions", () => {
   }
 
   it("lists Copy, Share via, the session, then Embed on a larger screen", async () => {
-    await renderSheetAt(1280);
+    await renderSheetAt(1280, "Copy verse");
     expect(state.app.isMobile.value).toBe(false);
 
     expect(actionTitles()).toEqual([
-      "Copy",
+      "Copy verse",
       "Share via…",
       "Start and share session",
       "Embed",
@@ -359,11 +360,11 @@ describe("ShareModal actions", () => {
   });
 
   it("tucks Embed under More options on a phone until it's opened", async () => {
-    await renderSheetAt(400);
+    await renderSheetAt(400, "Copy verse");
     expect(state.app.isMobile.value).toBe(true);
 
     expect(actionTitles()).toEqual([
-      "Copy",
+      "Copy verse",
       "Share via…",
       "Start and share session",
     ]);
@@ -376,11 +377,35 @@ describe("ShareModal actions", () => {
 
     expect(more?.getAttribute("aria-expanded")).toBe("true");
     expect(actionTitles()).toEqual([
-      "Copy",
+      "Copy verse",
       "Share via…",
       "Start and share session",
       "Embed",
     ]);
+  });
+
+  function copyAction() {
+    return container.querySelector<HTMLElement>(".sb-share-action");
+  }
+
+  it("names what Copy copies, with Copy to clipboard beneath it", async () => {
+    await renderSheetAt(1280, "Copy plan link");
+
+    expect(
+      copyAction()?.querySelector(".sb-share-action-title")?.textContent
+    ).toBe("Copy plan link");
+    expect(
+      copyAction()?.querySelector(".sb-share-action-subtitle")?.textContent
+    ).toBe("Copy to clipboard");
+  });
+
+  it("reads Copy to clipboard on its own when not told what it copies", async () => {
+    await renderSheetAt(1280);
+
+    expect(
+      copyAction()?.querySelector(".sb-share-action-title")?.textContent
+    ).toBe("Copy to clipboard");
+    expect(copyAction()?.querySelector(".sb-share-action-subtitle")).toBeNull();
   });
 
   it("describes Share via by where it sends, not by the device's share sheet", async () => {

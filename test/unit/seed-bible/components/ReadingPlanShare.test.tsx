@@ -83,7 +83,7 @@ describe("sharing a reading plan", () => {
     await openShareSheet();
 
     expect(writeText).not.toHaveBeenCalled();
-    expect(action("Copy to clipboard")).toBeDefined();
+    expect(action("Copy plan link")).toBeDefined();
     expect(action("Start and share session")).toBeDefined();
   });
 
@@ -107,7 +107,7 @@ describe("sharing a reading plan", () => {
     await openShareSheet();
 
     await act(async () => {
-      action("Copy to clipboard")!.click();
+      action("Copy plan link")!.click();
     });
 
     expect(writeText).toHaveBeenCalledWith(
@@ -129,7 +129,7 @@ describe("sharing a reading plan", () => {
     await openShareSheet();
 
     await act(async () => {
-      action("Copy to clipboard")!.click();
+      action("Copy plan link")!.click();
     });
 
     await waitFor(() =>

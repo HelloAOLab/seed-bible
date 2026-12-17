@@ -31,6 +31,12 @@ export interface ShareModalProps {
   onClose?: () => void;
   /** Copy a shareable link to the clipboard. */
   onShareLink?: () => void;
+  /**
+   * Names what Copy puts on the clipboard ("Copy verse", "Copy plan link"),
+   * with "Copy to clipboard" beneath it. Without one, Copy reads "Copy to
+   * clipboard" on its own.
+   */
+  copyTitle?: string;
   /** Open the device's native share sheet. */
   onShareVia?: () => void;
   app: AppState;
@@ -147,12 +153,15 @@ export const ShareModal = (props: ShareModalProps) => {
     }
   };
 
+  const copyToClipboard = t("share-link-subtitle", {
+    defaultValue: "Copy to clipboard",
+  });
   const actions = [
     {
       key: "link",
       icon: "content_copy",
-      title: t("share-link", { defaultValue: "Copy" }),
-      subtitle: t("share-link-subtitle", { defaultValue: "Copy to clipboard" }),
+      title: props.copyTitle ?? copyToClipboard,
+      subtitle: props.copyTitle ? copyToClipboard : undefined,
       onClick: () => props.onShareLink?.(),
     },
     canShareVia
@@ -235,7 +244,9 @@ export const ShareModal = (props: ShareModalProps) => {
       </span>
       <span className="sb-share-action-text">
         <span className="sb-share-action-title">{action.title}</span>
-        <span className="sb-share-action-subtitle">{action.subtitle}</span>
+        {action.subtitle ? (
+          <span className="sb-share-action-subtitle">{action.subtitle}</span>
+        ) : null}
       </span>
       <span className="sb-share-action-chevron material-symbols-outlined rtl-mirror">
         chevron_right

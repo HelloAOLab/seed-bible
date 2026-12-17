@@ -993,8 +993,10 @@ function getDefaultQuickToolbarTools(
             !playlistStepsBeside(context)
         ),
       onSelect: (context) => {
-        const { url, embeddable } = getReaderShareLink(context.readingState);
-        openShareModal(context, url, undefined, { embeddable });
+        const { url, embeddable, copyTitle } = getReaderShareLink(
+          context.readingState
+        );
+        openShareModal(context, url, undefined, { embeddable, copyTitle });
       },
     },
   ];
@@ -1487,11 +1489,19 @@ function getDefaultVerseToolbarTools(): ManagedBibleVerseToolbarTool[] {
       isVisible: (context) =>
         context.readingState.selectedVerses.value.length > 0,
       onSelect: (context) => {
-        if (context.readingState.selectedVerses.value.length === 0) return;
+        const count = context.readingState.selectedVerses.value.length;
+        if (count === 0) return;
         openShareModal(
           context,
           getShareUrl(context.readingState),
-          formatSelectedVerses(context.readingState)
+          formatSelectedVerses(context.readingState),
+          {
+            copyTitle: i18n.t("share-copy-verse", {
+              count,
+              defaultValue_one: "Copy verse",
+              defaultValue_other: "Copy verses",
+            }),
+          }
         );
       },
     },
@@ -1602,15 +1612,23 @@ function playlistStepsBeside(context: QuickToolContext): boolean {
  * That's its passage (`getShareUrl`), except while an extension owns the
  * reader's address, as a playing saved playlist does with its current step;
  * then it's that address, so the link opens the playlist at that step. Such a
- * link isn't a passage, so it can't be embedded.
+ * link isn't a passage, so it can't be embedded, and Copy names it only as a
+ * link because any extension can own the address.
  */
 export function getReaderShareLink(readingState: BibleReadingState): {
   url: URL;
   embeddable: boolean;
+  copyTitle: string;
 } {
   const pathOverride = readingState.getUrlPathOverride();
   if (!pathOverride) {
-    return { url: getShareUrl(readingState), embeddable: true };
+    return {
+      url: getShareUrl(readingState),
+      embeddable: true,
+      copyTitle: i18n.t("share-copy-chapter-link", {
+        defaultValue: "Copy chapter link",
+      }),
+    };
   }
   const { basePath } = readInjectedConfig();
   return {
@@ -1618,6 +1636,7 @@ export function getReaderShareLink(readingState: BibleReadingState): {
       new URL(`${basePath}${pathOverride}`, window.location.origin)
     ),
     embeddable: false,
+    copyTitle: i18n.t("share-copy-link", { defaultValue: "Copy link" }),
   };
 }
 
@@ -1706,8 +1725,11 @@ export function openShareModal(
   context: ShareSheetContext,
   shareUrl: URL,
   shareText?: string,
-  /** `embeddable: false` leaves out Embed, for a link that isn't a passage. */
-  options: { embeddable?: boolean } = {}
+  /**
+   * `embeddable: false` leaves out Embed, for a link that isn't a passage.
+   * `copyTitle` names what Copy puts on the clipboard.
+   */
+  options: { embeddable?: boolean; copyTitle?: string } = {}
 ) {
   const modals = context.modals;
   const app = context.app;
@@ -1723,6 +1745,7 @@ export function openShareModal(
         session={context.sharedSession ?? null}
         shareUrl={shareUrl}
         hideEmbed={options.embeddable === false}
+        copyTitle={options.copyTitle}
         themes={context.embedThemes}
         customizationLocator={context.customizationLocator}
         onClose={() => modals.closeModal(modalId)}

@@ -938,7 +938,7 @@ describe("the menu in the corner of their card", () => {
     act(() => menuItem("Share profile")!.click());
     const sheet = renderModal(state, `share-person-${ADA}`);
     const shareLink = [...sheet.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Copy to clipboard")
+      b.textContent?.includes("Copy profile link")
     );
     await act(async () => shareLink!.click());
 
