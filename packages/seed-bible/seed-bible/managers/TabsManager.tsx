@@ -768,29 +768,32 @@ export function createTabs(
     }
     const readingState = selectedTab.readingState;
 
-    const books = readingState.translationBooks.value?.books ?? [];
-    const selectedBook =
-      books.find((book) => book.id === requestedBookId) ?? null;
-    if (!selectedBook) {
+    const currentCatalog = readingState.translationBooks.value;
+    if (!currentCatalog) {
       return;
     }
 
-    const firstChapterNumber =
-      selectedBook.firstChapterNumber ?? DEFAULT_CHAPTER_NUMBER;
-    const maxChapterNumber =
-      firstChapterNumber + selectedBook.numberOfChapters - 1;
-    const nextChapter =
-      requestedChapter >= firstChapterNumber &&
-      requestedChapter <= maxChapterNumber
-        ? requestedChapter
-        : firstChapterNumber;
+    // The catalog on screen only answers for its own translation. Back to a
+    // passage in another translation can name a book or chapter this one
+    // lacks (an NT-only translation has no Genesis), so a different
+    // translation is left to `selectTranslationAndChapter`, which resolves
+    // the book and chapter against the requested translation's own catalog.
+    let nextChapter = requestedChapter;
+    if (readingState.translationId.value === requestedTranslation) {
+      const selectedBook = currentCatalog.books.find(
+        (book) => book.id === requestedBookId
+      );
+      if (!selectedBook) {
+        return;
+      }
 
-    if (
-      readingState.translationId.value === requestedTranslation &&
-      readingState.bookId.value === requestedBookId &&
-      readingState.chapterNumber.value === nextChapter
-    ) {
-      return;
+      nextChapter = resolveChapterInBook(selectedBook, requestedChapter);
+      if (
+        readingState.bookId.value === requestedBookId &&
+        readingState.chapterNumber.value === nextChapter
+      ) {
+        return;
+      }
     }
 
     console.log("Syncing selected tab reading state to match URL parameters:", {
