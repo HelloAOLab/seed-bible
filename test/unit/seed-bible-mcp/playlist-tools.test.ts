@@ -163,18 +163,23 @@ describe("a playlist in the user's own account", () => {
     expect(stored.data.draft).toBeUndefined();
   });
 
-  it("adds steps where asked, deletes steps and changes details", async () => {
+  it("adds steps where asked, and changes details and steps together", async () => {
     const created = await call("createPlaylist", {
       title: "Psalms",
       steps: [{ type: "passage", passage: "Psalm 23" }],
     });
 
-    const added = await call("addPlaylistSteps", {
+    const added = await call("updatePlaylist", {
       playlist: created.shareLink,
-      position: 1,
-      steps: [
-        { type: "note", text: "Read slowly." },
-        { type: "passage", passage: "Romans 8:38-9:2" },
+      changes: [
+        {
+          action: "add",
+          before: 1,
+          steps: [
+            { type: "note", text: "Read slowly." },
+            { type: "passage", passage: "Romans 8:38-9:2" },
+          ],
+        },
       ],
     });
     expect(added.steps.map((s: any) => s.passage ?? s.text)).toEqual([
@@ -183,14 +188,11 @@ describe("a playlist in the user's own account", () => {
       "Psalms 23",
     ]);
 
-    await call("deletePlaylistSteps", {
-      playlist: created.playlist,
-      steps: [1],
-    });
     const updated = await call("updatePlaylist", {
       playlist: created.playlist,
       title: "Psalms of Trust",
       description: "Two weeks of comfort.",
+      changes: [{ action: "delete", steps: [1] }],
     });
     expect(updated).toMatchObject({
       title: "Psalms of Trust",
@@ -219,21 +221,31 @@ describe("a playlist in the user's own account", () => {
   it("refuses steps it can't save, and leaves the playlist as it was", async () => {
     const created = await call("createPlaylist", { title: "Psalms" });
 
-    const twoPassages = await call("addPlaylistSteps", {
+    const twoPassages = await call("updatePlaylist", {
       playlist: created.playlist,
-      steps: [{ type: "passage", passage: "John 3:16; Psalm 23" }],
+      changes: [
+        {
+          action: "add",
+          steps: [{ type: "passage", passage: "John 3:16; Psalm 23" }],
+        },
+      ],
     });
     expect(twoPassages.error).toMatch(/isn’t one passage/);
-    const noPassage = await call("addPlaylistSteps", {
+    const noPassage = await call("updatePlaylist", {
       playlist: created.playlist,
-      steps: [{ type: "passage", passage: "Hezekiah 4" }],
+      changes: [
+        {
+          action: "add",
+          steps: [{ type: "passage", passage: "Hezekiah 4" }],
+        },
+      ],
     });
     expect(noPassage.error).toMatch(/isn’t one passage/);
-    const noStep = await call("deletePlaylistSteps", {
+    const noStep = await call("updatePlaylist", {
       playlist: created.playlist,
-      steps: [1],
+      changes: [{ action: "delete", steps: [1] }],
     });
-    expect(noStep.error).toMatch(/has 0 steps, so it has no step 1/);
+    expect(noStep.error).toMatch(/had 0 steps, so it has no step 1/);
     expect(storedPlaylist(created.playlist)!.data.items).toEqual([]);
   });
 
@@ -254,9 +266,9 @@ describe("a playlist in the user's own account", () => {
       [PUBLIC_PLAYLIST_MARKER]
     );
 
-    const theirs = await call("addPlaylistSteps", {
+    const theirs = await call("updatePlaylist", {
       playlist: "user_craig.playlist_theirs",
-      steps: [{ type: "note", text: "Hi" }],
+      changes: [{ action: "add", steps: [{ type: "note", text: "Hi" }] }],
     });
     expect(theirs.error).toMatch(/belongs to someone else/);
     expect(
@@ -382,9 +394,11 @@ describe("a sermon series for a sample's showcase", () => {
       (await call("publishPlaylist", { playlist: empty.playlist })).error
     ).toMatch(/at least one step/);
 
-    await call("addPlaylistSteps", {
+    await call("updatePlaylist", {
       playlist: empty.playlist,
-      steps: [{ type: "passage", passage: "Mark 1" }],
+      changes: [
+        { action: "add", steps: [{ type: "passage", passage: "Mark 1" }] },
+      ],
     });
     await call("publishPlaylist", { playlist: empty.playlist });
     const draft = await call("publishPlaylist", {
@@ -414,7 +428,7 @@ describe("a sermon series for a sample's showcase", () => {
   });
 });
 
-describe("changing a playlist's steps", () => {
+describe("changing a playlist's steps in one call", () => {
   async function seriesWithSteps() {
     return call("createPlaylist", {
       title: "Life in His Name",
@@ -442,16 +456,99 @@ describe("changing a playlist's steps", () => {
     );
   }
 
+  function edit(locator: string, changes: unknown[], extra = {}) {
+    return call("updatePlaylist", { playlist: locator, changes, ...extra });
+  }
+
+  it("applies adds, updates, moves and deletes together, with one save", async () => {
+    const series = await seriesWithSteps();
+    const saves = () =>
+      records.calls.filter(
+        (c) =>
+          c.procedure === "recordData" &&
+          c.input.address === series.playlist.split(".")[1]
+      ).length;
+    const before = saves();
+
+    const result = await edit(series.playlist, [
+      { action: "delete", steps: [2] },
+      { action: "update", step: 1, passage: "John 3:1-21" },
+      { action: "move", step: 3, before: 1 },
+      {
+        action: "add",
+        after: 1,
+        steps: [{ type: "passage", passage: "John 4:1-26" }],
+      },
+    ]);
+
+    expect(result.steps.map((s: any) => s.passage ?? s.text)).toEqual([
+      "Who is Jesus to you?",
+      "John 3:1-21",
+      "John 4:1-26",
+    ]);
+    expect(storedSteps(series.playlist)).toEqual([
+      "<p>Who is Jesus to you?</p>",
+      "JHN 3",
+      "JHN 4",
+    ]);
+    expect(saves() - before).toBe(1);
+  });
+
+  it("reads every step number as it was before the call", async () => {
+    const series = await seriesWithSteps();
+
+    // Deleting step 1 first doesn't make step 3 the second step's number.
+    await edit(series.playlist, [
+      { action: "delete", steps: [1] },
+      { action: "update", step: 3, text: "Who do you say Jesus is?" },
+    ]);
+
+    expect(storedSteps(series.playlist)).toEqual([
+      SERMON_URL,
+      "<p>Who do you say Jesus is?</p>",
+    ]);
+  });
+
+  it("keeps the order of several adds after the same step", async () => {
+    const series = await seriesWithSteps();
+
+    await edit(series.playlist, [
+      {
+        action: "add",
+        after: 1,
+        steps: [{ type: "note", text: "A" }],
+      },
+      {
+        action: "add",
+        after: 1,
+        steps: [{ type: "note", text: "B" }],
+      },
+      { action: "add", before: 3, steps: [{ type: "note", text: "C" }] },
+      { action: "add", before: 3, steps: [{ type: "note", text: "D" }] },
+    ]);
+
+    expect(storedSteps(series.playlist)).toEqual([
+      "JHN 1",
+      "<p>A</p>",
+      "<p>B</p>",
+      SERMON_URL,
+      "<p>C</p>",
+      "<p>D</p>",
+      "<p>Who is Jesus to you?</p>",
+    ]);
+  });
+
   it("updates a passage step, keeping what isn't passed and removing what's null", async () => {
     const series = await seriesWithSteps();
 
-    const result = await call("updatePlaylistStep", {
-      playlist: series.playlist,
-      step: 1,
-      passage: "John 3:1-21",
-      note: "You must be born again.",
-    });
-
+    const result = await edit(series.playlist, [
+      {
+        action: "update",
+        step: 1,
+        passage: "John 3:1-21",
+        note: "You must be born again.",
+      },
+    ]);
     expect(result.steps[0]).toEqual({
       number: 1,
       type: "passage",
@@ -459,18 +556,8 @@ describe("changing a playlist's steps", () => {
       noteTitle: "Main point",
       note: "You must be born again.",
     });
-    expect(storedPlaylist(series.playlist)!.data.items[0]).toEqual({
-      type: "bible-verse",
-      ref: { bookId: "JHN", chapter: 3, verse: 1, endVerse: 21 },
-      note: "<p>You must be born again.</p>",
-      noteTitle: "Main point",
-    });
 
-    await call("updatePlaylistStep", {
-      playlist: series.playlist,
-      step: 1,
-      note: null,
-    });
+    await edit(series.playlist, [{ action: "update", step: 1, note: null }]);
     expect(storedPlaylist(series.playlist)!.data.items[0]).toEqual({
       type: "bible-verse",
       ref: { bookId: "JHN", chapter: 3, verse: 1, endVerse: 21 },
@@ -482,13 +569,15 @@ describe("changing a playlist's steps", () => {
     const nextSermon = "https://www.youtube.com/watch?v=living-water";
     records.linkPreviews.set(nextSermon, { title: "Living Water" });
 
-    await call("updatePlaylistStep", {
-      playlist: series.playlist,
-      step: 2,
-      url: nextSermon,
-      title: null,
-      transcript: true,
-    });
+    await edit(series.playlist, [
+      {
+        action: "update",
+        step: 2,
+        url: nextSermon,
+        title: null,
+        transcript: true,
+      },
+    ]);
 
     expect(storedPlaylist(series.playlist)!.data.items[1]).toEqual({
       type: "link",
@@ -499,95 +588,87 @@ describe("changing a playlist's steps", () => {
     });
   });
 
-  it("updates a note step", async () => {
+  it("saves nothing when any change can't be made", async () => {
     const series = await seriesWithSteps();
+    const unchanged = ["JHN 1", SERMON_URL, "<p>Who is Jesus to you?</p>"];
 
-    const result = await call("updatePlaylistStep", {
-      playlist: series.playlist,
-      step: 3,
-      text: "Who do you say Jesus is?",
-    });
-
-    expect(result.steps[2]).toEqual({
-      number: 3,
-      type: "note",
-      title: "Discuss",
-      text: "Who do you say Jesus is?",
-    });
+    const cases: [unknown[], RegExp][] = [
+      [
+        [
+          { action: "delete", steps: [1] },
+          { action: "update", step: 3, passage: "John 4" },
+        ],
+        /Step 3 is a note step, which has no passage/,
+      ],
+      [
+        [
+          { action: "delete", steps: [1] },
+          { action: "update", step: 4, text: "Hi" },
+        ],
+        /had 3 steps, so it has no step 4/,
+      ],
+      [
+        [
+          { action: "delete", steps: [2] },
+          { action: "move", step: 1, after: 2 },
+        ],
+        /Change 2 \(move\): step 2 is deleted by an earlier change/,
+      ],
+      [
+        [
+          { action: "move", step: 1, before: 2 },
+          { action: "update", step: 1 },
+        ],
+        /pass at least one field/,
+      ],
+      [[{ action: "move", step: 1 }], /with before or after/],
+      [[{ action: "move", step: 2, after: 2 }], /next to itself/],
+    ];
+    for (const [changes, message] of cases) {
+      expect((await edit(series.playlist, changes)).error).toMatch(message);
+    }
+    expect(storedSteps(series.playlist)).toEqual(unchanged);
   });
 
-  it("refuses fields the step doesn't have, and steps that aren't there", async () => {
+  it("refuses changes made against an old read of the playlist", async () => {
     const series = await seriesWithSteps();
+    // Someone reorders it in the app after the agent read it.
+    const stored = storedPlaylist(series.playlist)!;
+    stored.data.items.reverse();
+    stored.data.updatedAtMs += 1000;
 
-    const wrongKind = await call("updatePlaylistStep", {
-      playlist: series.playlist,
-      step: 3,
-      passage: "John 4",
-    });
-    expect(wrongKind.error).toMatch(
-      /Step 3 is a note step, which has no passage/
+    const stale = await edit(
+      series.playlist,
+      [{ action: "delete", steps: [1] }],
+      { ifUnchangedSince: series.updatedAt }
     );
-    const missing = await call("updatePlaylistStep", {
-      playlist: series.playlist,
-      step: 4,
-      text: "Hi",
-    });
-    expect(missing.error).toMatch(/has 3 steps, so it has no step 4/);
-    const nothing = await call("updatePlaylistStep", {
-      playlist: series.playlist,
-      step: 1,
-    });
-    expect(nothing.error).toMatch(/at least one field/);
-    expect(storedSteps(series.playlist)).toEqual([
-      "JHN 1",
-      SERMON_URL,
-      "<p>Who is Jesus to you?</p>",
-    ]);
+    expect(stale.error).toMatch(/has been changed since/);
+    expect(storedSteps(series.playlist)).toHaveLength(3);
+
+    const fresh = await call("getPlaylist", { playlist: series.playlist });
+    const result = await edit(
+      series.playlist,
+      [{ action: "delete", steps: [1] }],
+      { ifUnchangedSince: fresh.updatedAt }
+    );
+    expect(result.stepCount).toBe(2);
+    expect(storedSteps(series.playlist)).toEqual([SERMON_URL, "JHN 1"]);
   });
 
-  it("moves a step forward or back, shifting the steps between", async () => {
+  it("refuses a step list that would grow too long", async () => {
     const series = await seriesWithSteps();
+    const note = { type: "note", text: "More" };
 
-    await call("movePlaylistStep", {
-      playlist: series.playlist,
-      step: 3,
-      to: 1,
-    });
-    expect(storedSteps(series.playlist)).toEqual([
-      "<p>Who is Jesus to you?</p>",
-      "JHN 1",
-      SERMON_URL,
-    ]);
+    const result = await edit(
+      series.playlist,
+      Array.from({ length: 4 }, () => ({
+        action: "add",
+        steps: Array.from({ length: 50 }, () => note),
+      }))
+    );
 
-    await call("movePlaylistStep", {
-      playlist: series.playlist,
-      step: 1,
-      to: 3,
-    });
-    expect(storedSteps(series.playlist)).toEqual([
-      "JHN 1",
-      SERMON_URL,
-      "<p>Who is Jesus to you?</p>",
-    ]);
-
-    const tooFar = await call("movePlaylistStep", {
-      playlist: series.playlist,
-      step: 1,
-      to: 4,
-    });
-    expect(tooFar.error).toMatch(/no step 4/);
-  });
-
-  it("deletes several steps at once", async () => {
-    const series = await seriesWithSteps();
-
-    const result = await call("deletePlaylistSteps", {
-      playlist: series.playlist,
-      steps: [1, 3],
-    });
-
-    expect(result.stepCount).toBe(1);
-    expect(storedSteps(series.playlist)).toEqual([SERMON_URL]);
+    expect(result.error).toMatch(/at most 200 steps; this would make 203/);
+    expect(storedSteps(series.playlist)).toHaveLength(3);
   });
 });
 
