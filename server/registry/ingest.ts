@@ -275,7 +275,11 @@ export async function validateImage(
 }
 
 function decode(bytes: Uint8Array) {
-  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new IngestionError("Release text files must be valid UTF-8.");
+  }
 }
 
 function boundedReader(source: string, download: typeof downloadAsset) {
@@ -300,9 +304,13 @@ export async function verifySource(
     throw new IngestionError(
       "Publisher proof does not match this source and release."
     );
-  const manifest: unknown = JSON.parse(
-    decode(await read(source, MANIFEST_LIMIT))
-  );
+  const text = decode(await read(source, MANIFEST_LIMIT));
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(text);
+  } catch {
+    throw new IngestionError("Invalid JSON in hosted extension-set.json.");
+  }
   if (
     !isDeepStrictEqual(manifest, {
       id: extension.meta.id,
@@ -333,7 +341,7 @@ export async function verifyAssets(
     extension.meta.integrity
   )
     throw new IngestionError("Bundle integrity mismatch.");
-  if (/sourceMappingURL\s*=/i.test(decode(code)))
+  if (/\/[/*][#@]\s*sourceMappingURL\s*=/i.test(decode(code)))
     throw new IngestionError(
       "Publish compiled JavaScript without source maps."
     );

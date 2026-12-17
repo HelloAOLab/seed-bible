@@ -90,3 +90,100 @@ it("switches local queues without changing the signed-in account", async () => {
     vi.unstubAllEnvs();
   }
 });
+
+it("opens the local admin panel as the reviewer", async () => {
+  vi.stubEnv("VITE_LOCAL_REGISTRY", "true");
+  try {
+    const { state, request } = fixture();
+    await act(async () =>
+      render(<RegistryPanel state={state} admin />, screen)
+    );
+    await vi.waitFor(() =>
+      expect(request.mock.calls[0]![1]).toMatchObject({
+        headers: { Authorization: "Bearer local-admin" },
+        body: '{"action":"review"}',
+      })
+    );
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("keeps failed submissions editable, displays proxy errors inline and resets on success", async () => {
+  const { state, request } = fixture();
+  await act(async () => render(<RegistryPanel state={state} />, screen));
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  const form = screen.querySelector("form")!;
+  const reset = vi.spyOn(form, "reset");
+  const files = [
+    {
+      name: "demo.js",
+      size: 20 * 1024 * 1024,
+      arrayBuffer: async () => new ArrayBuffer(1),
+    },
+  ];
+  const values = vi
+    .spyOn(FormData.prototype, "getAll")
+    .mockReturnValue(files as unknown as File[]);
+  const submit = async () => {
+    await act(async () => {
+      form.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true })
+      );
+    });
+  };
+  try {
+    await submit();
+    expect(form.querySelector('[role="alert"]')?.textContent).toContain(
+      "registry-choose-the-compiled-files-only"
+    );
+    expect(request).toHaveBeenCalledOnce();
+    files[0]!.size = 1;
+    request.mockResolvedValueOnce(
+      new Response("<html>Too big</html>", { status: 413 })
+    );
+    await submit();
+    await vi.waitFor(() =>
+      expect(form.querySelector('[role="alert"]')?.textContent).toBe(
+        "registry-refresh-and-try-again"
+      )
+    );
+    expect(reset).not.toHaveBeenCalled();
+    await submit();
+    await vi.waitFor(() => expect(reset).toHaveBeenCalledOnce());
+    expect(form.querySelector('[role="alert"]')).toBeNull();
+  } finally {
+    values.mockRestore();
+    reset.mockRestore();
+  }
+});
+
+it("shows rejected placement changes alongside their save button", async () => {
+  const { state, request } = fixture();
+  request.mockResolvedValueOnce(
+    Response.json({
+      revision: 1,
+      hidden: [],
+      submissions: [],
+      listings: [
+        { kind: "builtin", id: "demo", editorial: { category: "study" } },
+      ],
+    })
+  );
+  await act(async () => render(<RegistryPanel state={state} admin />, screen));
+  await vi.waitFor(() => expect(screen.querySelector("form")).toBeTruthy());
+  const form = screen.querySelector("form")!;
+  request.mockResolvedValueOnce(
+    Response.json({ error: "Choose an unused featured rank." }, { status: 400 })
+  );
+  await act(async () => {
+    form.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true })
+    );
+  });
+  await vi.waitFor(() =>
+    expect(form.querySelector('[role="alert"]')?.textContent).toBe(
+      "Choose an unused featured rank."
+    )
+  );
+});

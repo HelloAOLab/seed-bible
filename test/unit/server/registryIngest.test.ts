@@ -6,6 +6,7 @@ import { describe, it, expect, vi } from "vitest";
 import sharp from "sharp";
 import stringify from "@casual-simulation/fast-json-stable-stringify";
 import {
+  IngestionError,
   downloadAsset,
   parseSubmission,
   validateImage,
@@ -218,7 +219,22 @@ describe("static registry ingestion", () => {
       /source maps/
     );
     const invalid = Buffer.from([255]);
-    await expect(hosted(fixture(invalid), invalid).verify()).rejects.toThrow();
+    await expect(hosted(fixture(invalid), invalid).verify()).rejects.toThrow(
+      IngestionError
+    );
+    const block = Buffer.from("/*# sourceMappingURL=private.map */");
+    await expect(hosted(fixture(block), block).verify()).rejects.toThrow(
+      /source maps/
+    );
+    const literal = Buffer.from('const message = "sourceMappingURL=hello";');
+    await hosted(fixture(literal), literal).verify();
+  });
+
+  it("rejects malformed hosted JSON as invalid input before loading code", async () => {
+    const { files, read, verify } = hosted(fixture());
+    files.set("extension-set.json", Buffer.from("{"));
+    await expect(verify()).rejects.toThrow(IngestionError);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("verifies and archives each referenced raster once with its content address", async () => {

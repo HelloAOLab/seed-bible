@@ -25,7 +25,7 @@ export function registryHandler(env: NodeJS.ProcessEnv) {
     throw Error("Invalid registry hosting configuration");
   const auth = records(env);
   const registry = createRegistry(base, bucketStorage(bucket), auth.journal);
-  const origin = env.RECORDS_ORIGIN || "https://seedbible.org";
+  const origin = new URL(base).origin;
   return serveRegistry(origin, registry, auth.identify);
 }
 

@@ -100,7 +100,11 @@ async function initial(base: string, store: Storage): Promise<Index> {
     const feature = editorial.feature;
     if (feature) {
       const svg = await readFile(
-        "packages/seed-bible/seed-bible/registry/artwork/" + feature.artwork
+        new URL(
+          "../../packages/seed-bible/seed-bible/registry/artwork/" +
+            feature.artwork,
+          import.meta.url
+        )
       );
       const bytes = await sharp(svg).resize(720).png().toBuffer();
       const path = "artwork/" + digest(bytes) + ".png";
@@ -223,6 +227,15 @@ export function createRegistry(
     } else if (cmd.action === "curate") {
       const listing = state.listings.find((x) => x.id === cmd.id);
       if (!listing) conflict();
+      // Hidden listings keep their rank for restoration.
+      const rank = cmd.feature?.rank;
+      if (
+        rank !== undefined &&
+        state.listings.some(
+          (x) => x.id !== cmd.id && x.editorial.feature?.rank === rank
+        )
+      )
+        invalid("Choose an unused featured rank.");
       let artwork = listing.editorial.feature?.artwork;
       if (cmd.feature?.png) {
         const data = Buffer.from(cmd.feature.png, "base64");
@@ -279,10 +292,12 @@ export function createRegistry(
         });
       }
     }
-    catalog(state);
-    state.revision++;
-    // Prepared journal entries are effective only when reachable from this CAS root.
-    if (!token)
+    // Proof challenges change only the private index. The ETag still guards
+    // concurrent writes, while reviewers keep their current queue revision.
+    if (!token) {
+      catalog(state);
+      state.revision++;
+      // Only journal entries reachable from the committed index are effective.
       state.journal = await journal({
         previous: state.journal,
         revision: state.revision,
@@ -294,6 +309,7 @@ export function createRegistry(
         releaseId: target?.release.releaseId,
         feedback: target?.feedback,
       });
+    }
     await store.write(key, Buffer.from(JSON.stringify(state)), etag);
     return token
       ? { token }

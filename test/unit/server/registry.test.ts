@@ -110,6 +110,12 @@ it("keeps submissions private and serves the reviewed snapshot through unlisting
   const update = await r.submit("2");
   expect((await r.catalog()).at(-1)).toEqual(item.listing);
   const approved = (await r.run(admin, update.cmd)) as ReviewQueue;
+  await expect(
+    r.run(
+      { ...author, admin: true },
+      { ...cmd, action: "restore", revision: approved.revision }
+    )
+  ).rejects.toMatchObject({ status: 403 });
   const rollback = (await r.run(admin, {
     ...cmd,
     action: "restore",
@@ -201,8 +207,21 @@ it("requires a live session and the admin role, never mere studio membership", a
     Date.now() + 60000
   );
   const auth = records({});
-  fn.mockResolvedValueOnce(Response.json({ success: false }));
+  fn.mockResolvedValueOnce(
+    Response.json(
+      { success: false, errorCode: "session_expired" },
+      { status: 401 }
+    )
+  );
   await expect(auth.identify(token)).rejects.toMatchObject({ status: 401 });
+  for (const response of [
+    Response.json({ success: false, errorCode: "server_error" }),
+    new Response("<html>", { status: 502 }),
+    Response.json({ success: true, studios: [] }, { status: 500 }),
+  ]) {
+    fn.mockResolvedValueOnce(response);
+    await expect(auth.identify(token)).rejects.toMatchObject({ status: 503 });
+  }
   for (const role of ["member", "admin"]) {
     fn.mockResolvedValueOnce(
       Response.json({
@@ -266,9 +285,106 @@ it("edits localized built-in placement and refuses rank collisions", async () =>
     feature: { rank: 2, copy: { en: "Books", es: "Libros" } },
   };
   await expect(r.run(admin, cmd)).rejects.toThrow("rank");
+  await expect(r.run(admin, { ...cmd, listed: false })).rejects.toThrow("rank");
   await r.run(admin, { ...cmd, feature: { ...cmd.feature, rank: 3 } });
   expect((await r.catalog())[0]?.editorial).toMatchObject({
     category: "study",
     feature: { rank: 3, copy: cmd.feature.copy },
   });
+});
+
+it("keeps pending decisions valid across proof replacement and expires stale proofs", async () => {
+  const r = setup();
+  const { cmd } = await r.submit();
+  const input = {
+    ...upload().input,
+    source: "https://example.org/guide/extension-set.json",
+  };
+  const proof = { action: "proof", input };
+  const first = await r.run(other, proof);
+  const next = await r.run(other, proof);
+  expect(first).not.toEqual(next);
+  await r.run(admin, cmd);
+  expect(r.journal).toHaveBeenCalledTimes(2);
+  const clock = vi
+    .spyOn(Date, "now")
+    .mockReturnValue(Date.now() + 15 * 60 * 1000 + 1);
+  try {
+    await expect(r.run(other, { action: "submit", input })).rejects.toThrow(
+      "proof"
+    );
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("limits pending submissions per publisher", async () => {
+  const r = setup();
+  for (let i = 0; i < 6; i++) {
+    const cmd = upload();
+    const files = cmd.input.files;
+    files["extension-set.json"] = Buffer.from(
+      Buffer.from(files["extension-set.json"], "base64")
+        .toString()
+        .replaceAll('"guide"', '"guide-' + i + '"')
+    ).toString("base64");
+    if (i < 5) await r.run(author, cmd);
+    else {
+      await expect(r.run(author, cmd)).rejects.toThrow(/withdraw/);
+      await r.run(other, cmd);
+    }
+  }
+});
+
+it("discards a failed journal session and refuses a missing expiry", async () => {
+  const issue = {
+    success: true,
+    sessionKey: "first",
+    expireTimeMs: Date.now() + 3600000,
+  };
+  const request = vi.fn();
+  for (const result of [
+    { success: true, sessionKey: "missing" },
+    issue,
+    { success: false, errorCode: "invalid_key" },
+    { ...issue, sessionKey: "fresh" },
+    { success: true },
+  ])
+    request.mockResolvedValueOnce(Response.json(result));
+  vi.stubGlobal("fetch", request);
+  const auth = records({
+    REGISTRY_KEY_ID: "id",
+    REGISTRY_SERVICE_USER: "audit",
+    REGISTRY_SIGNING_KEY: Buffer.alloc(32, 1).toString("base64"),
+  });
+  await expect(auth.journal({})).rejects.toThrow("writer unavailable");
+  await expect(auth.journal({})).rejects.toThrow("event write failed");
+  await auth.journal({});
+  expect(request.mock.calls[4]![1].headers.authorization).toBe("Bearer fresh");
+});
+
+it("adds and removes curated PNG artwork while retaining the archived image", async () => {
+  const r = setup();
+  const initial = await r.catalog();
+  const artwork = initial[0]!.editorial.feature!.artwork.slice(base.length);
+  const png = Buffer.from(await r.read(artwork)).toString("base64");
+  const change = {
+    action: "curate",
+    id: "scripture-map",
+    category: "visual",
+    listed: true,
+  };
+  const queue = (await r.run(admin, {
+    ...change,
+    revision: 0,
+    feature: { rank: 3, copy: { en: "Map" }, png },
+  })) as ReviewQueue;
+  expect(
+    queue.listings.find((x) => x.id === change.id)?.editorial.feature?.artwork
+  ).toBe(base + artwork);
+  await r.run(admin, { ...change, revision: queue.revision });
+  expect(
+    (await r.catalog()).find((x) => x.id === change.id)?.editorial.feature
+  ).toBeUndefined();
+  expect(await r.read(artwork)).toBeDefined();
 });

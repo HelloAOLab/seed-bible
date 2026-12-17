@@ -54,6 +54,20 @@ it("reviews both demo packages with isolated identities and a private journal", 
       (await call("local-admin", review, "https://example.org")).status
     ).toBe(403);
     expect((await call("unknown", review)).status).toBe(401);
+    const post = (body: string) =>
+      fetch(base + "manage", {
+        method: "POST",
+        headers: {
+          origin,
+          authorization: "Bearer local-publisher",
+          "content-type": "application/json",
+        },
+        body,
+      });
+    expect((await post("{")).status).toBe(400);
+    expect((await post("x".repeat(26 * 1024 * 1024 + 1))).status).toBe(413);
+    const catalog = await fetch(base + "catalog.json");
+    expect(catalog.headers.get("cache-control")).toBe("no-cache");
     await samples(root);
     for (const version of ["1.0.0", "2.0.0"]) {
       const dir = join(root, version);
@@ -70,6 +84,15 @@ it("reviews both demo packages with isolated identities and a private journal", 
       const releaseId = item.release.releaseId;
       const url = base + "releases/" + releaseId + ".json";
       expect((await fetch(url)).status).toBe(404);
+      const preview = {
+        action: "preview",
+        key: item.key,
+        path: "releases/" + releaseId + ".json",
+      };
+      expect((await call("local-publisher", preview)).status).toBe(403);
+      const download = await call("local-admin", preview);
+      expect(download.headers.get("content-disposition")).toBe("attachment");
+      expect(download.headers.get("cache-control")).toContain("no-store");
       expect(
         (
           await call("local-admin", {
@@ -80,9 +103,9 @@ it("reviews both demo packages with isolated identities and a private journal", 
           })
         ).status
       ).toBe(200);
-      expect((await (await fetch(url)).json()).extension.meta.version).toBe(
-        version
-      );
+      const published = await fetch(url);
+      expect(published.headers.get("cache-control")).toContain("immutable");
+      expect((await published.json()).extension.meta.version).toBe(version);
       expect(
         (await (await fetch(base + "catalog.json")).json()).listings.at(-1)
           .releaseId

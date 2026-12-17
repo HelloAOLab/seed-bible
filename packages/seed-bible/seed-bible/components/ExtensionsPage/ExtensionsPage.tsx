@@ -186,10 +186,7 @@ export function ExtensionsPage(props: { state: SeedBibleState }) {
 
   if (publishing.value && canSubmit(state))
     return (
-      <div
-        className="sb-section-page sb-extensions-page"
-        style={{ overflow: "auto", padding: "1rem" }}
-      >
+      <div className="sb-section-page sb-extensions-page sb-extensions-publisher">
         <Button icon="arrow_back" onClick={() => (publishing.value = false)}>
           {t("registry-back")}
         </Button>

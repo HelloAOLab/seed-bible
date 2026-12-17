@@ -12,10 +12,14 @@ No AWS credentials, CasualOS account or proxy are needed.
    and submit. The pending demo should be absent from public discovery.
 2. Choose **Administrator** in the same panel. Reject with feedback, switch
    back to **Publisher** to read it and resubmit, then approve as administrator.
-3. Choose **Anonymous reader** and return to Extensions. Install **Registry demo**,
-   confirm consent and open its star tool to see the version.
-4. Repeat with `2.0.0/` to check the added reading position permission. Try
-   unlisting and restoring a release from the review queue.
+3. Choose **Anonymous reader** and open the [public catalog](https://127.0.0.1:8443/extension-registry/v1/catalog.json).
+   Find **Registry demo** and check its version and release ID.
+4. Submit and approve `2.0.0/`. Refresh the catalog to check the new release ID.
+   Try unlisting and restoring a release from the review queue.
+
+Installing from **Extensions** requires the storefront in #2449. With that
+change, install 1.0.0 before step 4 and open its star tool to see the version.
+Then check the reading position permission prompt when updating to 2.0.0.
 
 Only registry requests use these simulated identities. The selector opens the
 same review queue as Admin without granting studio access. Direct uploads use
@@ -109,7 +113,9 @@ The branch artifact upload alone cannot update host code.
   if different from the Records origin. The signing key obtains short-lived
   sessions. Never reuse the importer identity or expose credentials to clients.
 - Set `RECORDS_ENDPOINT` and `RECORDS_ORIGIN` as for customization analytics.
-  Defaults are https://auth.seedbible.org and https://seedbible.org.
+  These control outbound CasualOS calls and default to https://auth.seedbible.org
+  and https://seedbible.org. Management requests must come from the origin of
+  `EXTENSION_REGISTRY_URL`.
   Configure the host and reader build with the same stable
   `EXTENSION_REGISTRY_URL=https://seedbible.org/extension-registry/v1/`
   (substitute the staging site when rehearsing). The main site offers management.

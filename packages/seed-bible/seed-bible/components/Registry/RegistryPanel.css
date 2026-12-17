@@ -55,3 +55,8 @@
 .sb-registry-panel button {
   margin: 0.25rem;
 }
+
+.sb-registry-panel select option {
+  background: var(--sb-reader-background);
+  color: var(--sb-font-color);
+}

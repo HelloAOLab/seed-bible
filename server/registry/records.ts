@@ -3,6 +3,15 @@ import { parseSessionKey } from "@casual-simulation/aux-common/records/AuthUtils
 import { ADMIN_STUDIO_ID } from "../../packages/seed-bible/seed-bible/managers/AdminManager";
 import { RegistryError } from "./storage";
 
+const sessionErrors = new Set([
+  "not_logged_in",
+  "unacceptable_session_key",
+  "invalid_key",
+  "session_expired",
+  "user_is_banned",
+  "not_authorized",
+]);
+
 export function records(env: NodeJS.ProcessEnv) {
   const endpoint = new URL(env.RECORDS_ENDPOINT || "https://auth.seedbible.org")
     .origin;
@@ -15,7 +24,14 @@ export function records(env: NodeJS.ProcessEnv) {
       headers: { origin, "content-type": "application/json", ...headers },
       body,
     });
-    return response.json();
+    const result = await response.json().catch(() => null);
+    if (
+      !result ||
+      response.status >= 500 ||
+      (!response.ok && result.success !== false)
+    )
+      throw new RegistryError(503, "CasualOS is unavailable. Try again later.");
+    return result;
   }
   async function identify(token: string) {
     const user = parseSessionKey(token)?.[0];
@@ -24,8 +40,14 @@ export function records(env: NodeJS.ProcessEnv) {
       JSON.stringify({ procedure: "listStudios", input: { userId: user } }),
       { authorization: "Bearer " + token }
     );
-    if (!result.success || !Array.isArray(result.studios))
-      throw new RegistryError(401, "Sign in to Seed Bible again.");
+    if (result.success !== true || !Array.isArray(result.studios)) {
+      if (sessionErrors.has(result.errorCode))
+        throw new RegistryError(401, "Sign in to Seed Bible again.");
+      throw new RegistryError(
+        503,
+        "Could not check studio access. Try again later."
+      );
+    }
     return {
       user,
       admin: result.studios.some(
@@ -70,27 +92,40 @@ export function records(env: NodeJS.ProcessEnv) {
         "vS1." +
         sign(null, Buffer.from(message), privateKey).toString("base64"),
     });
-    if (!issued.success || !issued.sessionKey)
+    if (
+      issued.success !== true ||
+      typeof issued.sessionKey !== "string" ||
+      !issued.sessionKey ||
+      !Number.isFinite(issued.expireTimeMs) ||
+      issued.expireTimeMs <= Date.now()
+    )
       throw Error("Registry writer unavailable");
     session = { key: issued.sessionKey, expires: issued.expireTimeMs };
     return session.key;
   }
   async function journal(data: Record<string, unknown>) {
     const address = "registry/" + randomUUID();
-    const result = await request(
-      JSON.stringify({
-        procedure: "recordData",
-        input: {
-          recordKey: env.REGISTRY_SERVICE_USER,
-          address,
-          data,
-          markers: ["private"],
-        },
-      }),
-      { authorization: "Bearer " + (await writer()) }
-    );
-    if (!result.success) throw Error("Private event write failed");
-    return address;
+    const key = await writer();
+    try {
+      const result = await request(
+        JSON.stringify({
+          procedure: "recordData",
+          input: {
+            recordKey: env.REGISTRY_SERVICE_USER,
+            address,
+            data,
+            markers: ["private"],
+          },
+        }),
+        { authorization: "Bearer " + key }
+      );
+      if (result.success !== true) throw Error("Private event write failed");
+      return address;
+    } catch (error) {
+      // A concurrent request may already have acquired a new session.
+      if (session?.key === key) session = undefined;
+      throw error;
+    }
   }
   return { identify, journal };
 }

@@ -22,9 +22,11 @@ export function canSubmit(state: SeedBibleState) {
     base === location.origin + "/extension-registry/v1/"
   );
 }
-type Action = (body: Record<string, unknown>) => Promise<void>;
+type Action = (
+  body: Record<string, unknown>,
+  onError?: (message: string) => void
+) => Promise<boolean>;
 async function encode(file: File) {
-  if (file.size > 10 * 1024 * 1024) throw Error("File exceeds 10 MiB.");
   const bytes = new Uint8Array(await file.arrayBuffer());
   let text = "";
   for (let i = 0; i < bytes.length; i += 32768)
@@ -40,7 +42,7 @@ function Category({ value }: { value: string }) {
       <select name="category">
         {categories.map((x) => (
           <option key={x} value={x} selected={value === x}>
-            {x}
+            {t(`extensions-category-${x}`)}
           </option>
         ))}
       </select>
@@ -60,7 +62,8 @@ function Submit({ send }: { send: Action }) {
         try {
           const proof =
             (event.submitter as HTMLButtonElement)?.value === "proof";
-          const data = new FormData(event.currentTarget);
+          const form = event.currentTarget;
+          const data = new FormData(form);
           const files: Record<string, string> = {};
           const chosen = data.getAll("files") as File[];
           if (
@@ -68,15 +71,23 @@ function Submit({ send }: { send: Action }) {
             chosen.reduce((n, file) => n + file.size, 0) > 19 * 1024 * 1024
           )
             throw Error(t("registry-choose-the-compiled-files-only"));
+          if (chosen.some((file) => file.size > 10 * 1024 * 1024))
+            throw Error(t("registry-file-limit"));
           for (const file of chosen) files[file.name] = await encode(file);
           const source = String(data.get("source")).trim() || undefined;
           const input = { source, category: data.get("category"), files };
-          await send({
-            action: proof ? "proof" : "submit",
-            input,
-          });
+          const saved = await send(
+            {
+              action: proof ? "proof" : "submit",
+              input,
+            },
+            (message) => {
+              error.value = message;
+            }
+          );
+          if (saved && !proof) form.reset();
         } catch (e) {
-          error.value = String(e);
+          error.value = e instanceof Error ? e.message : String(e);
         }
       }}
     >
@@ -135,7 +146,7 @@ function Editor({
         {queue.hidden.includes(item.id)
           ? t("registry-unlisted")
           : feature
-            ? "Featured #" + feature.rank
+            ? t("registry-featured-number", { rank: feature.rank })
             : t("registry-listed")}
       </summary>
       <form
@@ -157,22 +168,27 @@ function Editor({
             }
             if (file && file.size > 1024 * 1024)
               throw Error(t("registry-choose-a-png-up-to"));
-            await send({
-              action: "curate",
-              id: item.id,
-              listed: data.has("listed"),
-              revision: queue.revision,
-              category: data.get("category"),
-              feature: rank
-                ? {
-                    rank: Number(rank),
-                    copy,
-                    png: file?.size ? await encode(file) : undefined,
-                  }
-                : undefined,
-            });
+            await send(
+              {
+                action: "curate",
+                id: item.id,
+                listed: data.has("listed"),
+                revision: queue.revision,
+                category: data.get("category"),
+                feature: rank
+                  ? {
+                      rank: Number(rank),
+                      copy,
+                      png: file?.size ? await encode(file) : undefined,
+                    }
+                  : undefined,
+              },
+              (message) => {
+                error.value = message;
+              }
+            );
           } catch (err) {
-            error.value = String(err);
+            error.value = err instanceof Error ? err.message : String(err);
           }
         }}
       >
@@ -251,24 +267,24 @@ function Entry({
   return (
     <details open={status === "pending"}>
       <summary>
-        {listing.translations.en.title} · {listing.version} · {status}
+        {listing.translations.en.title} · {listing.version} ·{" "}
+        {t(`registry-status-${status}`)}
       </summary>
       <p>{listing.translations.en.description}</p>
       <p>
-        {item.submitted} · {listing.editorial.category}
+        {item.submitted} ·{" "}
+        {t(`extensions-category-${listing.editorial.category}`)}
       </p>
       <code>{release.extension.url}</code>
       {item.feedback && (
         <p>
-          {t("registry-reviewer-feedback")}
-          {item.feedback}
+          {t("registry-reviewer-feedback")} {item.feedback}
         </p>
       )}
       {admin && (
         <>
           <p>
-            {t("registry-publisher-account")}
-            {item.owner}
+            {t("registry-publisher-account")} {item.owner}
           </p>
           <code>{release.releaseId}</code>
           <details>
@@ -301,7 +317,9 @@ function Entry({
                       )
                     }
                   >
-                    {i ? "Screenshot " + i : t("registry-icon")}
+                    {i
+                      ? t("registry-screenshot-number", { number: i })
+                      : t("registry-icon")}
                   </Button>
                 )
             )}
@@ -360,7 +378,7 @@ export function RegistryPanel({
     import.meta.env.VITE_LOCAL_REGISTRY === "true" &&
     canSubmit(state)
   )
-    return <LocalRegistry state={state} />;
+    return <LocalRegistry state={state} admin={admin} />;
   const token = state.os.sessionKey.value;
   if (!token)
     return (
@@ -378,9 +396,15 @@ export function RegistryPanel({
   );
 }
 // A registry-only identity. Never change the app session or studio permissions.
-function LocalRegistry({ state }: { state: SeedBibleState }) {
+function LocalRegistry({
+  state,
+  admin,
+}: {
+  state: SeedBibleState;
+  admin: boolean;
+}) {
   const { t } = useI18n();
-  const role = useSignal("local-publisher");
+  const role = useSignal(admin ? "local-admin" : "local-publisher");
   return (
     <div className="sb-registry-panel">
       <label>
@@ -426,8 +450,8 @@ function Queue({
   const queue = useSignal<ReviewQueue | null>(null);
   const busy = useSignal(false);
   const message = useSignal("");
-  const send: Action = async (body) => {
-    if (busy.peek() || session.peek() !== token) return;
+  const send: Action = async (body, onError) => {
+    if (busy.peek() || session.peek() !== token) return false;
     busy.value = true;
     message.value = "";
     try {
@@ -441,11 +465,14 @@ function Queue({
         },
         body: JSON.stringify(body),
       });
-      if (session.peek() !== token) return;
-      if (!result.ok)
+      if (session.peek() !== token) return false;
+      if (!result.ok) {
+        const payload = await result.json().catch(() => null);
         throw Error(
-          (await result.json()).error || t("registry-refresh-and-try-again")
+          (typeof payload?.error === "string" && payload.error) ||
+            t("registry-refresh-and-try-again")
         );
+      }
       if (body.action === "preview") {
         const file = URL.createObjectURL(await result.blob());
         const link = document.createElement("a");
@@ -456,23 +483,27 @@ function Queue({
           .replace(/\.js$/, ".txt");
         link.click();
         setTimeout(() => URL.revokeObjectURL(file), 30000);
-        return;
+        return true;
       }
       const data = await result.json();
       if (data.token) {
-        message.value =
-          "Save this exact text as seed-bible-verification.txt beside your manifest within 15 minutes — " +
-          data.token;
-        return;
+        message.value = t("registry-proof-instructions", { token: data.token });
+        return true;
       }
       queue.value = data;
       if (body.action !== "review" && body.action !== "mine") {
         message.value = t("registry-saved");
         if (admin) void state.extensions.registry?.refresh();
       }
+      return true;
     } catch (e) {
-      message.value =
-        e instanceof Error ? e.message : t("registry-refresh-and-try-again");
+      const detail =
+        e instanceof Error && !(e instanceof SyntaxError)
+          ? e.message
+          : t("registry-refresh-and-try-again");
+      if (onError) onError(detail);
+      else message.value = detail;
+      return false;
     } finally {
       busy.value = false;
     }
