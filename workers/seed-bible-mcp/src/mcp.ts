@@ -42,6 +42,7 @@ import { BrandingService } from "./branding-service";
 import { RecordsClient } from "./seed-bible-records";
 import { registerContentTools } from "./content-tools";
 import { registerPreviewTool } from "./preview";
+import { registerPlaylistTools } from "./playlist-tools";
 import { registerSamplePrompt, SAMPLE_GUIDANCE } from "./sample-prompt";
 import { ContentService } from "./content-service";
 import { createContentImportClient } from "../../../packages/seed-bible/seed-bible/managers/customContent/importClient";
@@ -99,6 +100,8 @@ const ACCOUNT_INSTRUCTIONS =
   SAMPLE_GUIDANCE +
   "getCustomBrandingPreview() checks how ready any branding is to show someone, with links to its strongest chapters. " +
   "createBrandingShowcase() makes a sample’s showcase page, the page the user sends the ministry, with a personal note and the reader open at a passage; updateBrandingShowcase() changes it. " +
+  "A playlist is a series readers go through step by step: passages with notes, links and videos, and notes of their own. createPlaylist() makes one (with brandingId, in that branding’s content library, as a draft), addPlaylistSteps() and updatePlaylist() change it, publishPlaylist() publishes a library’s draft, and listPlaylists() and getPlaylist() show them with their share links. " +
+  "To feature a ministry’s sermon series on a sample’s showcase, make it a playlist in the sample’s library, publish it, and pass its shareLink as the showcase’s playlist. " +
   "Share a branding’s link (from listCustomBrandings) so people can open Seed Bible with it applied. " +
   "A shared branding’s Managers can give it its own domain, such as bible.church.org: getCustomBrandingDomain() shows how its setup stands and the DNS records to add at the domain’s DNS provider, setCustomBrandingDomain() adds, changes or removes it, and checkCustomBrandingDomain() asks for its DNS records to be checked now. " +
   "A branding can have a content library: links (sermons, videos, articles) tied to Bible passages, which readers find beside those passages. " +
@@ -686,6 +689,11 @@ export function createBibleMcpServer(
     const content = new ContentService({ brandings, importService });
     registerContentTools(server, { service: content });
     registerPreviewTool(server, { service: content });
+    registerPlaylistTools(server, {
+      apiBase,
+      service: content,
+      fetchImpl: options.fetch,
+    });
     registerShowcaseTools(server, { service: brandings, importService });
     registerSamplePrompt(server);
   }

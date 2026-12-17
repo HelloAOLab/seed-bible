@@ -17,6 +17,7 @@
   - Its share link opens Seed Bible in your Custom Branding, so readers see your look and your library beside it.
   - Choose the passages a playlist or reading plan goes with, and once it's published, readers find it in Discover beside them, under "Playlists & reading plans".
   - They're kept in the library rather than in your own lists, and deleting the library deletes them too.
+- Let the MCP server make playlists: an assistant can create one with its title, description and cover, add passages (with notes), videos, links and notes as steps, publish it, list your playlists and get the share link. A playlist made in a sample's content library can then be featured on its showcase page in the same run.
 
 ### 🔧 Changed
 
