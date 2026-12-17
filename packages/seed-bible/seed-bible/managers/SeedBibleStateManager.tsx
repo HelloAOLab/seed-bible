@@ -651,10 +651,17 @@ export interface AppState {
   toggleDiscoverSearch: () => void;
 
   /**
-   * Whether crawlers should be told not to index this page: true only when
-   * it previews as a friend link (see `canonicalUrl`).
+   * Whether crawlers should be told not to index this page: when it previews
+   * as a friend link (see `canonicalUrl`), or shows a sample branding.
    */
   noIndex: ReadonlySignal<boolean>;
+
+  /**
+   * Whether the open Custom Branding is a sample nobody has claimed yet. It
+   * uses a ministry's name and logo before they've agreed to anything, so
+   * the server keeps its page out of search results and sends no referrer.
+   */
+  isSamplePage: ReadonlySignal<boolean>;
 }
 
 /**
@@ -4611,7 +4618,12 @@ export function createSeedBibleState(
     friendReads,
   });
 
-  const noIndex = computed(() => friendLinkPageUrl.value !== null);
+  const isSamplePage = computed(
+    () => !!customizations.activeCustomization.value?.sample
+  );
+  const noIndex = computed(
+    () => friendLinkPageUrl.value !== null || isSamplePage.value
+  );
 
   /**
    * The open Custom Branding's content library, and how to come back to it
@@ -4864,6 +4876,7 @@ export function createSeedBibleState(
       openDiscoverSearch,
       toggleDiscoverSearch,
       noIndex,
+      isSamplePage,
     },
   };
 

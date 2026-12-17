@@ -70,7 +70,9 @@ async function run(body: () => Promise<unknown>) {
 }
 
 /** `run` for a tool with an outputSchema: the result goes out as structuredContent too. */
-async function runStructured(body: () => Promise<Record<string, unknown>>) {
+export async function runStructured(
+  body: () => Promise<Record<string, unknown>>
+) {
   return runWith(body, (value) => ({
     ...json(value),
     structuredContent: value,

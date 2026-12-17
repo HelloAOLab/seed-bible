@@ -731,12 +731,21 @@ describe("render() server-rendered meta tags", () => {
 
   const renderResult = async (
     path: string
-  ): Promise<{ html: string; notFound?: true }> => {
+  ): Promise<{
+    html: string;
+    notFound?: true;
+    headers?: Record<string, string>;
+  }> => {
     const result = (await render({
       path,
       config: { ...DEFAULT_APP_CONFIG, acceptedLanguages: [] },
       html: TEMPLATE,
-    })) as { html: string; notFound?: true; redirectTo?: string };
+    })) as {
+      html: string;
+      notFound?: true;
+      headers?: Record<string, string>;
+      redirectTo?: string;
+    };
     if ("redirectTo" in result) {
       throw new Error(`Expected HTML, got a redirect to ${result.redirectTo}`);
     }
@@ -1528,6 +1537,65 @@ describe("render() server-rendered meta tags", () => {
 
       expect(html).toContain("Verse 1");
       expect(html).toContain("--sb-primary-color: #abc123;");
+    });
+
+    function brandingResponse(extra: Record<string, unknown> = {}) {
+      return {
+        success: true,
+        data: {
+          id: "customization_shared",
+          name: "Grace Fellowship",
+          variants: [
+            {
+              id: "variant_shared",
+              name: "Shared variant",
+              themes: {},
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+          defaultVariantId: "variant_shared",
+          logoUrl: null,
+          createdAt: 1,
+          updatedAt: 1,
+          ...extra,
+        },
+      };
+    }
+
+    it("keeps a sample branding's page out of search results and sends no referrer", async () => {
+      mockFetchWithCustomizationResponse(
+        brandingResponse({
+          sample: {
+            preparedFor: "Grace Fellowship",
+            domain: "gracefellowship.org",
+            createdBy: "craig",
+            createdAt: 1,
+          },
+        })
+      );
+
+      const result = await renderResult(
+        "/en/AAB/genesis/1?useFreeBibleAPI=true&customization=owner.customization_shared"
+      );
+
+      expect(result.headers).toEqual({
+        "x-robots-tag": "noindex, nofollow",
+        "referrer-policy": "no-referrer",
+      });
+      expect(result.html).toContain('<meta name="robots" content="noindex"');
+    });
+
+    it("lets an ordinary branding's page be indexed", async () => {
+      mockFetchWithCustomizationResponse(brandingResponse());
+
+      const result = await renderResult(
+        "/en/AAB/genesis/1?useFreeBibleAPI=true&customization=owner.customization_shared"
+      );
+
+      expect(result.html).toContain("Verse 1");
+      expect(result.headers).toBeUndefined();
+      expect(result.html).not.toContain('<meta name="robots"');
     });
 
     // Unlike the test above, this one doesn't actually exercise the SSR
