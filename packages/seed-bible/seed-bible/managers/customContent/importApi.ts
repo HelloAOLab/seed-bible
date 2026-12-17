@@ -79,7 +79,7 @@ export const importItemInputSchema = z.object({
   /**
    * For a video from a YouTube playlist: the playlist. Its details came
    * with the playlist, so the link isn't previewed again, and passages
-   * given were already found from its title.
+   * given were already found from its title and full description.
    */
   playlist: z.object({ playlistId: z.string().min(1).max(100) }).optional(),
   /**

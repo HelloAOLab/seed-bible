@@ -149,11 +149,15 @@ describe("findExplicitReferences", () => {
 });
 
 describe("mapPlaylistVideos", () => {
-  const video = (title: string, position: number): PlaylistVideo => ({
+  const video = (
+    title: string,
+    position: number,
+    description = "Watch more at example.org."
+  ): PlaylistVideo => ({
     videoId: `v${position}`,
     url: `https://www.youtube.com/watch?v=v${position}`,
     title,
-    description: "Watch more at example.org. Psalm 23",
+    description,
     position,
   });
 
@@ -164,7 +168,7 @@ describe("mapPlaylistVideos", () => {
     );
     const mapped = mapPlaylistVideos({
       title: "LUMO - Gospel of Mark",
-      videos: titles.map(video),
+      videos: titles.map((title, i) => video(title, i)),
     });
     expect(mapped.map((v) => v.references)).toEqual(
       titles.map((_, i) => [{ book: "MRK", chapter: i + 1, ...explicit }])
@@ -179,7 +183,6 @@ describe("mapPlaylistVideos", () => {
     expect(mapped[0]!.references).toEqual([
       { book: "RUT", chapter: 2, ...explicit },
     ]);
-    // The description isn't read here; that's left to the usual suggestions.
     expect(mapped[1]!.references).toEqual([]);
   });
 
@@ -200,5 +203,95 @@ describe("mapPlaylistVideos", () => {
       videos: [video("Chapter 2", 0)],
     });
     expect(mapped[0]!.references).toEqual([]);
+  });
+
+  it("finds passages in a description when the title names none", () => {
+    const mapped = mapPlaylistVideos({
+      title: "Sunday sermons",
+      videos: [
+        video(
+          "Finding rest when life is loud",
+          0,
+          "This week we looked at Matthew 11:28-30 and Psalm 46:10."
+        ),
+      ],
+    });
+    expect(mapped[0]!.references).toEqual([
+      { book: "MAT", chapter: 11, verse: 28, endVerse: 30, ...explicit },
+      { book: "PSA", chapter: 46, verse: 10, ...explicit },
+    ]);
+  });
+
+  it("reads past the part of a long description an imported item keeps", () => {
+    const mapped = mapPlaylistVideos({
+      title: "Sunday sermons",
+      videos: [video("Week 1", 0, `${"Intro. ".repeat(500)}Text: Romans 12`)],
+    });
+    expect(mapped[0]!.references).toEqual([
+      { book: "ROM", chapter: 12, ...explicit },
+    ]);
+  });
+
+  it("puts the title's passages first, then the description's most named, once each", () => {
+    const mapped = mapPlaylistVideos({
+      title: "Sunday sermons",
+      videos: [
+        video(
+          "Romans 8",
+          0,
+          "See also John 3:16. Romans 8 again, and Ephesians 2. Ephesians 2 once more."
+        ),
+      ],
+    });
+    expect(mapped[0]!.references).toEqual([
+      { book: "ROM", chapter: 8, ...explicit },
+      { book: "EPH", chapter: 2, ...explicit },
+      { book: "JHN", chapter: 3, verse: 16, ...explicit },
+    ]);
+  });
+
+  it("leaves out a passage most of the playlist's descriptions name", () => {
+    const signOff = "Our verse for the year: John 3:16.";
+    const mapped = mapPlaylistVideos({
+      title: "Sunday sermons",
+      videos: [
+        video("Week 1", 0, `Today: Genesis 1. ${signOff}`),
+        video("Week 2", 1, `Today: Genesis 2. ${signOff}`),
+        video("Week 3", 2, signOff),
+      ],
+    });
+    expect(mapped.map((v) => v.references)).toEqual([
+      [{ book: "GEN", chapter: 1, ...explicit }],
+      [{ book: "GEN", chapter: 2, ...explicit }],
+      [],
+    ]);
+  });
+
+  it("keeps a shared passage when the playlist is too small to call it a sign-off", () => {
+    const mapped = mapPlaylistVideos({
+      title: "Two-part series",
+      videos: [
+        video("Part 1", 0, "Reading: Jonah 1"),
+        video("Part 2", 1, "Reading: Jonah 1"),
+      ],
+    });
+    expect(mapped.map((v) => v.references)).toEqual([
+      [{ book: "JON", chapter: 1, ...explicit }],
+      [{ book: "JON", chapter: 1, ...explicit }],
+    ]);
+  });
+
+  it("keeps at most ten passages from a description that lists many", () => {
+    const chapters = Array.from({ length: 20 }, (_, i) => `Psalm ${i + 1}`);
+    const mapped = mapPlaylistVideos({
+      title: "Sunday sermons",
+      videos: [video("Psalms overview", 0, chapters.join(", "))],
+    });
+    expect(mapped[0]!.references).toHaveLength(10);
+    expect(mapped[0]!.references[0]).toEqual({
+      book: "PSA",
+      chapter: 1,
+      ...explicit,
+    });
   });
 });

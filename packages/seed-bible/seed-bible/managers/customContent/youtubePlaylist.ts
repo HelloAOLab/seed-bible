@@ -1,13 +1,18 @@
 import type { TranslationBook } from "../FreeUseBibleAPI";
 import { findChapterPhraseReferences, singleBookNamed } from "./chapterPhrases";
-import { findReferencesInText, referenceKey } from "./explicitReferences";
+import {
+  MAX_BODY_PASSAGES,
+  findReferencesInText,
+  referenceKey,
+} from "./explicitReferences";
 import type { PlaylistLookup, PlaylistVideo } from "./importApi";
 import type { ContentReference } from "./schema";
 import { parseTypedUrl } from "../typedUrl";
 
 /**
  * Importing a YouTube playlist: reading the playlist link the owner pasted,
- * and working out which passage each video covers from its title.
+ * and working out which passage each video covers from its title and
+ * description.
  */
 
 const PLAYLIST_ID = /^[\w-]{10,64}$/;
@@ -48,30 +53,38 @@ export function parsePlaylistId(input: string): string | null {
 }
 
 export interface MappedPlaylistVideo extends PlaylistVideo {
-  /** The passages its title names. Empty when it names none. */
+  /** The passages its title and description name. Empty when they name none. */
   references: ContentReference[];
 }
 
 /**
- * Each video's passages, read from its title: "Gospel of Mark - Chapter 1"
- * is Mark 1, and "Romans 8" is Romans 8. A title that gives a chapter but
- * no book ("Chapter 3") takes the book the playlist's title names, when it
- * names just one.
+ * Each video's passages. Its title is read first: "Gospel of Mark -
+ * Chapter 1" is Mark 1, and "Romans 8" is Romans 8. A title that gives a
+ * chapter but no book ("Chapter 3") takes the book the playlist's title
+ * names, when it names just one.
  *
- * Chapters spelled out in words are only read here, not from every
- * imported title: in a playlist, the series makes "Chapter 3" very likely
- * a Bible chapter, while in a single title it often isn't ("Acts of
- * Kindness, Chapter 2").
+ * Chapters spelled out in words are only read from titles here, not from
+ * descriptions or every imported title: in a playlist's titles, the series
+ * makes "Chapter 3" very likely a Bible chapter, while elsewhere it often
+ * isn't ("Acts of Kindness, Chapter 2").
  *
- * Only titles are read here. A video whose title names nothing is left for
- * the usual suggestions after import, which also read its description.
+ * Then the passages the full description names outright follow, the most
+ * named first, up to {@link MAX_BODY_PASSAGES} in all. A passage named in
+ * most of the playlist's descriptions is left out: it's the channel's
+ * sign-off ("Our verse: John 3:16"), not what the video is about. These are
+ * read here because the imported item keeps only the start of a long
+ * description, which could cut off the passages.
  */
 export function mapPlaylistVideos(
   playlist: Pick<PlaylistLookup, "title" | "videos">,
   books?: TranslationBook[]
 ): MappedPlaylistVideo[] {
   const playlistBook = singleBookNamed(playlist.title, books);
-  return playlist.videos.map((video) => {
+  const described = playlist.videos.map((video) =>
+    findReferencesInText(video.description, { books, mostNamedFirst: true })
+  );
+  const boilerplate = repeatedPassages(described);
+  return playlist.videos.map((video, index) => {
     const references = findChapterPhraseReferences(video.title, {
       books,
       fallbackBook: playlistBook,
@@ -83,6 +96,41 @@ export function mapPlaylistVideos(
         references.push(reference);
       }
     }
+    const limit = Math.max(MAX_BODY_PASSAGES, references.length);
+    for (const reference of described[index]!) {
+      const key = referenceKey(reference);
+      if (references.length >= limit) {
+        break;
+      }
+      if (!taken.has(key) && !boilerplate.has(key)) {
+        taken.add(key);
+        references.push(reference);
+      }
+    }
     return { ...video, references };
   });
+}
+
+/**
+ * The passages named in more than half of the descriptions, once there are
+ * enough videos for that to say anything (three or more).
+ */
+function repeatedPassages(described: ContentReference[][]): Set<string> {
+  const repeated = new Set<string>();
+  if (described.length < 3) {
+    return repeated;
+  }
+  const counts = new Map<string, number>();
+  for (const references of described) {
+    for (const reference of references) {
+      const key = referenceKey(reference);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  for (const [key, count] of counts) {
+    if (count > described.length / 2) {
+      repeated.add(key);
+    }
+  }
+  return repeated;
 }
