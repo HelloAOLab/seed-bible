@@ -71,5 +71,5 @@ the pin manageable for retry. A customization can cancel a pending installation.
 
 Ship with discovery disabled until publication, CORS and retained artifact paths
 are verified. Test signed-out access, a second-device restore, failed updates,
-unlisting and a catalog rollback. See the deployment guide for cache policy and
+unlisting and a catalog rollback. See the [deployment guide](../../../registry/README.md) for cache policy and
 rollback. The storefront and Bible Atlas promotion follow separately.

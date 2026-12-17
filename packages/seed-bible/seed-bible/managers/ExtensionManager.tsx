@@ -1906,6 +1906,11 @@ export function createExtensionManager(
     const requestPermissions = async (
       permissions: SandboxPermission[]
     ): Promise<boolean> => {
+      if (
+        sandboxedExtensions.get(extensionId) !== running ||
+        running.activating
+      )
+        return false;
       const agreed = await askConsent({
         reason: "request",
         permissions,
@@ -2440,6 +2445,8 @@ export function createExtensionManager(
     let hasPins = false;
     for (const id of Object.keys(sources)) {
       if (!extensionSources.hasPin(id, sources)) continue;
+      // A new pin can be visible before its installation finishes.
+      if (pendingInstallations.has(id) && !localIds.has(id)) continue;
       hasPins = true;
       if (!savedIds.has(id)) {
         unloadExtension(id, { persist: false });

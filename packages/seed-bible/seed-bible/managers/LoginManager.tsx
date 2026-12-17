@@ -1409,6 +1409,22 @@ export function createLoginManager({
       return;
     }
 
+    if (profileUserId !== null && profileUserId !== userId.value) {
+      // A session switch in a signal batch precedes the account effect.
+      // Let it start loading the new account before merging the edit.
+      const owner = userId.value;
+      queueMicrotask(() => {
+        if (userId.peek() !== owner) return;
+        void profilePromise?.then(
+          () => {
+            if (userId.peek() === owner && profileUserId === owner)
+              updateProfile(newData);
+          },
+          () => undefined
+        );
+      });
+      return;
+    }
     if (!profile.value) {
       // The profile hasn't finished loading (or its load failed transiently).
       // Writing now would merge `newData` into a bare `{ name: "" }` base and
@@ -1435,7 +1451,7 @@ export function createLoginManager({
       cachedProfile.value = nextProfile;
       writeCachedProfile(owner, nextProfile);
 
-      if (profileWriter) {
+      if (profileWriter?.owner === owner) {
         profileWriter.pending = nextProfile;
       } else {
         profileWriter = { owner, pending: nextProfile };

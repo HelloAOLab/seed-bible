@@ -26,8 +26,10 @@ export function mergeRegistryCatalog(
 ): RegistryCatalogEntry[] {
   const local = new Map(entries.map((entry) => [entry.id, entry]));
   const approved = new Map(listings.map((listing) => [listing.id, listing]));
-  const pinned = Object.keys(sources).filter((id) =>
-    isRegistrySource(sources[id])
+  const pinned = new Set(
+    Object.keys(sources).filter(
+      (id) => id.includes("#") && isRegistrySource(sources[id])
+    )
   );
   const ids = new Set([...local.keys(), ...approved.keys(), ...pinned]);
   const result: RegistryCatalogEntry[] = [];
@@ -36,8 +38,9 @@ export function mergeRegistryCatalog(
     const listing = approved.get(id) ?? null;
     const builtIn = !!entry?.extension && !("url" in entry.extension);
     if (listing?.kind === "builtin" && !builtIn) continue;
-    const pin = parseRegistrySource(sources[id]);
-    const installed = !!entry?.installed || !!pin;
+    // Unsupported pins cannot run, but readers still need to remove them.
+    const pin = pinned.has(id) ? parseRegistrySource(sources[id]) : null;
+    const installed = !!entry?.installed || pinned.has(id);
     const discoverable = !hidden(id) && (builtIn || listing?.kind === "hosted");
     if (!discoverable && !installed) continue;
     result.push({

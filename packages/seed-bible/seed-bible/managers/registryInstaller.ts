@@ -48,8 +48,11 @@ export function createRegistryInstaller({
   const runningReleases = new Map<string, string>();
   // Recheck the offer after asynchronous consent and provisional startup.
   // A restore may still run the previously installed digest after unlisting.
-  const installing = new Map<string, () => boolean>();
-  const canActivate = (id: string) => installing.get(id)?.() ?? false;
+  const installing = new Map<
+    string,
+    { allowed: () => boolean; persist: boolean }
+  >();
+  const canActivate = (id: string) => installing.get(id)?.allowed() ?? false;
 
   // A canceled session no longer owns its slot. Only the current session
   // may commit startup writes or bring back the previous frame.
@@ -74,11 +77,15 @@ export function createRegistryInstaller({
           );
         }),
       ]);
-      if (!canActivate(extensionId) || !isCurrent()) {
+      const candidate = installing.get(extensionId);
+      if (!candidate?.allowed() || !isCurrent()) {
         throw new Error("Registry installation canceled.");
       }
       sources.commitRegistryRelease(extensionId, registryPin, staged.commit);
       runningReleases.set(extensionId, registryPin.releaseId);
+      // Write the installed ID in the same turn as the pin, before grant saving yields.
+      // A fallback already belongs to the saved installation.
+      if (candidate.persist) await onInstalled(extensionId);
     } catch (err) {
       staged.discard();
       if (isCurrent()) rollback();
@@ -104,22 +111,21 @@ export function createRegistryInstaller({
       mode: "current" | "fallback"
     ) => {
       if (!stillWanted()) return false;
-      installing.set(id, () => {
-        if (restore?.releaseId === pin.releaseId) return true;
-        if (!restore && hidden(id)) return false;
-        const offer = registry.listings.peek().find((item) => item.id === id);
-        return (
-          offer?.kind === "hosted" &&
-          offer.releaseId === pin.releaseId &&
-          offer.publisherId === pin.publisherId &&
-          offer.version === extension.meta.version
-        );
+      installing.set(id, {
+        persist: mode === "current",
+        allowed: () => {
+          if (restore?.releaseId === pin.releaseId) return true;
+          if (!restore && hidden(id)) return false;
+          const offer = registry.listings.peek().find((item) => item.id === id);
+          return (
+            offer?.kind === "hosted" &&
+            offer.releaseId === pin.releaseId &&
+            offer.publisherId === pin.publisherId &&
+            offer.version === extension.meta.version
+          );
+        },
       });
-      if (!(await applyRelease(extension, pin)) || !stillWanted()) return false;
-      // A fallback is already installed. Only a current approval can
-      // replace direct provenance or record a new installation.
-      if (mode === "current") await onInstalled(id);
-      return true;
+      return (await applyRelease(extension, pin)) && stillWanted();
     };
 
     const install = async () => {
@@ -161,7 +167,7 @@ export function createRegistryInstaller({
       if (!prior || prior.publisherId !== restore.publisherId) return false;
       return apply(prior.extension, restore, "fallback");
     };
-    installing.set(id, () => false);
+    installing.set(id, { allowed: () => false, persist: false });
     return trackInstallation(
       id,
       install().finally(() => installing.delete(id))
