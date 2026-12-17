@@ -3974,6 +3974,31 @@ describe("DiscoverContentPanel opening a note", () => {
 
 describe("DiscoverContentPanel search", () => {
   let container: HTMLDivElement;
+  let ownScrollIntoView: PropertyDescriptor | undefined;
+
+  beforeAll(() => {
+    ownScrollIntoView = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "scrollIntoView"
+    );
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(),
+    });
+  });
+
+  afterAll(() => {
+    if (ownScrollIntoView) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        "scrollIntoView",
+        ownScrollIntoView
+      );
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
+  });
 
   beforeEach(() => {
     container = document.createElement("div");
