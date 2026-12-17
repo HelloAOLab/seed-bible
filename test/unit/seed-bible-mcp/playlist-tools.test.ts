@@ -163,7 +163,7 @@ describe("a playlist in the user's own account", () => {
     expect(stored.data.draft).toBeUndefined();
   });
 
-  it("adds steps where asked, changes details and removes steps", async () => {
+  it("adds steps where asked, deletes steps and changes details", async () => {
     const created = await call("createPlaylist", {
       title: "Psalms",
       steps: [{ type: "passage", passage: "Psalm 23" }],
@@ -183,11 +183,14 @@ describe("a playlist in the user's own account", () => {
       "Psalms 23",
     ]);
 
+    await call("deletePlaylistSteps", {
+      playlist: created.playlist,
+      steps: [1],
+    });
     const updated = await call("updatePlaylist", {
       playlist: created.playlist,
       title: "Psalms of Trust",
       description: "Two weeks of comfort.",
-      removeSteps: [1],
     });
     expect(updated).toMatchObject({
       title: "Psalms of Trust",
@@ -226,11 +229,11 @@ describe("a playlist in the user's own account", () => {
       steps: [{ type: "passage", passage: "Hezekiah 4" }],
     });
     expect(noPassage.error).toMatch(/isn’t one passage/);
-    const noStep = await call("updatePlaylist", {
+    const noStep = await call("deletePlaylistSteps", {
       playlist: created.playlist,
-      removeSteps: [1],
+      steps: [1],
     });
-    expect(noStep.error).toMatch(/has 0 steps/);
+    expect(noStep.error).toMatch(/has 0 steps, so it has no step 1/);
     expect(storedPlaylist(created.playlist)!.data.items).toEqual([]);
   });
 
@@ -408,6 +411,183 @@ describe("a sermon series for a sample's showcase", () => {
     });
 
     expect(result.error).toMatch(/createContentLibrary/);
+  });
+});
+
+describe("changing a playlist's steps", () => {
+  async function seriesWithSteps() {
+    return call("createPlaylist", {
+      title: "Life in His Name",
+      steps: [
+        {
+          type: "passage",
+          passage: "John 1:1-18",
+          noteTitle: "Main point",
+          note: "The Word became flesh.",
+        },
+        { type: "link", url: SERMON_URL, title: "Week 1" },
+        { type: "note", title: "Discuss", text: "Who is Jesus to you?" },
+      ],
+    });
+  }
+
+  /** Each stored step's kind and what it's about, in order. */
+  function storedSteps(locator: string) {
+    return storedPlaylist(locator)!.data.items.map((item: any) =>
+      item.type === "bible-verse"
+        ? `${item.ref.bookId} ${item.ref.chapter}`
+        : item.type === "link"
+          ? item.url
+          : item.html
+    );
+  }
+
+  it("updates a passage step, keeping what isn't passed and removing what's null", async () => {
+    const series = await seriesWithSteps();
+
+    const result = await call("updatePlaylistStep", {
+      playlist: series.playlist,
+      step: 1,
+      passage: "John 3:1-21",
+      note: "You must be born again.",
+    });
+
+    expect(result.steps[0]).toEqual({
+      number: 1,
+      type: "passage",
+      passage: "John 3:1-21",
+      noteTitle: "Main point",
+      note: "You must be born again.",
+    });
+    expect(storedPlaylist(series.playlist)!.data.items[0]).toEqual({
+      type: "bible-verse",
+      ref: { bookId: "JHN", chapter: 3, verse: 1, endVerse: 21 },
+      note: "<p>You must be born again.</p>",
+      noteTitle: "Main point",
+    });
+
+    await call("updatePlaylistStep", {
+      playlist: series.playlist,
+      step: 1,
+      note: null,
+    });
+    expect(storedPlaylist(series.playlist)!.data.items[0]).toEqual({
+      type: "bible-verse",
+      ref: { bookId: "JHN", chapter: 3, verse: 1, endVerse: 21 },
+    });
+  });
+
+  it("updates a link step, fetching the new page's preview", async () => {
+    const series = await seriesWithSteps();
+    const nextSermon = "https://www.youtube.com/watch?v=living-water";
+    records.linkPreviews.set(nextSermon, { title: "Living Water" });
+
+    await call("updatePlaylistStep", {
+      playlist: series.playlist,
+      step: 2,
+      url: nextSermon,
+      title: null,
+      transcript: true,
+    });
+
+    expect(storedPlaylist(series.playlist)!.data.items[1]).toEqual({
+      type: "link",
+      url: nextSermon,
+      embed: true,
+      preview: { title: "Living Water" },
+      transcript: true,
+    });
+  });
+
+  it("updates a note step", async () => {
+    const series = await seriesWithSteps();
+
+    const result = await call("updatePlaylistStep", {
+      playlist: series.playlist,
+      step: 3,
+      text: "Who do you say Jesus is?",
+    });
+
+    expect(result.steps[2]).toEqual({
+      number: 3,
+      type: "note",
+      title: "Discuss",
+      text: "Who do you say Jesus is?",
+    });
+  });
+
+  it("refuses fields the step doesn't have, and steps that aren't there", async () => {
+    const series = await seriesWithSteps();
+
+    const wrongKind = await call("updatePlaylistStep", {
+      playlist: series.playlist,
+      step: 3,
+      passage: "John 4",
+    });
+    expect(wrongKind.error).toMatch(
+      /Step 3 is a note step, which has no passage/
+    );
+    const missing = await call("updatePlaylistStep", {
+      playlist: series.playlist,
+      step: 4,
+      text: "Hi",
+    });
+    expect(missing.error).toMatch(/has 3 steps, so it has no step 4/);
+    const nothing = await call("updatePlaylistStep", {
+      playlist: series.playlist,
+      step: 1,
+    });
+    expect(nothing.error).toMatch(/at least one field/);
+    expect(storedSteps(series.playlist)).toEqual([
+      "JHN 1",
+      SERMON_URL,
+      "<p>Who is Jesus to you?</p>",
+    ]);
+  });
+
+  it("moves a step forward or back, shifting the steps between", async () => {
+    const series = await seriesWithSteps();
+
+    await call("movePlaylistStep", {
+      playlist: series.playlist,
+      step: 3,
+      to: 1,
+    });
+    expect(storedSteps(series.playlist)).toEqual([
+      "<p>Who is Jesus to you?</p>",
+      "JHN 1",
+      SERMON_URL,
+    ]);
+
+    await call("movePlaylistStep", {
+      playlist: series.playlist,
+      step: 1,
+      to: 3,
+    });
+    expect(storedSteps(series.playlist)).toEqual([
+      "JHN 1",
+      SERMON_URL,
+      "<p>Who is Jesus to you?</p>",
+    ]);
+
+    const tooFar = await call("movePlaylistStep", {
+      playlist: series.playlist,
+      step: 1,
+      to: 4,
+    });
+    expect(tooFar.error).toMatch(/no step 4/);
+  });
+
+  it("deletes several steps at once", async () => {
+    const series = await seriesWithSteps();
+
+    const result = await call("deletePlaylistSteps", {
+      playlist: series.playlist,
+      steps: [1, 3],
+    });
+
+    expect(result.stepCount).toBe(1);
+    expect(storedSteps(series.playlist)).toEqual([SERMON_URL]);
   });
 });
 

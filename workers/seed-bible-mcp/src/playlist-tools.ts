@@ -8,6 +8,7 @@ import {
   PlaylistSchema,
   type Playlist,
   type PlaylistItemData,
+  type VerseRef,
 } from "../../../packages/seed-bible/seed-bible/managers/playlistSchema";
 import {
   isContentLibraryRecord,
@@ -326,35 +327,47 @@ export function registerPlaylistTools(
     return id;
   };
 
+  /** The verses `text` names, for a passage step; `label` names the step in errors. */
+  const passageRef = (text: string, label: string): VerseRef => {
+    const { references } = parsePassages(text);
+    const reference = references[0];
+    if (!reference || references.length > 1) {
+      throw new BrandingEditError(
+        `${label}: "${text}" isn’t one passage. Give one per step, such as "John 3:16-21" or "Psalm 23".`
+      );
+    }
+    return {
+      bookId: reference.book,
+      chapter: reference.chapter,
+      ...(reference.endChapter !== undefined
+        ? { endChapter: reference.endChapter }
+        : {}),
+      ...(reference.verse !== undefined ? { verse: reference.verse } : {}),
+      ...(reference.endVerse !== undefined
+        ? { endVerse: reference.endVerse }
+        : {}),
+    };
+  };
+
+  /**
+   * The page's title and image, which the play view shows, as the editor
+   * saves them when a link is added there.
+   */
+  const linkPreviewFor = async (url: string) => {
+    const result = await client.getLinkPreview(url);
+    return result.success ? toLinkPreview(result) : null;
+  };
+
   const toItem = async (
     step: StepInput,
     index: number
   ): Promise<PlaylistItemData> => {
     switch (step.type) {
       case "passage": {
-        const { references } = parsePassages(step.passage);
-        const reference = references[0];
-        if (!reference || references.length > 1) {
-          throw new BrandingEditError(
-            `Step ${index + 1}: "${step.passage}" isn’t one passage. Give one per step, such as "John 3:16-21" or "Psalm 23".`
-          );
-        }
         const note = step.note?.trim() ? noteHtml(step.note) : undefined;
         return {
           type: "bible-verse",
-          ref: {
-            bookId: reference.book,
-            chapter: reference.chapter,
-            ...(reference.endChapter !== undefined
-              ? { endChapter: reference.endChapter }
-              : {}),
-            ...(reference.verse !== undefined
-              ? { verse: reference.verse }
-              : {}),
-            ...(reference.endVerse !== undefined
-              ? { endVerse: reference.endVerse }
-              : {}),
-          },
+          ref: passageRef(step.passage, `Step ${index + 1}`),
           ...(step.translation
             ? { translationId: await translationFor(step.translation) }
             : {}),
@@ -365,12 +378,7 @@ export function registerPlaylistTools(
         };
       }
       case "link": {
-        // The play view shows the page's title and image from this, as the
-        // editor saves it when a link is added there.
-        const previewResult = await client.getLinkPreview(step.url);
-        const preview = previewResult.success
-          ? toLinkPreview(previewResult)
-          : null;
+        const preview = await linkPreviewFor(step.url);
         return {
           type: "link",
           url: step.url,
@@ -601,7 +609,7 @@ export function registerPlaylistTools(
     "updatePlaylist",
     {
       description:
-        "Change a playlist’s title, description or cover, or remove steps. Only what you pass changes. Steps are numbered from 1, as getPlaylist lists them.",
+        "Change a playlist’s title, description or cover. Only what you pass changes. To change its steps, use addPlaylistSteps, updatePlaylistStep, movePlaylistStep and deletePlaylistSteps.",
       inputSchema: {
         playlist: playlistParam,
         title: z.string().trim().min(1).max(MAX_TITLE_LENGTH).optional(),
@@ -615,11 +623,6 @@ export function registerPlaylistTools(
           .nullable()
           .optional()
           .describe(`${coverParam.description} null removes it.`),
-        removeSteps: z
-          .array(z.number().int().min(1))
-          .min(1)
-          .optional()
-          .describe("The numbers of the steps to remove."),
       },
       outputSchema: playlistOutputSchema,
       annotations: { idempotentHint: true },
@@ -627,13 +630,6 @@ export function registerPlaylistTools(
     (input) =>
       runStructured(async () => {
         const current = await readOwn(input.playlist);
-        const remove = new Set(input.removeSteps ?? []);
-        const missing = [...remove].filter((n) => n > current.items.length);
-        if (missing.length > 0) {
-          throw new BrandingEditError(
-            `The playlist has ${current.items.length} steps, so it has no step ${missing.join(", ")}.`
-          );
-        }
         const heroImageUrl =
           input.coverImage === undefined
             ? current.heroImageUrl
@@ -647,6 +643,250 @@ export function registerPlaylistTools(
             ? { description: input.description?.trim() || null }
             : {}),
           heroImageUrl,
+          updatedAtMs: brandings.timestamp(),
+        });
+        return describePlaylist(playlist, true);
+      })
+  );
+
+  /** Throws unless `playlist` has every step in `numbers`. */
+  const checkSteps = (playlist: Playlist, numbers: readonly number[]) => {
+    const missing = numbers.filter((n) => n > playlist.items.length);
+    if (missing.length > 0) {
+      throw new BrandingEditError(
+        `The playlist has ${playlist.items.length} step${playlist.items.length === 1 ? "" : "s"}, so it has no step ${missing.join(", ")}. getPlaylist lists them.`
+      );
+    }
+  };
+
+  const stepNumber = z
+    .number()
+    .int()
+    .min(1)
+    .describe("The step’s number, from 1, as getPlaylist lists them.");
+
+  server.registerTool(
+    "updatePlaylistStep",
+    {
+      description:
+        "Change one step of a playlist, keeping its place and anything you don’t pass. " +
+        "A passage step takes passage, note, noteTitle and translation; a link step takes url, title and transcript; a note step takes title and text. null removes an optional field. " +
+        "To make a step a different kind, delete it and add the new one where it was.",
+      inputSchema: {
+        playlist: playlistParam,
+        step: stepNumber,
+        passage: z
+          .string()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe('A passage step’s passage, e.g. "John 3:16-21".'),
+        note: z
+          .string()
+          .max(MAX_NOTE_LENGTH)
+          .nullable()
+          .optional()
+          .describe(
+            "A passage step’s note, in plain text; blank lines start new paragraphs."
+          ),
+        noteTitle: z.string().max(MAX_TITLE_LENGTH).nullable().optional(),
+        translation: z
+          .string()
+          .nullable()
+          .optional()
+          .describe(
+            "A passage step’s translation id; null shows it in each reader’s own."
+          ),
+        url: z
+          .url({ protocol: /^https?$/ })
+          .max(2048)
+          .optional()
+          .describe("A link step’s page or video."),
+        title: z
+          .string()
+          .max(MAX_TITLE_LENGTH)
+          .nullable()
+          .optional()
+          .describe("A link or note step’s title."),
+        transcript: z
+          .boolean()
+          .optional()
+          .describe("Whether a link step shows its video’s transcript."),
+        text: z
+          .string()
+          .min(1)
+          .max(MAX_NOTE_LENGTH)
+          .optional()
+          .describe(
+            "A note step’s text, in plain text; blank lines start new paragraphs."
+          ),
+      },
+      outputSchema: playlistOutputSchema,
+      annotations: { idempotentHint: true },
+    },
+    (input) =>
+      runStructured(async () => {
+        const { playlist: locator, step, ...changes } = input;
+        const given = Object.keys(changes).filter(
+          (key) => changes[key as keyof typeof changes] !== undefined
+        );
+        if (given.length === 0) {
+          throw new BrandingEditError(
+            "Pass at least one field of the step to change."
+          );
+        }
+        const current = await readOwn(locator);
+        checkSteps(current, [step]);
+        const item = current.items[step - 1]!;
+        const kind = stepSummary(item, step - 1).type;
+        const fits: Record<typeof kind, readonly string[]> = {
+          passage: ["passage", "note", "noteTitle", "translation"],
+          compare: ["note", "noteTitle", "translation"],
+          link: ["url", "title", "transcript"],
+          note: ["title", "text"],
+          question: ["title", "text"],
+        };
+        const wrong = given.filter((key) => !fits[kind].includes(key));
+        if (wrong.length > 0) {
+          throw new BrandingEditError(
+            `Step ${step} is a ${kind} step, which has no ${wrong.join(", ")}. It takes ${fits[kind].join(", ")}.` +
+              (kind === "compare" && wrong.includes("passage")
+                ? " A compare step’s passages are changed in Seed Bible."
+                : "")
+          );
+        }
+        const text = (value: string | null | undefined) =>
+          value?.trim() || undefined;
+        let updated: PlaylistItemData;
+        switch (item.type) {
+          case "bible-verse": {
+            const note =
+              changes.note === undefined
+                ? item.note
+                : changes.note?.trim()
+                  ? noteHtml(changes.note)
+                  : undefined;
+            const noteTitle =
+              changes.noteTitle === undefined
+                ? item.noteTitle
+                : text(changes.noteTitle);
+            const translationId =
+              changes.translation === undefined
+                ? item.translationId
+                : changes.translation
+                  ? await translationFor(changes.translation)
+                  : undefined;
+            updated = {
+              ...item,
+              ref:
+                changes.passage === undefined
+                  ? item.ref
+                  : passageRef(changes.passage, `Step ${step}`),
+              note,
+              // A heading without a note shows nothing, as in the editor.
+              noteTitle: note ? noteTitle : undefined,
+              translationId,
+            };
+            break;
+          }
+          case "link": {
+            const url = changes.url ?? item.url;
+            const preview =
+              url === item.url
+                ? item.preview
+                : ((await linkPreviewFor(url)) ?? undefined);
+            updated = {
+              ...item,
+              url,
+              preview,
+              title:
+                changes.title === undefined ? item.title : text(changes.title),
+              transcript:
+                changes.transcript === undefined
+                  ? item.transcript
+                  : changes.transcript || undefined,
+            };
+            break;
+          }
+          case "html":
+            updated = {
+              ...item,
+              html:
+                changes.text === undefined ? item.html : noteHtml(changes.text),
+              title:
+                changes.title === undefined ? item.title : text(changes.title),
+            };
+            break;
+        }
+        const items = [...current.items];
+        items[step - 1] = updated;
+        const playlist = await save({
+          ...current,
+          items,
+          updatedAtMs: brandings.timestamp(),
+        });
+        return describePlaylist(playlist, true);
+      })
+  );
+
+  server.registerTool(
+    "movePlaylistStep",
+    {
+      description:
+        "Move one step of a playlist to another place; the steps between shift to make room. Numbers are from 1, as getPlaylist lists them.",
+      inputSchema: {
+        playlist: playlistParam,
+        step: stepNumber,
+        to: z
+          .number()
+          .int()
+          .min(1)
+          .describe(
+            "The number the step has afterwards: 1 makes it the first step."
+          ),
+      },
+      outputSchema: playlistOutputSchema,
+      annotations: { idempotentHint: true },
+    },
+    (input) =>
+      runStructured(async () => {
+        const current = await readOwn(input.playlist);
+        checkSteps(current, [input.step, input.to]);
+        if (input.step === input.to) return describePlaylist(current, true);
+        const items = [...current.items];
+        const [moved] = items.splice(input.step - 1, 1);
+        items.splice(input.to - 1, 0, moved!);
+        const playlist = await save({
+          ...current,
+          items,
+          updatedAtMs: brandings.timestamp(),
+        });
+        return describePlaylist(playlist, true);
+      })
+  );
+
+  server.registerTool(
+    "deletePlaylistSteps",
+    {
+      description:
+        "Delete steps from a playlist by their numbers, from 1, as getPlaylist lists them. The steps after them move up.",
+      inputSchema: {
+        playlist: playlistParam,
+        steps: z
+          .array(z.number().int().min(1))
+          .min(1)
+          .describe("The numbers of the steps to delete."),
+      },
+      outputSchema: playlistOutputSchema,
+      annotations: { destructiveHint: true },
+    },
+    (input) =>
+      runStructured(async () => {
+        const current = await readOwn(input.playlist);
+        checkSteps(current, input.steps);
+        const remove = new Set(input.steps);
+        const playlist = await save({
+          ...current,
           items: current.items.filter((_, i) => !remove.has(i + 1)),
           updatedAtMs: brandings.timestamp(),
         });

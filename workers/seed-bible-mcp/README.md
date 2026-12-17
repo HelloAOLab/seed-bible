@@ -40,11 +40,14 @@ A playlist is a series readers go through step by step, such as a sermon series.
 
 - `createPlaylist`: makes one with its title, description, cover image (downloaded from a public link and copied into the user's own files, as the editor uploads one) and, optionally, its first steps. Without `brandingId` it's saved in the user's own account, where every playlist is public as soon as it's saved. With `brandingId` it's saved in that branding's content library as a draft only its team can open, and its link opens in the branding's look.
 - `addPlaylistSteps`: adds steps, at the end or at `position`. A step is a passage (`John 3:1-21`, within or across chapters) with an optional plain-text note and note title beside it, a link (a YouTube or Vimeo video, or a video file, plays inside the step; the page's title and image are saved with it, from Seed Bible's link preview), or a note on its own. Notes are stored as the editor's HTML, a paragraph for each blank-line-separated block.
-- `updatePlaylist`: changes the title, description or cover, and removes steps by number.
+- `updatePlaylist`: changes the title, description or cover.
+- `updatePlaylistStep`: changes one step in place, keeping whatever isn't passed: a passage step's passage, note, note title or translation; a link step's URL (fetching the new page's preview), title or transcript setting; a note step's title or text. `null` removes an optional field. A field the step's kind doesn't have is refused, and so is a compare step's passage, which is changed in the editor. A step can't change kind; delete it and add the new one in its place.
+- `movePlaylistStep`: moves one step to a new number, shifting the steps between.
+- `deletePlaylistSteps`: deletes steps by number.
 - `publishPlaylist`: publishes a library's draft, so anyone with its link can open it (and a showcase can feature it), or with `unpublish` takes it back to a draft. It needs a title and at least one step. A playlist in the user's own account is always public.
 - `getPlaylist`, `listPlaylists`: show one with its steps, or list the user's own (or, with `brandingId`, a library's drafts and published playlists), each with the link the app's Share button gives.
 
-Steps the editor makes that these tools don't (question and compare steps) are kept and listed, but not added. A library's playlists are saved with the app's `saveCollection`, so Discover's chapters follow them if they're ever given passages in the editor. The playlist record's schema is `managers/playlistSchema.ts`, shared with the app.
+Steps are numbered from 1, as `getPlaylist` lists them. Steps the editor makes that these tools don't (question and compare steps) are kept and listed, but not added; their notes and titles can be changed with `updatePlaylistStep`. A library's playlists are saved with the app's `saveCollection`, so Discover's chapters follow them if they're ever given passages in the editor. The playlist record's schema is `managers/playlistSchema.ts`, shared with the app.
 
 This is what lets an agent turn a ministry's sermon series into a playlist in a sample's library, publish it, and pass its share link to `createBrandingShowcase` in the same run.
 
