@@ -152,6 +152,16 @@ const CONTENT_TOOLS: { name: string; description: string }[] = [
     name: "publishContent",
     description: "Publishes items, so readers find them beside their passages.",
   },
+  {
+    name: "createPlaylist",
+    description:
+      "Makes a playlist, such as a sermon series, with passages, notes and videos as its steps.",
+  },
+  {
+    name: "publishPlaylist",
+    description:
+      "Publishes a library’s playlist, so anyone with its link can open it.",
+  },
 ];
 
 function accountSection(accountEndpointUrl: string): string {
