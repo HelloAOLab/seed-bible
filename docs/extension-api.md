@@ -1385,10 +1385,12 @@ function createTestHost(
 | `translations`    | `state.strings`, for its `language` only | Your strings by language, as in the `translations` section of `extension.json`. Pass `extension.json`'s own to test what users see.   |
 | `appTranslations` | none                                     | Seed Bible's own strings by language, for `ns: "seed-bible"` and shared components. Without them, each call shows its `defaultValue`. |
 | `settings`        | `{}`                                     | Values for `sb.settings.get`.                                                                                                         |
+| `playlists`       | `[]`                                     | The user's playlists `sb.playlists` starts with, as `SandboxPlaylist`s.                                                               |
+| `approveLinks`    | `true`                                   | How the "user" answers when Seed Bible shows them links being saved to a playlist. `false` declines, so the call resolves to `null`.  |
 | `answers`         | none                                     | Answers for calls the stand-in doesn't simulate, or replacements for ones it does. See below.                                         |
 | `extensionId`     | `"test-extension"`                       | The value of `sb.extensionId`.                                                                                                        |
 
-**What the stand-in simulates:** tools, panes, opening portals, toasts, `sb.reading.open`, storage, settings, the clipboard, Discover and chat provider registration, and permission requests. Everything else (Bible text, highlights, notes, saves, history, profile, friends, audio, devices, modals, sensitive requests) needs an answer in `answers`, keyed by the protocol's method name. Without one, the call fails with a message telling you which method to answer:
+**What the stand-in simulates:** tools, panes, opening portals, toasts, `sb.reading.open`, storage, settings, the clipboard, the user's playlists (`sb.playlists`, including the links check and the 1,000-step limit), Discover and chat provider registration, and permission requests. Everything else (Bible text, highlights, notes, saves, history, profile, friends, audio, devices, modals, sensitive requests) needs an answer in `answers`, keyed by the protocol's method name. Without one, the call fails with a message telling you which method to answer:
 
 ```ts
 const host = await createTestHost(extension, {
@@ -1420,6 +1422,8 @@ The method name is the `sb` path without the `sb.`: `sb.notes.create` is `"notes
 | `opened`                                                      | Every `sb.reading.open` reference.                                                                                                      |
 | `storage`                                                     | The extension's storage, as a `Map`.                                                                                                    |
 | `clipboard`                                                   | Everything copied.                                                                                                                      |
+| `playlists`                                                   | The user's playlists, with any your extension made or added steps to.                                                                   |
+| `linkApprovals`                                               | The links the user was asked to approve before they were saved to a playlist, one list per ask.                                         |
 | `calls`                                                       | Every call that passed the permission check, as `{ method, params }`.                                                                   |
 | `requests`                                                    | Every permission prompt the user would have seen, with the answer.                                                                      |
 | `discoverProviders`, `chatProviders`                          | The ids of registered providers.                                                                                                        |
