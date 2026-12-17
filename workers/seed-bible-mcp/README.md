@@ -15,7 +15,9 @@ Without a translation, the text tools (`getBibleReference`, `fetchVerse`, and `g
 
 ## Custom Brandings (signed in)
 
-A second endpoint, `/account/mcp`, signs people in with their [Seed Bible](https://seedbible.org) account and adds tools for managing their [Custom Brandings](https://bible.helloao.org/docs/seed-bible/use-cases.html#give-your-ministry-or-church-its-own-bible) (a ministry's own Seed Bible, with its name, logo, colors, fonts, and default translation). It has every Bible tool above as well, plus:
+A second endpoint, `/account/mcp`, signs people in with their [Seed Bible](https://seedbible.org) account and adds tools for managing their [Custom Brandings](https://bible.helloao.org/docs/seed-bible/use-cases.html#give-your-ministry-or-church-its-own-bible) (a ministry's own Seed Bible, with its name, logo, colors, fonts, and default translation). It has every Bible tool above as well, plus the tools below. When signing in is turned on, the instructions `/mcp` gives agents name this endpoint's full address and what it adds, so an agent can tell someone who asks for a branding or content task to connect it instead.
+
+The extra tools are:
 
 - `getSeedBibleAccount`: shows which account the connection is signed in as.
 - `listCustomBrandings` (with `kind` to list only samples or only the rest): lists the brandings the person made and the ones shared with them (through a studio), with their share links.
