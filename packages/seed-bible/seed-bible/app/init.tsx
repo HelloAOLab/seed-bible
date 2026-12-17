@@ -103,6 +103,23 @@ const state = createSeedBibleState({
 // app's language too.
 setDefaultI18n(state.i18n);
 
+// The host server sends `?customization=` links on a branded domain elsewhere
+// before the page loads, but the service worker can answer a page load
+// itself (offline, or from a downloaded translation's saved copy).
+if (config.customDomain) {
+  void state.customizations
+    .customDomainLinkTarget(new URL(window.location.href))
+    .then((target) => {
+      if (!target) return;
+      const next = new URL(target);
+      if (next.origin === window.location.origin) {
+        window.history.replaceState(window.history.state, "", next);
+      } else {
+        window.location.replace(next);
+      }
+    });
+}
+
 /**
  * Every initial tab's chapter fetch is already in flight by the time
  * `createSeedBibleState` above returns (see `BibleReadingManager.tsx`'s

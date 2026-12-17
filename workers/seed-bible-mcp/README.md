@@ -1,15 +1,17 @@
 # Free Use Bible MCP Server
 
-An [MCP](https://modelcontextprotocol.io) server that exposes the [Free Use Bible API](https://bible.helloao.org) (1,500+ translations, defaulting to BSB, WEB, Hebrew WLC, or SBL Greek NT) through six tools, and lets people signed in with Seed Bible manage their Custom Brandings and their content libraries (see [below](#custom-brandings-signed-in)):
+An [MCP](https://modelcontextprotocol.io) server that exposes the [Free Use Bible API](https://bible.helloao.org) (1,500+ translations, defaulting to Seed Bible's choice for each language) through six tools, and lets people signed in with Seed Bible manage their Custom Brandings and their content libraries (see [below](#custom-brandings-signed-in)):
 
-- `getBibleReference`: turns a reference such as `John 3:16` or `Gen 1:1-3 WEB` into a passage result ID.
+- `getBibleReference`: turns a reference such as `John 3:16`, `Gen 1:1-3` or `Romans 1-16` into a passage result ID. References are read by the app's parser, so short and localized book names, verse lists (`1 Cor 15:3-8, 20`, `John 3:16-18, 4:1`), lists of chapters (`Genesis 1, 3`) and ranges across chapters (`Romans 8:38-9:2`) work as they do in the app. A book on its own (`Romans`) is its first chapter, with a note giving the range for the whole book (`Romans 1-16`). A translation written after the reference (`John 3:16 KJV`) still works for older callers, but the `translation` parameter is the way to choose one; an unknown translation gets an error suggesting ids (`eng_kjv`) rather than the text of another translation. A result can carry a `note`, such as other references the query mentioned or listed verses past the end of a chapter.
 - `fetchChapter`: returns the passage text for a result ID from `getBibleReference`.
-- `fetchVerse`: returns the text of a verse or verse range within one chapter, for a reference such as `John 3:16` or `Gen 1:1-3 WEB`.
-- `getSeedBibleLink`: returns a link to the chapter on [Seed Bible](https://seedbible.org) (`https://seedbible.org/{translationId}/{bookId}/{chapter}`) for a reference such as `John 3:16` or `Ps 23 WEB`.
+- `fetchVerse`: returns the text of a passage (verses, a verse list or whole chapters) for a reference such as `John 3:16`, `Gen 1:1-3`, `Romans 8:38-9:2` or `Psalm 23`. A passage across several chapters numbers each verse with its chapter (`9:1.`).
+- `getSeedBibleLink`: returns links that open [Seed Bible](https://seedbible.org) at a passage with its verses highlighted, in the [integration reference](../../docs/integration-reference.md)'s form (`https://seedbible.org/?book=JHN&chapter=3&verse=16`). It takes every setting that page documents: `language` (the app's `lang`), `theme`, `fontSize`, `uiSize`, `keepScreenAwake`, `settingsView`, `sessionId` (an id, or a session's share link), `embed` (which also returns an `<iframe>` snippet), and `extensions` to install, with `extensionSet` for ones published outside Seed Bible. References separated by `;` or new lines give one link each, and so does each chapter of a verse list (`John 3:16, 4:1`). Seed Bible shows one chapter at a time, so a passage across chapters links to its first chapter, with a `note` saying where it ends.
 - `getVerseOfTheDay`: returns the verse of the day for a date (`YYYY-MM-DD`, defaulting to today in UTC), with its text, categories, and a Seed Bible link. On Christian holidays (such as Christmas and Resurrection Sunday), the verse is one of the holiday's verses, and the result names the holiday. It follows the same [convention](https://bible.helloao.org/docs/reference/datasets/#picking-a-verse-of-the-day) as the SDKs, so it picks the same verse on the same day, and takes an optional `category` and `seed`.
 - `listTranslations`: lists the available translations, optionally filtered by language (for example, `spa` or `Spanish`) and by name.
 
-`getBibleReference`, `fetchVerse`, `getSeedBibleLink`, and `getVerseOfTheDay` take an optional `translation` parameter that accepts any translation ID from `listTranslations` (for example, `spa_rv1909` or `AAB`). Without it, the translation is picked from the reference (`BSB`, `WEB`, `WLC`, or `SBL`), defaulting to `BSB`.
+`getBibleReference`, `fetchVerse`, `getSeedBibleLink`, and `getVerseOfTheDay` take an optional `translation` parameter that accepts any translation ID from `listTranslations` (for example, `spa_onbv` or `eng_kjv`), or the short names `AAB`, `BSB`, `WEB`, `WLC` (Hebrew) and `SBL` (Greek). `getSeedBibleLink` also takes the licensed translations Seed Bible offers, `NASB95`, `NASB2020` and `AMP`, whose text isn't in the API. A translation written after the reference (`Ps 23 WEB`) is still read, but isn't the documented way to choose one.
+
+Without a translation, the text tools (`getBibleReference`, `fetchVerse`, and `getVerseOfTheDay`) use Seed Bible's default for the reader's `language`: the app's code (`es`, or a regional one such as `pt-BR`) or the API's (`spa`). They pick it with the same code the app uses (`managers/defaultTranslation.ts`), so the MCP and the app show the same translation: the AAB in English (also the default with no `language`), `spa_onbv` in Spanish, `ARBNAV` in Arabic, and so on. A language Seed Bible has no default translation for gets the app's fallback (Mongolian gets the Russian Synodal Bible), with a `note` saying so and suggesting `listTranslations` for one in that language. When the translation doesn't have the book (Genesis in the Japanese New Testament, `jpn_loc`), the error says so and suggests finding another translation in that language with `listTranslations`; for the verse of the day, the result has `text: null` and that message as its `note`, without links. `getSeedBibleLink` leaves the translation out of the link unless one is chosen, so the app opens the reader's own translation or its default for their language; `language` sets the menus' language, unless Seed Bible's menus aren't in that language, in which case the link names its translation.
 
 ## Custom Brandings (signed in)
 
@@ -20,10 +22,11 @@ A second endpoint, `/account/mcp`, signs people in with their [Seed Bible](https
 - `getCustomBranding`: shows one branding's name, logo, icons, default translation, themes (with the colors, fonts, and highlight colors each sets and which are the Light, Dark, and fallback defaults), and extension settings.
 - `createCustomBranding`: makes a new branding, in its own studio as the app does.
 - `updateCustomBranding`: changes its name and default translation.
-- `setCustomBrandingLogo`: uploads a logo (PNG, JPEG, WebP, GIF, or SVG, up to 5 MB) from a public URL or base64, or removes it.
+- `setCustomBrandingLogo`: uploads a logo (PNG, JPEG, WebP, GIF, or SVG, up to 5 MB) from a public URL or base64, or removes it. Without `themeId` it's the branding's default logo; with one it's that theme's own logo, shown instead of the default while the theme is on (for example a white logo for a dark theme). Setting the default logo also has the host server at `SEED_BIBLE_ORIGIN` draw the branding's app icons from it and saves them with it, as the editor does, so its domain can be installed as an app.
 - `setCustomBrandingIcon`: replaces a navigation icon (`books`, `search`, `today`, `share`, `chat`, `discover`) with an SVG, or restores the app's own.
 - `getThemeOptions`: lists the color keys, fonts, presets, highlight colors, and the Light and Dark base themes' values.
 - `addCustomBrandingTheme`, `updateCustomBrandingTheme`, `deleteCustomBrandingTheme`: add, configure, and delete a branding's themes. Setting `primaryColor` moves `secondaryColor` and `tertiaryColor` along with it unless they were set by hand, as in the app's editor.
+- `getCustomBrandingDomain`, `setCustomBrandingDomain`, `checkCustomBrandingDomain`: a shared branding's own domain (such as `bible.church.org`), for its Managers. The first shows whether it has one, whether it's live, when CasualOS last checked it, and the TXT and CNAME records to add at the DNS provider (each also given the way most providers want it typed, without the domain on the end). The second adds, replaces (`replace: true`) or removes it; the third asks CasualOS to look for the records now. They run the app's own setup rules (`managers/customDomainSetup.ts`), so a domain set up here behaves exactly like one set up in the editor's Domain screen, and once one is verified the branding's link becomes `https://<domain>/`. Adding a domain needs `CUSTOM_DOMAIN_TARGET`. The whole setup, for operators and Managers, is in [docs/custom-domains.md](../../docs/custom-domains.md).
 
 ### Content libraries
 
@@ -61,6 +64,7 @@ The server speaks the Streamable HTTP transport at `/mcp` and runs statelessly o
 | `src/handler.ts`            | `handleRequest(Request): Response`: routing, CORS, transport    |
 | `src/mcp.ts`                | `createBibleMcpServer()`: registers the MCP tools               |
 | `src/bible.ts`              | Reference parsing and Free Use Bible API helpers                |
+| `src/seed-bible-link.ts`    | Seed Bible links in the integration reference's form            |
 | `src/verse-of-the-day.ts`   | The verse of the day, picked by the app's `verseOfTheDay.ts`    |
 | `src/oauth.ts`              | OAuth for `/account/mcp`: metadata, registration, sign-in pages |
 | `src/sealed.ts`             | Encrypted, expiring tokens that carry the OAuth state           |
@@ -68,6 +72,7 @@ The server speaks the Streamable HTTP transport at `/mcp` and runs statelessly o
 | `src/branding.ts`           | Custom Branding records and the edits the tools make            |
 | `src/branding-service.ts`   | Finds, reads and saves a signed-in user's brandings             |
 | `src/branding-tools.ts`     | The Custom Branding MCP tools                                   |
+| `src/domain-tools.ts`       | The Custom Branding domain MCP tools                            |
 | `src/images.ts`             | Loads and checks logos and icons before upload                  |
 | `src/content-library.ts`    | What the tools add to the app's content library schemas         |
 | `src/content-service.ts`    | Opens, reads and saves a branding's content library             |
@@ -85,7 +90,7 @@ Tests are in `test/unit/seed-bible-mcp/`, with in-memory stand-ins for the recor
 
 `mcp.seedbible.io` is a custom domain attached to the production worker in the Cloudflare dashboard, not in `wrangler.toml`, so deploys don't touch it and don't need permission over the `seedbible.io` zone. If the worker is ever recreated or moved to another Cloudflare account, attach the domain again there (the worker's Settings → Domains & Routes), or `mcp.seedbible.io` stops answering.
 
-The `deploy-seed-bible-mcp-worker` job in `.github/workflows/cd.yml` deploys it after the app's own checks pass, with the same Cloudflare secrets as the content import worker. It passes `CONTENT_IMPORT_URL` from the `CONTENT_IMPORT_URL` / `CONTENT_IMPORT_ALPHA_URL` variables the app's build uses, so the server and the app share one import worker. Every `wrangler` command takes `--env alpha` or `--env production`.
+The `deploy-seed-bible-mcp-worker` job in `.github/workflows/cd.yml` deploys it after the app's own checks pass, with the same Cloudflare secrets as the content import worker. It passes `CONTENT_IMPORT_URL` from the `CONTENT_IMPORT_URL` / `CONTENT_IMPORT_ALPHA_URL` variables the app's build uses, so the server and the app share one import worker. It passes `CUSTOM_DOMAIN_TARGET` from the repository variable of the same name, when set. Every `wrangler` command takes `--env alpha` or `--env production`.
 
 ## One-time setup
 
@@ -113,13 +118,14 @@ Add `CONTENT_IMPORT_URL=...` to `.dev.vars` to use an import worker. The local s
 
 ## Configuration
 
-| Variable                      | Default                         | Description                                                                                                           |
-| ----------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `BIBLE_API_BASE`              | `https://bible.helloao.org/api` | Upstream Free Use Bible API                                                                                           |
-| `AUTH_SECRET`                 | (none)                          | Secret. Seals sign-in tokens; required for `/account/mcp`                                                             |
-| `SEED_BIBLE_RECORDS_ENDPOINT` | `https://auth.seedbible.org`    | Seed Bible's accounts and records server                                                                              |
-| `SEED_BIBLE_ORIGIN`           | `https://seedbible.org`         | The `Origin` sent to the records server, which only answers origins it allows. Set per environment in `wrangler.toml` |
-| `CONTENT_IMPORT_URL`          | (none)                          | The content import worker (`workers/content-import`), for publishing, background imports and YouTube playlists        |
+| Variable                      | Default                         | Description                                                                                                                                                                                         |
+| ----------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BIBLE_API_BASE`              | `https://bible.helloao.org/api` | Upstream Free Use Bible API                                                                                                                                                                         |
+| `AUTH_SECRET`                 | (none)                          | Secret. Seals sign-in tokens; required for `/account/mcp`                                                                                                                                           |
+| `SEED_BIBLE_RECORDS_ENDPOINT` | `https://auth.seedbible.org`    | Seed Bible's accounts and records server                                                                                                                                                            |
+| `SEED_BIBLE_ORIGIN`           | `https://seedbible.org`         | The `Origin` sent to the records server, which only answers origins it allows. Set per environment in `wrangler.toml`                                                                               |
+| `CONTENT_IMPORT_URL`          | (none)                          | The content import worker (`workers/content-import`), for publishing, background imports and YouTube playlists                                                                                      |
+| `CUSTOM_DOMAIN_TARGET`        | (none)                          | Where branding domains point their CNAME record, the same as the app server's `CUSTOM_DOMAIN_TARGET` (e.g. `domains.seedbible.org`). Without it, domains can be looked at and checked but not added |
 
 ## Setup page
 

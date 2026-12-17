@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { parseRecordLocator } from "@packages/seed-bible/seed-bible/managers/SharedPagePath";
 import { FRIEND_READ_TIMEOUT_MS } from "@packages/seed-bible/seed-bible/managers/friendContentFreshness";
 import { listAllByAddress } from "@packages/seed-bible/seed-bible/managers/OsManager";

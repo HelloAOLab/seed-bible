@@ -114,7 +114,13 @@ describe("BrandAboutCard", () => {
 
   function renderCard(customization: SeedBibleCustomization) {
     act(() => {
-      render(<BrandAboutCard customization={customization} />, container);
+      render(
+        <BrandAboutCard
+          customization={customization}
+          logoUrl={customization.logoUrl ?? null}
+        />,
+        container
+      );
     });
   }
 
@@ -195,6 +201,46 @@ describe("BrandAboutCard", () => {
     expect(link.textContent).toBe("volunteer_activismGiveopen_in_new");
   });
 
+  it("shows service times, then office hours, under Hours", () => {
+    renderCard(
+      brand({
+        about: {
+          officeHours: "Mon–Thu, 9 AM–4 PM",
+          services: [
+            { name: "Sunday worship", time: "Sundays, 10:30 AM" },
+            // No name: called a service.
+            { name: "", time: "Wednesdays, 7 PM" },
+          ],
+        },
+      })
+    );
+
+    const hours = container.querySelector(".sb-brand-about-hours")!;
+    expect(hours.getAttribute("aria-label")).toBe("Hours");
+    expect(
+      Array.from(hours.querySelectorAll(".sb-brand-about-hours-entry")).map(
+        (entry) => [
+          entry.querySelector(".sb-brand-about-hours-name")?.textContent,
+          entry.querySelector(".sb-brand-about-hours-time")?.textContent,
+        ]
+      )
+    ).toEqual([
+      ["Sunday worship", "Sundays, 10:30 AM"],
+      ["Service", "Wednesdays, 7 PM"],
+      ["Office hours", "Mon–Thu, 9 AM–4 PM"],
+    ]);
+  });
+
+  it("leaves out Hours when the brand gave none", () => {
+    renderCard(
+      brand({
+        about: { officeHours: "  ", services: [{ name: " ", time: "" }] },
+      })
+    );
+
+    expect(container.querySelector(".sb-brand-about-hours")).toBeNull();
+  });
+
   it("shows a phone number too short to dial as plain text", () => {
     renderCard(brand({ about: { phone: "ask us" } }));
 
@@ -221,11 +267,10 @@ describe("BrandLogo", () => {
       render(
         <BrandLogo
           customization={customization}
+          logoUrl={LOGO}
           isMobile={isMobile}
           className="sb-sidebar-logo"
-        >
-          <img src={LOGO} alt="" />
-        </BrandLogo>,
+        />,
         container
       );
     });

@@ -16,7 +16,7 @@ const TOOLS: { name: string; description: string }[] = [
   {
     name: "getBibleReference",
     description:
-      "Understands a reference like “John 3:16” or “Gen 1:1-3 WEB” and finds the passage.",
+      "Understands a reference like “John 3:16” or “1 Cor 15:3-8, 20” and finds the passage.",
   },
   {
     name: "fetchChapter",
@@ -24,12 +24,13 @@ const TOOLS: { name: string; description: string }[] = [
   },
   {
     name: "fetchVerse",
-    description: "Returns the text of a verse or a range of verses.",
+    description:
+      "Returns the text of a verse, a range or list of verses, or whole chapters.",
   },
   {
     name: "getSeedBibleLink",
     description:
-      "Gives a link that opens the chapter in the Seed Bible reader.",
+      "Gives a link that opens the passage in the Seed Bible reader, or the code to embed it in your website.",
   },
   {
     name: "getVerseOfTheDay",
@@ -64,7 +65,8 @@ const ACCOUNT_TOOLS: { name: string; description: string }[] = [
   },
   {
     name: "setCustomBrandingLogo",
-    description: "Uploads a logo from a link or a file, or removes it.",
+    description:
+      "Uploads a logo from a link or a file, or removes it: the branding’s default logo, or one theme’s own.",
   },
   {
     name: "setCustomBrandingIcon",
@@ -86,6 +88,19 @@ const ACCOUNT_TOOLS: { name: string; description: string }[] = [
   {
     name: "deleteCustomBrandingTheme",
     description: "Deletes a theme.",
+  },
+  {
+    name: "getCustomBrandingDomain",
+    description:
+      "Shows a branding’s own domain, whether it’s live, and the DNS records to add.",
+  },
+  {
+    name: "setCustomBrandingDomain",
+    description: "Gives a branding its own domain, changes it, or removes it.",
+  },
+  {
+    name: "checkCustomBrandingDomain",
+    description: "Checks a branding’s domain for its DNS records now.",
   },
 ];
 
@@ -466,7 +481,7 @@ footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--border
 ${accountEndpointUrl ? accountSection(accountEndpointUrl) : ""}
 
   <h2>Translations</h2>
-  <p>References can name four translations directly: the <strong>Berean Standard Bible</strong> (BSB, the default), the <strong>World English Bible</strong> (WEB), the <strong>Westminster Leningrad Codex</strong> (Hebrew Old Testament), and the <strong>SBL Greek New Testament</strong>. Your assistant can also search more than 1,000 other translations in hundreds of languages and read from any of them.</p>
+  <p>Your assistant reads from the translation Seed Bible shows in your language: the <strong>Accessible Ancients Bible</strong> (AAB) in English, the <strong>Nueva Biblia Viva</strong> in Spanish, and so on. It can also search more than 1,000 other translations in hundreds of languages and read from any of them, including the <strong>Berean Standard Bible</strong> (BSB), the <strong>World English Bible</strong> (WEB), and the original Hebrew and Greek (the <strong>Westminster Leningrad Codex</strong> and the <strong>SBL Greek New Testament</strong>).</p>
 
   <footer>
     <p>The Seed Bible MCP is made by <a href="https://helloao.org">HelloAO</a> and uses the <a href="https://bible.helloao.org">Free Use Bible API</a>. Read the Bible on <a href="https://seedbible.org">seedbible.org</a>. Source code on <a href="https://github.com/HelloAOLab/seed-bible/tree/develop/workers/seed-bible-mcp">GitHub</a>.</p>

@@ -507,6 +507,34 @@ export const TodayIcon = (props: any) => (
   </svg>
 );
 
+/** Discover's icon: a magnifying glass with a compass needle in its lens. */
+export const DiscoverSearchIcon = (props: any) => (
+  <svg
+    width={24}
+    height={24}
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+    {...props}
+  >
+    <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth={1.75} />
+    <path
+      d="M15.2 15.2L21 21"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+    />
+    <path
+      d="M13.2 6.8L11.3 11.3L6.8 13.2L8.7 8.7Z"
+      fill="currentColor"
+      stroke="currentColor"
+      strokeWidth={0.75}
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 export const ApologistIcon = () => {
   return (
     <svg
@@ -1722,8 +1750,15 @@ const BookmarkIcon = (props: any) => {
  * star through its variable `FILL` axis, and the app requests the font with
  * that axis pinned (see the Google Fonts link in `app/main.tsx`), so a filled
  * variant is not available without shipping a much larger font file.
+ *
+ * `pathLength` is the exception: it isn't inherited, so it goes on the path,
+ * where a dash pattern passed on the `<svg>` is measured against it.
+ *
+ * The path starts halfway along an edge rather than at the top point: a dash
+ * that crosses the start is drawn as two flat-ended halves with no join, which
+ * on a point would clip its rounded corner but on a straight edge can't show.
  */
-const StarIcon = (props: any) => {
+const StarIcon = ({ pathLength, ...props }: any) => {
   return (
     <svg
       width="24"
@@ -1736,8 +1771,9 @@ const StarIcon = (props: any) => {
       {...props}
     >
       <path
-        d="M12 2.5L15.09 8.76L22 9.77L17 14.64L18.18 21.52L12 18.27L5.82 21.52L7 14.64L2 9.77L8.91 8.76L12 2.5Z"
+        d="M13.545 5.63L15.09 8.76L22 9.77L17 14.64L18.18 21.52L12 18.27L5.82 21.52L7 14.64L2 9.77L8.91 8.76L12 2.5Z"
         stroke-linejoin="round"
+        pathLength={pathLength}
       />
     </svg>
   );

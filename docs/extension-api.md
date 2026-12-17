@@ -543,15 +543,15 @@ The user's notes on a chapter. Reading needs **`notes:read`**; writing needs **`
 ```ts
 notes: {
   list(ref: { bookId: string; chapter: number }): Promise<SandboxNote[]>;
-  create(note: { bookId: string; chapter: number; verses?: number[]; text: string }): Promise<{ id: string }>;
+  create(note: { translationId?: string; bookId: string; chapter: number; verses?: number[]; text: string }): Promise<{ id: string }>;
   update(note: { id: string; bookId: string; chapter: number; text: string }): Promise<void>;
   delete(note: { id: string; bookId: string; chapter: number }): Promise<void>;
 };
 ```
 
 - Notes are **plain text** here. Formatting in notes the user wrote is dropped when you read them; blank lines in text you write become paragraphs.
-- **`list`** resolves `[]` when the user is signed out. Each `SandboxNote` is `{ id, verses, text, createdAt, updatedAt, addedByThisExtension }`. `verses` is `null` for a note on the whole chapter.
-- **`create`** attaches the note to `verses`, or to the whole chapter if omitted. Text is 1–10,000 characters. The note is marked as your extension's, so the user can tell where it came from.
+- **`list`** resolves `[]` when the user is signed out. Each `SandboxNote` is `{ id, translationId, verses, text, createdAt, updatedAt, addedByThisExtension }`. `verses` is `null` for a note on the whole chapter. `translationId` is the translation the note was written in, and `null` for notes that don't say (ones written before notes recorded it, or created without one). Every note on the chapter is listed, whatever its translation.
+- **`create`** attaches the note to `verses`, or to the whole chapter if omitted. Text is 1–10,000 characters. The note is marked as your extension's, so the user can tell where it came from. Pass `translationId` when the note is about one translation's wording: Seed Bible shows it beside the note. Without it the note names no translation.
 - **`update` / `delete`** only work on notes your extension created (`addedByThisExtension: true`). Others reject with `permission_denied`; an id that isn't in that chapter rejects with `not_found`.
 - **Writing needs the user to be signed in.** `create`, `update` and `delete` reject with `unavailable` when they aren't, rather than prompting them to sign in.
 
@@ -625,6 +625,7 @@ discover: {
     title: string;          // 1–100 characters
     description: string;    // up to 300 characters
     discover(request: SandboxDiscoverRequest): SandboxDiscoverResult[] | Promise<SandboxDiscoverResult[]>;
+    search?(request: SandboxDiscoverSearchRequest): SandboxDiscoverSearchResult[] | Promise<SandboxDiscoverSearchResult[]>;
     onSelect?(resultId: string): void;
   }): Promise<{ unregister(): Promise<void> }>;
 };
@@ -678,6 +679,38 @@ await sb.discover.registerProvider({
 ```
 
 If `discover` takes longer than **5 seconds**, throws, or returns something that doesn't match, your provider shows nothing for that request (the error is logged in the console). Results are data, not markup: you can't render your own UI in the Discover panel.
+
+#### Search
+
+A provider can also answer what the reader types into search, by adding an optional `search`. Without one, your provider only shows in the Discover panel. (If it only has search results, return `[]` from `discover`.)
+
+The app calls `search` once typing pauses, with `{ providerId, query, translationId, language }`: `query` is what the reader typed (trimmed, up to 200 characters), and `translationId` and `language` are the translation they have open. Return up to 50 results, best match first. Any result `discover` can return works here too, plus two more:
+
+| `type`    | Fields                                                                       | Shown as                                                                                                                                                                                                                                                         |
+| --------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"verse"` | `translationId`, `bookId`, `chapter`, `verse`                                | A verse in the Verses section. Selecting it opens the verse. You name only which verse; Seed Bible looks up its words and its reference in that translation, so a result can't put words in the Bible's mouth. A verse the translation doesn't have is left out. |
+| `"book"`  | `bookId`, `name` (1–100 characters), and optional `chapter`, `translationId` | A book in the Books section. Selecting it opens `chapter`, or the book's first chapter.                                                                                                                                                                          |
+
+Results from every provider are shown together, grouped under headings: books and verses first (Seed Bible's own come before any extension's), then each kind of content. The same 5-second limit applies; a search that fails or doesn't match simply leaves your results out.
+
+```ts
+await sb.discover.registerProvider({
+  id: "sermons",
+  title: "Sermons",
+  description: "Sermons on the passage.",
+  discover: () => [],
+  search: async ({ query }) =>
+    (await findSermons(query)).map((sermon) => ({
+      type: "content",
+      id: sermon.id,
+      title: sermon.title,
+      description: sermon.summary,
+      reference: sermon.passage,
+    })),
+  onSelect: (id) =>
+    void sb.panes.open({ view: "sermon", title: "Sermon", props: { id } }),
+});
+```
 
 ### `sb.chats`
 
@@ -841,6 +874,7 @@ interface SandboxHighlight {
 
 interface SandboxNote {
   id: string;
+  translationId: string | null; // null: the note doesn't say
   verses: number[] | null; // null: the whole chapter
   text: string;
   createdAt: number | null; // ms since 1970

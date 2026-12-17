@@ -8,9 +8,11 @@ export const CUSTOMIZATION_EDITOR_SECTIONS = [
   "themes",
   "theme",
   "icons",
+  "today",
   "extensions",
   "content",
   "people",
+  "domain",
   "analytics",
 ] as const;
 

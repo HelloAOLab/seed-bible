@@ -1,6 +1,8 @@
 import * as z from "zod/v4";
+import { todayLayoutSchema, type TodayLayout } from "./todayLayout";
 import { parseTypedUrl } from "./typedUrl";
 import type { ExtensionSettingValue } from "./ExtensionManager";
+import type { AppIcons } from "../app/brandingIcons";
 import {
   sensitiveProxyPointerSchema,
   type SensitiveProxyPointer,
@@ -25,6 +27,14 @@ import {
  * reads and writes customizations by exactly these rules.
  */
 export const CUSTOMIZATION_MARKER = "publicRead:seedBibleCustomization";
+
+/** How a customization is named in links and app configs: `recordName.id`. */
+export function buildCustomizationLocator(
+  recordName: string,
+  id: string
+): string {
+  return `${recordName}.${id}`;
+}
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace("#", "");
@@ -129,6 +139,14 @@ function relativeLuminance(hex: string): number {
     0.7152 * srgbChannelToLinear(g) +
     0.0722 * srgbChannelToLinear(b)
   );
+}
+
+/** The logo to show while `variant` is the theme in effect: its own, else the customization's default one. */
+export function getCustomizationLogoUrl(
+  customization: Pick<SeedBibleCustomization, "logoUrl">,
+  variant: Pick<CustomizationThemeVariant, "logoUrl"> | null | undefined
+): string | null {
+  return variant?.logoUrl || customization.logoUrl || null;
 }
 
 /**
@@ -320,6 +338,8 @@ const customizationVariantSchema = z.object({
   highlightColors: z
     .record(z.string(), customizationVariantHighlightColorSchema)
     .default({}),
+  // A bad saved address drops just this theme's logo, not the theme.
+  logoUrl: z.url().max(1024).optional().nullable().catch(undefined),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -486,6 +506,10 @@ export const BRAND_ABOUT_LIMITS = {
   linkLabel: 40,
   phone: 40,
   address: 200,
+  officeHours: 200,
+  services: 8,
+  serviceName: 60,
+  serviceTime: 100,
 } as const;
 
 const webUrlSchema = z
@@ -495,6 +519,11 @@ const webUrlSchema = z
 const brandAboutLinkSchema = z.object({
   label: z.string().max(BRAND_ABOUT_LIMITS.linkLabel),
   url: webUrlSchema,
+});
+
+const brandAboutServiceSchema = z.object({
+  name: z.string().max(BRAND_ABOUT_LIMITS.serviceName),
+  time: z.string().max(BRAND_ABOUT_LIMITS.serviceTime),
 });
 
 // Each part falls back on its own, so one bad value (an old or hand-edited
@@ -525,6 +554,24 @@ const brandAboutSchema = z.object({
     .max(BRAND_ABOUT_LIMITS.address)
     .optional()
     .catch(undefined),
+  officeHours: z
+    .string()
+    .max(BRAND_ABOUT_LIMITS.officeHours)
+    .optional()
+    .catch(undefined),
+  services: z
+    .array(z.unknown())
+    .optional()
+    .catch(undefined)
+    .transform((services) => {
+      const valid = (services ?? []).flatMap((service) => {
+        const parsed = brandAboutServiceSchema.safeParse(service);
+        return parsed.success ? [parsed.data] : [];
+      });
+      return valid.length
+        ? valid.slice(0, BRAND_ABOUT_LIMITS.services)
+        : undefined;
+    }),
 });
 
 export const customizationSchema = z
@@ -539,6 +586,8 @@ export const customizationSchema = z
     // A bad saved address drops just the link, not the whole customization.
     websiteUrl: webUrlSchema.optional().catch(undefined),
     about: brandAboutSchema.optional().catch(undefined),
+    /** The Today screen's sections. Absent means Seed Bible's own layout. */
+    todayLayout: todayLayoutSchema.optional().catch(undefined),
     /**
      * Uploaded SVG URLs replacing app icons, keyed by `CustomizationIconId`.
      * Keys are left as plain strings so a record carrying an icon id this
@@ -563,6 +612,27 @@ export const customizationSchema = z
      * the customization has no library.
      */
     contentRecordName: z.string().min(1).optional(),
+    /**
+     * The branding's own domain (e.g. `bible.church.org`), saved once
+     * CasualOS has verified it. Links to the branding from another branding's
+     * domain go there. Not trusted by itself, since anyone who can edit the
+     * branding can write it: readers check it with CasualOS first. A bad
+     * value drops just the domain.
+     */
+    customDomain: z.string().min(1).max(253).optional().catch(undefined),
+    /**
+     * Square PNG app icons made from the logo when it was set (see
+     * `app/brandingIcons.ts`): the domain's web manifest lists them and the
+     * page uses them as its favicon. Only good while `logoUrl` is the logo
+     * they name. A bad value drops just the icons.
+     */
+    appIcons: z
+      .object({
+        logoUrl: z.string().min(1),
+        files: z.record(z.string(), z.string().min(1)),
+      })
+      .optional()
+      .catch(undefined),
     /**
      * The CasualOS studio this customization belongs to. Its record (named
      * after the studio) holds the customization, its files and its proxies,
@@ -662,6 +732,8 @@ export interface CustomizationThemeVariant {
   themes: ThemeOverrides;
   /** Per-highlight-id color overrides, in the same shape as `ThemeManager`'s own `HighlightOverrides`. Absence follows the same inherit-from-`baseTheme` rule as `themes`. */
   highlightColors: HighlightOverrides;
+  /** This theme's own logo, shown instead of the customization's `logoUrl` while it's the theme in effect. Absent or null means it uses that one. */
+  logoUrl?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -680,6 +752,17 @@ export interface BrandAboutLink {
   url: string;
 }
 
+/**
+ * A regular gathering on a customization's About card, such as a Sunday
+ * service. Both parts are as the brand typed them, so they can say things a
+ * fixed schedule can't ("First Sunday of the month, 6 PM").
+ */
+export interface BrandAboutService {
+  /** Empty means the card calls it a service. */
+  name: string;
+  time: string;
+}
+
 /** A customization's About card. Every part is optional; absent parts aren't shown. */
 export interface BrandAbout {
   description?: string;
@@ -688,6 +771,9 @@ export interface BrandAbout {
   /** As the brand typed it. */
   phone?: string;
   address?: string;
+  /** As the brand typed it, e.g. "Mon–Fri, 9 AM–5 PM". */
+  officeHours?: string;
+  services?: BrandAboutService[];
 }
 
 export interface SeedBibleCustomization {
@@ -715,11 +801,14 @@ export interface SeedBibleCustomization {
    */
   defaultVariantId: string;
 
+  /** The brand's default logo, for every theme that doesn't set its own (`CustomizationThemeVariant.logoUrl`). */
   logoUrl?: string | null;
   /** The organization's own website, which the sidebar logo links to. Absent means the logo isn't a link. */
   websiteUrl?: string;
   /** What the brand says about itself, shown when someone taps its logo and on the About page. Absent means nothing to show. */
   about?: BrandAbout;
+  /** Which sections the Today screen shows, in what order, including the church's own. Absent means Seed Bible's default. */
+  todayLayout?: TodayLayout;
   /** Uploaded SVG URLs replacing app icons. An id with no entry keeps the app's own icon. */
   icons?: CustomizationIcons;
   /**
@@ -730,6 +819,10 @@ export interface SeedBibleCustomization {
   defaultTranslationId?: string;
   /** The record holding this customization's content library. Absent means it has none. */
   contentRecordName?: string;
+  /** Its own verified domain, if it has one. Check it with CasualOS before trusting it. */
+  customDomain?: string;
+  /** App icons made from the logo. Only good while `logoUrl` is the one they name. */
+  appIcons?: AppIcons;
   /** The studio this customization belongs to. Absent means it's in its creator's own record. */
   studioId?: string;
   /** The record a shared customization lived in before it moved into its studio. */

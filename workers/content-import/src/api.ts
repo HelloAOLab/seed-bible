@@ -3,6 +3,7 @@ import {
   publishRequestSchema,
   startImportRequestSchema,
   type ImportItemInput,
+  type StudioImporter,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import { normalizeContentUrl } from "../../../packages/seed-bible/seed-bible/managers/customContent/normalizeUrl";
 import { isPlaylistId } from "../../../packages/seed-bible/seed-bible/managers/customContent/youtubePlaylist";
@@ -32,10 +33,11 @@ import { startLinks } from "./queue";
 import { getSiteImport, pickSitePages, startSiteImport } from "./siteImports";
 import { deleteCandidates } from "./siteJobs";
 import {
-  encryptSessionKey,
-  sessionKeyFingerprint,
-  sessionKeyUserId,
-} from "./sessionKeys";
+  importCredential,
+  restoreStudioImporter,
+  studioImporterStatus,
+} from "./serviceAccounts";
+import { sessionKeyFingerprint, sessionKeyUserId } from "./sessionKeys";
 import { lookUpPlaylist } from "./youtube";
 import { routeFeeds } from "./feeds/feeds";
 
@@ -180,6 +182,13 @@ async function startImport(
     );
   }
 
+  const credential = await importCredential(
+    env,
+    deps,
+    caller,
+    contentRecordName,
+    parsed.data.studioId
+  );
   const jobId = `import_${crypto.randomUUID()}`;
   try {
     await createJob(
@@ -188,10 +197,8 @@ async function startImport(
         id: jobId,
         user_id: caller.userId,
         content_record_name: contentRecordName,
-        session_key_enc: await encryptSessionKey(
-          caller.sessionKey,
-          env.SESSION_KEY_SECRET
-        ),
+        session_key_enc: credential.sessionKeyEnc,
+        studio_id: credential.studioId,
         default_author: defaultAuthor,
         total: items.length,
         skipped,
@@ -307,9 +314,12 @@ async function route(
         "running",
         now,
         {
-          sessionKeyEnc: await encryptSessionKey(
-            caller.sessionKey,
-            env.SESSION_KEY_SECRET
+          credential: await importCredential(
+            env,
+            deps,
+            caller,
+            job.content_record_name,
+            job.studio_id
           ),
         }
       );
@@ -346,6 +356,43 @@ async function route(
       throw new HttpError(400, "invalid_playlist", "That isn't a playlist.");
     }
     return { body: await lookUpPlaylist(env, deps, id), status: 200 };
+  }
+
+  const importerMatch = path.match(/^\/studios\/([^/]+)\/importer$/);
+  if (importerMatch) {
+    const studioId = decodeURIComponent(importerMatch[1]!);
+    if (request.method === "POST") {
+      const restored = await restoreStudioImporter(env, deps, caller, studioId);
+      if (restored === "not_admin") {
+        throw new HttpError(
+          403,
+          "not_authorized",
+          "Only a Manager of this team can add the importer."
+        );
+      }
+      if (restored === "not_configured") {
+        throw new HttpError(
+          409,
+          "importer_not_configured",
+          "This import service isn't set up with a service key."
+        );
+      }
+      if (restored === "failed") {
+        throw new HttpError(
+          502,
+          "importer_not_restored",
+          "The importer couldn't be added to this team. Please try again."
+        );
+      }
+    }
+    const status = await studioImporterStatus(env, deps, caller, studioId);
+    if (status === null) {
+      throw new HttpError(403, "not_authorized");
+    }
+    return {
+      body: { status } satisfies StudioImporter,
+      status: 200,
+    };
   }
 
   const feedRoute = await routeFeeds(request, env, deps, caller, url, path);

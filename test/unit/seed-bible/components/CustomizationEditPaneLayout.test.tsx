@@ -211,6 +211,7 @@ describe("CustomizationEditPane layout", () => {
         "General",
         "Themes",
         "Icons",
+        "Today screen",
         "Extensions",
         "Content library",
         "People",
@@ -218,6 +219,9 @@ describe("CustomizationEditPane layout", () => {
       ]);
       expect(rows[1]!.querySelector(".sb-cz-row-hint")?.textContent).toBe(
         "Daylight"
+      );
+      expect(rows[3]!.querySelector(".sb-cz-row-hint")?.textContent).toBe(
+        "Add announcements, sermons and a reading plan"
       );
       expect(sectionList()).toBeNull();
       expect(
