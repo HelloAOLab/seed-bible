@@ -60,6 +60,7 @@ import {
   SessionGroupBar,
   isSessionGroupBarShown,
 } from "../SessionGroupBar/SessionGroupBar";
+import { SampleBanner, isSampleBannerShown } from "../SampleClaim/SampleClaim";
 import { playlistItemLabel } from "../playlistItemLabel";
 import {
   ScriptureNoteSheet,
@@ -2984,6 +2985,226 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
           (group) => contentGroupKey(group) === activeVerseSheetFilter
         );
 
+  // A sample branding's banner takes the spot above the toolbar (or the
+  // chapter pill) only while nothing else is there: it's standing context,
+  // where the session bar and a playlist's notes are something to act on now.
+  const sampleBannerShown =
+    !isMinimalEmbed.value &&
+    !playingPlaylist.value &&
+    !isPlaylistEditorTab(props.state, selectedTab.value) &&
+    !(sessionState.value && isSessionGroupBarShown(sessionState.value)) &&
+    isSampleBannerShown(props.state);
+
+  const floatingNav =
+    isSmallScreen.value &&
+    activeMobileTab.value === "bible" &&
+    // In the playlist editor, chapter nav floats only over a
+    // scripture step's page, where moving chapters can re-point the
+    // step; the list and the other steps' cards cover the reader.
+    (!isPlaylistEditorTab(props.state, selectedTab.value) ||
+      !!playlistEditorScriptureStep(props.state, selectedTab.value)) &&
+    (() => {
+      const audio =
+        audioPlayTool.value && audioPlayTool.value.visible.value
+          ? audioPlayTool.value
+          : null;
+
+      const playing = playingPlaylist.value;
+      const prev = playing ? null : previousChapterTool.value;
+      const next = playing ? null : nextChapterTool.value;
+      const selector = openSelectorTool.value;
+      if (!audio && !prev && !next && !selector && !playing) {
+        return null;
+      }
+
+      const AudioIcon = audio?.icon;
+      const PrevIcon = prev?.icon;
+      const NextIcon = next?.icon;
+
+      const playback = audioPlayback.value;
+      // While playing, progress runs above the chapter pill where it
+      // can be scrubbed; paused, it shrinks to a ring around the play
+      // button so the pill area goes back to plain navigation.
+      const isScrubbing = !!playback?.isPlaying.value;
+      // Anything the reader has to answer or act on (a host asking
+      // them back, audio on offer, their own audio out of step with
+      // the group's) can't wait for the playlist to finish, so it
+      // takes the note sheet's place.
+      const showsGroupBar =
+        !!sessionState.value &&
+        (!playing ||
+          !!sessionState.value.incomingComeBackRequest.value ||
+          !!sessionState.value.audioOffer.value ||
+          sessionState.value.leadsSharedAudio.value ||
+          sessionState.value.isListeningOnOwn.value);
+
+      return (
+        <div
+          className={`sb-reader-floating-nav${
+            isScrubbing ? " sb-reader-floating-nav-scrubbing" : ""
+          }`}
+          role="group"
+          aria-label={t("chapter-navigation", {
+            defaultValue: "Chapter navigation",
+          })}
+        >
+          {playing && !showsGroupBar && (
+            <ScriptureNoteSheet
+              playing={playing}
+              resolveBookName={resolveBookName}
+            />
+          )}
+          {playing && sessionState.value && !showsGroupBar && (
+            <QuestionAnswersSheet
+              session={sessionState.value}
+              playing={playing}
+            />
+          )}
+          {!playing &&
+            !showsGroupBar &&
+            (() => {
+              // The playlist editor's scripture step keeps its note
+              // where playback shows one.
+              const step = playlistEditorScriptureStep(
+                props.state,
+                selectedTab.value
+              );
+              return step ? (
+                <PlaylistStepNoteSheet
+                  key={step.index}
+                  state={props.state}
+                  index={step.index}
+                  item={step.item}
+                  resolveBookName={resolveBookName}
+                />
+              ) : null;
+            })()}
+          {/* Shares the spot above the nav with the note sheets, so
+              only one of them is ever shown. */}
+          {showsGroupBar && sessionState.value && (
+            <SessionGroupBar
+              session={sessionState.value}
+              resolveBookName={resolveBookName}
+              layout="mobile"
+            />
+          )}
+          {sampleBannerShown && (
+            <SampleBanner state={props.state} layout="mobile" />
+          )}
+          {audio && AudioIcon && (
+            <div className="sb-reader-floating-nav-play-wrap">
+              <button
+                type="button"
+                disabled={audio.disabled.value}
+                onClick={() => audio.onSelect()}
+                className="sb-reader-floating-nav-play"
+                aria-label={translateTitle(t, audio.title)}
+              >
+                <AudioIcon />
+              </button>
+              {playback && !isScrubbing && (
+                <AudioProgressRing playback={playback} />
+              )}
+            </div>
+          )}
+
+          {(prev || next || selector || playing) && (
+            <div className="sb-reader-floating-nav-group-wrap">
+              {playback && isScrubbing && (
+                <AudioScrubber
+                  playback={playback}
+                  showTimeRemaining
+                  className="sb-reader-floating-nav-scrubber"
+                />
+              )}
+              <div className="sb-reader-floating-nav-group">
+                {playing ? (
+                  <button
+                    type="button"
+                    disabled={!playing.hasPrevious.value}
+                    onClick={() => playing.previous()}
+                    onPointerDown={spawnRipple}
+                    className="sb-reader-floating-nav-arrow"
+                    aria-label={t("previous", {
+                      defaultValue: "Previous",
+                    })}
+                  >
+                    <MaterialIcon>skip_previous</MaterialIcon>
+                  </button>
+                ) : (
+                  prev &&
+                  PrevIcon && (
+                    <ToolActionElement
+                      href={prev.href.value}
+                      disabled={prev.disabled.value}
+                      onActivate={prev.onSelect}
+                      onPointerDown={spawnRipple}
+                      className="sb-reader-floating-nav-arrow"
+                      ariaLabel={translateTitle(t, prev.title)}
+                      dataToolId={prev.id}
+                    >
+                      <PrevIcon />
+                    </ToolActionElement>
+                  )
+                )}
+
+                {playing ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      (props.state.playlists.view.value = "play_playlist")
+                    }
+                    onPointerDown={spawnRipple}
+                    className="sb-reader-floating-nav-label"
+                  >
+                    {getPlayingNavLabel(playing)}
+                  </button>
+                ) : (
+                  selector && (
+                    <button
+                      type="button"
+                      {...flingSafeTapHandlers(selector.onSelect, spawnRipple)}
+                      className="sb-reader-floating-nav-label"
+                    >
+                      {getReaderNavLabel()}
+                    </button>
+                  )
+                )}
+
+                {playing ? (
+                  <button
+                    type="button"
+                    disabled={!playing.canPressNext.value}
+                    onClick={() => playing.next()}
+                    onPointerDown={spawnRipple}
+                    className="sb-reader-floating-nav-arrow"
+                    aria-label={t("next", { defaultValue: "Next" })}
+                  >
+                    <MaterialIcon>skip_next</MaterialIcon>
+                  </button>
+                ) : (
+                  next &&
+                  NextIcon && (
+                    <ToolActionElement
+                      href={next.href.value}
+                      disabled={next.disabled.value}
+                      onActivate={next.onSelect}
+                      onPointerDown={spawnRipple}
+                      className="sb-reader-floating-nav-arrow"
+                      ariaLabel={translateTitle(t, next.title)}
+                      dataToolId={next.id}
+                    >
+                      <NextIcon />
+                    </ToolActionElement>
+                  )
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    })();
+
   return (
     <>
       {!shouldReplaceDefaultToolbar.value && (
@@ -2994,215 +3215,7 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
           }`}
           dir={readingState.value?.translation.value?.textDirection ?? "auto"}
         >
-          {isSmallScreen.value &&
-            activeMobileTab.value === "bible" &&
-            // In the playlist editor, chapter nav floats only over a
-            // scripture step's page, where moving chapters can re-point the
-            // step; the list and the other steps' cards cover the reader.
-            (!isPlaylistEditorTab(props.state, selectedTab.value) ||
-              !!playlistEditorScriptureStep(props.state, selectedTab.value)) &&
-            (() => {
-              const audio =
-                audioPlayTool.value && audioPlayTool.value.visible.value
-                  ? audioPlayTool.value
-                  : null;
-
-              const playing = playingPlaylist.value;
-              const prev = playing ? null : previousChapterTool.value;
-              const next = playing ? null : nextChapterTool.value;
-              const selector = openSelectorTool.value;
-              if (!audio && !prev && !next && !selector && !playing) {
-                return null;
-              }
-
-              const AudioIcon = audio?.icon;
-              const PrevIcon = prev?.icon;
-              const NextIcon = next?.icon;
-
-              const playback = audioPlayback.value;
-              // While playing, progress runs above the chapter pill where it
-              // can be scrubbed; paused, it shrinks to a ring around the play
-              // button so the pill area goes back to plain navigation.
-              const isScrubbing = !!playback?.isPlaying.value;
-              // Anything the reader has to answer or act on (a host asking
-              // them back, audio on offer, their own audio out of step with
-              // the group's) can't wait for the playlist to finish, so it
-              // takes the note sheet's place.
-              const showsGroupBar =
-                !!sessionState.value &&
-                (!playing ||
-                  !!sessionState.value.incomingComeBackRequest.value ||
-                  !!sessionState.value.audioOffer.value ||
-                  sessionState.value.leadsSharedAudio.value ||
-                  sessionState.value.isListeningOnOwn.value);
-
-              return (
-                <div
-                  className={`sb-reader-floating-nav${
-                    isScrubbing ? " sb-reader-floating-nav-scrubbing" : ""
-                  }`}
-                  role="group"
-                  aria-label={t("chapter-navigation", {
-                    defaultValue: "Chapter navigation",
-                  })}
-                >
-                  {playing && !showsGroupBar && (
-                    <ScriptureNoteSheet
-                      playing={playing}
-                      resolveBookName={resolveBookName}
-                    />
-                  )}
-                  {playing && sessionState.value && !showsGroupBar && (
-                    <QuestionAnswersSheet
-                      session={sessionState.value}
-                      playing={playing}
-                    />
-                  )}
-                  {!playing &&
-                    !showsGroupBar &&
-                    (() => {
-                      // The playlist editor's scripture step keeps its note
-                      // where playback shows one.
-                      const step = playlistEditorScriptureStep(
-                        props.state,
-                        selectedTab.value
-                      );
-                      return step ? (
-                        <PlaylistStepNoteSheet
-                          key={step.index}
-                          state={props.state}
-                          index={step.index}
-                          item={step.item}
-                          resolveBookName={resolveBookName}
-                        />
-                      ) : null;
-                    })()}
-                  {/* Shares the spot above the nav with the note sheets, so
-                      only one of them is ever shown. */}
-                  {showsGroupBar && sessionState.value && (
-                    <SessionGroupBar
-                      session={sessionState.value}
-                      resolveBookName={resolveBookName}
-                      layout="mobile"
-                    />
-                  )}
-                  {audio && AudioIcon && (
-                    <div className="sb-reader-floating-nav-play-wrap">
-                      <button
-                        type="button"
-                        disabled={audio.disabled.value}
-                        onClick={() => audio.onSelect()}
-                        className="sb-reader-floating-nav-play"
-                        aria-label={translateTitle(t, audio.title)}
-                      >
-                        <AudioIcon />
-                      </button>
-                      {playback && !isScrubbing && (
-                        <AudioProgressRing playback={playback} />
-                      )}
-                    </div>
-                  )}
-
-                  {(prev || next || selector || playing) && (
-                    <div className="sb-reader-floating-nav-group-wrap">
-                      {playback && isScrubbing && (
-                        <AudioScrubber
-                          playback={playback}
-                          showTimeRemaining
-                          className="sb-reader-floating-nav-scrubber"
-                        />
-                      )}
-                      <div className="sb-reader-floating-nav-group">
-                        {playing ? (
-                          <button
-                            type="button"
-                            disabled={!playing.hasPrevious.value}
-                            onClick={() => playing.previous()}
-                            onPointerDown={spawnRipple}
-                            className="sb-reader-floating-nav-arrow"
-                            aria-label={t("previous", {
-                              defaultValue: "Previous",
-                            })}
-                          >
-                            <MaterialIcon>skip_previous</MaterialIcon>
-                          </button>
-                        ) : (
-                          prev &&
-                          PrevIcon && (
-                            <ToolActionElement
-                              href={prev.href.value}
-                              disabled={prev.disabled.value}
-                              onActivate={prev.onSelect}
-                              onPointerDown={spawnRipple}
-                              className="sb-reader-floating-nav-arrow"
-                              ariaLabel={translateTitle(t, prev.title)}
-                              dataToolId={prev.id}
-                            >
-                              <PrevIcon />
-                            </ToolActionElement>
-                          )
-                        )}
-
-                        {playing ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              (props.state.playlists.view.value =
-                                "play_playlist")
-                            }
-                            onPointerDown={spawnRipple}
-                            className="sb-reader-floating-nav-label"
-                          >
-                            {getPlayingNavLabel(playing)}
-                          </button>
-                        ) : (
-                          selector && (
-                            <button
-                              type="button"
-                              {...flingSafeTapHandlers(
-                                selector.onSelect,
-                                spawnRipple
-                              )}
-                              className="sb-reader-floating-nav-label"
-                            >
-                              {getReaderNavLabel()}
-                            </button>
-                          )
-                        )}
-
-                        {playing ? (
-                          <button
-                            type="button"
-                            disabled={!playing.canPressNext.value}
-                            onClick={() => playing.next()}
-                            onPointerDown={spawnRipple}
-                            className="sb-reader-floating-nav-arrow"
-                            aria-label={t("next", { defaultValue: "Next" })}
-                          >
-                            <MaterialIcon>skip_next</MaterialIcon>
-                          </button>
-                        ) : (
-                          next &&
-                          NextIcon && (
-                            <ToolActionElement
-                              href={next.href.value}
-                              disabled={next.disabled.value}
-                              onActivate={next.onSelect}
-                              onPointerDown={spawnRipple}
-                              className="sb-reader-floating-nav-arrow"
-                              ariaLabel={translateTitle(t, next.title)}
-                              dataToolId={next.id}
-                            >
-                              <NextIcon />
-                            </ToolActionElement>
-                          )
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
+          {floatingNav}
 
           {!isMinimalEmbed.value && (
             <div
@@ -3216,8 +3229,19 @@ export function BibleReaderToolbar(props: BibleReaderToolbarProps) {
                 isSessionGroupBarShown(sessionState.value)
                   ? " sb-reader-toolbar-has-group-bar"
                   : ""
+              }${
+                !isSmallScreen.value && sampleBannerShown
+                  ? " sb-reader-toolbar-has-sample-banner"
+                  : ""
               }`}
             >
+              {/* On a phone it rides on the chapter pill when that's shown. */}
+              {sampleBannerShown && (!isSmallScreen.value || !floatingNav) && (
+                <SampleBanner
+                  state={props.state}
+                  layout={isSmallScreen.value ? "mobile" : "desktop"}
+                />
+              )}
               {!isSmallScreen.value && sessionState.value && (
                 <SessionGroupBar
                   session={sessionState.value}

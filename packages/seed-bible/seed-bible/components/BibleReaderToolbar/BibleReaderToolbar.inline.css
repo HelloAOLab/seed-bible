@@ -1619,9 +1619,11 @@
   fill: var(--sb-reader-toolbar-background);
 }
 
-/* The session group bar sits on top of the desktop toolbar as its upper
- * section, so the toolbar's top corners give way to the bar's. */
-.sb-reader-toolbar-has-group-bar {
+/* The session group bar, or a sample branding's banner, sits on top of the
+ * desktop toolbar as its upper section, so the toolbar's top corners give way
+ * to the bar's. */
+.sb-reader-toolbar-has-group-bar,
+.sb-reader-toolbar-has-sample-banner {
   border-top-left-radius: 0;
   border-top-right-radius: 0;
 }

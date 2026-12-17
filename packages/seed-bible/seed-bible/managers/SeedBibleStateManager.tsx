@@ -942,6 +942,15 @@ export interface SeedBibleState {
   closeCodeOfConduct: () => void;
 
   /**
+   * True when a sample branding's "Make it yours" claim dialog is open. Opens
+   * by itself on a sample's claim link (`&claim=1`), and from the sample
+   * banner above the toolbar.
+   */
+  isSampleClaimOpen: ReadonlySignal<boolean>;
+  openSampleClaim: () => void;
+  closeSampleClaim: () => void;
+
+  /**
    * Releases what this state has registered outside itself (listeners on the
    * process-wide i18next instance, recurring timers), so it can be garbage
    * collected. The SSR host creates one state per request and must call this
@@ -1549,6 +1558,17 @@ export function createSeedBibleState(
   };
   const closeCodeOfConduct = () => {
     codeOfConductOpen.value = false;
+  };
+
+  const sampleClaimOpen = signal(
+    navigation.initialUrl.searchParams.get("claim") === "1"
+  );
+  const isSampleClaimOpen = computed(() => sampleClaimOpen.value);
+  const openSampleClaim = () => {
+    sampleClaimOpen.value = true;
+  };
+  const closeSampleClaim = () => {
+    sampleClaimOpen.value = false;
   };
 
   // The "Your content" screen, reached from Profile. Bound to `?content=open`
@@ -4869,6 +4889,9 @@ export function createSeedBibleState(
     isCodeOfConductOpen,
     openCodeOfConduct,
     closeCodeOfConduct,
+    isSampleClaimOpen,
+    openSampleClaim,
+    closeSampleClaim,
     features,
     dispose: () => {
       // Aborts each tab's open chapter request. Without this an SSR render

@@ -1,7 +1,10 @@
 import { signal } from "@preact/signals";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { SampleClaim } from "@packages/seed-bible/seed-bible/components/SampleClaim/SampleClaim";
+import {
+  SampleBanner,
+  SampleClaim,
+} from "@packages/seed-bible/seed-bible/components/SampleClaim/SampleClaim";
 import { createContentImportClient } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/customizationModel";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
@@ -88,7 +91,15 @@ function createState(options: { claimLink?: boolean } = {}) {
   if (options.claimLink) {
     url.searchParams.set("claim", "1");
   }
+  const claimOpen = signal(options.claimLink === true);
   const state = {
+    isSampleClaimOpen: claimOpen,
+    openSampleClaim: () => {
+      claimOpen.value = true;
+    },
+    closeSampleClaim: () => {
+      claimOpen.value = false;
+    },
     customizations: {
       activeCustomization: active,
       loadByLocator: calls.loadByLocator,
@@ -122,7 +133,15 @@ describe("SampleClaim", () => {
   });
 
   function show(state: SeedBibleState) {
-    act(() => render(<SampleClaim state={state} />, container));
+    act(() =>
+      render(
+        <>
+          <SampleBanner state={state} layout="desktop" />
+          <SampleClaim state={state} />
+        </>,
+        container
+      )
+    );
   }
 
   const dialog = () => document.querySelector(".sb-sample-claim");
