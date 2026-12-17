@@ -6,6 +6,7 @@ import type { NavigationManager } from "./NavigationManager";
 import type {
   DiscoverManager,
   DiscoverProviderSearchResults,
+  DiscoverScrollTarget,
 } from "./DiscoverManager";
 import type { BibleDataManager } from "./BibleDataManager";
 import type { ReaderTab } from "./TabsManager";
@@ -678,10 +679,29 @@ export function openTodayAnnotationThread(
     // the note is saved or cancelled and Discover returns to its notes.
     state.discover.view.value = "discover";
   }
-  state.discover.scrollToAnnotation.value = {
+  const target: DiscoverScrollTarget = {
     bookId,
     chapterNumber,
     annotationId: annotation.id,
     tabId: tab.id,
   };
+  state.discover.scrollToAnnotation.value = target;
+  // The target waits for the chapter's text and notes, which can take a while.
+  // If the tab moves to another chapter meanwhile, the note is no longer
+  // wanted, and would otherwise flash whenever the tab came back. Watched here
+  // rather than in Discover's notes list, which isn't drawn until the
+  // chapter's notes have loaded.
+  effect(function () {
+    if (state.discover.scrollToAnnotation.value !== target) {
+      this.dispose();
+      return;
+    }
+    const { readingState } = tab;
+    if (
+      readingState.bookId.value !== bookId ||
+      readingState.chapterNumber.value !== chapterNumber
+    ) {
+      state.discover.scrollToAnnotation.value = null;
+    }
+  });
 }

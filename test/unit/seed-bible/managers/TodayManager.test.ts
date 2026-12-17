@@ -264,6 +264,38 @@ describe("Today pane wiring", () => {
       }
     });
 
+    it("drops the target when the tab moves to another chapter before Discover shows the note, so it doesn't flash on coming back", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      setDiscoverSettings(state, true);
+
+      openTodayAnnotationThread(state, state.today, reply);
+      const tab = selectedTab(state);
+      await tab.readingState.selectChapter("GEN", 1);
+
+      expect(tab.readingState.chapterNumber.value).toBe(1);
+      expect(state.discover.scrollToAnnotation.value).toBeNull();
+
+      await tab.readingState.selectChapter("EXO", 2);
+
+      expect(tab.readingState.chapterNumber.value).toBe(2);
+      expect(state.discover.scrollToAnnotation.value).toBeNull();
+    });
+
+    it("leaves a later target alone once its own has been replaced", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      setDiscoverSettings(state, true);
+
+      openTodayAnnotationThread(state, state.today, reply);
+      const tab = selectedTab(state);
+      const verseTarget = { bookId: "GEN", chapterNumber: 1, verseNumber: 1 };
+      state.discover.scrollToAnnotation.value = verseTarget;
+      await tab.readingState.selectChapter("GEN", 1);
+
+      expect(state.discover.scrollToAnnotation.value).toBe(verseTarget);
+    });
+
     it("leaves a note being written open in the Discover pane, so it isn't lost", async () => {
       window.history.replaceState(null, "", "/en/AAB/genesis/1");
       const state = await createTestSeedBibleState();
