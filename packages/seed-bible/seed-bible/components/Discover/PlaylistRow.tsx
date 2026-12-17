@@ -6,6 +6,10 @@ import type {
   PlaylistManager,
 } from "../../managers/PlaylistManager";
 import type { AppState } from "../../managers/SeedBibleStateManager";
+import {
+  EMBED_CUSTOMIZATION_QUERY_PARAM,
+  type EmbedThemeChoice,
+} from "../../managers/EmbedMode";
 import { openLinkShareModal } from "../ShareModal/openLinkShareModal";
 import { HeroImageThumb } from "../HeroImageField/HeroImageField";
 import { ExpandableText } from "../ExpandableText/ExpandableText";
@@ -192,13 +196,17 @@ export function openPlaylistShareModal(options: {
   playlists: PlaylistManager;
   modals: ModalManager;
   app: AppState;
+  /** Theme presets its Embed offers besides System. */
+  embedThemes?: { readonly value: readonly EmbedThemeChoice[] };
 }) {
   const { playlist, playlists, modals, app } = options;
+  const url = playlists.getPlaylistShareUrl(playlist);
+  const pageUrl = new URL(url);
   openLinkShareModal({
     id: `share-playlist-${playlist.recordName}-${playlist.id}`,
     modals,
     app,
-    url: playlists.getPlaylistShareUrl(playlist),
+    url,
     title:
       playlist.title ??
       i18n.t("untitled-playlist", { defaultValue: "Untitled playlist" }),
@@ -210,6 +218,15 @@ export function openPlaylistShareModal(options: {
       defaultValue: "Couldn't copy the playlist link",
     }),
     onSessionStarted: () => playSharedPlaylist(playlists, playlist),
+    // The playlist's page, which an embed's visitors start it from, in the
+    // playlist's own Custom Branding.
+    embed: {
+      url: pageUrl,
+      customizationLocator: pageUrl.searchParams.get(
+        EMBED_CUSTOMIZATION_QUERY_PARAM
+      ),
+      themes: options.embedThemes,
+    },
   });
 }
 

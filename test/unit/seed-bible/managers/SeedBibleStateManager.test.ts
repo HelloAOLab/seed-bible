@@ -2186,6 +2186,42 @@ describe("createSeedBibleState", () => {
       ).toBe(false);
       expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
     });
+
+    it("leaves nothing in history that Back would open Discover from, after the close", async () => {
+      const state = await playInWideEmbed();
+      const discoverOpen = () =>
+        state.playlists.view.value === "discover" ||
+        new URL(window.location.href).searchParams.has("discover");
+
+      state.playlists.goBackFromPlayingView();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(discoverOpen()).toBe(false);
+
+      const popped = new Promise((resolve) =>
+        window.addEventListener("popstate", resolve, { once: true })
+      );
+      window.history.back();
+      await popped;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(discoverOpen()).toBe(false);
+      expect(
+        state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
+      ).toBe(false);
+    });
+
+    it("returns to the reader, not Discover, when the playlist ends some other way", async () => {
+      const state = await playInWideEmbed();
+
+      state.playlists.stopPlaying();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(state.playlists.playing.value).toBeNull();
+      expect(state.playlists.view.value).toBeNull();
+      expect(
+        state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
+      ).toBe(false);
+    });
   });
 
   describe("mobile pane placement remap", () => {

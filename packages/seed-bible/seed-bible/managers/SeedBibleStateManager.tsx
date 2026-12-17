@@ -5757,13 +5757,14 @@ export function createSeedBibleState(
     };
     // In an embed the page only plays the playlist: saving, editing or
     // deleting it would act on the signed-in viewer's account from inside
-    // someone's iframe.
+    // someone's iframe. It doesn't offer to resume either: that's the viewer's
+    // own progress, which an embed neither shows nor updates.
     const inEmbed = isMinimalEmbed.value;
     const isOwner =
       !inEmbed &&
       !!login.userId.value &&
       playlist.authorUserId === login.userId.value;
-    const resume = playlists.playlistPageResume.value;
+    const resume = inEmbed ? null : playlists.playlistPageResume.value;
     return (
       <PlaylistPagePane
         playlist={playlist}
@@ -5808,7 +5809,13 @@ export function createSeedBibleState(
   };
 
   const sharePlaylist = (playlist: FinishedPlaylist) =>
-    openPlaylistShareModal({ playlist, playlists, modals, app: state.app });
+    openPlaylistShareModal({
+      playlist,
+      playlists,
+      modals,
+      app: state.app,
+      embedThemes: themeManager.themes,
+    });
 
   const renderPlaylistFinishedPane = () => {
     const playlist = playlists.finishedPlaylist.value;

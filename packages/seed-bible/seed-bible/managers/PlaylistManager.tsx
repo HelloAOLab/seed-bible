@@ -3833,11 +3833,14 @@ export function createPlaylistManager(
 
   /** The list of steps' back button: leaves the playlist. */
   const goBackFromPlayingView = () => {
-    stopPlaying();
     // A phone goes back to the reader, not to Discover filling the screen.
+    // The list is put away before the playlist ends, since ending it with the
+    // list open turns to Discover, and in the phone layout that adds
+    // `?discover=open` to history, so Back would open Discover.
     if (isMobile.peek()) {
       view.value = null;
     }
+    stopPlaying();
   };
 
   /**
@@ -3871,8 +3874,10 @@ export function createPlaylistManager(
     ) {
       tabs.leaveStaticPage();
     }
+    // An embed has no Discover: however the playlist ended (Back to its
+    // page, its pane closed, it was deleted), the reader is what's left.
     if (view.peek()) {
-      view.value = "discover";
+      view.value = isInEmbed() ? null : "discover";
     }
   };
 

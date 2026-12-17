@@ -116,6 +116,7 @@ export function PlayPlaylistView(props: PlayPlaylistViewProps) {
                   playlists,
                   modals: props.modals,
                   app: state.app,
+                  embedThemes: state.theme?.themes,
                 })
               }
             />

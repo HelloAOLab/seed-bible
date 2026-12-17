@@ -1,3 +1,4 @@
+import type { EmbedThemeChoice } from "../../managers/EmbedMode";
 import type { ModalManager } from "../../managers/ModalManager";
 import type { AppState } from "../../managers/SeedBibleStateManager";
 import type { BibleReadingSession } from "../../managers/SessionsManager";
@@ -23,6 +24,17 @@ export function openLinkShareModal(options: {
   onSessionStarted?: (session: BibleReadingSession) => void;
   /** Leaves out starting a reading session, for a link that isn't reading. */
   hideSession?: boolean;
+  /**
+   * Offers Embed, putting this page on a website. Only a playlist's page can
+   * be embedded so far.
+   */
+  embed?: {
+    url: URL;
+    /** The Custom Branding (`recordName.id`) the embed opens in, if any. */
+    customizationLocator: string | null;
+    /** Theme presets offered besides System. */
+    themes?: { readonly value: readonly EmbedThemeChoice[] };
+  };
 }) {
   const { id, modals, app, url } = options;
   const close = () => modals.closeModal(id);
@@ -51,6 +63,14 @@ export function openLinkShareModal(options: {
         // one, so sharing never switches what an existing session is reading.
         session={null}
         linkQRCode={{ url, kind: options.kind }}
+        shareUrl={options.embed?.url}
+        embedsPlaylist={options.embed !== undefined}
+        themes={options.embed?.themes}
+        customizationLocator={
+          options.embed
+            ? { value: options.embed.customizationLocator }
+            : undefined
+        }
         onSessionStarted={options.onSessionStarted}
         hideSession={options.hideSession}
         onClose={close}

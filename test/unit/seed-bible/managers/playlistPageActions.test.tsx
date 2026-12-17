@@ -16,7 +16,10 @@ import {
   PLAYLIST_PAGE_PANE_ID,
   type SeedBibleState,
 } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
-import { PlaylistSchema } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
+import {
+  PlaylistPlayHistorySchema,
+  PlaylistSchema,
+} from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
 import { I18nProvider } from "@packages/seed-bible/seed-bible/i18n/I18nManager";
 import { ModalHost } from "@packages/seed-bible/seed-bible/components/ModalHost/ModalHost";
 
@@ -34,6 +37,16 @@ const PLAYLIST = PlaylistSchema.parse({
       type: "bible-verse",
       translationId: "AAB",
       ref: { bookId: "EXO", chapter: 2 },
+    },
+    {
+      type: "bible-verse",
+      translationId: "AAB",
+      ref: { bookId: "EXO", chapter: 3 },
+    },
+    {
+      type: "bible-verse",
+      translationId: "AAB",
+      ref: { bookId: "EXO", chapter: 4 },
     },
   ],
   createdAtMs: 1,
@@ -144,6 +157,26 @@ describe("a playlist's page: Share, and its owner's Edit and Delete", () => {
     ).toBe(true);
   });
 
+  // On a wider screen the playlist's own Share is the one at hand while it
+  // plays, so it's where Embed has to be.
+  it("offers to embed the playlist's page from its Share", async () => {
+    const state = await openPage(null);
+
+    act(() =>
+      header().querySelector<HTMLButtonElement>('[aria-label="Share"]')!.click()
+    );
+    draw(state);
+    const embed = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Embed")
+    );
+    expect(embed?.textContent).toContain("Add this playlist to a website");
+    act(() => embed!.click());
+
+    const src = document.querySelector("iframe")?.getAttribute("src") ?? "";
+    expect(new URL(src).pathname).toBe(PAGE_PATH);
+    expect(new URL(src).searchParams.get("embed")).toBe("minimal");
+  });
+
   it("has no Edit or Delete for someone else's playlist", async () => {
     await openPage("someone-else");
 
@@ -157,6 +190,52 @@ describe("a playlist's page: Share, and its owner's Edit and Delete", () => {
     expect(header().querySelector(".sb-playlist-page-save")).toBeNull();
     expect(header().querySelector('[aria-label="Share"]')).not.toBeNull();
     expect(container.textContent).toContain("Start Reading");
+  });
+
+  describe("with the viewer partway through it", () => {
+    /** Gives the signed-in viewer a play-history row at the second step. */
+    function partwayThrough(state: SeedBibleState) {
+      state.playlists.userPlaylistHistory.value = [
+        PlaylistPlayHistorySchema.parse({
+          id: "history-1",
+          recordName: "reader-1",
+          userId: "reader-1",
+          playlistId: PLAYLIST.id,
+          playlistRecordName: PLAYLIST.recordName,
+          playlistTitle: PLAYLIST.title,
+          playlistDescription: null,
+          playlistHeroImageUrl: null,
+          previousHistoryId: null,
+          totalSteps: 3,
+          currentStep: 1,
+          lastItem: PLAYLIST.items[1],
+          startedAtMs: 1,
+          endedAtMs: 2,
+          durationMs: 1,
+          createdAtMs: 1,
+          updatedAtMs: 2,
+        }),
+      ];
+      draw(state);
+    }
+
+    it("offers to continue on the full site", async () => {
+      const state = await openPage("reader-1");
+      partwayThrough(state);
+
+      expect(container.textContent).toContain("Continue Reading");
+    });
+
+    // The viewer's own progress, which an embed doesn't update: showing it
+    // there would leave it stuck, inside someone else's page.
+    it("only offers to start in an embed", async () => {
+      const state = await openPage("reader-1", "?embed=minimal");
+      partwayThrough(state);
+
+      expect(container.textContent).toContain("Start Reading");
+      expect(container.textContent).not.toContain("Continue Reading");
+      expect(container.textContent).not.toContain("Start over");
+    });
   });
 
   it("lets its owner edit it, leaving the page for the editor", async () => {
