@@ -16,7 +16,7 @@ const base = "https://seedbible.org/extension-registry/v1/";
 const author = { user: "author", admin: false },
   other = { user: "other", admin: false },
   admin = { user: "admin", admin: true };
-function upload(version = "1") {
+function upload(version = "1", access: Record<string, unknown> = {}) {
   const js = Buffer.from("throw Error('must never execute') // " + version);
   const meta = {
     id: "guide",
@@ -24,6 +24,7 @@ function upload(version = "1") {
     translations: { en: { title: "Guide", description: "Maps" } },
     integrity: "sha384-" + createHash("sha384").update(js).digest("base64"),
     permissions: ["reading:position"],
+    ...access,
   };
   const manifest = { id: meta.id, extensions: [{ url: "./guide.js", meta }] };
   return {
@@ -57,8 +58,11 @@ function setup() {
     parseRegistryCatalog(
       JSON.parse(Buffer.from(await registry.read("catalog.json")).toString())
     )!.listings;
-  const submit = async (version = "1") => {
-    const queue = (await registry.run(author, upload(version))) as ReviewQueue;
+  const submit = async (version = "1", access?: Record<string, unknown>) => {
+    const queue = (await registry.run(
+      author,
+      upload(version, access)
+    )) as ReviewQueue;
     const item = queue.submissions[0]!;
     const path = registryBundlePath(item.release.extension.meta.integrity);
     return {
@@ -75,6 +79,83 @@ function setup() {
   return { ...registry, objects, store, journal, catalog, submit };
 }
 afterEach(() => vi.unstubAllGlobals());
+const maps = "https://maps.example.org";
+const tours = "https://tours.example.org";
+const websites = (...embedOrigins: string[]) => ({
+  permissions: ["embed:external"],
+  embedOrigins,
+});
+
+it.each([
+  websites(),
+  websites("https://*.example.org"),
+  websites("https://example.org/path"),
+  { embedOrigins: [maps] },
+  {
+    permissions: [],
+    optionalPermissions: ["embed:external"],
+    embedOrigins: [maps],
+  },
+])(
+  "refuses invalid website declarations before storing a submission %j",
+  async (access) => {
+    const r = setup();
+    await expect(r.run(author, upload("1", access))).rejects.toThrow(
+      /website origins/
+    );
+    expect(await r.run(admin, { action: "review" })).toMatchObject({
+      submissions: [],
+    });
+    expect(r.journal).not.toHaveBeenCalled();
+  }
+);
+
+it("keeps an origin-only change private until approval and preserves both releases", async () => {
+  const r = setup();
+  const first = await r.submit("1", websites(maps));
+  await r.run(admin, first.cmd);
+  const next = await r.submit("1", websites(maps, tours));
+  expect(next.path).toBe(first.path);
+  expect(next.cmd.releaseId).not.toBe(first.cmd.releaseId);
+  const path = "releases/" + next.cmd.releaseId + ".json";
+  await expect(r.read(path)).rejects.toMatchObject({ status: 404 });
+  expect(await r.run(other, { action: "mine" })).toMatchObject({
+    submissions: [],
+  });
+  expect((await r.catalog()).at(-1)).toEqual(first.item.listing);
+  const queue = (await r.run(admin, { action: "review" })) as ReviewQueue;
+  expect(queue.submissions[0]?.release.extension.meta).toMatchObject(
+    websites(maps, tours)
+  );
+  const preview = await r.read(path, { caller: admin, key: next.item.key });
+  await expect(
+    r.run(admin, { ...next.cmd, releaseId: first.cmd.releaseId })
+  ).rejects.toMatchObject({ status: 409 });
+  await r.run(admin, next.cmd);
+  expect(await r.read(path)).toEqual(preview);
+  for (const { item, cmd } of [first, next]) {
+    const archived = JSON.parse(
+      Buffer.from(
+        await r.read("releases/" + cmd.releaseId + ".json")
+      ).toString()
+    );
+    expect(archived).toEqual(item.release);
+    expect(await verifyRegistryRelease(archived)).toBe(true);
+  }
+});
+
+it("requires new hosted proof when only the website changes", async () => {
+  const r = setup();
+  const input = (site: string) => ({
+    ...upload("1", websites(site)).input,
+    source: "https://example.org/guide/extension-set.json",
+  });
+  await r.run(author, { action: "proof", input: input(maps) });
+  await expect(
+    r.run(author, { action: "submit", input: input(tours) })
+  ).rejects.toThrow("proof");
+});
+
 it("keeps submissions private and serves the reviewed snapshot through unlisting and rollback", async () => {
   const r = setup();
   const { path, cmd, item } = await r.submit();

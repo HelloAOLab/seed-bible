@@ -29,6 +29,7 @@ import {
   type SandboxDiscoverResult,
   type SandboxDiscoverSearchRequest,
   type SandboxDiscoverSearchResult,
+  type SandboxEmbedOptions,
   type SandboxErrorCode,
   type SandboxFrameMode,
   type SandboxHostEvent,
@@ -49,6 +50,8 @@ import {
   type SandboxToolDefinition,
   type SandboxVerseRef,
 } from "./protocol";
+import { embedOptionsSchema } from "./embedSchema";
+import { normalizeEmbedUrl, parseEmbedOrigins } from "./embedOrigins";
 import type { SandboxExtension } from "./index";
 
 // What a test reads or passes to the test host, and what those refer to.
@@ -76,6 +79,8 @@ export type TestAnswer<M extends SandboxMethod> = (
 export interface TestHostOptions {
   /** Granted from the start, as if required by the manifest or allowed earlier. */
   granted?: SandboxPermission[];
+  /** Exact website origins from the manifest, independent of network access. */
+  embedOrigins?: string[];
   /** What the manifest lists under `optionalPermissions`. */
   optional?: SandboxPermission[];
   /**
@@ -129,9 +134,9 @@ export interface TestCall {
 
 export interface TestPane {
   paneId: string;
-  /** The `view` it shows; null for a CasualOS portal. */
+  /** The `view` it shows; null for a portal or an external website. */
   view: string | null;
-  options: SandboxPaneOptions | SandboxPortalOptions;
+  options: SandboxPaneOptions | SandboxPortalOptions | SandboxEmbedOptions;
 }
 
 export interface TestHost {
@@ -139,7 +144,7 @@ export interface TestHost {
   ready: Promise<void>;
   /** Registered tools, by the id the extension gave them. */
   tools: Map<string, SandboxToolDefinition>;
-  /** Open panes and portals, by pane id. */
+  /** Open panes, including portals and external websites, by pane id. */
   panes: Map<string, TestPane>;
   /** Every `sb.app.toast` message, in order. */
   toasts: string[];
@@ -227,6 +232,9 @@ const DEFAULT_STATE: SandboxState = {
   playback: null,
 };
 
+// Match ExtensionSandboxManager's shared limit across views, portals and embeds.
+const MAX_OPEN_PANES = 5;
+
 class TestHostError extends Error {
   constructor(
     readonly code: SandboxErrorCode,
@@ -252,9 +260,21 @@ export async function createTestHost(
   extension: SandboxExtension,
   options: TestHostOptions = {}
 ): Promise<TestHost> {
+  let nextPane = 1;
   const extensionId = options.extensionId ?? "test-extension";
-  const optional = options.optional ?? [];
+  const optional = [...(options.optional ?? [])];
   let granted = expandSandboxPermissions(options.granted ?? []);
+  const embedOrigins = parseEmbedOrigins(
+    options.embedOrigins,
+    granted.includes("embed:external"),
+    optional.includes("embed:external")
+  );
+  if (!embedOrigins) {
+    throw new TestHostError(
+      "invalid_request",
+      'Use "embed:external" in granted with 1–20 exact HTTPS origins in embedOrigins.'
+    );
+  }
   let state: SandboxState = { ...DEFAULT_STATE, ...options.state };
   if (liveHosts === 0) {
     defaultI18nBeforeHosts = getDefaultI18n();
@@ -431,6 +451,24 @@ export async function createTestHost(
         `'${method}' needs the '${required}' permission, which this extension wasn't granted.`
       );
     }
+    if (method === "embeds.open") {
+      const parsed = embedOptionsSchema.safeParse(params);
+      if (!parsed.success) {
+        throw new TestHostError(
+          "invalid_request",
+          "Invalid website pane options."
+        );
+      }
+      const url = normalizeEmbedUrl(parsed.data.url);
+      if (!url)
+        throw new TestHostError("invalid_request", "Invalid website URL.");
+      if (!embedOrigins.includes(url.origin)) {
+        throw new TestHostError(
+          "permission_denied",
+          "Website origin was not granted."
+        );
+      }
+    }
     if (method !== "pong" && method !== "respond" && method !== "ready") {
       host.calls.push({ method, params });
     }
@@ -464,9 +502,28 @@ export async function createTestHost(
         host.tools.delete(p.id as string);
         return null;
       case "panes.open":
+      case "embeds.open":
       case "portals.open": {
-        const paneOptions = params as SandboxPaneOptions | SandboxPortalOptions;
-        const paneId = `sandbox:${extensionId}:${paneOptions.id ?? `pane-${host.panes.size + 1}`}`;
+        const paneOptions = params as TestPane["options"];
+        const id =
+          method !== "embeds.open" && "id" in paneOptions
+            ? paneOptions.id
+            : undefined;
+        const prefix = `sandbox:${extensionId}:`;
+        let paneId: string;
+        if (id !== undefined) {
+          paneId = prefix + id;
+        } else {
+          do {
+            paneId = `${prefix}pane-${nextPane++}`;
+          } while (host.panes.has(paneId));
+        }
+        if (!host.panes.has(paneId) && host.panes.size >= MAX_OPEN_PANES) {
+          throw new TestHostError(
+            "limit_exceeded",
+            `An extension can have at most ${MAX_OPEN_PANES} panes open.`
+          );
+        }
         host.panes.set(paneId, {
           paneId,
           view: "view" in paneOptions ? paneOptions.view : null,

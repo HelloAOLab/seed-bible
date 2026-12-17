@@ -1,3 +1,4 @@
+import { parseEmbedOrigins } from "@packages/seed-bible/seed-bible/extensions/embedOrigins";
 import {
   checkManifestPermissions,
   checkPermissionUses,
@@ -159,5 +160,85 @@ describe("checkManifestPermissions()", () => {
       'move it from "permissions" to "optionalPermissions"'
     );
     expect(problems.join("\n")).toContain('"camera"');
+  });
+});
+
+describe("external website declarations", () => {
+  const meta = {
+    id: "maps",
+    translations: {},
+    permissions: ["embed:external"],
+  };
+  it("checks the same exact origins as the reader", () => {
+    for (const [origin, expected] of [
+      ["https://maps.example.org", "https://maps.example.org"],
+      ["https://MAPS.example.org:443/", "https://maps.example.org"],
+      ["https://maps.example.org:8443", "https://maps.example.org:8443"],
+      ...[
+        "http://maps.example.org",
+        "https://*.example.org",
+        "https://example.org/path/..",
+        "https://example.org?",
+        "https://example.org#",
+        "https://user@example.org",
+        "https://@example.org",
+        "https://example.org:65536",
+        "https://example.org:",
+        "https://example.org.",
+        "https://example..org",
+        "https://-example.org",
+        "https://exam%70le.org",
+        "https://example.org\n",
+        "https://127.0.0.1",
+        "https://127.1",
+        "https://[::1]",
+        "https://localhost",
+        "https:////example.org",
+      ].map((s) => [s, null] as const),
+    ] as const) {
+      expect(parseEmbedOrigins([origin], true, false), origin).toEqual(
+        expected ? [expected] : null
+      );
+      expect(
+        checkManifestPermissions({ ...meta, embedOrigins: [origin] }),
+        origin
+      ).toHaveLength(expected ? 0 : 1);
+    }
+  });
+  it("requires 1–20 declared origins independently of network", () => {
+    for (const embedOrigins of [
+      undefined,
+      [],
+      Array(21).fill("https://maps.example.org"),
+    ]) {
+      expect(
+        checkManifestPermissions({
+          ...meta,
+          embedOrigins,
+          network: ["maps.example.org"],
+        })
+      ).not.toEqual([]);
+    }
+    const embedOrigins = ["https://maps.example.org"];
+    expect(
+      checkManifestPermissions({ ...meta, permissions: [], embedOrigins })
+    ).not.toEqual([]);
+    expect(
+      checkManifestPermissions({
+        ...meta,
+        optionalPermissions: ["embed:external"],
+        embedOrigins,
+      })
+    ).not.toEqual([]);
+    const uses = findPermissionUses([
+      { path: "main.ts", text: "await sb.embeds.open(options)" },
+    ]);
+    expect(
+      checkPermissionUses({ ...meta, permissions: [] }, uses).errors.join()
+    ).toContain("embedOrigins");
+    expect(checkPermissionUses({ ...meta, embedOrigins }, uses)).toEqual({
+      errors: [],
+      warnings: [],
+    });
   });
 });

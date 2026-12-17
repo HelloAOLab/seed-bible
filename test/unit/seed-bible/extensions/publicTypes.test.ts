@@ -2,6 +2,8 @@ import { describe, expectTypeOf, it } from "vitest";
 import type { ReadonlySignal } from "@preact/signals";
 import type {
   SandboxContext,
+  SandboxEmbedOptions,
+  SandboxPaneHandle,
   SandboxError,
   SandboxErrorCode,
   SandboxI18nHook,
@@ -40,6 +42,9 @@ import type {
 // fail `pnpm check:ts` if a type used in a public signature stops being one.
 describe("types in the public extension API", () => {
   it("are exported from seed-bible/extensions", () => {
+    expectTypeOf<SandboxContext["embeds"]["open"]>().toEqualTypeOf<
+      (options: SandboxEmbedOptions) => Promise<SandboxPaneHandle>
+    >();
     expectTypeOf<SandboxError["code"]>().toEqualTypeOf<SandboxErrorCode>();
     expectTypeOf<
       SandboxPaneOptions["placement"]

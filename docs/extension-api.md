@@ -20,7 +20,7 @@ This document covers extensions written with `defineExtension` from `seed-bible/
    - [`sb.highlights`](#sbhighlights) · [`sb.notes`](#sbnotes) · [`sb.saves`](#sbsaves)
    - [`sb.profile`](#sbprofile) · [`sb.friends`](#sbfriends) · [`sb.session`](#sbsession)
    - [`sb.discover`](#sbdiscover) · [`sb.chats`](#sbchats)
-   - [`sb.audio`](#sbaudio) · [`sb.clipboard`](#sbclipboard) · [`sb.devices`](#sbdevices) · [`sb.portals`](#sbportals)
+   - [`sb.audio`](#sbaudio) · [`sb.clipboard`](#sbclipboard) · [`sb.devices`](#sbdevices) · [`sb.embeds`](#sbembeds) · [`sb.portals`](#sbportals)
 4. [Shared types](#4-shared-types)
 5. [Errors](#5-errors)
 6. [Limits](#6-limits)
@@ -328,7 +328,7 @@ panes: {
 - **`close()`**: closes it.
 - **`onClose(listener)`**: called once when the pane closes, whether your code or the user closed it.
 
-`close` rejects with `not_found` if the pane isn't open (or isn't yours). An extension can have at most **5 panes** open at once (CasualOS portals count); opening a sixth rejects with `limit_exceeded`. Panes can be opened from main code or from a view.
+`close` rejects with `not_found` if the pane isn't open (or isn't yours). An extension can have at most **5 panes** open at once (CasualOS portals and embedded websites count); opening a sixth rejects with `limit_exceeded`. Panes can be opened from main code or from a view.
 
 ### `sb.modals`
 
@@ -799,6 +799,27 @@ devices: {
 
 There's no live stream, so real-time uses (speech recognition while the user talks, video calls) aren't possible.
 
+### `sb.embeds`
+
+```ts
+embeds: {
+  open(options: SandboxEmbedOptions): Promise<SandboxPaneHandle>;
+};
+```
+
+Requires `embed:external` in `permissions` and [`embedOrigins`](./developer-guide.md#external-websites) in the manifest. This permission cannot be requested at runtime.
+
+| Option      | Description                                                                                                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `url`       | Absolute HTTPS URL up to 4,096 characters. Its origin must match a declared site exactly, including any non-default port. |
+| `title`     | Required `SandboxTitle` for the host pane.                                                                                |
+| `placement` | Optional `"side"`, `"fullscreen"` or `"floating"` (default).                                                              |
+| `size`      | Optional initial floating size with `width` (120–4000) and `height` (80–4000) in pixels.                                  |
+
+The promise resolves when the host opens the pane. The reader can opt in to skipping **Load website** separately for each site. Open the pane from a tool selection or a click in a focused view. Background requests still require confirmation. The returned [pane handle](#sbpanes) supports `close()` and `onClose()`. The extension cannot inspect the website or exchange messages through the SDK. Opening a pane does not guarantee that its content loaded. Check the [website compatibility requirements](./developer-guide.md#website-compatibility) for framing, redirects, storage and CORS.
+
+Invalid URLs reject with `invalid_request`. Missing permission or an unapproved origin rejects with `permission_denied`. The shared five-pane limit applies. For tests, supply `embedOrigins` and grant `embed:external` to the test host. It records pane options without contacting the site.
+
 ### `sb.portals`
 
 Opens a CasualOS grid or map portal (an `ao.bot` pattern) in a pane the app draws. **Needs `embed:casualos`.**
@@ -1142,7 +1163,7 @@ Errors thrown inside your own callbacks (a tool's `onSelect`, a provider's `disc
 | ---------------------------------------------------------------- | ------------------------------------ |
 | Tools per extension                                              | 20                                   |
 | Submenu items per tool                                           | 20                                   |
-| Open panes and portals per extension                             | 5                                    |
+| Open panes including portals and websites per extension          | 5                                    |
 | Dialogs open at once (`sb.modals`)                               | 1                                    |
 | Microphone or camera dialogs open at once                        | 1                                    |
 | `props` for a pane, or a portal message                          | 64 KB as JSON                        |
@@ -1186,6 +1207,7 @@ Errors thrown inside your own callbacks (a tool's `onSelect`, a provider's `disc
 | `audio:playback`    | `sb.audio.*`                                                   | Yes             |                   |
 | `clipboard:write`   | `sb.clipboard.writeText`                                       | Yes             |                   |
 | `embed:casualos`    | `sb.portals.*`                                                 | Yes             |                   |
+| `embed:external`    | `sb.embeds.open` for declared HTTPS origins                    | Required only   |                   |
 | `device:microphone` | `sb.devices.recordAudio`                                       | Optional only   |                   |
 | `device:camera`     | `sb.devices.takePhoto`                                         | Optional only   |                   |
 
@@ -1241,8 +1263,9 @@ The manifest sits at the root of your project. `seed-bible-extension-scripts` va
 | `version`             | A string, such as `"1.2.0"`.                                                                                                                                                                                                                                                                                                     |
 | `icon`                | A square image in your project (`.png`, `.svg`, `.webp` or `.jpg`, under 256 KB), or an `https:` link to one. Shown wherever your extension is listed and in the install dialog, instead of colored initials. `publish` uploads it, `package` copies it next to the bundle, and `check` refuses one Seed Bible couldn't show.    |
 | `permissions`         | Permissions the user must grant to install. Only the "Can be required" ones from [§7](#7-permissions-at-a-glance).                                                                                                                                                                                                               |
-| `optionalPermissions` | Permissions you may ask for later with `sb.permissions.request`. A permission in both lists counts as required.                                                                                                                                                                                                                  |
+| `optionalPermissions` | Permissions you may ask for later with `sb.permissions.request`. A permission in both lists counts as required, except that listing `embed:external` here is invalid.                                                                                                                                                            |
 | `network`             | Every host your frames may contact (`fetch`, images, media, fonts), as bare hosts like `api.example.com` or `example.com:8443`. Everything else is blocked. Can't be optional.                                                                                                                                                   |
+| `embedOrigins`        | 1–20 HTTPS origins for [`sb.embeds.open`](#sbembeds). Required with `embed:external`. Adding an origin requires reader approval.                                                                                                                                                                                                 |
 | `settings`            | Settings the user can change on your extension's Settings tab. See below.                                                                                                                                                                                                                                                        |
 | `sensitive`           | Destinations for sensitive settings. See below.                                                                                                                                                                                                                                                                                  |
 | `translations`        | Strings by language code. `title` and `description` name your extension in the app; other keys are yours for `sb.i18n.t` and `{ key }` titles, with `_one` and `_other` forms for [plurals](#sbi18n). Keys can't contain `:`. Required: `en` must have a `title` and a `description`, and it's the fallback for other languages. |
@@ -1309,7 +1332,7 @@ function createTestHost(
 | `answers`         | none                                     | Answers for calls the stand-in doesn't simulate, or replacements for ones it does. See below.                                         |
 | `extensionId`     | `"test-extension"`                       | The value of `sb.extensionId`.                                                                                                        |
 
-**What the stand-in simulates:** tools, panes, opening portals, toasts, `sb.reading.open`, storage, settings, the clipboard, Discover and chat provider registration, and permission requests. Everything else (Bible text, highlights, notes, saves, history, profile, friends, audio, devices, modals, sensitive requests) needs an answer in `answers`, keyed by the protocol's method name. Without one, the call fails with a message telling you which method to answer:
+**What the stand-in simulates:** tools, panes, opening portals and embedded sites, toasts, `sb.reading.open`, storage, settings, the clipboard, Discover and chat provider registration, and permission requests. Everything else (Bible text, highlights, notes, saves, history, profile, friends, audio, devices, modals, sensitive requests) needs an answer in `answers`, keyed by the protocol's method name. Without one, the call fails with a message telling you which method to answer:
 
 ```ts
 const host = await createTestHost(extension, {
@@ -1336,7 +1359,7 @@ The method name is the `sb` path without the `sb.`: `sb.notes.create` is `"notes
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `ready`                                                       | Settles when `main` has finished; rejects with its error.                                                                               |
 | `tools`                                                       | Registered tools by id, with their current definition (title, icon, `visible`, `disabled`, `items`).                                    |
-| `panes`                                                       | Open panes and portals by pane id: `{ paneId, view, options }`. `view` is `null` for a portal.                                          |
+| `panes`                                                       | Open panes and portals by pane id: `{ paneId, view, options }`. `view` is `null` for a portal or external website.                      |
 | `toasts`                                                      | Every toast message, in order.                                                                                                          |
 | `opened`                                                      | Every `sb.reading.open` reference.                                                                                                      |
 | `storage`                                                     | The extension's storage, as a `Map`.                                                                                                    |

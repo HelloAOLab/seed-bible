@@ -407,6 +407,7 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
             <PermissionCards
               permissions={manifest.manifest.permissions}
               network={manifest.manifest.network}
+              embedOrigins={manifest.manifest.embedOrigins}
             />
           </div>
         )}

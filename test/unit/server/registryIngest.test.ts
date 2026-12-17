@@ -89,6 +89,23 @@ describe("static registry ingestion", () => {
     expect(original).toEqual(fixture());
   });
 
+  it("keeps declared sites in the exact frozen manifest without rewriting the publisher's values", async () => {
+    const input = fixture();
+    const embedOrigins = [
+      "https://MAPS.example.org:443/",
+      "https://maps.example.org:8443",
+    ];
+    Object.assign(input.extension.meta, {
+      permissions: ["embed:external"],
+      embedOrigins,
+    });
+    const { parsed, verify } = hosted(input);
+    await verify();
+    expect(parsed.release.extension.meta.embedOrigins).toEqual(embedOrigins);
+    expect(await verifyRegistryRelease(parsed.release)).toBe(true);
+    expect(parsed.listing).not.toHaveProperty("embedOrigins");
+  });
+
   it("keeps unlisting and localized editorial changes separate from the release", () => {
     const input = fixture();
     const first = parseSubmission(input, base);
@@ -149,6 +166,14 @@ describe("static registry ingestion", () => {
     { integrity: "" },
     { version: "" },
     { permissions: ["unknown"] },
+    {
+      permissions: ["embed:external"],
+      embedOrigins: ["http://maps.example.org"],
+    },
+    {
+      permissions: ["embed:external"],
+      embedOrigins: Array(21).fill("https://maps.example.org"),
+    },
     { network: ["https://api.example.com"] },
     { autoinstall: true },
     { verified: true },

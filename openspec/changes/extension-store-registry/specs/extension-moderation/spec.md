@@ -13,6 +13,11 @@ Reviews SHALL take place in the Seed Bible Admin pane. Only authorized administr
 - **WHEN** a reviewer opens an update requesting additional access
 - **THEN** the reviewer sees the previous and proposed permissions and the exact release awaiting a decision
 
+#### Scenario: Review website changes
+
+- **WHEN** an administrator opens a candidate that adds, retains or removes website access
+- **THEN** Admin shows the effective changes against the live release and preserves both original manifests without contacting any declared site
+
 #### Scenario: Unauthorized decision
 
 - **WHEN** a publisher or former administrator attempts to approve a submission or set featured placement directly

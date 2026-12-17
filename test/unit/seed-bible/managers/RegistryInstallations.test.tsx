@@ -1,4 +1,7 @@
-import { defineExtension } from "@packages/seed-bible/seed-bible/extensions";
+import {
+  defineExtension,
+  type SandboxContext,
+} from "@packages/seed-bible/seed-bible/extensions";
 import { createExtensionRegistry } from "@packages/seed-bible/seed-bible/managers/extensionRegistry";
 import {
   registryBundlePath,
@@ -89,6 +92,7 @@ describe("registry installations", () => {
     return {
       registry,
       manager,
+      snapshot,
       listing,
       main,
       readRegistry,
@@ -244,6 +248,68 @@ describe("registry installations", () => {
       expect(main).toHaveBeenCalledTimes(shared ? 1 : 0);
     }
   );
+
+  it("keeps the running release and its grant when a reader declines a new embed origin", async () => {
+    const { manager, snapshot, listing, main } = await setup();
+    const maps = "https://maps.example.com";
+    const tours = "https://tours.example.com";
+    const release = (origins: string[]) => {
+      snapshot.extension.meta.permissions = ["embed:external"];
+      snapshot.extension.meta.embedOrigins = origins;
+      snapshot.releaseId = registryReleaseId(snapshot);
+      listing.releaseId = snapshot.releaseId;
+      return manager.installRegistryExtension(id, listing.releaseId);
+    };
+
+    h.consent.mockImplementationOnce(async (request) => {
+      request.onAutoLoadChange!([maps]);
+      return true;
+    });
+    expect(await release([maps])).toBe(true);
+    const original = sources()[id];
+    h.consent.mockImplementationOnce(async (request) => {
+      request.onAutoLoadChange!([tours]);
+      return false;
+    });
+    expect(await release([maps, tours])).toBe(false);
+    expect(h.consent).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        reason: "update",
+        newPermissions: [],
+        newEmbedOrigins: [tours],
+        registryReleaseId: listing.releaseId,
+      })
+    );
+    expect(manager.sandboxPermissions.value[id]?.embedOrigins).toEqual([maps]);
+    expect(manager.sandboxPermissions.value[id]?.autoLoadOrigins).toEqual([
+      maps,
+    ]);
+    expect(sources()[id]).toBe(original);
+    expect(main).toHaveBeenCalledOnce();
+    expect(h.frames).toHaveLength(1);
+    const running = () => main.mock.calls.at(-1)![0] as SandboxContext;
+    const open = (url: string) => running().embeds.open({ url, title: "Map" });
+    await expect(open(tours)).rejects.toMatchObject({
+      code: "permission_denied",
+    });
+    const originalPane = await open(maps);
+    await originalPane.close();
+
+    expect(await release([maps, tours])).toBe(true);
+    const approvedPane = await open(tours);
+    await approvedPane.close();
+    await expect(open("https://other.example.com")).rejects.toMatchObject({
+      code: "permission_denied",
+    });
+    expect(manager.sandboxPermissions.value[id]?.autoLoadOrigins).toEqual([
+      maps,
+    ]);
+    expect(h.consent).toHaveBeenCalledTimes(3);
+    expect(manager.sandboxPermissions.value[id]?.embedOrigins).toEqual([
+      maps,
+      tours,
+    ]);
+  });
 
   it("merges only present built-ins and listed hosted identities without executing anything", async () => {
     const { registry, manager, main, hidden, readRegistry } = await setup();

@@ -177,6 +177,31 @@ describe("approved registry snapshots", () => {
       createHash("sha256").update(canonical).digest("hex")
     );
   });
+  it("binds approved website origins to the release even when the bundle is unchanged", async () => {
+    const withSite = (site: string) => ({
+      ...snapshot,
+      extension: {
+        ...snapshot.extension,
+        meta: {
+          ...snapshot.extension.meta,
+          permissions: ["embed:external"],
+          embedOrigins: [site],
+        },
+      },
+    });
+    const approved = withSite("https://maps.example.org");
+    const releaseId = registryReleaseId(approved);
+    const parsed = parseRegistryRelease({ ...approved, releaseId });
+    expect(parsed?.extension.meta.embedOrigins).toEqual([
+      "https://maps.example.org",
+    ]);
+    expect(await verifyRegistryRelease(parsed!)).toBe(true);
+    const changed = withSite("https://other.example.org");
+    expect(await verifyRegistryRelease({ ...changed, releaseId })).toBe(false);
+    expect(
+      parseRegistryRelease({ ...withSite("https://*.example.org"), releaseId })
+    ).toBeNull();
+  });
   it("detects changes even when they are individually valid", async () => {
     const { extension } = release;
     for (const candidate of [
@@ -225,6 +250,8 @@ describe("approved registry snapshots", () => {
     { version: "" },
     { integrity: "sha384-x" },
     { permissions: ["unknown"] },
+    { permissions: ["embed:external"] },
+    { embedOrigins: ["https://maps.example.org"] },
     { dependencies: ["other"] },
     { autoinstall: true },
     { network: ["https://example.org"] },

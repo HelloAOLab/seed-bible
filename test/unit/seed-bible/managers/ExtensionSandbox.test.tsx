@@ -8,6 +8,8 @@ vi.mock(
     i18n: { language: "en", on: () => {} },
   })
 );
+import { safeLocalStorage } from "@packages/seed-bible/seed-bible/app/ssrEnv";
+import * as profileSync from "@packages/seed-bible/seed-bible/managers/ProfileConfigSync";
 import { render } from "preact";
 import { useEffect } from "preact/hooks";
 import {
@@ -18,6 +20,7 @@ import {
   extensionSource,
   mergeExtensionGrants,
   missingFromGrant,
+  parseExtensionGrants,
   parseSandboxManifest,
   sourcedExtensionId,
   splitSourcedExtensionId,
@@ -147,6 +150,177 @@ describe("sandboxed extensions", () => {
         newNetwork: ["api.example.com"],
       })
     );
+  });
+
+  it("keeps exact embed grants across reloads and forgets removed origins", async () => {
+    const id = "ext.maps";
+    const maps = "https://maps.example.com";
+    const tours = "https://maps.example.com:8443";
+    const install = async (embedOrigins: string[]) => {
+      const extension = await publish(defineExtension({}), {
+        id,
+        permissions: ["embed:external"],
+        embedOrigins,
+      });
+      const manager = createManager();
+      expect(await manager.loadExtension(extension)).toBe(true);
+      expect(
+        manager.sandboxPermissions.value[sourced(id)]?.embedOrigins
+      ).toEqual(embedOrigins);
+      reload(sourced(id));
+    };
+
+    await install([maps, tours]);
+    expect(h.consent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        embedOrigins: [maps, tours],
+        newEmbedOrigins: [maps, tours],
+        network: [],
+      })
+    );
+    await install([maps, tours]);
+    await install([maps]);
+    expect(h.consent).toHaveBeenCalledTimes(1);
+    await install([maps, tours]);
+    expect(h.consent).toHaveBeenCalledTimes(2);
+    expect(h.consent).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        reason: "update",
+        newPermissions: [],
+        newEmbedOrigins: [tours],
+      })
+    );
+  });
+
+  it("keeps auto-load opt-ins only for sites continuously approved for this source", async () => {
+    const id = "ext.maps";
+    const maps = "https://maps.example.com";
+    const tours = "https://maps.example.com:8443";
+    const install = async (embedOrigins: string[], url?: string) => {
+      const extension = await publish(
+        defineExtension({}),
+        {
+          id,
+          permissions: ["embed:external"],
+          embedOrigins,
+        },
+        url
+      );
+      const manager = createManager();
+      expect(await manager.loadExtension(extension)).toBe(true);
+      const key = sourcedExtensionId(extension.url, id);
+      const approved = manager.sandboxPermissions.value[key]?.autoLoadOrigins;
+      reload(key);
+      return approved;
+    };
+
+    h.consent.mockImplementationOnce(async (request) => {
+      request.onAutoLoadChange!([maps, maps, "https://unrelated.example.com"]);
+      return true;
+    });
+    expect(await install([maps, tours])).toEqual([maps]);
+    expect(await install([tours, maps])).toEqual([maps]);
+    expect(await install([tours])).toEqual([]);
+    expect(h.consent).toHaveBeenCalledOnce();
+    h.consent.mockImplementationOnce(async (request) => {
+      // An update may opt in only newly presented sites.
+      request.onAutoLoadChange!([maps, tours]);
+      return true;
+    });
+    expect(await install([maps, tours])).toEqual([maps]);
+    expect(await install([maps], "https://other.example.org/ext.js")).toEqual(
+      []
+    );
+    expect(h.consent).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["local", "profile"])(
+    "keeps website consent unchanged after a failed %s write and allows retry",
+    async (target) => {
+      const id = "ext.maps";
+      const key = sourced(id);
+      const site = "https://maps.example.org";
+      const extension = await publish(defineExtension({}), {
+        id,
+        permissions: ["embed:external"],
+        embedOrigins: [site],
+      });
+      const manager = createManager();
+      expect(await manager.loadExtension(extension)).toBe(true);
+      const before = localStorage.getItem("sb-extension-grants");
+      const failure = new Error("Storage unavailable");
+      if (target === "local") {
+        vi.spyOn(safeLocalStorage, "setItem").mockImplementationOnce(() => {
+          throw failure;
+        });
+      } else {
+        vi.spyOn(profileSync, "saveProfileConfigValue").mockRejectedValueOnce(
+          failure
+        );
+      }
+      await expect(manager.setEmbedAutoLoad(key, site, true)).rejects.toThrow(
+        failure
+      );
+      expect(manager.sandboxPermissions.value[key]?.autoLoadOrigins).toEqual(
+        []
+      );
+      expect(localStorage.getItem("sb-extension-grants")).toBe(before);
+      expect(await manager.setEmbedAutoLoad(key, site, true)).toBe(true);
+      expect(manager.sandboxPermissions.value[key]?.autoLoadOrigins).toEqual([
+        site,
+      ]);
+    }
+  );
+
+  it("changes site preferences without restarting, keeps them on optional changes, and clears them at uninstall", async () => {
+    const id = "ext.maps";
+    const key = sourced(id);
+    const maps = "https://maps.example.org";
+    const tours = "https://maps.example.org:8443";
+    const extension = await publish(defineExtension({}), {
+      id,
+      permissions: ["embed:external"],
+      optionalPermissions: ["reading:selection"],
+      embedOrigins: [maps, tours],
+    });
+    const manager = createManager();
+    expect(await manager.loadExtension(extension)).toBe(true);
+    const frame = h.frames[0]!;
+    const sites = () => manager.sandboxPermissions.value[key]?.autoLoadOrigins;
+    expect(sites()).toEqual([]);
+    expect(
+      await manager.setEmbedAutoLoad(key, "https://other.example.org", true)
+    ).toBe(false);
+    expect(await manager.setEmbedAutoLoad(key, maps, true)).toBe(true);
+    expect(await manager.setEmbedAutoLoad(key, tours, true)).toBe(true);
+    expect(await manager.setEmbedAutoLoad(key, maps, false)).toBe(true);
+    expect(sites()).toEqual([tours]);
+    expect(h.frames[0]).toBe(frame);
+    expect(
+      await manager.setOptionalPermission(key, "reading:selection", true)
+    ).toBe(true);
+    expect(sites()).toEqual([tours]);
+    reload(key);
+
+    const restored = createManager();
+    expect(await restored.loadExtension(extension)).toBe(true);
+    expect(restored.sandboxPermissions.value[key]?.autoLoadOrigins).toEqual([
+      tours,
+    ]);
+    expect(h.consent).toHaveBeenCalledOnce();
+    const pendingSave = restored.setEmbedAutoLoad(key, maps, true);
+    restored.unloadExtension(key);
+    expect(await pendingSave).toBe(false);
+    expect(restored.sandboxPermissions.value[key]).toBeUndefined();
+    expect(await restored.setEmbedAutoLoad(key, maps, true)).toBe(false);
+    await vi.waitFor(() =>
+      expect(
+        JSON.parse(localStorage.getItem("sb-extension-grants")!)[key]
+      ).toHaveProperty("revokedAtMs")
+    );
+    expect(await restored.loadExtension(extension)).toBe(true);
+    expect(restored.sandboxPermissions.value[key]?.autoLoadOrigins).toEqual([]);
+    expect(h.consent).toHaveBeenCalledTimes(2);
   });
 
   it("doesn't let another publisher's extension with the same id use an earlier grant", async () => {
@@ -627,9 +801,10 @@ describe("sandboxed extensions", () => {
       const results: unknown[] = [];
       const extension = await publish(askingOnSelect(results, []), {
         id: "ext.asks",
-        permissions: ["reading:selection"],
+        permissions: ["reading:selection", "embed:external"],
         optionalPermissions: ["reading:position"],
         network: ["api.example.com"],
+        embedOrigins: ["https://maps.example.com"],
       });
       await createManager().loadExtension(extension);
 
@@ -641,8 +816,9 @@ describe("sandboxed extensions", () => {
         expect.objectContaining({
           reason: "request",
           alreadyAllowed: {
-            permissions: ["reading:selection"],
+            permissions: ["reading:selection", "embed:external"],
             network: ["api.example.com"],
+            embedOrigins: ["https://maps.example.com"],
           },
         })
       );
@@ -1135,9 +1311,42 @@ describe("parseSandboxManifest()", () => {
         permissions: ["reading:position"],
         optionalPermissions: [],
         network: ["api.example.com"],
+        embedOrigins: [],
         integrity,
       },
     });
+  });
+
+  it("normalizes and deduplicates HTTPS embed origins without granting network access", () => {
+    const result = parseSandboxManifest({
+      integrity,
+      permissions: ["embed:external"],
+      embedOrigins: [
+        "https://Maps.example.com:443/",
+        "https://maps.example.com",
+      ],
+    });
+    expect(result.ok && result.manifest).toMatchObject({
+      embedOrigins: ["https://maps.example.com"],
+      network: [],
+    });
+  });
+
+  it.each([
+    { permissions: ["embed:external"] },
+    { permissions: ["embed:external"], network: ["maps.example.com"] },
+    {
+      optionalPermissions: ["embed:external"],
+      embedOrigins: ["https://maps.example.com"],
+    },
+    { embedOrigins: ["https://maps.example.com"] },
+    {
+      permissions: ["embed:external"],
+      embedOrigins: ["https://maps.example.com/path"],
+    },
+  ])("refuses inconsistent embed declarations %j", (meta) => {
+    const result = parseSandboxManifest({ integrity, ...meta });
+    expect(!result.ok && result.error).toContain("embedOrigins");
   });
 
   it("treats a permission listed as both required and optional as required", () => {
@@ -1171,10 +1380,22 @@ describe("extension grants", () => {
   const grant = {
     permissions: ["reading:position" as const],
     network: ["api.example.com"],
+    embedOrigins: ["https://maps.example.com"],
+    autoLoadOrigins: [],
     version: "1",
     source: "https://files.example.com/a/",
     grantedAtMs: 100,
   };
+
+  it("keeps earlier grants without inferring embed access from network hosts", () => {
+    expect(
+      parseExtensionGrants({
+        x: { ...grant, embedOrigins: undefined, autoLoadOrigins: undefined },
+      })
+    ).toEqual({
+      x: { ...grant, embedOrigins: [] },
+    });
+  });
 
   it("keeps whichever of a grant and a revocation happened last", () => {
     expect(
@@ -1191,14 +1412,19 @@ describe("extension grants", () => {
       permissions: ["reading:position" as const],
       optionalPermissions: [],
       network: [],
+      embedOrigins: grant.embedOrigins,
       integrity: "sha384-AAAA",
     };
     expect(
       missingFromGrant(grant, manifest, "https://files.example.com/a/")
-    ).toEqual({ permissions: [], network: [] });
+    ).toEqual({ permissions: [], network: [], embedOrigins: [] });
     expect(
       missingFromGrant(grant, manifest, "https://files.example.com/b/")
-    ).toEqual({ permissions: ["reading:position"], network: [] });
+    ).toEqual({
+      permissions: ["reading:position"],
+      network: [],
+      embedOrigins: grant.embedOrigins,
+    });
   });
 
   it("identifies a source by the bundle's directory", () => {

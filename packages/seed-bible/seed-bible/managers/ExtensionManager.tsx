@@ -178,6 +178,9 @@ export interface ExtensionMeta {
    */
   network?: string[];
 
+  /** Exact HTTPS origins a sandboxed extension may open with embed:external. */
+  embedOrigins?: string[];
+
   /**
    * Sandboxed extensions only, and required for them: the bundle's hash
    * (`sha384-…`, as in HTML's `integrity` attribute), so the code that runs
@@ -628,6 +631,8 @@ export interface SandboxPermissionSummary {
   /** What the user has granted (required ones included). */
   granted: SandboxPermission[];
   network: string[];
+  embedOrigins?: string[];
+  autoLoadOrigins?: string[];
   version: string | null;
   sourceHost: string;
   uploader?: SandboxUploader;
@@ -1634,18 +1639,30 @@ export function createExtensionManager(
 
   const saveExtensionGrant = async (
     id: string,
-    entry: ExtensionGrants[string]
+    entry: ExtensionGrants[string],
+    requireSave = false
   ) => {
     const grants = { ...(await readExtensionGrants()), [id]: entry };
+    const key = EXTENSION_GRANTS_STORAGE_KEY;
+    const previous = requireSave ? safeLocalStorage.getItem(key) : null;
+    const serialized = JSON.stringify(grants);
     try {
-      safeLocalStorage.setItem(
-        EXTENSION_GRANTS_STORAGE_KEY,
-        JSON.stringify(grants)
-      );
+      safeLocalStorage.setItem(key, serialized);
     } catch (err) {
+      if (requireSave) throw err;
       console.error("Failed to persist extension grants:", err);
     }
-    await saveProfileConfigValue(login, EXTENSION_GRANTS_CONFIG_KEY, grants);
+    try {
+      await saveProfileConfigValue(login, EXTENSION_GRANTS_CONFIG_KEY, grants);
+    } catch (err) {
+      // A rejected change must not become active on reload. Leave any
+      // newer write (including an uninstall) alone.
+      if (requireSave && safeLocalStorage.getItem(key) === serialized) {
+        if (previous === null) safeLocalStorage.removeItem(key);
+        else safeLocalStorage.setItem(key, previous);
+      }
+      throw err;
+    }
   };
 
   /** What each running sandboxed extension may do, for Settings. */
@@ -1658,6 +1675,7 @@ export function createExtensionManager(
       activating: boolean;
       start: () => Promise<void> | undefined;
       setGranted: (granted: SandboxPermission[]) => Promise<void>;
+      setEmbedAutoLoad: (origin: string, enabled: boolean) => Promise<boolean>;
     }
   >();
   // Each extension's `sb.storage`, kept across restarts (a Settings change)
@@ -1732,6 +1750,17 @@ export function createExtensionManager(
     return true;
   };
 
+  /** Change how future panes open without restarting the running extension. */
+  const setEmbedAutoLoad = async (
+    id: string,
+    origin: string,
+    enabled: boolean
+  ): Promise<boolean> => {
+    const running = sandboxedExtensions.get(id);
+    if (!running || running.activating) return false;
+    return running.setEmbedAutoLoad(origin, enabled);
+  };
+
   // One consent dialog at a time, in the order they were asked for.
   let consentQueue: Promise<unknown> = Promise.resolve();
   /**
@@ -1803,7 +1832,7 @@ export function createExtensionManager(
     const registryRelease = !!registryPin;
     const extensionId = uploaded.meta.id;
     const prior = sandboxedExtensions.get(extensionId);
-    const priorAccess = sandboxPermissionsSignal.peek()[extensionId]?.granted;
+    const priorAccess = sandboxPermissionsSignal.peek()[extensionId];
     const fail = (reason: unknown) => {
       console.error(`Failed to install extension '${extensionId}':`, reason);
       refreshExtensionsSignal();
@@ -1879,18 +1908,38 @@ export function createExtensionManager(
       ...manifest.permissions,
       ...keptOptional,
     ];
+    // An embed grant alone never implies permission to contact a site on open.
+    // Carry forward only opt-ins the same source still has access to.
+    let autoLoadOrigins = manifest.embedOrigins.filter(
+      (origin) =>
+        previous?.source === source &&
+        previous.permissions.includes("embed:external") &&
+        previous.embedOrigins.includes(origin) &&
+        previous.autoLoadOrigins.includes(origin)
+    );
     const needsConsent =
       !previous ||
       previous.source !== source ||
       missing.permissions.length > 0 ||
-      missing.network.length > 0;
+      missing.network.length > 0 ||
+      missing.embedOrigins.length > 0;
     if (needsConsent) {
+      let selected: string[] = [];
       const agreed = await askConsent({
         reason: previous?.source === source ? "update" : "install",
         permissions: manifest.permissions,
         network: manifest.network,
+        embedOrigins: manifest.embedOrigins,
         newPermissions: missing.permissions,
         newNetwork: missing.network,
+        newEmbedOrigins: missing.embedOrigins,
+        onAutoLoadChange: missing.embedOrigins.length
+          ? (origins) => {
+              selected = missing.embedOrigins.filter((origin) =>
+                origins.includes(origin)
+              );
+            }
+          : undefined,
         optionalPermissions: manifest.optionalPermissions.filter(
           (p) => !keptOptional.includes(p)
         ),
@@ -1903,13 +1952,17 @@ export function createExtensionManager(
         refreshExtensionsSignal();
         return false;
       }
+      autoLoadOrigins = [...autoLoadOrigins, ...selected];
     }
     if (
       (registryRelease
         ? !registryInstaller.canActivate(extensionId)
         : registryInstaller.protectsSource(extensionId)) ||
       sandboxedExtensions.get(extensionId) !== prior ||
-      sandboxPermissionsSignal.peek()[extensionId]?.granted !== priorAccess
+      sandboxPermissionsSignal.peek()[extensionId]?.granted !==
+        priorAccess?.granted ||
+      sandboxPermissionsSignal.peek()[extensionId]?.autoLoadOrigins !==
+        priorAccess?.autoLoadOrigins
     ) {
       // Respect removals and permission changes made while waiting for consent.
       return false;
@@ -1929,7 +1982,11 @@ export function createExtensionManager(
         newPermissions: permissions,
         newNetwork: [],
         optionalPermissions: [],
-        alreadyAllowed: { permissions: granted, network: manifest.network },
+        alreadyAllowed: {
+          permissions: granted,
+          network: manifest.network,
+          embedOrigins: manifest.embedOrigins,
+        },
       });
       // Uninstalled while the dialog was open: nothing left to grant to.
       if (
@@ -1939,21 +1996,34 @@ export function createExtensionManager(
       ) {
         return false;
       }
-      granted = [...new Set([...granted, ...permissions])];
-      await saveGranted();
-      return true;
+      return saveGranted([...new Set([...granted, ...permissions])]);
     };
 
-    const saveGranted = async () => {
+    const saveGranted = async (
+      nextGranted: SandboxPermission[],
+      nextAutoLoad = autoLoadOrigins
+    ) => {
       const current = activeGrant((await readExtensionGrants())[extensionId]);
-      await saveExtensionGrant(extensionId, {
-        permissions: granted,
-        network: current?.network ?? manifest.network,
-        version: current?.version ?? manifest.version,
-        source: current?.source ?? source,
-        grantedAtMs: Date.now(),
-      });
+      // A settings write may overlap an uninstall or release replacement.
+      if (sandboxedExtensions.get(extensionId) !== running) return false;
+      await saveExtensionGrant(
+        extensionId,
+        {
+          permissions: nextGranted,
+          network: current?.network ?? manifest.network,
+          embedOrigins: current?.embedOrigins ?? manifest.embedOrigins,
+          autoLoadOrigins: nextAutoLoad,
+          version: current?.version ?? manifest.version,
+          source: current?.source ?? source,
+          grantedAtMs: Date.now(),
+        },
+        true
+      );
+      if (sandboxedExtensions.get(extensionId) !== running) return false;
+      granted = nextGranted;
+      autoLoadOrigins = nextAutoLoad;
       publishPermissions();
+      return true;
     };
 
     const publishPermissions = () => {
@@ -1964,6 +2034,8 @@ export function createExtensionManager(
           optional: manifest.optionalPermissions,
           granted,
           network: manifest.network,
+          embedOrigins: manifest.embedOrigins,
+          autoLoadOrigins,
           version: manifest.version,
           sourceHost,
           uploader,
@@ -1997,6 +2069,9 @@ export function createExtensionManager(
             optional: manifest.optionalPermissions,
             requestPermissions,
             network: manifest.network,
+            embedOrigins: manifest.embedOrigins,
+            isEmbedAutoLoadAllowed: (origin: string) =>
+              autoLoadOrigins.includes(origin),
             code,
             context,
             connector: options.sandboxFrameConnector,
@@ -2030,9 +2105,19 @@ export function createExtensionManager(
     const running = {
       activating: registryRelease,
       start,
+      setEmbedAutoLoad: async (origin: string, enabled: boolean) => {
+        if (
+          !manifest.embedOrigins.includes(origin) ||
+          autoLoadOrigins.includes(origin) === enabled
+        )
+          return false;
+        const next = enabled
+          ? [...autoLoadOrigins, origin]
+          : autoLoadOrigins.filter((site) => site !== origin);
+        return saveGranted(granted, next);
+      },
       setGranted: async (next: SandboxPermission[]) => {
-        granted = next;
-        await saveGranted();
+        if (!(await saveGranted(next))) return;
         // Restarted, so every frame starts over with exactly the new set.
         unregisterExtension(extensionId);
         start();
@@ -2075,6 +2160,7 @@ export function createExtensionManager(
     // to a later release, even if the publisher reused a version number.
     if (
       needsConsent ||
+      previous?.embedOrigins.length !== manifest.embedOrigins.length ||
       (registryRelease &&
         (previous?.version !== manifest.version ||
           previous.permissions.length !== granted.length ||
@@ -2083,6 +2169,8 @@ export function createExtensionManager(
       await saveExtensionGrant(extensionId, {
         permissions: granted,
         network: manifest.network,
+        embedOrigins: manifest.embedOrigins,
+        autoLoadOrigins,
         version: manifest.version,
         source,
         grantedAtMs: Date.now(),
@@ -2955,6 +3043,7 @@ export function createExtensionManager(
       Record<string, SandboxPermissionSummary>
     >,
     setOptionalPermission,
+    setEmbedAutoLoad,
     describeUploader,
     settingsPanels: settingsPanelsSignal as ReadonlySignal<
       Record<string, ExtensionSettingsPanelRenderer>

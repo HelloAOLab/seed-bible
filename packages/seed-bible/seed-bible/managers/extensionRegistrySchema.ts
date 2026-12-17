@@ -160,6 +160,7 @@ const manifest = z
     permissions: z.array(text).optional(),
     optionalPermissions: z.array(text).optional(),
     network: z.array(text).optional(),
+    embedOrigins: z.array(text).optional(),
     dependencies: z.array(text).optional(),
     autoinstall: z.literal(false).optional(),
     settings: z.record(text, setting).optional(),

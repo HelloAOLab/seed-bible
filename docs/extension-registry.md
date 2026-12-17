@@ -60,6 +60,10 @@ in the publisher and reader. A release contains `schemaVersion`, `id`, `publishe
 `extension` and `releaseId`. Compute `releaseId` with `registryReleaseId`, the lowercase
 SHA-256 of stable-key JSON of the other four fields. This covers the original
 publisher URL and all manifest metadata, including permissions and bundle integrity.
+For external websites, the digest includes `embed:external` and the original
+`embedOrigins` array. Compare normalized origins for consent and review, but
+never rewrite the stored manifest. Leave the field absent on older releases
+so that their IDs stay valid. The bundle digest changes only when its bytes do.
 Do not hash the formatted JSON file. The original URL determines identity and
 consent provenance. Only the registry copy supplies executable store code.
 
