@@ -13,6 +13,8 @@ import type {
 import type { ModalManager } from "../../managers/ModalManager";
 import type { LoginManager } from "../../managers/LoginManager";
 import type { FriendsManager } from "../../managers/FriendsManager";
+import type { BibleDataManager } from "../../managers/BibleDataManager";
+import { useTranslationShortName } from "../useTranslationShortName";
 import {
   annotationVerseNumbers,
   annotationListHasOtherAuthors,
@@ -70,13 +72,14 @@ const HIGHLIGHT_DURATION_MS = 2000;
  * whichever open tab currently has that chapter loaded, then any open tab's
  * translation book list. The book list matters while a new note follows the
  * reader to another chapter: the loaded chapter lags a download behind, and
- * without it the raw book id flashes up in the meantime. Falls back to the
- * raw book id when neither knows the book.
+ * without it the raw book id flashes up in the meantime. Null when neither
+ * knows the book.
  */
-export function annotationBookName(
-  annotation: Pick<Annotation, "bookId" | "chapterNumber">,
+export function findAnnotationBookName(
+  annotation: Pick<Annotation, "bookId" | "chapterNumber"> &
+    Partial<Pick<Annotation, "translationId">>,
   tabs: TabsManager
-): string {
+): string | null {
   const chapter = findAnnotationChapterData(annotation, tabs);
   if (chapter) {
     return chapter.book.name ?? chapter.book.commonName;
@@ -88,16 +91,31 @@ export function annotationBookName(
       )
     )
     .find((b) => b !== undefined);
-  return catalogBook?.name ?? catalogBook?.commonName ?? annotation.bookId;
+  return catalogBook?.name ?? catalogBook?.commonName ?? null;
 }
 
-/** Formats an annotation's book/chapter/verse targeting, e.g. "Genesis 3:3-5,7". */
-export function annotationLocationLabel(
-  annotation: Annotation,
+/**
+ * {@link findAnnotationBookName}, falling back to the raw book id when no open
+ * tab knows the book.
+ */
+export function annotationBookName(
+  annotation: Pick<Annotation, "bookId" | "chapterNumber"> &
+    Partial<Pick<Annotation, "translationId">>,
   tabs: TabsManager
 ): string {
-  const book = annotationBookName(annotation, tabs);
-  const base = `${book} ${annotation.chapterNumber}`;
+  return findAnnotationBookName(annotation, tabs) ?? annotation.bookId;
+}
+
+/**
+ * Formats an annotation's book/chapter/verse targeting, e.g. "Genesis 3:3-5,7".
+ * `bookName` overrides the name looked up from the open tabs.
+ */
+export function annotationLocationLabel(
+  annotation: Annotation,
+  tabs: TabsManager,
+  bookName: string = annotationBookName(annotation, tabs)
+): string {
+  const base = `${bookName} ${annotation.chapterNumber}`;
   const verseNumbers = annotationVerseNumbers(annotation);
   if (verseNumbers.length === 0) {
     return base;
@@ -227,8 +245,11 @@ export function AnnotationCommentMeta(props: {
   t: ReturnType<typeof useI18n>["t"];
   language: string;
   otherPeoplePresent?: boolean;
+  /** The short name of the translation the note was written in, if it says. */
+  translation?: string | null;
 }) {
-  const { annotation, login, language, otherPeoplePresent } = props;
+  const { annotation, login, language, otherPeoplePresent, translation } =
+    props;
   if (annotation.data.type !== "comment") {
     return null;
   }
@@ -251,6 +272,11 @@ export function AnnotationCommentMeta(props: {
           )}
         </span>
       ) : null}
+      {translation ? (
+        <span className="sb-annotation-comment-translation">
+          | {translation}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -264,6 +290,7 @@ function AnnotationItem(props: {
   modals: ModalManager;
   toast: SeedBibleState["app"]["toast"];
   login: LoginManager;
+  bibleData: BibleDataManager;
   /** Runs when the note itself is clicked. Omitted where a click does nothing. */
   onSelect?: (annotation: Annotation) => void;
   onReferenceClick?: (ref: VerseRef) => void;
@@ -282,6 +309,7 @@ function AnnotationItem(props: {
     modals,
     toast,
     login,
+    bibleData,
     onSelect,
     onReferenceClick,
     otherPeoplePresent,
@@ -291,6 +319,10 @@ function AnnotationItem(props: {
     repliedTo,
   } = props;
   const { t, language } = useI18n();
+  const translation = useTranslationShortName(
+    bibleData,
+    annotation.translationId
+  );
 
   const replyAuthorIds = [
     ...new Set(
@@ -319,6 +351,7 @@ function AnnotationItem(props: {
           t={t}
           language={language}
           otherPeoplePresent={otherPeoplePresent}
+          translation={translation}
         />
         <div className="sb-annotation-item-footer">
           <button
@@ -583,6 +616,7 @@ export function AnnotationThread(props: {
   modals: ModalManager;
   toast: SeedBibleState["app"]["toast"];
   login: LoginManager;
+  bibleData: BibleDataManager;
   /** Runs when a note in the thread is clicked. Omitted where a click does nothing. */
   onSelect?: (annotation: Annotation) => void;
   onReferenceClick?: (ref: VerseRef) => void;
@@ -597,6 +631,7 @@ export function AnnotationThread(props: {
     modals,
     toast,
     login,
+    bibleData,
     onSelect,
     onReferenceClick,
     otherPeoplePresent,
@@ -643,6 +678,7 @@ export function AnnotationThread(props: {
         modals={modals}
         toast={toast}
         login={login}
+        bibleData={bibleData}
         onSelect={onSelect}
         onReferenceClick={onReferenceClick}
         otherPeoplePresent={otherPeoplePresent}
@@ -662,6 +698,7 @@ export function AnnotationThread(props: {
                   modals={modals}
                   toast={toast}
                   login={login}
+                  bibleData={bibleData}
                   onSelect={onSelect}
                   onReferenceClick={onReferenceClick}
                   otherPeoplePresent={otherPeoplePresent}
@@ -690,6 +727,7 @@ function AnnotationGroupSection(props: {
   modals: ModalManager;
   toast: SeedBibleState["app"]["toast"];
   login: LoginManager;
+  bibleData: BibleDataManager;
   tabs: TabsManager;
   panes: PanesManager;
   onReferenceClick?: (ref: VerseRef) => void;
@@ -698,6 +736,8 @@ function AnnotationGroupSection(props: {
    * number (see `AnnotationsSection`'s `scrollToVerse` effect) — briefly
    * flashes a highlight so the reader can find the note it jumped to. */
   highlighted?: boolean;
+  /** Runs when a note is clicked, as the reader jumps to its verse. */
+  onNoteOpened?: () => void;
 }) {
   const {
     id,
@@ -707,11 +747,13 @@ function AnnotationGroupSection(props: {
     modals,
     toast,
     login,
+    bibleData,
     tabs,
     panes,
     onReferenceClick,
     otherPeoplePresent,
     highlighted,
+    onNoteOpened,
   } = props;
   const { t } = useI18n();
   const expanded = useSignal(true);
@@ -736,6 +778,7 @@ function AnnotationGroupSection(props: {
     }
 
     panes.closeFullscreenPanes();
+    onNoteOpened?.();
     // `translationId` is optional on the item; fall back to the tab's current
     // translation. `.peek()` avoids re-navigating when the tab changes it.
     await tab.readingState.selectTranslationAndChapter(
@@ -799,6 +842,7 @@ function AnnotationGroupSection(props: {
                 modals={modals}
                 toast={toast}
                 login={login}
+                bibleData={bibleData}
                 onSelect={(annotation) => void selectAnnotation(annotation)}
                 onReferenceClick={onReferenceClick}
                 otherPeoplePresent={otherPeoplePresent}
@@ -818,11 +862,17 @@ export function AnnotationsSection(props: {
   modals: ModalManager;
   toast: SeedBibleState["app"]["toast"];
   login: LoginManager;
+  bibleData: BibleDataManager;
   friends: FriendsManager;
   tabs: TabsManager;
   discover: DiscoverManager;
   panes: PanesManager;
   onReferenceClick?: (ref: VerseRef) => void;
+  /**
+   * Runs when a note is clicked, as the reader jumps to its verse. The
+   * Discover popup closes on it, so the highlighted verse can be seen.
+   */
+  onNoteOpened?: () => void;
 }) {
   const {
     tab,
@@ -830,11 +880,13 @@ export function AnnotationsSection(props: {
     modals,
     toast,
     login,
+    bibleData,
     friends,
     tabs,
     discover,
     panes,
     onReferenceClick,
+    onNoteOpened,
   } = props;
   const { t } = useI18n();
   const title = t("notes", { defaultValue: "Notes" });
@@ -1042,11 +1094,13 @@ export function AnnotationsSection(props: {
               modals={modals}
               toast={toast}
               login={login}
+              bibleData={bibleData}
               tabs={tabs}
               panes={panes}
               onReferenceClick={onReferenceClick}
               otherPeoplePresent={otherPeoplePresent}
               highlighted={groupKey === highlightedGroupKey.value}
+              onNoteOpened={onNoteOpened}
             />
           );
         })

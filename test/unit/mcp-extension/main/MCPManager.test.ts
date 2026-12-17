@@ -96,6 +96,7 @@ function createTestLogin(userId: string | null): Mocked<LoginManager> {
     requestLoginByEmail: vi
       .fn()
       .mockResolvedValue({ success: true, requestId: "req-1" }),
+    adoptSession: vi.fn().mockResolvedValue(null),
     submitLoginCode: vi.fn().mockResolvedValue({
       success: true,
       userInfo: { id: userId ?? "user-1", email: "test@example.com" },

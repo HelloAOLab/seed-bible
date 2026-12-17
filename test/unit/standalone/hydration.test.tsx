@@ -5,11 +5,16 @@ import { Main } from "@packages/seed-bible/seed-bible/app/main";
 import {
   DEFAULT_APP_CONFIG,
   readInjectedConfig,
+  type AppConfig,
 } from "@packages/seed-bible/seed-bible/app/appConfig";
 import { readInjectedApiResponseSnapshot } from "@packages/seed-bible/seed-bible/app/apiResponseSeed";
 import { readInjectedCustomizationSeed } from "@packages/seed-bible/seed-bible/app/customizationSeed";
+import { readTrustedShowcaseSeed } from "@packages/seed-bible/seed-bible/app/showcaseSeed";
 import { formatV1SessionKey } from "@casual-simulation/aux-common";
-import { createSeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
+import {
+  createSeedBibleState,
+  type SeedBibleState,
+} from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from "@packages/seed-bible/seed-bible/managers/SidebarManager";
 import {
   decideHydration,
@@ -52,6 +57,35 @@ vi.mock(
   }
 );
 
+/**
+ * Every app a test hydrated, so it can be taken down after the test. Left
+ * running, its timers and loads go on after the file ends, and a redraw they
+ * set off once the environment is torn down throws "document is not
+ * defined", which fails the whole run.
+ */
+const hydratedApps: { container: Element; state: SeedBibleState }[] = [];
+
+function hydrateApp(
+  state: SeedBibleState,
+  config: AppConfig,
+  container: Element
+) {
+  hydratedApps.push({ container, state });
+  hydrate(<Main initialState={state} config={config} />, container);
+}
+
+/**
+ * Unmounts each hydrated app and stops its state's background work. Called
+ * first in each `afterEach`, while the test's stubs are still in place, so
+ * nothing an app does on its way out reaches the real `fetch` or storage.
+ */
+function unmountHydratedApps() {
+  for (const { container, state } of hydratedApps.splice(0)) {
+    render(null, container);
+    state.dispose();
+  }
+}
+
 const TEMPLATE = [
   "<!doctype html><html><head>",
   '<style id="sb-theme-styles"><!-- THEME_STYLE_TAG --></style>',
@@ -60,6 +94,7 @@ const TEMPLATE = [
   '</head><body><script type="application/json" id="app-config"><!-- CONFIG_JSON --></script>',
   '<script type="application/json" id="app-seed-data"><!-- SEED_JSON --></script>',
   '<script type="application/json" id="app-customization-seed"><!-- CUSTOMIZATION_JSON --></script>',
+  '<script type="application/json" id="app-showcase-seed"><!-- SHOWCASE_JSON --></script>',
   '<div id="app"><!-- APP_HTML --></div></body></html>',
 ].join("");
 
@@ -144,6 +179,7 @@ describe("client hydration", () => {
   });
 
   afterEach(() => {
+    unmountHydratedApps();
     globalThis.fetch = originalFetch;
     localStorage.clear();
     vi.unstubAllGlobals();
@@ -242,7 +278,7 @@ describe("client hydration", () => {
     });
     expect(decision).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(state, config, container);
 
     // Preact does not warn on a hydration mismatch — it silently patches the
     // DOM to match what it thinks it should render. This is the actual
@@ -316,7 +352,7 @@ describe("client hydration", () => {
       })
     ).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(state, config, container);
 
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
       normalizeKnownSsrClientDivergences(beforeHtml)
@@ -340,15 +376,13 @@ describe("client hydration", () => {
     expect(isInert(".sb-reader-toolbar-button")).toBe(false);
 
     const { config, state } = await createClientState();
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(state, config, container);
 
     act(() => {
       state.today.close();
     });
 
     expect(isInert(".sb-main-content")).toBe(false);
-
-    render(null, container);
   });
 
   // A link to the terms has the server draw them open, so the policy text is
@@ -372,14 +406,12 @@ describe("client hydration", () => {
       })
     ).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(state, config, container);
 
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
       normalizeKnownSsrClientDivergences(beforeHtml)
     );
-
-    render(null, container);
   });
 
   it("hydrates cleanly when the visitor already has this chapter's tab saved", async () => {
@@ -405,7 +437,7 @@ describe("client hydration", () => {
       })
     ).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(state, config, container);
 
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
       normalizeKnownSsrClientDivergences(beforeHtml)
@@ -438,7 +470,7 @@ describe("client hydration", () => {
     expect(state.tabs.tabs.value).toHaveLength(1);
     expect(countTabRows(container)).toBe(1);
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(state, config, container);
 
     // The DOM the server sent is still exactly the DOM we have.
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
@@ -548,7 +580,7 @@ describe("client hydration", () => {
     );
 
     await act(async () => {
-      hydrate(<Main initialState={state} config={config} />, container);
+      hydrateApp(state, config, container);
     });
 
     const pictures = Array.from(
@@ -560,6 +592,65 @@ describe("client hydration", () => {
         "sb-tab-user-icon-has-image"
       );
     }
+  });
+
+  // A returning reader's highlights can come out of the device's copy while
+  // startup waits for the chapter, so they're loaded by the time the page is
+  // hydrated. The server drew the verses without them, and hydration doesn't
+  // add attributes the server's HTML lacks, so the highlight never showed.
+  it("paints a highlight that loaded before hydration", async () => {
+    const { container } = await installSsrDocument();
+    const ssrFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url === "https://auth.seedbible.org/api/v3/callProcedure") {
+        const body = JSON.parse(String(init?.body)) as {
+          procedure: string;
+          input: { address?: string };
+        };
+        const isHighlightsRead =
+          body.procedure === "getData" &&
+          body.input.address === "highlights:AAB/GEN/1";
+        return new Response(
+          JSON.stringify(
+            isHighlightsRead
+              ? {
+                  success: true,
+                  data: { highlights: [{ colorId: "color-5", verse: 1 }] },
+                }
+              : {
+                  success: false,
+                  errorCode: "data_not_found",
+                  errorMessage: "Not found",
+                }
+          ),
+          { headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return ssrFetch(url, init);
+    }) as typeof globalThis.fetch;
+    localStorage.setItem(
+      "sessionKey",
+      formatV1SessionKey("user-1", "session-1", "secret-1", Date.now() + 864e5)
+    );
+
+    const { config, state } = await createClientState();
+    const chapterHighlights = state.highlights.getChapterHighlights(
+      "AAB",
+      "GEN",
+      1
+    );
+    await waitForCondition(() => chapterHighlights.value.highlights.length > 0);
+
+    await act(async () => {
+      hydrateApp(state, config, container);
+    });
+
+    await waitForCondition(
+      () =>
+        container.querySelector(
+          '[data-highlight-fill] [data-verse-number="1"]'
+        ) !== null
+    );
   });
 
   it("hydrates a load of / even though startup rewrites the address bar to the reading path", async () => {
@@ -580,7 +671,7 @@ describe("client hydration", () => {
       })
     ).toEqual({ hydrate: true });
 
-    hydrate(<Main initialState={state} config={config} />, container);
+    hydrateApp(state, config, container);
     expect(normalizeKnownSsrClientDivergences(container.innerHTML)).toBe(
       normalizeKnownSsrClientDivergences(beforeHtml)
     );
@@ -854,7 +945,7 @@ describe("client hydration", () => {
       const { config, state } = await createClientState();
 
       await act(async () => {
-        hydrate(<Main initialState={state} config={config} />, container);
+        hydrateApp(state, config, container);
       });
 
       const expected = `--sb-background: ${expectedTheme.variables.background};`;
@@ -917,6 +1008,7 @@ describe("client hydration with a shared customization link", () => {
     resetSeedBibleIconIntroForTests();
   });
   afterEach(() => {
+    unmountHydratedApps();
     globalThis.fetch = originalFetch;
     localStorage.clear();
     vi.unstubAllGlobals();
@@ -961,13 +1053,122 @@ describe("client hydration with a shared customization link", () => {
     ]);
 
     await act(async () => {
-      hydrate(<Main initialState={state} config={config} />, container);
+      hydrateApp(state, config, container);
     });
 
     const inTreeCss = Array.from(container.querySelectorAll("style"))
       .map((style) => style.innerHTML)
       .find((css) => css.includes("--sb-primary-color"));
     expect(inTreeCss).toContain(`--sb-primary-color: ${DARK_VARIANT_COLOR};`);
+  });
+});
+
+describe("client hydration with a showcase link", () => {
+  const CALL_PROCEDURE_URL = "https://auth.seedbible.org/api/v3/callProcedure";
+  const SHOWCASE_URL = "https://import.test/showcases/tok_123";
+  const path = `${PATH}&customization=owner.customization_grace&showcase=tok_123`;
+  const brandingResponse = () =>
+    Response.json({
+      success: true,
+      data: {
+        id: "customization_grace",
+        name: "Grace Fellowship",
+        studioId: "owner",
+        variants: [
+          {
+            id: "variant_light",
+            name: "Light",
+            themes: { primaryColor: "#aa1111" },
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        defaultVariantId: "variant_light",
+        logoUrl: null,
+        sample: {
+          preparedFor: "Grace Fellowship Church",
+          domain: "gracefellowship.org",
+          createdBy: "craig",
+          createdAt: 1,
+        },
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    });
+  const showcaseResponse = () =>
+    Response.json({
+      token: "tok_123",
+      studioId: "owner",
+      brandingId: "customization_grace",
+      preparedFor: "Grace Fellowship Church",
+      note: "Pastor Dan, we built this from your sermons on John.",
+      contact: { name: "Craig", email: null, userId: null },
+      passage: null,
+      playlist: null,
+      claimed: false,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+  let originalFetch: typeof globalThis.fetch;
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    resetSeedBibleIconIntroForTests();
+    vi.stubEnv("VITE_CONTENT_IMPORT_URL", "https://import.test");
+  });
+  afterEach(() => {
+    unmountHydratedApps();
+    globalThis.fetch = originalFetch;
+    localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  // The page arrives with the showcase drawn and its record beside it, so
+  // the browser wakes the same page up instead of showing a spinner while
+  // it reads the showcase again.
+  it("hydrates the server's showcase without reading it again", async () => {
+    const html = await renderSsrDocument(path, {
+      [CALL_PROCEDURE_URL]: brandingResponse(),
+      [SHOWCASE_URL]: showcaseResponse(),
+    });
+    document.open();
+    document.write(html);
+    document.close();
+    jsdom.reconfigure({ url: `http://ssr.local${path}` });
+    const container = document.getElementById("app")!;
+    const beforeHtml = container.innerHTML;
+    expect(beforeHtml).toContain(
+      "Pastor Dan, we built this from your sermons on John."
+    );
+
+    const requested: string[] = [];
+    const serverFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      requested.push(String(input));
+      return serverFetch(input, init);
+    }) as typeof globalThis.fetch;
+
+    const config = readInjectedConfig();
+    const state = createSeedBibleState({
+      config,
+      apiResponseSnapshot: readInjectedApiResponseSnapshot(),
+      initialCustomizationSeed: readInjectedCustomizationSeed(),
+      initialShowcaseSeed: readTrustedShowcaseSeed(config, __GIT_COMMIT__),
+    });
+    expect(state.showcase?.status.value).toBe("ready");
+    await state.i18n.ready;
+
+    await act(async () => {
+      hydrateApp(state, config, container);
+    });
+
+    const withoutSuspenseMarkers = (markup: string) =>
+      markup.replace(/<!--\/?\$s-->/g, "");
+    expect(withoutSuspenseMarkers(container.innerHTML)).toBe(
+      withoutSuspenseMarkers(beforeHtml)
+    );
+    expect(requested).not.toContain(SHOWCASE_URL);
   });
 });
 

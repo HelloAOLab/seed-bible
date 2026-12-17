@@ -68,7 +68,7 @@ function createMockPlaylists(
       isMobile: signal(isMobile),
       goBackFromPlayingView,
       openQueueItem,
-      getPlaylistUrl: (playlist: Playlist) =>
+      getPlaylistShareUrl: (playlist: Playlist) =>
         `https://example.com/${playlist.recordName}.${playlist.id}`,
     } as unknown as PlaylistManager,
     goBackFromPlayingView,

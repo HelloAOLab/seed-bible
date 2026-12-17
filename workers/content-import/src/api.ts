@@ -3,6 +3,7 @@ import {
   publishRequestSchema,
   startImportRequestSchema,
   type ImportItemInput,
+  type StudioImporter,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/importApi";
 import { normalizeContentUrl } from "../../../packages/seed-bible/seed-bible/managers/customContent/normalizeUrl";
 import { isPlaylistId } from "../../../packages/seed-bible/seed-bible/managers/customContent/youtubePlaylist";
@@ -32,11 +33,26 @@ import { startLinks } from "./queue";
 import { getSiteImport, pickSitePages, startSiteImport } from "./siteImports";
 import { deleteCandidates } from "./siteJobs";
 import {
-  encryptSessionKey,
-  sessionKeyFingerprint,
-  sessionKeyUserId,
-} from "./sessionKeys";
+  importCredential,
+  restoreStudioImporter,
+  studioImporterStatus,
+} from "./serviceAccounts";
+import { sessionKeyFingerprint, sessionKeyUserId } from "./sessionKeys";
 import { lookUpPlaylist } from "./youtube";
+import {
+  completeSampleClaim,
+  forgetSample,
+  registerSample,
+  startSampleClaim,
+} from "./samples";
+import {
+  createShowcase,
+  getShowcase,
+  getStudioShowcase,
+  removeShowcase,
+  updateShowcase,
+} from "./showcases";
+import { routeFeeds } from "./feeds/feeds";
 
 /** How long a checked session key is trusted before asking CasualOS again. */
 const AUTH_CACHE_MS = 60 * 1000;
@@ -56,7 +72,7 @@ function corsHeaders(origin: string | null): Record<string, string> {
   return origin
     ? {
         "Access-Control-Allow-Origin": origin,
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
         "Access-Control-Allow-Headers": "Authorization, Content-Type",
         "Access-Control-Max-Age": "86400",
         Vary: "Origin",
@@ -179,6 +195,13 @@ async function startImport(
     );
   }
 
+  const credential = await importCredential(
+    env,
+    deps,
+    caller,
+    contentRecordName,
+    parsed.data.studioId
+  );
   const jobId = `import_${crypto.randomUUID()}`;
   try {
     await createJob(
@@ -187,10 +210,8 @@ async function startImport(
         id: jobId,
         user_id: caller.userId,
         content_record_name: contentRecordName,
-        session_key_enc: await encryptSessionKey(
-          caller.sessionKey,
-          env.SESSION_KEY_SECRET
-        ),
+        session_key_enc: credential.sessionKeyEnc,
+        studio_id: credential.studioId,
         default_author: defaultAuthor,
         total: items.length,
         skipped,
@@ -234,6 +255,37 @@ async function route(
 ): Promise<{ body: unknown; status: number }> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "");
+
+  // Claiming a sample is done signed out: the claim signs the person in.
+  if (request.method === "POST" && path === "/samples/claims") {
+    return { body: await startSampleClaim(request, env, deps), status: 201 };
+  }
+  const claimMatch = path.match(/^\/samples\/claims\/([^/]+)\/complete$/);
+  if (request.method === "POST" && claimMatch) {
+    return {
+      body: await completeSampleClaim(
+        request,
+        env,
+        deps,
+        decodeURIComponent(claimMatch[1]!)
+      ),
+      status: 200,
+    };
+  }
+
+  // A showcase is seen, and its sample turned down, signed out: its link
+  // goes to a ministry that has no account.
+  const showcaseMatch = path.match(/^\/showcases\/([^/]+)(\/remove)?$/);
+  if (showcaseMatch) {
+    const token = decodeURIComponent(showcaseMatch[1]!);
+    if (request.method === "GET" && !showcaseMatch[2]) {
+      return { body: await getShowcase(env, token), status: 200 };
+    }
+    if (request.method === "POST" && showcaseMatch[2]) {
+      return { body: await removeShowcase(env, deps, token), status: 200 };
+    }
+  }
+
   const caller = await authenticate(request, env, deps);
   const now = deps.now();
 
@@ -306,9 +358,12 @@ async function route(
         "running",
         now,
         {
-          sessionKeyEnc: await encryptSessionKey(
-            caller.sessionKey,
-            env.SESSION_KEY_SECRET
+          credential: await importCredential(
+            env,
+            deps,
+            caller,
+            job.content_record_name,
+            job.studio_id
           ),
         }
       );
@@ -347,6 +402,88 @@ async function route(
     return { body: await lookUpPlaylist(env, deps, id), status: 200 };
   }
 
+  const importerMatch = path.match(/^\/studios\/([^/]+)\/importer$/);
+  if (importerMatch) {
+    const studioId = decodeURIComponent(importerMatch[1]!);
+    if (request.method === "POST") {
+      const restored = await restoreStudioImporter(env, deps, caller, studioId);
+      if (restored === "not_admin") {
+        throw new HttpError(
+          403,
+          "not_authorized",
+          "Only a Manager of this team can add the importer."
+        );
+      }
+      if (restored === "not_configured") {
+        throw new HttpError(
+          409,
+          "importer_not_configured",
+          "This import service isn't set up with a service key."
+        );
+      }
+      if (restored === "failed") {
+        throw new HttpError(
+          502,
+          "importer_not_restored",
+          "The importer couldn't be added to this team. Please try again."
+        );
+      }
+    }
+    const status = await studioImporterStatus(env, deps, caller, studioId);
+    if (status === null) {
+      throw new HttpError(403, "not_authorized");
+    }
+    return {
+      body: { status } satisfies StudioImporter,
+      status: 200,
+    };
+  }
+
+  if (request.method === "POST" && path === "/samples") {
+    return {
+      body: await registerSample(request, env, deps, caller),
+      status: 201,
+    };
+  }
+  const studioShowcaseMatch = path.match(/^\/samples\/([^/]+)\/showcase$/);
+  if (studioShowcaseMatch) {
+    const studioId = decodeURIComponent(studioShowcaseMatch[1]!);
+    if (request.method === "GET") {
+      return {
+        body: await getStudioShowcase(env, caller, studioId),
+        status: 200,
+      };
+    }
+    if (request.method === "POST") {
+      return {
+        body: await createShowcase(request, env, deps, caller, studioId),
+        status: 201,
+      };
+    }
+    if (request.method === "PATCH") {
+      return {
+        body: await updateShowcase(request, env, deps, caller, studioId),
+        status: 200,
+      };
+    }
+  }
+  const sampleMatch = path.match(/^\/samples\/([^/]+)$/);
+  if (request.method === "DELETE" && sampleMatch) {
+    return {
+      body: await forgetSample(
+        env,
+        caller,
+        decodeURIComponent(sampleMatch[1]!)
+      ),
+      status: 200,
+    };
+  }
+
+  const feedRoute = await routeFeeds(request, env, deps, caller, url, path);
+  if (feedRoute) {
+    return feedRoute;
+  }
+
   if (request.method === "POST" && path === "/publish") {
     const parsed = publishRequestSchema.safeParse(await readBody(request));
     if (!parsed.success) {
@@ -370,7 +507,10 @@ async function route(
   throw new HttpError(404, "not_found");
 }
 
-/** The worker's HTTP API. Every route acts as the caller, checked with CasualOS first. */
+/**
+ * The worker's HTTP API. Every route acts as the caller, checked with
+ * CasualOS first, except claiming a sample, which signs the claimer in.
+ */
 export async function handleRequest(
   request: Request,
   env: Env,

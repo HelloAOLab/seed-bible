@@ -1,9 +1,9 @@
-// @vitest-environment node
 import {
   PLAYLIST_CACHE_MS,
   clearPlaylistCache,
 } from "../../../workers/content-import/src/youtube";
 import { handleRequest } from "../../../workers/content-import/src/api";
+import { LibraryWriter } from "../../../workers/content-import/src/libraryWriter";
 import { runCleanup } from "../../../workers/content-import/src/cleanup";
 import {
   LEASE_MS,
@@ -14,6 +14,7 @@ import {
 } from "../../../workers/content-import/src/jobs";
 import {
   CONTENT_CHAPTER_INDEX_ADDRESS,
+  CONTENT_RECENT_ADDRESS,
   CONTENT_CHAPTER_MARKER,
   CONTENT_IMPORT_STATUS_ADDRESS,
   CONTENT_ITEM_MARKER,
@@ -317,6 +318,106 @@ describe("content import worker", () => {
       });
     });
 
+    it("finds a link's language in its preview when it wasn't given one", async () => {
+      const { worker, key, casualos } = setup();
+      casualos.previews.set("https://example.org/a", {
+        title: "A",
+        locale: "es_MX",
+        meta: { "og:locale": "es_MX" },
+      });
+      casualos.previews.set("https://example.org/b", {
+        title: "B",
+        meta: { Language: "French" },
+      });
+      casualos.previews.set("https://example.org/c", {
+        title: "C",
+        locale: "es_ES",
+      });
+      await startImport(worker, key, [
+        { url: "https://example.org/a" },
+        { url: "https://example.org/b" },
+        // What the owner gave wins over what the page says.
+        { url: "https://example.org/c", language: "en" },
+        { url: "https://example.org/d" },
+      ]);
+      await worker.drain();
+
+      expect(
+        Object.fromEntries(
+          libraryItems(casualos).map((item) => [
+            item.title,
+            item.metadata?.language ?? null,
+          ])
+        )
+      ).toEqual({
+        A: "es",
+        B: "fr",
+        C: "en",
+        "Title of https://example.org/d": null,
+      });
+    });
+
+    it("saves the language each link was given, in the app's own code", async () => {
+      const { worker, key, casualos } = setup();
+      await startImport(worker, key, [
+        { url: "https://example.org/a", language: "spa" },
+        { url: "https://example.org/b", language: "pt_BR" },
+        { url: "https://example.org/c", language: "not a language" },
+        { url: "https://example.org/e", language: "German" },
+        { url: "https://example.org/d" },
+      ]);
+      await worker.drain();
+
+      expect(
+        Object.fromEntries(
+          libraryItems(casualos).map((item) => [
+            item.url.slice(-1),
+            item.metadata?.language ?? null,
+          ])
+        )
+      ).toEqual({ a: "es", b: "pt", c: null, d: null, e: "de" });
+    });
+
+    it("shows a link given a translation only to that translation's readers", async () => {
+      const { worker, key, casualos } = setup();
+      await startImport(worker, key, [
+        { url: "https://example.org/a", language: "en", translation: "BSB" },
+        { url: "https://example.org/b", language: "en" },
+      ]);
+      await worker.drain();
+
+      expect(
+        Object.fromEntries(
+          libraryItems(casualos).map((item) => [
+            item.url.slice(-1),
+            [item.filter ?? "default", item.metadata],
+          ])
+        )
+      ).toEqual({
+        a: ["translation", { language: "en", translation: "BSB" }],
+        b: ["default", { language: "en" }],
+      });
+    });
+
+    it("gives each link the audience the import chose, and drops a translation filter with no translation", async () => {
+      const { worker, key, casualos } = setup();
+      await startImport(worker, key, [
+        { url: "https://example.org/a", filter: "always" },
+        { url: "https://example.org/b", filter: "translation" },
+        { url: "https://example.org/c", filter: "default" },
+      ]);
+      await worker.drain();
+
+      expect(
+        Object.fromEntries(
+          libraryItems(casualos).map((item) => [
+            item.url.slice(-1),
+            item.filter ?? "default",
+          ])
+        )
+      ).toEqual({ a: "always", b: "default", c: "default" });
+    });
+
     it("still adds a link whose page can't be previewed, for the owner to fill in", async () => {
       const { worker, key, casualos } = setup();
       casualos.previews.set("https://example.org/a", "unacceptable_url");
@@ -511,6 +612,59 @@ describe("content import worker", () => {
         thumbnail: "https://i.ytimg.com/vi/mark1/hq.jpg",
         channelTitle: "LUMO",
       });
+    });
+
+    it("gives each video the language spoken in it, else its title's, else the playlist's", async () => {
+      const { worker, key } = setup();
+      worker.youtube.playlists.set(PLAYLIST, {
+        title: "Sermones",
+        channel: "Iglesia",
+        language: "es",
+        items: [
+          // Spoken in Spanish, titled in English.
+          {
+            videoId: "a",
+            title: "A",
+            channel: "Iglesia",
+            audioLanguage: "es-419",
+            language: "en",
+          },
+          { videoId: "b", title: "B", channel: "Iglesia", language: "pt-BR" },
+          { videoId: "c", title: "C", channel: "Iglesia" },
+          // YouTube's "doesn't apply" code names no language.
+          {
+            videoId: "d",
+            title: "D",
+            channel: "Iglesia",
+            audioLanguage: "zxx",
+          },
+        ],
+      });
+      worker.youtube.pageSize.value = 3;
+
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
+      const playlist = (await response.json()) as PlaylistLookup;
+      expect(
+        Object.fromEntries(playlist.videos.map((v) => [v.videoId, v.language]))
+      ).toEqual({ a: "es", b: "pt", c: "es", d: "es" });
+      // One language lookup per page of videos, each asking only about that page.
+      expect(worker.youtube.videoLookups).toEqual([["a", "b", "c"], ["d"]]);
+    });
+
+    it("still lists the playlist when YouTube won't say what language its videos are in", async () => {
+      const { worker, key } = setup();
+      withPlaylist(worker);
+      worker.youtube.failure.videos = true;
+
+      const response = await call(worker, "GET", `/playlists/${PLAYLIST}`, {
+        key,
+      });
+      expect(response.status).toBe(200);
+      const playlist = (await response.json()) as PlaylistLookup;
+      expect(playlist.videos).toHaveLength(16);
+      expect(playlist.videos.every((v) => v.language === undefined)).toBe(true);
     });
 
     it("says when a playlist doesn't exist, isn't a playlist, or isn't set up", async () => {
@@ -1094,6 +1248,181 @@ describe("content import worker", () => {
       expect(record.get(CONTENT_CHAPTER_INDEX_ADDRESS)?.data).toMatchObject({
         chapters: { "JHN.10": 1 },
       });
+      // Public, so the Today screen's "Recent" sections can read it.
+      expect(record.get(CONTENT_RECENT_ADDRESS)).toMatchObject({
+        data: {
+          entries: [
+            {
+              itemId: "item-1",
+              title: "The Good Shepherd",
+              reference: { book: "JHN", chapter: 10 },
+            },
+          ],
+        },
+        markers: [CONTENT_LIBRARY_MARKER],
+      });
+    });
+
+    /** A published item on `chapter` of John, saved straight into the library. */
+    const putItem = (
+      record: Map<string, { data: unknown; markers: string[] }>,
+      chapter: number
+    ) =>
+      record.set(contentItemAddress(`item-${chapter}`), {
+        data: {
+          id: `item-${chapter}`,
+          url: `https://example.org/${chapter}`,
+          status: "published",
+          title: `John ${chapter}`,
+          description: "",
+          categoryIds: [],
+          references: [
+            { book: "JHN", chapter, source: "owner", confidence: 1 },
+          ],
+          createdAt: 1,
+          updatedAt: 1,
+        } satisfies ContentItem,
+        markers: [CONTENT_ITEM_MARKER],
+      });
+
+    const indexWrites = (casualos: ReturnType<typeof setup>["casualos"]) =>
+      casualos.calls.filter(
+        (c) =>
+          c.procedure === "recordData" &&
+          c.input.address === CONTENT_CHAPTER_INDEX_ADDRESS
+      ).length;
+
+    /**
+     * A library writer whose CasualOS calls wait until `release` is called,
+     * so publishes sent meanwhile arrive while the first one is running.
+     */
+    const heldWriter = (
+      worker: TestWorker,
+      deps: Partial<TestWorker["deps"]> = {}
+    ) => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const writer = new LibraryWriter(null, worker.env, {
+        ...worker.deps,
+        fetch: async (input, init) => {
+          await held;
+          return worker.deps.fetch(input, init);
+        },
+        ...deps,
+      });
+      const publish = (sessionKey: string, keys: string[] | "full") =>
+        writer.fetch(
+          new Request("https://library-writer/publish", {
+            method: "POST",
+            body: JSON.stringify({
+              contentRecordName: LIBRARY,
+              ...(keys === "full" ? { full: true } : { keys }),
+              sessionKey,
+            }),
+          })
+        );
+      return { publish, release };
+    };
+
+    it("rebuilds publishes that arrive while one runs together, in one run", async () => {
+      const { worker, key, casualos } = setup();
+      const record = casualos.records.get(LIBRARY)!;
+      [1, 2, 3].forEach((chapter) => putItem(record, chapter));
+      const { publish, release } = heldWriter(worker);
+
+      const running = publish(key, ["JHN.1"]);
+      const waiting = [publish(key, ["JHN.2"]), publish(key, ["JHN.3"])];
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      release();
+
+      const responses = await Promise.all([running, ...waiting]);
+      expect(responses.map((r) => r.status)).toEqual([200, 200, 200]);
+      const [, second, third] = await Promise.all(
+        responses.map((r) => r.json())
+      );
+      expect(second).toEqual(third);
+      for (const chapter of [1, 2, 3]) {
+        expect(record.has(contentChapterAddress("JHN", chapter))).toBe(true);
+      }
+      expect(indexWrites(casualos)).toBe(2);
+    });
+
+    it("doesn't combine one caller's publish with another's", async () => {
+      const { worker, key, casualos } = setup();
+      putItem(casualos.records.get(LIBRARY)!, 1);
+      const stranger = casualos.signIn("someone-else");
+      const { publish, release } = heldWriter(worker);
+
+      const responses = [
+        publish(key, ["JHN.1"]),
+        publish(key, ["JHN.1"]),
+        publish(stranger, ["JHN.1"]),
+      ];
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      release();
+
+      expect((await Promise.all(responses)).map((r) => r.status)).toEqual([
+        200, 200, 403,
+      ]);
+    });
+
+    it("rebuilds everything when any of the publishes combined asks for it", async () => {
+      const { worker, key, casualos } = setup();
+      const record = casualos.records.get(LIBRARY)!;
+      [1, 2].forEach((chapter) => putItem(record, chapter));
+      record.set(contentChapterAddress("GEN", 1), {
+        data: { stale: true },
+        markers: [CONTENT_CHAPTER_MARKER],
+      });
+      const { publish, release } = heldWriter(worker);
+
+      const responses = [
+        publish(key, ["JHN.1"]),
+        publish(key, ["JHN.1"]),
+        publish(key, "full"),
+      ];
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      release();
+
+      expect((await Promise.all(responses)).map((r) => r.status)).toEqual([
+        200, 200, 200,
+      ]);
+      expect(record.has(contentChapterAddress("GEN", 1))).toBe(false);
+      expect(record.has(contentChapterAddress("JHN", 2))).toBe(true);
+    });
+
+    it("answers every caller when a run fails unexpectedly, and still runs the ones queued after it", async () => {
+      const { worker, key, casualos } = setup();
+      const record = casualos.records.get(LIBRARY)!;
+      [1, 2, 3].forEach((chapter) => putItem(record, chapter));
+      // Each run reads the time once as it starts; the second run's read
+      // throws something that isn't an Error.
+      let runs = 0;
+      const { publish, release } = heldWriter(worker, {
+        now: () => {
+          if (runs++ === 1) throw null;
+          return worker.deps.now();
+        },
+      });
+
+      // Different sessions of the same owner, so each is a run of its own.
+      const responses = [
+        publish(key, ["JHN.1"]),
+        publish(casualos.signIn(OWNER, "phone"), ["JHN.2"]),
+        publish(casualos.signIn(OWNER, "laptop"), ["JHN.3"]),
+      ];
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      release();
+
+      const answered = await Promise.all(responses);
+      expect(answered.map((r) => r.status)).toEqual([200, 502, 200]);
+      expect(await answered[1]!.json()).toMatchObject({
+        error: "server_error",
+      });
+      expect(record.has(contentChapterAddress("JHN", 2))).toBe(false);
+      expect(record.has(contentChapterAddress("JHN", 3))).toBe(true);
     });
 
     it("won't publish into someone else's library", async () => {

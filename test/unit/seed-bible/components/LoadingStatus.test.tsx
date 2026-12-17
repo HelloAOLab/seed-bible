@@ -53,6 +53,16 @@ describe("LoadingStatus", () => {
     ).toBe("1.75rem");
   });
 
+  it("is a pill, as small as its words, for a list still filling in", () => {
+    show(<LoadingStatus size="pill">Loading more…</LoadingStatus>);
+
+    expect(root().classList).toContain("sb-loading-status-pill");
+    expect(root().getAttribute("role")).toBe("status");
+    expect(
+      root().querySelector<HTMLElement>(".sb-spinner")!.style.fontSize
+    ).toBe("1em");
+  });
+
   it("keeps the caller's classes and passes attributes through", () => {
     show(
       <LoadingStatus className="sb-x" class="sb-y" id="loading">

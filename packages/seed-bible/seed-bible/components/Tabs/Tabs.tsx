@@ -82,6 +82,10 @@ import {
   ParticipantName,
   rowsWithFriendButton,
 } from "../FriendsPane/ParticipantFriendButton";
+import {
+  ParticipantFollowButton,
+  openSessionParticipantsModal,
+} from "../FollowReading/ParticipantFollowButton";
 import { openReaderLocation } from "./openReaderLocation";
 import { openConfirmDeleteModal } from "../ConfirmDeleteModal/ConfirmDeleteModal";
 import { useScrollEdgeFadeRef } from "../useScrollEdgeFade";
@@ -91,6 +95,8 @@ import {
   BookmarkStackIcon,
   BookmarksPanel,
   bookmarkButtonLabel,
+  DASHED_OUTLINE_OPACITY,
+  DASHED_OUTLINE_STROKE,
 } from "../Bookmarks/Bookmarks";
 import { CloseButton } from "../CloseButton/CloseButton";
 import { Button } from "../Button/Button";
@@ -474,6 +480,70 @@ function SessionSettingsModalContent(props: {
 
         <div className="sb-session-settings-section">
           <div className="sb-session-settings-section-title">
+            {t("session-settings-following", { defaultValue: "Following" })}
+          </div>
+          <div
+            className="sb-session-settings-follow-options"
+            role="radiogroup"
+            aria-label={t("session-settings-following", {
+              defaultValue: "Following",
+            })}
+          >
+            {(
+              [
+                ["everyone", "session-settings-follow-everyone"],
+                ["hosts-only", "session-settings-follow-hosts-only"],
+                ["auto-host", "session-settings-follow-auto-host"],
+                ["off", "session-settings-follow-off"],
+              ] as const
+            ).map(([value, labelKey]) => {
+              const selected = (options.followMode ?? "everyone") === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={`sb-session-settings-follow-option${
+                    selected
+                      ? " sb-session-settings-follow-option-selected"
+                      : ""
+                  }`}
+                  disabled={!isHost}
+                  onClick={() => {
+                    if (!isHost) return;
+                    session.updateOptions({ followMode: value });
+                  }}
+                >
+                  {t(labelKey)}
+                </button>
+              );
+            })}
+          </div>
+          <p className="sb-session-settings-description">
+            {(options.followMode ?? "everyone") === "hosts-only"
+              ? t("session-settings-follow-hosts-only-desc", {
+                  defaultValue:
+                    "Anyone can follow a host. Nobody follows automatically.",
+                })
+              : (options.followMode ?? "everyone") === "auto-host"
+                ? t("session-settings-follow-auto-host-desc", {
+                    defaultValue:
+                      "People follow the host when they join. They can still follow someone else.",
+                  })
+                : (options.followMode ?? "everyone") === "off"
+                  ? t("session-settings-follow-off-desc", {
+                      defaultValue: "Following is turned off for everyone.",
+                    })
+                  : t("session-settings-follow-everyone-desc", {
+                      defaultValue:
+                        "Anyone can follow anyone else. Nobody follows automatically.",
+                    })}
+          </p>
+        </div>
+
+        <div className="sb-session-settings-section">
+          <div className="sb-session-settings-section-title">
             {t("session-settings-viewing-areas", {
               defaultValue: "Viewing areas",
             })}
@@ -647,6 +717,7 @@ function SessionSettingsModalContent(props: {
                         displayName={getUserDisplayName(user, t)}
                       />
                     )}
+                    <ParticipantFollowButton session={session} user={user} />
                     {isHost && !isHostUser && (
                       <Button
                         variant="secondary"
@@ -954,7 +1025,7 @@ export function TabsHeader(props: TabsHeaderProps) {
   const { sidebar, settings, customizations } = state;
   const isAwake = settings.settings.value.keepScreenAwake;
   const activeCustomization = customizations.activeCustomization.value;
-  const activeLogoUrl = activeCustomization?.logoUrl;
+  const activeLogoUrl = customizations.activeLogoUrl.value;
   const { t } = useI18n();
   const layoutAnchorRef = useRef<HTMLDivElement | null>(null);
   const layoutTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -978,15 +1049,11 @@ export function TabsHeader(props: TabsHeaderProps) {
         {activeCustomization && activeLogoUrl ? (
           <BrandLogo
             customization={activeCustomization}
+            logoUrl={activeLogoUrl}
             isMobile={state.app.isMobile.value}
             className="sb-sidebar-logo sb-tab-user-icon sb-tab-user-icon-has-image"
-          >
-            <img
-              className="sb-tab-user-icon-image"
-              src={activeLogoUrl}
-              alt=""
-            />
-          </BrandLogo>
+            imageClassName="sb-tab-user-icon-image"
+          />
         ) : (
           branding?.logo &&
           branding?.websiteUrl && (
@@ -1197,14 +1264,37 @@ export function SaveStarIcon(props: {
   isSaved: boolean;
   size?: number;
   className?: string;
+  /**
+   * Dashes the unsaved outline, for a button that shows whether something is
+   * saved (rather than one that opens the saves list). A dashed outline means
+   * "not saved or bookmarked yet" wherever it appears, as on the reader's
+   * bookmark button.
+   */
+  dashedWhenEmpty?: boolean;
 }) {
   const size = props.size ?? 22;
+  // `pathLength` makes each of the star's ten edges 2 units long, so the
+  // offset puts a dash on every point and inner corner and halfway along each
+  // edge. The dash ends stay flat, and the line's width and strength match,
+  // for the same reasons as the bookmark's (`dashedOutlinePaint` and
+  // `DASHED_OUTLINE_OPACITY` in Bookmarks.tsx).
+  const dash =
+    props.dashedWhenEmpty && !props.isSaved
+      ? {
+          "stroke-width": DASHED_OUTLINE_STROKE,
+          "stroke-opacity": DASHED_OUTLINE_OPACITY,
+          pathLength: 20,
+          "stroke-dasharray": "0.65 0.35",
+          "stroke-dashoffset": 0.325,
+        }
+      : {};
   return (
     <StarIcon
       width={size}
       height={size}
       fill={props.isSaved ? "currentColor" : "none"}
       stroke-width="1.5"
+      {...dash}
       className={props.className}
       aria-hidden="true"
     />
@@ -1472,6 +1562,22 @@ function TabRow(props: TabRowProps) {
       >
         {tab.sharedSession && (
           <>
+            <ContextMenuItem
+              className="sb-tab-menu-item"
+              onClick={() => {
+                const session = tab.sharedSession;
+                if (!session) return;
+                openSessionParticipantsModal(state, session);
+              }}
+            >
+              <MaterialIcon
+                className="sb-context-menu-item-icon"
+                aria-hidden="true"
+              >
+                group
+              </MaterialIcon>
+              <span>{t("participants", { defaultValue: "Participants" })}</span>
+            </ContextMenuItem>
             {(() => {
               const isHost = isLocalSessionHost(state, tab.sharedSession);
               if (!isHost) return null;
@@ -1558,6 +1664,7 @@ function TabRow(props: TabRowProps) {
             <SaveStarIcon
               isSaved={isChapterSaved}
               size={20}
+              dashedWhenEmpty
               className="sb-context-menu-item-icon"
             />
             <span>{saveChapterLabel(t, isChapterSaved)}</span>

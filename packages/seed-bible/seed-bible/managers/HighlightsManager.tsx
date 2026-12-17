@@ -13,12 +13,14 @@ import {
   SkippedFriendRead,
   type FriendReadLimiter,
 } from "./friendContentFreshness";
+import { ALL_HIGHLIGHTS_MARKER } from "./friendContentMarkers";
 import {
   canonicalize,
   createIndexedDbRecordStore,
   LOCAL_OWNER,
   pendingRow,
   type OfflineRecordStore,
+  type ReconcileRules,
   type SyncDomain,
 } from "./OfflineRecordStore";
 import {
@@ -712,13 +714,15 @@ export function createHighlightsManager(
 
     try {
       const fromServer = await fetchFromServer(owner, address);
-      // Leaves a pending row alone; the sync pass merges it. Otherwise takes
-      // the server's copy.
+      // Leaves a pending row alone; the sync pass merges it. A change the
+      // server refused is combined with the server's copy verse by verse.
+      // Otherwise takes the server's copy.
       await store.reconcileCollection(
         owner,
         address,
         fromServer ? [{ address, payload: fromServer }] : [],
-        Date.now()
+        Date.now(),
+        highlightsRefreshRules
       );
     } catch (error) {
       // Couldn't refresh. The mirror holds whatever we last knew, which is
@@ -1111,22 +1115,7 @@ export function createHighlightsManager(
     }
 
     const result = await os.listAllData(userId);
-    const stored: StoredHighlight[] = [];
-    for (const item of result.items) {
-      const location = parseChapterHighlightsAddress(item.address);
-      if (!location) {
-        continue;
-      }
-      const parsed = chapterHighlightsSchema.safeParse(item.data);
-      if (!parsed.success) {
-        console.warn("Skipping invalid highlights record:", parsed.error);
-        continue;
-      }
-      for (const highlight of parsed.data.highlights) {
-        stored.push({ ...location, highlight });
-      }
-    }
-    return stored;
+    return storedHighlightsOf(result.items);
   };
 
   return {
@@ -1141,6 +1130,32 @@ export function createHighlightsManager(
     sync,
     listAllHighlights,
   };
+}
+
+/**
+ * Every highlight in a listing of someone's record, with the chapter it is
+ * in. Items that aren't a chapter's highlights are skipped, so a listing of
+ * the whole record works as well as one of the highlights markers.
+ */
+export function storedHighlightsOf(
+  items: readonly { address: string; data: unknown }[]
+): StoredHighlight[] {
+  const stored: StoredHighlight[] = [];
+  for (const item of items) {
+    const location = parseChapterHighlightsAddress(item.address);
+    if (!location) {
+      continue;
+    }
+    const parsed = chapterHighlightsSchema.safeParse(item.data);
+    if (!parsed.success) {
+      console.warn("Skipping invalid highlights record:", parsed.error);
+      continue;
+    }
+    for (const highlight of parsed.data.highlights) {
+      stored.push({ ...location, highlight });
+    }
+  }
+  return stored;
 }
 
 type HighlightStyle = Omit<ChapterHighlight, "verse">;
@@ -1208,6 +1223,23 @@ export function mergeChapterHighlights(
   return { highlights: normalizeHighlights(merged) };
 }
 
+/**
+ * How a chapter refresh treats a change the server refused: combined verse by
+ * verse, like a sync. Except that one combining to nothing, for a chapter the
+ * server has no copy of either, means the chapter should not exist, so the
+ * row is dropped instead of kept forever as an empty refused change.
+ *
+ * Only for the refresh: during a sync an empty chapter is still written, as
+ * it always has been.
+ */
+const highlightsRefreshRules: ReconcileRules<ChapterHighlights> = {
+  sameVersion: (a, b) => highlightsSyncDomain.sameVersion(a, b),
+  merge: (base, local, server) => {
+    const merged = mergeChapterHighlights(base, local, server);
+    return server === null && merged.highlights.length === 0 ? null : merged;
+  },
+};
+
 function translationIdFromAddress(address: string): string {
   return address.slice(HIGHLIGHTS_ADDRESS_PREFIX.length).split("/")[0] ?? "";
 }
@@ -1223,7 +1255,11 @@ export const highlightsSyncDomain: SyncDomain<ChapterHighlights> = {
     canonicalize(normalizeHighlights(b.highlights)),
   // The chapter is the record, so it is its own collection.
   collection: (address) => address,
-  marker: (address) =>
+  // Only the user's own highlights are written, so every chapter gets the
+  // marker that lists them all together.
+  marker: (address) => [
     `publicRead:highlights/${translationIdFromAddress(address)}`,
+    ALL_HIGHLIGHTS_MARKER,
+  ],
   merge: mergeChapterHighlights,
 };

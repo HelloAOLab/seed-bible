@@ -1,6 +1,6 @@
 # Custom Content Database for Customizations — Design
 
-Status: **Phases 1–5 built** · Common Crawl's index server still to try from the deployed worker (§5.7) · Owner: TBD · Last updated: 2026-10-29
+Status: **Phases 1–5 built, plus RSS feeds (§5.7.2)** · Common Crawl's index server still to try from the deployed worker (§5.7) · Owner: TBD · Last updated: 2026-12-08
 
 ## 1. Summary
 
@@ -62,14 +62,20 @@ Why a separate record rather than the owner's personal one:
 
 Inside the content record these data entries are distinguished by address:
 
-| Record           | Address               | Marker                               | Who reads it                                         |
-| ---------------- | --------------------- | ------------------------------------ | ---------------------------------------------------- |
-| Library manifest | `manifest`            | `publicRead:seedBibleContentLibrary` | Every viewer, once, when the Customization activates |
-| Item (the truth) | `item.{itemId}`       | `seedBibleContentItem` (private)     | The owner and the import worker                      |
-| Chapter record   | `ch.{BOOK}.{chapter}` | `publicRead:seedBibleContentChapter` | Every viewer, once per chapter they open             |
-| Chapter index    | `chapters`            | `publicRead:seedBibleContentLibrary` | Every viewer, once, with the manifest                |
-| Import status    | `importStatus`        | `seedBibleContentImport` (private)   | The owner; written by the import worker              |
-| Import access    | `importAccess`        | `seedBibleContentImport` (private)   | No one; the import worker writes it to check access  |
+| Record           | Address                                  | Marker                                                                                                                                                                              | Who reads it                                         |
+| ---------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Library manifest | `manifest`                               | `publicRead:seedBibleContentLibrary`                                                                                                                                                | Every viewer, once, when the Customization activates |
+| Item (the truth) | `item.{itemId}`                          | `seedBibleContentItem` (private)                                                                                                                                                    | The owner and the import worker                      |
+| Chapter record   | `ch.{BOOK}.{chapter}`                    | `publicRead:seedBibleContentChapter`                                                                                                                                                | Every viewer, once per chapter they open             |
+| Chapter index    | `chapters`                               | `publicRead:seedBibleContentLibrary`                                                                                                                                                | Every viewer, once, with the manifest                |
+| Import status    | `importStatus`                           | `seedBibleContentImport` (private)                                                                                                                                                  | The owner; written by the import worker              |
+| Import access    | `importAccess`                           | `seedBibleContentImport` (private)                                                                                                                                                  | No one; the import worker writes it to check access  |
+| Playlist         | `playlist_{uuid}`                        | `publicRead:playlists` when published, `seedBibleContentPlaylistDraft` (private) while a draft                                                                                      | Anyone with its link; a draft only the owner         |
+| Reading plan     | `plan_{uuid}` and `plan_{uuid}_metadata` | `publicRead:readingPlan` / `publicRead:readingPlanMetadata` when published, `seedBibleContentReadingPlanDraft` / `seedBibleContentReadingPlanDraftMetadata` (private) while a draft | Anyone with its link; a draft only the owner         |
+
+**Playlists and reading plans.** A library can also hold playlists and reading plans, made in the same editors people use for their own. They're stored exactly as a person's are in their own record (same schema, same addresses, same public markers once published), just in the library's record instead, so their pages, share links and the server-rendered previews work unchanged: a link names the library's record in place of a user id (`/en/playlist/seedbible-content-{uuid}.playlist_{uuid}/…`). What differs is drafts. A person's playlists are public as soon as they're saved, and their draft reading plans keep the public markers; a library's stay under private markers until the owner publishes them, so nothing half-made is readable by link. Publishing and unpublishing rewrite the entry under the other marker; a playlist also carries `draft: true` while it's one, so the editor knows which it is when reopened. Each can also name the passages it goes with (`passages`, at most 50, set from its row in the library list). Once it's published, it shows in Discover beside those passages, under its own "Playlists & reading plans" section.
+
+**How they reach Discover.** They go into the same chapter records as links, so Discover needs no extra reads. `publishChapters` lists the library's published playlists and reading plan metadata (`collectionChapters.ts`) and adds one chapter entry for each passage, alongside the links. That entry carries `collection: { kind, locator }`, and its `url` is the item's page path, so an app that doesn't know `collection` still opens it as a link. Every save, publish, unpublish or delete of one rebuilds the chapters it covered before and after (`saveCollection` in `publish.ts`); if that rebuild fails the save still stands, and "Rebuild index" repairs it. Drafts never get entries, since a reader couldn't open them.
 
 **Why the chapter index is separate from the manifest.** The editor writes the manifest (categories, default author); publishing writes the chapter counts. Once publishing moved to the import worker (§5.8), keeping both in one entry would let the editor and the worker each read, change and rewrite it, silently undoing each other's changes. So each entry has exactly one writer.
 
@@ -152,6 +158,15 @@ interface ContentItem {
   /** First is the primary category — it decides which Discover section the item lands in. */
   categoryIds: string[];
   references: ContentReference[];
+  /** Facts about the content itself. */
+  metadata?: {
+    /** A UI language code ("es"); an ISO 639-3 code ("spa") also works. */
+    language?: string;
+    /** A Bible translation id ("BSB"), used by the "translation" filter. */
+    translation?: string;
+  };
+  /** Who sees it in Discover; absent means "default". See below. */
+  filter?: "default" | "translation" | "always";
   /** Why the item failed, for the editor to show. */
   error?: string;
   createdAt: number;
@@ -171,6 +186,18 @@ interface ContentReference {
 ```
 
 `source` matters for review: references the owner typed are never overwritten by a later "re-classify", and the editor can show AI-suggested ones differently.
+
+**Language, translation and filter.** An item can say what language it's in and which Bible translation it's for. The filter picks which one of them, if either, decides who sees it:
+
+- `default` (or absent): shown only to readers whose app language _or_ Bible translation is in the item's language. A Spanish sermon shows to someone reading a Spanish Bible, and to someone with the app in Spanish reading an English Bible, but not to someone reading in English with an English app. An item with no language is shown to everyone.
+- `translation`: shown only to readers of the item's translation, whatever their language. A sermon set to the BSB shows to everyone reading the BSB, a Spanish speaker included, and to no one reading the WEB, though both are English. Ids are compared ignoring letter case. Saving this filter without a translation is refused (`translation_required`).
+- `always`: shown to everyone reading its passages.
+
+The language is still saved alongside a translation, as a fact about the item, but the `translation` filter doesn't look at it; the two filters would contradict each other otherwise. Picking a translation in the editor fills in the language from it when none is set. Setting the filter back to `default` clears the translation, so a stale one doesn't linger.
+
+Codes are compared by language, not spelling: `es`, `es-MX` and `spa` are the same, as are `he` and `iw`. The language, the translation (when the filter is `translation`) and the filter are copied into each chapter entry (below), so Discover filters without reading the private item. Changing any of them on a published item rebuilds its chapters like any other edit.
+
+The editor warns when an item's translation isn't in Seed Bible's catalog (removed, renamed, or never offered, like the NIV), since no reader could ever see it.
 
 ### 4.5 Chapter index record (public, what Discover reads)
 
@@ -194,6 +221,16 @@ interface ContentChapterEntry {
   image?: string;
   author?: string;
   categoryIds: string[];
+  /** Copied from the item, so Discover can filter by language. */
+  language?: string;
+  /** Copied from the item when its filter is "translation". */
+  translation?: string;
+  /**
+   * Present only when not "default". Read as any string, not just the known
+   * filters: a copy of the app that meets a filter it doesn't know hides
+   * that one entry. Rejecting the record would hide the whole chapter.
+   */
+  filter?: string;
   /**
    * The verses of *this* chapter the item covers. Empty = the whole chapter.
    * Matches DiscoverContentResult.verses, so selecting a verse in the reader
@@ -478,6 +515,56 @@ Common Crawl provides copies of pages, but the content still belongs to each sit
 - **Only playlists read chapter phrases.** Step 1 (§5.3) for pasted links and website pages doesn't: in a playlist, the series makes "Chapter 3" very likely a Bible chapter, while in a single title it often isn't. So a single pasted LUMO video link gets no passage from its title.
 - **Importing** sends each video through the normal link import (§5.8), carrying the title, description, thumbnail and channel the API already gave, so the worker doesn't preview the link again. Items are marked `origin: { kind: "playlist", playlistId }`. A video that was matched is saved with step 1 already done (`classification.status = "done"`), because the match may have used the playlist's title, which the editor won't have when it would otherwise redo step 1. An unmatched video goes through the usual step 1 (which also reads its description) and can be sent to the AI.
 
+### 5.7.2 Following an RSS or Atom feed
+
+**Short answer:** the owner pastes a feed's address (a podcast, blog or video channel). The worker remembers it, checks it about every hour, and imports entries it hasn't seen before. Each feed has its own auto-publish setting: _Wait for my review_, or _Publish when a passage is found_, which publishes an entry by itself as soon as its title, description or full text names at least one Bible passage, and leaves the rest for review.
+
+Before: a ministry that posts a sermon every week had to paste each new link into the editor. After: they follow their podcast feed once; on Sunday afternoon the new episode lands in the library, and if its notes say "John 10:1-18", it's already in Discover on John 10.
+
+**Adding a feed.** The editor looks the feed up first (`GET /feeds/lookup?url=`), showing its name, how many entries it holds and how many are already in the library. The owner picks the auto-publish setting, an optional category for new entries, and whether to also import what the feed holds now or only what it publishes from here on. `POST /feeds` sends the entry links not to import (`skipUrls`: the ones already in the library, or all of them); the worker records them as seen and checks the feed straight away.
+
+**Seeing and managing feeds.** The editor's _RSS feeds_ section lists the library's feeds (`GET /feeds?contentRecordName=`) with when each was last checked, why a check failed, what the latest import added and published, and whether it's paused. Each row changes its settings in place (`POST /feeds/{id}`), checks now (`POST /feeds/{id}/check`), or stops following (`POST /feeds/{id}/remove`; items it added stay). Anyone who may change the library may manage its feeds. At most 20 feeds per library.
+
+**Checking** (`src/feeds/`). The scheduled job (every 15 minutes) takes the feeds that are due (up to 500 per run), moves each one's next check an hour on, and sends them to be checked **ten to a queue message** (`{ kind: "feed", feedIds }`). One message per feed would make hourly checks expensive: each message costs about 3 of Cloudflare Queues' free 10,000 daily operations (§5.8), so a feed alone would use about 72 a day, and some 140 feeds would use up the day's allowance that imports need too. Ten to a message brings that to about 7 a day per feed. A message checks its feeds one after another; a feed that fails unexpectedly is logged and checked again at its next time, without holding up the others. Starting an import is the heavy part (dozens of database writes), so once one feed in a batch starts one, the rest go on in a fresh message, which keeps each run inside the worker's per-run limits. "Check now" and a newly added feed send a message of their own. The check downloads the feed with `If-None-Match` / `If-Modified-Since`, so an unchanged feed costs one small request; reads RSS 2.0, RSS 1.0 and Atom (`parse.ts`, plain pattern matching like the page extractor); and compares each entry's normalized link (its guid when it has no link) with the feed's `feed_entries` rows. New entries, at most 200 per check (the rest come at the next), become a **feed import**: an ordinary links import (`import_jobs.kind = 'feed'`) whose items carry their details from the feed, so nothing is previewed. A failing check is noted on the feed and the next one waits longer (1, 2, 4 … hours, at most a day).
+
+**Passages and auto-publish.** Step 1 (§5.3) runs in the worker at check time over the entry's title, description and full text (`content:encoded` / Atom `content`), the way website pages are read. That's what lets a feed publish while no editor is open. An item saved published records its chapter keys on its row (`import_items.publish_keys`); when the feed import ends, the worker rebuilds those chapters once through `LibraryWriter`. If that fails, the keys are kept on the feed (`pending_publish`) and tried again with its next import or the owner's next sign-in. The library-wide AI auto-publish setting (§5.5) is separate and unchanged.
+
+**Feed imports run beside the owner's own.** They don't take the library's one import slot (the unique index skips rows with a `feed_id`), so a feed never blocks the owner from importing; instead each feed has at most one import at a time, and a check that finds one still running waits for the next. They don't write `importStatus`; their outcome is shown on the feed.
+
+**The credential, and why it must be kept fresh.** Checking needs to write to the library as its owner, and CasualOS only offers the owner's session key for that: record keys can write data but can't read the private items publishing rebuilds from (`getData` takes no record key). So unlike an import, a feed keeps the session key of the person who added it, encrypted, for as long as the feed exists. Two things end such a key: it expires (sessions last two weeks), and the app replaces its key about a week before that, which retires the old one. To keep feeds working, an app whose user has added feeds hands each new key to `POST /feeds/session` as soon as it has it (the editor remembers per user, in `localStorage`, which libraries they added feeds to, so no one else's key is sent), and opening the library does the same if one of their feeds is paused. That call gives the key to every feed they added, restarts any of their feed imports that paused, and checks paused feeds straight away. When CasualOS says a feed's key has ended (`FATAL_SESSION_ERROR_CODES`), the feed pauses (`paused_signin`) and its key is erased; the editor says whose sign-in is needed. In practice: a feed keeps working as long as the person who added it opens Seed Bible at least every two weeks. Removing a feed erases its key and cancels its import. A feed in a studio's library avoids all of this when the worker can use the studio's service account (below, "Studio service accounts"): it's checked as that account, with sessions the worker gets for itself, and `POST /feeds/session` leaves it alone unless it has paused, in which case the adder's key takes over.
+
+**Entries an import didn't get to** (it expired after 7 days paused, or the queue refused it) are forgotten from `feed_entries`, so the next check offers them again, as long as the feed still lists them.
+
+### 5.7.3 Each imported item's language
+
+**Short answer:** every import fills in an item's language (§4.4) when it can tell. The owner can also choose one language for a whole import, which wins over anything found. An item whose language can't be found has none, so it shows to every reader until the owner sets one.
+
+Where the language comes from, first match wins:
+
+1. **What the owner gave.** A CSV's `language` column (also read as `lang` or `locale`) takes a code or a name: "es", "spa", "Spanish" and "Español" all give `es`. A value that isn't a language is reported back and that row falls back to the next step. A row with no usable language but a `translation` column (also read as `bible`) takes that translation's language. Next comes the language chosen for the whole import in the import form (the "Language" dropdown, which starts on "Find automatically").
+2. **What the source says**, which differs by import:
+   - _Website pages:_ Common Crawl's index records the languages its detector read in each page's text (`languages`, main one first, e.g. `spa,eng`). That comes before the page's own `<html lang>`, which many sites leave at a theme's `lang="en"` whatever they're written in. Then the page's `og:locale`, then a `content-language` meta tag.
+   - _YouTube videos:_ the video's `defaultAudioLanguage` (the language spoken in it), then its `defaultLanguage` (its title's), then the playlist's `defaultLanguage`. The worker asks YouTube's `videos` endpoint for these, one call per 50 videos; if that call fails the playlist is still listed, just without languages. The editor shows each video's language in the playlist preview.
+   - _Followed feeds (§5.7.2):_ the language an entry declares (an Atom `xml:lang` on the `<entry>`, or an RSS `<dc:language>` in the item), else the feed's own (RSS `<language>` or `<dc:language>`, or `xml:lang` on the feed). The publisher wrote it for exactly these entries, so it comes before the entry page's own tags. With none, the entry's page is read as for a pasted link (below).
+   - _Pasted links:_ the CasualOS link preview's `locale` (the page's `og:locale`), then a `language` or `content-language` meta tag from its list of the page's meta tags. Many pages have neither.
+3. **The AI**, when the owner asks it for suggestions (§5.4). Its JSON answer has a `language` field, and its language is used only for an item that has none: it never replaces one the owner chose or an import found. (AI suggestions aren't offered in the editor yet; see `contentFeatures.ts`.)
+
+**A CSV's `translation` column** also sets the item's filter to `translation` (§4.4), so the link shows only to readers of that Bible. It takes a translation id (`BSB`, `spa_rvg`) or a short name (`RVG`), in any letter case, matched against Seed Bible's catalog in the editor before the links go to the worker. A short name two translations share (`NVI` is Spanish, Portuguese and Italian) matches neither, and is reported back with any other name that isn't in the catalog. Those links are imported with the language filter instead. Nothing else an import reads sets a translation: pages rarely say which Bible they quote, and abbreviations in their text are too ambiguous to trust.
+
+All of these go through `normalizeContentLanguage`/`parseLanguage` (`managers/customContent/language.ts`), so `es-ES`, `es_ES` and `spa` are all stored as `es`. A language the app has no translation for keeps its own code (`ha` for Hausa). Codes that name no language (`und`, `zxx`, `mul`) count as none. A website's chosen language is also saved on its `siteSources` entry, so "Check for new pages" uses it again.
+
+### 5.7.4 Who sees what an import brings in
+
+**Short answer:** every import form (links and CSVs, a website, a YouTube playlist, a followed feed) has the same "Who sees it" choice as a single item (§4.4): readers of each item's language (the default), readers of one translation, or everyone. It applies to everything that import brings in.
+
+Before: importing a church's 300 English sermons that were written around the BSB meant opening each item afterwards to set it to "BSB only". Now: the owner picks "Readers of one translation" and the BSB once, and every sermon arrives set that way.
+
+- **How it travels.** The choice is an `ImportAudience` (`{ filter, translation }`, `importApi.ts`). `audienceFields` turns it into an item's `filter` and translation, and drops a `translation` filter that names no translation, which would otherwise hide the items from everyone. The editor won't start an import until a chosen translation filter has its translation.
+  - _Links and CSVs, playlists:_ the editor puts it on each link (`ImportItemInput.filter` and `translation`). A CSV row's own `translation` column wins over it for that row.
+  - _Websites:_ sent with the lookup (`startSiteImport.audience`), kept on the job, put on each page it offers, and saved on the `siteSources` entry so "Check for new pages" uses it again.
+  - _Feeds:_ a feed setting like auto-publish (`audience` on `POST /feeds` and `POST /feeds/{id}`, stored in `feeds.audience_filter` / `audience_translation`, migration `0006`). It applies to entries imported after it's set; what the feed already added keeps its own. Saving a feed's settings replaces all of them, so the editor sends the audience it keeps when changing another setting.
+- **Language still fills in.** An import set to one translation still detects each item's language (§5.7.3); it's kept as a fact about the item, as for an item edited by hand.
+
 ### 5.8 The import worker (Cloudflare)
 
 **Short answer:** imports and publishing run on Cloudflare Workers. The browser hands over a list of links along with the owner's CasualOS session key. The worker checks the key with CasualOS, puts one message per link on a **Cloudflare Queue**, and processes the links in the background, acting as the owner. The editor shows live progress, but nothing depends on it staying open.
@@ -593,7 +680,22 @@ The editor sends `Authorization: Bearer {sessionKey}`, the key the app already h
 - If CasualOS answers with one of `FATAL_SESSION_ERROR_CODES` (`session_expired`, `invalid_key`, `user_is_banned`), the job **pauses** (`paused_signin`); it never retries with a dead key. The editor then shows "Sign in again to continue this import", and `POST /imports/{id}/resume` supplies a fresh key. The same narrow list `SessionGuard.ts` uses applies here: a network blip or `server_error` is retried, not treated as a dead session.
 - Signing out in the app revokes the session, so the worker's copy stops working too. That's the right outcome: signing out stops your imports.
 
-A narrower credential would be better than a full session key. CasualOS **record keys** (`createRecordKey`, used today by `seed-bible-extension-scripts`) can grant access to a single record, so the worker could use one, scoped to the content record, for writes. `getLinkPreview` still needs the session, so this narrows what a leak would expose rather than removing the session key entirely. See open question 7.
+#### Studio service accounts
+
+**Short answer:** work in a studio's library runs as the studio's own CasualOS account instead of with the key of whoever started it. Before, a two-week session limit meant long imports paused and feeds stopped until their starter signed in again; now they keep going on their own.
+
+- **Signed requests.** CasualOS gained two procedures for trusted services (casual-simulation/casualos#940): `createServiceAccount`, which makes an ordinary account with no special role, and `issueServiceAccountSession`, which gives one of that service's accounts a session lasting about an hour. CasualOS takes them on the strength of an Ed25519 signature, checked against the public key its config holds for the worker (`serviceAccounts.keys`). The worker holds the private key (`SERVICE_KEY_ID`, `SERVICE_PRIVATE_KEY`; `scripts/generateServiceKey.ts` makes one). The signature covers a fixed label, the audience (which deployment it's for), the key id, the procedure, the time, and the exact request body, each request carries a single-use id, and CasualOS refuses requests more than five minutes old.
+- **One account per studio.** The worker (`src/serviceAccounts.ts`) makes the account the first time someone in the studio imports, and keeps its user id in the D1 table `service_accounts`, with its latest session (encrypted like any other key) and when that ends.
+- **Giving it access.** It must be a member of the studio. The editor and the MCP send the library's `studioId` when they start an import, a website lookup or a feed. The worker lists the studio's members as the caller (which also proves the caller is in the studio), and if the account isn't there and the caller is an admin, it adds the account as a `member`, with the caller's key. Members can read and write the studio's data, which is all the worker does.
+- **Using it.** The worker checks the account can write to the library (the same `importAccess` probe), then marks the job or feed with the studio (`studio_id`) instead of storing a key on it. Whenever that work needs CasualOS (a link, a feed check, finishing up, publishing), it takes the studio's stored session, or asks for a new one when less than five minutes of it are left. An import or feed can so run for days without anyone's sign-in.
+- **Falling back.** When the account can't be used, the worker stores the caller's key, exactly as it did before service accounts: no key configured, CasualOS not set up for it, the caller isn't in the studio, the account isn't a member and the caller isn't an admin to add it, or the library isn't the studio's (checked first, with the studio's record list, so a library left in someone's own account never gets the account made or added for it). A service key setting that can't be read (not base64, the wrong length) counts as not configured: it's logged, and imports fall back rather than fail. Nothing fails because of it; the work just depends on the caller's session again.
+- **When CasualOS can't give a session for a while** (`server_error` and the like), a link waits a minute and tries again without using up one of its tries, however long that takes. An import whose summary can't be written for want of a session is left running, and cleanup finishes it once a session can be had.
+- **Shutting it off.** Taking the key out of CasualOS's config refuses new sessions and ends the ones already given. Work that then can't get a session pauses (`paused_signin`, with the worker's own code `service_account_unavailable`), and resuming it carries on with the person's own key. Removing the account from the studio's member list ends its access to that studio alone (next point).
+- **When a studio takes the account out.** CasualOS then refuses the account's writes (`not_authorized`). Before, each link would have failed the same way and the import ended "done" with nothing in it; now the import or feed pauses (`paused_signin`) on the first refusal. It keeps its studio, and resuming it carries on with the person's own key unless the account is back by then. The worker marks the account removed (`service_accounts.removed_at`) when it meets a refusal, or when the studio's member list no longer has it after it once did (`joined_at`). It then doesn't add the account back when an admin next imports, since taking it out was the studio's choice. Before calling it removed from a member list, the worker reads the list again: one read before another import added the account would miss it.
+- **Putting it back.** `GET /studios/:id/importer` tells anyone in the studio whether the account is `active`, `removed` or `none` (no account yet, or service accounts aren't set up). While it's `removed`, the content library and People screens show a warning (`ImporterRemovedBanner`): a Manager gets an "Add it back" button, an Editor is asked to find a Manager. The button calls `POST /studios/:id/importer`, which adds the account back with the Manager's own key (making it first if the studio never had one), clears the mark only once that has worked, and restarts the studio's imports and feeds that paused without it, so nobody has to resume them one by one.
+- **When CasualOS ends a session early** (revoked, not run out), the link that meets it forgets the stored session and tries again straight away with a new one, so the work doesn't pause. If the new session was given less than a minute before it too was refused, the work pauses instead, so a CasualOS that keeps refusing can't make the worker loop.
+
+The private key never leaves the worker's secrets, and a session leaked on its own ends within the hour. The account reaches only studios that added it, so even a leaked key exposes less than a person's key, which reaches everything they own. Personal libraries (not in a studio) still use the caller's key; new brandings start in their own studio, so this only affects older ones.
 
 #### Reliability for large batches
 
@@ -661,6 +763,8 @@ discover: async ({ book, chapter }) => {
 
 - **One read per chapter, at most.** And zero reads for chapters the manifest says are empty. `DiscoverManager` already caches each provider's answer per chapter for the session, so returning to a chapter is free.
 - **Categories → filter chips.** Each category is registered as a content type (`title: category.name`, `hiddenByDefault`, `priority` from the category). The primary category (first in `categoryIds`) decides the section, so an item never appears twice in the same chapter. Secondary categories are shown as small tags on the card.
+- **Language.** Entries in a language the reader doesn't read are left out (§4.4), unless set to always show. "The reader's languages" are the Bible translation's (`DiscoverContext.language`) and the app's. `DiscoverManager` keys its cache on both, so changing either asks the provider again.
+- **Translation.** An entry set to the `translation` filter is shown only when `DiscoverContext.translationId` is its translation. The cache is already keyed by translation, so switching translations asks again.
 - **Verse narrowing** works automatically through `verses`: selecting verse 16 in John 3 shows only items about John 3:16 (plus whole-chapter items).
 - **Errors return `[]`** and log a warning, so a missing or corrupt chapter record never takes down cross-references or other providers.
 
@@ -678,7 +782,8 @@ A new **"Content"** section in `CustomizationEditPane`, next to Branding and Ext
 4. **Import progress:** read from the worker ("Importing 1,240 of 2,000 · 31 failed"), with Cancel, and a "Sign in again to continue" prompt if the job paused on an expired session. Closing the editor doesn't stop it.
 5. **Items list:** filter tabs _Needs review · Published · Failed_. Each row: thumbnail, title, author, category chips, reference chips (low-confidence ones outlined), Edit / Re-classify / Delete. Bulk "Publish reviewed".
 6. **Coverage:** "Content on 214 of 1,189 chapters", with **Show by book**: each of the 66 books as a row of chapter squares (filled where there's content, with the item count on hover), and **Only books with gaps** to hide books that are fully covered. Useful for ministries filling gaps.
-7. **Maintenance:** "Rebuild index" (§5.6, runs on the worker) for recovery, "Cleanup titles" (§5.7) to take site names off titles imported earlier, and **Delete library**, which deletes the content record.
+7. **RSS feeds:** the library's feeds with their state and settings, and a form to follow another (§5.7.2).
+8. **Maintenance:** "Rebuild index" (§5.6, runs on the worker) for recovery, "Cleanup titles" (§5.7) to take site names off titles imported earlier, and **Delete library**, which deletes the content record.
 
 All new strings go into `en.json` only.
 
@@ -726,7 +831,7 @@ Following the repo's testing rules (mock only `OsManager`/CasualOS, test behavio
 4. **Collaborators.** Ministries often have a team. Because each library is its own record, CasualOS permissions can grant a teammate write access to just that record. Worth a follow-up design once v1 is in use; the worker's permission check (§5.8) already works per record.
 5. **Moderation.** Content is chosen by the owner and shown only inside their Customization, so v1 does no moderation. Should a library ever be shown outside its Customization (e.g. a public directory), that would need revisiting.
 6. **Record limits.** _Partly answered in Phase 1:_ `client.createRecord({ recordName, ownerId })` creates the content record, owned by the signed-in user. It can fail with `subscription_limit_reached` when the owner's plan allows no more records; the editor explains this instead of creating the library. Still open: what those limits are on our deployment, and whether heavy users need a fallback.
-7. **A narrower credential for the worker.** Can CasualOS issue something scoped to one record for writes, e.g. a record key for the content record, so the worker holds less than a full session key? `getLinkPreview` still needs a session. Could CasualOS add a session limited to that procedure?
+7. **A narrower credential for the worker.** Partly answered by studio service accounts (§5.8): in a studio's library the worker holds an account that reaches only the studios that added it, not anyone's personal key. Still open: personal libraries.
 8. **Long-running imports and session lifetime.** How long do CasualOS sessions last? An import that outlives the session pauses and waits for the owner to sign in again (§5.8). If sessions are short, big imports will pause often.
 9. **Cloudflare account and cost.** Which Cloudflare account hosts the worker, and is the expected volume (queue operations, D1 reads and writes, Durable Object requests, KV) inside the plan we want to pay for?
 10. **Common Crawl terms and load.** Confirm the current terms of use and the guidance on request rates for the index server and `data.commoncrawl.org`, and whether our expected volume (a few thousand range requests per import) is welcome or should go through the columnar index instead.

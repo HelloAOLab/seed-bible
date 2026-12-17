@@ -54,13 +54,19 @@
   padding-bottom: var(--sb-reader-bottom-inset, 6rem);
 }
 
+/* How wide a profile's column gets, your own or a friend's. */
+.sb-profile-screen,
+.sb-friend-profile {
+  --sb-profile-max-width: 480px;
+}
+
 /* Wide viewports: the design is a phone layout, so cap it and centre. */
 .sb-profile-content {
   display: flex;
   flex-direction: column;
   gap: var(--sb-profile-gap);
   width: 100%;
-  max-width: 480px;
+  max-width: var(--sb-profile-max-width);
   margin: 0 auto;
 }
 
@@ -81,25 +87,6 @@
   padding: 24px;
   border-radius: var(--sb-radius-2xl);
   background: var(--sb-profile-surface);
-}
-
-.sb-profile-avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 76px;
-  height: 76px;
-  border-radius: 50%;
-  background: var(--sb-profile-accent-tint);
-  background-size: cover;
-  background-position: center;
-  color: var(--sb-profile-accent);
-  font-size: 1.625rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  /* Initials are uppercased in CSS so the name itself is left untouched. */
-  text-transform: uppercase;
-  user-select: none;
 }
 
 /* The badge on the avatar: a pencil when a picture is set, "+" when not. */
@@ -152,7 +139,7 @@
   cursor: default;
 }
 
-.sb-profile-plans {
+button.sb-profile-plans {
   cursor: pointer;
 }
 
@@ -343,11 +330,15 @@ button.sb-profile-plans-link {
   text-align: center;
 }
 
-/* Two classes, to outrank IconButton's own position. */
-.sb-icon-button.sb-profile-card-edit {
+/* The card's corner buttons: Edit and ⋮ on yours, ⋮ on someone else's. The
+   inset is logical, which puts them top-left under an RTL language. */
+.sb-profile-card-actions {
   position: absolute;
   top: 10px;
   inset-inline-end: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .sb-profile-avatar-button {

@@ -5,6 +5,7 @@
 // Edits always start from the record as stored and only change the fields
 // they're about, so fields a newer app writes are kept when this worker saves.
 
+import type { AppIcons } from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
 import {
   buildCustomFontValue,
   CUSTOMIZATION_COLOR_FIELDS,
@@ -20,6 +21,9 @@ import {
   parseCustomization as parseAppCustomization,
   SECONDARY_LIGHTEN_AMOUNT,
   TERTIARY_LIGHTEN_AMOUNT,
+  withoutEmptyAboutParts,
+  type BrandAbout,
+  type CustomizationSample,
   type VariantDefaultRole,
 } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import {
@@ -65,6 +69,8 @@ export interface StoredVariant {
   baseTheme: string;
   themes: Record<string, string>;
   highlightColors: Record<string, HighlightColors>;
+  /** This theme's own logo, shown instead of the branding's `logoUrl` while the theme is on. */
+  logoUrl?: string | null;
   createdAt: number;
   updatedAt: number;
   [key: string]: unknown;
@@ -82,10 +88,18 @@ export interface StoredCustomization {
   defaultLightVariantId?: string;
   defaultDarkVariantId?: string;
   logoUrl?: string | null;
+  websiteUrl?: string;
+  about?: BrandAbout;
+  /** Set while it's a sample nobody has claimed. */
+  sample?: CustomizationSample;
   icons?: Record<string, string>;
   defaultTranslationId?: string;
   contentRecordName?: string;
   studioId?: string;
+  /** The branding's own domain, set once CasualOS has verified it. */
+  customDomain?: string;
+  /** App icons made from the logo (`app/brandingIcons.ts`). */
+  appIcons?: AppIcons;
   createdAt: number;
   updatedAt: number;
   [key: string]: unknown;
@@ -143,6 +157,22 @@ export function shareLink(recordName: string, id: string): string {
   const url = new URL("/", SEED_BIBLE_ORIGIN);
   url.searchParams.set("customization", `${recordName}.${id}`);
   return url.toString();
+}
+
+/**
+ * The link that opens a sample with its "Make it yours" claim open. A sample
+ * can be claimed from its ordinary link too; this one just starts there.
+ */
+export function claimLink(recordName: string, id: string): string {
+  const url = new URL(shareLink(recordName, id));
+  url.searchParams.set("claim", "1");
+  return url.toString();
+}
+
+export type BrandingKind = "standard" | "sample";
+
+export function kindOf(c: StoredCustomization): BrandingKind {
+  return c.sample ? "sample" : "standard";
 }
 
 export function newVariant(
@@ -454,6 +484,75 @@ export function removeVariant(
   });
 }
 
+// About card ----------------------------------------------------------------
+
+/** A change to the About card. Absent parts stay; null clears one. */
+export interface AboutEdit {
+  website?: string | null;
+  description?: string | null;
+  links?: { label?: string; url: string }[] | null;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  officeHours?: string | null;
+  services?: { name?: string; time: string }[] | null;
+}
+
+/** `c` with `edit` applied to its website and About card, as the app's editor saves them. */
+export function applyAboutEdit(
+  c: StoredCustomization,
+  edit: AboutEdit
+): StoredCustomization {
+  const next: StoredCustomization = { ...c };
+  if (edit.website !== undefined) {
+    const website = edit.website?.trim();
+    if (website) {
+      next.websiteUrl = website;
+    } else {
+      delete next.websiteUrl;
+    }
+  }
+  const changes: BrandAbout = {};
+  const text = (value: string | null | undefined) =>
+    value === undefined ? undefined : (value?.trim() ?? "");
+  for (const key of [
+    "description",
+    "email",
+    "phone",
+    "address",
+    "officeHours",
+  ] as const) {
+    const value = text(edit[key]);
+    if (value !== undefined) changes[key] = value;
+  }
+  if (edit.links !== undefined) {
+    changes.links = (edit.links ?? []).map((link) => ({
+      label: link.label?.trim() ?? "",
+      url: link.url.trim(),
+    }));
+  }
+  if (edit.services !== undefined) {
+    changes.services = (edit.services ?? []).map((service) => ({
+      name: service.name?.trim() ?? "",
+      time: service.time.trim(),
+    }));
+  }
+  // The app's own rule: empty parts are dropped, and an empty card is none.
+  const about = withoutEmptyAboutParts({ ...c.about, ...changes });
+  delete next.about;
+  return about ? { ...next, about } : next;
+}
+
+export function describeAbout(located: LocatedCustomization) {
+  const { customization: c } = located;
+  return {
+    brandingId: c.id,
+    name: c.name,
+    website: c.websiteUrl ?? null,
+    about: c.about ?? {},
+  };
+}
+
 // Descriptions for the tools ---------------------------------------------
 
 export type BrandingRole = "owner" | "admin" | "member";
@@ -488,6 +587,24 @@ function pick(
   return out;
 }
 
+/** The theme `themeId` names, by id or by exact name (any case). */
+export function findVariant(
+  customization: StoredCustomization,
+  themeId: string
+): StoredVariant {
+  const variant =
+    customization.variants.find((v) => v.id === themeId) ??
+    customization.variants.find(
+      (v) => v.name.toLowerCase() === themeId.toLowerCase()
+    );
+  if (!variant) {
+    throw new BrandingEditError(
+      `This Custom Branding has no theme "${themeId}". Its themes: ${customization.variants.map((v) => `${v.name} (${v.id})`).join(", ")}.`
+    );
+  }
+  return variant;
+}
+
 export function describeVariant(
   customization: StoredCustomization,
   variant: StoredVariant
@@ -499,6 +616,8 @@ export function describeVariant(
     name: variant.name,
     baseTheme: variant.baseTheme,
     defaultFor: defaultRolesOf(customization, variant),
+    /** Null means the theme shows the branding's own logo. */
+    logoUrl: variant.logoUrl ?? null,
     colors,
     fonts: pick(variant.themes, FONT_KEYS),
     highlightColors: variant.highlightColors,
@@ -525,8 +644,25 @@ export function summarizeCustomization(located: LocatedCustomization) {
     shared: !!c.studioId,
     logoUrl: c.logoUrl ?? null,
     defaultTranslationId: c.defaultTranslationId ?? null,
-    themes: c.variants.map((v) => ({ id: v.id, name: v.name })),
-    link: shareLink(recordName, c.id),
+    themes: c.variants.map((v) => ({
+      id: v.id,
+      name: v.name,
+      logoUrl: v.logoUrl ?? null,
+    })),
+    customDomain: c.customDomain ?? null,
+    // The verified domain always shows this branding, so its link needs
+    // nothing more, as in the app.
+    link: c.customDomain
+      ? `https://${c.customDomain}/`
+      : shareLink(recordName, c.id),
+    kind: kindOf(c),
+    ...(c.sample
+      ? {
+          preparedFor: c.sample.preparedFor,
+          claimDomain: c.sample.domain,
+          claimLink: claimLink(recordName, c.id),
+        }
+      : {}),
     updatedAt: new Date(c.updatedAt).toISOString(),
   };
 }
@@ -546,6 +682,8 @@ export function describeCustomization(located: LocatedCustomization) {
     : [];
   return {
     ...summarizeCustomization(located),
+    website: c.websiteUrl ?? null,
+    about: c.about ?? {},
     icons: pick(c.icons ?? {}, CUSTOMIZATION_ICON_IDS),
     themes: c.variants.map((v) => describeVariant(c, v)),
     defaultThemes: {

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import { clearPlaylistCache } from "../../../../workers/content-import/src/youtube";
 import { handleRequest } from "../../../../workers/content-import/src/api";
 import { clearCrawlCache } from "../../../../workers/content-import/src/siteImports";
@@ -8,9 +9,12 @@ import {
   parsePastedLinks,
 } from "@packages/seed-bible/seed-bible/managers/customContent/importEntries";
 import { contentChapterAddress } from "@packages/seed-bible/seed-bible/managers/customContent/schema";
+import { runCleanup } from "../../../../workers/content-import/src/cleanup";
+import { FEED_CHECK_INTERVAL_MS } from "../../../../workers/content-import/src/feeds/feedStore";
 import {
   APP_ORIGIN,
   createFakeCasualOS,
+  createServiceKey,
   createTestWorker,
 } from "../../content-import-worker/harness";
 import {
@@ -25,10 +29,16 @@ import {
  * browser side talks to the worker's real request handler, and both sides
  * read and write one in-memory CasualOS.
  */
-async function setup() {
+async function setup(options: { serviceAccounts?: boolean } = {}) {
   const server = fakeRecordsServer();
-  const casualos = createFakeCasualOS({ records: server.records });
+  const key = options.serviceAccounts ? createServiceKey() : null;
+  const casualos = createFakeCasualOS({
+    records: server.records,
+    serviceKey: key?.config,
+  });
   const worker = createTestWorker(casualos);
+  worker.env.SERVICE_KEY_ID = key?.keyId;
+  worker.env.SERVICE_PRIVATE_KEY = key?.privateKey;
   const importService = createContentImportClient(
     "https://import.test",
     (url, init) =>
@@ -54,8 +64,11 @@ async function setup() {
   owner.customizations.startEditing(created.id);
   await owner.customContent.createLibrary();
   const recordName = owner.customContent.recordName.value!;
-  // The browser-side fake made the record; the worker's side needs to know who owns it.
-  casualos.createRecord(recordName, OWNER);
+  // The browser-side fake made the record; the worker's side needs to know
+  // who owns it: the branding's studio, where the owner is the admin.
+  const studioId = owner.customizations.editingCustomization.value!.studioId!;
+  casualos.createStudio(studioId, { [OWNER]: "admin" });
+  casualos.createRecord(recordName, studioId);
   return {
     server,
     casualos,
@@ -161,6 +174,119 @@ describe("importing into a content library", () => {
     ]);
   });
 
+  it("gives each link its CSV row's language, else the one chosen for the import", async () => {
+    const { owner, worker } = await setup();
+    const csv = parseImportCsv(
+      [
+        "url,title,language",
+        "https://example.org/a,A,Spanish",
+        "https://example.org/b,B,pt-BR",
+        "https://example.org/c,C,Klingonese",
+        "https://example.org/d,D,",
+      ].join("\n")
+    )!;
+
+    const summary = await owner.customContent.importEntries(csv.entries, {
+      language: "fr",
+    });
+    expect(summary.unrecognizedLanguages).toEqual(["Klingonese"]);
+    await worker.drain();
+    await waitForCondition(() => owner.customContent.items.value.length === 4);
+
+    expect(
+      Object.fromEntries(
+        owner.customContent.items.value.map((item) => [
+          item.title,
+          item.metadata?.language,
+        ])
+      )
+    ).toEqual({ A: "es", B: "pt", C: "fr", D: "fr" });
+  });
+
+  it("shows a CSV row's link only to readers of the translation it names", async () => {
+    const { owner, worker } = await setup();
+    const catalog = [
+      { id: "BSB", shortName: "BSB", language: "eng" },
+      { id: "spa_rvg", shortName: "RVG", language: "spa" },
+      { id: "por_nvi", shortName: "NVI", language: "por" },
+      { id: "ita_nvi", shortName: "NVI", language: "ita" },
+    ] as Translation[];
+    const csv = parseImportCsv(
+      [
+        "url,title,language,translation",
+        "https://example.org/a,A,,bsb",
+        "https://example.org/b,B,,RVG",
+        // A language column says more about the content than its Bible.
+        "https://example.org/c,C,French,spa_rvg",
+        // Two translations share this short name.
+        "https://example.org/d,D,,NVI",
+      ].join("\n")
+    )!;
+
+    const summary = await owner.customContent.importEntries(csv.entries, {
+      translations: catalog,
+    });
+    expect(summary.unrecognizedTranslations).toEqual(["NVI"]);
+    await worker.drain();
+    await waitForCondition(() => owner.customContent.items.value.length === 4);
+
+    expect(
+      Object.fromEntries(
+        owner.customContent.items.value.map((item) => [
+          item.title,
+          [item.filter ?? "default", item.metadata ?? {}],
+        ])
+      )
+    ).toEqual({
+      A: ["translation", { language: "en", translation: "BSB" }],
+      B: ["translation", { language: "es", translation: "spa_rvg" }],
+      C: ["translation", { language: "fr", translation: "spa_rvg" }],
+      D: ["default", {}],
+    });
+  });
+
+  it("shows imported links to the audience chosen for the import, unless a CSV row names its own translation", async () => {
+    const { owner, worker } = await setup();
+    const csv = parseImportCsv(
+      [
+        "url,title,translation",
+        "https://example.org/a,A,",
+        "https://example.org/b,B,BSB",
+      ].join("\n")
+    )!;
+
+    await owner.customContent.importEntries(csv.entries, {
+      translations: [
+        { id: "BSB", shortName: "BSB", language: "eng" },
+      ] as Translation[],
+      audience: { filter: "always" },
+    });
+    await worker.drain();
+    await waitForCondition(() => owner.customContent.items.value.length === 2);
+
+    expect(
+      Object.fromEntries(
+        owner.customContent.items.value.map((item) => [
+          item.title,
+          [item.filter, item.metadata?.translation],
+        ])
+      )
+    ).toEqual({ A: ["always", undefined], B: ["translation", "BSB"] });
+  });
+
+  it("imports links for one translation's readers when the import chooses it", async () => {
+    const { owner, worker } = await setup();
+    await owner.customContent.importEntries(
+      [{ url: "https://example.org/a" }],
+      { audience: { filter: "translation", translation: "spa_rvg" } }
+    );
+    await worker.drain();
+    await waitForCondition(() => owner.customContent.items.value.length === 1);
+    const [item] = owner.customContent.items.value;
+    expect(item?.filter).toBe("translation");
+    expect(item?.metadata?.translation).toBe("spa_rvg");
+  });
+
   it("pauses when the session ends and finishes after the owner continues it", async () => {
     const { owner, worker, casualos } = await setup();
     await owner.customContent.importEntries([
@@ -177,6 +303,55 @@ describe("importing into a content library", () => {
     );
     await owner.customContent.resumeImport();
     await worker.drain();
+    await waitForCondition(
+      () => owner.customContent.importProgress.value?.status === "done"
+    );
+    await waitForCondition(() => owner.customContent.items.value.length === 2);
+  });
+
+  it("finishes without the owner when the worker can run it as the branding's studio account", async () => {
+    const { owner, worker, casualos } = await setup({ serviceAccounts: true });
+    await owner.customContent.importEntries([
+      { url: "https://example.org/a" },
+      { url: "https://example.org/b" },
+    ]);
+    casualos.endSession(owner.os.sessionKey.value!);
+    await worker.drain();
+
+    owner.os.sessionKey.value = casualos.signIn(OWNER, "again");
+    await waitForCondition(
+      () => owner.customContent.importProgress.value?.status === "done"
+    );
+    await waitForCondition(() => owner.customContent.items.value.length === 2);
+  });
+
+  it("finds the importer taken out of the team, and putting it back carries the paused import on", async () => {
+    const { owner, worker, casualos } = await setup({ serviceAccounts: true });
+    const studioId = owner.customizations.editingCustomization.value!.studioId!;
+    await owner.customContent.importEntries([
+      { url: "https://example.org/a" },
+      { url: "https://example.org/b" },
+    ]);
+    casualos.studios.get(studioId)!.delete("service-1");
+    await worker.drain();
+    await waitForCondition(
+      () => owner.customContent.importProgress.value?.status === "paused_signin"
+    );
+
+    await owner.customContent.checkStudioImporter(studioId);
+    expect(owner.customContent.studioImporters.value.get(studioId)).toBe(
+      "removed"
+    );
+
+    await owner.customContent.restoreStudioImporter(studioId);
+    expect(owner.customContent.studioImporters.value.get(studioId)).toBe(
+      "active"
+    );
+    expect(casualos.studios.get(studioId)!.get("service-1")).toBe("member");
+    expect(owner.customContent.importProgress.value?.status).toBe("running");
+    casualos.endSession(owner.os.sessionKey.value!);
+    await worker.drain();
+    owner.os.sessionKey.value = casualos.signIn(OWNER, "again");
     await waitForCondition(
       () => owner.customContent.importProgress.value?.status === "done"
     );
@@ -277,6 +452,68 @@ describe("importing into a content library", () => {
           [{ book: "MRK", chapter: 3, source: "explicit", confidence: 1 }],
         ],
       ]);
+    });
+
+    it("gives each video the language YouTube lists, unless the owner chose one for all", async () => {
+      const languagesAfterImport = async (language?: string) => {
+        const { owner, worker } = await setup();
+        worker.youtube.playlists.set(PLAYLIST, {
+          title: "Sermones",
+          channel: "Iglesia",
+          items: [
+            {
+              videoId: "a",
+              title: "A",
+              channel: "Iglesia",
+              audioLanguage: "es",
+            },
+            { videoId: "b", title: "B", channel: "Iglesia" },
+          ],
+        });
+        const preview = await owner.customContent.findPlaylist(LINK);
+        expect(preview.videos.map((video) => video.language)).toEqual([
+          "es",
+          undefined,
+        ]);
+        await owner.customContent.importPlaylist(
+          preview,
+          language ? { language } : {}
+        );
+        await worker.drain();
+        await waitForCondition(
+          () => owner.customContent.items.value.length === 2
+        );
+        return Object.fromEntries(
+          owner.customContent.items.value.map((item) => [
+            item.url.slice(-1),
+            item.metadata?.language ?? null,
+          ])
+        );
+      };
+
+      expect(await languagesAfterImport()).toEqual({ a: "es", b: null });
+      clearPlaylistCache();
+      expect(await languagesAfterImport("en")).toEqual({ a: "en", b: "en" });
+    });
+
+    it("shows imported videos to the audience chosen for the import", async () => {
+      const { owner, worker } = await setup();
+      worker.youtube.playlists.set(PLAYLIST, {
+        title: "Sermons",
+        channel: "Grace",
+        items: [{ videoId: "a", title: "A", channel: "Grace" }],
+      });
+      const preview = await owner.customContent.findPlaylist(LINK);
+      await owner.customContent.importPlaylist(preview, {
+        audience: { filter: "translation", translation: "BSB" },
+      });
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.items.value.length === 1
+      );
+      const [item] = owner.customContent.items.value;
+      expect(item?.filter).toBe("translation");
+      expect(item?.metadata?.translation).toBe("BSB");
     });
 
     it("takes the channel's name off video titles, and only that", async () => {
@@ -496,6 +733,114 @@ describe("importing into a content library", () => {
       ).toEqual([`${SITE}/b`]);
     });
 
+    it("gives every page the language chosen for the site, and keeps it for the next check", async () => {
+      const context = await setup();
+      const { owner, worker } = context;
+      worker.commonCrawl.addPage(
+        "CC-MAIN-2026-38",
+        `${SITE}/a`,
+        '<html lang="en"><title>A</title></html>'
+      );
+      await lookedUp(context, () =>
+        owner.customContent.startSiteImport({
+          site: "gracecommunity.org/sermons",
+          language: "es",
+        })
+      );
+      await owner.customContent.pickSitePages(
+        owner.customContent.siteCandidates.value.pages.map((p) => p.itemId)
+      );
+      expect(owner.customContent.manifest.value?.siteSources).toEqual([
+        expect.objectContaining({ language: "es" }),
+      ]);
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.importProgress.value?.status === "done"
+      );
+
+      worker.clock.now += 30 * 24 * 60 * 60 * 1000;
+      worker.commonCrawl.crawls.unshift({
+        id: "CC-MAIN-2026-43",
+        name: "October",
+      });
+      worker.commonCrawl.addPage(
+        "CC-MAIN-2026-43",
+        `${SITE}/b`,
+        '<html lang="en"><title>B</title></html>'
+      );
+      const source = owner.customContent.manifest.value!.siteSources![0]!;
+      await lookedUp(context, () =>
+        owner.customContent.checkSiteForNewPages(source.id)
+      );
+      await owner.customContent.pickSitePages(
+        owner.customContent.siteCandidates.value.pages.map((p) => p.itemId)
+      );
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.items.value.length === 2
+      );
+      expect(
+        owner.customContent.items.value.map((item) => item.metadata?.language)
+      ).toEqual(["es", "es"]);
+    });
+
+    it("shows a website's pages to the audience chosen for it, and keeps it for the next check", async () => {
+      const context = await setup();
+      const { owner, worker } = context;
+      worker.commonCrawl.addPage(
+        "CC-MAIN-2026-38",
+        `${SITE}/a`,
+        "<title>A</title>"
+      );
+      await lookedUp(context, () =>
+        owner.customContent.startSiteImport({
+          site: "gracecommunity.org/sermons",
+          audience: { filter: "translation", translation: "BSB" },
+        })
+      );
+      await owner.customContent.pickSitePages(
+        owner.customContent.siteCandidates.value.pages.map((p) => p.itemId)
+      );
+      expect(owner.customContent.manifest.value?.siteSources).toEqual([
+        expect.objectContaining({ filter: "translation", translation: "BSB" }),
+      ]);
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.importProgress.value?.status === "done"
+      );
+
+      worker.clock.now += 30 * 24 * 60 * 60 * 1000;
+      worker.commonCrawl.crawls.unshift({
+        id: "CC-MAIN-2026-43",
+        name: "October",
+      });
+      worker.commonCrawl.addPage(
+        "CC-MAIN-2026-43",
+        `${SITE}/b`,
+        "<title>B</title>"
+      );
+      const source = owner.customContent.manifest.value!.siteSources![0]!;
+      await lookedUp(context, () =>
+        owner.customContent.checkSiteForNewPages(source.id)
+      );
+      await owner.customContent.pickSitePages(
+        owner.customContent.siteCandidates.value.pages.map((p) => p.itemId)
+      );
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.items.value.length === 2
+      );
+      expect(
+        owner.customContent.items.value.map((item) => [
+          item.filter,
+          item.metadata?.translation,
+        ])
+      ).toEqual([
+        ["translation", "BSB"],
+        ["translation", "BSB"],
+      ]);
+    });
+
     it("finds a website waiting for a pick again when the library is reopened", async () => {
       const context = await setup();
       const { owner, worker, recordName } = context;
@@ -509,6 +854,157 @@ describe("importing into a content library", () => {
       expect(owner.customContent.siteImport.value).toBeNull();
       await owner.customContent.openLibrary(recordName);
       expect(owner.customContent.siteImport.value?.candidates).toHaveLength(1);
+    });
+  });
+
+  describe("from a feed", () => {
+    const FEED = "https://church.web.test/feed.xml";
+
+    function serveFeed(
+      context: Awaited<ReturnType<typeof setup>>,
+      episodes: { slug: string; title: string }[]
+    ) {
+      context.worker.web.set(
+        FEED,
+        () =>
+          new Response(
+            `<rss><channel><title>Grace Sermons</title>${episodes
+              .map(
+                (e) =>
+                  `<item><title>${e.title}</title><link>https://church.web.test/${e.slug}</link></item>`
+              )
+              .join("")}</channel></rss>`
+          )
+      );
+    }
+
+    it("follows a feed, importing only what the library doesn't have, and publishing entries that name a passage", async () => {
+      const context = await setup();
+      const { owner, worker, server, recordName } = context;
+      await owner.customContent.saveItem({
+        url: "https://church.web.test/old",
+        title: "Already here",
+        description: "",
+        categoryIds: [],
+        references: [],
+      });
+      serveFeed(context, [
+        { slug: "shepherd", title: "The Good Shepherd (John 10)" },
+        { slug: "welcome", title: "Welcome" },
+        { slug: "old", title: "Old sermon" },
+      ]);
+
+      const preview = await owner.customContent.findFeed(FEED);
+      expect(preview.title).toBe("Grace Sermons");
+      expect(
+        preview.entries.map((entry) => [entry.title, entry.alreadyInLibrary])
+      ).toEqual([
+        ["The Good Shepherd (John 10)", false],
+        ["Welcome", false],
+        ["Old sermon", true],
+      ]);
+
+      await owner.customContent.addFeed(preview, {
+        autoPublish: "with_passage",
+        categoryId: null,
+        importExisting: true,
+      });
+      expect(owner.customContent.feeds.value).toMatchObject([
+        { title: "Grace Sermons", mine: true },
+      ]);
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.items.value.length === 3
+      );
+      expect(
+        owner.customContent.items.value
+          .map((item) => [item.title, item.status])
+          .sort()
+      ).toEqual([
+        ["Already here", "draft"],
+        ["The Good Shepherd (John 10)", "published"],
+        ["Welcome", "needs_review"],
+      ]);
+      expect(
+        server.records.get(recordName)!.get(contentChapterAddress("JHN", 10))
+      ).toBeDefined();
+      await waitForCondition(
+        () => owner.customContent.feeds.value[0]?.lastImport?.published === 1
+      );
+    });
+
+    it("only takes entries published from now on when asked to", async () => {
+      const context = await setup();
+      const { owner, worker } = context;
+      serveFeed(context, [{ slug: "a", title: "Romans 1" }]);
+      await owner.customContent.addFeed(
+        await owner.customContent.findFeed(FEED),
+        { autoPublish: "off", categoryId: null, importExisting: false }
+      );
+      await worker.drain();
+      expect(owner.customContent.items.value).toHaveLength(0);
+
+      serveFeed(context, [
+        { slug: "b", title: "Romans 2" },
+        { slug: "a", title: "Romans 1" },
+      ]);
+      await owner.customContent.checkFeed(
+        owner.customContent.feeds.value[0]!.id
+      );
+      await worker.drain();
+      await waitForCondition(
+        () => owner.customContent.items.value.length === 1
+      );
+      expect(owner.customContent.items.value[0]).toMatchObject({
+        title: "Romans 2",
+        status: "needs_review",
+      });
+    });
+
+    it("hands the worker each new sign-in, so a feed paused by the old one carries on", async () => {
+      const store = new Map<string, string>();
+      vi.stubGlobal("localStorage", {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key),
+      });
+      const context = await setup();
+      const { owner, worker, casualos } = context;
+      serveFeed(context, [{ slug: "a", title: "Psalm 1" }]);
+      await owner.customContent.addFeed(
+        await owner.customContent.findFeed(FEED),
+        { autoPublish: "with_passage", categoryId: null, importExisting: true }
+      );
+      await worker.drain();
+
+      // The app replaces its session; the old key the feed had stops working.
+      casualos.endSession(owner.os.sessionKey.value!);
+      serveFeed(context, [
+        { slug: "b", title: "Psalm 2" },
+        { slug: "a", title: "Psalm 1" },
+      ]);
+      worker.clock.now += FEED_CHECK_INTERVAL_MS;
+      await runCleanup(worker.env, worker.deps);
+      await worker.drain();
+      expect(
+        worker.db.sqlite.prepare("SELECT status FROM feeds").get()
+      ).toEqual({ status: "paused_signin" });
+
+      owner.os.sessionKey.value = casualos.signIn(OWNER, "session-2");
+      await waitForCondition(
+        () =>
+          (
+            worker.db.sqlite.prepare("SELECT status FROM feeds").get() as {
+              status: string;
+            }
+          ).status === "active"
+      );
+      await worker.drain();
+      await owner.customContent.openLibrary(context.recordName);
+      expect(
+        owner.customContent.items.value.find((i) => i.title === "Psalm 2")
+      ).toMatchObject({ status: "published" });
+      vi.unstubAllGlobals();
     });
   });
 });
