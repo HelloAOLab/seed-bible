@@ -58,6 +58,7 @@ import { PointerCache } from "./pointerCache";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";
 import { BRANDING_ICONS_API_PATH } from "../packages/seed-bible/seed-bible/app/brandingIcons";
+import { registryHandler, registryPath } from "./registry/http";
 import { handleBrandingIconsRequest, logoHostsFromEnv } from "./brandingIcons";
 import {
   CustomDomains,
@@ -131,6 +132,7 @@ const SSR_LOAD_FAILURE_TTL_MS = Number(
 
 const INVALIDATION_SECRET = process.env.INVALIDATION_SECRET ?? "";
 const APP_LINKS = appLinksConfigFromEnv(process.env);
+const registry = registryHandler(process.env);
 const customizationAnalytics = createCustomizationAnalyticsService(
   customizationAnalyticsConfigFromEnv(process.env)
 );
@@ -434,6 +436,8 @@ async function loadBuild(
       branch,
       buildId
     );
+    // The worker can exit before startBuildWorker resolves. Keep the binding available to onExit.
+    // eslint-disable-next-line prefer-const
     let loaded: ModuleEntry | undefined;
     // Evaluating a branch's SSR bundle is a cold-start cliff — the first
     // request for a build pays for it while later ones hit the cache. Give it
@@ -976,6 +980,10 @@ async function dispatch(
     return;
   }
 
+  if (registry && parsedUrl.pathname.startsWith(registryPath)) {
+    await registry(req, res, parsedUrl.pathname);
+    return;
+  }
   if (parsedUrl.pathname === BRANDING_ICONS_API_PATH) {
     await handleBrandingIconsRequest(req, res, { allowedHosts: LOGO_HOSTS });
     return;
@@ -1264,6 +1272,11 @@ async function startDevServer(): Promise<void> {
   // unless an OTLP endpoint is configured.
   app.use(expressSpanMiddleware(ROOT_BRANCH));
 
+  if (registry)
+    app.use((req, res, next) => {
+      if (req.path.startsWith(registryPath)) void registry(req, res, req.path);
+      else next();
+    });
   app.use(BRANDING_ICONS_API_PATH, (req, res) => {
     void handleBrandingIconsRequest(req, res, { allowedHosts: LOGO_HOSTS });
   });

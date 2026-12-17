@@ -10,14 +10,14 @@
 
 ## 2. PR 2 - Public submissions and admin moderation
 
-- [ ] 2.1 Define public GitHub submission descriptors and author guidance.
-- [ ] 2.2 Verify publisher control and protect existing identities.
-- [ ] 2.3 Validate reviewed releases, media, integrity and size limits without execution.
-- [ ] 2.4 Report actionable validation failures on pull requests.
-- [ ] 2.5 Require authorized review of the exact release and permission changes.
-- [ ] 2.6 Publish immutable artifacts before the catalog through GitHub Actions and preserve earlier versions.
-- [ ] 2.7 Support category, feature, localized artwork and release-specific review metadata.
-- [ ] 2.8 Rehearse initial publication, updates, rejection, rollback and unlisting against the reader.
+- [x] 2.1 Define authenticated in-app submission forms and author guidance.
+- [x] 2.2 Verify publisher control and protect existing identities.
+- [x] 2.3 Validate reviewed releases, media, integrity and size limits without execution.
+- [x] 2.4 Report actionable validation failures privately in My submissions.
+- [x] 2.5 Require authorized review of the exact release and permission changes.
+- [x] 2.6 Commit approved artifacts and catalog visibility together on the existing host and preserve earlier versions.
+- [x] 2.7 Support category, feature, localized copy, artwork and release-specific review metadata.
+- [ ] 2.8 On a staging deployment, rehearse initial publication, updates, rejection, rollback and unlisting against the reader.
 
 ## 3. PR 3 - Desktop and mobile storefront
 

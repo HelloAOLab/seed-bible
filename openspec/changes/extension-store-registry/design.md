@@ -1,10 +1,11 @@
 ## Context
 
-The first reader release needs a small curated catalog. GitHub already provides
-publisher submissions, maintainer review, history and Actions. Serving reviewed
-files from static hosting avoids a separate service, registry database and reader
-credentials. Existing CasualOS profile sync, developer links and reviews remain
-independent.
+Publishers sign in to Seed Bible. CasualOS authenticates sessions and stores
+private audit records and existing verification decisions. The existing Bun host
+owns validation and moderation. A conditional private S3 index avoids operating
+a separate service or database. Ordinary Records upserts lack revision checks.
+A managed CasualOS Database Record could replace that index if the deployment
+supports it and the review queue outgrows a single object.
 
 ## Decisions
 
@@ -24,25 +25,29 @@ introducing a search service.
 
 ### Publication and trust
 
-GitHub pull requests carry proposed changes. Authorized maintainers review the
-publisher identity, source control and exact bytes. GitHub Actions publishes
-immutable artifacts before replacing the catalog. Readers trust the configured
-HTTPS origin for approvals and check content hashes for consistency. The publisher
-workflow and reviewer policy belong to the submissions change.
+A direct upload has an account-scoped source. External publishers prove control
+of their directory with an expiring one-use challenge bound to the exact release.
+No source repository access is required. The host validates the manifest, origins,
+permissions, media and bundle without running code. Private storage retains
+the submitted snapshot. The [operations guide](../../../registry/README.md)
+defines credentials, browser access and recovery.
+
+Only the authenticated publisher and studio administrators see the submission
+and feedback. A decision checks the current role, expected revision, submission
+key and digest. The reviewer cannot approve their own release. Prepare the
+private audit event and immutable objects before comparing and swapping the
+index. The index links committed events and public paths. Conflicts require a
+fresh read. Approved files remain accessible after unlisting.
 
 ```mermaid
 flowchart LR
-  PR[Public pull request] --> Review[Maintainer review]
-  Review --> Actions[GitHub Actions]
-  Actions -->|Publish first| Files[Immutable manifests and bundles]
-  Actions -->|Publish last| Catalog[catalog.json]
-  Catalog -->|Anonymous revalidation| Reader[Registry client]
-  Reader --> Cache[Last validated catalog]
-  Files -->|Verify release ID and bundle integrity| Reader
-  Reader --> Consent[Sandbox consent]
-  Consent --> Session[Provisional session]
-  Session -->|Ready| Pin[Local pin and profile sync]
-  Session -->|Failure| Prior[Restore working session]
+  Publisher[Extensions] --> Host[Seed Bible host]
+  Reviewer[Admin] --> Host
+  Host --> Records[CasualOS sessions, roles and private events]
+  Host --> Storage[Private frozen files]
+  Host --> Index[Conditional registry index]
+  Index --> Public[Anonymous v1 catalog and approved files]
+  Public --> Reader[Integrity, consent and sandbox]
 ```
 
 ### Installation and recovery

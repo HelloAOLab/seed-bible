@@ -145,7 +145,7 @@ jobs:
           aws s3 cp standalone/dist/client/registerSW.js "s3://$S3_BUCKET/registerSW.js" \
             --cache-control "no-cache" || true
           aws s3 sync standalone/dist/client "s3://$S3_BUCKET" \
-            --exclude "assets/*" --exclude "index.html" --exclude ".vite/*" \
+            --exclude "extension-registry/*" --exclude "assets/*" --exclude "index.html" --exclude ".vite/*" \
             --exclude "sw.js" --exclude "registerSW.js" \
             --cache-control "public, max-age=300"
 

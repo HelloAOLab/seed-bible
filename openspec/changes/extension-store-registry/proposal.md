@@ -4,8 +4,8 @@ Readers currently need a link to discover independently published extensions. A 
 
 ## What Changes
 
-- Accept public submissions and feedback through GitHub pull requests. Publishing alone leaves a release unlisted.
-- Use maintainer reviews and GitHub Actions to publish a static catalog and immutable artifacts. Curate categories, featured picks and unlisting through reviewed changes.
+- Accept authenticated submissions and private feedback in Seed Bible. Publishing alone leaves a release unlisted.
+- Use Admin review and the existing Seed Bible host to publish a static catalog and immutable artifacts. Curate categories, featured picks and unlisting in Admin.
 - Keep the last approved release available during update review. Keep listing approval, verification and featuring separate.
 - Show featured picks above a searchable catalog with category and installation filters on desktop and mobile.
 - **BREAKING** Remove manual link entry from the store and Settings. Preserve existing installations, developer testing and direct install links with consent.

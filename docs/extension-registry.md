@@ -1,7 +1,9 @@
-# Static extension registry
+# Extension registry reader
+
+See the [publisher and maintainer guide](../registry/README.md) for submission, review, deployment and recovery.
 
 Set the build variable `EXTENSION_REGISTRY_URL` to a public HTTPS directory such as
-`https://assets.example.org/extension-registry/v1/`. The deployment workflow reads
+`https://seedbible.org/extension-registry/v1/`. The deployment workflow reads
 the repository variable of the same name. Rebuild the reader after changing it.
 Omit it to disable remote discovery. A relative URL, credentials, query string or
 fragment also disables the client. Use the final URL because redirects are rejected.
@@ -10,7 +12,7 @@ The host must allow anonymous GET requests from reader origins through CORS.
 Requests omit credentials and referrer information. No GitHub API access, server
 process, database or registry key is required in the reader.
 
-## Files published by GitHub Actions
+## Anonymous registry files
 
 | Path under the base URL     | Contents                                                | Decoded limit |
 | --------------------------- | ------------------------------------------------------- | ------------- |
@@ -55,20 +57,17 @@ SHA-512 algorithm before decoding and executing the code.
 
 ## Publication and recovery
 
-1. Have maintainers review the publisher's submission and exact release in GitHub.
-2. From the approved revision, validate the files and publish immutable bundles
-   and manifests first. Preserve old paths through every deployment and unlisting.
-3. Replace the complete catalog last. Serve it with revalidation and an ETag.
-   Use long-lived immutable caching for digest paths. Avoid caching error responses.
-4. Verify an anonymous install, then remove the listing and verify that a new
-   install fails while an existing installation can reload its pinned release.
+Reviewers approve stored snapshots from Admin. The host validates each file,
+then commits the public catalog and archive references together. Unlisting
+retains prior releases. See the [operations guide](../registry/README.md)
+for hosting and recovery.
 
 The configured origin and approved publication workflow are trusted to choose the
 catalog. Digests detect mismatched files. They cannot authenticate a replacement
 catalog controlled by an attacker. Protect merge and deployment permissions.
 
-To roll back a bad listing, republish the previous catalog with its retained
-artifacts. To pause new installations, publish an empty catalog. Removing the
+To roll back a bad listing, restore the previous approved release in Admin.
+To pause new installations, unlist the affected releases. Removing the
 build variable also stops registry restores until the same base is configured
 again. Pins are preserved and never redirect to another host automatically.
 An unlisting is not a remote kill switch. Offline browsing can use the last
