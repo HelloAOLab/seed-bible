@@ -35,7 +35,7 @@ describe("ShareModal embed", () => {
 
   async function renderSheet(options?: {
     shareUrl?: URL;
-    hideEmbed?: boolean;
+    embedsPlaylist?: boolean;
     customizationLocator?: string | null;
   }) {
     const themes = signal([
@@ -51,7 +51,7 @@ describe("ShareModal embed", () => {
             modals={state.modals}
             session={null}
             shareUrl={options?.shareUrl}
-            hideEmbed={options?.hideEmbed}
+            embedsPlaylist={options?.embedsPlaylist}
             themes={themes}
             customizationLocator={customizationLocator}
             onShareLink={() => undefined}
@@ -80,11 +80,22 @@ describe("ShareModal embed", () => {
     expect(container.textContent).not.toContain("Embed");
   });
 
-  it("hides Embed for a link that isn't a passage, still offering the link", async () => {
-    await renderSheet({ shareUrl, hideEmbed: true });
+  it("offers to embed a playlist's page, into an iframe of that page", async () => {
+    await renderSheet({
+      shareUrl: new URL(
+        "http://localhost:3000/en/playlist/user-1.playlist-9/psalms"
+      ),
+      embedsPlaylist: true,
+    });
 
-    expect(container.textContent).not.toContain("Embed");
-    expect(container.textContent).toContain("Share a link");
+    expect(container.textContent).toContain("Add this playlist to a website");
+    await act(async () => {
+      clickButton("Embed").click();
+    });
+
+    const src = container.querySelector("iframe")?.getAttribute("src") ?? "";
+    expect(new URL(src).pathname).toBe("/en/playlist/user-1.playlist-9/psalms");
+    expect(src).toContain("embed=minimal");
   });
 
   it("builds an iframe for the passage, theme, and customization", async () => {
@@ -238,6 +249,28 @@ describe("ShareModal embed", () => {
       "Couldn't copy the embed code"
     );
     expect(container.querySelector("textarea")).not.toBeNull();
+  });
+
+  it("leaves out Embed for a link with nothing to embed, still offering the link", async () => {
+    const modals = createModalManager();
+    openShareModal(
+      { modals, app: state.app, toast: state.app.toast },
+      shareUrl,
+      undefined,
+      { embed: null }
+    );
+
+    await act(async () => {
+      render(
+        <TestHost state={state}>
+          <ModalHost manager={modals} isMobile={state.app.isMobile} />
+        </TestHost>,
+        container
+      );
+    });
+
+    expect(document.body.textContent).not.toContain("Embed");
+    expect(document.body.textContent).toContain("Share a link");
   });
 
   it("opens Embed from the share sheet with the passage theme and customization", async () => {

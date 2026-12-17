@@ -355,10 +355,13 @@ describe("getReaderShareLink", () => {
     const link = getReaderShareLink(readerShowing(null));
 
     expect(link.url.toString()).toBe("https://example.test/en/NIV/genesis/1");
-    expect(link.embeddable).toBe(true);
+    expect(link.embed?.kind).toBe("passage");
+    expect(link.embed?.url.toString()).toBe(
+      "https://example.test/en/NIV/genesis/1"
+    );
   });
 
-  it("shares the playlist step the reader is on, which can't be embedded", () => {
+  it("shares the playlist step the reader is on, and embeds the playlist's page without it", () => {
     const link = getReaderShareLink(
       readerShowing("/en/playlist/user-1.playlist-9/psalms/2")
     );
@@ -366,7 +369,28 @@ describe("getReaderShareLink", () => {
     expect(link.url.toString()).toBe(
       "https://example.test/en/playlist/user-1.playlist-9/psalms/2"
     );
-    expect(link.embeddable).toBe(false);
+    expect(link.embed?.kind).toBe("playlist");
+    expect(link.embed?.url.toString()).toBe(
+      "https://example.test/en/playlist/user-1.playlist-9/psalms"
+    );
+  });
+
+  it("embeds a playlist with no title slug at its page", () => {
+    const link = getReaderShareLink(
+      readerShowing("/en/playlist/user-1.playlist-9/-/3")
+    );
+
+    expect(link.embed?.url.toString()).toBe(
+      "https://example.test/en/playlist/user-1.playlist-9"
+    );
+  });
+
+  it("offers nothing to embed for another address an extension owns", () => {
+    const link = getReaderShareLink(
+      readerShowing("/en/reading-plan/user-1.plan-2/psalms/4")
+    );
+
+    expect(link.embed).toBeNull();
   });
 
   it("points a playlist step at the public website when shared from the native apps", () => {
@@ -379,6 +403,9 @@ describe("getReaderShareLink", () => {
 
       expect(link.url.toString()).toBe(
         "https://seedbible.org/en/playlist/user-1.playlist-9/psalms/2"
+      );
+      expect(link.embed?.url.toString()).toBe(
+        "https://seedbible.org/en/playlist/user-1.playlist-9/psalms"
       );
     } finally {
       remove();

@@ -63,7 +63,7 @@ import {
   parsePlaylistPagePath,
   parseRecordLocator,
 } from "./SharedPagePath";
-import { withCustomizationParam } from "./EmbedMode";
+import { isMinimalEmbedUrl, withCustomizationParam } from "./EmbedMode";
 import {
   createSharedPageLoader,
   loadSharedPageAuthorName,
@@ -1603,6 +1603,7 @@ export function createPlaylistManager(
   login: LoginManager,
   tabs: TabsManager,
   navigation: NavigationManager,
+  /** The phone layout (`app.isCompactReader`), which an embed has at any width. */
   isMobile: ReadonlySignal<boolean>,
   modals: ModalManager,
   i18n: I18nManager,
@@ -2051,6 +2052,14 @@ export function createPlaylistManager(
     );
   };
 
+  /**
+   * An embed shares the site, and so the sign-in, of whoever is viewing it:
+   * the share window's own preview, or a signed-in visitor on a partner site.
+   * Playing there isn't that person's reading, so it keeps no play history
+   * and sends no playlist analytics.
+   */
+  const isInEmbed = () => isMinimalEmbedUrl(navigation.currentUrl.peek());
+
   const savePlayHistory = async (entry: PlaylistPlayHistory) => {
     const parsed = PlaylistPlayHistorySchema.parse(entry);
     await os.recordData(parsed.recordName, parsed.id, parsed, {
@@ -2339,7 +2348,7 @@ export function createPlaylistManager(
     playlists: SimplePlaylist[],
     extraProperties: Record<string, unknown> = {}
   ): void => {
-    if (typeof posthog === "undefined" || !posthog) {
+    if (typeof posthog === "undefined" || !posthog || isInEmbed()) {
       return;
     }
     const userId = login.userId.peek();
@@ -3659,6 +3668,7 @@ export function createPlaylistManager(
     const firstPlaylist = playlists[0];
     if (
       trackHistory &&
+      !isInEmbed() &&
       firstPlaylist &&
       isRecordedPlaylist(firstPlaylist) &&
       login.userId.peek()

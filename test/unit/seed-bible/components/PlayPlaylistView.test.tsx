@@ -311,6 +311,40 @@ describe("PlayPlaylistView", () => {
           ?.getAttribute("aria-label")
       ).toBe("Close playlist");
     });
+
+    it("shows a close (X) instead of a back arrow in an embed, which leaves the playlist, and no save star", () => {
+      state = {
+        ...state,
+        app: { ...state.app, isMinimalEmbed: signal(true) },
+      } as unknown as SeedBibleState;
+      const { playlists, goBackFromPlayingView } = createMockPlaylists(
+        createPlayingState([createPlaylist()])
+      );
+      renderView(playlists);
+
+      const back = container.querySelector<HTMLButtonElement>(
+        ".sb-playlist-page-header > .sb-playlist-page-back"
+      )!;
+      expect(back.getAttribute("aria-label")).toBe("Close playlist");
+      expect(back.textContent).toContain("close");
+      expect(back.textContent).not.toContain("arrow_back");
+      expect(container.querySelector(".sb-playlist-page-save")).toBeNull();
+      expect(container.querySelector('[aria-label="Share"]')).not.toBeNull();
+      act(() => back.click());
+      expect(goBackFromPlayingView).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the back arrow outside an embed", () => {
+      renderView(
+        createMockPlaylists(createPlayingState([createPlaylist()])).playlists
+      );
+
+      expect(
+        container.querySelector(
+          ".sb-playlist-page-header > .sb-playlist-page-back"
+        )?.textContent
+      ).toContain("arrow_back");
+    });
   });
 
   it("renders one queue item per item and marks the current one", () => {

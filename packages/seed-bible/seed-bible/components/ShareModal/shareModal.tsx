@@ -40,12 +40,12 @@ export interface ShareModalProps {
   /** The session to share, or null. */
   session: BibleReadingSession | null;
   /**
-   * Passage link the Embed view turns into an iframe. Absent on the
-   * session-only sheet, which has nothing to embed.
+   * The link the Embed view turns into an iframe: a passage, or a playlist's
+   * page. Absent when there's nothing to embed, as on the session-only sheet.
    */
   shareUrl?: URL;
-  /** Leaves out Embed though there's a link, for one that isn't a passage. */
-  hideEmbed?: boolean;
+  /** Whether `shareUrl` is a playlist's page rather than a passage. */
+  embedsPlaylist?: boolean;
   /** Leaves out the reading session action, for a link that isn't reading. */
   hideSession?: boolean;
   /** Theme presets offered besides System. */
@@ -153,14 +153,18 @@ export const ShareModal = (props: ShareModalProps) => {
       subtitle: t("share-link-subtitle", { defaultValue: "Copy to clipboard" }),
       onClick: () => props.onShareLink?.(),
     },
-    props.shareUrl && !props.hideEmbed
+    props.shareUrl
       ? {
           key: "embed",
           icon: "code",
           title: t("share-embed", { defaultValue: "Embed" }),
-          subtitle: t("share-embed-subtitle", {
-            defaultValue: "Add this passage to a website",
-          }),
+          subtitle: props.embedsPlaylist
+            ? t("share-embed-playlist-subtitle", {
+                defaultValue: "Add this playlist to a website",
+              })
+            : t("share-embed-subtitle", {
+                defaultValue: "Add this passage to a website",
+              }),
           onClick: () => setView("embed"),
         }
       : null,

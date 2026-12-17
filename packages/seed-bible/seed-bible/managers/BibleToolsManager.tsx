@@ -68,6 +68,7 @@ import { ShareModal } from "../components/ShareModal/shareModal";
 import type { SettingsManager } from "./SettingsManager";
 import type { ScriptureChapterLoader } from "../components/PlaylistItemInlinePreview/PlaylistItemInlinePreview";
 import { toShareableUrl } from "../app/publicLinks";
+import { buildSharedPagePath, parsePlaylistPagePath } from "./SharedPagePath";
 
 type BibleToolIcon<TContext> = (context: TContext) => JSX.Element | VNode;
 type ResolvedBibleToolIcon = () => JSX.Element | VNode;
@@ -968,8 +969,8 @@ function getDefaultQuickToolbarTools(
             !playlistStepsBeside(context)
         ),
       onSelect: (context) => {
-        const { url, embeddable } = getReaderShareLink(context.readingState);
-        openShareModal(context, url, undefined, { embeddable });
+        const { url, embed } = getReaderShareLink(context.readingState);
+        openShareModal(context, url, undefined, { embed });
       },
     },
   ];
@@ -1578,26 +1579,51 @@ function playlistStepsBeside(context: QuickToolContext): boolean {
 }
 
 /**
+ * What a share window's Embed puts on a website: a passage, or a playlist's
+ * page, which a visitor starts the playlist from.
+ */
+export interface ShareEmbed {
+  url: URL;
+  kind: "passage" | "playlist";
+}
+
+/**
  * What Share passes on for a reader as a whole: the address it's showing.
  * That's its passage (`getShareUrl`), except while an extension owns the
  * reader's address, as a playing saved playlist does with its current step;
- * then it's that address, so the link opens the playlist at that step. Such a
- * link isn't a passage, so it can't be embedded.
+ * then it's that address, so the link opens the playlist at that step.
+ * Embed puts the playlist's own page on a website instead, without the step,
+ * so its visitors start at the beginning. Any other address an extension
+ * owns has nothing to embed.
  */
 export function getReaderShareLink(readingState: BibleReadingState): {
   url: URL;
-  embeddable: boolean;
+  embed: ShareEmbed | null;
 } {
   const pathOverride = readingState.getUrlPathOverride();
   if (!pathOverride) {
-    return { url: getShareUrl(readingState), embeddable: true };
+    const url = getShareUrl(readingState);
+    return { url, embed: { url, kind: "passage" } };
   }
   const { basePath } = readInjectedConfig();
+  const toUrl = (path: string) =>
+    toShareableUrl(new URL(`${basePath}${path}`, window.location.origin));
+  const playlistPage = parsePlaylistPagePath(pathOverride, "");
   return {
-    url: toShareableUrl(
-      new URL(`${basePath}${pathOverride}`, window.location.origin)
-    ),
-    embeddable: false,
+    url: toUrl(pathOverride),
+    embed: playlistPage
+      ? {
+          url: toUrl(
+            buildSharedPagePath({
+              kind: "playlist",
+              language: playlistPage.language,
+              locator: playlistPage.locator,
+              title: playlistPage.slug,
+            })
+          ),
+          kind: "playlist",
+        }
+      : null,
   };
 }
 
@@ -1680,12 +1706,19 @@ export function openShareModal(
   context: ShareSheetContext,
   shareUrl: URL,
   shareText?: string,
-  /** `embeddable: false` leaves out Embed, for a link that isn't a passage. */
-  options: { embeddable?: boolean } = {}
+  /**
+   * What Embed offers, when it isn't `shareUrl` as a passage; null leaves
+   * Embed out, for a link with nothing to embed.
+   */
+  options: { embed?: ShareEmbed | null } = {}
 ) {
   const modals = context.modals;
   const app = context.app;
   if (!modals || !app) return;
+  const embed =
+    options.embed === undefined
+      ? { url: shareUrl, kind: "passage" as const }
+      : options.embed;
 
   const modalId = modals.openModal({
     title: { key: "share-sheet-title", defaultValue: "Share" },
@@ -1695,8 +1728,8 @@ export function openShareModal(
         app={app}
         modals={modals}
         session={context.sharedSession ?? null}
-        shareUrl={shareUrl}
-        hideEmbed={options.embeddable === false}
+        shareUrl={embed?.url}
+        embedsPlaylist={embed?.kind === "playlist"}
         themes={context.embedThemes}
         customizationLocator={context.customizationLocator}
         onClose={() => modals.closeModal(modalId)}

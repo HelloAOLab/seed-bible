@@ -56,8 +56,8 @@ describe("a playlist's page: Share, and its owner's Edit and Delete", () => {
     localStorage.removeItem("sessionKey");
   });
 
-  async function openPage(userId: string | null) {
-    window.history.replaceState(null, "", PAGE_PATH);
+  async function openPage(userId: string | null, search = "") {
+    window.history.replaceState(null, "", `${PAGE_PATH}${search}`);
     const state = await createTestSeedBibleState({
       responses: {
         [makeUrl("/api/available_translations.json", PRIVATE_API_ENDPOINT)]:
@@ -148,6 +148,15 @@ describe("a playlist's page: Share, and its owner's Edit and Delete", () => {
     await openPage("someone-else");
 
     expect(menuButton()).toBeNull();
+  });
+
+  it("has no save star, Edit or Delete in an embed, even for its owner, keeping Start and Share", async () => {
+    await openPage("author-1", "?embed=minimal");
+
+    expect(menuButton()).toBeNull();
+    expect(header().querySelector(".sb-playlist-page-save")).toBeNull();
+    expect(header().querySelector('[aria-label="Share"]')).not.toBeNull();
+    expect(container.textContent).toContain("Start Reading");
   });
 
   it("lets its owner edit it, leaving the page for the editor", async () => {
