@@ -1459,7 +1459,7 @@
   "custom-content-error-playlist-not-found": "That playlist couldn't be found. Check the link, and that the playlist is public or unlisted.",
   "custom-content-error-playlist-unavailable": "Importing YouTube playlists isn't set up on this server.",
   "custom-content-error-youtube": "YouTube couldn't be reached. Please try again later.",
-  "custom-content-playlist-intro": "Each video is matched to the passage its title names, like \"Gospel of Mark - Chapter 1\" or \"Romans 8\". You'll see the matches before anything is imported.",
+  "custom-content-playlist-intro": "Each video is matched to the passages its title and description name, like \"Gospel of Mark - Chapter 1\" or \"Romans 8\". You'll see the matches before anything is imported.",
   "custom-content-playlist-link": "Playlist link",
   "custom-content-playlist-find": "Find videos",
   "custom-content-playlist-matched": "{{matched}} of {{count}} videos were matched to a passage.",

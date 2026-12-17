@@ -142,7 +142,7 @@ const CONTENT_TOOLS: { name: string; description: string }[] = [
   {
     name: "importYouTubePlaylist",
     description:
-      "Adds a playlist’s videos, matching each to the passage its title names.",
+      "Adds a playlist’s videos, matching each to the passages its title and description name.",
   },
   {
     name: "updateContent",
