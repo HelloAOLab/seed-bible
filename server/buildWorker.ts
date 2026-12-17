@@ -12,10 +12,11 @@ import type {
   WorkerRequest,
 } from "./ssrWorker";
 import type { RenderTiming } from "../standalone/ssrRenderTimings";
+import type { SiteAppConfig } from "./customDomains";
 
 export type RenderFn = (opts: {
   path: string;
-  config: {
+  config: SiteAppConfig & {
     basePath: string;
     assetHost: string;
     renderedAsMobile: boolean;

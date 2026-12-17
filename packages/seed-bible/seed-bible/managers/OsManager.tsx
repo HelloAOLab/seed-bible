@@ -1,3 +1,7 @@
+import type {
+  CustomDomainDnsRecord,
+  StudioCustomDomain,
+} from "./customDomainSetup";
 import type { SharedDocument } from "@casual-simulation/aux-common/documents/SharedDocument";
 import { createRecordsClient } from "@casual-simulation/aux-records/RecordsClient";
 import { SocketManager as WebsocketManager } from "@casual-simulation/websocket";
@@ -201,6 +205,37 @@ interface ProxyProcedures {
       };
     }>
   >;
+}
+
+export type {
+  CustomDomainDnsRecord,
+  StudioCustomDomain,
+} from "./customDomainSetup";
+
+/**
+ * CasualOS's custom-domain procedures. They answer with `genericResult`, so
+ * a list comes back as `items`. `updateCustomDomainAppConfig` is newer than
+ * the SDK version this app pins; the client forwards any method name as a
+ * procedure call, so it works all the same.
+ */
+interface CustomDomainProcedures {
+  listCustomDomains(input: {
+    studioId: string;
+  }): Promise<ProxyResult<{ domains: StudioCustomDomain[] }>>;
+  addCustomDomain(input: {
+    studioId: string;
+    domain: string;
+  }): Promise<ProxyResult<{ items: CustomDomainDnsRecord[] }>>;
+  verifyCustomDomain(input: {
+    customDomainId: string;
+  }): Promise<ProxyResult<object>>;
+  deleteCustomDomain(input: {
+    customDomainId: string;
+  }): Promise<ProxyResult<object>>;
+  updateCustomDomainAppConfig(input: {
+    customDomainId: string;
+    appConfig: Record<string, unknown> | null;
+  }): Promise<ProxyResult<object>>;
 }
 
 /**
@@ -605,6 +640,34 @@ export function CasualOSManager(
     sessionInvalidated,
     setSessionReplacementResolver,
 
+    /**
+     * The studio that owns a verified custom domain, and the public
+     * `appConfig` its admins stored on it; `null` for a domain CasualOS
+     * doesn't have verified. Throws when CasualOS can't be asked. A plain
+     * request because the SDK in use predates `GET /api/v2/domains`.
+     */
+    getCustomDomain: async (
+      hostname: string
+    ): Promise<{ studioId: string; appConfig: unknown } | null> => {
+      const url = new URL("/api/v2/domains", endpoint);
+      url.searchParams.set("hostname", hostname);
+      const response = await fetch(url);
+      if (response.status === 404) {
+        return null;
+      }
+      if (!response.ok) {
+        throw new Error(`Custom domain lookup answered ${response.status}`);
+      }
+      const body = (await response.json()) as {
+        success?: boolean;
+        studioId?: unknown;
+        appConfig?: unknown;
+      };
+      return body.success === true && typeof body.studioId === "string"
+        ? { studioId: body.studioId, appConfig: body.appConfig ?? null }
+        : null;
+    },
+
     getData: async (recordName: string, address: string) => {
       const result = await client.getData({
         recordName,
@@ -722,6 +785,104 @@ export function CasualOSManager(
     ): Promise<StudioResult<object>> =>
       toStudioResult(
         await client.removeStudioMember({ studioId, removedUserId: userId }),
+        () => ({})
+      ),
+
+    /** A studio's comID, or null when it has none. */
+    getStudioComId: async (
+      studioId: string
+    ): Promise<StudioResult<{ comId: string | null }>> =>
+      toStudioResult(await client.getStudio({ studioId }), (result) => ({
+        comId: result.studio.comId ?? null,
+      })),
+
+    /**
+     * Asks for a comID for a studio. Studio admins only. Answers `approved`
+     * when the studio's plan lets CasualOS give it out straight away, or
+     * `pending` when someone at CasualOS has to approve it.
+     */
+    requestStudioComId: async (
+      studioId: string,
+      comId: string
+    ): Promise<StudioResult<{ status: "approved" | "pending" }>> =>
+      toStudioResult(
+        await client.requestStudioComId({ studioId, comId }),
+        // The pinned SDK's types predate `status`. Without it nothing says
+        // the request is waiting, so it's taken as done.
+        (result) => ({
+          status:
+            (result as { status?: string }).status === "pending"
+              ? "pending"
+              : "approved",
+        })
+      ),
+
+    /** A studio's custom domains. Studio admins only. */
+    listCustomDomains: async (
+      studioId: string
+    ): Promise<StudioResult<{ domains: StudioCustomDomain[] }>> =>
+      toStudioResult(
+        await (client as unknown as CustomDomainProcedures).listCustomDomains({
+          studioId,
+        }),
+        (result) => ({ domains: result.domains })
+      ),
+
+    /**
+     * Starts setting up a custom domain for a studio, answering with the DNS
+     * records its owner has to add. Studio admins only, and the studio's plan
+     * must include custom domains: without it CasualOS answers
+     * `not_authorized`, the same as for someone who isn't an admin.
+     */
+    addCustomDomain: async (
+      studioId: string,
+      domain: string
+    ): Promise<StudioResult<{ records: CustomDomainDnsRecord[] }>> =>
+      toStudioResult(
+        await (client as unknown as CustomDomainProcedures).addCustomDomain({
+          studioId,
+          domain,
+        }),
+        (result) => ({ records: result.items })
+      ),
+
+    /**
+     * Asks CasualOS to look up a domain's DNS records now. Fails with
+     * `not_found` while the records it asked for aren't there yet.
+     */
+    verifyCustomDomain: async (
+      customDomainId: string
+    ): Promise<StudioResult<object>> =>
+      toStudioResult(
+        await (client as unknown as CustomDomainProcedures).verifyCustomDomain({
+          customDomainId,
+        }),
+        () => ({})
+      ),
+
+    deleteCustomDomain: async (
+      customDomainId: string
+    ): Promise<StudioResult<object>> =>
+      toStudioResult(
+        await (client as unknown as CustomDomainProcedures).deleteCustomDomain({
+          customDomainId,
+        }),
+        () => ({})
+      ),
+
+    /**
+     * Sets the public settings apps on the domain read from CasualOS's
+     * domain lookup; `null` clears them. Anyone can read them, so they must
+     * never hold anything secret.
+     */
+    updateCustomDomainAppConfig: async (
+      customDomainId: string,
+      appConfig: Record<string, unknown> | null
+    ): Promise<StudioResult<object>> =>
+      toStudioResult(
+        await (
+          client as unknown as CustomDomainProcedures
+        ).updateCustomDomainAppConfig({ customDomainId, appConfig }),
         () => ({})
       ),
 
