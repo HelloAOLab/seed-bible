@@ -142,7 +142,7 @@ const CONTENT_TOOLS: { name: string; description: string }[] = [
   {
     name: "importYouTubePlaylist",
     description:
-      "Adds a playlist’s videos, matching each to the passage its title names.",
+      "Adds a playlist’s videos, matching each to the passages its title and description name.",
   },
   {
     name: "updateContent",
@@ -151,6 +151,16 @@ const CONTENT_TOOLS: { name: string; description: string }[] = [
   {
     name: "publishContent",
     description: "Publishes items, so readers find them beside their passages.",
+  },
+  {
+    name: "createPlaylist",
+    description:
+      "Makes a playlist, such as a sermon series, with passages, notes and videos as its steps.",
+  },
+  {
+    name: "publishPlaylist",
+    description:
+      "Publishes a library’s playlist, so anyone with its link can open it.",
   },
 ];
 

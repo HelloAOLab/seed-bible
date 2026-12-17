@@ -42,6 +42,7 @@ import { BrandingService } from "./branding-service";
 import { RecordsClient } from "./seed-bible-records";
 import { registerContentTools } from "./content-tools";
 import { registerPreviewTool } from "./preview";
+import { registerPlaylistTools } from "./playlist-tools";
 import { registerSamplePrompt, SAMPLE_GUIDANCE } from "./sample-prompt";
 import { ContentService } from "./content-service";
 import { createContentImportClient } from "../../../packages/seed-bible/seed-bible/managers/customContent/importClient";
@@ -66,6 +67,11 @@ export interface BibleMcpOptions {
   customDomainTarget?: string;
   /** The fetch used to reach Seed Bible's records server and download images. Defaults to the global fetch. */
   fetch?: typeof fetch;
+  /**
+   * The full URL of the signed-in endpoint, named in the instructions of a
+   * connection that isn't signed in. Leave it out when signing in is off.
+   */
+  accountEndpointUrl?: string;
 }
 
 export interface SignedInAccount {
@@ -86,6 +92,14 @@ const BIBLE_INSTRUCTIONS =
   'Without one, the text is in Seed Bible’s default translation for the language parameter (the AAB for English); pass the user’s language (e.g. "es") when it isn’t English. ' +
   "A link without a translation leaves the choice to Seed Bible: the reader’s own translation, or its default for their language.";
 
+function signInInstructions(accountEndpointUrl: string): string {
+  return (
+    " This connection isn’t signed in. " +
+    `Users with a Seed Bible account can connect ${accountEndpointUrl} instead (it signs them in with their Seed Bible email) for these Bible tools plus tools to manage their Custom Brandings (a ministry or church’s own Seed Bible: name, logo, colors, fonts, default translation, domain) and content libraries (sermons, videos and articles tied to passages). ` +
+    "If the user asks for something those tools do, tell them to add that address as a connector; this connection can’t sign in."
+  );
+}
+
 const ACCOUNT_INSTRUCTIONS =
   " This connection is signed in to the user’s Seed Bible account. " +
   "A Custom Branding gives a ministry or church its own Seed Bible: its name, logo, navigation icons, theme colors and fonts, and default translation. " +
@@ -99,6 +113,8 @@ const ACCOUNT_INSTRUCTIONS =
   SAMPLE_GUIDANCE +
   "getCustomBrandingPreview() checks how ready any branding is to show someone, with links to its strongest chapters, and flags text in any theme under 4.5:1 contrast, with the nearest shade of one of its colors that reads; the theme tools return the same contrastWarnings after each change. " +
   "createBrandingShowcase() makes a sample’s showcase page, the page the user sends the ministry, with a personal note and the reader open at a passage; updateBrandingShowcase() changes it. " +
+  "A playlist is a series readers go through step by step: passages with notes, links and videos, and notes of their own. createPlaylist() makes one (with brandingId, in that branding’s content library, as a draft), updatePlaylist() changes its title, description and cover and applies a list of step changes (add, update, move, delete) in one save, with step numbers from before the call and ifUnchangedSince to refuse it if the playlist changed since you read it; send all the changes you mean to make in one call, publishPlaylist() publishes a library’s draft, and listPlaylists() and getPlaylist() show them with their share links. " +
+  "To feature a ministry’s sermon series on a sample’s showcase, make it a playlist in the sample’s library, publish it, and pass its shareLink as the showcase’s playlist. " +
   "Share a branding’s link (from listCustomBrandings) so people can open Seed Bible with it applied. " +
   "A shared branding’s Managers can give it its own domain, such as bible.church.org: getCustomBrandingDomain() shows how its setup stands and the DNS records to add at the domain’s DNS provider, setCustomBrandingDomain() adds, changes or removes it, and checkCustomBrandingDomain() asks for its DNS records to be checked now. " +
   "A branding can have a content library: links (sermons, videos, articles) tied to Bible passages, which readers find beside those passages. " +
@@ -200,7 +216,9 @@ export function createBibleMcpServer(
     {
       instructions: account
         ? BIBLE_INSTRUCTIONS + ACCOUNT_INSTRUCTIONS
-        : BIBLE_INSTRUCTIONS,
+        : options.accountEndpointUrl
+          ? BIBLE_INSTRUCTIONS + signInInstructions(options.accountEndpointUrl)
+          : BIBLE_INSTRUCTIONS,
       // The default Ajv validator compiles schemas with `new Function`,
       // which Cloudflare Workers forbids. The cfworker validator is pure JS
       // and works on every runtime.
@@ -686,6 +704,11 @@ export function createBibleMcpServer(
     const content = new ContentService({ brandings, importService });
     registerContentTools(server, { service: content });
     registerPreviewTool(server, { service: content });
+    registerPlaylistTools(server, {
+      apiBase,
+      service: content,
+      fetchImpl: options.fetch,
+    });
     registerShowcaseTools(server, { service: brandings, importService });
     registerSamplePrompt(server);
   }
