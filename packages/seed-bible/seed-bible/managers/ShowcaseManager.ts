@@ -1,6 +1,11 @@
 import { signal, type ReadonlySignal } from "@preact/signals";
+import { z } from "zod";
 import type { BookId } from "./BibleDataManager";
-import type { Showcase, ShowcasePassage } from "./customContent/importApi";
+import {
+  showcaseSchema,
+  type Showcase,
+  type ShowcasePassage,
+} from "./customContent/importApi";
 import type { ContentImportService } from "./customContent/importClient";
 import { ContentLibraryError } from "./customContent/publish";
 import {
@@ -71,7 +76,7 @@ export function showcaseTokenFrom(url: URL): string | null {
 }
 
 /**
- * - `loading`: not read yet (and always while the server renders).
+ * - `loading`: not read yet (or the server couldn't read it, or gave up).
  * - `ready`: read; `claimed` on it says whether the page is a preview or live.
  * - `notFound`: no showcase has this token, or it's for another branding.
  * - `error`: it couldn't be read; trying again may work.
@@ -85,6 +90,25 @@ export type ShowcaseStatus =
   | "removed";
 
 export type ShowcaseRemoveFailure = "claimed" | "failed";
+
+/**
+ * A finished read of a showcase, which the server embeds in the page (see
+ * `entry-ssr.tsx`'s `<!-- SHOWCASE_JSON -->`) so the browser starts from the
+ * page the server drew instead of reading it again. Only a read that
+ * settled what the page shows: one that failed is read again in the browser.
+ */
+export const showcaseSeedSchema = z.object({
+  token: z.string(),
+  status: z.enum(["ready", "notFound"]),
+  showcase: showcaseSchema.nullable(),
+  playlist: PlaylistSchema.nullable(),
+  contactPicture: z.string().nullable(),
+});
+
+export type ShowcaseSeed = z.infer<typeof showcaseSeedSchema>;
+
+/** How long a server render waits for the showcase before drawing it loading. */
+const SSR_SHOWCASE_TIMEOUT_MS = 5000;
 
 export interface ShowcaseManager {
   readonly token: string;
@@ -110,7 +134,15 @@ export interface ShowcaseManager {
    * the import client's own messages are for developers.
    */
   readonly removeError: ReadonlySignal<ShowcaseRemoveFailure | null>;
-  /** Reads the showcase. Meant for the browser: the server renders it loading. */
+  /**
+   * Settles once the first read is done, or at once when the page came with
+   * the server's. A server render waits on it, giving up after a few
+   * seconds, so the page arrives drawn whole.
+   */
+  readonly initialLoadPromise: Promise<void>;
+  /** The read to embed in a server-rendered page; null if it didn't settle. */
+  getSeed(): ShowcaseSeed | null;
+  /** Reads the showcase again, as the page's "Try again" does. */
   load(): Promise<void>;
   /** Deletes the sample and its showcase, for a ministry turning it down. */
   remove(): Promise<boolean>;
@@ -126,6 +158,8 @@ export function createShowcaseManager(deps: {
     recordName: string,
     address: string
   ) => Promise<{ success: boolean; data?: unknown }>;
+  /** The server's read, from the page; used only if it's for this showcase. */
+  initialSeed?: unknown;
 }): ShowcaseManager {
   const showcase = signal<Showcase | null>(null);
   const playlist = signal<Playlist | null>(null);
@@ -163,7 +197,9 @@ export function createShowcaseManager(deps: {
         return;
       }
       console.error("Couldn't read the showcase.", error);
-      status.value = "error";
+      // A server render draws it loading instead, as the browser starts
+      // without a read to go on and tries again itself.
+      status.value = import.meta.env.SSR ? "loading" : "error";
     }
   };
 
@@ -224,6 +260,55 @@ export function createShowcaseManager(deps: {
     }
   };
 
+  const seed = showcaseSeedSchema.safeParse(deps.initialSeed);
+  const seeded =
+    seed.success &&
+    seed.data.token === deps.token &&
+    (seed.data.status === "notFound" ||
+      seed.data.showcase?.brandingId === deps.brandingId());
+  // Whether the first read has finished, playlist and picture included, so
+  // a server render that gave up waiting doesn't embed half of it.
+  let firstLoadDone = false;
+  let initialLoadPromise: Promise<void>;
+  if (seeded) {
+    showcase.value = seed.data.showcase;
+    playlist.value = seed.data.playlist;
+    contactPicture.value = seed.data.contactPicture;
+    status.value = seed.data.status;
+    firstLoadDone = true;
+    initialLoadPromise = Promise.resolve();
+  } else {
+    const firstLoad = load().then(() => {
+      firstLoadDone = true;
+    });
+    initialLoadPromise = firstLoad;
+    if (import.meta.env.SSR) {
+      initialLoadPromise = Promise.race([
+        firstLoad,
+        new Promise<void>((resolve) => {
+          const timer = setTimeout(() => {
+            console.warn("Timed out waiting for the showcase", deps.token);
+            resolve();
+          }, SSR_SHOWCASE_TIMEOUT_MS);
+          void firstLoad.then(() => clearTimeout(timer));
+        }),
+      ]);
+    }
+  }
+
+  const getSeed = (): ShowcaseSeed | null => {
+    const settled = status.peek();
+    return firstLoadDone && (settled === "ready" || settled === "notFound")
+      ? {
+          token: deps.token,
+          status: settled,
+          showcase: showcase.peek(),
+          playlist: playlist.peek(),
+          contactPicture: contactPicture.peek(),
+        }
+      : null;
+  };
+
   return {
     token: deps.token,
     showcase,
@@ -232,6 +317,8 @@ export function createShowcaseManager(deps: {
     contactPicture,
     isRemoving,
     removeError,
+    initialLoadPromise,
+    getSeed,
     load,
     remove,
   };

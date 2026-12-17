@@ -1060,6 +1060,12 @@ export interface CreateSeedBibleStateOptions {
   initialFriendLinkSeed?: FriendLinkSeed;
 
   /**
+   * The showcase read the server embedded in the page, unvalidated;
+   * `ShowcaseManager` checks it.
+   */
+  initialShowcaseSeed?: unknown;
+
+  /**
    * Start from the real window instead of `config.renderedAsMobile`. Only for
    * a page with no server markup on screen for the first render to match
    * (see `hasServerRenderedContent` in `app/hydrationGate.ts`): the native
@@ -1245,6 +1251,7 @@ export function createSeedBibleState(
               .join(".") ?? null,
           service: contentImportService,
           getData: os.getData,
+          initialSeed: options.initialShowcaseSeed,
         })
       : null;
   const customContent = createCustomContentManager({

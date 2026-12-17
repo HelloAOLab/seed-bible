@@ -6,6 +6,7 @@ import { readInjectedApiResponseSnapshot } from "../app/apiResponseSeed";
 import { readInjectedCustomizationSeed } from "../app/customizationSeed";
 import { readInjectedFriendLinkSeed } from "../app/friendLinkSeed";
 import { readTrustedSharedPageSeeds } from "../app/sharedPageSeeds";
+import { readTrustedShowcaseSeed } from "../app/showcaseSeed";
 import { createSeedBibleState } from "../managers/SeedBibleStateManager";
 import { setDefaultI18n } from "../i18n/I18nManager";
 import {
@@ -79,6 +80,9 @@ const {
 // Same, for the profile an `?addFriend=` link opens on.
 const initialFriendLinkSeed = readInjectedFriendLinkSeed();
 
+// Same, for a showcase page, when this build rendered it.
+const initialShowcaseSeed = readTrustedShowcaseSeed(config, __GIT_COMMIT__);
+
 const container = document.getElementById("app") ?? document.body;
 
 console.log("Starting APP");
@@ -97,6 +101,7 @@ const state = createSeedBibleState({
   initialPlaylistPageSeed,
   initialReadingPlanPageSeed,
   initialFriendLinkSeed,
+  initialShowcaseSeed,
 });
 
 // So a shared component an extension renders in a root of its own speaks the

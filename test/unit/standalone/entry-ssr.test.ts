@@ -684,7 +684,7 @@ describe("render() server-rendered meta tags", () => {
     '<script type="application/json" id="app-playlist-page-seed"><!-- PLAYLIST_PAGE_JSON --></script>',
     '<script type="application/json" id="app-reading-plan-page-seed"><!-- READING_PLAN_PAGE_JSON --></script>',
     '<script type="application/json" id="app-friend-link-seed"><!-- FRIEND_LINK_JSON --></script>',
-    '<script type="application/json" id="app-friend-link-seed"><!-- FRIEND_LINK_JSON --></script>',
+    '<script type="application/json" id="app-showcase-seed"><!-- SHOWCASE_JSON --></script>',
     '<div id="app"><!-- APP_HTML --></div></body></html>',
   ].join("");
 
@@ -1479,13 +1479,20 @@ describe("render() server-rendered meta tags", () => {
     // make this test pass even with that suspend removed. Delaying it past
     // that first render attempt is what actually exercises the suspend.
     function mockFetchWithCustomizationResponse(
-      customizationResponse: unknown
+      customizationResponse: unknown,
+      extraResponses: Record<string, () => Response> = {}
     ) {
       const responses = createDefaultManagerResponseMap();
-      globalThis.fetch = (async (url: string) => {
+      globalThis.fetch = (async (input: string | URL) => {
+        const url = String(input);
         if (url === CALL_PROCEDURE_URL) {
           await new Promise((resolve) => setTimeout(resolve, 20));
           return createResponse(customizationResponse);
+        }
+        if (extraResponses[url]) {
+          // Slower than the branding, so the render has to wait for it.
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          return extraResponses[url]();
         }
         const response = responses[url];
         if (!response) {
@@ -1572,43 +1579,125 @@ describe("render() server-rendered meta tags", () => {
       expect(result.html).toContain('<meta name="robots" content="noindex"');
     });
 
-    it("renders a showcase page in the sample's name, kept out of search results", async () => {
+    const SHOWCASE_URL = "https://import.test/showcases/tok_123";
+    const SHOWCASE_PATH =
+      "/en/AAB/genesis/1?useFreeBibleAPI=true&customization=owner.customization_shared&showcase=tok_123";
+    const sampleBranding = () =>
+      brandingResponse({
+        studioId: "owner",
+        sample: {
+          preparedFor: "Grace Fellowship Church",
+          domain: "gracefellowship.org",
+          createdBy: "craig",
+          createdAt: 1,
+        },
+      });
+    const showcaseBody = () => ({
+      token: "tok_123",
+      studioId: "owner",
+      brandingId: "customization_shared",
+      preparedFor: "Grace Fellowship Church",
+      note: "Pastor Dan, we built this from your sermons on John.",
+      contact: { name: "Craig", email: null, userId: null },
+      passage: {
+        translation: "BSB",
+        book: "JHN",
+        chapter: 3,
+        verses: "16-17",
+        label: "John 3:16-17",
+      },
+      playlist: null,
+      claimed: false,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const showcaseSeedFrom = (html: string) => {
+      const match = /id="app-showcase-seed">([\s\S]*?)<\/script>/.exec(html);
+      return JSON.parse(match?.[1] ?? "");
+    };
+
+    async function renderShowcase(showcaseAnswer: () => Response) {
       vi.stubEnv("VITE_CONTENT_IMPORT_URL", "https://import.test");
-      mockFetchWithCustomizationResponse(
-        brandingResponse({
-          sample: {
-            preparedFor: "Grace Fellowship Church",
-            domain: "gracefellowship.org",
-            createdBy: "craig",
-            createdAt: 1,
-          },
-        })
+      onTestFinished(() => void vi.unstubAllEnvs());
+      mockFetchWithCustomizationResponse(sampleBranding(), {
+        [SHOWCASE_URL]: showcaseAnswer,
+      });
+      return renderResult(SHOWCASE_PATH);
+    }
+
+    it("renders a showcase page in the sample's name, kept out of search results", async () => {
+      const result = await renderShowcase(() => Response.json(showcaseBody()));
+
+      expect(result.headers).toEqual({
+        "x-robots-tag": "noindex, nofollow",
+        "referrer-policy": "no-referrer",
+      });
+      expect(result.html).toContain('<meta name="robots" content="noindex"');
+      expect(result.html).toContain(
+        '<meta property="og:title" content="Meet the Grace Fellowship Bible"'
+      );
+      expect(result.html).toContain("A private preview prepared by AO Lab");
+      expect(result.html).toContain(
+        "A private preview for Grace Fellowship Church"
+      );
+      expect(result.html).toContain(`class="sb-showcase"`);
+      expect(result.html).not.toContain(`class="sb-main-content"`);
+    });
+
+    it("draws the whole showcase on the server and sends its record with the page", async () => {
+      const result = await renderShowcase(() => Response.json(showcaseBody()));
+
+      const html = result.html.replaceAll("&amp;", "&");
+      expect(html).toContain(
+        "Pastor Dan, we built this from your sermons on John."
+      );
+      expect(html).toContain("Read together, on Sunday and all week");
+      expect(html).toContain("See your church growing in the Word");
+      expect(html).toContain(
+        "/en/BSB/john/3?verse=16-17&embed=minimal&app.themeId=light&customization=owner.customization_shared"
+      );
+      expect(html).not.toContain("sb-showcase-loading");
+      expect(showcaseSeedFrom(result.html)).toEqual({
+        token: "tok_123",
+        status: "ready",
+        showcase: showcaseBody(),
+        playlist: null,
+        contactPicture: null,
+      });
+    });
+
+    it("draws a showcase that doesn't exist as not found, and says so in the page", async () => {
+      const result = await renderShowcase(() =>
+        Response.json(
+          { error: "showcase_not_found", message: "No showcase." },
+          { status: 404 }
+        )
       );
 
-      try {
-        const result = await renderResult(
-          "/en/AAB/genesis/1?useFreeBibleAPI=true&customization=owner.customization_shared&showcase=tok_123"
-        );
+      expect(result.html).toContain(
+        "It may have been removed, or the link may be incomplete."
+      );
+      expect(showcaseSeedFrom(result.html)).toEqual({
+        token: "tok_123",
+        status: "notFound",
+        showcase: null,
+        playlist: null,
+        contactPicture: null,
+      });
+    });
 
-        expect(result.headers).toEqual({
-          "x-robots-tag": "noindex, nofollow",
-          "referrer-policy": "no-referrer",
-        });
-        expect(result.html).toContain('<meta name="robots" content="noindex"');
-        expect(result.html).toContain(
-          '<meta property="og:title" content="Meet the Grace Fellowship Bible"'
-        );
-        expect(result.html).toContain("A private preview prepared by AO Lab");
-        // The page takes the reader's place; the showcase itself loads in
-        // the browser.
-        expect(result.html).toContain(
-          "A private preview for Grace Fellowship Church"
-        );
-        expect(result.html).toContain(`class="sb-showcase"`);
-        expect(result.html).not.toContain(`class="sb-main-content"`);
-      } finally {
-        vi.unstubAllEnvs();
-      }
+    it("leaves the showcase for the browser to read when the worker fails", async () => {
+      const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+      onTestFinished(() => quiet.mockRestore());
+      const result = await renderShowcase(() =>
+        Response.json({ error: "internal" }, { status: 502 })
+      );
+
+      // Drawn loading, as the browser will start, not as a failure the
+      // browser's own read may not repeat.
+      expect(result.html).toContain("sb-showcase-loading");
+      expect(result.html).not.toContain("Try again");
+      expect(showcaseSeedFrom(result.html)).toBeNull();
     });
 
     it("lets an ordinary branding's page be indexed", async () => {

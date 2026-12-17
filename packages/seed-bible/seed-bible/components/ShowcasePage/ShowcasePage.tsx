@@ -1,7 +1,6 @@
 import "./ShowcasePage.css";
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { useEffect } from "preact/hooks";
 import { useAppConfig } from "../../app/appConfig";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -44,10 +43,6 @@ export function ShowcasePage({
   const logoUrl = state.customizations.activeLogoUrl.value;
   const status = showcase.status.value;
   const data = showcase.showcase.value;
-
-  useEffect(() => {
-    void showcase.load();
-  }, [showcase]);
 
   const brandingGone =
     !customization &&
