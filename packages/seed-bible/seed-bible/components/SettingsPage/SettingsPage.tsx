@@ -10,7 +10,6 @@ import {
   devToolsUnlocked,
 } from "../../app/devTools/devToolsUnlock";
 import { ScriptureLineHeightIcon } from "../icons";
-import { SearchBar } from "../SearchBar/SearchBar";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import {
   UI_SIZE_OPTIONS,
@@ -31,11 +30,7 @@ import {
   CUSTOMIZATION_FONT_PRESETS,
   type SeedBibleCustomization,
 } from "../../managers/CustomizationsManager";
-import { UnusedSensitiveSettingsList } from "../ExtensionSettingsForm/SensitiveSettingsForm";
-import {
-  linkedExtensionsSupported,
-  type ExtensionListEntry,
-} from "../../managers/ExtensionManager";
+import { ExtensionsPage } from "../ExtensionsPage/ExtensionsPage";
 import { useI18n } from "../../i18n/I18nManager";
 import {
   ExtensionsIcon,
@@ -51,13 +46,9 @@ import type { RequestedSettingsView } from "../../managers/SidebarManager";
 
 import { LANG_META } from "../../i18n/languageMeta";
 import { useAppConfig } from "../../app/appConfig";
-import { ExtensionInfoPage } from "./ExtensionInfoPage";
-import { useExtensionCatalog } from "./useExtensionCatalog";
 
 export { AddExtensionFromLink } from "./useExtensionCatalog";
-import { ExtensionTile } from "../ExtensionConsentModal/ExtensionConsentModal";
 import { Button } from "../Button/Button";
-import { SEED_BIBLE_DOCS_URL } from "../../app/publicLinks";
 import { nativeAppBuild } from "../../app/nativeAppBuild";
 import { IconButton } from "../IconButton/IconButton";
 import { SettingRow } from "../SettingRow/SettingRow";
@@ -916,250 +907,29 @@ function DisplayAndThemeSettingsView(props: { state: SeedBibleState }) {
   );
 }
 
-function ExtensionsSettingsView(props: { state: SeedBibleState }) {
-  const { state } = props;
-  const { extensions, extensionSettings } = state;
+function ExtensionsSettingsView({ state }: { state: SeedBibleState }) {
   const { t } = useI18n();
-  const catalog = useExtensionCatalog(state);
-  const { activeCustomization, nameOf, descriptionOf } = catalog;
-  const searchQuery = useSignal("");
-  // The extension whose page is open, in place of the list.
-  const openExtensionId = useSignal<string | null>(null);
-
-  const onBack = () => {
-    state.sidebar.requestedSettingsView.value = "main";
-  };
-
-  const renderExtensionRow = (extensionEntry: ExtensionListEntry) => {
-    const { id } = extensionEntry;
-    const name = nameOf(id);
-    const description = descriptionOf(id);
-    return (
-      <li key={id}>
-        <button
-          type="button"
-          className="sb-extensions-item"
-          onClick={() => (openExtensionId.value = id)}
-        >
-          <ExtensionTile
-            request={{
-              extensionId: id,
-              title: name,
-              icon: extensionEntry.extension?.meta.icon,
-            }}
-          />
-          <span className="sb-extensions-item-content">
-            <span className="sb-extensions-item-title">
-              <span className="sb-extensions-item-name">{name}</span>
-              {catalog.isBuiltIn(extensionEntry) && (
-                <span className="sb-extensions-item-tag">
-                  {t("extension-info-built-in-tag")}
-                </span>
-              )}
-              {catalog.installStateOf(extensionEntry) === "pending" && (
-                <span className="sb-extensions-item-tag">
-                  {t("extension-state-pending", {
-                    defaultValue: "Installing…",
-                  })}
-                </span>
-              )}
-            </span>
-            {description && (
-              <span className="sb-extensions-item-description">
-                {description}
-              </span>
-            )}
-          </span>
-          <span
-            className="material-symbols-outlined sb-extensions-item-chevron rtl-mirror"
-            aria-hidden="true"
-          >
-            chevron_right
-          </span>
-        </button>
-      </li>
-    );
-  };
-
-  const query = searchQuery.value.trim();
-  const shownExtensions = catalog.entries.filter((entry) =>
-    catalog.matches(entry, query)
-  );
-  const installedExtensions = shownExtensions.filter((e) => e.installed);
-  const availableExtensions = shownExtensions.filter((e) => !e.installed);
-
-  const renderSection = (
-    key: "installed" | "available",
-    title: string,
-    entries: ExtensionListEntry[],
-    emptyMessage: string
-  ) => {
-    // While searching, a section with no matches is left out.
-    if (query && entries.length === 0) {
-      return null;
-    }
-    return (
-      <section
-        className="sb-extensions-section"
-        aria-labelledby={`sb-extensions-${key}-title`}
-      >
-        <h2
-          id={`sb-extensions-${key}-title`}
-          className="sb-extensions-section-title"
-        >
-          {title}
-        </h2>
-        {entries.length === 0 ? (
-          <EmptyState className="sb-settings-empty-state">
-            {emptyMessage}
-          </EmptyState>
-        ) : (
-          <ul className="sb-extensions-group">
-            {entries.map(renderExtensionRow)}
-          </ul>
-        )}
-      </section>
-    );
-  };
-
-  const openAddFromLink = () =>
-    catalog.openAddFromLink((extensionId) => {
-      searchQuery.value = "";
-      openExtensionId.value = extensionId;
-    });
-
-  const openEntry = catalog.entries.find(
-    (entry) => entry.id === openExtensionId.value
-  );
-  if (openEntry) {
-    const name = nameOf(openEntry.id);
-    return (
-      <ExtensionInfoPage
-        entry={openEntry}
-        name={name}
-        description={descriptionOf(openEntry.id)}
-        installState={catalog.installStateOf(openEntry)}
-        extensions={extensions}
-        people={catalog.people}
-        reviews={state.extensionReviews}
-        modals={state.modals}
-        builtIn={catalog.isBuiltIn(openEntry)}
-        breadcrumbs={
-          <SettingsBreadcrumbs
-            onBack={() => (openExtensionId.value = null)}
-            trail={[
-              t("page-settings", { defaultValue: "Page settings" }),
-              t("extensions", { defaultValue: "Extensions" }),
-              name,
-            ]}
-          />
-        }
-        onInstall={() => void catalog.install(openEntry.id)}
-        onUninstall={() => catalog.uninstall(openEntry.id)}
-        settings={catalog.renderSettings(openEntry)}
-      />
-    );
-  }
-
   return (
-    <div className="sb-settings-page">
-      <SettingsBreadcrumbs
-        onBack={onBack}
-        trail={[
-          t("page-settings", { defaultValue: "Page settings" }),
-          t("extensions", { defaultValue: "Extensions" }),
-        ]}
-      />
-      <section className="sb-settings-section">
-        {activeCustomization && (
-          <p className="sb-settings-field-description">
-            {t("extensions-for-active-customization-scoped", {
-              defaultValue:
-                "Showing extensions for {{name}}. Changes you make here only apply while you're using it.",
-              name: activeCustomization.name,
-            })}
-          </p>
-        )}
-        {catalog.entries.length === 0 ? (
-          <EmptyState className="sb-settings-empty-state">
-            {t("no-extensions-available", {
-              defaultValue: "No extensions available.",
-            })}
-          </EmptyState>
-        ) : (
-          <>
-            <SearchBar
-              value={searchQuery.value}
-              onInput={(value) => {
-                searchQuery.value = value;
-              }}
-              placeholder={t("extensions-search")}
-            />
-            {query && shownExtensions.length === 0 ? (
-              <EmptyState className="sb-settings-empty-state" role="status">
-                {t("extensions-search-no-matches", {
-                  query: searchQuery.value.trim(),
-                })}
-              </EmptyState>
-            ) : (
-              <>
-                {renderSection(
-                  "installed",
-                  t("installed-extensions", { defaultValue: "Installed" }),
-                  installedExtensions,
-                  t("no-installed-extensions", {
-                    defaultValue: "You haven't installed any extensions yet.",
-                  })
-                )}
-                {renderSection(
-                  "available",
-                  t("available-extensions", { defaultValue: "Available" }),
-                  availableExtensions,
-                  t("no-available-extensions", {
-                    defaultValue:
-                      "There are no more extensions available to install.",
-                  })
-                )}
-              </>
-            )}
-          </>
-        )}
-
-        <UnusedSensitiveSettingsList
-          unused={extensionSettings.getUnusedSensitiveProxies()}
-          getExtensionTitle={(extensionId) =>
-            // eslint-disable-next-line seed-bible-i18n/translation-missing-keys
-            t("title", { ns: extensionId, defaultValue: extensionId })
+    <ExtensionsPage
+      state={state}
+      breadcrumbs={(name, back) => (
+        <SettingsBreadcrumbs
+          onBack={
+            back ??
+            (() => {
+              state.sidebar.requestedSettingsView.value = "main";
+            })
           }
-          onClear={(extensionId, proxyId) =>
-            extensionSettings.clearSensitiveValues(extensionId, proxyId)
-          }
-          t={t}
+          trail={[
+            ...(name
+              ? []
+              : [t("page-settings", { defaultValue: "Page settings" })]),
+            t("extensions", { defaultValue: "Extensions" }),
+            ...(name ? [name] : []),
+          ]}
         />
-
-        {linkedExtensionsSupported() && (
-          <Button
-            size="lg"
-            shape="pill"
-            icon="link"
-            className="sb-extensions-add-link-button"
-            onClick={openAddFromLink}
-          >
-            {t("extension-add-link-label")}
-          </Button>
-        )}
-        <Button
-          size="lg"
-          shape="pill"
-          icon="menu_book"
-          className="sb-extensions-add-link-button"
-          href={SEED_BIBLE_DOCS_URL}
-          target="_blank"
-        >
-          {t("docs-link-label", { defaultValue: "Docs" })}
-        </Button>
-      </section>
-    </div>
+      )}
+    />
   );
 }
 

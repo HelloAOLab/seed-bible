@@ -67,9 +67,36 @@ and consent. Provisional writes remain isolated until startup succeeds. Failure
 discards the writes and restarts the previous code. An unavailable artifact leaves
 the pin manageable for retry. A customization can cancel a pending installation.
 
+### Reader storefront
+
+The Extensions pane and mobile Settings use one catalog and discovery model.
+The published catalog owns featured placement. Readers see only eligible picks in
+rank order, with localized promotional copy and artwork. An empty catalog withdraws all registry offers.
+If the registry is unconfigured or the first refresh fails, the reader uses the publisher’s
+bundled built-in metadata. A failed refresh with cached data preserves the last
+valid choices and offers a retry.
+
+A secondary **My submissions** action opens the existing RegistryPanel only on
+the matching origin. It uses the current account and defers private requests
+until opened. Returning restores the publisher trigger and search filters.
+Admin owns review, category, placement, verification and unlisting.
+
+Only listed extensions qualify for server promotions. Search under **All**
+includes installed direct and unlisted extensions. Extensions hidden by a
+customization remain manageable under **Installed** and stay out of search
+results under **All**. A cold load keeps local rows available while withholding
+bundled promotions. An empty cached catalog keeps withdrawals in effect during
+refresh.
+
+Returning from details restores the query, filters and keyboard
+focus. A direct installation opens its own management page first, even when a
+reviewed release shares its ID. Selecting the store version previews its immutable
+manifest. Switching requires a separate action and the usual permission checks.
+A customization saves release choices separately from the default profile.
+
 ### Rollout
 
 Ship with discovery disabled until publication, CORS and retained artifact paths
 are verified. Test signed-out access, a second-device restore, failed updates,
 unlisting and a catalog rollback. See the [deployment guide](../../../registry/README.md) for cache policy and
-rollback. The storefront and Bible Atlas promotion follow separately.
+rollback. Bible Atlas promotion is a separate editorial change.

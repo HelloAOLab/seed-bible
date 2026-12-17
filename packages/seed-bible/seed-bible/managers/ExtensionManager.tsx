@@ -1058,6 +1058,7 @@ export function createExtensionManager(
   // `reconcileInstalledExtensions`), or null when none is active. While set,
   // the viewer's own defaults and saved extensions are left alone.
   let scopedTargetIds: string[] | null = null;
+  let reconciliation = 0;
   // The extension set links that customization offers extensions from.
   let scopedExtensionSetUrls: string[] = [];
   // Linked extensions the viewer said "Not now" to while the current
@@ -1310,6 +1311,21 @@ export function createExtensionManager(
   };
 
   const extensionSources = createExtensionSources(login);
+  // A customization can use an existing pin, but its own installs and
+  // updates must never write through to the default profile.
+  const sourcesForScope = (scope: string, previous?: string) => {
+    const prior = previous
+      ? createExtensionSources(login, previous)
+      : undefined;
+    const scoped = createExtensionSources(login, scope, prior?.read);
+    return {
+      ...scoped,
+      read: () => ({ ...extensionSources.read(), ...scoped.read() }),
+      hasPin: (id: string, sources?: Record<string, string>) =>
+        scoped.hasPin(id, sources) || extensionSources.hasPin(id, sources),
+    };
+  };
+  let registrySources = extensionSources;
 
   /** The set each discovered extension was found in, this visit. */
   const discoveredSetUrlById = new Map<string, string>();
@@ -1431,6 +1447,17 @@ export function createExtensionManager(
     return pendingLoad.then(mirrorToProfile);
   };
 
+  const activeRegistrySources = () => {
+    const sources = linkedExtensionsSupported() ? registrySources.read() : {};
+    if (scopedTargetIds !== null) {
+      const active = new Set([...scopedTargetIds, ...installedExtensionIds]);
+      for (const id of Object.keys(sources)) {
+        if (!active.has(id)) delete sources[id];
+      }
+    }
+    return sources;
+  };
+
   const computeExtensions = (): ExtensionListEntry[] => {
     const knownExtensionPackages = knownExtensionsById;
     const registeredExtensions =
@@ -1439,15 +1466,16 @@ export function createExtensionManager(
     // its review address available without creating a runnable extension.
     const installedReleases = new Map<string, string>();
     if (linkedExtensionsSupported() && !import.meta.env.SSR) {
-      const sources = extensionSources.read();
+      const sources = activeRegistrySources();
       for (const id of Object.keys(sources)) {
-        if (!extensionSources.hasPin(id, sources)) continue;
+        if (!registrySources.hasPin(id, sources)) continue;
         const pin = parseRegistrySource(sources[id]);
         if (pin) installedReleases.set(id, pin.releaseId);
       }
     }
     const allExtensionIds = new Set([
       ...knownExtensionPackages.keys(),
+      ...pendingInstallations.keys(),
       ...registeredExtensions.map((ext) => ext.id),
       ...installedReleases.keys(),
     ]);
@@ -2097,7 +2125,7 @@ export function createExtensionManager(
 
   const registryInstaller = createRegistryInstaller({
     registry,
-    sources: extensionSources,
+    sources: () => registrySources,
     hidden,
     awaitProfileLoaded,
     isPending: (id) => pendingInstallations.has(id),
@@ -2108,7 +2136,7 @@ export function createExtensionManager(
       installSandboxedExtension(uploaded, uploaded.meta.translations, pin),
     onInstalled: (id) => {
       forgetDirectSource(id);
-      return persistInstalledExtensionId(id);
+      if (scopedTargetIds === null) return persistInstalledExtensionId(id);
     },
   });
 
@@ -2129,13 +2157,25 @@ export function createExtensionManager(
     forgetDirectSource(id);
     knownExtensionsById.delete(id);
   };
-  const getRegistryCatalog = () =>
-    mergeRegistryCatalog(
+  const getRegistryCatalog = () => {
+    return mergeRegistryCatalog(
       extensionsSignal.value,
       registry?.listings.value ?? [],
-      linkedExtensionsSupported() ? extensionSources.read() : {},
-      hidden
+      activeRegistrySources(),
+      hidden,
+      new Set(scopedExtensionSetUrls.flatMap(getExtensionIdsFromSet))
     );
+  };
+
+  const installRegistryExtension = (
+    id: string,
+    expectedReleaseId?: string,
+    options?: { customization: boolean }
+  ) => {
+    if (options?.customization && scopedTargetIds === null)
+      return Promise.resolve(false);
+    return registryInstaller.install(id, expectedReleaseId);
+  };
 
   /**
    * Loads the given extension, along with its dependencies if they are not already registered. If a dependency is not registered but is included in the known extensions map, then it will be loaded first. Circular dependencies are detected and will cause the loading to fail.
@@ -2501,8 +2541,7 @@ export function createExtensionManager(
   };
 
   /**
-   * `?extensionSet=<url>` lists a hosted set's extensions for this visit,
-   * the way adding its URL in Settings does. Combined with
+   * `?extensionSet=<url>` discovers a hosted set for this visit. Combined with
    * `autoinstall-<id>=true`, it offers to install that extension: for a
    * sandboxed one, that opens the consent dialog, never more. The link names
    * the set, so `<id>` may be the id an extension in it declares; elsewhere
@@ -2723,8 +2762,27 @@ export function createExtensionManager(
    */
   const reconcileInstalledExtensions = async (
     targetIds: string[] | null,
-    options: { extensionSetUrls?: string[]; scope?: string } = {}
+    options: {
+      extensionSetUrls?: string[];
+      scope?: string;
+      previousScope?: string;
+    } = {}
   ): Promise<void> => {
+    const generation = ++reconciliation;
+    const previousScope =
+      scopedTargetIds === null ? null : (declineScope ?? "");
+    const nextScope = targetIds === null ? null : (options.scope ?? "");
+    const changedScope = previousScope !== nextScope;
+    if (changedScope) {
+      registryInstaller.cancelOutside(new Set(), (id) => {
+        if (sandboxedExtensions.get(id)?.activating)
+          unloadExtension(id, { persist: false });
+      });
+      registrySources =
+        nextScope === null
+          ? extensionSources
+          : sourcesForScope(nextScope, options.previousScope);
+    }
     scopedTargetIds = targetIds;
     scopedExtensionSetUrls =
       targetIds === null ? [] : (options.extensionSetUrls ?? []);
@@ -2738,7 +2796,7 @@ export function createExtensionManager(
       return;
     }
     await discoverCustomizationSets(scopedExtensionSetUrls);
-    if (scopedTargetIds !== targetIds) {
+    if (generation !== reconciliation) {
       // A newer reconcile started while the sets were being fetched.
       return;
     }
@@ -2746,6 +2804,25 @@ export function createExtensionManager(
       targetIds === null
         ? await computeSavedExtensionIds()
         : new Set(targetIds);
+    if (generation !== reconciliation) return;
+    const sources = registrySources.read();
+    // Switching profiles can change the approved version or return the
+    // reader to a direct installation with the same sourced ID.
+    if (changedScope) {
+      for (const id of installedExtensionIds) {
+        const running = registryInstaller.runningReleaseId(id);
+        if (
+          running &&
+          running !== parseRegistrySource(sources[id])?.releaseId
+        ) {
+          unloadExtension(id, { persist: false });
+        }
+      }
+      if (targetIds === null) await rediscoverSavedSources(target);
+      if (generation !== reconciliation) return;
+    }
+    // A removed pin may have no running extension to signal its removal.
+    refreshExtensionsSignal();
     // Whatever a wanted extension depends on stays too, or unloading it
     // would break the extension that needs it.
     for (const id of target) {
@@ -2771,9 +2848,16 @@ export function createExtensionManager(
         unloadExtension(id, { persist: false });
       }
     }
-    const sources = extensionSources.read();
     for (const id of target) {
-      if (extensionSources.hasPin(id, sources)) detachDirectExtension(id);
+      if (generation !== reconciliation) return;
+      // An install canceled by a scope change still occupies its slot until
+      // consent or startup settles. Wait for it before restoring this pin.
+      const pending = pendingInstallations.get(id);
+      if (pending && !registryInstaller.isInstalling(id)) {
+        await pending.catch(() => false);
+        if (generation !== reconciliation) return;
+      }
+      if (registrySources.hasPin(id, sources)) detachDirectExtension(id);
       const pin = parseRegistrySource(sources[id]);
       if (pin && !isSatisfiedDependency(id) && !declinedIds.has(id)) {
         await registryInstaller.restore(id, pin);
@@ -2791,6 +2875,7 @@ export function createExtensionManager(
       }
       await loadExtension(extension, undefined, { persist: false });
     }
+    if (generation !== reconciliation) return;
     if (targetIds === null && skippedDefaultLoad) {
       skippedDefaultLoad = false;
       await loadDefaultExtensions();
@@ -2871,7 +2956,12 @@ export function createExtensionManager(
   return {
     registry,
     getRegistryCatalog,
-    installRegistryExtension: registryInstaller.install,
+    installRegistryExtension,
+    // Forget only a deliberate removal. Leaving or hiding a customization
+    // must keep its private pin for the next visit.
+    forgetCustomizationPin: (id: string) => {
+      if (scopedTargetIds !== null) registrySources.update(id, null);
+    },
     loadDefaultExtensions,
     loadSavedExtensions,
     loadExtensionSet,

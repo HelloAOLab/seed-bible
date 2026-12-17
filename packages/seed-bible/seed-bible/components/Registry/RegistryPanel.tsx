@@ -1,4 +1,4 @@
-import { useI18n } from "../../i18n/I18nManager";
+import { baseLanguageTag, useI18n } from "../../i18n/I18nManager";
 import { useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import { Button } from "../Button/Button";
@@ -242,10 +242,15 @@ function Entry({
   send: Action;
   admin: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
 
   const feedback = useSignal("");
   const { key, release, listing, status } = item;
+  const locale = language || "en";
+  const copy =
+    listing.translations[locale] ??
+    listing.translations[baseLanguageTag(locale)] ??
+    listing.translations.en;
   const current = queue.listings.find((x) => x.id === listing.id);
   const prior =
     current?.kind === "hosted"
@@ -267,10 +272,9 @@ function Entry({
   return (
     <details open={status === "pending"}>
       <summary>
-        {listing.translations.en.title} · {listing.version} ·{" "}
-        {t(`registry-status-${status}`)}
+        {copy.title} · {listing.version} · {t(`registry-status-${status}`)}
       </summary>
-      <p>{listing.translations.en.description}</p>
+      <p>{copy.description}</p>
       <p>
         {item.submitted} ·{" "}
         {t(`extensions-category-${listing.editorial.category}`)}
@@ -515,21 +519,23 @@ function Queue({
   const data = queue.value;
   return (
     <div className="sb-registry-panel">
-      <Button
-        icon="refresh"
-        loading={busy.value}
-        onClick={() => void refresh()}
-      >
-        {t("registry-refresh")}
-      </Button>
       <p role="status">{message.value}</p>
       <fieldset disabled={busy.value}>
         {!admin && <Submit send={send} />}
-        <h3>
-          {admin
-            ? t("registry-review-queue-and-history")
-            : t("registry-my-submissions")}
-        </h3>
+        <div className="sb-registry-history">
+          <h3>
+            {admin
+              ? t("registry-review-queue-and-history")
+              : t("registry-submission-history")}
+          </h3>
+          <Button
+            icon="refresh"
+            loading={busy.value}
+            onClick={() => void refresh()}
+          >
+            {t("registry-refresh")}
+          </Button>
+        </div>
         {data && !data.submissions.length && (
           <p>{t("registry-no-submissions-yet")}</p>
         )}

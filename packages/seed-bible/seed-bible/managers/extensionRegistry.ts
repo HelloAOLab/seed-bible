@@ -19,6 +19,8 @@ export type RegistryStatus =
 
 export interface ExtensionRegistry {
   baseUrl: string | null;
+  /** Includes an authoritative empty response, even during revalidation. */
+  hasCatalog: ReadonlySignal<boolean>;
   listings: ReadonlySignal<readonly RegistryListing[]>;
   status: ReadonlySignal<RegistryStatus>;
   refresh(): Promise<boolean>;
@@ -137,7 +139,8 @@ export function createExtensionRegistry(
 ): ExtensionRegistry {
   const baseUrl = registryBase(configuredUrl);
   const key = `seed-bible:extension-registry:v1:${baseUrl}`;
-  let catalog = baseUrl ? readCatalog(key) : null;
+  const catalog = baseUrl ? readCatalog(key) : null;
+  const hasCatalog = signal(!!catalog);
   const listings = signal<readonly RegistryListing[]>(catalog?.listings ?? []);
   const status = signal<RegistryStatus>(
     !baseUrl ? "disabled" : catalog ? "stale" : "idle"
@@ -156,10 +159,10 @@ export function createExtensionRegistry(
         batch(() => {
           pending = undefined;
           if (!next) {
-            status.value = catalog ? "stale" : "error";
+            status.value = hasCatalog.peek() ? "stale" : "error";
             return;
           }
-          catalog = next;
+          hasCatalog.value = true;
           listings.value = next.listings;
           status.value = "ready";
           try {
@@ -202,5 +205,13 @@ export function createExtensionRegistry(
       ? release
       : null;
   }
-  return { baseUrl, listings, status, refresh, getRelease, getCurrentRelease };
+  return {
+    baseUrl,
+    hasCatalog,
+    listings,
+    status,
+    refresh,
+    getRelease,
+    getCurrentRelease,
+  };
 }

@@ -12,8 +12,11 @@ export interface RegistryCatalogEntry {
   entry: ExtensionListEntry | null;
   listing: RegistryListing | null;
   pin: RegistryPin | null;
+  unsupportedPin?: boolean;
   installed: boolean;
   discoverable: boolean;
+  /** Hidden by the active customization, independently of listing status. */
+  hidden?: boolean;
 }
 
 /** A remote listing is display metadata only. Never synthesize a runnable
@@ -22,7 +25,8 @@ export function mergeRegistryCatalog(
   entries: readonly ExtensionListEntry[],
   listings: readonly RegistryListing[],
   sources: Record<string, string>,
-  hidden: (id: string) => boolean
+  hidden: (id: string) => boolean,
+  privateChoices: ReadonlySet<string> = new Set()
 ): RegistryCatalogEntry[] {
   const local = new Map(entries.map((entry) => [entry.id, entry]));
   const approved = new Map(listings.map((listing) => [listing.id, listing]));
@@ -41,14 +45,19 @@ export function mergeRegistryCatalog(
     // Unsupported pins cannot run, but readers still need to remove them.
     const pin = pinned.has(id) ? parseRegistrySource(sources[id]) : null;
     const installed = !!entry?.installed || pinned.has(id);
-    const discoverable = !hidden(id) && (builtIn || listing?.kind === "hosted");
+    const privateChoice = !!entry?.extension && privateChoices.has(id);
+    const isHidden = hidden(id);
+    const discoverable =
+      !isHidden && (builtIn || privateChoice || listing?.kind === "hosted");
     if (!discoverable && !installed) continue;
     result.push({
       id,
       entry,
       listing: discoverable ? listing : null,
       pin,
+      unsupportedPin: pinned.has(id) && !pin,
       installed,
+      hidden: isHidden,
       discoverable,
     });
   }

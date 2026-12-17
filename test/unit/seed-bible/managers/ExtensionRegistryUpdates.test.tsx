@@ -29,6 +29,7 @@ describe("sandboxed registry updates", () => {
     const getCurrentRelease = vi.fn<ExtensionRegistry["getCurrentRelease"]>();
     const listings = signal<RegistryListing[]>([]);
     const registry: ExtensionRegistry = {
+      hasCatalog: signal(true),
       baseUrl: "https://store.example.org/",
       listings,
       status: signal("ready"),
