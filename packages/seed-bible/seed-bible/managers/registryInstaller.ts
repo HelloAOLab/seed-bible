@@ -10,7 +10,7 @@ import {
 
 interface InstallerOptions {
   registry?: ExtensionRegistry;
-  sources: ReturnType<typeof createExtensionSources>;
+  sources: () => ReturnType<typeof createExtensionSources>;
   hidden: (id: string) => boolean;
   awaitProfileLoaded: () => void | Promise<void>;
   isPending: (id: string) => boolean;
@@ -77,7 +77,7 @@ export function createRegistryInstaller({
       if (!canActivate(extensionId) || !isCurrent()) {
         throw new Error("Registry installation canceled.");
       }
-      sources.commitRegistryRelease(extensionId, registryPin, staged.commit);
+      sources().commitRegistryRelease(extensionId, registryPin, staged.commit);
       runningReleases.set(extensionId, registryPin.releaseId);
     } catch (err) {
       staged.discard();
@@ -124,7 +124,7 @@ export function createRegistryInstaller({
 
     const install = async () => {
       await awaitProfileLoaded();
-      const source = sources.read()[id];
+      const source = sources().read()[id];
       const pin = parseRegistrySource(source);
       if (isRegistrySource(source) && pin?.baseUrl !== baseUrl) return false;
       if (
@@ -177,7 +177,8 @@ export function createRegistryInstaller({
     runningReleaseId: (id: string) => runningReleases.get(id),
     isRunning: (id: string) => runningReleases.has(id),
     canActivate,
-    protectsSource: (id: string) => installing.has(id) || sources.hasPin(id),
+    isInstalling: (id: string) => installing.has(id),
+    protectsSource: (id: string) => installing.has(id) || sources().hasPin(id),
     cancelOutside(target: ReadonlySet<string>, onCancel: (id: string) => void) {
       for (const id of installing.keys()) {
         if (target.has(id)) continue;

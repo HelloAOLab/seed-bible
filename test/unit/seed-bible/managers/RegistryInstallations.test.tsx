@@ -100,6 +100,151 @@ describe("registry installations", () => {
     };
   }
 
+  it("keeps scoped store installs out of the default and restores scoped pins after unlisting", async () => {
+    const { manager, registry, main, listing, unlist } = await setup();
+    await registry.refresh();
+    const install = () =>
+      manager.installRegistryExtension(id, listing.releaseId, {
+        customization: true,
+      });
+    expect(await install()).toBe(false);
+    await manager.reconcileInstalledExtensions([], { scope: "reader" });
+    expect(await install()).toBe(true);
+    await manager.reconcileInstalledExtensions([id], { scope: "reader" });
+    expect(sources()[id]).toBeUndefined();
+    expect(manager.getRegistryCatalog()[0]).toMatchObject({
+      installed: true,
+      pin: { releaseId: listing.releaseId },
+    });
+    unlist();
+    await registry.refresh();
+    await manager.reconcileInstalledExtensions([], { scope: "reader" });
+    expect(manager.getRegistryCatalog()).toEqual([]);
+    expect(h.frames).toHaveLength(0);
+    await manager.reconcileInstalledExtensions([id], { scope: "reader" });
+    expect(main).toHaveBeenCalledTimes(2);
+    await manager.reconcileInstalledExtensions(null);
+    expect(manager.getRegistryCatalog()).toEqual([]);
+    expect(h.frames).toHaveLength(0);
+  });
+
+  it("restores the default direct source after switching to the store in a customization", async () => {
+    const { manager, listing, link, direct } = await directSetup();
+    await manager.reconcileInstalledExtensions([id], { scope: "reader" });
+    expect(
+      await manager.installRegistryExtension(id, listing.releaseId, {
+        customization: true,
+      })
+    ).toBe(true);
+    expect(sources()[id]).toBe(link);
+    await manager.reconcileInstalledExtensions(null);
+    await vi.waitFor(() => expect(direct).toHaveBeenCalledTimes(2));
+    expect(manager.sandboxPermissions.value[id]?.version).toBe("2");
+  });
+
+  it("forgets a removed customization pin without losing another profile's provenance", async () => {
+    const { manager, listing, link } = await directSetup();
+    await manager.reconcileInstalledExtensions([id], { scope: "reader" });
+    await manager.installRegistryExtension(id, listing.releaseId, {
+      customization: true,
+    });
+    manager.forgetCustomizationPin(id);
+    await manager.reconcileInstalledExtensions([], { scope: "reader" });
+    expect(
+      JSON.parse(localStorage.getItem("sb-extension-sources:reader") ?? "{}")[
+        id
+      ]
+    ).toBeUndefined();
+    expect(sources()[id]).toBe(link);
+  });
+
+  it("offers a customization's private set while active without publishing it to discovery", async () => {
+    const { manager, hidden } = await setup();
+    const link = "https://example.com/private.json";
+    const bundle = await h.publish(defineExtension({ main: vi.fn() }), {
+      id: "guide",
+    });
+    h.hostSet(link, [bundle]);
+    await manager.discoverExtensionSet(link);
+    expect(manager.getRegistryCatalog()).toEqual([]);
+    await manager.reconcileInstalledExtensions([], {
+      scope: "reader",
+      extensionSetUrls: [link],
+    });
+    expect(manager.getRegistryCatalog()).toMatchObject([
+      { id, discoverable: true, installed: false, listing: null },
+    ]);
+    hidden.add(id);
+    expect(manager.getRegistryCatalog()).toEqual([]);
+    hidden.clear();
+    await manager.reconcileInstalledExtensions([], { scope: "other" });
+    expect(manager.getRegistryCatalog()).toEqual([]);
+    expect(h.consent).not.toHaveBeenCalled();
+  });
+
+  it("inherits a moved customization's pins until the reader changes them", async () => {
+    const { manager, main, listing, unlist } = await setup();
+    await manager.reconcileInstalledExtensions([], { scope: "owner.reader" });
+    await manager.installRegistryExtension(id, listing.releaseId, {
+      customization: true,
+    });
+    await manager.reconcileInstalledExtensions(null);
+    unlist();
+    const moved = { scope: "studio.reader", previousScope: "owner.reader" };
+    await manager.reconcileInstalledExtensions([id], moved);
+    expect(main).toHaveBeenCalledTimes(2);
+    manager.forgetCustomizationPin(id);
+    await manager.reconcileInstalledExtensions([], moved);
+    await manager.reconcileInstalledExtensions(null);
+    await manager.reconcileInstalledExtensions([id], moved);
+    expect(main).toHaveBeenCalledTimes(2);
+    expect(manager.getRegistryCatalog()).toEqual([]);
+  });
+
+  it.each([true, false])(
+    "stops stale target loops and retries shared pins in a new scope (shared: %s)",
+    async (shared) => {
+      const { manager, registry, main, listing } = await setup();
+      const link = "https://example.com/previous.json";
+      const other = vi.fn();
+      h.hostSet(link, [
+        await h.publish(defineExtension({ main: other }), { id: "other" }),
+      ]);
+      localStorage.setItem(
+        "sb-extension-sources",
+        JSON.stringify({
+          [id]: registrySource({
+            releaseId: listing.releaseId,
+            publisherId: listing.publisherId,
+            baseUrl,
+          }),
+        })
+      );
+      let resume!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      const current = vi
+        .spyOn(registry, "getCurrentRelease")
+        .mockImplementationOnce(async () => {
+          await gate;
+          return null;
+        });
+      const before = manager.reconcileInstalledExtensions(
+        [id, sourced("other")],
+        { scope: "before", extensionSetUrls: [link] }
+      );
+      await vi.waitFor(() => expect(current).toHaveBeenCalledOnce());
+      const after = manager.reconcileInstalledExtensions(shared ? [id] : [], {
+        scope: "after",
+      });
+      resume();
+      await Promise.all([before, after]);
+      expect(other).not.toHaveBeenCalled();
+      expect(main).toHaveBeenCalledTimes(shared ? 1 : 0);
+    }
+  );
+
   it("merges only present built-ins and listed hosted identities without executing anything", async () => {
     const { registry, manager, main, hidden, readRegistry } = await setup();
     await registry.refresh();
@@ -273,7 +418,8 @@ describe("registry installations", () => {
   }
 
   it("stops a provisional first install excluded by a customization", async () => {
-    const { manager, main } = await setup();
+    const { manager, main, registry } = await setup();
+    await registry.refresh();
     let resume!: () => void;
     main.mockImplementation(
       () =>
@@ -283,6 +429,10 @@ describe("registry installations", () => {
     );
     const pending = manager.installRegistryExtension(id);
     await vi.waitFor(() => expect(main).toHaveBeenCalledOnce());
+    expect(
+      manager.getRegistryCatalog().find((item) => item.id === id)?.entry
+        ?.pendingInstallation
+    ).toBe(true);
     await manager.reconcileInstalledExtensions([]);
     expect(h.frames).toHaveLength(0);
     resume();

@@ -14,6 +14,8 @@ export interface RegistryCatalogEntry {
   pin: RegistryPin | null;
   installed: boolean;
   discoverable: boolean;
+  /** Hidden by the active customization, independently of listing status. */
+  hidden?: boolean;
 }
 
 /** A remote listing is display metadata only. Never synthesize a runnable
@@ -22,7 +24,8 @@ export function mergeRegistryCatalog(
   entries: readonly ExtensionListEntry[],
   listings: readonly RegistryListing[],
   sources: Record<string, string>,
-  hidden: (id: string) => boolean
+  hidden: (id: string) => boolean,
+  privateChoices: ReadonlySet<string> = new Set()
 ): RegistryCatalogEntry[] {
   const local = new Map(entries.map((entry) => [entry.id, entry]));
   const approved = new Map(listings.map((listing) => [listing.id, listing]));
@@ -38,7 +41,10 @@ export function mergeRegistryCatalog(
     if (listing?.kind === "builtin" && !builtIn) continue;
     const pin = parseRegistrySource(sources[id]);
     const installed = !!entry?.installed || !!pin;
-    const discoverable = !hidden(id) && (builtIn || listing?.kind === "hosted");
+    const privateChoice = !!entry?.extension && privateChoices.has(id);
+    const isHidden = hidden(id);
+    const discoverable =
+      !isHidden && (builtIn || privateChoice || listing?.kind === "hosted");
     if (!discoverable && !installed) continue;
     result.push({
       id,
@@ -46,6 +52,7 @@ export function mergeRegistryCatalog(
       listing: discoverable ? listing : null,
       pin,
       installed,
+      hidden: isHidden,
       discoverable,
     });
   }

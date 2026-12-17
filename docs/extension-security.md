@@ -300,7 +300,7 @@ When an extension asks for an optional permission while running, the dialog show
 
 ### 5.2 Updates
 
-When a new version asks for nothing new, it updates without a prompt. When it asks for anything new (a permission or a network host), Seed Bible shows a dialog, "Verse Art wants new permissions", listing only what's new, with **Cancel** and **Allow**. The new version runs only if the user chooses **Allow**. If they cancel, the extension doesn't run.
+When a new version asks for nothing new, it updates without a prompt. When it asks for anything new (a permission or a network host), Seed Bible shows a dialog, "Verse Art wants new permissions", listing only what's new, with **Cancel** and **Allow**. The new version runs only if the user chooses **Allow**. If they cancel, the candidate version does not run. A store installation keeps the previously approved working release.
 
 ### 5.3 Managing permissions
 
@@ -310,7 +310,11 @@ Every extension in Settings → Extensions has its own page. Before it's install
 - **Settings,** when the extension has any.
 - **Permissions,** for a sandboxed extension that's running. What the extension needs to work at all, and the hosts it can contact, are marked **Needed**. Each optional permission has a switch. Changing a switch saves the grant and restarts the extension with exactly the new set, and a banner confirms the change. Uninstalling is the only way to take away something marked Needed.
 
-The list of extensions can be filtered by All, Installed, or Available, and by whether an extension is built in or added from a link.
+Readers can open **Extensions** on desktop or **Settings → Extensions** on mobile. They can search localized titles and descriptions, combine a category with an installation filter, and return from details without losing the search. A direct install keeps its publisher source until the reader chooses to switch to the store release.
+
+The reader loads [a static catalog](extension-registry.md) and promotional images for discovery. Featured placement does not grant verification or permission to run code. The details page checks the selected manifest. Installation requires a current listing, matching immutable release and the usual permission checks.
+
+With `EXTENSION_REGISTRY_URL` unset, the reader uses built-in picks. A successful empty catalog removes all registry picks and offers. If a refresh fails, readers can retry while browsing the last valid catalog or bundled defaults. A cached listing alone cannot authorize an installation. Hidden or unlisted installations can still be removed under **Installed**, even if the original registry is unavailable.
 
 Grants are saved with the user's installed extensions, on the device and in their profile, so approving on one device carries to the others, and turning a permission off on one device isn't undone by another.
 
@@ -320,7 +324,7 @@ Three kinds of link can name extensions to install. For sandboxed extensions, al
 
 - **`?autoinstall-<id>=true`** opens the consent dialog for that extension. It never installs it without the user choosing **Install**.
 - **A shared `?customization=` link** that names extensions to install shows the consent dialog for each sandboxed one. If the user cancels, the dialog appears again the next time the customization is applied.
-- **`?extensionSet=<url>`** lists a hosted set's extensions for that visit, the same as adding the link in Settings. Combined with `autoinstall-<id>=true`, it opens that extension's consent dialog. With the set named in the link, `<id>` can be the ID the extension declares; without it, a sandboxed extension is offered only for its full ID, including where it's hosted (§3.4).
+- **`?extensionSet=<url>`** loads a hosted set for that visit without adding it to public discovery. Combined with `autoinstall-<id>=true`, it opens that extension's consent dialog. With the set named in the link, `<id>` can be the ID the extension declares; without it, a sandboxed extension is offered only for its full ID, including where it's hosted (§3.4).
 
 Sets load only over `https:` (or from `localhost`, for development) and without cookies. After the user installs an extension from a set, Seed Bible remembers the set's URL, on the device and in the profile, so the extension loads again on later visits and other devices. Uninstalling forgets it.
 
