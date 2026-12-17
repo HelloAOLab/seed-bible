@@ -629,3 +629,8 @@
   color: var(--sb-content-muted);
   font-size: var(--sb-font-size-12);
 }
+
+.sb-content-create-external-icon {
+  margin-inline-start: auto;
+  font-size: var(--sb-font-size-16);
+}

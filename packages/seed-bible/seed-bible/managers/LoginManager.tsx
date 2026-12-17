@@ -438,8 +438,16 @@ function isSuccessorSessionKey(
 
 export function createLoginManager({
   os,
+  onCustomDomain = false,
 }: {
   os: CasualOSManager;
+  /**
+   * True on a Custom Branding's own domain. CasualOS signs people in there to
+   * accounts belonging to the domain's studio, separate from their
+   * seedbible.org account, and turns away a sign-in that asks for Seed
+   * Bible's own accounts instead.
+   */
+  onCustomDomain?: boolean;
 }): LoginManager {
   const { client, parsedSessionKey, sessionKey, connectionKey } = os;
 
@@ -1016,7 +1024,9 @@ export function createLoginManager({
     const result = await client.requestLogin({
       address: email,
       addressType: "email",
-      comId: "seed-bible",
+      // Without a comId, CasualOS picks the accounts of the studio that owns
+      // the domain the request comes from.
+      ...(onCustomDomain ? {} : { comId: "seed-bible" }),
     });
 
     if (result.success) {

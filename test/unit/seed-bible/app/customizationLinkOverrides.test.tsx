@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import {
   applyCustomizationLinkOverride,
   useCustomizationLinkOverrides,
@@ -72,10 +72,20 @@ describe("useCustomizationLinkOverrides", () => {
     return null;
   }
 
-  function mountWithFavicons(favicons: CustomizationFavicon[] | null) {
+  /**
+   * The home-screen icon is the light favicon, as for a branding without app
+   * icons, unless `appleTouchIcon` gives another.
+   */
+  function mountWithFavicons(
+    favicons: CustomizationFavicon[] | null,
+    appleTouchIcon?: string
+  ) {
     const customizationFavicons = signal(favicons);
+    const customizationAppleTouchIcon = computed(
+      () => appleTouchIcon ?? customizationFavicons.value?.[0]?.href ?? null
+    );
     const state = {
-      app: { customizationFavicons },
+      app: { customizationFavicons, customizationAppleTouchIcon },
     } as unknown as SeedBibleState;
 
     act(() => {
@@ -229,5 +239,15 @@ describe("useCustomizationLinkOverrides", () => {
     expect(faviconLinks()).toHaveLength(1);
     expect(faviconLink.href).toContain("/standalone/img/favicon.ico");
     expect(faviconLink.hasAttribute("media")).toBe(false);
+  });
+
+  it("uses the home-screen icon it's given, which can differ from the favicon (a branding's square app icon)", () => {
+    mountWithFavicons(
+      [{ href: "https://example.com/icon-192.png" }],
+      "https://example.com/apple-touch-icon.png"
+    );
+
+    expect(faviconLink.href).toBe("https://example.com/icon-192.png");
+    expect(touchIconLink.href).toBe("https://example.com/apple-touch-icon.png");
   });
 });

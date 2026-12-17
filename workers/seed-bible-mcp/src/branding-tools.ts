@@ -44,6 +44,12 @@ import {
   type LinkedExtension,
 } from "./extensions";
 import { ImageInputError, LOGO_MIME_TYPES, loadImage } from "./images";
+import { DEFAULT_SEED_BIBLE_ORIGIN } from "./seed-bible-records";
+import {
+  BRANDING_ICONS_API_PATH,
+  makeAppIcons,
+  type AppIcons,
+} from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
 
 function json(value: unknown) {
   return {
@@ -189,6 +195,8 @@ const extensionsOutput = {
 
 export interface BrandingToolsOptions {
   apiBase: string;
+  /** The Seed Bible site whose host server draws app icons from logos. */
+  seedBibleOrigin?: string;
   /** The signed-in user's branding service. */
   service: BrandingService;
   fetchImpl?: typeof fetch;
@@ -487,7 +495,7 @@ export function registerBrandingTools(
     "setCustomBrandingLogo",
     {
       description:
-        "Set or remove a Custom Branding’s logo. The image is uploaded to Seed Bible, from a public URL or from base64 data. PNG, JPEG, WebP, GIF or SVG, up to 5 MB. Seed Bible shows the logo in a square, so a square image with some padding looks best. Without themeId this is the branding’s default logo, shown on every theme. With themeId it’s that theme’s own logo, shown instead of the default one while the theme is on; use it when the default logo is hard to see on a theme, such as dark lettering on a dark theme. The browser tab icon follows the device’s light or dark setting, using the logo of the branding’s default Light or Dark theme.",
+        "Set or remove a Custom Branding’s logo. The image is uploaded to Seed Bible, from a public URL or from base64 data. PNG, JPEG, WebP, GIF or SVG, up to 5 MB. Seed Bible shows the logo in a square, so a square image with some padding looks best. Without themeId this is the branding’s default logo, shown on every theme; app icons for installing the branding’s domain as an app are made from it too. With themeId it’s that theme’s own logo, shown instead of the default one while the theme is on; use it when the default logo is hard to see on a theme, such as dark lettering on a dark theme. The browser tab icon follows the device’s light or dark setting, using the logo of the branding’s default Light or Dark theme.",
       inputSchema: {
         brandingId,
         themeId: z
@@ -521,7 +529,10 @@ export function registerBrandingTools(
           url: string | null
         ): StoredCustomization => {
           if (!themeId) {
-            return { ...c, logoUrl: url };
+            // Icons made from the previous default logo no longer match it.
+            const next = { ...c, logoUrl: url };
+            delete next.appIcons;
+            return next;
           }
           const variant = findVariant(c, themeId);
           const updatedAt = service.timestamp();
@@ -561,10 +572,39 @@ export function registerBrandingTools(
           image.bytes,
           image.mimeType
         );
-        const located = await service.update(target.customization.id, (c) =>
-          withLogo(c, url)
-        );
-        return summarizeCustomization(located);
+        if (themeId) {
+          const located = await service.update(target.customization.id, (c) =>
+            withLogo(c, url)
+          );
+          return summarizeCustomization(located);
+        }
+        // The same icons the editor makes from the default logo, so the
+        // branding's domain can be installed as an app. The logo is set
+        // either way.
+        let appIcons: AppIcons | null = null;
+        try {
+          appIcons = await makeAppIcons(
+            new URL(
+              BRANDING_ICONS_API_PATH,
+              options.seedBibleOrigin ?? DEFAULT_SEED_BIBLE_ORIGIN
+            ),
+            url,
+            (png) => service.uploadFile(target, png, "image/png"),
+            options.fetchImpl
+          );
+        } catch (error) {
+          console.warn("Couldn't make app icons from the logo:", error);
+        }
+        const located = await service.update(target.customization.id, (c) => {
+          const next = withLogo(c, url);
+          return appIcons ? { ...next, appIcons } : next;
+        });
+        return {
+          ...summarizeCustomization(located),
+          appIcons: appIcons
+            ? "Made from the logo, for installing the branding's domain as an app."
+            : "Couldn't be made from this logo right now. Its domain uses Seed Bible's own icons until the logo is set again here or the branding is next saved in the editor.",
+        };
       })
   );
 

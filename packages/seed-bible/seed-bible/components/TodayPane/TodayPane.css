@@ -928,6 +928,26 @@
   font-weight: 700;
 }
 
+/* A friend's name, which opens their profile card. Styled like the passage
+   beside it. */
+.sb-today-container .sb-today-feed-person {
+  appearance: none;
+  border: none;
+  background-color: transparent;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  text-align: start;
+}
+
+.sb-today-container .sb-today-feed-person:hover,
+.sb-today-container .sb-today-feed-person:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .sb-today-container .sb-today-feed-reference {
   appearance: none;
   border: none;
@@ -1025,24 +1045,39 @@
   flex-shrink: 0;
 }
 
-.sb-today-container .sb-today-feed-avatar {
+/* The shared avatar, with its ring in the person's color, at the feed's
+   size. The thin page-colored halo keeps overlapping ones in a stack apart,
+   as the chat's presence stack does. */
+.sb-today-container .sb-today-feed-avatars .sb-tab-user-icon {
   width: 2.25rem;
   height: 2.25rem;
-  border-radius: 50%;
-  border: solid 2px var(--sb-reader-background);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  object-fit: cover;
-  margin-left: -0.75rem;
-  color: #000000;
+  box-shadow: 0 0 0 2px var(--sb-reader-background);
 }
 
-.sb-today-container .sb-today-feed-avatar:first-child {
+/* Each avatar sits in a slot, a button for a friend's, which overlaps the one
+   before it in a crossed-paths stack. */
+.sb-today-container .sb-today-feed-avatar-slot {
+  display: flex;
+  margin-left: -0.75rem;
+}
+
+.sb-today-container .sb-today-feed-avatar-slot:first-child {
   margin-left: 0;
 }
 
-.sb-today-container .sb-today-feed-avatar > span {
+.sb-today-container .sb-today-feed-avatar-button {
+  appearance: none;
+  border: none;
+  background-color: transparent;
+  padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.sb-today-container
+  .sb-today-feed-avatars
+  .sb-tab-user-icon-animal
+  .material-symbols-outlined {
   /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
   font-size: 1.125rem;
 }

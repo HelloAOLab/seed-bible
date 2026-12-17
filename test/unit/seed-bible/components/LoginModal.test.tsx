@@ -1,6 +1,11 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { LoginModal } from "@packages/seed-bible/seed-bible/components/LoginModal/LoginModal";
+import {
+  AppConfigProvider,
+  DEFAULT_APP_CONFIG,
+  type AppConfig,
+} from "@packages/seed-bible/seed-bible/app/appConfig";
 import { createTestSeedBibleState } from "../testUtils/createTestSeedBibleState";
 import { pressAndRelease } from "../testUtils/pressAndRelease";
 import { TestHost } from "./TestHost";
@@ -218,5 +223,55 @@ describe("LoginModal terms", () => {
     });
 
     expect(terms.checked).toBe(true);
+  });
+});
+
+describe("LoginModal on a Custom Branding's own domain", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+  });
+
+  async function renderLogin(config: AppConfig) {
+    const state = await createTestSeedBibleState();
+    act(() => {
+      state.login.isLoginOpen.value = true;
+      render(
+        <AppConfigProvider value={config}>
+          <TestHost state={state}>
+            <LoginModal login={state.login} navigation={state.navigation} />
+          </TestHost>
+        </AppConfigProvider>,
+        container
+      );
+    });
+  }
+
+  it("says the account is separate from the person's seedbible.org account", async () => {
+    await renderLogin({
+      ...DEFAULT_APP_CONFIG,
+      customDomain: {
+        hostname: "bible.grace.test",
+        customization: "studio-1.customization_1",
+        mainSiteOrigin: "https://seedbible.org",
+      },
+    });
+
+    expect(container.querySelector(".sb-login-note")?.textContent).toBe(
+      "This account is just for this site. It's separate from your account on seedbible.org."
+    );
+  });
+
+  it("says nothing about separate accounts on Seed Bible's own site", async () => {
+    await renderLogin(DEFAULT_APP_CONFIG);
+
+    expect(container.querySelector(".sb-login-note")).toBeNull();
   });
 });

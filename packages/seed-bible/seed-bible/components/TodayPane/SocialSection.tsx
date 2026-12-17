@@ -19,7 +19,7 @@ import {
   useReadingHistoryTimeline,
   type TimelineTooltipContent,
 } from "./useReadingHistoryTimeline";
-import { MaterialIcon } from "../icons";
+import { Avatar } from "../Avatar/Avatar";
 import { ReadingHistoryTimeline } from "../ReadingHistoryTimeline/ReadingHistoryTimeline";
 import { FilterPills } from "../FilterPills/FilterPills";
 import { useTimeContext } from "./TimeContext";
@@ -28,11 +28,7 @@ import {
   getTimelineYearTimespan,
   type Timespan,
 } from "../../managers/TodayReadingHistory";
-import {
-  createCommunityFeedPager,
-  FEED_PAGE_SIZE,
-  type CommunityFeedPager,
-} from "../../managers/TodayCommunityFeedPager";
+import { FEED_PAGE_SIZE } from "../../managers/TodayCommunityFeedPager";
 import type {
   CommunityFeedItem,
   CommunityFeedKind,
@@ -52,7 +48,7 @@ import { displayNameOf, trimmedOrNull } from "../../managers/Utils";
 import { htmlToPlainText } from "../CreateAnnotationForm/PlainTextAnnotationEditor";
 import { IconButton } from "../IconButton/IconButton";
 import { useTranslationShortName } from "../useTranslationShortName";
-import { formatList } from "../../i18n/I18nContext";
+import { formatListParts } from "../../i18n/I18nContext";
 
 const FEED_KINDS = ["all", "notes", "reading"] as const;
 
@@ -67,17 +63,18 @@ const MAX_AVATARS = 4;
 const NAME_PLACEHOLDER = "";
 const REFERENCE_PLACEHOLDER = "";
 
-type FeedState =
-  | { status: "loading"; items: CommunityFeedItem[] }
-  | { status: "ready"; items: CommunityFeedItem[] };
-
 export const SocialSection = (props: {
   today: TodayManager;
   login: LoginManager;
   theme: ReadonlySignal<BibleTheme>;
   onOpenPassage: (target: TodayPassageTarget) => void;
+  /**
+   * Opens someone's profile card, from their name or picture in the feed.
+   * Left out, names and pictures open nothing.
+   */
+  onOpenProfile?: (userId: string) => void;
 }) => {
-  const { getCommunityFeed, communityMembers } = props.today;
+  const { communityMembers } = props.today;
   const { t } = useI18n();
   const userId = props.login.userId.value;
   const profile = props.login.profile.value;
@@ -123,15 +120,23 @@ export const SocialSection = (props: {
     t,
   ]);
 
-  const historyOpen = useSignal(false);
-  const year = useSignal<number>(new Date().getFullYear());
-  const timespan = useSignal<Timespan | undefined>(undefined);
-  const kind = useSignal<CommunityFeedKind>("all");
-  const history = useSignal<FeedState>({ status: "loading", items: [] });
-  const pager = useSignal<CommunityFeedPager | null>(null);
-  // How many older rows "See more" has revealed, counted after the kind filter.
-  const olderShown = useSignal(0);
+  // Held by the manager, not here: the card is gone while Today is closed,
+  // and coming back should show what was there.
+  const {
+    historyOpen,
+    year,
+    timespan,
+    kind,
+    history,
+    pager,
+    olderShown,
+    showRecent,
+    showHistory,
+  } = props.today.communityFeed;
   const seeMoreBusy = useSignal(false);
+
+  // While it's mounted, friends' notes it asked for are still wanted.
+  useEffect(() => props.today.communityFeed.beginShowing(), []);
 
   // Stable identities, and that is load-bearing rather than tidiness: the
   // timeline hook memoises ~370 grid items against `selectDay`, so a fresh
@@ -163,16 +168,11 @@ export const SocialSection = (props: {
 
   // The default view: recent rows up front, older ones as "See more" asks.
   // Started afresh when the member list changes, so signing in fills the feed,
-  // and whenever history closes, so coming back to it is up to date.
+  // and refreshed whenever the card appears or history closes, so coming back
+  // to it is up to date.
   useSignalEffect(() => {
     if (historyOpen.value) return;
-    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-    communityMembers.value;
-
-    const next = createCommunityFeedPager(getCommunityFeed);
-    pager.value = next;
-    olderShown.value = 0;
-    return () => next.dispose();
+    showRecent(communityMembers.value);
   });
 
   // The history view: the day picked in the timeline, else the whole timeline
@@ -180,39 +180,7 @@ export const SocialSection = (props: {
   useSignalEffect(() => {
     if (!historyOpen.value) return;
     const span = timespan.value ?? getTimelineYearTimespan(year.value);
-    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-    communityMembers.value;
-
-    let cancelled = false;
-    // Keep the previous rows up while the next span loads: a blank card for
-    // every day clicked reads as "nothing here" when it isn't.
-    history.value = { status: "loading", items: history.peek().items };
-    getCommunityFeed(span, {
-      crossedPaths: false,
-      onProgress: (items) => {
-        if (!cancelled) {
-          history.value = { status: "loading", items };
-        }
-      },
-    })
-      .then((items) => {
-        if (!cancelled) {
-          history.value = { status: "ready", items };
-        }
-      })
-      .catch((error: unknown) => {
-        console.error(
-          "[SocialSection] Could not load the community feed",
-          error
-        );
-        if (!cancelled) {
-          history.value = { status: "ready", items: [] };
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    return showHistory(span, communityMembers.value);
   });
 
   const seeMore = async () => {
@@ -291,6 +259,7 @@ export const SocialSection = (props: {
               : undefined
           }
           onOpenPassage={props.onOpenPassage}
+          onOpenProfile={props.onOpenProfile}
         />
       </TitledSection>
     </SocialSectionProvider>
@@ -321,6 +290,7 @@ function FeedCard(props: {
   /** Present while there may be older rows to reveal. */
   seeMore?: { busy: boolean; onClick: () => void };
   onOpenPassage: (target: TodayPassageTarget) => void;
+  onOpenProfile?: (userId: string) => void;
 }) {
   const { t, language } = useI18n();
   const { timespan } = useSocialSectionContext();
@@ -390,6 +360,7 @@ function FeedCard(props: {
               selfUserId={props.selfUserId}
               today={props.today}
               onOpenPassage={props.onOpenPassage}
+              onOpenProfile={props.onOpenProfile}
             />
           ))}
         </ul>
@@ -490,6 +461,7 @@ function FeedRow(props: {
   selfUserId: string | null;
   today: TodayManager;
   onOpenPassage: (target: TodayPassageTarget) => void;
+  onOpenProfile?: (userId: string) => void;
 }) {
   const { item } = props;
   switch (item.type) {
@@ -507,10 +479,10 @@ function NoteRow(props: {
   selfUserId: string | null;
   today: TodayManager;
   onOpenPassage: (target: TodayPassageTarget) => void;
+  onOpenProfile?: (userId: string) => void;
 }) {
   const { item } = props;
   const { t } = useI18n();
-  const { userProfileMap } = useSocialSectionContext();
   const bookName = props.today.bookNames.value.get(item.bookId) ?? item.bookId;
   const translation = useTranslationShortName(props.today, item.translationId);
   const passage =
@@ -524,12 +496,6 @@ function NoteRow(props: {
         defaultValue: "{{label}} • {{translation}}",
       })
     : passage;
-  const name = displayName(
-    item.userId,
-    props.selfUserId,
-    userProfileMap.get(item.userId),
-    t
-  );
   const sentence = item.isReply
     ? t("feed-replied-on", {
         name: NAME_PLACEHOLDER,
@@ -547,11 +513,17 @@ function NoteRow(props: {
 
   return (
     <li className="sb-today-feed-row sb-today-feed-row-note">
-      <FeedAvatars userIds={[item.userId]} />
+      <FeedAvatars
+        userIds={[item.userId]}
+        selfUserId={props.selfUserId}
+        onOpenProfile={props.onOpenProfile}
+      />
       <div className="sb-today-feed-row-body">
         <FeedSentence
           sentence={sentence}
-          name={name}
+          userIds={[item.userId]}
+          selfUserId={props.selfUserId}
+          onOpenProfile={props.onOpenProfile}
           reference={reference}
           onOpenReference={() =>
             props.onOpenPassage({
@@ -578,10 +550,10 @@ function CrossedPathsRow(props: {
   selfUserId: string | null;
   today: TodayManager;
   onOpenPassage: (target: TodayPassageTarget) => void;
+  onOpenProfile?: (userId: string) => void;
 }) {
   const { item } = props;
-  const { t, language } = useI18n();
-  const { userProfileMap } = useSocialSectionContext();
+  const { t } = useI18n();
   const bookName = props.today.bookNames.value.get(item.bookId) ?? item.bookId;
   const reference = `${bookName} ${formatAnnotationVerseNumbers(item.chapters)}`;
 
@@ -590,12 +562,6 @@ function CrossedPathsRow(props: {
     ...item.userIds.filter((id) => id === props.selfUserId),
     ...item.userIds.filter((id) => id !== props.selfUserId),
   ];
-  const names = formatList(
-    orderedIds.map((id) =>
-      displayName(id, props.selfUserId, userProfileMap.get(id), t)
-    ),
-    language
-  );
   const sentence =
     orderedIds.length > 2
       ? t("feed-all-read", {
@@ -611,11 +577,17 @@ function CrossedPathsRow(props: {
 
   return (
     <li className="sb-today-feed-row sb-today-feed-row-crossed-paths">
-      <FeedAvatars userIds={orderedIds} />
+      <FeedAvatars
+        userIds={orderedIds}
+        selfUserId={props.selfUserId}
+        onOpenProfile={props.onOpenProfile}
+      />
       <div className="sb-today-feed-row-body">
         <FeedSentence
           sentence={sentence}
-          name={names}
+          userIds={orderedIds}
+          selfUserId={props.selfUserId}
+          onOpenProfile={props.onOpenProfile}
           reference={reference}
           onOpenReference={() =>
             props.onOpenPassage({
@@ -635,22 +607,20 @@ function ReadingRow(props: {
   selfUserId: string | null;
   today: TodayManager;
   onOpenPassage: (target: TodayPassageTarget) => void;
+  onOpenProfile?: (userId: string) => void;
 }) {
   const { item } = props;
   const { t } = useI18n();
-  const { userProfileMap } = useSocialSectionContext();
   const bookName = props.today.bookNames.value.get(item.bookId) ?? item.bookId;
   const reference = `${bookName} ${formatAnnotationVerseNumbers(item.chapters)}`;
-  const name = displayName(
-    item.userId,
-    props.selfUserId,
-    userProfileMap.get(item.userId),
-    t
-  );
 
   return (
     <li className="sb-today-feed-row sb-today-feed-row-reading">
-      <FeedAvatars userIds={[item.userId]} />
+      <FeedAvatars
+        userIds={[item.userId]}
+        selfUserId={props.selfUserId}
+        onOpenProfile={props.onOpenProfile}
+      />
       <div className="sb-today-feed-row-body">
         <FeedSentence
           sentence={t("feed-read", {
@@ -658,7 +628,9 @@ function ReadingRow(props: {
             reference: REFERENCE_PLACEHOLDER,
             defaultValue: "{{name}} read {{reference}}",
           })}
-          name={name}
+          userIds={[item.userId]}
+          selfUserId={props.selfUserId}
+          onOpenProfile={props.onOpenProfile}
           reference={reference}
           onOpenReference={() =>
             props.onOpenPassage({
@@ -676,16 +648,21 @@ function ReadingRow(props: {
 // ─── pieces ────────────────────────────────────────────────────────────────
 
 /**
- * A translated sentence with its name and passage rendered as emphasised
+ * A translated sentence with its names and passage rendered as emphasised
  * elements, in whatever order the translation put them. The passage is a
- * button that opens it in the reader.
+ * button that opens it in the reader, and so is each name but the user's own,
+ * which opens that person's profile card.
  */
 function FeedSentence(props: {
   sentence: string;
-  name: string;
+  /** Who the sentence is about, in the order they're named. */
+  userIds: string[];
+  selfUserId: string | null;
+  onOpenProfile?: ((userId: string) => void) | undefined;
   reference: string;
   onOpenReference: () => void;
 }) {
+  const names = <FeedNames {...props} />;
   const parts: ComponentChildren[] = [];
   const pattern = new RegExp(`[${NAME_PLACEHOLDER}${REFERENCE_PLACEHOLDER}]`);
   let rest = props.sentence;
@@ -701,9 +678,7 @@ function FeedSentence(props: {
     }
     parts.push(
       match[0] === NAME_PLACEHOLDER ? (
-        <strong key={key++} className="sb-today-feed-name">
-          {props.name}
-        </strong>
+        <Fragment key={key++}>{names}</Fragment>
       ) : (
         <button
           key={key++}
@@ -720,9 +695,63 @@ function FeedSentence(props: {
   return <p className="sb-today-feed-sentence">{parts}</p>;
 }
 
-/** One avatar, or an overlapping stack for a crossed-paths row. */
-function FeedAvatars(props: { userIds: string[] }) {
+/**
+ * The people a sentence names, joined the way the language lists them. Each
+ * one but the user is a button that opens their profile card.
+ */
+function FeedNames(props: {
+  userIds: string[];
+  selfUserId: string | null;
+  onOpenProfile?: ((userId: string) => void) | undefined;
+}) {
+  const { t, language } = useI18n();
   const { userProfileMap } = useSocialSectionContext();
+  const names = props.userIds.map((id) =>
+    displayName(id, props.selfUserId, userProfileMap.get(id), t)
+  );
+  const { onOpenProfile } = props;
+  return (
+    <>
+      {formatListParts(names, language).map((part, i) => {
+        if (part.type === "literal") {
+          return part.value;
+        }
+        const userId = props.userIds[part.index]!;
+        const name = names[part.index]!;
+        if (userId === props.selfUserId || !onOpenProfile) {
+          return (
+            <strong key={i} className="sb-today-feed-name">
+              {name}
+            </strong>
+          );
+        }
+        return (
+          <button
+            key={i}
+            type="button"
+            className="sb-today-feed-name sb-today-feed-person sb-today-clickable"
+            aria-label={t("view-profile-of", {
+              name,
+              defaultValue: "View {{name}}'s profile",
+            })}
+            onClick={() => onOpenProfile(userId)}
+          >
+            {name}
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+/** One avatar, or an overlapping stack for a crossed-paths row. */
+function FeedAvatars(props: {
+  userIds: string[];
+  selfUserId: string | null;
+  onOpenProfile?: ((userId: string) => void) | undefined;
+}) {
+  const { userProfileMap } = useSocialSectionContext();
+  const { onOpenProfile } = props;
   const shown = props.userIds.slice(0, MAX_AVATARS);
   const extra = props.userIds.length - shown.length;
   return (
@@ -731,48 +760,42 @@ function FeedAvatars(props: { userIds: string[] }) {
         const profile = userProfileMap.get(id);
         // A reader can appear in the feed before their profile has loaded;
         // their colour and icon are a hash of their id, so those still show.
-        const visual = getUserAnimalVisual(id);
-        return (
-          <UserIcon
-            key={id}
-            pictureUrl={profile?.pictureUrl ?? undefined}
-            color={profile?.color ?? visual.color}
-            icon={profile?.icon ?? visual.defaultIcon}
-            title={profile?.name}
+        const icon = (
+          <Avatar
+            imageUrl={profile?.pictureUrl ?? null}
+            visual={getUserAnimalVisual(id)}
+            title={profile?.name ?? ""}
           />
+        );
+        if (id === props.selfUserId || !onOpenProfile) {
+          return (
+            <span key={id} className="sb-today-feed-avatar-slot">
+              {icon}
+            </span>
+          );
+        }
+        // The name in the sentence already opens this profile for the
+        // keyboard and screen readers, so the picture stays out of their way
+        // rather than being a second stop on every row.
+        return (
+          <button
+            key={id}
+            type="button"
+            className="sb-today-feed-avatar-slot sb-today-feed-avatar-button"
+            tabIndex={-1}
+            aria-hidden="true"
+            // Keeps a press from moving focus onto something hidden from
+            // screen readers.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => onOpenProfile(id)}
+          >
+            {icon}
+          </button>
         );
       })}
       {extra > 0 && (
         <span className="sb-today-feed-avatars-extra">{`+${extra}`}</span>
       )}
-    </div>
-  );
-}
-
-function UserIcon(props: {
-  pictureUrl?: string | undefined;
-  color: string;
-  icon: string;
-  title?: string | undefined;
-}) {
-  if (props.pictureUrl) {
-    return (
-      <img
-        src={props.pictureUrl}
-        alt=""
-        title={props.title}
-        className="sb-today-feed-avatar"
-      />
-    );
-  }
-
-  return (
-    <div
-      className="sb-today-feed-avatar"
-      title={props.title}
-      style={{ backgroundColor: props.color }}
-    >
-      <MaterialIcon>{props.icon}</MaterialIcon>
     </div>
   );
 }
