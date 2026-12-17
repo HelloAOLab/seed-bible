@@ -6,6 +6,7 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/TodayManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { CommunityFeedItem } from "@packages/seed-bible/seed-bible/managers/TodayCommunityFeed";
+import { SkippedFriendRead } from "@packages/seed-bible/seed-bible/managers/friendContentFreshness";
 import {
   createTestSeedBibleState,
   waitFor,
@@ -27,6 +28,65 @@ import {
   makeChapter,
   makeUrl,
 } from "./testUtils/mockBibleApiData";
+
+describe("Today's scroll position", () => {
+  // jsdom has no navigation timing, so each test says how the page loaded.
+  const pageLoad = (type: NavigationTimingType) =>
+    Object.defineProperty(performance, "getEntriesByType", {
+      configurable: true,
+      value: () => [{ type } as PerformanceNavigationTiming],
+    });
+
+  beforeEach(() => {
+    window.history.replaceState({ todayScrollPosition: 640 }, "", "/en/today");
+  });
+
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+    Reflect.deleteProperty(performance, "getEntriesByType");
+  });
+
+  // Opening the search panel (or the phone's menu) adds a step that stays
+  // on Today; leaving from it, Today was never pressed.
+  it("is saved on each step Today leaves, so Back returns there", async () => {
+    pageLoad("navigate");
+    window.history.replaceState(null, "", "/en/today");
+    const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+    const back = async (pathname: string) => {
+      window.history.back();
+      await waitFor(() => window.location.pathname === pathname);
+    };
+
+    state.today.trackScrollPosition(700);
+    state.navigation.updateQueryParams({ search: "open" });
+    state.today.trackScrollPosition(720);
+    state.today.close();
+    await waitFor(() => window.location.pathname !== "/en/today");
+
+    await back("/en/today");
+    expect(window.location.search).toBe("?search=open");
+    expect(state.today.returnScrollPosition()).toBe(720);
+    await back("/en/today");
+    await waitFor(() => window.location.search === "");
+    expect(state.today.returnScrollPosition()).toBe(700);
+  });
+
+  it("is where the user left it when they come back to the entry", async () => {
+    pageLoad("back_forward");
+    // Left as the entry is, saved state and all.
+    const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+
+    expect(state.today.returnScrollPosition()).toBe(640);
+  });
+
+  it("starts at the top after a reload", async () => {
+    pageLoad("reload");
+    // Left as the entry is, saved state and all.
+    const state = await createTestSeedBibleState({ todayOpen: "fromUrl" });
+
+    expect(state.today.returnScrollPosition()).toBeUndefined();
+  });
+});
 
 describe("Today pane wiring", () => {
   const paneIsOpen = (
@@ -666,6 +726,24 @@ describe("Today's Community section", () => {
       expect((await feedTypes()).sort()).toEqual(["note", "reading"]);
     });
 
+    it("forgets the feed it kept for a user who signs out", async () => {
+      await signIn();
+      const feed = state.today.communityFeed;
+      feed.showRecent(state.today.communityMembers.peek());
+      act(() => {
+        feed.historyOpen.value = true;
+        feed.kind.value = "notes";
+      });
+
+      await act(async () => {
+        state.os.sessionKey.value = null;
+      });
+
+      expect(feed.historyOpen.value).toBe(false);
+      expect(feed.kind.value).toBe("all");
+      expect(feed.pager.value).toBeNull();
+    });
+
     // The URL can point the reader's notes at a shared record; the feed's
     // "your notes" must still be the user's own.
     it("shows the user's own notes when the notes are pointed at another record", async () => {
@@ -785,6 +863,60 @@ describe("Today's Community section", () => {
         expect(await feedNotes()).toEqual([`${ME}:COL`]);
       });
 
+      // Coming back to Today reads everyone again. A friend whose read fails
+      // then (a timeout, the server refusing) keeps the notes already shown,
+      // and the rest of the feed still comes in fresh.
+      it("keeps the notes it last read for a friend whose next read fails", async () => {
+        let failing = false;
+        answerLikeTheServer(async () => {
+          if (failing) throw new Error("records server down");
+          return { success: true, items: [friendNote] };
+        });
+        await signInWithFriend();
+        expect(await feedNotes()).toEqual(
+          [`${ME}:COL`, `${FRIEND}:PSA`].sort()
+        );
+
+        failing = true;
+        const newNote = {
+          address: "new-note",
+          data: { ...noteRecord.data, id: "new-note", bookId: "ROM" },
+        };
+        listAllData.mockImplementation(async (recordName: string) => {
+          if (recordName !== ME) {
+            throw new Error("Error listing data: not_authorized");
+          }
+          return { success: true, items: [noteRecord, newNote] };
+        });
+        state.today.open();
+        await waitFor(() => state.today.isOpen.value);
+
+        expect(await feedNotes()).toEqual(
+          [`${ME}:COL`, `${ME}:ROM`, `${FRIEND}:PSA`].sort()
+        );
+      });
+
+      it("doesn't keep a friend's last-read notes past a sign-out", async () => {
+        let failing = false;
+        answerLikeTheServer(async () => {
+          if (failing) throw new Error("records server down");
+          return { success: true, items: [friendNote] };
+        });
+        await signInWithFriend();
+        expect(await feedNotes()).toEqual(
+          [`${ME}:COL`, `${FRIEND}:PSA`].sort()
+        );
+
+        failing = true;
+        await act(async () => {
+          state.os.sessionKey.value = null;
+        });
+        await waitFor(() => state.today.communityMembers.value.length === 0);
+        await signInWithFriend();
+
+        expect(await feedNotes()).toEqual([`${ME}:COL`]);
+      });
+
       // More friends than reads run at once, so the last one waits its turn.
       describe("with a read waiting its turn", () => {
         const FRIENDS = [1, 2, 3, 4, 5].map(
@@ -793,11 +925,15 @@ describe("Today's Community section", () => {
         const LAST = FRIENDS[FRIENDS.length - 1]!;
 
         /**
-         * Opens the feed with every friend's notes read held open, and
-         * returns the friends whose notes were asked for and a way to let the
-         * held reads finish.
+         * Asks for the feed, as a COMMUNITY card on screen does, with every
+         * friend's notes read held open. Returns the friends whose notes were
+         * asked for, a way to take the card off the screen, and a way to let
+         * the held reads finish. Today itself stays closed unless a test opens
+         * it: the card is what counts.
          */
-        const openFeedWithReadsHeld = async () => {
+        const openFeedWithReadsHeld = async (
+          onProgress?: (items: CommunityFeedItem[]) => void
+        ) => {
           const asked: string[] = [];
           const held: (() => void)[] = [];
           let holding = true;
@@ -817,7 +953,7 @@ describe("Today's Community section", () => {
             );
           }) as never);
           FRIENDS.forEach((id) => server.friendsWith(id));
-          state.today.open();
+          const stopShowing = state.today.communityFeed.beginShowing();
           await signIn();
           await waitFor(() =>
             FRIENDS.every((id) =>
@@ -826,30 +962,67 @@ describe("Today's Community section", () => {
           );
           const feed = state.today.getCommunityFeed(SPAN, {
             crossedPaths: true,
+            ...(onProgress ? { onProgress } : {}),
           });
           await waitFor(() => asked.length === FRIENDS.length - 1);
+          /** Lets the held reads finish, and says how the feed ended. */
           const release = async () => {
             holding = false;
             while (held.length > 0) held.shift()!();
-            await feed;
+            return feed.then(
+              () => "complete",
+              (error: unknown) => error
+            );
           };
-          return { asked, release };
+          return { asked, stopShowing, release };
         };
 
-        it("drops it when Today closes first", async () => {
-          const { asked, release } = await openFeedWithReadsHeld();
+        it("drops it when the card leaves the screen first", async () => {
+          const { asked, stopShowing, release } = await openFeedWithReadsHeld();
 
-          state.today.close();
-          await release();
+          stopShowing();
+          const ended = await release();
 
           expect(asked).not.toContain(LAST);
+          // Not a feed with that friend's notes quietly left out, which the
+          // kept feed would go on showing after coming back.
+          expect(ended).toBeInstanceOf(SkippedFriendRead);
         });
 
-        it("still makes it while Today stays open", async () => {
+        // A partial feed arriving after it failed would replace whatever
+        // was shown since.
+        it("reports nothing more once it has failed", async () => {
+          let releaseMine: () => void = () => {};
+          listAllData.mockImplementation((recordName: string) =>
+            recordName === ME
+              ? new Promise((resolve) => {
+                  releaseMine = () =>
+                    resolve({ success: true, items: [noteRecord] });
+                })
+              : Promise.reject(new Error("Error listing data: not_authorized"))
+          );
+          const reported: CommunityFeedItem[][] = [];
+          const { stopShowing, release } = await openFeedWithReadsHeld(
+            (items) => reported.push(items)
+          );
+
+          stopShowing();
+          expect(await release()).toBeInstanceOf(SkippedFriendRead);
+          const reportedBeforeFailing = reported.length;
+          // The user's own notes, still on their way, arrive after it failed.
+          releaseMine();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+
+          expect(reported).toHaveLength(reportedBeforeFailing);
+        });
+
+        // The Today layout editor's preview shows the card with Today
+        // closed; its friends' notes are still wanted there.
+        it("still makes it while the card is on screen, with Today closed", async () => {
           const { asked, release } = await openFeedWithReadsHeld();
 
-          await release();
-
+          expect(state.today.isOpen.value).toBe(false);
+          expect(await release()).toBe("complete");
           expect(asked).toContain(LAST);
         });
       });

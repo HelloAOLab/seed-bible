@@ -1,0 +1,247 @@
+import { signal } from "@preact/signals";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { SampleClaim } from "@packages/seed-bible/seed-bible/components/SampleClaim/SampleClaim";
+import { createContentImportClient } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
+import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/customizationModel";
+import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
+
+vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
+  const { mockI18nManager } = await import("../testUtils/mockI18n");
+  return mockI18nManager();
+});
+
+const STUDIO = "studio-grace";
+const BRANDING = "customization_grace";
+
+function sampleBranding(
+  overrides: Partial<SeedBibleCustomization> = {}
+): SeedBibleCustomization {
+  return {
+    id: BRANDING,
+    name: "Grace Fellowship",
+    studioId: STUDIO,
+    variants: [],
+    defaultVariantId: "v",
+    extensionSettings: {},
+    extensionSettingDefaults: {},
+    extensionSensitiveProxies: {},
+    sample: {
+      preparedFor: "Grace Fellowship",
+      domain: "gracefellowship.org",
+      createdBy: "craig",
+      createdAt: 1,
+    },
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
+
+/** The import worker's claim endpoints, answering as the real one does. */
+function fakeWorker() {
+  const requests: { path: string; body: any }[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    const body = JSON.parse(String(init?.body));
+    requests.push({ path, body });
+    if (path === "/samples/claims") {
+      return Response.json(
+        { claimId: "claim-1", email: body.email, expiresAt: 2 },
+        { status: 201 }
+      );
+    }
+    if (path === "/samples/claims/claim-1/complete") {
+      if (body.code !== "123456") {
+        return Response.json(
+          { error: "invalid_code", message: "That code isn't right." },
+          { status: 400 }
+        );
+      }
+      return Response.json({
+        userId: "pastor",
+        sessionKey: "session-of-pastor",
+        connectionKey: "connection",
+        expireTimeMs: null,
+        studioId: STUDIO,
+        brandingId: BRANDING,
+      });
+    }
+    return Response.json({ error: "not_found" }, { status: 404 });
+  };
+  return { requests, fetchImpl };
+}
+
+function createState(options: { claimLink?: boolean } = {}) {
+  const worker = fakeWorker();
+  const active = signal<SeedBibleCustomization | null>(sampleBranding());
+  const calls = {
+    adoptSession: vi.fn(async () => ({ id: "pastor", email: "p" })),
+    openCustomizationEditor: vi.fn(),
+    loadByLocator: vi.fn(async (_locator: string) => {
+      // What reading it again finds: no longer a sample.
+      active.value = sampleBranding({ sample: undefined });
+    }),
+  };
+  const url = new URL("https://seedbible.org/");
+  url.searchParams.set("customization", `${STUDIO}.${BRANDING}`);
+  if (options.claimLink) {
+    url.searchParams.set("claim", "1");
+  }
+  const state = {
+    customizations: {
+      activeCustomization: active,
+      loadByLocator: calls.loadByLocator,
+      load: vi.fn(async () => undefined),
+    },
+    contentImportService: createContentImportClient(
+      "https://import.test",
+      worker.fetchImpl
+    ),
+    navigation: { initialUrl: url, linkToQuery: () => "?terms=open" },
+    login: {
+      userInfo: signal(null),
+      adoptSession: calls.adoptSession,
+    },
+    openCustomizationEditor: calls.openCustomizationEditor,
+  } as unknown as SeedBibleState;
+  return { state, active, worker, calls };
+}
+
+describe("SampleClaim", () => {
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    act(() => render(null, container));
+    container.remove();
+  });
+
+  function show(state: SeedBibleState) {
+    act(() => render(<SampleClaim state={state} />, container));
+  }
+
+  const dialog = () => document.querySelector(".sb-sample-claim");
+  const button = (text: string) =>
+    [...document.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === text
+    )!;
+  const field = (selector: string) =>
+    document.querySelector<HTMLInputElement>(selector)!;
+
+  async function type(input: HTMLInputElement, value: string) {
+    await act(async () => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  async function submit() {
+    await act(async () => {
+      document
+        .querySelector<HTMLFormElement>("#sb-sample-claim-form")!
+        .requestSubmit();
+    });
+    // The worker answers asynchronously.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  async function agreeToTerms() {
+    await act(async () => {
+      document
+        .querySelector<HTMLInputElement>(
+          ".sb-sample-claim input[type=checkbox]"
+        )!
+        .click();
+    });
+  }
+
+  it("names the ministry in a banner, and opens the claim from it", async () => {
+    const { state } = createState();
+    show(state);
+
+    expect(container.textContent).toContain(
+      "Sample prepared for Grace Fellowship by AO Lab"
+    );
+    expect(dialog()).toBeNull();
+
+    await act(async () => button("Make it yours").click());
+
+    expect(dialog()?.textContent).toContain(
+      "Make the Grace Fellowship Bible yours"
+    );
+  });
+
+  it("opens the claim straight away from a claim link", () => {
+    const { state } = createState({ claimLink: true });
+    show(state);
+
+    expect(dialog()).not.toBeNull();
+  });
+
+  it("shows nothing for a branding that isn't a sample", () => {
+    const { state, active } = createState({ claimLink: true });
+    active.value = sampleBranding({ sample: undefined });
+    show(state);
+
+    expect(container.textContent).toBe("");
+    expect(dialog()).toBeNull();
+  });
+
+  it("asks for an address at the sample's domain before sending anything", async () => {
+    const { state, worker } = createState({ claimLink: true });
+    show(state);
+
+    await type(field("#sb-sample-claim-email"), "pastor@gmail.com");
+    await agreeToTerms();
+    await submit();
+
+    expect(dialog()?.textContent).toContain(
+      "Use an email address at gracefellowship.org to claim this Bible."
+    );
+    expect(worker.requests).toEqual([]);
+  });
+
+  it("claims the sample with the emailed code, signs in, and opens the editor", async () => {
+    const { state, worker, calls, active } = createState({ claimLink: true });
+    show(state);
+
+    await type(field("#sb-sample-claim-email"), "pastor@gracefellowship.org");
+    await agreeToTerms();
+    await submit();
+    expect(worker.requests[0]).toEqual({
+      path: "/samples/claims",
+      body: {
+        studioId: STUDIO,
+        brandingId: BRANDING,
+        email: "pastor@gracefellowship.org",
+      },
+    });
+
+    await type(field("#sb-sample-claim-code"), "000000");
+    await submit();
+    expect(dialog()?.textContent).toContain("That code isn't right.");
+    expect(calls.adoptSession).not.toHaveBeenCalled();
+
+    await type(field("#sb-sample-claim-code"), "123456");
+    await submit();
+
+    expect(calls.adoptSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "session-of-pastor",
+        connectionKey: "connection",
+      })
+    );
+    expect(calls.loadByLocator).toHaveBeenCalledWith(`${STUDIO}.${BRANDING}`);
+    expect(calls.openCustomizationEditor).toHaveBeenCalledWith(BRANDING);
+    expect(active.value?.sample).toBeUndefined();
+    expect(dialog()).toBeNull();
+    expect(container.textContent).not.toContain("Sample prepared for");
+  });
+});

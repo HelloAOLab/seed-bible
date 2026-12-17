@@ -50,6 +50,16 @@ function stubFeedService(
     return feed;
   };
   return {
+    // Not used by the editor; there so the stub is a whole ContentImportService.
+    registerSample: vi.fn(),
+    forgetSample: vi.fn(),
+    startSampleClaim: vi.fn(),
+    completeSampleClaim: vi.fn(),
+    createShowcase: vi.fn(),
+    updateShowcase: vi.fn(),
+    getStudioShowcase: vi.fn(),
+    getShowcase: vi.fn(),
+    removeShowcase: vi.fn(),
     feeds,
     lookUpFeed: vi.fn(async (_key: string, url: string) => {
       if (url !== lookup.url) {

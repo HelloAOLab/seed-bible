@@ -36,9 +36,13 @@ import {
 } from "./seed-bible-link";
 import { getVerseOfTheDay } from "./verse-of-the-day";
 import { registerBrandingTools } from "./branding-tools";
+import { registerShowcaseTools } from "./showcase-tools";
+import { registerDomainTools } from "./domain-tools";
 import { BrandingService } from "./branding-service";
 import { RecordsClient } from "./seed-bible-records";
 import { registerContentTools } from "./content-tools";
+import { registerPreviewTool } from "./preview";
+import { registerSamplePrompt, SAMPLE_GUIDANCE } from "./sample-prompt";
 import { ContentService } from "./content-service";
 import { createContentImportClient } from "../../../packages/seed-bible/seed-bible/managers/customContent/importClient";
 
@@ -54,6 +58,12 @@ export interface BibleMcpOptions {
    * directly (a few at a time) and publishing rebuilds chapters here.
    */
   contentImportUrl?: string;
+  /**
+   * The host name Custom Branding domains point their CNAME record at to
+   * reach Seed Bible's host server (the app server's CUSTOM_DOMAIN_TARGET).
+   * Without it, domains can be looked at and checked but not added.
+   */
+  customDomainTarget?: string;
   /** The fetch used to reach Seed Bible's records server and download images. Defaults to the global fetch. */
   fetch?: typeof fetch;
 }
@@ -81,9 +91,16 @@ const ACCOUNT_INSTRUCTIONS =
   "A Custom Branding gives a ministry or church its own Seed Bible: its name, logo, navigation icons, theme colors and fonts, and default translation. " +
   "Use listCustomBrandings() to find the user’s brandings and their ids, and getCustomBranding() for one’s details. " +
   "createCustomBranding() makes a new one; updateCustomBranding() changes its name and default translation; setCustomBrandingLogo() and setCustomBrandingIcon() set its images. " +
+  "updateCustomBrandingAbout() fills in its website and the About card readers see when they tap its logo (description, links, contact details, service times). " +
+  "listAvailableExtensions() shows the extensions a branding can offer, and setCustomBrandingExtensions() makes each one available, auto-installed or hidden. " +
   "Before changing colors or fonts, call getThemeOptions() for the keys and the base themes’ values, then use updateCustomBrandingTheme(), addCustomBrandingTheme() or deleteCustomBrandingTheme(). " +
   "Changes are saved right away and seen by everyone using the branding, so confirm what the user wants before changing a branding that’s in use. " +
+  'A sample is a branding prepared for a ministry before they’ve asked for one: createCustomBranding() with kind "sample", preparedFor (the ministry’s name) and domain (the email domain that can claim it). Someone who signs in with an address at that domain can claim it from its claimLink and becomes its Manager, and the user is taken off its team. deleteCustomBranding() deletes a sample nobody has claimed, only with confirm: true after the user agrees. ' +
+  SAMPLE_GUIDANCE +
+  "getCustomBrandingPreview() checks how ready any branding is to show someone, with links to its strongest chapters. " +
+  "createBrandingShowcase() makes a sample’s showcase page, the page the user sends the ministry, with a personal note and the reader open at a passage; updateBrandingShowcase() changes it. " +
   "Share a branding’s link (from listCustomBrandings) so people can open Seed Bible with it applied. " +
+  "A shared branding’s Managers can give it its own domain, such as bible.church.org: getCustomBrandingDomain() shows how its setup stands and the DNS records to add at the domain’s DNS provider, setCustomBrandingDomain() adds, changes or removes it, and checkCustomBrandingDomain() asks for its DNS records to be checked now. " +
   "A branding can have a content library: links (sermons, videos, articles) tied to Bible passages, which readers find beside those passages. " +
   "Use getContentLibrary() for its settings and categories, and listContent() and getContentItem() to see what’s in it. " +
   "createContentLibrary() starts one; updateContentLibrary() changes its settings and categories. " +
@@ -646,25 +663,31 @@ export function createBibleMcpServer(
       ),
       userId: account.userId,
     });
+    const importService = options.contentImportUrl
+      ? {
+          client: createContentImportClient(
+            options.contentImportUrl,
+            options.fetch
+          ),
+          sessionKey: account.sessionKey,
+        }
+      : undefined;
     registerBrandingTools(server, {
       apiBase,
+      seedBibleOrigin: options.seedBibleOrigin,
       service: brandings,
       fetchImpl: options.fetch,
+      importService,
     });
-    registerContentTools(server, {
-      service: new ContentService({
-        brandings,
-        importService: options.contentImportUrl
-          ? {
-              client: createContentImportClient(
-                options.contentImportUrl,
-                options.fetch
-              ),
-              sessionKey: account.sessionKey,
-            }
-          : undefined,
-      }),
+    registerDomainTools(server, {
+      service: brandings,
+      target: options.customDomainTarget?.trim().toLowerCase() || null,
     });
+    const content = new ContentService({ brandings, importService });
+    registerContentTools(server, { service: content });
+    registerPreviewTool(server, { service: content });
+    registerShowcaseTools(server, { service: brandings, importService });
+    registerSamplePrompt(server);
   }
 
   return server;
