@@ -18,11 +18,14 @@ const SERMON_URL = "https://www.youtube.com/watch?v=born-again";
 let records: FakeRecordsServer;
 let importer: FakeImportService;
 let client: Client;
+/** Runs while the cover image downloads, as something else could happen then. */
+let duringCoverDownload: (() => void) | null;
 
 async function connect() {
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url === COVER_URL) {
+      duringCoverDownload?.();
       return new Response(PNG, { headers: { "Content-Type": "image/png" } });
     }
     return importer.fetch(input, init);
@@ -68,6 +71,7 @@ function storedPlaylist(locator: string) {
 beforeEach(async () => {
   records = new FakeRecordsServer();
   importer = new FakeImportService(records);
+  duringCoverDownload = null;
   records.linkPreviews.set(SERMON_URL, {
     title: "You Must Be Born Again",
     imageUrl: "https://i.ytimg.com/vi/born-again/hq.jpg",
@@ -241,6 +245,16 @@ describe("a playlist in the user's own account", () => {
       ],
     });
     expect(noPassage.error).toMatch(/isn’t one passage/);
+    const oneUnreadable = await call("updatePlaylist", {
+      playlist: created.playlist,
+      changes: [
+        {
+          action: "add",
+          steps: [{ type: "passage", passage: "Romans 8:28; Romans 8:99" }],
+        },
+      ],
+    });
+    expect(oneUnreadable.error).toMatch(/isn’t one passage/);
     const noStep = await call("updatePlaylist", {
       playlist: created.playlist,
       changes: [{ action: "delete", steps: [1] }],
@@ -655,20 +669,118 @@ describe("changing a playlist's steps in one call", () => {
     expect(storedSteps(series.playlist)).toEqual([SERMON_URL, "JHN 1"]);
   });
 
-  it("refuses a step list that would grow too long", async () => {
+  it("keeps the order of several moves after the same step", async () => {
+    const series = await call("createPlaylist", {
+      title: "Six",
+      steps: ["1", "2", "3", "4", "5", "6"].map((text) => ({
+        type: "note",
+        text,
+      })),
+    });
+
+    const result = await edit(series.playlist, [
+      { action: "move", step: 5, after: 2 },
+      { action: "move", step: 6, after: 2 },
+    ]);
+
+    expect(result.steps.map((s: any) => s.text)).toEqual([
+      "1",
+      "2",
+      "5",
+      "6",
+      "3",
+      "4",
+    ]);
+  });
+
+  it("refuses adding more than 50 steps in one call before fetching anything", async () => {
     const series = await seriesWithSteps();
-    const note = { type: "note", text: "More" };
+    const previews = () =>
+      records.calls.filter((c) => c.procedure === "getLinkPreview").length;
+    const before = previews();
 
     const result = await edit(
       series.playlist,
-      Array.from({ length: 4 }, () => ({
+      Array.from({ length: 5 }, () => ({
         action: "add",
-        steps: Array.from({ length: 50 }, () => note),
+        steps: Array.from({ length: 50 }, () => ({
+          type: "link",
+          url: SERMON_URL,
+        })),
       }))
     );
 
-    expect(result.error).toMatch(/at most 200 steps; this would make 203/);
+    expect(result.error).toMatch(/at most 50 steps; these changes add 250/);
+    expect(previews() - before).toBe(0);
     expect(storedSteps(series.playlist)).toHaveLength(3);
+  });
+
+  it("refuses a step list that would grow past 200, counting deletes, before fetching anything", async () => {
+    const series = await seriesWithSteps();
+    const stored = storedPlaylist(series.playlist)!;
+    stored.data.items = Array.from({ length: 195 }, () => ({
+      type: "html",
+      html: "<p>More</p>",
+    }));
+    const previews = () =>
+      records.calls.filter((c) => c.procedure === "getLinkPreview").length;
+    const before = previews();
+    const link = { type: "link", url: SERMON_URL };
+
+    const tooMany = await edit(series.playlist, [
+      { action: "add", steps: Array.from({ length: 6 }, () => link) },
+    ]);
+    expect(tooMany.error).toMatch(/at most 200 steps; this would make 201/);
+    expect(previews() - before).toBe(0);
+
+    const fits = await edit(series.playlist, [
+      { action: "delete", steps: [1] },
+      { action: "add", steps: Array.from({ length: 6 }, () => link) },
+    ]);
+    expect(fits.stepCount).toBe(200);
+  });
+
+  it("refuses to save when the playlist is saved by someone else while it works", async () => {
+    const series = await seriesWithSteps();
+    const stored = storedPlaylist(series.playlist)!;
+    duringCoverDownload = () => {
+      // Someone reorders it in the app while the cover downloads.
+      stored.data.items.reverse();
+      stored.data.updatedAtMs += 1000;
+    };
+
+    const result = await call("updatePlaylist", {
+      playlist: series.playlist,
+      ifUnchangedSince: series.updatedAt,
+      coverImage: COVER_URL,
+      changes: [{ action: "delete", steps: [1] }],
+    });
+
+    expect(result.error).toMatch(/saved by someone else while/);
+    expect(storedSteps(series.playlist)).toEqual([
+      "<p>Who is Jesus to you?</p>",
+      SERMON_URL,
+      "JHN 1",
+    ]);
+    expect(storedPlaylist(series.playlist)!.data.heroImageUrl).toBeNull();
+  });
+});
+
+describe("getPlaylist", () => {
+  it("shows a formatted note's lists and headings as lines of text", async () => {
+    const created = await call("createPlaylist", { title: "Prayer" });
+    storedPlaylist(created.playlist)!.data.items = [
+      {
+        type: "html",
+        html: "<h2>This week</h2><ul><li><p>Pray</p></li><li><p>Read <strong>John 3</strong></p></li></ul><p>Then rest.</p><p>Amen.</p>",
+      },
+    ];
+
+    const result = await call("getPlaylist", { playlist: created.playlist });
+
+    expect(result.steps[0].text).toBe(
+      "This week\n\n- Pray\n- Read John 3\n\nThen rest.\n\nAmen."
+    );
   });
 });
 

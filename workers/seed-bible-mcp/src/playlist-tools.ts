@@ -34,6 +34,7 @@ import { linkOnlyTranslation, resolveTranslationId } from "./bible";
 import { loadImage } from "./images";
 import { playlistLocatorFrom } from "./showcase-tools";
 import { runStructured } from "./branding-tools";
+import { escapeHtml } from "./website";
 
 const MAX_TITLE_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 2000;
@@ -78,14 +79,6 @@ export function playlistShareLink(
   return withCustomizationParam(page, playlist.customizationLocator);
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 /**
  * A note's plain text as the HTML the app stores: a paragraph for each
  * blank-line-separated block, with its single line breaks kept.
@@ -102,17 +95,25 @@ export function noteHtml(text: string): string {
 
 /** A stored note's HTML as plain text, for showing a step back. */
 function plainText(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/p>\s*<p[^>]*>/gi, "\n\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .trim();
+  return (
+    html
+      .replace(/<br\s*\/?>/gi, "\n")
+      // A list item's own paragraph (as TipTap writes them) is part of the item.
+      .replace(/<\/p>\s*<\/li>/gi, "</li>")
+      .replace(/<li[^>]*>\s*(?:<p[^>]*>)?/gi, "- ")
+      .replace(/<\/li>/gi, "\n")
+      .replace(/<\/(?:p|h[1-6]|blockquote|div|ul|ol)>/gi, "\n\n")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+  );
 }
 
 const stepInput = z.discriminatedUnion("type", [
@@ -252,7 +253,7 @@ const stepFields = {
     .nullable()
     .optional()
     .describe(
-      "Passage and compare steps: the note, in plain text; blank lines start new paragraphs."
+      "Passage and compare steps: the note, in plain text; blank lines start new paragraphs. A new note replaces any formatting the old one had (lists, headings, bold) with plain paragraphs."
     ),
   noteTitle: z
     .string()
@@ -288,7 +289,7 @@ const stepFields = {
     .max(MAX_NOTE_LENGTH)
     .optional()
     .describe(
-      "Note and question steps: the text, in plain text; blank lines start new paragraphs."
+      "Note and question steps: the text, in plain text; blank lines start new paragraphs. New text replaces any formatting the old text had (lists, headings, bold) with plain paragraphs."
     ),
 };
 
@@ -317,7 +318,9 @@ const stepChange = z.discriminatedUnion("action", [
       step: stepNumber,
       ...placement,
     })
-    .describe("Move one step to just before or just after another."),
+    .describe(
+      "Move one step to just before or just after another. Like adds, several moves placed after the same step keep their order."
+    ),
   z
     .object({
       action: z.literal("delete"),
@@ -459,9 +462,11 @@ export function registerPlaylistTools(
 
   /** The verses `text` names, for a passage step; `label` names the step in errors. */
   const passageRef = (text: string, label: string): VerseRef => {
-    const { references } = parsePassages(text);
+    const { references, unrecognized } = parsePassages(text);
     const reference = references[0];
-    if (!reference || references.length > 1) {
+    // A part it couldn't read counts too, so "Romans 8:28; Romans 8:99"
+    // isn't saved as Romans 8:28 alone.
+    if (!reference || references.length + unrecognized.length > 1) {
       throw new BrandingEditError(
         `${label}: "${text}" isn’t one passage. Give one per step, such as "John 3:16-21" or "Psalm 23".`
       );
@@ -800,6 +805,8 @@ export function registerPlaylistTools(
       /** The step's number before the changes; null for one they add. */
       number: number | null;
     }
+    /** Steps this call has put somewhere: added or moved. */
+    const placed = new Set<Slot>();
     const slots: Slot[] = items.map((item, i) => ({ item, number: i + 1 }));
     const byNumber = new Map(slots.map((slot) => [slot.number!, slot]));
     const deleted = new Set<number>();
@@ -822,8 +829,9 @@ export function registerPlaylistTools(
       };
       /**
        * Where new or moved steps go: just before `before`, or just after
-       * `after` and any steps already added right after it, so several
-       * changes placed after one step keep their order. The end by default.
+       * `after` and any steps already added or moved right after it, so
+       * several changes placed after one step keep their order. The end by
+       * default.
        */
       const placeFor = (where: Placement): number => {
         if (where.before !== undefined && where.after !== undefined) {
@@ -836,7 +844,7 @@ export function registerPlaylistTools(
         }
         if (where.after !== undefined) {
           let at = slots.indexOf(find(where.after, "step")) + 1;
-          while (at < slots.length && slots[at]!.number === null) at++;
+          while (at < slots.length && placed.has(slots[at]!)) at++;
           return at;
         }
         return slots.length;
@@ -849,11 +857,9 @@ export function registerPlaylistTools(
               toItem(step, `${label}, step ${j + 1}`)
             )
           );
-          slots.splice(
-            placeFor(change),
-            0,
-            ...added.map((item) => ({ item, number: null }))
-          );
+          const newSlots = added.map((item) => ({ item, number: null }));
+          slots.splice(placeFor(change), 0, ...newSlots);
+          for (const slot of newSlots) placed.add(slot);
           break;
         }
         case "update": {
@@ -879,6 +885,7 @@ export function registerPlaylistTools(
           const slot = find(change.step, "step");
           slots.splice(slots.indexOf(slot), 1);
           slots.splice(placeFor(change), 0, slot);
+          placed.add(slot);
           break;
         }
         case "delete": {
@@ -900,7 +907,7 @@ export function registerPlaylistTools(
       description:
         "Change a playlist in one go: its title, description and cover, and a list of changes to its steps (add, update, move, delete), all applied together and saved once. " +
         "Every step number in the changes means the step that had it before this call, as getPlaylist listed them, so the changes don’t renumber each other. " +
-        "If any change can’t be made, nothing is saved. Pass ifUnchangedSince (the updatedAt you last saw) so the call is refused if someone else changed the playlist since.",
+        "If any change can’t be made, nothing is saved. Pass ifUnchangedSince (the updatedAt you last saw) so the call is refused if the playlist was saved since you read it; it’s also refused if a save lands while the call is working. One call can add at most 50 steps.",
       inputSchema: {
         playlist: playlistParam,
         title: z.string().trim().min(1).max(MAX_TITLE_LENGTH).optional(),
@@ -926,7 +933,7 @@ export function registerPlaylistTools(
           .string()
           .optional()
           .describe(
-            "The playlist’s updatedAt from your last getPlaylist, createPlaylist or updatePlaylist. If it has been changed since (in Seed Bible, or by another call), nothing is changed and you’re told to read it again."
+            "The playlist’s updatedAt from your last getPlaylist, createPlaylist or updatePlaylist. If it was saved since (in Seed Bible, or by another call), the call is refused, nothing is changed, and you’re told to read it again."
           ),
       },
       outputSchema: playlistOutputSchema,
@@ -952,7 +959,26 @@ export function registerPlaylistTools(
             );
           }
         }
+        // Before anything is fetched, so an oversized batch costs nothing.
+        const adding = (input.changes ?? []).reduce(
+          (sum, change) =>
+            change.action === "add" ? sum + change.steps.length : sum,
+          0
+        );
+        if (adding > MAX_STEPS_PER_CALL) {
+          throw new BrandingEditError(
+            `One call can add at most ${MAX_STEPS_PER_CALL} steps; these changes add ${adding}. Split them over several calls.`
+          );
+        }
         const current = await readOwn(input.playlist);
+        const deleting = new Set(
+          (input.changes ?? []).flatMap((change) =>
+            change.action === "delete"
+              ? change.steps.filter((n) => n <= current.items.length)
+              : []
+          )
+        );
+        withinLimit(current.items.length + adding - deleting.size);
         if (since !== undefined && current.updatedAtMs !== since) {
           throw new BrandingEditError(
             `The playlist has been changed since ${input.ifUnchangedSince} (it was last saved at ${new Date(current.updatedAtMs).toISOString()}), so nothing was changed. Read it again with getPlaylist, then send the changes against its current steps.`
@@ -969,6 +995,16 @@ export function registerPlaylistTools(
               : uploadCover(input.coverImage),
         ]);
         withinLimit(items.length);
+        // Fetching previews and the cover can take seconds; a save made
+        // meanwhile (in the app, or by another call) would be overwritten.
+        // The records server can't write only-if-unchanged, so this narrows
+        // the gap to the moment between this read and the write.
+        const latest = await read(input.playlist);
+        if (latest.updatedAtMs !== current.updatedAtMs) {
+          throw new BrandingEditError(
+            `The playlist was saved by someone else while these changes were being made (at ${new Date(latest.updatedAtMs).toISOString()}), so nothing was changed. Read it again with getPlaylist, then send the changes against its current steps.`
+          );
+        }
         const playlist = await save({
           ...current,
           ...(input.title !== undefined ? { title: input.title } : {}),
