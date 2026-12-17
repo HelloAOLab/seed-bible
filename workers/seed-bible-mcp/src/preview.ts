@@ -110,11 +110,11 @@ export const previewOutputSchema = {
         background: z.object({ key: z.string(), color: z.string() }),
         ratio: z.number(),
         change: z.string().describe("The color key to change."),
-        suggestedColor: z
+        nearestContrastFixedColor: z
           .string()
           .nullable()
           .describe(
-            "A readable value for that key, near its current one. Null when no shade of it reaches 4.5:1."
+            "The shade of that key's hue nearest its current color that reaches 4.5:1. Null when no shade of it does."
           ),
         detail: z.string(),
       })

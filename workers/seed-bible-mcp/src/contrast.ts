@@ -23,8 +23,8 @@ export interface ContrastWarning {
   ratio: number;
   /** The color key to change. */
   change: string;
-  /** A value for `change` that's readable, or null when no shade of it is. */
-  suggestedColor: string | null;
+  /** The shade of `change`'s hue nearest its current color that reaches the readable contrast, or null when none does. */
+  nearestContrastFixedColor: string | null;
   detail: string;
 }
 
@@ -47,7 +47,7 @@ function warningFor(issue: ContrastIssue): ContrastWarning {
   const order =
     SURFACES.has(bg.key) || fg.key === "primaryColor" ? [bg, fg] : [fg, bg];
   let change = order[0]!;
-  let suggestedColor: string | null = null;
+  let nearestContrastFixedColor: string | null = null;
   for (const side of order) {
     const other = side === fg ? bg : fg;
     const shade = readableShadeAgainst(side.color, other.color, {
@@ -55,22 +55,22 @@ function warningFor(issue: ContrastIssue): ContrastWarning {
     });
     if (shade) {
       change = side;
-      suggestedColor = shade;
+      nearestContrastFixedColor = shade;
       break;
     }
   }
   const ratio = Math.floor(issue.ratio * 10) / 10;
   const measured = `${issue.label}: ${fg.key} ${fg.color} on ${bg.key} ${bg.color} is ${ratio}:1, under ${MIN_READABLE_CONTRAST_RATIO}:1.`;
-  const fix = suggestedColor
-    ? ` Change ${change.key}, e.g. ${howToSet(change.key, suggestedColor)} (${getContrastRatio(suggestedColor, (change === fg ? bg : fg).color).toFixed(1)}:1).`
-    : ` No shade of either color reaches ${MIN_READABLE_CONTRAST_RATIO}:1 against the other; pick a much lighter or darker ${order[0]!.key}.`;
+  const fix = nearestContrastFixedColor
+    ? ` The nearest shade of ${change.key} that reaches ${MIN_READABLE_CONTRAST_RATIO}:1 is ${nearestContrastFixedColor} (${getContrastRatio(nearestContrastFixedColor, (change === fg ? bg : fg).color).toFixed(1)}:1), set with ${howToSet(change.key, nearestContrastFixedColor)}.`
+    : ` No shade of either color reaches ${MIN_READABLE_CONTRAST_RATIO}:1 against the other.`;
   return {
     pair: issue.label,
     foreground: fg,
     background: bg,
     ratio,
     change: change.key,
-    suggestedColor,
+    nearestContrastFixedColor,
     detail: measured + fix,
   };
 }

@@ -305,7 +305,9 @@ describe("getCustomBrandingPreview", () => {
       change: "primaryColor",
     });
     expect(light.ratio).toBeLessThan(4.5);
-    expect(light.detail).toContain('colors: { primaryColor: "');
+    expect(light.detail).toContain(
+      `The nearest shade of primaryColor that reaches 4.5:1 is ${light.nearestContrastFixedColor}`
+    );
 
     const dark = result.contrast.find(
       (w: any) =>
@@ -317,7 +319,7 @@ describe("getCustomBrandingPreview", () => {
       background: { key: "secondaryColor", color: "#93c5fd" },
       change: "secondaryColor",
     });
-    expect(dark.suggestedColor).toMatch(/^#[0-9a-f]{6}$/);
+    expect(dark.nearestContrastFixedColor).toMatch(/^#[0-9a-f]{6}$/);
   });
 
   it("answers an unknown branding with an error, not a preview", async () => {

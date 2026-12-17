@@ -478,7 +478,7 @@ describe("branding tools", () => {
     });
     expect(tab.ratio).toBeLessThan(4.5);
     expect(
-      getContrastRatio(tab.suggestedColor, tab.background.color)
+      getContrastRatio(tab.nearestContrastFixedColor, tab.background.color)
     ).toBeGreaterThanOrEqual(4.5);
 
     expect(byPair["Text on app background"]).toMatchObject({
@@ -489,22 +489,24 @@ describe("branding tools", () => {
       change: "highlightColors.yellow.fontColor",
     });
     expect(byPair["Yellow highlight text"].detail).toContain(
-      "highlightColors: { yellow: { fontColor:"
+      "set with highlightColors: { yellow: { fontColor:"
     );
     // Worst first.
     const ratios = theme.contrastWarnings.map((w: any) => w.ratio);
     expect(ratios).toEqual([...ratios].sort((a, b) => a - b));
 
-    // Applying the suggestions clears the warnings.
+    // Setting each nearest readable shade clears the warnings.
     const fixed = await callTool("updateCustomBrandingTheme", {
       brandingId: "c_a1",
       themeId: "Light",
       colors: {
-        primaryColor: tab.suggestedColor,
-        fontColor: byPair["Text on app background"].suggestedColor,
+        primaryColor: tab.nearestContrastFixedColor,
+        fontColor: byPair["Text on app background"].nearestContrastFixedColor,
       },
       highlightColors: {
-        yellow: { fontColor: byPair["Yellow highlight text"].suggestedColor },
+        yellow: {
+          fontColor: byPair["Yellow highlight text"].nearestContrastFixedColor,
+        },
       },
     });
     expect(fixed.contrastWarnings).toEqual([]);
