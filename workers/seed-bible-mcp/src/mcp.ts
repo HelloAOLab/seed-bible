@@ -66,6 +66,11 @@ export interface BibleMcpOptions {
   customDomainTarget?: string;
   /** The fetch used to reach Seed Bible's records server and download images. Defaults to the global fetch. */
   fetch?: typeof fetch;
+  /**
+   * The full URL of the signed-in endpoint, named in the instructions of a
+   * connection that isn't signed in. Leave it out when signing in is off.
+   */
+  accountEndpointUrl?: string;
 }
 
 export interface SignedInAccount {
@@ -85,6 +90,14 @@ const BIBLE_INSTRUCTIONS =
   "Choose a translation with the translation parameter rather than writing it in the reference. " +
   'Without one, the text is in Seed Bible’s default translation for the language parameter (the AAB for English); pass the user’s language (e.g. "es") when it isn’t English. ' +
   "A link without a translation leaves the choice to Seed Bible: the reader’s own translation, or its default for their language.";
+
+function signInInstructions(accountEndpointUrl: string): string {
+  return (
+    " This connection isn’t signed in. " +
+    `Users with a Seed Bible account can connect ${accountEndpointUrl} instead (it signs them in with their Seed Bible email) for these Bible tools plus tools to manage their Custom Brandings (a ministry or church’s own Seed Bible: name, logo, colors, fonts, default translation, domain) and content libraries (sermons, videos and articles tied to passages). ` +
+    "If the user asks for something those tools do, tell them to add that address as a connector; this connection can’t sign in."
+  );
+}
 
 const ACCOUNT_INSTRUCTIONS =
   " This connection is signed in to the user’s Seed Bible account. " +
@@ -200,7 +213,9 @@ export function createBibleMcpServer(
     {
       instructions: account
         ? BIBLE_INSTRUCTIONS + ACCOUNT_INSTRUCTIONS
-        : BIBLE_INSTRUCTIONS,
+        : options.accountEndpointUrl
+          ? BIBLE_INSTRUCTIONS + signInInstructions(options.accountEndpointUrl)
+          : BIBLE_INSTRUCTIONS,
       // The default Ajv validator compiles schemas with `new Function`,
       // which Cloudflare Workers forbids. The cfworker validator is pure JS
       // and works on every runtime.
