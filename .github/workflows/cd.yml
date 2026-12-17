@@ -329,6 +329,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       WORKER_ENV: ${{ github.ref == 'refs/heads/main' && 'production' || 'alpha' }}
       CONTENT_IMPORT_URL: ${{ github.ref == 'refs/heads/main' && vars.CONTENT_IMPORT_URL || vars.CONTENT_IMPORT_ALPHA_URL }}
+      CUSTOM_DOMAIN_TARGET: ${{ vars.CUSTOM_DOMAIN_TARGET }}
       WRANGLER: pnpm dlx wrangler@4.127.1
     steps:
       - uses: actions/checkout@v4
@@ -346,7 +347,8 @@ jobs:
           corepack enable
           pnpm install
 
-      # Unset leaves publishing to the worker itself, and playlists off.
+      # Unset leaves publishing to the worker itself, and playlists off;
+      # without CUSTOM_DOMAIN_TARGET the domain tools can't add domains.
       - name: Deploy worker
         if: env.CLOUDFLARE_API_TOKEN != ''
         working-directory: workers/seed-bible-mcp
@@ -354,6 +356,9 @@ jobs:
           VARS=()
           if [ -n "$CONTENT_IMPORT_URL" ]; then
             VARS=(--var "CONTENT_IMPORT_URL:$CONTENT_IMPORT_URL")
+          fi
+          if [ -n "$CUSTOM_DOMAIN_TARGET" ]; then
+            VARS+=(--var "CUSTOM_DOMAIN_TARGET:$CUSTOM_DOMAIN_TARGET")
           fi
           $WRANGLER deploy --env "$WORKER_ENV" "${VARS[@]}"
 

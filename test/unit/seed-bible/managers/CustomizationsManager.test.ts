@@ -49,6 +49,7 @@ import {
   type NavigationManager,
 } from "@packages/seed-bible/seed-bible/managers/NavigationManager";
 import { signal, type Signal } from "@preact/signals";
+import { BRANDING_ICONS } from "@packages/seed-bible/seed-bible/app/brandingIcons";
 import type { Mock, Mocked } from "vitest";
 import { stubColorScheme } from "../testUtils/stubColorScheme";
 import { injectNativeAppConfig } from "../testUtils/nativeAppConfig";
@@ -73,6 +74,8 @@ describe("CustomizationsManager", () => {
   let getDataMock: Mock;
   let listStudiosMock: Mock;
   let warnSpy: Mock;
+  /** The host server's icon endpoint; it can't draw anything unless a test says so. */
+  let iconsFetch: Mock;
   let login: Mocked<LoginManager>;
   let os: CasualOSManager;
   let settings: Mocked<SettingsManager>;
@@ -107,6 +110,14 @@ describe("CustomizationsManager", () => {
       url: "https://files.example.com/logo.png",
     });
     warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    iconsFetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ success: false, errorCode: "logo_unavailable" }),
+          { status: 422 }
+        )
+    );
+    vi.stubGlobal("fetch", iconsFetch);
 
     login = {
       authBot: signal(null),
@@ -158,13 +169,38 @@ describe("CustomizationsManager", () => {
 
   afterEach(() => {
     warnSpy.mockRestore();
+    vi.unstubAllGlobals();
   });
+
+  /** Lets the icon endpoint draw icons, as the real host server would. */
+  function iconsDrawn() {
+    iconsFetch.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            icons: BRANDING_ICONS.map((icon) => ({
+              file: icon.file,
+              png: btoa(`png ${icon.file}`),
+            })),
+          })
+        )
+    );
+  }
 
   function createManager(
     nav: NavigationManager = navigation,
     initialCustomizationSeed?: InitialCustomizationSeed,
-    revalidateInitialCustomizationSeed?: boolean
+    revalidateInitialCustomizationSeed?: boolean,
+    customDomainCustomization?: string
   ) {
+    const customDomain = customDomainCustomization
+      ? {
+          hostname: "bible.grace.test",
+          customization: customDomainCustomization,
+          mainSiteOrigin: "https://seedbible.org",
+        }
+      : null;
     const theme = createTheme(settings);
     // Mirrors the real app's post-mount read of the device's color scheme.
     theme.hydrateSystemColorScheme();
@@ -184,7 +220,8 @@ describe("CustomizationsManager", () => {
       variantSelections,
       extensionPreferences,
       initialCustomizationSeed,
-      revalidateInitialCustomizationSeed
+      revalidateInitialCustomizationSeed,
+      customDomain
     );
     return { theme, variantSelections, extensionPreferences, manager };
   }
@@ -2379,6 +2416,276 @@ describe("CustomizationsManager", () => {
     expect(manager.customizations.value[0]?.logoUrl).toBeNull();
   });
 
+  describe("app icons", () => {
+    const LOGO = "https://files.example.com/logo.png";
+
+    /** Waits for the icons made after a save to be saved too. */
+    const iconsSaved = (manager: ReturnType<typeof createManager>["manager"]) =>
+      vi.waitFor(() =>
+        expect(manager.customizations.value[0]?.appIcons).toBeDefined()
+      );
+
+    /** Waits until making the icons has failed and been given up on. */
+    const iconsGivenUp = () =>
+      vi.waitFor(() =>
+        expect(warnSpy).toHaveBeenCalledWith(
+          "Couldn't make app icons from the logo:",
+          expect.anything()
+        )
+      );
+
+    /** Each upload gets its own address, named after its order. */
+    function numberedUploads() {
+      let count = 0;
+      recordFileMock.mockImplementation(async () => ({
+        success: true,
+        url:
+          count++ === 0
+            ? LOGO
+            : `https://files.example.com/icon-${count - 1}.png`,
+      }));
+    }
+
+    it("uploadLogo() makes the logo's app icons, saves them to the branding's files and records them on it", async () => {
+      iconsDrawn();
+      numberedUploads();
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+      await iconsSaved(manager);
+
+      const [endpoint, init] = iconsFetch.mock.calls[0]!;
+      expect(String(endpoint)).toBe(
+        new URL("/api/branding-icons", window.location.href).href
+      );
+      expect(init).toMatchObject({ method: "POST" });
+      expect(JSON.parse(init.body)).toEqual({ logoUrl: LOGO });
+
+      const iconUploads = recordFileMock.mock.calls.slice(1);
+      expect(iconUploads).toHaveLength(BRANDING_ICONS.length);
+      for (const [recordName, blob, options] of iconUploads) {
+        expect(recordName).toBe("studio-1");
+        expect(options).toEqual({
+          mimeType: "image/png",
+          marker: CUSTOMIZATION_MARKER,
+        });
+        expect(await (blob as Blob).text()).toMatch(/^png .*\.png$/);
+      }
+
+      const saved = manager.customizations.value[0]!;
+      expect(saved.logoUrl).toBe(LOGO);
+      expect(saved.appIcons?.logoUrl).toBe(LOGO);
+      expect(Object.keys(saved.appIcons!.files).sort()).toEqual(
+        BRANDING_ICONS.map((icon) => icon.file).sort()
+      );
+      expect(new Set(Object.values(saved.appIcons!.files)).size).toBe(
+        BRANDING_ICONS.length
+      );
+      expect(recordDataMock).toHaveBeenLastCalledWith(
+        "studio-1",
+        created.id,
+        expect.objectContaining({ appIcons: saved.appIcons }),
+        expect.anything()
+      );
+      // The open editor has them too, so its next save keeps them.
+      expect(manager.editingCustomization.value?.appIcons).toEqual(
+        saved.appIcons
+      );
+    });
+
+    it("saves the logo without waiting for its icons", async () => {
+      iconsFetch.mockImplementation(() => new Promise<Response>(() => {}));
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+
+      expect(iconsFetch).toHaveBeenCalledTimes(1);
+      expect(manager.customizations.value[0]!.logoUrl).toBe(LOGO);
+      expect(manager.customizations.value[0]!.appIcons).toBeUndefined();
+    });
+
+    it("tries again on the next save when the server was busy", async () => {
+      iconsFetch.mockImplementationOnce(
+        async () =>
+          new Response(JSON.stringify({ success: false, errorCode: "busy" }), {
+            status: 503,
+          })
+      );
+      numberedUploads();
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+      await iconsGivenUp();
+      expect(manager.customizations.value[0]!.appIcons).toBeUndefined();
+
+      iconsDrawn();
+      manager.updateEditingName("Renamed");
+      await manager.saveEditingCustomization();
+      await iconsSaved(manager);
+
+      expect(iconsFetch).toHaveBeenCalledTimes(2);
+      expect(manager.customizations.value[0]!.name).toBe("Renamed");
+    });
+
+    it("doesn't save icons for a logo that was replaced while they were made", async () => {
+      iconsDrawn();
+      const draw = iconsFetch.getMockImplementation()!;
+      const pending: (() => void)[] = [];
+      iconsFetch.mockImplementation(
+        (...args: unknown[]) =>
+          new Promise<Response>((resolve) => {
+            pending.push(() => resolve(draw(...args)));
+          })
+      );
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+      recordFileMock.mockResolvedValue({
+        success: true,
+        url: "https://files.example.com/second.png",
+      });
+      await manager.uploadLogo(
+        new File(["logo 2"], "logo.png", { type: "image/png" })
+      );
+      await vi.waitFor(() => expect(pending).toHaveLength(2));
+
+      // The first logo's icons arrive while the second's are still drawing.
+      pending[0]!();
+      await vi.waitFor(() => expect(recordFileMock).toHaveBeenCalledTimes(7));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(manager.customizations.value[0]!.appIcons).toBeUndefined();
+
+      pending[1]!();
+      await iconsSaved(manager);
+      expect(manager.customizations.value[0]!.appIcons?.logoUrl).toBe(
+        "https://files.example.com/second.png"
+      );
+    });
+
+    it("still saves the logo when its icons can't be made, and doesn't ask again on every save", async () => {
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+      await iconsGivenUp();
+      manager.updateEditingName("Renamed");
+      await manager.saveEditingCustomization();
+
+      const saved = manager.customizations.value[0]!;
+      expect(saved.logoUrl).toBe(LOGO);
+      expect(saved.name).toBe("Renamed");
+      expect(saved.appIcons).toBeUndefined();
+      expect(iconsFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("saves no icons when one of them fails to upload", async () => {
+      iconsDrawn();
+      let count = 0;
+      recordFileMock.mockImplementation(async () =>
+        count++ === 3
+          ? { success: false }
+          : { success: true, url: `https://files.example.com/${count}.png` }
+      );
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+      await iconsGivenUp();
+
+      expect(manager.customizations.value[0]!.logoUrl).toBe(
+        "https://files.example.com/1.png"
+      );
+      expect(manager.customizations.value[0]!.appIcons).toBeUndefined();
+    });
+
+    it("makes the icons for a logo set before icons existed on the branding's next save", async () => {
+      iconsDrawn();
+      numberedUploads();
+      recordFileMock.mockImplementationOnce(async () => ({
+        success: true,
+        url: "https://files.example.com/icon-a.png",
+      }));
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      // As opened from an earlier save: a logo, and no icons.
+      manager.editingCustomization.value = {
+        ...manager.editingCustomization.value!,
+        logoUrl: LOGO,
+      };
+
+      manager.updateEditingName("Renamed later");
+      await manager.saveEditingCustomization();
+      await iconsSaved(manager);
+
+      const saved = manager.customizations.value[0]!;
+      expect(saved.name).toBe("Renamed later");
+      expect(saved.appIcons?.logoUrl).toBe(LOGO);
+      expect(Object.keys(saved.appIcons!.files)).toHaveLength(
+        BRANDING_ICONS.length
+      );
+    });
+
+    it("doesn't make the icons again once the branding has them for its logo", async () => {
+      iconsDrawn();
+      numberedUploads();
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+      await iconsSaved(manager);
+      iconsFetch.mockClear();
+      recordFileMock.mockClear();
+
+      manager.updateEditingName("Renamed");
+      await manager.saveEditingCustomization();
+
+      expect(iconsFetch).not.toHaveBeenCalled();
+      expect(recordFileMock).not.toHaveBeenCalled();
+      expect(manager.customizations.value[0]!.appIcons?.logoUrl).toBe(LOGO);
+    });
+
+    it("removeEditingLogo() takes the icons off too", async () => {
+      iconsDrawn();
+      numberedUploads();
+      const { manager } = createManager();
+      const created = await manager.create();
+      manager.startEditing(created.id);
+      await manager.uploadLogo(
+        new File(["logo"], "logo.png", { type: "image/png" })
+      );
+      await iconsSaved(manager);
+
+      await manager.removeEditingLogo();
+
+      const saved = manager.customizations.value[0]!;
+      expect(saved.logoUrl).toBeNull();
+      expect(saved.appIcons).toBeUndefined();
+    });
+  });
+
   describe("a theme's own logo", () => {
     const DEFAULT_LOGO = "https://files.example.com/default.png";
     const LIGHT_LOGO = "https://files.example.com/light.png";
@@ -3730,6 +4037,250 @@ describe("CustomizationsManager", () => {
       vi.clearAllTimers();
       vi.useRealTimers();
     }
+  });
+
+  describe("on a Custom Branding's own domain", () => {
+    const domainRecord = {
+      id: "customization_church",
+      name: "Grace Church",
+      variants: [
+        {
+          id: "variant_church",
+          name: "Church",
+          baseTheme: "light",
+          themes: { primaryColor: "#123456" },
+          highlightColors: {},
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      defaultLightVariantId: "variant_church",
+      defaultVariantId: "variant_church",
+      logoUrl: null,
+      studioId: "studio-church",
+      createdAt: 1,
+      updatedAt: 1,
+      extensionSettings: {},
+      extensionSets: [],
+      extensionSettingDefaults: {},
+      extensionSensitiveProxies: {},
+    };
+    const DOMAIN_LOCATOR = "studio-church.customization_church";
+
+    beforeEach(() => {
+      getDataMock.mockImplementation(async (recordName, address) =>
+        recordName === "studio-church" && address === "customization_church"
+          ? { success: true, data: domainRecord }
+          : { success: false, errorCode: "data_not_found" }
+      );
+    });
+
+    it("shows the domain's branding with no ?customization= link in the address", async () => {
+      const { manager } = createManager(
+        createNavigationManager({ initialHref: "http://bible.grace.test/" }),
+        undefined,
+        false,
+        DOMAIN_LOCATOR
+      );
+
+      await manager.initialCustomizationLoadPromise;
+
+      expect(manager.activeCustomization.value?.name).toBe("Grace Church");
+      expect(manager.activeCustomizationLocator.value).toBe(DOMAIN_LOCATOR);
+    });
+
+    it("ignores a ?customization= link for another branding", async () => {
+      const { manager } = createManager(
+        createNavigationManager({
+          initialHref:
+            "http://bible.grace.test/?customization=other-user.customization_other",
+        }),
+        undefined,
+        false,
+        DOMAIN_LOCATOR
+      );
+
+      await manager.initialCustomizationLoadPromise;
+
+      expect(getDataMock).not.toHaveBeenCalledWith(
+        "other-user",
+        "customization_other"
+      );
+      expect(manager.activeCustomization.value?.name).toBe("Grace Church");
+    });
+
+    it("uses the server's seed for the domain's branding instead of downloading it", () => {
+      const { manager } = createManager(
+        createNavigationManager({ initialHref: "http://bible.grace.test/" }),
+        { locator: DOMAIN_LOCATOR, customization: domainRecord },
+        false,
+        DOMAIN_LOCATOR
+      );
+
+      expect(getDataMock).not.toHaveBeenCalledWith(
+        "studio-church",
+        "customization_church"
+      );
+      expect(manager.activeCustomization.value?.name).toBe("Grace Church");
+      expect(manager.getInitialCustomizationSeed()).toEqual({
+        locator: DOMAIN_LOCATOR,
+        customization: domainRecord,
+      });
+    });
+
+    describe("customDomainLinkTarget", () => {
+      const OTHER_LOCATOR = "studio-hope.customization_hope";
+      const otherRecord = {
+        ...domainRecord,
+        id: "customization_hope",
+        name: "Hope Church",
+        studioId: "studio-hope",
+        customDomain: "Bible.Hope.Test",
+      };
+      const page = (query: string) =>
+        new URL(`https://bible.grace.test/en/AAB/john/3?${query}#v16`);
+
+      function domainManager(
+        domains: Record<string, { studioId: string; appConfig: unknown }>
+      ) {
+        getDataMock.mockImplementation(async (recordName, address) => {
+          if (recordName === "studio-church") {
+            return { success: true, data: domainRecord };
+          }
+          if (
+            recordName === "studio-hope" &&
+            address === "customization_hope"
+          ) {
+            return { success: true, data: otherRecord };
+          }
+          return { success: false, errorCode: "data_not_found" };
+        });
+        const lookups = vi
+          .spyOn(os, "getCustomDomain")
+          .mockImplementation(async (hostname) => domains[hostname] ?? null);
+        const { manager } = createManager(
+          createNavigationManager({ initialHref: "http://bible.grace.test/" }),
+          undefined,
+          false,
+          DOMAIN_LOCATOR
+        );
+        return { manager, lookups };
+      }
+
+      it("leaves a page without a customization link alone", async () => {
+        const { manager } = domainManager({});
+        await expect(
+          manager.customDomainLinkTarget(page("lang=en"))
+        ).resolves.toBeNull();
+      });
+
+      it("drops a link to the domain's own branding", async () => {
+        const { manager } = domainManager({});
+        await expect(
+          manager.customDomainLinkTarget(
+            page(`customization=${DOMAIN_LOCATOR}&sessionId=abc`)
+          )
+        ).resolves.toBe(
+          "https://bible.grace.test/en/AAB/john/3?sessionId=abc#v16"
+        );
+      });
+
+      it("sends a link to another branding with a verified domain to that domain", async () => {
+        const { manager } = domainManager({
+          "bible.hope.test": {
+            studioId: "studio-hope",
+            appConfig: { customization: OTHER_LOCATOR },
+          },
+        });
+        await expect(
+          manager.customDomainLinkTarget(
+            page(`customization=${OTHER_LOCATOR}&sessionId=abc`)
+          )
+        ).resolves.toBe(
+          "https://bible.hope.test/en/AAB/john/3?sessionId=abc#v16"
+        );
+      });
+
+      it.each([
+        ["isn't verified", {}],
+        [
+          "belongs to another studio",
+          {
+            "bible.hope.test": {
+              studioId: "studio-evil",
+              appConfig: { customization: OTHER_LOCATOR },
+            },
+          },
+        ],
+        [
+          "shows a different branding",
+          {
+            "bible.hope.test": {
+              studioId: "studio-hope",
+              appConfig: { customization: "studio-hope.customization_else" },
+            },
+          },
+        ],
+      ])(
+        "sends the link to Seed Bible's own site when the saved domain %s",
+        async (_case, domains) => {
+          const { manager } = domainManager(domains);
+          await expect(
+            manager.customDomainLinkTarget(
+              page(`customization=${OTHER_LOCATOR}`)
+            )
+          ).resolves.toBe(
+            `https://seedbible.org/en/AAB/john/3?customization=${OTHER_LOCATOR}#v16`
+          );
+        }
+      );
+
+      it("sends a link it can't find, or can't check, to Seed Bible's own site", async () => {
+        const { manager, lookups } = domainManager({});
+        await expect(
+          manager.customDomainLinkTarget(
+            page("customization=nobody.customization_none")
+          )
+        ).resolves.toBe(
+          "https://seedbible.org/en/AAB/john/3?customization=nobody.customization_none#v16"
+        );
+
+        lookups.mockRejectedValue(new Error("offline"));
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
+        await expect(
+          manager.customDomainLinkTarget(page(`customization=${OTHER_LOCATOR}`))
+        ).resolves.toBe(
+          `https://seedbible.org/en/AAB/john/3?customization=${OTHER_LOCATOR}#v16`
+        );
+      });
+
+      it("does nothing on Seed Bible's own site", async () => {
+        const { manager } = createManager();
+        await expect(
+          manager.customDomainLinkTarget(page(`customization=${OTHER_LOCATOR}`))
+        ).resolves.toBeNull();
+      });
+    });
+
+    it("keeps the domain saved on a branding, and drops a malformed one", async () => {
+      getDataMock.mockResolvedValue({
+        success: true,
+        data: { ...domainRecord, customDomain: "bible.grace.test" },
+      });
+      const { manager } = createManager();
+      await manager.loadByLocator(DOMAIN_LOCATOR);
+      expect(manager.linkedCustomization.value?.customDomain).toBe(
+        "bible.grace.test"
+      );
+
+      getDataMock.mockResolvedValue({
+        success: true,
+        data: { ...domainRecord, customDomain: 42 },
+      });
+      await manager.loadByLocator(DOMAIN_LOCATOR);
+      expect(manager.linkedCustomization.value?.name).toBe("Grace Church");
+      expect(manager.linkedCustomization.value?.customDomain).toBeUndefined();
+    });
   });
 
   describe("initialCustomizationSeed", () => {
@@ -5433,6 +5984,33 @@ describe("CustomizationsManager", () => {
         expect(manager.activeCustomizationLocator.value).toBe(
           `studio-new.${own.id}`
         );
+      });
+
+      it("copies the app icons into the studio along with the logo", async () => {
+        iconsDrawn();
+        const { manager } = createManager();
+        const own = await createOwn(manager);
+        manager.startEditing(own.id);
+        recordFileMock.mockResolvedValueOnce({
+          success: true,
+          url: "https://files.example.com/user-1/logo.png",
+        });
+        await manager.uploadLogo(
+          new File(["logo"], "logo.png", { type: "image/png" })
+        );
+        await vi.waitFor(() =>
+          expect(manager.customizations.value[0]!.appIcons).toBeDefined()
+        );
+
+        const moved = await manager.shareWithOthers(own.id);
+
+        expect(moved.appIcons?.logoUrl).toBe(moved.logoUrl);
+        expect(Object.values(moved.appIcons!.files)).toHaveLength(
+          BRANDING_ICONS.length
+        );
+        for (const url of Object.values(moved.appIcons!.files)) {
+          expect(url).toMatch(/^https:\/\/files\.example\.com\/studio-new\//);
+        }
       });
 
       it("lists the moved customization once after a reload", async () => {

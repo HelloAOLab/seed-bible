@@ -7,6 +7,7 @@ import {
 } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import { lightenColor } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import { createBibleMcpServer } from "../../../workers/seed-bible-mcp/src/mcp";
+import { BRANDING_ICONS } from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
 import { FakeImportService, FakeRecordsServer } from "./harness";
 
 const USER = "user_me";
@@ -219,6 +220,114 @@ describe("branding tools", () => {
       remove: true,
     });
     expect(removed.logoUrl).toBeNull();
+  });
+
+  describe("app icons", () => {
+    const ENDPOINT = "https://seedbible.org/api/branding-icons";
+    let asked: string[];
+
+    async function connectWithIcons(answer: () => Response) {
+      asked = [];
+      await client.close();
+      await connect(async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url === ENDPOINT) {
+          asked.push(JSON.parse(String(init?.body)).logoUrl);
+          return answer();
+        }
+        return records.fetch(input, init);
+      });
+    }
+
+    const drawn = () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          icons: BRANDING_ICONS.map((icon) => ({
+            file: icon.file,
+            png: Buffer.from(`png ${icon.file}`).toString("base64"),
+          })),
+        })
+      );
+
+    it("makes the logo's app icons and saves them to the branding's files", async () => {
+      await connectWithIcons(drawn);
+
+      const result = await callTool("setCustomBrandingLogo", {
+        brandingId: "c_a1",
+        imageBase64: Buffer.from(PNG).toString("base64"),
+      });
+
+      expect(asked).toEqual([result.logoUrl]);
+      expect(result.appIcons).toMatch(/^Made from the logo/);
+      const saved = records.get("studio_a", "c_a1") as any;
+      expect(saved.appIcons.logoUrl).toBe(result.logoUrl);
+      for (const icon of BRANDING_ICONS) {
+        const url = saved.appIcons.files[icon.file];
+        expect(url).toMatch(/^https:\/\/files\.test\/studio_a\//);
+        const file = records.files.get(url)!;
+        expect(file.type).toBe("image/png");
+        expect(new TextDecoder().decode(file.bytes)).toBe(`png ${icon.file}`);
+      }
+    });
+
+    it("still sets the logo when the icons can't be made, and says so", async () => {
+      await connectWithIcons(
+        () =>
+          new Response(
+            JSON.stringify({ success: false, errorCode: "logo_unavailable" }),
+            { status: 422 }
+          )
+      );
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const result = await callTool("setCustomBrandingLogo", {
+        brandingId: "c_a1",
+        imageBase64: Buffer.from(PNG).toString("base64"),
+      });
+      warn.mockRestore();
+
+      expect(result.logoUrl).toMatch(/^https:\/\/files\.test\//);
+      expect(result.appIcons).toMatch(/Couldn't be made/);
+      const saved = records.get("studio_a", "c_a1") as any;
+      expect(saved.logoUrl).toBe(result.logoUrl);
+      expect(saved.appIcons).toBeUndefined();
+    });
+
+    it("drops icons made for the previous logo, and takes them off with the logo", async () => {
+      await connectWithIcons(drawn);
+      await callTool("setCustomBrandingLogo", {
+        brandingId: "c_a1",
+        imageBase64: Buffer.from(PNG).toString("base64"),
+      });
+
+      await connectWithIcons(
+        () =>
+          new Response(JSON.stringify({ success: false, errorCode: "busy" }), {
+            status: 503,
+          })
+      );
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      await callTool("setCustomBrandingLogo", {
+        brandingId: "c_a1",
+        imageBase64: Buffer.from([...PNG, 1]).toString("base64"),
+      });
+      warn.mockRestore();
+      expect((records.get("studio_a", "c_a1") as any).appIcons).toBeUndefined();
+
+      await connectWithIcons(drawn);
+      await callTool("setCustomBrandingLogo", {
+        brandingId: "c_a1",
+        imageBase64: Buffer.from(PNG).toString("base64"),
+      });
+      await callTool("setCustomBrandingLogo", {
+        brandingId: "c_a1",
+        remove: true,
+      });
+      const removed = records.get("studio_a", "c_a1") as any;
+      expect(removed.logoUrl).toBeNull();
+      expect(removed.appIcons).toBeUndefined();
+    });
   });
 
   it("sets and removes one theme's own logo, leaving the default one", async () => {

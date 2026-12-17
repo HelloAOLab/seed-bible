@@ -2,6 +2,7 @@ import * as z from "zod/v4";
 import { todayLayoutSchema, type TodayLayout } from "./todayLayout";
 import { parseTypedUrl } from "./typedUrl";
 import type { ExtensionSettingValue } from "./ExtensionManager";
+import type { AppIcons } from "../app/brandingIcons";
 import {
   sensitiveProxyPointerSchema,
   type SensitiveProxyPointer,
@@ -26,6 +27,14 @@ import {
  * reads and writes customizations by exactly these rules.
  */
 export const CUSTOMIZATION_MARKER = "publicRead:seedBibleCustomization";
+
+/** How a customization is named in links and app configs: `recordName.id`. */
+export function buildCustomizationLocator(
+  recordName: string,
+  id: string
+): string {
+  return `${recordName}.${id}`;
+}
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace("#", "");
@@ -638,6 +647,27 @@ export const customizationSchema = z
      */
     contentRecordName: z.string().min(1).optional(),
     /**
+     * The branding's own domain (e.g. `bible.church.org`), saved once
+     * CasualOS has verified it. Links to the branding from another branding's
+     * domain go there. Not trusted by itself, since anyone who can edit the
+     * branding can write it: readers check it with CasualOS first. A bad
+     * value drops just the domain.
+     */
+    customDomain: z.string().min(1).max(253).optional().catch(undefined),
+    /**
+     * Square PNG app icons made from the logo when it was set (see
+     * `app/brandingIcons.ts`): the domain's web manifest lists them and the
+     * page uses them as its favicon. Only good while `logoUrl` is the logo
+     * they name. A bad value drops just the icons.
+     */
+    appIcons: z
+      .object({
+        logoUrl: z.string().min(1),
+        files: z.record(z.string(), z.string().min(1)),
+      })
+      .optional()
+      .catch(undefined),
+    /**
      * The CasualOS studio this customization belongs to. Its record (named
      * after the studio) holds the customization, its files and its proxies,
      * and every member of the studio can edit it. Absent means it lives in
@@ -840,6 +870,10 @@ export interface SeedBibleCustomization {
   defaultTranslationId?: string;
   /** The record holding this customization's content library. Absent means it has none. */
   contentRecordName?: string;
+  /** Its own verified domain, if it has one. Check it with CasualOS before trusting it. */
+  customDomain?: string;
+  /** App icons made from the logo. Only good while `logoUrl` is the one they name. */
+  appIcons?: AppIcons;
   /** The studio this customization belongs to. Absent means it's in its creator's own record. */
   studioId?: string;
   /** The record a shared customization lived in before it moved into its studio. */

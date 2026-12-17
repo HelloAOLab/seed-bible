@@ -973,3 +973,9 @@ button.sb-cz-tile-swatch:focus-visible {
 .sb-cz-add-link-button {
   align-self: flex-start;
 }
+
+.sb-cz-translation-domain-tag {
+  font-size: var(--sb-font-size-12);
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--sb-font-color), transparent 45%);
+}

@@ -5,6 +5,7 @@
 // Edits always start from the record as stored and only change the fields
 // they're about, so fields a newer app writes are kept when this worker saves.
 
+import type { AppIcons } from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
 import {
   buildCustomFontValue,
   CUSTOMIZATION_COLOR_FIELDS,
@@ -95,6 +96,10 @@ export interface StoredCustomization {
   defaultTranslationId?: string;
   contentRecordName?: string;
   studioId?: string;
+  /** The branding's own domain, set once CasualOS has verified it. */
+  customDomain?: string;
+  /** App icons made from the logo (`app/brandingIcons.ts`). */
+  appIcons?: AppIcons;
   createdAt: number;
   updatedAt: number;
   [key: string]: unknown;
@@ -644,7 +649,12 @@ export function summarizeCustomization(located: LocatedCustomization) {
       name: v.name,
       logoUrl: v.logoUrl ?? null,
     })),
-    link: shareLink(recordName, c.id),
+    customDomain: c.customDomain ?? null,
+    // The verified domain always shows this branding, so its link needs
+    // nothing more, as in the app.
+    link: c.customDomain
+      ? `https://${c.customDomain}/`
+      : shareLink(recordName, c.id),
     kind: kindOf(c),
     ...(c.sample
       ? {
