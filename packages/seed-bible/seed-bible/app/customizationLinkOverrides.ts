@@ -135,12 +135,10 @@ export function applyCustomizationFavicons(
  */
 export function useCustomizationLinkOverrides(state: SeedBibleState): void {
   useSignalEffect(() => {
-    const favicons = state.app.customizationFavicons.value;
-    applyCustomizationFavicons(favicons);
-    // A home-screen icon has no `media`; it gets the light one.
+    applyCustomizationFavicons(state.app.customizationFavicons.value);
     applyCustomizationLinkOverride(
       APPLE_TOUCH_ICON_LINK_REL,
-      favicons?.[0]?.href ?? null
+      state.app.customizationAppleTouchIcon.value
     );
   });
 }

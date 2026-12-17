@@ -223,6 +223,30 @@ describe("createLoginManager", () => {
       await waitFor(() => manager.isLoginOpen.value === false);
     });
 
+    it("asks CasualOS for Seed Bible's own accounts on Seed Bible's site", async () => {
+      const manager = createLoginManager({ os });
+
+      await manager.requestLoginByEmail(EMAIL);
+
+      expect(requestLoginMock).toHaveBeenCalledWith({
+        address: EMAIL,
+        addressType: "email",
+        comId: "seed-bible",
+      });
+    });
+
+    it("leaves the accounts to CasualOS on a Custom Branding's own domain", async () => {
+      const manager = createLoginManager({ os, onCustomDomain: true });
+
+      await manager.requestLoginByEmail(EMAIL);
+
+      // CasualOS refuses `comId: "seed-bible"` from a domain another studio owns.
+      expect(requestLoginMock).toHaveBeenCalledWith({
+        address: EMAIL,
+        addressType: "email",
+      });
+    });
+
     it("login() called twice resolves with the same promise", async () => {
       const manager = createLoginManager({ os });
 

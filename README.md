@@ -18,6 +18,8 @@ You can add your own features to Seed Bible with an extension, built in your own
 
 To link to Seed Bible from another site, embed it, or have an AI assistant hand out reading links, see the [integration reference](./docs/integration-reference.md).
 
+To give Custom Brandings their own web addresses (such as `bible.gracechurch.org`), see [Custom domains for Custom Brandings](./docs/custom-domains.md): what a deployment needs once, and the steps a branding's Managers follow.
+
 ## Developing
 
 Follow the given steps to get started developing the Seed Bible:

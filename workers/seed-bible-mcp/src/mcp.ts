@@ -36,6 +36,7 @@ import {
 } from "./seed-bible-link";
 import { getVerseOfTheDay } from "./verse-of-the-day";
 import { registerBrandingTools } from "./branding-tools";
+import { registerDomainTools } from "./domain-tools";
 import { BrandingService } from "./branding-service";
 import { RecordsClient } from "./seed-bible-records";
 import { registerContentTools } from "./content-tools";
@@ -56,6 +57,12 @@ export interface BibleMcpOptions {
    * directly (a few at a time) and publishing rebuilds chapters here.
    */
   contentImportUrl?: string;
+  /**
+   * The host name Custom Branding domains point their CNAME record at to
+   * reach Seed Bible's host server (the app server's CUSTOM_DOMAIN_TARGET).
+   * Without it, domains can be looked at and checked but not added.
+   */
+  customDomainTarget?: string;
   /** The fetch used to reach Seed Bible's records server and download images. Defaults to the global fetch. */
   fetch?: typeof fetch;
 }
@@ -91,6 +98,7 @@ const ACCOUNT_INSTRUCTIONS =
   SAMPLE_GUIDANCE +
   "getCustomBrandingPreview() checks how ready any branding is to show someone, with links to its strongest chapters. " +
   "Share a branding’s link (from listCustomBrandings) so people can open Seed Bible with it applied. " +
+  "A shared branding’s Managers can give it its own domain, such as bible.church.org: getCustomBrandingDomain() shows how its setup stands and the DNS records to add at the domain’s DNS provider, setCustomBrandingDomain() adds, changes or removes it, and checkCustomBrandingDomain() asks for its DNS records to be checked now. " +
   "A branding can have a content library: links (sermons, videos, articles) tied to Bible passages, which readers find beside those passages. " +
   "Use getContentLibrary() for its settings and categories, and listContent() and getContentItem() to see what’s in it. " +
   "createContentLibrary() starts one; updateContentLibrary() changes its settings and categories. " +
@@ -664,9 +672,14 @@ export function createBibleMcpServer(
       : undefined;
     registerBrandingTools(server, {
       apiBase,
+      seedBibleOrigin: options.seedBibleOrigin,
       service: brandings,
       fetchImpl: options.fetch,
       importService,
+    });
+    registerDomainTools(server, {
+      service: brandings,
+      target: options.customDomainTarget?.trim().toLowerCase() || null,
     });
     const content = new ContentService({ brandings, importService });
     registerContentTools(server, { service: content });
