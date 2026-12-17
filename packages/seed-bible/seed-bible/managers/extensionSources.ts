@@ -44,7 +44,16 @@ export function parseRegistrySource(source?: string): RegistryPin | null {
 }
 
 /** Direct set URLs and immutable registry pins share one map across devices. */
-export function createExtensionSources(login: LoginManager) {
+export function createExtensionSources(
+  login: LoginManager,
+  scope?: string,
+  previous?: () => Record<string, string>
+) {
+  // A store pick in a customization must not replace a direct URL, pin or
+  // installation in the reader's default profile, even for the same ID.
+  const suffix = scope === undefined ? "" : ":" + scope;
+  const storageKey = EXTENSION_SOURCES_STORAGE_KEY + suffix;
+  const configKey = EXTENSION_SOURCES_CONFIG_KEY + suffix;
   const parseExtensionSources = (value: unknown): Record<string, string> => {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       return {};
@@ -57,18 +66,20 @@ export function createExtensionSources(login: LoginManager) {
   };
 
   const readExtensionSources = (): Record<string, string> => {
-    let local: Record<string, string> = {};
+    let local: Record<string, string> | undefined;
     try {
-      const raw = safeLocalStorage.getItem(EXTENSION_SOURCES_STORAGE_KEY);
-      local = raw ? parseExtensionSources(JSON.parse(raw)) : {};
+      const raw = safeLocalStorage.getItem(storageKey);
+      if (raw) local = parseExtensionSources(JSON.parse(raw));
     } catch (err) {
       console.error("Failed to read extension sources:", err);
     }
-    const profile = parseExtensionSources(
-      getProfileConfigValue(login.profile.value, EXTENSION_SOURCES_CONFIG_KEY)
-    );
+    const synced = getProfileConfigValue(login.profile.value, configKey);
+    // After a move to a studio, inherit the previous map until the first
+    // local change. Even an empty saved map then supersedes the old one.
+    if (!local && synced == null && previous) return previous();
+    const profile = parseExtensionSources(synced);
     // A stale direct URL on another device must never replace a registry pin.
-    for (const [id, source] of Object.entries(local)) {
+    for (const [id, source] of Object.entries(local ?? {})) {
       if (isRegistrySource(source) && !isRegistrySource(profile[id])) {
         profile[id] = source;
       }
@@ -83,16 +94,12 @@ export function createExtensionSources(login: LoginManager) {
     isRegistrySource((sources ?? readExtensionSources())[id]);
 
   const syncProfile = (sources: Record<string, string>) => {
-    if (login.userId.peek())
-      saveProfileConfigValue(login, EXTENSION_SOURCES_CONFIG_KEY, sources);
+    if (login.userId.peek()) saveProfileConfigValue(login, configKey, sources);
   };
 
   const writeExtensionSources = (sources: Record<string, string>) => {
     try {
-      safeLocalStorage.setItem(
-        EXTENSION_SOURCES_STORAGE_KEY,
-        JSON.stringify(sources)
-      );
+      safeLocalStorage.setItem(storageKey, JSON.stringify(sources));
     } catch (err) {
       console.error("Failed to persist extension sources:", err);
     }
@@ -120,7 +127,7 @@ export function createExtensionSources(login: LoginManager) {
     pin: RegistryPin,
     commitStorage: () => void
   ) => {
-    const key = EXTENSION_SOURCES_STORAGE_KEY;
+    const key = storageKey;
     const previous = safeLocalStorage.getItem(key);
     const sources = { ...readExtensionSources(), [id]: registrySource(pin) };
     const next = JSON.stringify(sources);

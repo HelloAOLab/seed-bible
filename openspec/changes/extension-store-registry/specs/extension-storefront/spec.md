@@ -8,6 +8,13 @@ Help readers discover, compare and install extensions from the same searchable s
 
 The storefront SHALL display eligible featured picks above the unfiltered catalog, respect the active customization and omit empty featured sections. Browsing MUST NOT execute or install extensions.
 
+#### Scenario: Published editorial choices
+
+- **WHEN** a valid public catalog is available, including from cache
+- **THEN** only eligible listings with a feature appear in ascending rank with localized copy and promotional artwork
+- **AND** a listing without a feature cannot regain placement from bundled defaults
+- **AND** placement does not imply release verification
+
 #### Scenario: Hidden featured item
 
 - **WHEN** a customization hides a featured extension
@@ -54,3 +61,44 @@ The store and Settings SHALL omit manual link entry. Existing direct installs an
 
 - **WHEN** a reader follows a valid direct install link for an unlisted extension
 - **THEN** the app offers installation with consent without publicly listing it or implying store approval
+
+### Requirement: Static catalog availability
+
+Readers SHALL be able to browse built-ins and manage installed extensions independently of catalog availability. Only the registry client can confirm a new install or update.
+
+#### Scenario: No configured URL
+
+- **WHEN** the registry URL is unset
+- **THEN** the storefront uses the bundled built-in metadata and shows no remote offers or retry warning
+
+#### Scenario: Administrators remove all listings
+
+- **WHEN** a successful response or valid cache contains no listings
+- **THEN** the reader shows no registry offers or bundled picks, including during revalidation
+- **AND** installed extensions remain manageable
+
+#### Scenario: Refresh fails
+
+- **WHEN** a catalog request is pending or fails
+- **THEN** the reader can continue browsing while the storefront announces loading or offers a retry
+- **AND** the last valid catalog remains available with a stale notice, falling back to bundled entries if there is no cache
+
+#### Scenario: Saved release unavailable
+
+- **WHEN** the saved release cannot be fetched or belongs to another registry base URL
+- **THEN** the reader can remove the installation without loading a publisher bundle or substituting a newer release's details
+
+### Requirement: Publisher access from discovery
+
+The desktop and mobile storefront SHALL offer My submissions as a secondary action only for the same-origin management service. Discovery MUST NOT request private submission data.
+
+#### Scenario: Publisher opens the panel
+
+- **WHEN** a publisher opens My submissions
+- **THEN** the panel offers sign-in or loads that account’s history and upload form
+- **AND** returning restores discovery filters and keyboard focus
+
+#### Scenario: Reader uses a remote mirror
+
+- **WHEN** the registry base does not match the same-origin management path
+- **THEN** the reader can browse without exposing submission controls

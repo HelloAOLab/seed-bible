@@ -70,7 +70,7 @@ program
 program
   .command("publish")
   .description(
-    "Build the extension standalone and publish it as a hosted, discoverable ExtensionSet (see context.extensions.discoverExtensionSet)."
+    "Publish a hosted extension set and print a direct install link. Submit packaged files through My submissions in Seed Bible."
   )
   .option(
     "--dry-run",
