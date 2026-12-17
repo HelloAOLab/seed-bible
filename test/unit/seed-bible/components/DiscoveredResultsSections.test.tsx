@@ -294,6 +294,91 @@ describe("CrossReferencesSection / StudyNotesSection / ContentSection", () => {
     expect(container.querySelector(".sb-discover-item-image")).toBeNull();
   });
 
+  /** Renders one content result in the Content section and returns its card. */
+  function renderOne(result: Record<string, unknown>) {
+    const tab = createMockTab({
+      discoveredContent: [
+        {
+          providerId: "p1",
+          results: [
+            { type: "content", title: "Item", description: "", ...result },
+          ],
+        },
+      ],
+    });
+    act(() => {
+      render(<ContentSection tab={tab} />, container);
+    });
+    return container.querySelector(".sb-discover-item")!;
+  }
+
+  it("dims a video's image under a play button, with its duration in the corner", () => {
+    const item = renderOne({
+      image: "https://example.com/thumb.jpg",
+      media: { url: "https://cdn.example.com/overview.mp4" },
+      durationSeconds: 485,
+    });
+
+    const video = item.querySelector(".sb-discover-item-video");
+    expect(
+      video?.querySelector(".sb-discover-item-image")?.getAttribute("src")
+    ).toBe("https://example.com/thumb.jpg");
+    expect(
+      video
+        ?.querySelector(".sb-discover-item-video-play")
+        ?.getAttribute("aria-hidden")
+    ).toBe("true");
+    expect(
+      video?.querySelector(".sb-discover-item-video-duration")?.textContent
+    ).toBe("8:05");
+    expect(item.firstElementChild).toBe(video);
+  });
+
+  it("shows the play button but no duration when a video doesn't say how long it is", () => {
+    const item = renderOne({
+      image: "https://example.com/thumb.jpg",
+      media: { url: "https://www.youtube.com/watch?v=abc123" },
+    });
+
+    expect(item.querySelector(".sb-discover-item-video-play")).not.toBeNull();
+    expect(item.querySelector(".sb-discover-item-video-duration")).toBeNull();
+  });
+
+  it("treats a result of the shared video type as a video even when core can't play its link", () => {
+    const item = renderOne({
+      contentType: "video",
+      image: "https://example.com/thumb.jpg",
+      media: { url: "https://video.example.org/watch?v=1" },
+      durationSeconds: 3725,
+    });
+
+    expect(
+      item.querySelector(".sb-discover-item-video-duration")?.textContent
+    ).toBe("1:02:05");
+  });
+
+  it("leaves an image plain when the item isn't a video", () => {
+    const item = renderOne({
+      image: "https://example.com/thumb.jpg",
+      media: { url: "https://example.com/article" },
+      durationSeconds: 60,
+    });
+
+    expect(item.querySelector(".sb-discover-item-image")).not.toBeNull();
+    expect(item.querySelector(".sb-discover-item-video")).toBeNull();
+    expect(item.textContent).not.toContain("1:00");
+  });
+
+  it("shows no thumbnail for a video without an image", () => {
+    const item = renderOne({
+      media: { url: "https://cdn.example.com/overview.mp4" },
+      durationSeconds: 485,
+    });
+
+    expect(item.querySelector(".sb-discover-item-video")).toBeNull();
+    expect(item.querySelector(".sb-discover-item-image")).toBeNull();
+  });
+
   it("calls the result's onClick when the card is clicked", () => {
     const onClick = vi.fn();
     const tab = createMockTab({
