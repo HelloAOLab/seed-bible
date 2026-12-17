@@ -942,7 +942,10 @@ export function AnnotationsSection(props: {
     // translation) is never jumped to or cleared, and a chapter that failed
     // to load never arrives, so neither is waited for. The verse jump is
     // waited for only so long: TabsLayout drops it silently when the verse
-    // isn't drawn, and the note must still show.
+    // isn't drawn, and the note must still show. Beside the text or full
+    // screen the two jumps don't share a scroller and the wait isn't needed,
+    // but it costs only a frame there, which is simpler than telling the
+    // layouts apart.
     const isReaderStillPlacing = (target: DiscoverScrollTarget) => {
       const { readingState } = tab;
       const chapter = readingState.chapterData.value;
