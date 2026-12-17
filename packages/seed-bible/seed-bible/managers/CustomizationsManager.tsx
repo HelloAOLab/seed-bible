@@ -40,9 +40,7 @@ import {
 import type { AppConfig } from "../app/appConfig";
 import {
   CUSTOMIZATION_MARKER,
-  lightenColor,
-  SECONDARY_LIGHTEN_AMOUNT,
-  TERTIARY_LIGHTEN_AMOUNT,
+  followPrimaryColor,
   type ExtensionAvailability,
   type DefaultExtensionAvailability,
   NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
@@ -2154,38 +2152,16 @@ export function createCustomizationsManager(
             };
           }
 
-          // Secondary/tertiary follow the primary color as long as they still
-          // match its lightened derivation — including "never touched at
-          // all" (inherited from the base preset), which counts as following
-          // too. The moment a user manually picks one, it stops matching and
-          // is left alone on future primary edits.
-          const previousPrimary =
-            variant.themes.primaryColor ??
-            resolveVariantBaseTheme(variant).variables.primaryColor;
-          const nextThemes: ThemeOverrides = {
-            ...variant.themes,
-            primaryColor: value,
-          };
-          if (
-            variant.themes.secondaryColor === undefined ||
-            variant.themes.secondaryColor ===
-              lightenColor(previousPrimary, SECONDARY_LIGHTEN_AMOUNT)
-          ) {
-            nextThemes.secondaryColor = lightenColor(
-              value,
-              SECONDARY_LIGHTEN_AMOUNT
-            );
-          }
-          if (
-            variant.themes.tertiaryColor === undefined ||
-            variant.themes.tertiaryColor ===
-              lightenColor(previousPrimary, TERTIARY_LIGHTEN_AMOUNT)
-          ) {
-            nextThemes.tertiaryColor = lightenColor(
-              value,
-              TERTIARY_LIGHTEN_AMOUNT
-            );
-          }
+          // The primary text, secondary and tertiary colors follow the
+          // primary color, with readable shades of it, until one is picked
+          // by hand.
+          const base = resolveVariantBaseTheme(variant).variables;
+          const nextThemes = followPrimaryColor({
+            previous: variant.themes,
+            next: { ...variant.themes, primaryColor: value },
+            previousBase: base,
+            base,
+          });
 
           return { ...variant, themes: nextThemes, updatedAt: Date.now() };
         }),

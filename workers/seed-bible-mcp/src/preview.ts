@@ -3,7 +3,10 @@
 // nothing; it reports what's set, what's missing, and links to open.
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod/v4";
-import { fillSchemeDefaults } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
+import {
+  fillSchemeDefaults,
+  MIN_READABLE_CONTRAST_RATIO,
+} from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import {
   chapterCoverage,
   countPublishedChapters,
@@ -15,6 +18,7 @@ import {
   type ContentItemStatus,
 } from "../../../packages/seed-bible/seed-bible/managers/customContent/schema";
 import {
+  baseThemeOf,
   kindOf,
   shareLink,
   claimLink,
@@ -22,6 +26,7 @@ import {
   type StoredVariant,
 } from "./branding";
 import { runStructured } from "./branding-tools";
+import { themeContrastWarnings } from "./contrast";
 import type { ContentService } from "./content-service";
 import { seedBibleLinks } from "./seed-bible-link";
 
@@ -40,6 +45,7 @@ const CHECK_IDS = [
   "logo",
   "lightTheme",
   "darkTheme",
+  "contrast",
   "defaultTranslation",
   "about",
   "website",
@@ -93,6 +99,28 @@ export const previewOutputSchema = {
     })
     .describe(
       "The theme and logo readers see in light and dark mode. Look at each logo against its theme to check it reads clearly."
+    ),
+  contrast: z
+    .array(
+      z.object({
+        themeId: z.string(),
+        theme: z.string(),
+        pair: z.string(),
+        foreground: z.object({ key: z.string(), color: z.string() }),
+        background: z.object({ key: z.string(), color: z.string() }),
+        ratio: z.number(),
+        change: z.string().describe("The color key to change."),
+        suggestedColor: z
+          .string()
+          .nullable()
+          .describe(
+            "A readable value for that key, near its current one. Null when no shade of it reaches 4.5:1."
+          ),
+        detail: z.string(),
+      })
+    )
+    .describe(
+      `Text in each theme with less than ${MIN_READABLE_CONTRAST_RATIO}:1 contrast against what it sits on (WCAG AA), worst first within each theme. Fix each with updateCustomBrandingTheme().`
     ),
   content: z
     .object({
@@ -179,6 +207,15 @@ export function buildBrandingPreview(
   };
   const fallback = c.variants.find((v) => v.id === c.defaultVariantId);
 
+  const contrast = c.variants.flatMap((v) =>
+    themeContrastWarnings(v, baseThemeOf(v)).map((w) => ({
+      themeId: v.id,
+      theme: v.name,
+      ...w,
+    }))
+  );
+  const themesWithIssues = [...new Set(contrast.map((w) => w.theme))];
+
   const content = items ? describeContent(items, c, locator) : null;
   const published = content?.items.byStatus.published ?? 0;
   const waiting = content
@@ -204,6 +241,12 @@ export function buildBrandingPreview(
       !!looks.dark,
       `Dark mode uses “${looks.dark?.theme}”.`,
       `No theme is built on the dark base, so dark mode falls back to “${fallback?.name ?? "the default"}”. Add one with addCustomBrandingTheme().`
+    ),
+    check(
+      "contrast",
+      contrast.length === 0,
+      `Text in every theme has at least ${MIN_READABLE_CONTRAST_RATIO}:1 contrast with what it sits on.`,
+      `${contrast.length} color pair${contrast.length === 1 ? " is" : "s are"} hard to read (under ${MIN_READABLE_CONTRAST_RATIO}:1) in ${themesWithIssues.map((t) => `“${t}”`).join(", ")}. See contrast for the key to change in each, and fix them with updateCustomBrandingTheme().`
     ),
     check(
       "defaultTranslation",
@@ -253,6 +296,7 @@ export function buildBrandingPreview(
     ready: checks.every((x) => x.ok),
     checks,
     looks,
+    contrast,
     content,
   };
 }
@@ -325,7 +369,7 @@ export function registerPreviewTool(
     "getCustomBrandingPreview",
     {
       description:
-        "Check how ready a Custom Branding is to show someone: what’s set and what’s missing (logo, light and dark themes, default translation, About card, website, published content), the theme and logo readers get in light and dark mode, content coverage by book, items tied to no passage, and the chapters with the most published items, with links that open each with the branding. Call it before showing a branding or a sample to the user.",
+        "Check how ready a Custom Branding is to show someone: what’s set and what’s missing (logo, light and dark themes, default translation, About card, website, published content), text in any theme too low in contrast to read (with the color key to change and a readable value), the theme and logo readers get in light and dark mode, content coverage by book, items tied to no passage, and the chapters with the most published items, with links that open each with the branding. Call it before showing a branding or a sample to the user.",
       inputSchema: {
         brandingId: z
           .string()

@@ -5,7 +5,10 @@ import {
   CUSTOMIZATION_MARKER,
   parseCustomization as parseAppCustomization,
 } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
-import { lightenColor } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
+import {
+  getContrastRatio,
+  lightenColor,
+} from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import { createBibleMcpServer } from "../../../workers/seed-bible-mcp/src/mcp";
 import { BRANDING_ICONS } from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
 import { FakeImportService, FakeRecordsServer } from "./harness";
@@ -455,6 +458,69 @@ describe("branding tools", () => {
     ).toBeDefined();
   });
 
+  it("warns about text a theme makes hard to read, naming the key to change", async () => {
+    const theme = await callTool("updateCustomBrandingTheme", {
+      brandingId: "c_a1",
+      themeId: "Light",
+      colors: { primaryColor: "#60a5fa", fontColor: "#bbbbbb" },
+      highlightColors: { yellow: { fontColor: "#ffff00" } },
+    });
+    const byPair = Object.fromEntries(
+      theme.contrastWarnings.map((w: any) => [w.pair, w])
+    );
+    // A mid-blue can't be read on any tint of itself, so the tab label
+    // needs a darker primary color.
+    const tab = byPair["Primary on secondary (selected tabs)"];
+    expect(tab).toMatchObject({
+      foreground: { key: "primaryColor", color: "#60a5fa" },
+      background: { key: "secondaryColor" },
+      change: "primaryColor",
+    });
+    expect(tab.ratio).toBeLessThan(4.5);
+    expect(
+      getContrastRatio(tab.suggestedColor, tab.background.color)
+    ).toBeGreaterThanOrEqual(4.5);
+
+    expect(byPair["Text on app background"]).toMatchObject({
+      change: "fontColor",
+    });
+    expect(byPair["Yellow highlight text"]).toMatchObject({
+      foreground: { key: "highlightColors.yellow.fontColor", color: "#ffff00" },
+      change: "highlightColors.yellow.fontColor",
+    });
+    expect(byPair["Yellow highlight text"].detail).toContain(
+      "highlightColors: { yellow: { fontColor:"
+    );
+    // Worst first.
+    const ratios = theme.contrastWarnings.map((w: any) => w.ratio);
+    expect(ratios).toEqual([...ratios].sort((a, b) => a - b));
+
+    // Applying the suggestions clears the warnings.
+    const fixed = await callTool("updateCustomBrandingTheme", {
+      brandingId: "c_a1",
+      themeId: "Light",
+      colors: {
+        primaryColor: tab.suggestedColor,
+        fontColor: byPair["Text on app background"].suggestedColor,
+      },
+      highlightColors: {
+        yellow: { fontColor: byPair["Yellow highlight text"].suggestedColor },
+      },
+    });
+    expect(fixed.contrastWarnings).toEqual([]);
+  });
+
+  it("doesn't warn about Seed Bible's own colors a theme leaves alone", async () => {
+    // The stock Light theme's orange has white text under 4.5:1; a theme that
+    // only changes its fonts isn't asked to fix that.
+    const theme = await callTool("updateCustomBrandingTheme", {
+      brandingId: "c_a1",
+      themeId: "Light",
+      fonts: { verseFontFamily: "Lora" },
+    });
+    expect(theme.contrastWarnings).toEqual([]);
+  });
+
   it("configures a theme like the app’s editor does", async () => {
     const theme = await callTool("updateCustomBrandingTheme", {
       brandingId: "c_a1",
@@ -465,10 +531,12 @@ describe("branding tools", () => {
     });
     expect(theme.colors).toEqual({
       primaryColor: "#1e3a8a",
-      secondaryColor: lightenColor("#1e3a8a", 0.35),
-      tertiaryColor: lightenColor("#1e3a8a", 0.55),
+      secondaryColor: expect.any(String),
+      tertiaryColor: expect.any(String),
       background: "#fffdf7",
     });
+    expect(theme.colors.secondaryColor).not.toBe(lightenColor("#1e3a8a", 0.35));
+    expect(theme.contrastWarnings).toEqual([]);
     expect(theme.fonts).toEqual({ verseFontFamily: "Lora, sans-serif" });
     expect(theme.highlightColors).toEqual({
       yellow: { color: "#fde68a" },

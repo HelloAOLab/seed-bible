@@ -1778,21 +1778,59 @@ describe("CustomizationsManager", () => {
     ).toBeUndefined();
   });
 
-  it("setEditingVariantColor() re-derives secondary and tertiary from a new primary color while they're still following it", async () => {
+  it("setEditingVariantColor() re-derives secondary and tertiary from a new primary color while they're still following it, as shades text reads on", async () => {
     const { manager } = createManager();
     const created = await manager.create();
     const variantId = created.variants[0]!.id;
     manager.startEditing(created.id);
 
     manager.setEditingVariantColor(variantId, "primaryColor", "#123456");
-
-    const updated = manager.editingCustomization.value?.variants[0];
-    expect(updated?.themes.secondaryColor).toBe(
+    const first = manager.editingCustomization.value?.variants[0]?.themes;
+    // The old fixed shade put dark text on a mid blue.
+    expect(first?.secondaryColor).not.toBe(
       lightenColor("#123456", SECONDARY_LIGHTEN_AMOUNT)
     );
-    expect(updated?.themes.tertiaryColor).toBe(
+    expect(
+      getContrastRatio("#123456", first!.secondaryColor!)
+    ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
+    expect(
+      getContrastRatio(
+        LIGHT_THEME.variables.secondaryFontColor,
+        first!.secondaryColor!
+      )
+    ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
+
+    manager.setEditingVariantColor(variantId, "primaryColor", "#7c3aed");
+    const second = manager.editingCustomization.value?.variants[0]?.themes;
+    expect(second?.secondaryColor).not.toBe(first?.secondaryColor);
+    expect(second?.tertiaryColor).not.toBe(first?.tertiaryColor);
+    expect(
+      getContrastRatio("#7c3aed", second!.secondaryColor!)
+    ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
+  });
+
+  it("setEditingVariantColor() still re-derives shades saved by the older fixed lightening", async () => {
+    const { manager } = createManager();
+    const created = await manager.create();
+    const variantId = created.variants[0]!.id;
+    manager.startEditing(created.id);
+    manager.setEditingVariantColor(
+      variantId,
+      "secondaryColor",
+      lightenColor("#123456", SECONDARY_LIGHTEN_AMOUNT)
+    );
+    manager.setEditingVariantColor(
+      variantId,
+      "tertiaryColor",
       lightenColor("#123456", TERTIARY_LIGHTEN_AMOUNT)
     );
+    manager.setEditingVariantColor(variantId, "primaryColor", "#123456");
+    manager.setEditingVariantColor(variantId, "primaryColor", "#7c3aed");
+
+    const themes = manager.editingCustomization.value?.variants[0]?.themes;
+    expect(
+      getContrastRatio("#7c3aed", themes!.secondaryColor!)
+    ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
   });
 
   it("setEditingVariantColor() leaves a manually-picked secondary/tertiary alone when the primary changes", async () => {
@@ -1806,9 +1844,8 @@ describe("CustomizationsManager", () => {
 
     const updated = manager.editingCustomization.value?.variants[0];
     expect(updated?.themes.secondaryColor).toBe("#abcdef");
-    expect(updated?.themes.tertiaryColor).toBe(
-      lightenColor("#123456", TERTIARY_LIGHTEN_AMOUNT)
-    );
+    expect(updated?.themes.tertiaryColor).toBeDefined();
+    expect(updated?.themes.tertiaryColor).not.toBe("#abcdef");
   });
 
   it("setEditingVariantColor() on one variant never touches a sibling variant's colors", async () => {
@@ -2035,7 +2072,7 @@ describe("CustomizationsManager", () => {
     expect(manager.activeThemeOverrides.value.primaryColor).toBe("#111111");
     expect(manager.activeThemeOverrides.value.fontColor).toBe("#222222");
     expect(manager.activeThemeOverrides.value.secondaryColor).toBe(
-      lightenColor("#111111", SECONDARY_LIGHTEN_AMOUNT)
+      manager.editingCustomization.value?.variants[0]?.themes.secondaryColor
     );
   });
 

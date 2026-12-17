@@ -48,6 +48,7 @@ Work through these steps in order.
 
 5. Check the result with getCustomBrandingPreview():
    - fix anything its checks report as missing
+   - fix each contrast warning: change the color key it names (its suggestedColor is a readable value near the current one), keeping the ministry's main brand color where you can
    - look at the light and dark logos against their themes and confirm each reads clearly
    - give any unmatched items passages with updateContent(), or delete them
 

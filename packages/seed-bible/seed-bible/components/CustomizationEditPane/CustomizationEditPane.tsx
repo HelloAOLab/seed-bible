@@ -123,34 +123,34 @@ const CustomizationContentView = lazy(() =>
 );
 
 /**
- * Whether `foregroundKey` (e.g. `primaryFontColor`) has a known reading
- * pair (e.g. `primaryColor`) in `CUSTOMIZATION_CONTRAST_PAIRS`, and if so,
- * whether its resolved color falls short of `MIN_READABLE_CONTRAST_RATIO`
- * against that pair's background. `null` when the field has no such pair,
- * or its contrast is already sufficient.
+ * The worst of `foregroundKey`'s (e.g. `primaryFontColor`) reading pairs
+ * in `CUSTOMIZATION_CONTRAST_PAIRS` (e.g. on `primaryColor`) whose resolved
+ * colors fall short of `MIN_READABLE_CONTRAST_RATIO`. `null` when the field
+ * has no such pair, or every pair's contrast is already sufficient.
  */
 function getContrastWarning(
   foregroundKey: ThemeColorKey,
   resolvedTheme: BibleTheme
 ): { ratio: number; label: string } | null {
-  const pair = CUSTOMIZATION_CONTRAST_PAIRS.find(
-    (p) => p.foreground === foregroundKey
-  );
-  if (!pair) {
-    return null;
+  let worst: { ratio: number; label: string } | null = null;
+  for (const pair of CUSTOMIZATION_CONTRAST_PAIRS) {
+    if (pair.foreground !== foregroundKey) continue;
+    const foreground = resolvedTheme.variables[pair.foreground];
+    const background = resolvedTheme.variables[pair.background];
+    // `inherit`/`transparent` take their color from elsewhere on the page, so
+    // there's no fixed pair of colors here to measure.
+    if (!isPaintableColor(foreground) || !isPaintableColor(background)) {
+      continue;
+    }
+    const ratio = getContrastRatio(foreground, background);
+    if (
+      ratio < MIN_READABLE_CONTRAST_RATIO &&
+      (!worst || ratio < worst.ratio)
+    ) {
+      worst = { ratio, label: pair.label };
+    }
   }
-  const foreground = resolvedTheme.variables[pair.foreground];
-  const background = resolvedTheme.variables[pair.background];
-  // `inherit`/`transparent` take their color from elsewhere on the page, so
-  // there's no fixed pair of colors here to measure.
-  if (!isPaintableColor(foreground) || !isPaintableColor(background)) {
-    return null;
-  }
-  const ratio = getContrastRatio(foreground, background);
-  if (ratio >= MIN_READABLE_CONTRAST_RATIO) {
-    return null;
-  }
-  return { ratio, label: pair.label };
+  return worst;
 }
 
 /** Low-contrast badge on a color tile, e.g. "3.0:1", with the full warning as its tooltip. */
