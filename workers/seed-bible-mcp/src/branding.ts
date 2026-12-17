@@ -744,7 +744,7 @@ export function describeThemeOptions() {
     notes: [
       "A theme only stores what it overrides; everything else comes from its base theme (light or dark).",
       "Setting primaryColor also sets primaryFontColor to a text color readable on it, and secondaryColor and tertiaryColor to shades of it that text reads on (lighter on a light base, darker on a dark one), unless they were set to something else or are set in the same call.",
-      `Text should have a contrast of at least ${MIN_READABLE_CONTRAST_RATIO}:1 with what it sits on. getCustomBranding and the theme tools list each theme's contrastWarnings, with the color key to change and a readable value for it.`,
+      `Text should have a contrast of at least ${MIN_READABLE_CONTRAST_RATIO}:1 with what it sits on. getCustomBranding and the theme tools list each theme's contrastWarnings, with the nearest shade of one of its colors that reaches it.`,
       "Readers using the Light app theme get the Light default theme, and readers using Dark get the Dark default.",
       "Fonts that aren’t presets are loaded from Google Fonts by name.",
     ],

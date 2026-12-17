@@ -458,7 +458,7 @@ describe("branding tools", () => {
     ).toBeDefined();
   });
 
-  it("warns about text a theme makes hard to read, naming the key to change", async () => {
+  it("warns about text a theme makes hard to read, with the nearest shade that reads", async () => {
     const theme = await callTool("updateCustomBrandingTheme", {
       brandingId: "c_a1",
       themeId: "Light",
@@ -474,7 +474,7 @@ describe("branding tools", () => {
     expect(tab).toMatchObject({
       foreground: { key: "primaryColor", color: "#60a5fa" },
       background: { key: "secondaryColor" },
-      change: "primaryColor",
+      nearestContrastFixedKey: "primaryColor",
     });
     expect(tab.ratio).toBeLessThan(4.5);
     expect(
@@ -482,11 +482,11 @@ describe("branding tools", () => {
     ).toBeGreaterThanOrEqual(4.5);
 
     expect(byPair["Text on app background"]).toMatchObject({
-      change: "fontColor",
+      nearestContrastFixedKey: "fontColor",
     });
     expect(byPair["Yellow highlight text"]).toMatchObject({
       foreground: { key: "highlightColors.yellow.fontColor", color: "#ffff00" },
-      change: "highlightColors.yellow.fontColor",
+      nearestContrastFixedKey: "highlightColors.yellow.fontColor",
     });
     expect(byPair["Yellow highlight text"].detail).toContain(
       "set with highlightColors: { yellow: { fontColor:"

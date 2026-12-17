@@ -48,7 +48,7 @@ Work through these steps in order.
 
 5. Check the result with getCustomBrandingPreview():
    - fix anything its checks report as missing
-   - resolve each contrast warning. Its nearestContrastFixedColor is the closest shade of the named key that reaches 4.5:1, measured only for contrast; decide which color to change and to what with the ministry's look in mind, keeping its main brand color where you can
+   - resolve each contrast warning. Its nearestContrastFixedColor is the closest shade of nearestContrastFixedKey that reaches 4.5:1, measured only for contrast; decide which color to change and to what with the ministry's look in mind, keeping its main brand color where you can
    - look at the light and dark logos against their themes and confirm each reads clearly
    - give any unmatched items passages with updateContent(), or delete them
 

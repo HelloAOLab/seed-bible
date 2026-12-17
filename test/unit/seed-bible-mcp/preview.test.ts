@@ -265,7 +265,7 @@ describe("getCustomBrandingPreview", () => {
     ).toContain("createContentLibrary()");
   });
 
-  it("flags text a theme makes hard to read, in each theme, with the key to change", async () => {
+  it("flags text a theme makes hard to read, in each theme, with the nearest shade that reads", async () => {
     // The two problems found by eye on a real sample: blue text on pale-blue
     // tab chips, and white text on dark mode's secondary buttons.
     saveBranding(
@@ -302,7 +302,7 @@ describe("getCustomBrandingPreview", () => {
       themeId: "Grace Light",
       foreground: { key: "primaryColor", color: "#60a5fa" },
       background: { key: "secondaryColor", color: "#dbeafe" },
-      change: "primaryColor",
+      nearestContrastFixedKey: "primaryColor",
     });
     expect(light.ratio).toBeLessThan(4.5);
     expect(light.detail).toContain(
@@ -317,7 +317,7 @@ describe("getCustomBrandingPreview", () => {
     expect(dark).toMatchObject({
       foreground: { key: "secondaryFontColor" },
       background: { key: "secondaryColor", color: "#93c5fd" },
-      change: "secondaryColor",
+      nearestContrastFixedKey: "secondaryColor",
     });
     expect(dark.nearestContrastFixedColor).toMatch(/^#[0-9a-f]{6}$/);
   });

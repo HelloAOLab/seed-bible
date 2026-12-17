@@ -1,6 +1,6 @@
 // Text contrast in a branding's themes: each pair of colors meant to hold
-// text that falls under WCAG AA's 4.5:1, with the color key to change and a
-// readable value for it, so an agent can fix it without looking at the app.
+// text that falls under WCAG AA's 4.5:1, with the nearest shade of one of its
+// colors that reaches it, so an agent can judge a fix without the app.
 import {
   findContrastIssues,
   getContrastRatio,
@@ -21,9 +21,9 @@ export interface ContrastWarning {
   background: { key: string; color: string };
   /** Rounded down to one decimal, so 4.46 never reads as 4.5. */
   ratio: number;
-  /** The color key to change. */
-  change: string;
-  /** The shade of `change`'s hue nearest its current color that reaches the readable contrast, or null when none does. */
+  /** The color key `nearestContrastFixedColor` was measured on: a surface before a text color, and the primary color only when no surface shade reaches it. */
+  nearestContrastFixedKey: string;
+  /** The shade of that key's hue nearest its current color that reaches the readable contrast, or null when none does. */
   nearestContrastFixedColor: string | null;
   detail: string;
 }
@@ -46,7 +46,7 @@ function warningFor(issue: ContrastIssue): ContrastWarning {
   // The brand color itself stays put when its own shade can make room.
   const order =
     SURFACES.has(bg.key) || fg.key === "primaryColor" ? [bg, fg] : [fg, bg];
-  let change = order[0]!;
+  let measuredOn = order[0]!;
   let nearestContrastFixedColor: string | null = null;
   for (const side of order) {
     const other = side === fg ? bg : fg;
@@ -54,7 +54,7 @@ function warningFor(issue: ContrastIssue): ContrastWarning {
       awayOnly: SURFACES.has(side.key),
     });
     if (shade) {
-      change = side;
+      measuredOn = side;
       nearestContrastFixedColor = shade;
       break;
     }
@@ -62,14 +62,14 @@ function warningFor(issue: ContrastIssue): ContrastWarning {
   const ratio = Math.floor(issue.ratio * 10) / 10;
   const measured = `${issue.label}: ${fg.key} ${fg.color} on ${bg.key} ${bg.color} is ${ratio}:1, under ${MIN_READABLE_CONTRAST_RATIO}:1.`;
   const fix = nearestContrastFixedColor
-    ? ` The nearest shade of ${change.key} that reaches ${MIN_READABLE_CONTRAST_RATIO}:1 is ${nearestContrastFixedColor} (${getContrastRatio(nearestContrastFixedColor, (change === fg ? bg : fg).color).toFixed(1)}:1), set with ${howToSet(change.key, nearestContrastFixedColor)}.`
+    ? ` The nearest shade of ${measuredOn.key} that reaches ${MIN_READABLE_CONTRAST_RATIO}:1 is ${nearestContrastFixedColor} (${getContrastRatio(nearestContrastFixedColor, (measuredOn === fg ? bg : fg).color).toFixed(1)}:1), set with ${howToSet(measuredOn.key, nearestContrastFixedColor)}.`
     : ` No shade of either color reaches ${MIN_READABLE_CONTRAST_RATIO}:1 against the other.`;
   return {
     pair: issue.label,
     foreground: fg,
     background: bg,
     ratio,
-    change: change.key,
+    nearestContrastFixedKey: measuredOn.key,
     nearestContrastFixedColor,
     detail: measured + fix,
   };

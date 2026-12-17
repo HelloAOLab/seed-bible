@@ -109,7 +109,11 @@ export const previewOutputSchema = {
         foreground: z.object({ key: z.string(), color: z.string() }),
         background: z.object({ key: z.string(), color: z.string() }),
         ratio: z.number(),
-        change: z.string().describe("The color key to change."),
+        nearestContrastFixedKey: z
+          .string()
+          .describe(
+            "The color key nearestContrastFixedColor was measured on: a secondary or tertiary surface before a text color, and the primary color only when no surface shade reaches 4.5:1."
+          ),
         nearestContrastFixedColor: z
           .string()
           .nullable()
@@ -246,7 +250,7 @@ export function buildBrandingPreview(
       "contrast",
       contrast.length === 0,
       `Text in every theme has at least ${MIN_READABLE_CONTRAST_RATIO}:1 contrast with what it sits on.`,
-      `${contrast.length} color pair${contrast.length === 1 ? " is" : "s are"} hard to read (under ${MIN_READABLE_CONTRAST_RATIO}:1) in ${themesWithIssues.map((t) => `“${t}”`).join(", ")}. See contrast for the key to change in each, and fix them with updateCustomBrandingTheme().`
+      `${contrast.length} color pair${contrast.length === 1 ? " is" : "s are"} hard to read (under ${MIN_READABLE_CONTRAST_RATIO}:1) in ${themesWithIssues.map((t) => `“${t}”`).join(", ")}. contrast lists each pair, with the nearest shade of one of its colors that reaches it.`
     ),
     check(
       "defaultTranslation",
@@ -369,7 +373,7 @@ export function registerPreviewTool(
     "getCustomBrandingPreview",
     {
       description:
-        "Check how ready a Custom Branding is to show someone: what’s set and what’s missing (logo, light and dark themes, default translation, About card, website, published content), text in any theme too low in contrast to read (with the color key to change and a readable value), the theme and logo readers get in light and dark mode, content coverage by book, items tied to no passage, and the chapters with the most published items, with links that open each with the branding. Call it before showing a branding or a sample to the user.",
+        "Check how ready a Custom Branding is to show someone: what’s set and what’s missing (logo, light and dark themes, default translation, About card, website, published content), text in any theme too low in contrast to read (with the nearest shade of one of its colors that reads), the theme and logo readers get in light and dark mode, content coverage by book, items tied to no passage, and the chapters with the most published items, with links that open each with the branding. Call it before showing a branding or a sample to the user.",
       inputSchema: {
         brandingId: z
           .string()
