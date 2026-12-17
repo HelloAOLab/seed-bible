@@ -1,10 +1,10 @@
-// @vitest-environment node
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {} from "../../../workers/seed-bible-mcp/src/branding";
 import { CUSTOMIZATION_MARKER } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import { lightenColor } from "../../../packages/seed-bible/seed-bible/managers/customizationModel";
 import { createBibleMcpServer } from "../../../workers/seed-bible-mcp/src/mcp";
+import { BRANDING_ICONS } from "../../../packages/seed-bible/seed-bible/app/brandingIcons";
 import { FakeRecordsServer } from "./harness";
 
 const USER = "user_me";
@@ -201,6 +201,174 @@ describe("branding tools", () => {
       remove: true,
     });
     expect(removed.logoUrl).toBeNull();
+  });
+
+  describe("app icons", () => {
+    const ENDPOINT = "https://seedbible.org/api/branding-icons";
+    let asked: string[];
+
+    async function connectWithIcons(answer: () => Response) {
+      asked = [];
+      await client.close();
+      await connect(async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url === ENDPOINT) {
+          asked.push(JSON.parse(String(init?.body)).logoUrl);
+          return answer();
+        }
+        return records.fetch(input, init);
+      });
+    }
+
+    const drawn = () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          icons: BRANDING_ICONS.map((icon) => ({
+            file: icon.file,
+            png: Buffer.from(`png ${icon.file}`).toString("base64"),
+          })),
+        })
+      );
+
+    it("makes the logo's app icons and saves them to the branding's files", async () => {
+      await connectWithIcons(drawn);
+
+      const result = await callTool("setCustomBrandingLogo", {
+        brandingId: "c_a1",
+        imageBase64: Buffer.from(PNG).toString("base64"),
+      });
+
+      expect(asked).toEqual([result.logoUrl]);
+      expect(result.appIcons).toMatch(/^Made from the logo/);
+      const saved = records.get("studio_a", "c_a1") as any;
+      expect(saved.appIcons.logoUrl).toBe(result.logoUrl);
+      for (const icon of BRANDING_ICONS) {
+        const url = saved.appIcons.files[icon.file];
+        expect(url).toMatch(/^https:\/\/files\.test\/studio_a\//);
+        const file = records.files.get(url)!;
+        expect(file.type).toBe("image/png");
+        expect(new TextDecoder().decode(file.bytes)).toBe(`png ${icon.file}`);
+      }
+    });
+
+    it("still sets the logo when the icons can't be made, and says so", async () => {
+      await connectWithIcons(
+        () =>
+          new Response(
+            JSON.stringify({ success: false, errorCode: "logo_unavailable" }),
+            { status: 422 }
+          )
+      );
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const result = await callTool("setCustomBrandingLogo", {
+        brandingId: "c_a1",
+        imageBase64: Buffer.from(PNG).toString("base64"),
+      });
+      warn.mockRestore();
+
+      expect(result.logoUrl).toMatch(/^https:\/\/files\.test\//);
+      expect(result.appIcons).toMatch(/Couldn't be made/);
+      const saved = records.get("studio_a", "c_a1") as any;
+      expect(saved.logoUrl).toBe(result.logoUrl);
+      expect(saved.appIcons).toBeUndefined();
+    });
+
+    it("drops icons made for the previous logo, and takes them off with the logo", async () => {
+      await connectWithIcons(drawn);
+      await callTool("setCustomBrandingLogo", {
+        brandingId: "c_a1",
+        imageBase64: Buffer.from(PNG).toString("base64"),
+      });
+
+      await connectWithIcons(
+        () =>
+          new Response(JSON.stringify({ success: false, errorCode: "busy" }), {
+            status: 503,
+          })
+      );
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      await callTool("setCustomBrandingLogo", {
+        brandingId: "c_a1",
+        imageBase64: Buffer.from([...PNG, 1]).toString("base64"),
+      });
+      warn.mockRestore();
+      expect((records.get("studio_a", "c_a1") as any).appIcons).toBeUndefined();
+
+      await connectWithIcons(drawn);
+      await callTool("setCustomBrandingLogo", {
+        brandingId: "c_a1",
+        imageBase64: Buffer.from(PNG).toString("base64"),
+      });
+      await callTool("setCustomBrandingLogo", {
+        brandingId: "c_a1",
+        remove: true,
+      });
+      const removed = records.get("studio_a", "c_a1") as any;
+      expect(removed.logoUrl).toBeNull();
+      expect(removed.appIcons).toBeUndefined();
+    });
+  });
+
+  it("sets and removes one theme's own logo, leaving the default one", async () => {
+    const main = await callTool("setCustomBrandingLogo", {
+      brandingId: "c_own",
+      imageBase64: Buffer.from(PNG).toString("base64"),
+    });
+    // Different bytes from the default logo, so it's stored as its own file.
+    const themePng = Uint8Array.from([...PNG, 0]);
+    const themed = await callTool("setCustomBrandingLogo", {
+      brandingId: "c_own",
+      themeId: "light",
+      imageBase64: Buffer.from(themePng).toString("base64"),
+    });
+    const themeLogo = themed.themes[0].logoUrl;
+    expect(themeLogo).toMatch(/^https:\/\/files\.test\/user_me\//);
+    expect(themeLogo).not.toBe(main.logoUrl);
+    expect(themed.logoUrl).toBe(main.logoUrl);
+    expect(records.get(USER, "c_own")).toMatchObject({
+      logoUrl: main.logoUrl,
+      variants: [{ id: "c_own_light", logoUrl: themeLogo }],
+    });
+
+    const removed = await callTool("setCustomBrandingLogo", {
+      brandingId: "c_own",
+      themeId: "c_own_light",
+      remove: true,
+    });
+    expect(removed.themes[0].logoUrl).toBeNull();
+    expect(removed.logoUrl).toBe(main.logoUrl);
+  });
+
+  it("refuses a theme the branding doesn't have, before uploading anything", async () => {
+    const result = await callTool("setCustomBrandingLogo", {
+      brandingId: "c_own",
+      themeId: "Sepia",
+      imageBase64: Buffer.from(PNG).toString("base64"),
+    });
+
+    expect(result.error).toContain('no theme "Sepia"');
+    expect(records.files.size).toBe(0);
+  });
+
+  // The records server answers a second upload of the same bytes with
+  // `file_already_exists` and the URL it already has.
+  it("accepts an image the branding already has, such as the same picture as a theme's logo", async () => {
+    const image = Buffer.from(PNG).toString("base64");
+    await callTool("setCustomBrandingLogo", {
+      brandingId: "c_own",
+      imageBase64: image,
+    });
+
+    const again = await callTool("setCustomBrandingLogo", {
+      brandingId: "c_own",
+      themeId: "light",
+      imageBase64: image,
+    });
+
+    expect(again.error).toBeUndefined();
+    expect(again.themes[0].logoUrl).toBe(again.logoUrl);
   });
 
   it("downloads a logo from a URL", async () => {

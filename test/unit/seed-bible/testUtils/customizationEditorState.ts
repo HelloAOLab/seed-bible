@@ -5,12 +5,14 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import { createCustomizationVariantSelectionsManager } from "@packages/seed-bible/seed-bible/managers/CustomizationVariantSelectionsManager";
 import { createCustomizationExtensionPreferencesManager } from "@packages/seed-bible/seed-bible/managers/CustomizationExtensionPreferencesManager";
+import { createCustomDomainManager } from "@packages/seed-bible/seed-bible/managers/CustomDomainManager";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import { createNavigationManager } from "@packages/seed-bible/seed-bible/managers/NavigationManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import type { SettingsManager } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
+import type { Translation } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { CustomizationEditorSection } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/customizationEditorSections";
 
 /**
@@ -23,6 +25,10 @@ export function createCustomizationEditorState(
   options: {
     section?: CustomizationEditorSection | null;
     isMobile?: boolean;
+    /** Where branding domains point; the Domain screen is offered only with one. */
+    customDomainTarget?: string | null;
+    /** The Bible catalog the default-translation picker lists. */
+    availableTranslations?: Translation[];
   } = {}
 ): SeedBibleState {
   const os = CasualOSManager();
@@ -60,8 +66,15 @@ export function createCustomizationEditorState(
   );
   return {
     customizations,
+    customDomains: createCustomDomainManager(
+      os,
+      customizations,
+      options.customDomainTarget ?? null
+    ),
     theme,
-    bibleData: { availableTranslations: signal([]) },
+    bibleData: {
+      availableTranslations: signal(options.availableTranslations ?? []),
+    },
     extensions: { extensions: signal([]) },
     app: { toast: vi.fn(), isMobile: signal(options.isMobile ?? false) },
     customizationEditorSection: section,

@@ -41,6 +41,25 @@ export class FakeRecordsServer {
   /** url -> the preview getLinkPreview answers with. */
   readonly linkPreviews = new Map<string, Record<string, unknown>>();
   readonly calls: { procedure: string; input: any }[] = [];
+  /** CasualOS custom domains, by id. */
+  readonly customDomains = new Map<
+    string,
+    {
+      studioId: string;
+      domainName: string;
+      verificationKey: string;
+      verified: boolean;
+      lastCheckedAtMs: number | null;
+      consecutiveFailedChecks: number;
+      appConfig: Record<string, unknown> | null;
+    }
+  >();
+  /** Studios whose plan includes custom domains and comIDs. */
+  readonly domainStudios = new Set<string>();
+  /** studioId -> comID */
+  readonly comIds = new Map<string, string>();
+  /** The TXT records public DNS answers with: "name value". */
+  readonly dnsTxt = new Set<string>();
   /** Page size for listData, small so paging gets exercised. */
   pageSize = 2;
   private nextId = 1;
@@ -378,6 +397,141 @@ export class FakeRecordsServer {
           markers: input.markers,
         };
       }
+      case "listCustomDomains": {
+        if (!userId) return notLoggedIn;
+        if (this.studios.get(input.studioId)?.get(userId) !== "admin") {
+          return notAuthorized;
+        }
+        return {
+          success: true,
+          domains: [...this.customDomains.entries()]
+            .filter(([, domain]) => domain.studioId === input.studioId)
+            .map(([id, domain]) => ({
+              id,
+              domainName: domain.domainName,
+              verified: domain.verified,
+              lastCheckedAtMs: domain.lastCheckedAtMs,
+              consecutiveFailedChecks: domain.consecutiveFailedChecks,
+              appConfig: domain.appConfig,
+            })),
+        };
+      }
+      case "addCustomDomain": {
+        if (!userId) return notLoggedIn;
+        if (
+          this.studios.get(input.studioId)?.get(userId) !== "admin" ||
+          !this.domainStudios.has(input.studioId)
+        ) {
+          return notAuthorized;
+        }
+        const taken = [...this.customDomains.values()].some(
+          (domain) =>
+            domain.domainName === input.domain &&
+            domain.verified &&
+            domain.studioId !== input.studioId
+        );
+        if (taken) {
+          return {
+            success: false,
+            errorCode: "domain_already_verified",
+            errorMessage: "The domain is already verified by another studio.",
+          };
+        }
+        // Zero-padded, so ids sort by when they were made, as CasualOS's do.
+        const id = `cd_${String(this.nextId++).padStart(6, "0")}`;
+        const verificationKey = `key${id}`;
+        this.customDomains.set(id, {
+          studioId: input.studioId,
+          domainName: input.domain,
+          verificationKey,
+          verified: false,
+          lastCheckedAtMs: null,
+          consecutiveFailedChecks: 0,
+          appConfig: null,
+        });
+        return {
+          success: true,
+          items: [
+            {
+              recordType: "TXT",
+              name: `_casualos-verification.${input.domain}`,
+              value: `casualos-verification=${verificationKey}`,
+              ttlSeconds: 300,
+              purpose: "verification",
+            },
+            {
+              recordType: "CNAME",
+              name: input.domain,
+              value: "casualos.test",
+              ttlSeconds: 300,
+              purpose: "routing",
+            },
+          ],
+        };
+      }
+      case "verifyCustomDomain":
+      case "deleteCustomDomain":
+      case "updateCustomDomainAppConfig": {
+        if (!userId) return notLoggedIn;
+        const domain = this.customDomains.get(input.customDomainId);
+        if (!domain) {
+          return {
+            success: false,
+            errorCode: "not_found",
+            errorMessage: "The custom domain was not found.",
+          };
+        }
+        if (this.studios.get(domain.studioId)?.get(userId) !== "admin") {
+          return notAuthorized;
+        }
+        if (procedure === "deleteCustomDomain") {
+          this.customDomains.delete(input.customDomainId);
+          return { success: true };
+        }
+        if (procedure === "updateCustomDomainAppConfig") {
+          domain.appConfig = input.appConfig;
+          return { success: true };
+        }
+        domain.lastCheckedAtMs = 1_700_000_000_000;
+        const found = this.dnsTxt.has(
+          `_casualos-verification.${domain.domainName} casualos-verification=${domain.verificationKey}`
+        );
+        if (!found) {
+          return {
+            success: false,
+            errorCode: "not_found",
+            errorMessage: "The verification record was not found.",
+          };
+        }
+        domain.verified = true;
+        domain.consecutiveFailedChecks = 0;
+        return { success: true };
+      }
+      case "getStudio": {
+        if (!userId) return notLoggedIn;
+        if (!this.studios.get(input.studioId)?.has(userId)) {
+          return notAuthorized;
+        }
+        return {
+          success: true,
+          studio: {
+            id: input.studioId,
+            displayName: this.studioNames.get(input.studioId),
+            comId: this.comIds.get(input.studioId),
+          },
+        };
+      }
+      case "requestStudioComId": {
+        if (!userId) return notLoggedIn;
+        if (this.studios.get(input.studioId)?.get(userId) !== "admin") {
+          return notAuthorized;
+        }
+        if (!this.domainStudios.has(input.studioId)) {
+          return { success: true, status: "pending" };
+        }
+        this.comIds.set(input.studioId, input.comId);
+        return { success: true, status: "approved" };
+      }
       default:
         return {
           success: false,
@@ -398,6 +552,7 @@ export class FakeImportService {
   readonly jobs: {
     id: string;
     contentRecordName: string;
+    studioId?: string;
     status: string;
     items: any[];
   }[] = [];
@@ -465,6 +620,7 @@ export class FakeImportService {
       const job = {
         id: `job_${this.nextId++}`,
         contentRecordName: body.contentRecordName,
+        studioId: body.studioId,
         status: "running",
         items: body.items,
       };

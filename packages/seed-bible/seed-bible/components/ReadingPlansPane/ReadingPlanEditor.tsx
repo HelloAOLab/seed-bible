@@ -1,3 +1,4 @@
+import { isContentLibraryRecord } from "../../managers/customContent/schema";
 import "./ReadingPlanEditor.css";
 import "../visuallyHidden.inline.css";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -381,11 +382,19 @@ export function ReadingPlanEditor(props: ReadingPlanEditorProps) {
             disabled={!canSave}
             loading={saving}
           >
-            {draft.isNew
-              ? t("reading-plan-create-submit", { defaultValue: "Create plan" })
-              : t("reading-plan-save-changes", {
-                  defaultValue: "Save changes",
-                })}
+            {isContentLibraryRecord(draft.plan.recordName)
+              ? draft.isNew
+                ? t("reading-plan-publish", { defaultValue: "Publish plan" })
+                : t("reading-plan-save-published", {
+                    defaultValue: "Save & publish",
+                  })
+              : draft.isNew
+                ? t("reading-plan-create-submit", {
+                    defaultValue: "Create plan",
+                  })
+                : t("reading-plan-save-changes", {
+                    defaultValue: "Save changes",
+                  })}
           </Button>
         </div>
       </footer>

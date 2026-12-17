@@ -24,20 +24,32 @@ import {
 import { isMinimalEmbedUrl } from "./EmbedMode";
 import type { Translation, TranslationBooks } from "./FreeUseBibleAPI";
 import {
+  annotationsOf,
   annotationVerseNumbers,
   type Annotation,
-  type AnnotationsManager,
 } from "./AnnotationsManager";
+import {
+  createFriendReadLimiter,
+  SkippedFriendRead,
+  type FriendReadLimiter,
+} from "./friendContentFreshness";
+import { ALL_ANNOTATIONS_MARKER } from "./friendContentMarkers";
 import {
   buildCommunityFeed,
   type CommunityFeedItem,
+  type CommunityFeedOptions,
 } from "./TodayCommunityFeed";
+import {
+  createCommunityFeedSession,
+  type CommunityFeedSession,
+} from "./TodayCommunityFeedSession";
 import {
   createReadingHistoryState,
   getUserLastReading as queryUserLastReading,
   type ReadingHistoryState,
   type Timespan,
 } from "./TodayReadingHistory";
+import { PERSON_PARAM } from "../components/FriendsPane/friendLinks";
 
 /**
  * Id of the Today pane. Exported because `readerVisible` and the toolbar both
@@ -100,8 +112,9 @@ const READING_ONLY_PARAMS = [
  * Today surface. Otherwise the legacy `?today=` param wins when present
  * (`open` lands on Today, anything else stays put), and with no param only a
  * URL that points nowhere in particular lands there: not a reading position,
- * a static page such as "/en/about", a shared playlist page, or a
- * shared-session invite.
+ * a static page such as "/en/about", a shared playlist page, a
+ * shared-session invite, or a shared profile (`?person=`), which opens over
+ * the reader and would otherwise leave Today behind it in the history.
  *
  * Shared by the server (which answers with a redirect) and the client (which
  * rewrites the address before the app is built, for a page the service
@@ -121,7 +134,8 @@ export function shouldRedirectToTodayPage(url: URL, basePath: string): boolean {
     // folds into a reading path before this is asked.
     url.searchParams.has("book") ||
     isNonReadingPagePath(url.pathname, basePath) ||
-    url.searchParams.has("sessionId")
+    url.searchParams.has("sessionId") ||
+    url.searchParams.has(PERSON_PARAM)
   );
 }
 
@@ -169,8 +183,13 @@ export interface TodayManager {
    */
   getCommunityFeed: (
     span: Timespan,
-    options: { crossedPaths: boolean }
+    options: CommunityFeedOptions
   ) => Promise<CommunityFeedItem[]>;
+  /**
+   * The community feed as Today last showed it, kept while Today is closed so
+   * coming back shows it at once.
+   */
+  communityFeed: CommunityFeedSession;
   /** The signed-in user's friends, for naming them in the community feed. */
   friendReaders: ReadonlySignal<Friend[]>;
   /** Book id -> display name for the translation the reader has loaded. */
@@ -215,6 +234,25 @@ export interface TodayManager {
     endTime: number
   ) => Promise<Iterable<ReadingEvent>>;
   getTranslationBooks: (translation: string) => Promise<TranslationBooks>;
+  /** Every translation's book list loaded so far, by translation id. */
+  translationBooks: ReadonlySignal<Map<string, TranslationBooks>>;
+  /**
+   * Saves how far down Today is scrolled on its history entry, so coming
+   * Back to it can land there. Needed only for leaving with Back or Forward,
+   * which add no entry: any other way out saves the position set with
+   * `trackScrollPosition` just before it leaves.
+   */
+  rememberScrollPosition: (top: number) => void;
+  /**
+   * Where Today is scrolled to now, kept up to date while it's on screen so
+   * whatever leaves it saves the exact spot; undefined once it's gone.
+   */
+  trackScrollPosition: (top: number | undefined) => void;
+  /**
+   * Where Today was scrolled when the user left it, if they've come Back to
+   * that visit; undefined for a fresh visit, which starts at the top.
+   */
+  returnScrollPosition: () => number | undefined;
   /** Navigates to the Today page, as a new history entry. */
   open: () => void;
   /**
@@ -226,6 +264,13 @@ export interface TodayManager {
   dispose: () => void;
 }
 
+/** Whether this page load was the user reloading the page. */
+function wasPageReloaded(): boolean {
+  if (typeof performance === "undefined") return false;
+  const [entry] = performance.getEntriesByType?.("navigation") ?? [];
+  return (entry as PerformanceNavigationTiming | undefined)?.type === "reload";
+}
+
 export function createTodayManager(options: {
   os: CasualOSManager;
   login: LoginManager;
@@ -233,7 +278,8 @@ export function createTodayManager(options: {
   navigation: NavigationManager;
   discover: Pick<DiscoverManager, "search">;
   bibleData: BibleDataManager;
-  annotations: Pick<AnnotationsManager, "listAllAnnotationsForUser">;
+  /** The limit shared with every other reader of friends' content. */
+  friendReads?: FriendReadLimiter;
   /** UI language used to pick a default translation when nothing is loaded. */
   defaultLanguage: string;
   /** The live UI language, which names the Today page's path. */
@@ -260,8 +306,8 @@ export function createTodayManager(options: {
     navigation,
     discover,
     bibleData,
-    annotations,
     currentReadingState,
+    friendReads = createFriendReadLimiter(),
   } = options;
 
   const fetchReadingHistoryEvents = (
@@ -278,8 +324,6 @@ export function createTodayManager(options: {
         queryUserLastReading(fetchReadingHistoryEvents, userId, range),
     });
 
-  // Reading history and notes are world-readable, so a friend's activity can be
-  // fetched the same way as the user's own.
   const communityMembers = computed(() => {
     const userId = login.userId.value;
     if (!userId) return [];
@@ -287,8 +331,15 @@ export function createTodayManager(options: {
     return [userId, ...friendIds];
   });
 
-  // Notes have no time-range query, so each fetch pages through the member's
-  // whole record. Kept per member so clicking from day to day on the timeline
+  // Each member's notes as last read successfully, this session. A read that
+  // fails falls back to them rather than to none, so a friend whose record
+  // can't be read keeps the notes already shown instead of dropping out of a
+  // refresh, and everyone else's still come in fresh. Not cleared when Today
+  // opens, only when the member list changes.
+  const lastReadNotes = new Map<string, Annotation[]>();
+
+  // Notes have no time-range query, so each fetch reads all of a member's
+  // notes. Kept per member so clicking from day to day on the timeline
   // filters what was already fetched instead of sweeping every record again.
   // Cleared when the member list changes and whenever Today opens (see below),
   // so a note the user just wrote in the reader is there when they come back.
@@ -301,7 +352,35 @@ export function createTodayManager(options: {
     if (cached && Date.now() - cached.fetchedAtMs < NOTES_CACHE_MS) {
       return cached.notes;
     }
-    const notes = annotations.listAllAnnotationsForUser(memberId);
+    // Only a record's owner may sweep it, so a friend's notes are listed by
+    // the marker every note carries (see `friendContentMarkers.ts`). Notes
+    // saved before that marker existed show once the friend's app backfills it.
+    // The user's own record is swept by id rather than through the notes
+    // manager, whose `annotationRecordKey` override would put another record's
+    // notes under the user's name.
+    const listing =
+      memberId === login.userId.peek()
+        ? os.listAllData(memberId)
+        : friendReads.run(
+            (progress) =>
+              os.listAllDataByMarker(
+                memberId,
+                ALL_ANNOTATIONS_MARKER,
+                progress
+              ),
+            // A read still queued once no COMMUNITY card is on screen, or for
+            // someone no longer a friend, would only hold up the reader's own
+            // friend reads. A card, not the Today page: the Today layout
+            // editor's preview shows one with Today closed.
+            () =>
+              communityFeed.isShowing() &&
+              communityMembers.peek().includes(memberId)
+          );
+    const notes = listing.then((result) => {
+      const read = annotationsOf(result.items);
+      lastReadNotes.set(memberId, read);
+      return read;
+    });
     const entry = { notes, fetchedAtMs: Date.now() };
     notesCache.set(memberId, entry);
     // A failure isn't kept, so the next window asks again.
@@ -315,18 +394,31 @@ export function createTodayManager(options: {
 
   const getCommunityFeed = async (
     span: Timespan,
-    { crossedPaths }: { crossedPaths: boolean }
+    { crossedPaths, onProgress }: CommunityFeedOptions
   ): Promise<CommunityFeedItem[]> => {
     const members = communityMembers.peek();
 
-    // One member's unreachable record costs that member's rows, not the feed.
+    // One member's unreachable record costs that member's fresh rows, not the
+    // feed.
     const eventsByReader = new Map<string, ReadingEvent[]>();
     const notesByUser = new Map<string, Annotation[]>();
-    await Promise.all([
+    const build = () =>
+      buildCommunityFeed({ eventsByReader, notesByUser, span, crossedPaths });
+    // Once the feed has failed, members still on their way report nothing:
+    // a partial feed arriving late would replace whatever was shown since.
+    let failed = false;
+    // A member who brought nothing doesn't change the feed, so there's
+    // nothing new to show.
+    const arrived = (count: number) => {
+      if (!failed && onProgress && count > 0) onProgress(build());
+    };
+    const reads = Promise.all([
       ...members.map((memberId) =>
         fetchReadingHistoryEvents(memberId, span.from, span.to)
           .then((events) => {
-            eventsByReader.set(memberId, Array.from(events));
+            const list = Array.from(events);
+            eventsByReader.set(memberId, list);
+            arrived(list.length);
           })
           .catch((error: unknown) => {
             console.warn(
@@ -340,24 +432,46 @@ export function createTodayManager(options: {
         getMemberNotes(memberId)
           .then((notes) => {
             notesByUser.set(memberId, notes);
+            arrived(notes.length);
           })
           .catch((error: unknown) => {
+            // Skipped because Today closed, or they stopped being a friend,
+            // before their turn: not "no notes". The feed that's missing them
+            // fails as a whole, so it's asked for again rather than kept
+            // short.
+            if (error instanceof SkippedFriendRead) throw error;
             console.warn(
               `[TodayManager] Could not read ${memberId}'s notes for the community feed.`,
               error
             );
-            notesByUser.set(memberId, []);
+            const last = lastReadNotes.get(memberId) ?? [];
+            notesByUser.set(memberId, last);
+            arrived(last.length);
           })
       ),
     ]);
+    try {
+      await reads;
+    } catch (error) {
+      failed = true;
+      throw error;
+    }
 
-    return buildCommunityFeed({
-      eventsByReader,
-      notesByUser,
-      span,
-      crossedPaths,
-    });
+    return build();
   };
+
+  const communityFeed = createCommunityFeedSession(getCommunityFeed);
+  // Right away, not when Today next shows the feed: what's kept is drawn
+  // the moment the card appears, before it asks for anything.
+  const disposeFeedOwner = effect(() => {
+    communityFeed.resetFor(login.userId.value);
+  });
+
+  // A reload keeps the entry's saved state, so it would look like coming
+  // Back; it's a fresh visit, though, and starts Today at the top.
+  if (wasPageReloaded()) {
+    navigation.stampCurrentState({ todayScrollPosition: undefined });
+  }
 
   // Latched so Today's cards keep their book names while the reader is between
   // chapters — the live signals blink to null during a translation switch, and
@@ -506,6 +620,13 @@ export function createTodayManager(options: {
     isOpen.value;
     notesCache.clear();
   });
+  // Someone no longer in the feed, or another account's friends, aren't
+  // kept for it.
+  const disposeLastReadNotes = effect(() => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
+    communityMembers.value;
+    lastReadNotes.clear();
+  });
 
   const open = () => {
     const current = navigation.currentUrl.peek();
@@ -534,6 +655,7 @@ export function createTodayManager(options: {
     readingHistory,
     communityMembers,
     getCommunityFeed,
+    communityFeed,
     friendReaders: friends.friends,
     bookNames,
     lastTranslationBooks,
@@ -546,6 +668,25 @@ export function createTodayManager(options: {
     getReadingHistoryEvents: fetchReadingHistoryEvents,
     getTranslationBooks: (translation: string) =>
       bibleData.getTranslationBooks(translation),
+    translationBooks: bibleData.translationBooks,
+    rememberScrollPosition: (top) =>
+      navigation.stampCurrentState({ todayScrollPosition: top }),
+    // Has navigation save Today's place onto its entry the moment anything
+    // leaves it for a new one: a feed row, a search result, the menu, its
+    // close button. Waiting for Today to close would be too late; by then
+    // the current entry is the page it went to.
+    trackScrollPosition: (top) => {
+      const onToday = isTodayPagePath(
+        navigation.currentUrl.peek().pathname,
+        navigation.basePath
+      );
+      navigation.saveScrollPositionOnLeave(
+        "todayScrollPosition",
+        onToday ? top : undefined
+      );
+    },
+    returnScrollPosition: () =>
+      navigation.getCurrentScrollPosition("todayScrollPosition"),
     open,
     close,
     dispose: () => {
@@ -553,6 +694,10 @@ export function createTodayManager(options: {
       disposeTranslationBooks();
       disposeTranslationId();
       disposeNotesCache();
+      disposeLastReadNotes();
+      disposeFeedOwner();
+      navigation.saveScrollPositionOnLeave("todayScrollPosition", undefined);
+      communityFeed.dispose();
     },
   };
 }
@@ -608,28 +753,34 @@ export function openTodayPassage(
 }
 
 /**
- * Opens the passage a note is on, like `openTodayPassage`, and shows the note
- * in Discover: its thread unfolded, and its verse group scrolled to and
- * flashed the way clicking an annotated verse number does in the reader.
+ * Opens the passage a note is on, like `openTodayPassage`, in the note's
+ * translation when it has one, and shows the note in Discover: its thread
+ * unfolded, and its verse group scrolled to and flashed the way clicking an
+ * annotated verse number does in the reader.
  */
 export function openTodayAnnotationThread(
   state: SeedBibleState,
   today: TodayManager,
   annotation: Annotation
 ): void {
-  const { bookId, chapterNumber } = annotation;
+  const { bookId, chapterNumber, translationId } = annotation;
   const verseNumber = annotationVerseNumbers(annotation)[0];
   const tab = openTodayPassage(state, today, {
     bookId,
     chapter: chapterNumber,
     verse: verseNumber,
+    ...(translationId ? { translationId } : {}),
   });
 
   state.annotations.setThreadOpen(
     annotation.data.replyTo ?? annotation.id,
     true
   );
-  if (state.settings.settings.value.discoveredContent.showContent) {
+  // A phone shows Discover only full screen, never beside the text.
+  if (
+    state.settings.settings.value.discoveredContent.showContent &&
+    !state.app.isCompactReader.value
+  ) {
     tab.readingState.discoverContentPanelInline.value = true;
   } else if (state.discover.view.peek() !== "create_annotation") {
     // Switching away from the note editor would throw away what's being

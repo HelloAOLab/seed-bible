@@ -65,7 +65,8 @@ const ACCOUNT_TOOLS: { name: string; description: string }[] = [
   },
   {
     name: "setCustomBrandingLogo",
-    description: "Uploads a logo from a link or a file, or removes it.",
+    description:
+      "Uploads a logo from a link or a file, or removes it: the branding’s default logo, or one theme’s own.",
   },
   {
     name: "setCustomBrandingIcon",
@@ -87,6 +88,19 @@ const ACCOUNT_TOOLS: { name: string; description: string }[] = [
   {
     name: "deleteCustomBrandingTheme",
     description: "Deletes a theme.",
+  },
+  {
+    name: "getCustomBrandingDomain",
+    description:
+      "Shows a branding’s own domain, whether it’s live, and the DNS records to add.",
+  },
+  {
+    name: "setCustomBrandingDomain",
+    description: "Gives a branding its own domain, changes it, or removes it.",
+  },
+  {
+    name: "checkCustomBrandingDomain",
+    description: "Checks a branding’s domain for its DNS records now.",
   },
 ];
 

@@ -153,3 +153,29 @@ describe("PointerCache", () => {
     await expect(dev).resolves.toBe("d");
   });
 });
+
+describe("PointerCache size limit", () => {
+  it("drops the least recently stored key once it holds more than the limit", async () => {
+    const reads: string[] = [];
+    const cache = new PointerCache<string>(
+      async (key) => {
+        reads.push(key);
+        return `value-${key}`;
+      },
+      60_000,
+      () => {},
+      () => 0,
+      5_000,
+      2
+    );
+
+    await cache.get("a");
+    await cache.get("b");
+    await cache.get("c");
+    await cache.get("b");
+    await cache.get("a");
+
+    // "a" was dropped when "c" arrived, so it had to be read again; "b" wasn't.
+    expect(reads).toEqual(["a", "b", "c", "a"]);
+  });
+});

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   createBookmarksManager,
   MAX_BOOKMARKS,
@@ -203,6 +204,7 @@ describe("BookmarksManager", () => {
         adoptLocalRows: fail,
         discardLocalRows: fail,
         clearSynced: fail,
+        requeue: fail,
       };
     };
 

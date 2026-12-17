@@ -1,6 +1,3 @@
-// @vitest-environment node
-//
-// Runs a real HTTP server, so it needs Node's environment rather than jsdom.
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
