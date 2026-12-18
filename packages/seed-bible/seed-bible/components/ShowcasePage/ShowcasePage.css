@@ -105,8 +105,11 @@
   max-width: 36rem;
 }
 
+/* The band spans the page, but its padding keeps the content in the same
+   64rem column as the other sections. */
 .sb-showcase-section-dark {
   max-width: none;
+  padding-inline: max(1.5rem, calc((100% - 64rem) / 2));
   background: var(--sb-primary-color);
   color: var(--sb-primary-font-color);
 }
