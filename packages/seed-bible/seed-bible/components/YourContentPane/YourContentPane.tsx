@@ -27,6 +27,7 @@ import {
   CONTENT_FILTERS,
   highlightKey,
   type ContentFilter,
+  type ContentList,
 } from "../../managers/YourContentManager";
 import { openDeleteAnnotationConfirm } from "../Discover/AnnotationsSection";
 import { PlaylistRow } from "../Discover/PlaylistRow";
@@ -77,10 +78,26 @@ import {
   publishedExtensionText,
 } from "./PublishedExtensions";
 import { CustomizationCard } from "../CustomizationEditPane/CustomizationCard";
+import { EmptyState } from "../EmptyState/EmptyState";
+import "../visuallyHidden.inline.css";
 import "./YourContentPane.css";
 import { Button } from "../Button/Button";
 
 export const YOUR_CONTENT_PANE_ID = "your-content-pane";
+
+/**
+ * Sections whose content is stored only on an account, so a signed-out user
+ * has none of it. Annotations, highlights and bookmarks aren't here: those are
+ * kept on the device until there is an account to add them to.
+ */
+const ACCOUNT_ONLY_SECTIONS: ReadonlySet<ContentFilter> = new Set([
+  "saves",
+  "playlists",
+  "reading-plans",
+  "branding",
+  "images",
+  "extensions",
+]);
 
 export interface YourContentScreenProps {
   state: SeedBibleState;
@@ -695,6 +712,123 @@ function readingPlanStatusLabel(
   });
 }
 
+function SignInButton(props: { state: SeedBibleState }) {
+  const { t } = useI18n();
+  const signIn = async () => {
+    try {
+      await props.state.login.login();
+    } catch (error) {
+      console.error("Sign-in failed:", error);
+    }
+  };
+  return (
+    <Button
+      variant="primary"
+      shape="pill"
+      className="sb-content-sign-in"
+      onClick={() => void signIn()}
+    >
+      {t("log-in", { defaultValue: "Log in" })}
+    </Button>
+  );
+}
+
+/** Why the list is only what this device holds. */
+type DeviceContentReason = "signed-out" | "offline" | "unreachable";
+
+/**
+ * Loads the notes and highlights again, with a spinner while it runs: the
+ * reload is quiet, so without one a press would show nothing until it
+ * finished.
+ */
+function RetryLoadButton(props: { state: SeedBibleState; className: string }) {
+  const { t } = useI18n();
+  const retrying = useSignal(false);
+  const retry = () => {
+    retrying.value = true;
+    void props.state.yourContent.load({ force: true }).finally(() => {
+      retrying.value = false;
+    });
+  };
+  return (
+    <Button
+      shape="pill"
+      className={props.className}
+      loading={retrying.value}
+      onClick={retry}
+    >
+      {t("try-again", { defaultValue: "Try again" })}
+    </Button>
+  );
+}
+
+/**
+ * Says the list is only what this device holds: for a signed-out reader,
+ * with a way to sign in; for a signed-in one who is offline, with no action,
+ * since the list reloads by itself once the connection comes back; and for
+ * a signed-in one who is online but whose account couldn't be read, with a
+ * way to try again.
+ */
+function DeviceContentCard(props: {
+  state: SeedBibleState;
+  reason: DeviceContentReason;
+}) {
+  const { t } = useI18n();
+  const { reason } = props;
+  return (
+    <section
+      className="sb-content-device-card"
+      aria-label={t("your-content-device-card-label", {
+        defaultValue: "Where this content is saved",
+      })}
+    >
+      <span className="sb-content-device-card-icon" aria-hidden="true">
+        <MaterialIcon>
+          {reason === "signed-out"
+            ? "devices"
+            : reason === "offline"
+              ? "cloud_off"
+              : "sync_problem"}
+        </MaterialIcon>
+      </span>
+      <div className="sb-content-device-card-text">
+        <p className="sb-content-device-card-title">
+          {reason === "signed-out"
+            ? t("your-content-device-only-title", {
+                defaultValue: "Saved on this device only",
+              })
+            : t("your-content-device-only-offline-title", {
+                defaultValue: "Showing content saved on this device",
+              })}
+        </p>
+        <p className="sb-content-device-card-message">
+          {reason === "signed-out"
+            ? t("your-content-device-only", {
+                defaultValue:
+                  "Sign in to back up your notes, highlights and bookmarks, and to use saves, playlists and reading plans.",
+              })
+            : reason === "offline"
+              ? t("your-content-device-only-offline", {
+                  defaultValue:
+                    "Connect to the internet to see everything in your account.",
+                })
+              : t("your-content-device-only-unreachable", {
+                  defaultValue:
+                    "Your account couldn't be reached, so some of your content may be missing.",
+                })}
+        </p>
+      </div>
+      {reason === "signed-out" ? <SignInButton state={props.state} /> : null}
+      {reason === "unreachable" ? (
+        <RetryLoadButton
+          state={props.state}
+          className="sb-content-device-retry"
+        />
+      ) : null}
+    </section>
+  );
+}
+
 /* ------------------------------------------------------------------ screen */
 
 /**
@@ -772,6 +906,7 @@ export function YourContentPane(props: YourContentScreenProps) {
 
   const filter = yourContent.filter.value;
   const status = yourContent.status.value;
+  const source = yourContent.source.value;
   const rawQuery = yourContent.query.value;
 
   const needle = useComputed(() =>
@@ -916,6 +1051,21 @@ export function YourContentPane(props: YourContentScreenProps) {
     bookmarksLoad.value === "failed" &&
     sectionCounts.bookmarks === 0;
 
+  // A signed-out user on a section that needs an account gets the sign-in
+  // prompt in place of that section's empty message.
+  const needsAccount = !userId && ACCOUNT_ONLY_SECTIONS.has(filter);
+  // A signed-out list is always only this device's, so it says so wherever
+  // it shows one; a signed-in list only once the account couldn't be reached.
+  // Either way only once a list has loaded: beside a load error, the card
+  // would describe content the screen just said it couldn't read.
+  const showDeviceCard =
+    status === "ready" && (userId ? source !== "account" : !needsAccount);
+  const deviceReason: DeviceContentReason = !userId
+    ? "signed-out"
+    : source === "device-unreachable"
+      ? "unreachable"
+      : "offline";
+
   // Published extensions are waited on under "all" too, but only while
   // nothing else has turned up: otherwise someone whose only content is
   // extensions would be told they have nothing until the list arrives. A
@@ -931,13 +1081,26 @@ export function YourContentPane(props: YourContentScreenProps) {
         Object.values(sectionCounts).every((count) => count === 0)));
   const extensionsFailed = extensionsShown && extensionsStatus === "error";
 
+  // A list that couldn't be read while the other could is reported under
+  // "all" and its own section, or its empty section would read as none.
+  const failedLists = yourContent.failedLists.value;
+  const listFailed = (list: ContentList) =>
+    status === "ready" &&
+    failedLists.has(list) &&
+    (filter === "all" || filter === list);
+  const annotationsFailed = listFailed("annotations");
+  const highlightsFailed = listFailed("highlights");
+
   const nothingToShow =
     status === "ready" &&
     !stillSearching &&
     !bookmarksPending &&
     !bookmarksFailed &&
+    !needsAccount &&
     !extensionsPending &&
     !extensionsFailed &&
+    !annotationsFailed &&
+    !highlightsFailed &&
     (filter === "all"
       ? Object.values(sectionCounts).every((count) => count === 0)
       : sectionCounts[filter] === 0);
@@ -946,6 +1109,21 @@ export function YourContentPane(props: YourContentScreenProps) {
     if (needle.length > 0) {
       return t("your-content-no-matches", {
         defaultValue: "Nothing matches that search.",
+      });
+    }
+    // The account wasn't read, so "you make will show up here" would tell
+    // someone with content in it that they have none. `source` describes only
+    // the notes and highlights; the other sections have their own stores,
+    // which can't have read the account either while offline, but may have
+    // when only the notes and highlights failed.
+    const fromSource =
+      filter === "all" || filter === "annotations" || filter === "highlights";
+    const accountNotRead = fromSource
+      ? source !== "account"
+      : source === "device";
+    if (userId && accountNotRead) {
+      return t("your-content-empty-account-not-on-device", {
+        defaultValue: "Nothing from your account is saved on this device yet.",
       });
     }
     switch (filter) {
@@ -989,12 +1167,85 @@ export function YourContentPane(props: YourContentScreenProps) {
             "Extensions you publish to your account will show up here.",
         });
       case "all":
-        return t("your-content-empty", {
-          defaultValue:
-            "Notes, highlights, bookmarks, saves, playlists and reading plans you make will show up here.",
-        });
+        return userId
+          ? t("your-content-empty", {
+              defaultValue:
+                "Notes, highlights, bookmarks, saves, playlists and reading plans you make will show up here.",
+            })
+          : t("your-content-empty-signed-out", {
+              defaultValue:
+                "Notes, highlights and bookmarks you make will show up here.",
+            });
     }
   };
+
+  const needsAccountMessage = (): { title: string; hint: string } => {
+    switch (filter) {
+      case "saves":
+      default:
+        return {
+          title: t("your-content-needs-account-saves", {
+            defaultValue: "Saves need an account",
+          }),
+          hint: t("your-content-sign-in-saves", {
+            defaultValue:
+              "Sign in to save passages and find them again on any device.",
+          }),
+        };
+      case "playlists":
+        return {
+          title: t("your-content-needs-account-playlists", {
+            defaultValue: "Playlists need an account",
+          }),
+          hint: t("your-content-sign-in-playlists", {
+            defaultValue:
+              "Sign in to create playlists and play them on any device.",
+          }),
+        };
+      case "reading-plans":
+        return {
+          title: t("your-content-needs-account-reading-plans", {
+            defaultValue: "Reading plans need an account",
+          }),
+          hint: t("your-content-sign-in-reading-plans", {
+            defaultValue:
+              "Sign in to create reading plans and follow them on any device.",
+          }),
+        };
+      case "branding":
+        return {
+          title: t("your-content-needs-account-branding", {
+            defaultValue: "Custom branding needs an account",
+          }),
+          hint: t("your-content-sign-in-branding", {
+            defaultValue:
+              "Sign in to create custom branding for your playlists and reading plans.",
+          }),
+        };
+      case "images":
+        return {
+          title: t("your-content-needs-account-images", {
+            defaultValue: "Images need an account",
+          }),
+          hint: t("your-content-sign-in-images", {
+            defaultValue:
+              "Sign in to upload covers for your playlists and reading plans.",
+          }),
+        };
+      case "extensions":
+        return {
+          title: t("your-content-needs-account-extensions", {
+            defaultValue: "Published extensions need an account",
+          }),
+          hint: t("your-content-sign-in-extensions", {
+            defaultValue:
+              "Sign in to see and manage the extensions you've published.",
+          }),
+        };
+    }
+  };
+
+  const needsAccountCopy = needsAccount ? needsAccountMessage() : null;
 
   return (
     <div className="sb-content-screen">
@@ -1096,7 +1347,14 @@ export function YourContentPane(props: YourContentScreenProps) {
               yourContent.filter.value = value as ContentFilter;
             }}
           >
-            {CONTENT_FILTERS.map((value) => (
+            {CONTENT_FILTERS.filter(
+              // The selected section stays listed even when locked (it was
+              // picked before signing out), or the dropdown would show blank.
+              (value) =>
+                !!userId ||
+                !ACCOUNT_ONLY_SECTIONS.has(value) ||
+                value === filter
+            ).map((value) => (
               <option key={value} value={value}>
                 {filterLabel(value)}
               </option>
@@ -1167,8 +1425,47 @@ export function YourContentPane(props: YourContentScreenProps) {
           </div>
         ) : null}
 
+        {annotationsFailed ? (
+          <div className="sb-content-status sb-content-annotations-failed">
+            <p>
+              {t("your-content-annotations-load-failed", {
+                defaultValue:
+                  "Couldn't load your annotations. Please try again.",
+              })}
+            </p>
+            <RetryLoadButton state={state} className="sb-content-retry" />
+          </div>
+        ) : null}
+
+        {highlightsFailed ? (
+          <div className="sb-content-status sb-content-highlights-failed">
+            <p>
+              {t("your-content-highlights-load-failed", {
+                defaultValue:
+                  "Couldn't load your highlights. Please try again.",
+              })}
+            </p>
+            <RetryLoadButton state={state} className="sb-content-retry" />
+          </div>
+        ) : null}
+
+        {showDeviceCard ? (
+          <DeviceContentCard state={state} reason={deviceReason} />
+        ) : null}
+
         {nothingToShow ? (
           <p className="sb-content-status">{emptyMessage()}</p>
+        ) : null}
+
+        {needsAccountCopy ? (
+          <EmptyState
+            size="panel"
+            className="sb-content-needs-account"
+            title={needsAccountCopy.title}
+            action={<SignInButton state={state} />}
+          >
+            {needsAccountCopy.hint}
+          </EmptyState>
         ) : null}
 
         {showing("annotations") && visibleAnnotations.length > 0 ? (

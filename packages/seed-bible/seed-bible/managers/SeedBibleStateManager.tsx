@@ -1401,6 +1401,7 @@ export function createSeedBibleState(
     annotations,
     highlights,
     bibleData: data,
+    login,
   });
   const friendContent = createFriendContentManager({
     os,
