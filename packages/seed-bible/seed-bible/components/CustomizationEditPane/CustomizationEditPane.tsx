@@ -101,6 +101,8 @@ import {
   CustomizationDomainView,
   canSetUpCustomDomain,
 } from "./CustomizationDomainView";
+import { CustomizationGettingStartedView } from "./CustomizationGettingStartedView";
+import { WelcomeKitDialog } from "../GettingStarted/WelcomeKitDialog";
 import { CustomizationAnalyticsView } from "./CustomizationAnalyticsView";
 import { CustomizationAboutFields } from "./CustomizationAboutFields";
 import { TodayLayoutEditor, todayLayoutSummary } from "./TodayLayoutEditor";
@@ -375,6 +377,7 @@ const SECTION_LIST: {
   section: Exclude<CustomizationEditorSection, "theme">;
   icon: string;
 }[] = [
+  { section: "start", icon: "flag" },
   { section: "general", icon: "tune" },
   { section: "themes", icon: "palette" },
   { section: "icons", icon: "category" },
@@ -391,9 +394,16 @@ function sectionsFor(
   state: SeedBibleState,
   record: SeedBibleCustomization
 ): typeof SECTION_LIST {
-  return SECTION_LIST.filter(
-    (item) => item.section !== "domain" || canSetUpCustomDomain(state, record)
-  );
+  return SECTION_LIST.filter((item) => {
+    switch (item.section) {
+      case "domain":
+        return canSetUpCustomDomain(state, record);
+      case "start":
+        return !state.gettingStarted.isHidden(record.id);
+      default:
+        return true;
+    }
+  });
 }
 
 function sectionLabel(
@@ -401,6 +411,8 @@ function sectionLabel(
   section: Exclude<CustomizationEditorSection, "theme">
 ): string {
   switch (section) {
+    case "start":
+      return t("getting-started", { defaultValue: "Getting started" });
     case "general":
       return t("customization-general", { defaultValue: "General" });
     case "themes":
@@ -822,9 +834,20 @@ export function CustomizationEditPane(props: { state: SeedBibleState }) {
     return <CustomizationNotFound />;
   }
 
+  const welcomeKit = state.gettingStarted.welcomeKitFor.value === record.id && (
+    <WelcomeKitDialog
+      state={state}
+      record={record}
+      onGoToBible={() =>
+        whenEditsSettled(state, () => closeCustomizationEditor(state))
+      }
+    />
+  );
+
   if (state.app.isMobile.value) {
     return (
       <>
+        {welcomeKit}
         <SaveConflictBanner state={state} />
         {section === null ? (
           <CustomizationSectionList state={state} customization={record} />
@@ -862,6 +885,7 @@ export function CustomizationEditPane(props: { state: SeedBibleState }) {
         </>
       }
     >
+      {welcomeKit}
       <SaveConflictBanner state={state} />
       <h2 className="sb-cz-editor-heading" dir="auto">
         {section === "theme"
@@ -907,6 +931,8 @@ function CustomizationSectionView(props: {
 }) {
   const { state } = props;
   switch (props.section) {
+    case "start":
+      return <CustomizationGettingStartedView state={state} />;
     case "general":
       return <CustomizationGeneralView state={state} />;
     case "themes":
@@ -955,6 +981,9 @@ function CustomizationSectionList(props: {
   }
 
   const hints: Record<(typeof SECTION_LIST)[number]["section"], string> = {
+    start: t("getting-started-row-hint", {
+      defaultValue: "Your welcome kit and next steps",
+    }),
     general: getDefaultTranslationLabel(
       t,
       record,

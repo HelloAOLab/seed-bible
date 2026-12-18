@@ -17,7 +17,8 @@ type ClaimStep = "email" | "code";
  * and its "Make it yours" claim. Opens by itself on a sample's claim link
  * (`&claim=1`). Claiming signs the person in through the import worker,
  * which sends the code itself so it knows the address is at the sample's
- * domain, then opens the editor on what is now their branding.
+ * domain, then opens the editor on what is now their branding, with the
+ * welcome kit over it.
  */
 export function SampleClaim({
   state,
@@ -181,6 +182,8 @@ function SampleClaimDialog({
       ]);
       onClose();
       state.openCustomizationEditor(claimed.brandingId);
+      state.showCustomizationEditorSection("start");
+      state.gettingStarted.openWelcomeKit(claimed.brandingId);
     } catch (err) {
       console.error("Failed to claim a sample.", err);
       error.value = messageOf(err);
