@@ -22,6 +22,7 @@ import {
   type AppIcons,
 } from "../packages/seed-bible/seed-bible/app/brandingIcons";
 import type { ServerResponse } from "node:http";
+import { escapeHtml } from "./escapeHtml";
 import { PointerCache } from "./pointerCache";
 
 /** On-demand TLS `ask` endpoint for the reverse proxy in front of this server. */
@@ -595,13 +596,6 @@ export function siteAppConfig(
     ? { customDomainTarget: target }
     : {};
 }
-
-const escapeHtml = (value: string): string =>
-  value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 
 /**
  * The page a host gets when it isn't a site this server serves: a domain

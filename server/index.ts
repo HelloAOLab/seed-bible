@@ -50,7 +50,13 @@ import { pipeline, Readable } from "node:stream";
 import { pipeline as streamPipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { createGzip } from "node:zlib";
-import { createStore, type ArtifactStore, type BranchPointer } from "./store";
+import {
+  BuildNotFoundError,
+  createStore,
+  type ArtifactStore,
+  type BranchPointer,
+} from "./store";
+import { escapeHtml } from "./escapeHtml";
 import { BuildCache } from "./buildCache";
 import { startBuildWorker, type RenderFn } from "./buildWorker";
 import Bowser from "bowser";
@@ -1074,7 +1080,7 @@ async function dispatch(
         req,
         res,
         404,
-        `<!doctype html><meta charset=utf-8><h1>404</h1><p>No deployment for branch <code>${route.branch}</code>.</p>`
+        `<!doctype html><meta charset=utf-8><h1>404</h1><p>No deployment for branch <code>${escapeHtml(route.branch)}</code>.</p>`
       );
       return;
     }
@@ -1187,6 +1193,16 @@ async function dispatch(
       "cache-control": "public, max-age=0, must-revalidate",
     });
   } catch (err) {
+    if (err instanceof BuildNotFoundError && route.patternVersion) {
+      const branchHref = `/b/${encodeURIComponent(route.branch)}`;
+      sendHtml(
+        req,
+        res,
+        404,
+        `<!doctype html><meta charset=utf-8><h1>404</h1><p>No build <code>${escapeHtml(route.patternVersion)}</code> for branch <code>${escapeHtml(route.branch)}</code>.</p><p><a href="${escapeHtml(branchHref)}">Open the latest build</a></p>`
+      );
+      return;
+    }
     console.error(`Render failed for ${route.branch} (${url}):`, err);
     // Swallowed here so the client still gets a page; record it on the span so
     // it is not swallowed from the trace too.

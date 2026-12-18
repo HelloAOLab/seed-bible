@@ -15,6 +15,17 @@ import { readFile, mkdir, writeFile, access } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 
+/**
+ * A build that isn't in the store. The `/b/<branch>/<buildId>` segment is
+ * whatever the visitor typed, so this is a bad link, not a server fault.
+ */
+export class BuildNotFoundError extends Error {
+  constructor(branch: string, buildId: string) {
+    super(`Missing HTML for ${branch}@${buildId}`);
+    this.name = "BuildNotFoundError";
+  }
+}
+
 export interface BranchPointer {
   buildId: string;
   deployedAt?: string;
@@ -100,7 +111,14 @@ class LocalStore implements ArtifactStore {
 
   async fetchHtml(branch: string, buildId: string): Promise<string> {
     const base = path.join(this.dir, "branches", branch, buildId);
-    return readFile(path.join(base, "index.html"), "utf8");
+    try {
+      return await readFile(path.join(base, "index.html"), "utf8");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+        throw new BuildNotFoundError(branch, buildId);
+      }
+      throw err;
+    }
   }
 
   async fetchArtifacts(
@@ -183,9 +201,7 @@ export class S3Store implements ArtifactStore {
     const buf = await this.getObject(
       `branches/${branch}/${buildId}/index.html`
     );
-    if (!buf) {
-      throw new Error(`Missing HTML for ${branch}@${buildId}`);
-    }
+    if (!buf) throw new BuildNotFoundError(branch, buildId);
     return buf.toString("utf8");
   }
 
