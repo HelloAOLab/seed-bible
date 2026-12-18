@@ -51,6 +51,7 @@ import {
   ReadingPlansPaneTitle,
 } from "../components/ReadingPlansPane/ReadingPlansPane";
 import {
+  brandingOfPlaylistPlayingIn,
   groupVersesIntoPlaylistItems,
   type PlaylistItemData,
   type PlaylistManager,
@@ -762,10 +763,6 @@ function PreviousItemIcon() {
   return <MaterialIcon>skip_previous</MaterialIcon>;
 }
 
-function CopyVerseIcon() {
-  return <MaterialIcon>content_copy</MaterialIcon>;
-}
-
 function ShareIcon() {
   return (
     <CustomizableIcon id="share">
@@ -969,8 +966,10 @@ function getDefaultQuickToolbarTools(
             !playlistStepsBeside(context)
         ),
       onSelect: (context) => {
-        const { url, embed } = getReaderShareLink(context.readingState);
-        openShareModal(context, url, undefined, { embed });
+        const { url, embed, copyTitle } = getReaderShareLink(
+          context.readingState
+        );
+        openShareModal(context, url, undefined, { embed, copyTitle });
       },
     },
   ];
@@ -1440,26 +1439,6 @@ function getDefaultVerseToolbarTools(): ManagedBibleVerseToolbarTool[] {
       },
     },
     {
-      id: "copy-verse",
-      priority: 200,
-      showInEmbedded: true,
-      title: { key: "copy-verse", defaultValue: "Copy" },
-      icon: CopyVerseIcon,
-      isVisible: (context) =>
-        context.readingState.selectedVerses.value.length > 0,
-      onSelect: async (context) => {
-        if (context.readingState.selectedVerses.value.length === 0) return;
-        const verseTexts = formatSelectedVerses(context.readingState);
-        try {
-          await navigator.clipboard.writeText(verseTexts);
-          context.toast(i18n.t("copied", { defaultValue: "Copied" }));
-        } catch (err) {
-          console.error("Failed to copy verse:", err);
-          throw err;
-        }
-      },
-    },
-    {
       id: "share-verse",
       priority: 300,
       showInEmbedded: true,
@@ -1468,11 +1447,19 @@ function getDefaultVerseToolbarTools(): ManagedBibleVerseToolbarTool[] {
       isVisible: (context) =>
         context.readingState.selectedVerses.value.length > 0,
       onSelect: (context) => {
-        if (context.readingState.selectedVerses.value.length === 0) return;
+        const count = context.readingState.selectedVerses.value.length;
+        if (count === 0) return;
         openShareModal(
           context,
           getShareUrl(context.readingState),
-          formatSelectedVerses(context.readingState)
+          formatSelectedVerses(context.readingState),
+          {
+            copyTitle: i18n.t("share-copy-verse", {
+              count,
+              defaultValue_one: "Copy verse",
+              defaultValue_other: "Copy verses",
+            }),
+          }
         );
       },
     },
@@ -1585,6 +1572,11 @@ function playlistStepsBeside(context: QuickToolContext): boolean {
 export interface ShareEmbed {
   url: URL;
   kind: "passage" | "playlist";
+  /**
+   * The Custom Branding the embed opens in, when it's the content's own (a
+   * playlist's) rather than the one the viewer is in.
+   */
+  customizationLocator?: string | null;
 }
 
 /**
@@ -1594,16 +1586,24 @@ export interface ShareEmbed {
  * then it's that address, so the link opens the playlist at that step.
  * Embed puts the playlist's own page on a website instead, without the step,
  * so its visitors start at the beginning. Any other address an extension
- * owns has nothing to embed.
+ * owns has nothing to embed. Copy names it only as a link, because any
+ * extension can own the address.
  */
 export function getReaderShareLink(readingState: BibleReadingState): {
   url: URL;
   embed: ShareEmbed | null;
+  copyTitle: string;
 } {
   const pathOverride = readingState.getUrlPathOverride();
   if (!pathOverride) {
     const url = getShareUrl(readingState);
-    return { url, embed: { url, kind: "passage" } };
+    return {
+      url,
+      embed: { url, kind: "passage" },
+      copyTitle: i18n.t("share-copy-chapter-link", {
+        defaultValue: "Copy chapter link",
+      }),
+    };
   }
   const { basePath } = readInjectedConfig();
   const toUrl = (path: string) =>
@@ -1622,8 +1622,13 @@ export function getReaderShareLink(readingState: BibleReadingState): {
             })
           ),
           kind: "playlist",
+          customizationLocator: brandingOfPlaylistPlayingIn(
+            readingState,
+            playlistPage.locator
+          ),
         }
       : null,
+    copyTitle: i18n.t("share-copy-link", { defaultValue: "Copy link" }),
   };
 }
 
@@ -1692,13 +1697,19 @@ type ShareSheetContext = {
   customizationLocator?: { readonly value: string | null };
 };
 
+function buildCopyText(shareText: string, url: string) {
+  return `${shareText}\n\n${url}`;
+}
+
 /**
  * Opens the unified share sheet for a reading surface. Shared by the verse
  * toolbar's "Share" tool, the reader toolbar's "Share" tool, the mobile
  * quick-toolbar "Share" tool, and the tabs-screen Share control so every
  * surface opens the exact same modal. `shareText` is only passed by the verse
- * flow (the selected verses' text) for the native share sheet; the reader
- * flow shares a link only. The session comes from `context.sharedSession` —
+ * flow (the selected verses' text, read when the sheet opens because the
+ * toolbar clears the selection right after): Copy puts it ahead of the link and
+ * the native share sheet sends it along. The reader flow shares a link only.
+ * The session comes from `context.sharedSession` —
  * the tool's own reading surface — never from global app state, so a
  * background surface can't be shared by mistake.
  */
@@ -1708,9 +1719,10 @@ export function openShareModal(
   shareText?: string,
   /**
    * What Embed offers, when it isn't `shareUrl` as a passage; null leaves
-   * Embed out, for a link with nothing to embed.
+   * Embed out, for a link with nothing to embed. `copyTitle` names what Copy
+   * puts on the clipboard.
    */
-  options: { embed?: ShareEmbed | null } = {}
+  options: { embed?: ShareEmbed | null; copyTitle?: string } = {}
 ) {
   const modals = context.modals;
   const app = context.app;
@@ -1730,11 +1742,29 @@ export function openShareModal(
         session={context.sharedSession ?? null}
         shareUrl={embed?.url}
         embedsPlaylist={embed?.kind === "playlist"}
+        copyTitle={options.copyTitle}
         themes={context.embedThemes}
-        customizationLocator={context.customizationLocator}
+        customizationLocator={
+          embed?.customizationLocator !== undefined
+            ? { value: embed.customizationLocator }
+            : context.customizationLocator
+        }
         onClose={() => modals.closeModal(modalId)}
-        onShareLink={() => {
-          navigator.clipboard.writeText(shareUrl.toString());
+        onShareLink={async () => {
+          const url = shareUrl.toString();
+          try {
+            await navigator.clipboard.writeText(
+              shareText ? buildCopyText(shareText, url) : url
+            );
+          } catch (error) {
+            console.error("Failed to copy from the share sheet:", error);
+            context.toast?.(
+              i18n.t("copy-failed", {
+                defaultValue: "Couldn't copy to your clipboard.",
+              })
+            );
+            return;
+          }
           context.toast?.(i18n.t("copied", { defaultValue: "Copied" }));
           modals.closeModal(modalId);
         }}

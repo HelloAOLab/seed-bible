@@ -35,6 +35,8 @@ export function PlaylistRow(props: {
   playlists: PlaylistManager;
   modals: ModalManager;
   app: AppState;
+  /** Theme presets its share window's Embed offers besides System. */
+  embedThemes: { readonly value: readonly EmbedThemeChoice[] } | undefined;
   /**
    * Play and Edit each replace what is on screen — playback takes over, and
    * editing opens the Discover pane beside the reader. A caller showing this
@@ -106,7 +108,13 @@ export function PlaylistRow(props: {
         <ContextMenuItem
           onClick={(e) => {
             e.stopPropagation();
-            openPlaylistShareModal({ playlist, playlists, modals, app });
+            openPlaylistShareModal({
+              playlist,
+              playlists,
+              modals,
+              app,
+              embedThemes: props.embedThemes,
+            });
           }}
         >
           <MaterialIcon className="sb-context-menu-item-icon">
@@ -197,7 +205,7 @@ export function openPlaylistShareModal(options: {
   modals: ModalManager;
   app: AppState;
   /** Theme presets its Embed offers besides System. */
-  embedThemes?: { readonly value: readonly EmbedThemeChoice[] };
+  embedThemes: { readonly value: readonly EmbedThemeChoice[] } | undefined;
 }) {
   const { playlist, playlists, modals, app } = options;
   const url = playlists.getPlaylistShareUrl(playlist);
@@ -211,6 +219,9 @@ export function openPlaylistShareModal(options: {
       playlist.title ??
       i18n.t("untitled-playlist", { defaultValue: "Untitled playlist" }),
     kind: "playlist",
+    copyTitle: i18n.t("share-copy-playlist-link", {
+      defaultValue: "Copy playlist link",
+    }),
     copiedMessage: i18n.t("playlist-url-copied", {
       defaultValue: "Playlist URL copied to clipboard",
     }),

@@ -5,6 +5,12 @@
   justify-content: center;
 }
 
+/* Never tall enough to scroll, so balance the reserved scrollbar space with
+   the same on the other side to keep the content truly centred. */
+.sb-section-page.sb-admin-page-centered {
+  scrollbar-gutter: stable both-edges;
+}
+
 .sb-admin-page-main {
   align-items: flex-start;
   gap: 1.25rem;

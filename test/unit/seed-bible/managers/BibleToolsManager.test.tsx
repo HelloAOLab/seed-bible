@@ -1,4 +1,5 @@
 import { signal, type ReadonlySignal } from "@preact/signals";
+import i18next from "i18next";
 
 vi.mock("@packages/seed-bible/seed-bible/components/icons", () => ({
   MaterialIcon: () => null,
@@ -11,6 +12,7 @@ import {
   createBibleToolsManager,
   getReaderShareLink,
   getShareUrl,
+  openShareModal,
   readingPlanDayPlaylist,
   type BibleToolContext,
   type QuickToolContext,
@@ -341,15 +343,39 @@ describe("getShareUrl", () => {
 });
 
 describe("getReaderShareLink", () => {
+  beforeAll(async () => {
+    await i18next.init({ lng: "en", fallbackLng: "en", resources: {} });
+  });
+
   beforeEach(() => {
     jsdom.reconfigure({ url: "https://example.test/en/NIV/genesis/1" });
   });
 
-  /** A reader whose address an extension (a playing playlist) may own. */
-  const readerShowing = (pathOverride: string | null) =>
+  /**
+   * A reader whose address an extension (a playing playlist) may own, playing
+   * `playing` when given.
+   */
+  const readerShowing = (
+    pathOverride: string | null,
+    playing?: {
+      id: string;
+      recordName: string;
+      customizationLocator?: string;
+    }
+  ) =>
     createShareUrlReadingState({
       getUrlPathOverride: () => pathOverride,
-    } as Partial<BibleReadingState>) as any;
+      enabledExtensions: signal(
+        playing
+          ? [
+              {
+                id: "playlist",
+                instance: { playingState: { playlists: signal([playing]) } },
+              },
+            ]
+          : []
+      ),
+    } as unknown as Partial<BibleReadingState>) as any;
 
   it("shares the passage, which can be embedded, when the reader shows one", () => {
     const link = getReaderShareLink(readerShowing(null));
@@ -359,6 +385,7 @@ describe("getReaderShareLink", () => {
     expect(link.embed?.url.toString()).toBe(
       "https://example.test/en/NIV/genesis/1"
     );
+    expect(link.copyTitle).toBe("Copy chapter link");
   });
 
   it("shares the playlist step the reader is on, and embeds the playlist's page without it", () => {
@@ -373,6 +400,39 @@ describe("getReaderShareLink", () => {
     expect(link.embed?.url.toString()).toBe(
       "https://example.test/en/playlist/user-1.playlist-9/psalms"
     );
+    // Any extension can own the reader's address, so it isn't named further.
+    expect(link.copyTitle).toBe("Copy link");
+  });
+
+  // The reader's address carries no branding, so it comes from the playlist,
+  // as the playlist's own share link has it.
+  it("embeds a playing playlist in its own Custom Branding", () => {
+    const link = getReaderShareLink(
+      readerShowing("/en/playlist/user-1.playlist-9/psalms/2", {
+        id: "playlist-9",
+        recordName: "user-1",
+        customizationLocator: "brand.custom-1",
+      })
+    );
+
+    expect(link.embed?.customizationLocator).toBe("brand.custom-1");
+  });
+
+  it("embeds a playing playlist with no Custom Branding in none, not the viewer's", () => {
+    const link = getReaderShareLink(
+      readerShowing("/en/playlist/user-1.playlist-9/psalms/2", {
+        id: "playlist-9",
+        recordName: "user-1",
+      })
+    );
+
+    expect(link.embed?.customizationLocator).toBeNull();
+  });
+
+  it("embeds a passage in the viewer's Custom Branding", () => {
+    const link = getReaderShareLink(readerShowing(null));
+
+    expect(link.embed?.customizationLocator).toBeUndefined();
   });
 
   it("embeds a playlist with no title slug at its page", () => {
@@ -779,7 +839,7 @@ describe("createBibleToolsManager", () => {
     );
   });
 
-  describe("copy-verse / share-verse formatting", () => {
+  describe("share-verse sheet", () => {
     function createVerseContext(
       overrides?: Partial<BibleReadingState>
     ): BibleToolContext {
@@ -822,6 +882,10 @@ describe("createBibleToolsManager", () => {
       };
     }
 
+    beforeAll(async () => {
+      await i18next.init({ lng: "en", fallbackLng: "en", resources: {} });
+    });
+
     beforeEach(() => {
       (window.navigator as any).clipboard = {
         writeText: vi.fn().mockResolvedValue(undefined),
@@ -829,40 +893,111 @@ describe("createBibleToolsManager", () => {
       (window.navigator as any).share = vi.fn();
     });
 
-    it("copy-verse uses the full book name instead of the book ID", async () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createVerseContext();
-
-      const tool = manager
+    function openVerseShareSheet(context: BibleToolContext) {
+      createBibleToolsManager(testBranding)
         .getVerseToolbarTools(context)
-        .find((t) => t.id === "copy-verse");
+        .find((t) => t.id === "share-verse")
+        ?.onSelect();
+      const openModal = (context.modals as any).openModal;
+      return openModal.mock.calls[0][0].content().props;
+    }
 
-      await tool?.onSelect();
+    it("Copy puts the verse text, with the full book name, ahead of the link", async () => {
+      const context = createVerseContext();
+      const sheet = openVerseShareSheet(context);
+
+      await sheet.onShareLink();
 
       expect(window.navigator.clipboard.writeText).toHaveBeenCalledWith(
-        "The kings of the earth take their stand and the rulers gather together, against the LORD and against His Anointed One: (Psalms 2:2)"
+        `The kings of the earth take their stand and the rulers gather together, against the LORD and against His Anointed One: (Psalms 2:2)\n\n${sheet.shareUrl.href}`
+      );
+      expect(context.toast).toHaveBeenCalledWith("Copied");
+      expect((context.modals as any).closeModal).toHaveBeenCalledWith(
+        "modal-1"
       );
     });
 
-    it("copy-verse falls back to the book ID when chapter data is unavailable", async () => {
-      const manager = createBibleToolsManager(testBranding);
+    it("names a single verse on Copy", () => {
+      const sheet = openVerseShareSheet(createVerseContext());
+
+      expect(sheet.copyTitle).toBe("Copy verse");
+    });
+
+    it("names several verses on Copy", () => {
+      const context = createVerseContext();
+      const [verse] = context.readingState.selectedVerses.value;
+      context.readingState.selectedVerses.value = [
+        verse!,
+        {
+          ...verse!,
+          verse: {
+            type: "verse",
+            number: 3,
+            content: ["Let us break their chains"],
+          },
+        },
+      ];
+      const sheet = openVerseShareSheet(context);
+
+      expect(sheet.copyTitle).toBe("Copy verses");
+    });
+
+    it("Copy still copies the verses after the toolbar clears the selection", async () => {
+      const context = createVerseContext();
+      const sheet = openVerseShareSheet(context);
+
+      context.readingState.selectedVerses.value = [];
+      await sheet.onShareLink();
+
+      expect(window.navigator.clipboard.writeText).toHaveBeenCalledWith(
+        expect.stringContaining("(Psalms 2:2)\n\n")
+      );
+    });
+
+    it("Copy keeps the sheet open and doesn't say Copied when the clipboard refuses", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      (window.navigator as any).clipboard.writeText = vi
+        .fn()
+        .mockRejectedValue(new Error("denied"));
+      const context = createVerseContext();
+      const sheet = openVerseShareSheet(context);
+
+      await sheet.onShareLink();
+
+      expect(context.toast).toHaveBeenCalledWith(
+        "Couldn't copy to your clipboard."
+      );
+      expect(context.toast).not.toHaveBeenCalledWith("Copied");
+      expect((context.modals as any).closeModal).not.toHaveBeenCalled();
+    });
+
+    it("Copy copies only the link on a sheet opened without verse text", async () => {
+      const context = createVerseContext();
+      openShareModal(context, new URL("https://example.com/passage"));
+      const sheet = (context.modals as any).openModal.mock.calls[0][0].content()
+        .props;
+
+      await sheet.onShareLink();
+
+      expect(window.navigator.clipboard.writeText).toHaveBeenCalledWith(
+        "https://example.com/passage"
+      );
+    });
+
+    it("Copy falls back to the book ID when chapter data is unavailable", async () => {
       const context = createVerseContext({
         chapterData: signal(null),
       });
+      const sheet = openVerseShareSheet(context);
 
-      const tool = manager
-        .getVerseToolbarTools(context)
-        .find((t) => t.id === "copy-verse");
-
-      await tool?.onSelect();
+      await sheet.onShareLink();
 
       expect(window.navigator.clipboard.writeText).toHaveBeenCalledWith(
-        expect.stringContaining("(PSA 2:2)")
+        expect.stringContaining("(PSA 2:2)\n\n")
       );
     });
 
-    it("copy-verse collapses whitespace around non-text parts and poem FormattedText", async () => {
-      const manager = createBibleToolsManager(testBranding);
+    it("Copy collapses whitespace around non-text parts and poem FormattedText", async () => {
       const context = createVerseContext({
         chapterData: signal({
           book: { id: "GEN", name: "Genesis" },
@@ -900,15 +1035,12 @@ describe("createBibleToolsManager", () => {
           },
         ]),
       });
+      const sheet = openVerseShareSheet(context);
 
-      const tool = manager
-        .getVerseToolbarTools(context)
-        .find((t) => t.id === "copy-verse");
-
-      await tool?.onSelect();
+      await sheet.onShareLink();
 
       expect(window.navigator.clipboard.writeText).toHaveBeenCalledWith(
-        "In the beginning I am the light God created. Poetry A Poetry B (Genesis 1:1-2)"
+        `In the beginning I am the light God created. Poetry A Poetry B (Genesis 1:1-2)\n\n${sheet.shareUrl.href}`
       );
     });
 
@@ -2025,6 +2157,9 @@ describe("createBibleToolsManager", () => {
         defaultValue: "Share",
       });
       expect(openModal.mock.calls[0]?.[0]?.mobileSheet).toBe(true);
+      expect(openModal.mock.calls[0]?.[0]?.content().props.copyTitle).toBe(
+        "Copy chapter link"
+      );
     });
 
     describe("while a saved playlist plays", () => {
@@ -2354,7 +2489,7 @@ describe("showInEmbedded", () => {
     expect(visible("open-selector")).toBe(true);
   });
 
-  it("keeps only copy and share on the verse toolbar in an embed", () => {
+  it("keeps only share on the verse toolbar in an embed", () => {
     const manager = createBibleToolsManager(testBranding);
     const context = createContext({ app: embeddedApp(true) });
     context.readingState.selectedVerses.value = [
@@ -2365,7 +2500,6 @@ describe("showInEmbedded", () => {
     const visible = (id: string) =>
       tools.find((tool) => tool.id === id)?.visible.value;
 
-    expect(visible("copy-verse")).toBe(true);
     expect(visible("share-verse")).toBe(true);
     expect(visible("clear-selection")).toBe(false);
     expect(visible("annotate-verse")).toBe(false);

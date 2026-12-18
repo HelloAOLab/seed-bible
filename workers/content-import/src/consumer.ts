@@ -171,7 +171,8 @@ async function importOne(
       author: input.author,
     };
     // Passages found from the playlist's titles can depend on the
-    // playlist's own title, which the editor won't have later to redo them.
+    // playlist's own title, and those from a description on the part of it
+    // past what's kept; the editor won't have either later to redo them.
     if (references?.length) {
       classification = { status: "done", at: now };
     }

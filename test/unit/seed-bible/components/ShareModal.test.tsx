@@ -196,7 +196,7 @@ describe("ShareModal embed", () => {
       clickButton("Back").click();
     });
 
-    expect(container.textContent).toContain("Share a link");
+    expect(container.textContent).toContain("Copy to clipboard");
     expect(container.querySelector("textarea")).toBeNull();
     expect(container.querySelector("iframe")).toBeNull();
   });
@@ -270,7 +270,45 @@ describe("ShareModal embed", () => {
     });
 
     expect(document.body.textContent).not.toContain("Embed");
-    expect(document.body.textContent).toContain("Share a link");
+    expect(document.body.textContent).toContain("Copy to clipboard");
+  });
+
+  it("embeds a playlist in its own Custom Branding rather than the viewer's", async () => {
+    const modals = createModalManager();
+    openShareModal(
+      {
+        modals,
+        app: state.app,
+        toast: state.app.toast,
+        customizationLocator: signal("viewer.custom-1"),
+      },
+      shareUrl,
+      undefined,
+      {
+        embed: {
+          url: new URL(
+            "http://localhost:3000/en/playlist/user-1.playlist-9/psalms"
+          ),
+          kind: "playlist",
+          customizationLocator: "brand.custom-2",
+        },
+      }
+    );
+
+    await act(async () => {
+      render(
+        <TestHost state={state}>
+          <ModalHost manager={modals} isMobile={state.app.isMobile} />
+        </TestHost>,
+        container
+      );
+    });
+    await act(async () => {
+      clickButton("Embed").click();
+    });
+
+    expect(embedCode()).toContain("customization=brand.custom-2");
+    expect(embedCode()).not.toContain("viewer.custom-1");
   });
 
   it("opens Embed from the share sheet with the passage theme and customization", async () => {
@@ -312,6 +350,140 @@ describe("ShareModal embed", () => {
     expect(document.querySelector("iframe")?.getAttribute("src")).toContain(
       "embed=minimal"
     );
+  });
+});
+
+describe("ShareModal actions", () => {
+  let container: HTMLDivElement;
+  let state: SeedBibleState;
+  let originalInnerWidth: number;
+  let originalShare: Navigator["share"];
+
+  beforeEach(() => {
+    originalInnerWidth = window.innerWidth;
+    originalShare = window.navigator.share;
+    Object.defineProperty(window.navigator, "share", {
+      configurable: true,
+      value: vi.fn().mockResolvedValue(undefined),
+    });
+    container = document.createElement("div");
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    render(null, container);
+    container.remove();
+    window.innerWidth = originalInnerWidth;
+    Object.defineProperty(window.navigator, "share", {
+      configurable: true,
+      value: originalShare,
+    });
+  });
+
+  async function renderSheetAt(viewportWidth: number, copyTitle?: string) {
+    window.innerWidth = viewportWidth;
+    state = await createTestSeedBibleState();
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    await act(async () => {
+      render(
+        <TestHost state={state}>
+          <ShareModal
+            app={state.app}
+            modals={state.modals}
+            session={null}
+            shareUrl={shareUrl}
+            copyTitle={copyTitle}
+            onShareLink={() => undefined}
+            onShareVia={() => undefined}
+          />
+        </TestHost>,
+        container
+      );
+    });
+  }
+
+  function actionTitles() {
+    return Array.from(
+      container.querySelectorAll(".sb-share-action-title"),
+      (title) => title.textContent
+    );
+  }
+
+  function moreOptionsButton() {
+    return Array.from(container.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("More options")
+    );
+  }
+
+  it("lists Copy, Share via, the session, then Embed on a larger screen", async () => {
+    await renderSheetAt(1280, "Copy verse");
+    expect(state.app.isMobile.value).toBe(false);
+
+    expect(actionTitles()).toEqual([
+      "Copy verse",
+      "Share via…",
+      "Start and share session",
+      "Embed",
+    ]);
+    expect(moreOptionsButton()).toBeUndefined();
+  });
+
+  it("tucks Embed under More options on a phone until it's opened", async () => {
+    await renderSheetAt(400, "Copy verse");
+    expect(state.app.isMobile.value).toBe(true);
+
+    expect(actionTitles()).toEqual([
+      "Copy verse",
+      "Share via…",
+      "Start and share session",
+    ]);
+    const more = moreOptionsButton();
+    expect(more?.getAttribute("aria-expanded")).toBe("false");
+
+    await act(async () => {
+      more!.click();
+    });
+
+    expect(more?.getAttribute("aria-expanded")).toBe("true");
+    expect(actionTitles()).toEqual([
+      "Copy verse",
+      "Share via…",
+      "Start and share session",
+      "Embed",
+    ]);
+  });
+
+  function copyAction() {
+    return container.querySelector<HTMLElement>(".sb-share-action");
+  }
+
+  it("names what Copy copies, with Copy to clipboard beneath it", async () => {
+    await renderSheetAt(1280, "Copy plan link");
+
+    expect(
+      copyAction()?.querySelector(".sb-share-action-title")?.textContent
+    ).toBe("Copy plan link");
+    expect(
+      copyAction()?.querySelector(".sb-share-action-subtitle")?.textContent
+    ).toBe("Copy to clipboard");
+  });
+
+  it("reads Copy to clipboard on its own when not told what it copies", async () => {
+    await renderSheetAt(1280);
+
+    expect(
+      copyAction()?.querySelector(".sb-share-action-title")?.textContent
+    ).toBe("Copy to clipboard");
+    expect(copyAction()?.querySelector(".sb-share-action-subtitle")).toBeNull();
+  });
+
+  it("describes Share via by where it sends, not by the device's share sheet", async () => {
+    await renderSheetAt(1280);
+
+    expect(container.textContent).toContain("Text, email, WhatsApp, and more");
+    expect(container.textContent).not.toContain("share sheet");
   });
 });
 
