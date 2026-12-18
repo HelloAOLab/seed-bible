@@ -171,6 +171,7 @@ function createFixture(): ReaderFixture {
     initialChapterLoadUnreliable: signal(false),
     isChapterContentStale: computed(() => chapterData.value === null),
     discoveredContent: signal([]),
+    featuredContent: signal([]),
     discoveredCrossReferences,
     discoveredStudyNotes: signal([]),
     isDiscovering: signal(false),

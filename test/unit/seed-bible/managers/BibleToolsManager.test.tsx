@@ -143,6 +143,7 @@ function createQuickToolContext(
       ),
       discoveredStudyNotes: signal(overrides.discoveredStudyNotes ?? []),
       discoveredContent: signal(overrides.discoveredContent ?? []),
+      featuredContent: signal([]),
       discoverContentPanelInline: signal(
         overrides.discoverContentPanelInline ?? true
       ),
@@ -1975,6 +1976,7 @@ describe("createBibleToolsManager", () => {
           discoveredCrossReferences: signal([]),
           discoveredStudyNotes: signal([]),
           discoveredContent: signal([]),
+          featuredContent: signal([]),
           hasHiddenDiscoveredContent: signal(false),
           userDismissedHiddenContentWarning: signal(false),
         } as any,

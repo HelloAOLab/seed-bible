@@ -313,6 +313,47 @@ export async function setLibraryReadingPlanPassages(
   );
 }
 
+/**
+ * Features a library's playlist, so once it's published it shows at the top
+ * of the reader on its passages, or stops featuring it.
+ */
+export async function setLibraryPlaylistFeatured(
+  store: ContentRecordStore,
+  recordName: string,
+  id: string,
+  featured: boolean,
+  now = Date.now()
+): Promise<Playlist> {
+  const { featured: _old, ...rest } = await readPlaylist(store, recordName, id);
+  return writePlaylist(
+    store,
+    recordName,
+    { ...rest, ...(featured ? { featured: true } : {}), updatedAtMs: now },
+    featured ? "feature the playlist" : "stop featuring the playlist"
+  );
+}
+
+/** The same for a library's reading plan. */
+export async function setLibraryReadingPlanFeatured(
+  store: ContentRecordStore,
+  recordName: string,
+  address: string,
+  featured: boolean,
+  now = Date.now()
+): Promise<ReadingPlanMetadata> {
+  const { featured: _old, ...rest } = await readReadingPlan(
+    store,
+    recordName,
+    address
+  );
+  return writeReadingPlan(
+    store,
+    recordName,
+    { ...rest, ...(featured ? { featured: true } : {}), updatedAtMs: now },
+    featured ? "feature the reading plan" : "stop featuring the reading plan"
+  );
+}
+
 async function eraseEntry(
   store: ContentRecordStore,
   recordName: string,

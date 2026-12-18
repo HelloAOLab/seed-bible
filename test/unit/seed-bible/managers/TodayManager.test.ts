@@ -2,6 +2,7 @@
 import {
   TODAY_PANE_ID,
   openTodayAnnotationThread,
+  openTodayFeatured,
   openTodayPassage,
 } from "@packages/seed-bible/seed-bible/managers/TodayManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
@@ -159,6 +160,59 @@ describe("Today pane wiring", () => {
     window.history.back();
     await waitFor(() => paneIsOpen(state));
     expect(window.location.pathname).toBe("/en/today");
+  });
+
+  describe("openTodayFeatured", () => {
+    it("opens a featured video at its passage and plays it there", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      state.today.open();
+      await waitFor(() => paneIsOpen(state));
+
+      openTodayFeatured(state, state.today, {
+        itemId: "video",
+        url: "https://gracecommunity.org/sermons/shepherd",
+        mediaUrl: "https://www.youtube.com/watch?v=abc123",
+        mediaKind: "embed",
+        title: "The Good Shepherd",
+        author: "Pastor Dana",
+        reference: { book: "JHN", chapter: 10, verse: 11 },
+        createdAt: 1,
+      });
+
+      await waitFor(() => !paneIsOpen(state));
+      const tab = state.tabs.tabs.value.find(
+        (candidate) => candidate.id === state.tabs.selectedTabId.value
+      )!;
+      expect(tab.readingState.bookId.value).toBe("JHN");
+      expect(tab.readingState.chapterNumber.value).toBe(10);
+      expect(state.discover.inlineVideo.value).toMatchObject({
+        title: "The Good Shepherd",
+        url: "https://www.youtube.com/watch?v=abc123",
+        author: "Pastor Dana",
+      });
+    });
+
+    it("opens a featured playlist's own page", async () => {
+      window.history.replaceState(null, "", "/en/AAB/genesis/1");
+      const state = await createTestSeedBibleState();
+      state.today.open();
+      await waitFor(() => paneIsOpen(state));
+
+      openTodayFeatured(state, state.today, {
+        itemId: "playlist.p1",
+        url: "/en/playlist/seedbible-content-1.p1",
+        title: "Advent songs",
+        collection: { kind: "playlist", locator: "seedbible-content-1.p1" },
+        createdAt: 1,
+      });
+
+      await waitFor(() => !paneIsOpen(state));
+      expect(window.location.pathname).toBe(
+        "/en/playlist/seedbible-content-1.p1/advent-songs"
+      );
+      expect(state.discover.inlineVideo.value).toBeNull();
+    });
   });
 
   describe("openTodayAnnotationThread", () => {

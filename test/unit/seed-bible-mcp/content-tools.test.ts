@@ -339,6 +339,35 @@ describe("adding and publishing content", () => {
     ).toContain("needs at least one passage");
   });
 
+  it("features an item at the top of the reader and stops featuring it", async () => {
+    const { added } = await callTool("addContent", {
+      branding: "c_lib",
+      url: "https://example.org/a",
+      title: "A",
+      description: "",
+      passages: ["John 3"],
+      featured: true,
+      publish: true,
+    });
+    expect(added.featured).toBe(true);
+    expect(chapter("JHN.3").entries[0]).toMatchObject({ featured: true });
+
+    const unfeatured = await callTool("updateContent", {
+      branding: "c_lib",
+      itemId: added.id,
+      featured: false,
+    });
+    expect(unfeatured.updated.featured).toBeUndefined();
+    expect(chapter("JHN.3").entries[0].featured).toBeUndefined();
+
+    await callTool("updateContent", {
+      branding: "c_lib",
+      itemId: added.id,
+      featured: true,
+    });
+    expect(chapter("JHN.3").entries[0]).toMatchObject({ featured: true });
+  });
+
   it("changes many items in one call, saving the ones it can", async () => {
     const { items } = await callTool("addContentFromLinks", {
       branding: "c_lib",

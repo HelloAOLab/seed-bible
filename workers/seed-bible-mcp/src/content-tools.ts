@@ -95,6 +95,13 @@ const categoriesParam = z
     "Categories by name or id (from getContentLibrary). The first is the item’s main category. Unknown names are reported, not created; add categories with updateContentLibrary()."
   );
 
+const featuredParam = z
+  .boolean()
+  .optional()
+  .describe(
+    "true shows the item at the top of the reader, above the chapter heading, under “From” the branding’s name, on its passages (once it’s published) instead of among Discover’s results, and in the branding’s Today “Featured content” section if it has one. false stops featuring it."
+  );
+
 const itemIdsParam = z
   .array(z.string().min(1))
   .min(1)
@@ -144,6 +151,7 @@ function describeItemInFull(
     ...(item.image ? { image: item.image } : {}),
     ...(item.mediaUrl ? { mediaUrl: item.mediaUrl } : {}),
     ...(item.playInline === false ? { playInline: false } : {}),
+    ...(item.featured ? { featured: true } : {}),
     passageDetails: item.references.map((r) => ({
       passage: formatReference(r),
       source: r.source,
@@ -350,6 +358,7 @@ interface ItemEdit {
   removePassages?: string[];
   categories?: string[];
   playInline?: boolean;
+  featured?: boolean;
   status?: "published" | "draft" | "needs_review";
 }
 
@@ -433,6 +442,10 @@ function applyItemEdit(
   if (edit.playInline !== undefined) {
     if (edit.playInline) delete after.playInline;
     else after.playInline = false;
+  }
+  if (edit.featured !== undefined) {
+    if (edit.featured) after.featured = true;
+    else delete after.featured;
   }
   if (edit.status !== undefined) after.status = edit.status;
   if (after.status === "published" && after.references.length === 0) {
@@ -946,6 +959,7 @@ export function registerContentTools(
           .describe(
             "For videos: false opens them in a pop-up instead of playing them in the reader."
           ),
+        featured: featuredParam,
         publish: z
           .boolean()
           .optional()
@@ -1010,6 +1024,7 @@ export function registerContentTools(
           categoryIds: categories.ids,
           references,
           ...(input.playInline === false ? { playInline: false } : {}),
+          ...(input.featured ? { featured: true } : {}),
           createdAt: now,
           updatedAt: now,
         };
@@ -1061,6 +1076,7 @@ export function registerContentTools(
       .optional()
       .describe("Replaces the item’s categories. The first is its main one."),
     playInline: z.boolean().optional(),
+    featured: featuredParam,
     status: z
       .enum(["published", "draft", "needs_review"])
       .optional()
@@ -1078,7 +1094,7 @@ export function registerContentTools(
     "updateContent",
     {
       description:
-        "Change content library items: their link, title, description, image, author, passages, categories, or status. " +
+        "Change content library items: their link, title, description, image, author, passages, categories, whether they’re featured, or status. " +
         "Change one with itemId and its changes, or many at once with items (each an itemId and its changes), which is much quicker than one call per item. " +
         'Changes to a published item show to readers right away; setting status to "published" or "draft" publishes or unpublishes it.',
       inputSchema: {

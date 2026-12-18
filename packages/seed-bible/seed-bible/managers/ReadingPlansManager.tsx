@@ -41,6 +41,7 @@ import {
 import { createLinkPreviewLoader } from "./linkPreview";
 import { toShareableUrl } from "../app/publicLinks";
 import {
+  collectionFeaturedSchema,
   collectionPassagesSchema,
   isContentLibraryRecord,
   readingPlanMarkers,
@@ -165,6 +166,11 @@ export const ReadingPlanMetadataSchema = z.object({
    * set on a library's plan.
    */
   passages: collectionPassagesSchema,
+  /**
+   * Shown at the top of the reader on its passages once it's published.
+   * Only ever set on a library's plan.
+   */
+  featured: collectionFeaturedSchema,
   schemaVersion: z.number().int().default(1),
   createdAtMs: z.number().positive(),
   updatedAtMs: z.number().positive(),
