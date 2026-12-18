@@ -3,6 +3,7 @@ import { sliceReferenceByChapter, type ChapterSource } from "./chapterIndex";
 import {
   PUBLIC_PLAYLIST_MARKER,
   PUBLIC_READING_PLAN_METADATA_MARKER,
+  collectionFeaturedSchema,
   collectionPassagesSchema,
   contentChapterKey,
   type ContentCollectionRef,
@@ -22,6 +23,7 @@ const storedCollectionSchema = z.object({
   description: z.string().nullable().optional(),
   heroImageUrl: z.string().nullable().optional(),
   passages: collectionPassagesSchema,
+  featured: collectionFeaturedSchema,
   /** Set on a playlist the library's owner hasn't published. */
   draft: z.boolean().optional(),
   /** A reading plan's; `"draft"` until the owner publishes it. */
@@ -42,14 +44,17 @@ function parseStored(data: unknown): StoredCollection | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** Whether readers can see it: published, with passages to be shown beside. */
-function isShown(stored: StoredCollection | null): stored is StoredCollection {
-  return (
-    !!stored &&
-    stored.draft !== true &&
-    stored.status !== "draft" &&
-    (stored.passages?.length ?? 0) > 0
-  );
+/** Whether readers can see it: the owner published it. */
+function isPublished(
+  stored: StoredCollection | null
+): stored is StoredCollection {
+  return !!stored && stored.draft !== true && stored.status !== "draft";
+}
+
+/** Whether a stored playlist or reading plan is published and featured. */
+export function isFeaturedCollection(data: unknown): boolean {
+  const stored = parseStored(data);
+  return isPublished(stored) && stored.featured === true;
 }
 
 /**
@@ -59,7 +64,7 @@ function isShown(stored: StoredCollection | null): stored is StoredCollection {
 export function collectionChapterKeys(data: unknown): Set<string> {
   const keys = new Set<string>();
   const stored = parseStored(data);
-  if (!isShown(stored)) {
+  if (!isPublished(stored)) {
     return keys;
   }
   for (const passage of stored.passages ?? []) {
@@ -86,6 +91,7 @@ function toChapterSource(
     description: stored.description ?? "",
     ...(stored.heroImageUrl ? { image: stored.heroImageUrl } : {}),
     categoryIds: [],
+    ...(stored.featured ? { featured: true } : {}),
     references: (stored.passages ?? []).map((passage) => ({
       ...passage,
       source: "owner" as const,
@@ -98,8 +104,9 @@ function toChapterSource(
 }
 
 /**
- * The library's published playlists and reading plans that have passages,
- * as chapter sources. Ones that don't parse are left out.
+ * The library's published playlists and reading plans, as chapter sources.
+ * Ones without passages are on no chapter, but are still featured on Today.
+ * Ones that don't parse are left out.
  */
 export async function loadCollectionChapterSources(
   store: ContentRecordStore,
@@ -112,7 +119,7 @@ export async function loadCollectionChapterSources(
   const sources: ChapterSource[] = [];
   for (const entry of playlists) {
     const stored = parseStored(entry.data);
-    if (isShown(stored)) {
+    if (isPublished(stored)) {
       sources.push(
         toChapterSource("playlist", recordName, entry.address, stored)
       );
@@ -121,7 +128,7 @@ export async function loadCollectionChapterSources(
   for (const entry of plans) {
     const stored = parseStored(entry.data);
     const address = entry.address.replace(/_metadata$/, "");
-    if (isShown(stored) && address !== entry.address) {
+    if (isPublished(stored) && address !== entry.address) {
       sources.push(toChapterSource("readingPlan", recordName, address, stored));
     }
   }

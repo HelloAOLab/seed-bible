@@ -6,6 +6,8 @@ import { createContentImportClient } from "@packages/seed-bible/seed-bible/manag
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/customizationModel";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createShowcaseManager } from "@packages/seed-bible/seed-bible/managers/ShowcaseManager";
+import type { TodayLayout } from "@packages/seed-bible/seed-bible/managers/todayLayout";
+import { todayScreenPropsStub, todayStub } from "../testUtils/todayStubs";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../testUtils/mockI18n");
@@ -133,16 +135,45 @@ function createState(
         : { success: false };
     },
   });
+  const activeCustomization = signal(
+    options.customization === undefined
+      ? sampleBranding()
+      : options.customization
+  );
+  // The app's own Today screen, whose branding sections the showcase shows.
+  const activeLogoUrl = signal("https://cdn.test/grace.png");
+  const todayScreen = todayScreenPropsStub({
+    customization: activeCustomization,
+    customizationLogoUrl: activeLogoUrl,
+    today: todayStub({
+      getTranslationBooks: async () =>
+        ({
+          books: [
+            {
+              id: "JHN",
+              name: "John",
+              commonName: "John",
+              numberOfChapters: 21,
+            },
+            {
+              id: "PSA",
+              name: "Psalms",
+              commonName: "Psalms",
+              numberOfChapters: 150,
+            },
+          ],
+        }) as never,
+      getVerseOfTheDay: async () => null,
+      translationBooks: signal(new Map()),
+    }),
+  });
   const state = {
     customizations: {
-      activeCustomization: signal(
-        options.customization === undefined
-          ? sampleBranding()
-          : options.customization
-      ),
-      activeLogoUrl: signal("https://cdn.test/grace.png"),
+      activeCustomization,
+      activeLogoUrl,
       initialCustomizationLoadSettled: signal(true),
     },
+    getTodayScreenProps: () => todayScreen,
     contentImportService: service,
     i18n: { language: signal("en") },
     app: { isMobile: signal(options.isMobile ?? false) },
@@ -268,7 +299,8 @@ describe("ShowcasePage", () => {
     for (const frame of [light!, dark!]) {
       expect(frame.pathname).toBe("/en/BSB/john/3");
       expect(frame.searchParams.get("verse")).toBe("16-17");
-      expect(frame.searchParams.get("embed")).toBe("minimal");
+      // A desktop frame, which shows the app's sidebar and toolbar.
+      expect(frame.searchParams.get("embed")).toBe("showcase-desktop");
       expect(frame.searchParams.get("customization")).toBe(
         `${STUDIO}.${BRANDING}`
       );
@@ -293,6 +325,7 @@ describe("ShowcasePage", () => {
     expect(
       [...container.querySelectorAll("h2")].map((h) => h.textContent)
     ).toEqual([
+      "Where your people start their day",
       "Your teaching, beside the text",
       "Read together, on Sunday and all week",
       "On every screen, day and night",
@@ -327,7 +360,7 @@ describe("ShowcasePage", () => {
     );
 
     expect(container.textContent).toContain(
-      "Your current series is already a playlist"
+      "This series is already a playlist"
     );
     const card = [...container.querySelectorAll("a")].find((a) =>
       a.textContent?.includes("Life in His Name")
@@ -341,6 +374,9 @@ describe("ShowcasePage", () => {
     expect(card.querySelector("img")?.getAttribute("src")).toBe(
       "https://cdn.test/john.jpg"
     );
+    // The visitor keeps the showcase open while they look at the playlist.
+    expect(card.getAttribute("target")).toBe("_blank");
+    expect(card.textContent).toContain("(opens in a new tab)");
   });
 
   it("leaves the series out when its playlist can't be opened", async () => {
@@ -366,31 +402,149 @@ describe("ShowcasePage", () => {
     expect(container.textContent).not.toContain("already a playlist");
   });
 
+  it("shows the sample's Today screen to a made-up reader, around the branding's own sections", async () => {
+    const layout: TodayLayout = [
+      { type: "resume" },
+      {
+        type: "churchGroup",
+        collapsible: false,
+        sections: [
+          { id: "a", type: "announcement", title: "Christmas services" },
+        ],
+      },
+      { type: "friends" },
+    ];
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      await show(
+        createState(undefined, {
+          customization: sampleBranding({ todayLayout: layout }),
+        })
+      );
+      const today = container.querySelector<HTMLElement>(".sb-showcase-today")!;
+
+      // Greeted by name, back at the showcase's passage, with the branding's
+      // announcement where the branding put it.
+      expect(today.querySelector(".sb-today-header h1")!.textContent).toContain(
+        "Jordan"
+      );
+      const resume = today.querySelector<HTMLElement>(".sb-today-resume-card")!;
+      expect(resume.textContent).toContain("John 3");
+      expect(today.textContent).toContain("Christmas services");
+      // Today can't be left from here.
+      expect(today.querySelector(".sb-today-close-button")).toBeNull();
+      expect(container.textContent).toContain(
+        "The reader, their friends and their reading are made up"
+      );
+
+      // Opening the passage opens the sample beside the showcase.
+      act(() => resume.querySelector("button")!.click());
+      expect(open).toHaveBeenCalledWith(
+        `/en/BSB/john/3?customization=${STUDIO}.${BRANDING}`,
+        "_blank",
+        "noopener"
+      );
+    } finally {
+      open.mockRestore();
+    }
+  });
+
   it("switches each frame between a desktop window and a phone", async () => {
     await show(createState());
-    const lightSection = container.querySelectorAll(".sb-showcase-frames")[0]!;
+    // The reader's frames, not Today's.
+    const readerFrames = () =>
+      [...container.querySelectorAll(".sb-showcase-frames")].filter(
+        (frames) => !frames.querySelector(".sb-showcase-today")
+      );
+    const lightSection = readerFrames()[0]!;
     expect(lightSection.querySelector(".sb-showcase-window")).not.toBeNull();
 
     await act(async () => {
-      [...lightSection.querySelectorAll<HTMLElement>("[role=tab]")]
-        .find((tab) => tab.textContent === "Phone")!
+      [...lightSection.querySelectorAll<HTMLElement>("[aria-pressed]")]
+        .find((option) => option.textContent?.endsWith("Phone"))!
         .click();
     });
 
     expect(lightSection.querySelector(".sb-showcase-phone")).not.toBeNull();
     expect(lightSection.querySelector(".sb-showcase-window")).toBeNull();
+    // A phone frame, in the compact chrome.
+    expect(
+      new URL(
+        lightSection.querySelector("iframe")!.getAttribute("src")!,
+        "https://seedbible.org"
+      ).searchParams.get("embed")
+    ).toBe("showcase");
     // The other frame keeps its own choice.
     expect(
-      container
-        .querySelectorAll(".sb-showcase-frames")[1]!
-        .querySelector(".sb-showcase-window")
+      readerFrames()[1]!.querySelector(".sb-showcase-window")
     ).not.toBeNull();
+  });
+
+  it("shows Today with the branding's logo in the sidebar on a computer, and beside the greeting on a phone", async () => {
+    await show(createState());
+    const section = container
+      .querySelector(".sb-showcase-today")!
+      .closest<HTMLElement>(".sb-showcase-frames")!;
+    const logos = () =>
+      [...section.querySelectorAll<HTMLImageElement>("img")]
+        .filter((img) => img.src === "https://cdn.test/grace.png")
+        .map((img) =>
+          img.closest(".sb-today-header") ? "greeting" : "sidebar"
+        );
+
+    expect(section.querySelector(".sb-showcase-window")).not.toBeNull();
+    expect(
+      section.querySelector(".sb-showcase-sidebar")!.textContent
+    ).toContain("JHN 3");
+    expect(logos()).toEqual(["sidebar"]);
+
+    // Switching keeps the same made-up reader on screen.
+    const greeting = section.querySelector(".sb-today-header h1");
+    await act(async () => {
+      [...section.querySelectorAll<HTMLElement>("[aria-pressed]")]
+        .find((option) => option.textContent?.endsWith("Phone"))!
+        .click();
+    });
+
+    expect(section.querySelector(".sb-showcase-phone")).not.toBeNull();
+    expect(section.querySelector(".sb-showcase-sidebar")).toBeNull();
+    expect(logos()).toEqual(["greeting"]);
+    expect(section.querySelector(".sb-today-header h1")).toBe(greeting);
+    expect(greeting!.textContent).toContain("Jordan");
+  });
+
+  // Today's phone styles follow the screen it's drawn as, not the page
+  // around it, so a computer's Today on a phone keeps the computer's look.
+  it("draws Today's computer screen with the computer's styles, even on a phone", async () => {
+    document.documentElement.setAttribute("data-sb-app-layout", "mobile");
+    try {
+      await show(createState(undefined, { isMobile: true }));
+      const section = container
+        .querySelector(".sb-showcase-today")!
+        .closest<HTMLElement>(".sb-showcase-frames")!;
+      const todayLayout = () =>
+        section
+          .querySelector(".sb-today-pane")!
+          .getAttribute("data-sb-today-layout");
+      expect(todayLayout()).toBe("mobile");
+
+      await act(async () => {
+        [...section.querySelectorAll<HTMLElement>("[aria-pressed]")]
+          .find((option) => option.textContent?.endsWith("Desktop"))!
+          .click();
+      });
+
+      expect(section.querySelector(".sb-showcase-sidebar")).not.toBeNull();
+      expect(todayLayout()).toBe("desktop");
+    } finally {
+      document.documentElement.removeAttribute("data-sb-app-layout");
+    }
   });
 
   it("starts on the phone frames on a phone", async () => {
     await show(createState(undefined, { isMobile: true }));
 
-    expect(container.querySelectorAll(".sb-showcase-phone")).toHaveLength(2);
+    expect(container.querySelectorAll(".sb-showcase-phone")).toHaveLength(3);
   });
 
   it("removes the sample only once the visitor confirms", async () => {

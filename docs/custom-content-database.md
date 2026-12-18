@@ -221,6 +221,8 @@ interface ContentChapterEntry {
   mediaKind: "embed" | "video" | "link";
   /** Copied from the item; `false` opens a video in a pop-up instead of the reader. */
   playInline?: false;
+  /** Copied from the item, playlist or reading plan (§6.3). */
+  featured?: true;
   title: string;
   description: string; // trimmed to ~300 characters
   image?: string;
@@ -775,7 +777,17 @@ discover: async ({ book, chapter }) => {
 - **Verse narrowing** works automatically through `verses`: selecting verse 16 in John 3 shows only items about John 3:16 (plus whole-chapter items).
 - **Errors return `[]`** and log a warning, so a missing or corrupt chapter record never takes down cross-references or other providers.
 
-### 6.3 Freshness
+### 6.3 Featured content
+
+The owner can **feature** any item, playlist or reading plan: the item's _Feature it at the top of the reader_ box, or _Feature at the top of the reader_ in the row's menu. Featured content shows on its passages under its own heading, "From" the branding's name, with no card border. On a wide screen it sits beside the scripture, above the compact Discover panel. Where that panel can't sit beside the text (a narrow window or reader, Discover set to show below the text, or a phone), it goes at the top of the reader, above the book and chapter heading. BibleReader draws both copies on desktop and CSS shows one, since only the window's width decides which. It isn't in the Discover lists as well, so it's never on screen twice.
+
+- **Stored** as `featured: true` on the item (§4.4), and on a library playlist or a reading plan's metadata beside its `passages`. Publishing copies it into each chapter entry, so it changes nothing about when an item is shown: it has to be published, have passages, and pass the reader's language and translation filters, as any other entry does.
+- **Read through Discover.** The provider puts `featured: true` on the result. `BibleReadingState.featuredContent` holds the current chapter's featured results, and `discoveredContent` leaves them out. A shared session that hides discovered content hides these too.
+- **Opens like any Discover result**: a video plays in the reader's inline player beside the text (above it on an upright phone), a playlist or reading plan opens its page, and other links open in a pop-up. While a video plays in that reader, the featured content is hidden, and it comes back when the player closes.
+- **On Today, too.** A branding's Today layout can have a _Featured content_ section, which lists everything published that's featured. Publishing writes that list to the library's public `featured` entry (beside `recent`, which Today's recent sections read), newest first, and `ActiveContentLibrary.featured` holds it. It includes a published playlist or reading plan that has no passages yet, which is on no chapter but still featured. Clicking an item opens its passage in the reader and plays it there (or opens it in a pop-up), and clicking a playlist or reading plan opens its page.
+- The MCP server's `addContent` and `updateContent` take `featured` for items.
+
+### 6.4 Freshness
 
 The provider reads whatever's published. An owner who publishes while a viewer has the app open won't see a change on that viewer's screen until the next session, or until they leave the 50-chapter Discover cache. That's acceptable for curated content. The owner's own app re-registers the provider when the worker reports a publish finished (a new provider object clears that provider's cache in `DiscoverManager`), so the owner sees their changes as soon as they're live.
 

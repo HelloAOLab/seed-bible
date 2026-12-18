@@ -39,9 +39,28 @@ describe("showcase links", () => {
         },
         themeId: "dark",
         customizationLocator: "s.c",
+        device: "phone",
       })
     ).toBe(
-      "/preview/es/RVR/psalms/23?embed=minimal&app.themeId=dark&customization=s.c"
+      "/preview/es/RVR/psalms/23?embed=showcase&app.themeId=dark&customization=s.c"
+    );
+    expect(
+      showcaseFrameUrl({
+        basePath: "",
+        language: "en",
+        passage: {
+          translation: "BSB",
+          book: "JHN",
+          chapter: 3,
+          verses: null,
+          label: "John 3",
+        },
+        themeId: "light",
+        customizationLocator: "s.c",
+        device: "desktop",
+      })
+    ).toBe(
+      "/en/BSB/john/3?embed=showcase-desktop&app.themeId=light&customization=s.c"
     );
     expect(showcaseBibleUrl("/preview", "s.c", { claim: true })).toBe(
       "/preview/?customization=s.c&claim=1"

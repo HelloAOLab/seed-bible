@@ -385,6 +385,20 @@ describe("client hydration", () => {
     expect(isInert(".sb-main-content")).toBe(false);
   });
 
+  it("draws a showcase page's desktop frame with the sidebar and toolbar, and its phone frame without", async () => {
+    const desktop = (await installSsrDocument(`${PATH}&embed=showcase-desktop`))
+      .container;
+    expect(desktop.querySelector(".sb-tabs-sidebar")).not.toBeNull();
+    expect(desktop.querySelector(".sb-reader-toolbar")).not.toBeNull();
+    expect(desktop.querySelector(".sb-embed-minimal")).toBeNull();
+
+    const phone = (await installSsrDocument(`${PATH}&embed=showcase`))
+      .container;
+    expect(phone.querySelector(".sb-tabs-sidebar")).toBeNull();
+    expect(phone.querySelector(".sb-reader-toolbar")).toBeNull();
+    expect(phone.querySelector(".sb-embed-minimal")).not.toBeNull();
+  });
+
   // A link to the terms has the server draw them open, so the policy text is
   // in the page before any script runs; the browser must keep that dialog
   // where the server put it rather than drawing its own somewhere else.
@@ -1163,11 +1177,21 @@ describe("client hydration with a showcase link", () => {
       hydrateApp(state, config, container);
     });
 
-    const withoutSuspenseMarkers = (markup: string) =>
-      markup.replace(/<!--\/?\$s-->/g, "");
-    expect(withoutSuspenseMarkers(container.innerHTML)).toBe(
-      withoutSuspenseMarkers(beforeHtml)
-    );
+    // The Today screen is drawn into its window once the page is running,
+    // on purpose: the server can only draw Today's signed-out welcome.
+    const todayBox = ".sb-showcase-today";
+    expect(
+      new DOMParser()
+        .parseFromString(beforeHtml, "text/html")
+        .querySelector(todayBox)?.innerHTML
+    ).toBe("");
+    expect(container.querySelector(todayBox)?.textContent).toContain("Jordan");
+    const comparable = (markup: string) => {
+      const page = new DOMParser().parseFromString(markup, "text/html");
+      page.querySelector(todayBox)?.replaceChildren();
+      return page.body.innerHTML.replace(/<!--\/?\$s-->/g, "");
+    };
+    expect(comparable(container.innerHTML)).toBe(comparable(beforeHtml));
     expect(requested).not.toContain(SHOWCASE_URL);
   });
 });

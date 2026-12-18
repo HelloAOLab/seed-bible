@@ -49,7 +49,8 @@ export interface TodayScreenProps {
   today: TodayManager;
   /** The search providers and content types search results are laid out by. */
   discover: Pick<DiscoverManager, "providers" | "contentTypes">;
-  login: LoginManager;
+  /** The reader Today greets and whose community it shows. */
+  login: TodayLogin;
   theme: ReadonlySignal<BibleTheme>;
   isMobile: ReadonlySignal<boolean>;
   /** The user's bookmarks, most recently moved first. */
@@ -65,17 +66,23 @@ export interface TodayScreenProps {
   customizationPending: ReadonlySignal<boolean>;
   /** Opens a passage in the reader and leaves Today. */
   onOpenPassage: (target: TodayPassageTarget) => void;
-  /** Opens someone's profile card over Today. */
-  onOpenProfile: (userId: string) => void;
+  /** Opens someone's profile card over Today; without it, names aren't links. */
+  onOpenProfile?: (userId: string) => void;
   /** Opens the book selector over the reader. */
   onOpenBookSelector: () => void;
   /** Closes Today and starts the onboarding tour. */
   onTakeTour: () => void;
-  /** Closes Today, back to the reader. */
-  onClose: () => void;
+  /** Closes Today, back to the reader. Without it there's no close button. */
+  onClose?: () => void;
   /** What the active branding's own sections read and open. */
   church: TodayChurchSources;
 }
+
+/** What Today reads of the signed-in reader. */
+export type TodayLogin = Pick<
+  LoginManager,
+  "userId" | "profile" | "cachedProfile"
+>;
 
 export const TodayPane = memo<(props: TodayScreenProps) => preact.JSX.Element>(
   (props) => (
@@ -116,7 +123,12 @@ function TodayContainer(props: TodayScreenProps) {
   useTodayScrollMemory(scroller, props.today);
 
   return (
-    <div className="sb-today-pane">
+    <div
+      className="sb-today-pane"
+      // Today's styles follow this rather than the app's layout on `<html>`,
+      // so a computer's Today can be drawn inside a phone's page and back.
+      data-sb-today-layout={props.isMobile.value ? "mobile" : "desktop"}
+    >
       <div
         ref={scroller}
         className="sb-today-container"

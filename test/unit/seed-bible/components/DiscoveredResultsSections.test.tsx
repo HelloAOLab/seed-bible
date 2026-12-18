@@ -44,6 +44,7 @@ function createMockTab(
       ),
       discoveredStudyNotes: signal(overrides.discoveredStudyNotes ?? []),
       discoveredContent: signal(overrides.discoveredContent ?? []),
+      featuredContent: signal([]),
       selectedVerses: signal(
         (overrides.selectedVerses ?? []).map((verse) => ({
           verse: { number: verse },
