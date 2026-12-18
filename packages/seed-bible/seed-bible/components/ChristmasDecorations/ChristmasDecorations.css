@@ -284,12 +284,18 @@ body.sb-christmas
 }
 
 /* The floating reader toolbar's buttons fill it edge to edge, so its cap
-   sits mostly above it with short icicles, inside the pill's rounded ends. */
+   sits mostly above it with short icicles. The snow runs the full width and
+   overhangs both rounded ends; the icicles stay over the flat part of the
+   top edge, where the pill's corners don't curve away beneath them. */
 body.sb-christmas .sb-reader-toolbar {
   --sb-snow-cap-top: -0.95rem;
-  --sb-snow-cap-inset: 0.6rem;
+  --sb-snow-cap-inset: -0.3rem;
   --sb-snow-mound: 1.25rem;
   --sb-snow-icicles: 0.7rem;
+}
+
+body.sb-christmas .sb-reader-toolbar::after {
+  inset-inline: var(--sb-reader-toolbar-border-radius);
 }
 
 /* A phone's tab bar has the chapter buttons floating just above it, so its
