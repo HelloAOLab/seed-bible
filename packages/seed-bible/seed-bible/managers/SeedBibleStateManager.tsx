@@ -1259,6 +1259,19 @@ export function createSeedBibleState(
       ),
     records: os,
     fileRecords: os,
+    requestSignIn: () => login.login(),
+    openExtensionPage: (extensionId) => openExtensions(extensionId),
+    onLinkedExtensionsUnsupported: () => {
+      // Destructured so the translation lint rules see a bare `t` call.
+      const { t } = i18n;
+      toast(
+        t("extension-link-unsupported-in-app", {
+          defaultValue:
+            "The app can't add extensions from other websites. To add this one, open the link in a web browser.",
+        })
+      );
+    },
+    captureEvent,
   });
   const extensionSettings = createExtensionSettingsManager(
     os,

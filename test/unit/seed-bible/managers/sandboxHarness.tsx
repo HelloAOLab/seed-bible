@@ -101,12 +101,17 @@ function createRecordingTools() {
  * `profile` signals the host context has, as in the app, where both are the
  * one `LoginManager`.
  */
-function createLogin(host: SandboxTestHost): LoginManager {
+function createLogin(
+  host: SandboxTestHost,
+  profilePromise: () => Promise<UserProfile> | null
+): LoginManager {
   return {
     userId: host.userId,
     profile: host.profile,
     localConfig: signal<Record<string, unknown>>({}),
-    profilePromise: null,
+    get profilePromise() {
+      return profilePromise();
+    },
     // Like the real one: a record with no profile yet reads as a blank one.
     getPublicProfile: async (userId: string) =>
       host.publicProfiles.get(userId) ?? { name: "" },
@@ -663,6 +668,12 @@ export interface SandboxHarness {
   focusedFrame: SandboxFrameRequest | null;
   consent: Mock<(request: SandboxConsentRequest) => Promise<boolean>>;
   host: SandboxTestHost;
+  /**
+   * The signed-in user's profile while it loads, as `LoginManager` has it:
+   * set it, with `host.profile` still null, for a profile that hasn't
+   * arrived yet.
+   */
+  profilePromise: Promise<UserProfile> | null;
   /** The account's records, where `sb.storage` syncs for a signed-in user. */
   records: ReturnType<typeof createRecords>;
   connector: SandboxFrameConnector;
@@ -701,6 +712,7 @@ export function useSandboxHarness(): SandboxHarness {
     frames: [],
     focusedFrame: null,
     consent: vi.fn(),
+    profilePromise: null,
     host: null as unknown as SandboxTestHost,
     records: createRecords(),
 
@@ -734,13 +746,16 @@ export function useSandboxHarness(): SandboxHarness {
     },
 
     createManager(options = {}) {
-      return createExtensionManager(createLogin(harness.host), {
-        records: harness.records.records,
-        sandboxStoragePushDelayMs: 0,
-        requestSandboxConsent: harness.consent,
-        sandboxFrameConnector: harness.connector,
-        ...options,
-      });
+      return createExtensionManager(
+        createLogin(harness.host, () => harness.profilePromise),
+        {
+          records: harness.records.records,
+          sandboxStoragePushDelayMs: 0,
+          requestSandboxConsent: harness.consent,
+          sandboxFrameConnector: harness.connector,
+          ...options,
+        }
+      );
     },
 
     async publish(
@@ -785,6 +800,7 @@ export function useSandboxHarness(): SandboxHarness {
     bundles.clear();
     sets.clear();
     harness.consent = vi.fn(async () => true);
+    harness.profilePromise = null;
     harness.host = createHost();
     harness.records = createRecords();
     stubMediaPlayback(harness.host.media);

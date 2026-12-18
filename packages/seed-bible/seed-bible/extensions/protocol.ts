@@ -923,6 +923,12 @@ export interface SandboxInit {
   state: SandboxState;
   /** Missing from a host older than this SDK, which only sends `state.strings`. */
   strings?: SandboxStrings;
+  /**
+   * What the link that opened Seed Bible passed this extension
+   * (`launch-<id>=`), as `sb.app.launchState`. Only ever sent to the
+   * background frame, and only the first time it starts after that link.
+   */
+  launchState?: string;
 }
 
 /**

@@ -454,6 +454,11 @@ export interface SandboxSessionOptions {
   /** The extension's display name, used to label everything it shows. */
   title: string;
   translations: Record<string, Record<string, string>>;
+  /**
+   * The state a link opened the app with for this extension (see
+   * `ExtensionLaunchState.ts`), given to its background frame only.
+   */
+  launchState?: string | null;
   granted: SandboxPermission[];
   /** What the extension may ask for later with `sb.permissions.request`. */
   optional?: SandboxPermission[];
@@ -1250,6 +1255,9 @@ export function startSandboxSession(
         optional: [...optional],
         state: computeState(),
         strings: computeStrings(),
+        ...(mode.kind === "background" && options.launchState != null
+          ? { launchState: options.launchState }
+          : {}),
       },
     });
     connection.port.onmessage = (event) =>

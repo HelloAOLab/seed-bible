@@ -8,6 +8,8 @@ This page is for ministries, websites and AI assistants that want to send people
 - [Part 4: Connecting your AI to the Seed Bible MCP server](#part-4-connecting-your-ai-to-the-seed-bible-mcp-server)
 - [Branding](#branding)
 
+Have a Seed Bible extension of your own? The ["Add to Seed Bible" website widget](./website-widget.md) lets your visitors add it with one click.
+
 ## Part 1: Links and URL parameters
 
 A Seed Bible link is `https://seedbible.org/?` followed by parameters joined with `&`. Parameters can come in any order, and any you leave out get a sensible default.
