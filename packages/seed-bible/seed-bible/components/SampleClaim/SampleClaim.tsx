@@ -29,63 +29,19 @@ function claimableSample(state: SeedBibleState) {
   };
 }
 
-/** Whether {@link SampleBanner} has anything to show right now. */
-export function isSampleBannerShown(state: SeedBibleState): boolean {
-  return claimableSample(state) !== null;
-}
-
 /**
- * The row a sample branding shows along the top of the reader toolbar
- * ("Sample prepared for … by AO Lab"), with its "Make it yours" button,
- * which opens {@link SampleClaim}. Renders nothing otherwise.
- */
-export function SampleBanner({
-  state,
-  layout,
-}: {
-  state: SeedBibleState;
-  layout: "mobile" | "desktop";
-}) {
-  const { t } = useI18n();
-  const claimable = claimableSample(state);
-  if (!claimable) {
-    return null;
-  }
-
-  return (
-    <div
-      className={`sb-sample-banner sb-sample-banner-${layout}`}
-      role="region"
-      aria-label={t("sample-banner-label", { defaultValue: "Sample" })}
-    >
-      <span className="sb-sample-banner-text">
-        {t("sample-banner-text", {
-          ministry: claimable.sample.preparedFor,
-          defaultValue: `Sample prepared for ${claimable.sample.preparedFor} by AO Lab`,
-        })}
-      </span>
-      <Button
-        size="sm"
-        variant="primary"
-        shape="pill"
-        onClick={() => state.openSampleClaim()}
-      >
-        {t("sample-make-it-yours", { defaultValue: "Make it yours" })}
-      </Button>
-    </div>
-  );
-}
-
-/**
- * A sample branding's "Make it yours" claim. Opens by itself on a sample's
- * claim link (`&claim=1`), or from {@link SampleBanner}. Claiming signs the
- * person in through the import worker, which sends the code itself so it
- * knows the address is at the sample's domain, then opens the editor on what
- * is now their branding.
+ * A sample branding's "Make it yours" claim, which opens on a sample's claim
+ * link (`&claim=1`), as the showcase page's "Make it yours" sends. Claiming
+ * signs the person in through the import worker, which sends the code itself
+ * so it knows the address is at the sample's domain, then opens the editor on
+ * what is now their branding.
  */
 export function SampleClaim({ state }: { state: SeedBibleState }) {
+  const isOpen = useSignal(
+    state.navigation.initialUrl.searchParams.get("claim") === "1"
+  );
   const claimable = claimableSample(state);
-  if (!claimable || !state.isSampleClaimOpen.value) {
+  if (!claimable || !isOpen.value) {
     return null;
   }
 
@@ -96,7 +52,9 @@ export function SampleClaim({ state }: { state: SeedBibleState }) {
       brandingId={claimable.customization.id}
       ministry={claimable.sample.preparedFor}
       domain={claimable.sample.domain}
-      onClose={() => state.closeSampleClaim()}
+      onClose={() => {
+        isOpen.value = false;
+      }}
     />
   );
 }

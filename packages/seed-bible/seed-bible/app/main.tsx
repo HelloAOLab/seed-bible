@@ -10,7 +10,10 @@ import { BibleSelector } from "../components/BibleSelector/BibleSelector";
 import { BibleReaderToolbar } from "../components/BibleReaderToolbar/BibleReaderToolbar";
 import { FloatingReaderPanels } from "../components/FloatingReaderPanels/FloatingReaderPanels";
 import { Sidebar, SharedSessionsToasts } from "../components/Tabs/Tabs";
-import { createSeedBibleState } from "../managers/SeedBibleStateManager";
+import {
+  createSeedBibleState,
+  type SeedBibleState,
+} from "../managers/SeedBibleStateManager";
 import { Suspense } from "preact/compat";
 import { useEffect } from "preact/hooks";
 import { useSignalEffect, type ReadonlySignal } from "@preact/signals";
@@ -47,6 +50,7 @@ import { OfflineDownloadPrompt } from "../components/OfflineDownloadPrompt/Offli
 import { OfflineUpdatePrompt } from "../components/OfflineDownloadPrompt/OfflineUpdatePrompt";
 import { OfflineRecoveryToast } from "../components/OfflineDownloadPrompt/OfflineRecoveryToast";
 import { SampleClaim } from "../components/SampleClaim/SampleClaim";
+import type { TutorialPromptSample } from "../components/TutorialPrompt/TutorialPrompt";
 import { ShowcasePage } from "../components/ShowcasePage/ShowcasePage";
 import { customFontStylesheet } from "./fontStylesheets";
 import { JoiningSessionModal } from "../components/JoinSessionModal/JoinSessionModal";
@@ -248,6 +252,17 @@ function MainBody({
   );
 }
 
+/** The sample branding the tutorial offer is made in, when it's one. */
+function tutorialPromptSample(
+  state: SeedBibleState
+): TutorialPromptSample | null {
+  const sample = state.customizations.activeCustomization.value?.sample;
+  const locator = state.customizations.activeCustomizationLocator.value;
+  return sample && locator
+    ? { ministry: sample.preparedFor, customizationLocator: locator }
+    : null;
+}
+
 function MainContent(props: {
   state: ReturnType<typeof createSeedBibleState>;
 }) {
@@ -401,6 +416,7 @@ function MainContent(props: {
           customizationName={
             state.customizations.activeCustomization.value?.name
           }
+          sample={tutorialPromptSample(state)}
         />
 
         {!isMinimalEmbed && <SampleClaim state={state} />}

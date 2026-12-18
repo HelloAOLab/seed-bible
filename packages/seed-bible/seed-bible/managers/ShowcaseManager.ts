@@ -13,6 +13,7 @@ import {
   EMBED_MINIMAL_VALUE,
   EMBED_THEME_QUERY_PARAM,
 } from "./EmbedMode";
+import { safeLocalStorage } from "../app/ssrEnv";
 import { userProfileSchema } from "./LoginManager";
 import { PlaylistSchema, type Playlist } from "./PlaylistManager";
 import { buildReadingPath } from "./ReadingUrlPath";
@@ -24,6 +25,42 @@ import { buildSharedPagePath, parseRecordLocator } from "./SharedPagePath";
  * `/?customization={studioId}.{brandingId}&showcase={token}`.
  */
 export const SHOWCASE_QUERY_PARAM = "showcase";
+
+const REMEMBERED_SHOWCASE_KEY_PREFIX = "sb-sample-showcase:";
+
+/**
+ * Notes that this browser has seen `token`'s showcase for the sample
+ * `customizationLocator` names, so the sample's tutorial offer can take its
+ * visitor back there. Only kept in this browser: the token also lets its
+ * holder delete the sample, so it's never handed to anyone who didn't
+ * already have it.
+ */
+export function rememberShowcase(
+  customizationLocator: string,
+  token: string
+): void {
+  safeLocalStorage.setItem(
+    REMEMBERED_SHOWCASE_KEY_PREFIX + customizationLocator,
+    token
+  );
+}
+
+/** The token {@link rememberShowcase} noted for this sample, if any. */
+export function rememberedShowcase(
+  customizationLocator: string
+): string | null {
+  return (
+    safeLocalStorage.getItem(
+      REMEMBERED_SHOWCASE_KEY_PREFIX + customizationLocator
+    ) || null
+  );
+}
+
+function forgetShowcase(customizationLocator: string): void {
+  safeLocalStorage.removeItem(
+    REMEMBERED_SHOWCASE_KEY_PREFIX + customizationLocator
+  );
+}
 
 /** Where the page's reader frames open when its showcase names no passage. */
 export const DEFAULT_SHOWCASE_PASSAGE: ShowcasePassage = {
@@ -177,6 +214,9 @@ export function createShowcaseManager(deps: {
       }
       showcase.value = found;
       status.value = "ready";
+      if (!import.meta.env.SSR && !found.claimed) {
+        rememberShowcase(`${found.studioId}.${found.brandingId}`, deps.token);
+      }
       const contactUserId = found.contact?.userId;
       await Promise.all([
         found.playlist &&
@@ -239,8 +279,15 @@ export function createShowcaseManager(deps: {
   const remove = async () => {
     removeError.value = null;
     isRemoving.value = true;
+    const removed = showcase.value;
+    const forget = () => {
+      if (removed) {
+        forgetShowcase(`${removed.studioId}.${removed.brandingId}`);
+      }
+    };
     try {
       await deps.service.removeShowcase(deps.token);
+      forget();
       showcase.value = null;
       status.value = "removed";
       return true;
@@ -248,6 +295,7 @@ export function createShowcaseManager(deps: {
       const code = error instanceof ContentLibraryError ? error.code : null;
       if (code === "showcase_not_found") {
         // Someone else removed it just now.
+        forget();
         showcase.value = null;
         status.value = "removed";
         return true;
@@ -364,6 +412,19 @@ export function showcaseBibleUrl(
   if (options.claim) {
     params.set("claim", "1");
   }
+  return `${basePath}/?${params.toString()}`;
+}
+
+/** A sample's showcase page, from the site's root. */
+export function showcasePageUrl(
+  basePath: string,
+  customizationLocator: string,
+  token: string
+): string {
+  const params = new URLSearchParams({
+    [EMBED_CUSTOMIZATION_QUERY_PARAM]: customizationLocator,
+    [SHOWCASE_QUERY_PARAM]: token,
+  });
   return `${basePath}/?${params.toString()}`;
 }
 

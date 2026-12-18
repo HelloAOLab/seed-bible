@@ -1,10 +1,7 @@
 import { signal } from "@preact/signals";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import {
-  SampleBanner,
-  SampleClaim,
-} from "@packages/seed-bible/seed-bible/components/SampleClaim/SampleClaim";
+import { SampleClaim } from "@packages/seed-bible/seed-bible/components/SampleClaim/SampleClaim";
 import { createContentImportClient } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/customizationModel";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
@@ -91,15 +88,7 @@ function createState(options: { claimLink?: boolean } = {}) {
   if (options.claimLink) {
     url.searchParams.set("claim", "1");
   }
-  const claimOpen = signal(options.claimLink === true);
   const state = {
-    isSampleClaimOpen: claimOpen,
-    openSampleClaim: () => {
-      claimOpen.value = true;
-    },
-    closeSampleClaim: () => {
-      claimOpen.value = false;
-    },
     customizations: {
       activeCustomization: active,
       loadByLocator: calls.loadByLocator,
@@ -133,22 +122,10 @@ describe("SampleClaim", () => {
   });
 
   function show(state: SeedBibleState) {
-    act(() =>
-      render(
-        <>
-          <SampleBanner state={state} layout="desktop" />
-          <SampleClaim state={state} />
-        </>,
-        container
-      )
-    );
+    act(() => render(<SampleClaim state={state} />, container));
   }
 
   const dialog = () => document.querySelector(".sb-sample-claim");
-  const button = (text: string) =>
-    [...document.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === text
-    )!;
   const field = (selector: string) =>
     document.querySelector<HTMLInputElement>(selector)!;
 
@@ -181,20 +158,11 @@ describe("SampleClaim", () => {
     });
   }
 
-  it("names the ministry in a banner, and opens the claim from it", async () => {
+  it("stays closed without a claim link", () => {
     const { state } = createState();
     show(state);
 
-    expect(container.textContent).toContain(
-      "Sample prepared for Grace Fellowship by AO Lab"
-    );
     expect(dialog()).toBeNull();
-
-    await act(async () => button("Make it yours").click());
-
-    expect(dialog()?.textContent).toContain(
-      "Make the Grace Fellowship Bible yours"
-    );
   });
 
   it("opens the claim straight away from a claim link", () => {
@@ -261,6 +229,5 @@ describe("SampleClaim", () => {
     expect(calls.openCustomizationEditor).toHaveBeenCalledWith(BRANDING);
     expect(active.value?.sample).toBeUndefined();
     expect(dialog()).toBeNull();
-    expect(container.textContent).not.toContain("Sample prepared for");
   });
 });
