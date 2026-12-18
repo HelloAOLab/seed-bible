@@ -334,8 +334,59 @@
   gap: 1.25rem;
 }
 
+/* Colors come from `currentColor` so the switch reads on the page background
+   and on the primary-colored band alike. */
 .sb-showcase-device {
+  display: inline-flex;
   max-width: 100%;
+  gap: 0.25rem;
+  padding: 0.3125rem;
+  border-radius: var(--sb-radius-full);
+  background: color-mix(in srgb, currentColor, transparent 90%);
+}
+
+.sb-showcase-device-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1.125rem;
+  border: none;
+  border-radius: var(--sb-radius-full);
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--sb-font-size-15);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0.75;
+  transition:
+    background-color var(--sb-duration-fast) ease,
+    opacity var(--sb-duration-fast) ease;
+}
+
+.sb-showcase-device-option .material-symbols-outlined {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, not a text size */
+  font-size: 1.25rem;
+}
+
+@media (hover: hover) {
+  .sb-showcase-device-option:not([aria-pressed="true"]):hover {
+    opacity: 1;
+  }
+}
+
+.sb-showcase-device-option:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.sb-showcase-device-option[aria-pressed="true"] {
+  background: var(--sb-background);
+  color: var(--sb-primary-color);
+  box-shadow: var(--sb-shadow-raised);
+  opacity: 1;
 }
 
 .sb-showcase-window {

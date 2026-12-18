@@ -16,12 +16,16 @@ import {
 import type { ShowcasePassage } from "../../managers/customContent/importApi";
 import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
-import { FilterPills } from "../FilterPills/FilterPills";
 import { MaterialIcon } from "../icons";
 import { ProfileAvatar } from "../ProfileAvatar/ProfileAvatar";
 import { Spinner } from "../Spinner/Spinner";
 
 type Device = "desktop" | "phone";
+
+const DEVICE_OPTIONS: { value: Device; icon: string }[] = [
+  { value: "desktop", icon: "desktop_windows" },
+  { value: "phone", icon: "smartphone" },
+];
 
 /**
  * A sample's showcase page (`/?customization=…&showcase=…`): what its maker
@@ -564,26 +568,30 @@ function ShowcaseFrames({
 
   return (
     <div className="sb-showcase-frames">
-      <FilterPills
+      <div
         className="sb-showcase-device"
+        role="group"
         aria-label={t("showcase-device-label", {
           defaultValue: "Show it on",
         })}
-        options={[
-          {
-            value: "desktop",
-            label: t("showcase-device-desktop", { defaultValue: "Desktop" }),
-          },
-          {
-            value: "phone",
-            label: t("showcase-device-phone", { defaultValue: "Phone" }),
-          },
-        ]}
-        value={device.value}
-        onChange={(value) => {
-          device.value = value;
-        }}
-      />
+      >
+        {DEVICE_OPTIONS.map(({ value, icon }) => (
+          <button
+            key={value}
+            type="button"
+            className="sb-showcase-device-option"
+            aria-pressed={device.value === value}
+            onClick={() => {
+              device.value = value;
+            }}
+          >
+            <MaterialIcon aria-hidden="true">{icon}</MaterialIcon>
+            {value === "desktop"
+              ? t("showcase-device-desktop", { defaultValue: "Desktop" })
+              : t("showcase-device-phone", { defaultValue: "Phone" })}
+          </button>
+        ))}
+      </div>
       {device.value === "desktop" ? (
         <div className="sb-showcase-window">
           <div className="sb-showcase-window-bar" aria-hidden="true">

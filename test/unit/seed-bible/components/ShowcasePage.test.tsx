@@ -372,8 +372,8 @@ describe("ShowcasePage", () => {
     expect(lightSection.querySelector(".sb-showcase-window")).not.toBeNull();
 
     await act(async () => {
-      [...lightSection.querySelectorAll<HTMLElement>("[role=tab]")]
-        .find((tab) => tab.textContent === "Phone")!
+      [...lightSection.querySelectorAll<HTMLElement>("[aria-pressed]")]
+        .find((option) => option.textContent?.endsWith("Phone"))!
         .click();
     });
 
