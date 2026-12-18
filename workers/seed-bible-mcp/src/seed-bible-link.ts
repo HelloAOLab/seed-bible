@@ -8,6 +8,7 @@ import {
   type Passage,
   type PassageSection,
 } from "./bible";
+import escapeHtml from "escape-html";
 
 export const SEED_BIBLE_BASE = "https://seedbible.org";
 
@@ -152,14 +153,6 @@ function sectionLink(
         }
       : {}),
   };
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
 }
 
 /** The `<iframe>` snippet from the integration reference's embedding section. */
