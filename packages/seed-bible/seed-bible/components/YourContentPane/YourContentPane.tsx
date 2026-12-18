@@ -1095,8 +1095,16 @@ export function YourContentPane(props: YourContentScreenProps) {
       });
     }
     // The account wasn't read, so "you make will show up here" would tell
-    // someone with content in it that they have none.
-    if (userId && source !== "account") {
+    // someone with content in it that they have none. `source` describes only
+    // the notes and highlights; the other sections have their own stores,
+    // which can't have read the account either while offline, but may have
+    // when only the notes and highlights failed.
+    const fromSource =
+      filter === "all" || filter === "annotations" || filter === "highlights";
+    const accountNotRead = fromSource
+      ? source !== "account"
+      : source === "device";
+    if (userId && accountNotRead) {
       return t("your-content-empty-account-not-on-device", {
         defaultValue: "Nothing from your account is saved on this device yet.",
       });

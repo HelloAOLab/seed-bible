@@ -2006,6 +2006,18 @@ describe("YourContentPane", () => {
       );
     });
 
+    it("says what will show up on a section from its own store when only notes and highlights couldn't be reached", async () => {
+      const { state, filter } = createState({ source: "device-unreachable" });
+      renderPane(state);
+      await act(async () => {});
+
+      act(() => {
+        filter.value = "playlists";
+      });
+
+      expect(emptyStatus()).toBe("Playlists you create will show up here.");
+    });
+
     it("still says a search matched nothing", async () => {
       const { state, query } = createState({ source: "device" });
       renderPane(state);
