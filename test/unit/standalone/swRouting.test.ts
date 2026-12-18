@@ -83,6 +83,13 @@ describe("isAppShellNavigation()", () => {
 });
 
 describe("isCacheableStaticAsset()", () => {
+  it("keeps mutable catalogs out of CacheFirst while caching immutable artifacts", () => {
+    for (const base of [ORIGIN + "/", ASSET_BASE_HREF]) {
+      expect(cacheable(base + "extensions/catalog.json")).toBe(false);
+      expect(cacheable(base + "extensions/releases/abc.json")).toBe(true);
+    }
+  });
+
   it("caches this build's own hashed assets", () => {
     expect(cacheable(`${ASSET_BASE_HREF}assets/index-AAA.js`)).toBe(true);
     expect(cacheable(`${ASSET_BASE_HREF}assets/index-DDD.css`)).toBe(true);
