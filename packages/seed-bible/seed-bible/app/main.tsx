@@ -19,6 +19,7 @@ import type { BibleTheme } from "../managers/ThemeManager";
 import { ModalHost } from "../components/ModalHost/ModalHost";
 import { ToastHost } from "../components/ToastHost/ToastHost";
 import { ChristmasDecorations } from "../components/ChristmasDecorations/ChristmasDecorations";
+import { ChristmasThemePrompt } from "../components/ChristmasDecorations/ChristmasThemePrompt";
 import { LoginModal } from "../components/LoginModal/LoginModal";
 import { LegalDialog } from "../components/LegalDialog/LegalDialog";
 import { useMemo } from "preact/hooks";
@@ -411,6 +412,15 @@ function MainContent(props: {
             state.customizations.activeCustomization.value?.name
           }
         />
+
+        {!isMinimalEmbed && (
+          <ChristmasThemePrompt
+            theme={theme}
+            tutorial={state.tutorial}
+            customizationTheme={state.customizations.activeResolvedTheme}
+            toast={state.app.toast}
+          />
+        )}
 
         {!isMinimalEmbed && (
           <SampleClaim state={state} className={`${webkitClass}`} />

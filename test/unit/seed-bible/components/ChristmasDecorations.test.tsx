@@ -119,4 +119,63 @@ describe("ChristmasDecorations", () => {
 
     expect(topBulbs()).toBeGreaterThan(narrow);
   });
+
+  it("lets snow fall only in the gutters beside the text, clear of the sidebar", () => {
+    window.innerWidth = 1200;
+    const area = document.createElement("div");
+    area.className = "sb-content-row";
+    area.getBoundingClientRect = () =>
+      ({ left: 200, right: 1200, top: 0, bottom: 800, width: 1000 }) as DOMRect;
+    const column = document.createElement("div");
+    column.className = "sb-chapter-content";
+    column.getBoundingClientRect = () =>
+      ({ left: 350, right: 950, top: 0, bottom: 500, width: 600 }) as DOMRect;
+    area.appendChild(column);
+    document.body.appendChild(area);
+    try {
+      act(() => theme.setTheme("christmas"));
+
+      const style =
+        container.querySelector(".sb-xmas-snowfall")?.getAttribute("style") ??
+        "";
+      // The snow stays right of the 200px sidebar...
+      expect(style).toContain("left: 200px");
+      expect(style).toContain("width: 1000px");
+      // ...with a 150px gutter left of the text and 250px right of it.
+      expect(style).toContain("--sb-xmas-gutter-start: 150px");
+      expect(style).toContain("--sb-xmas-gutter-end: 250px");
+      const flakes = container.querySelectorAll(".sb-xmas-flake");
+      expect(
+        container.querySelectorAll(".sb-xmas-flake-start").length +
+          container.querySelectorAll(".sb-xmas-flake-end").length
+      ).toBe(flakes.length);
+      expect(container.querySelectorAll(".sb-xmas-flake-start").length).toBe(
+        container.querySelectorAll(".sb-xmas-flake-end").length
+      );
+    } finally {
+      area.remove();
+    }
+  });
+
+  it("leaves a gutter too narrow for snow empty", () => {
+    window.innerWidth = 1200;
+    const column = document.createElement("div");
+    column.className = "sb-chapter-content";
+    column.getBoundingClientRect = () =>
+      ({ left: 20, right: 900, top: 0, bottom: 500, width: 880 }) as DOMRect;
+    document.body.appendChild(column);
+    try {
+      act(() => theme.setTheme("christmas"));
+
+      const snowfall = container.querySelector(".sb-xmas-snowfall");
+      expect(snowfall?.classList.contains("sb-xmas-snowfall-no-start")).toBe(
+        true
+      );
+      expect(snowfall?.classList.contains("sb-xmas-snowfall-no-end")).toBe(
+        false
+      );
+    } finally {
+      column.remove();
+    }
+  });
 });

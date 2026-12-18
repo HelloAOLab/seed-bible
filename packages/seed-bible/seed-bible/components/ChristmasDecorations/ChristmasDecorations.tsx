@@ -33,7 +33,10 @@ function between(random: () => number, min: number, max: number): number {
 }
 
 interface Flake {
-  left: number;
+  /** Which gutter beside the text the flake falls in. */
+  side: "start" | "end";
+  /** Where across its gutter it falls, from 0 (outer edge) to 1 (by the text). */
+  across: number;
   size: number;
   fall: number;
   delay: number;
@@ -50,7 +53,8 @@ const FLAKES: Flake[] = (() => {
     // Every sixth flake is a six-pointed crystal; the rest are soft dots.
     const crystal = index % 6 === 5;
     return {
-      left: between(random, 0, 100),
+      side: index % 2 === 0 ? "start" : "end",
+      across: between(random, 0, 1),
       size: crystal ? between(random, 0.7, 1.05) : between(random, 0.2, 0.55),
       fall,
       // Negative delays start each flake part-way down, so the snow is
@@ -126,8 +130,115 @@ function useBulbCount(): number {
   return count;
 }
 
+/**
+ * What the reader is reading: the chapter text, or the Today screen's column.
+ * Snow falls only in the gutters beside these, so it never drifts over words.
+ */
+const TEXT_COLUMN_SELECTOR =
+  ".sb-chapter-content, .sb-today-content, .sb-today-welcome-screen";
+
+/**
+ * The narrowest gutter, in CSS pixels, that gets snow; anything thinner would
+ * only show flakes poking in at its edge.
+ */
+const MIN_SNOWY_GUTTER_PX = 48;
+
+/** How often the text column is re-measured, for layout changes no resize reports (a pane opening, the sidebar folding). */
+const TEXT_COLUMN_CHECK_MS = 1000;
+
+/**
+ * The reading area: everything right of the sidebar. Snow is clipped to it,
+ * so it never falls over the sidebar.
+ */
+const READING_AREA_SELECTOR = ".sb-content-row";
+
+/**
+ * Where snow may fall, in CSS pixels: the reading area's edges, and the
+ * width of the gutter between each of its edges and the text.
+ */
+interface Gutters {
+  areaLeft: number;
+  areaRight: number;
+  start: number;
+  end: number;
+}
+
+/**
+ * Measures the gutters beside the text on screen, spanning every visible
+ * column (side-by-side panes included). Null when no text column is on
+ * screen.
+ */
+function measureGutters(): Gutters | null {
+  const width = window.innerWidth;
+  const area = document
+    .querySelector(READING_AREA_SELECTOR)
+    ?.getBoundingClientRect();
+  const areaLeft = Math.max(0, area?.width ? area.left : 0);
+  const areaRight = Math.min(width, area?.width ? area.right : width);
+
+  let left = Infinity;
+  let right = -Infinity;
+  for (const element of document.querySelectorAll(TEXT_COLUMN_SELECTOR)) {
+    const rect = element.getBoundingClientRect();
+    // Off-screen columns (a neighbouring chapter waiting beside the one in
+    // view, a pane slid away) don't count.
+    if (
+      rect.width === 0 ||
+      rect.bottom <= 0 ||
+      rect.top >= window.innerHeight ||
+      rect.right <= areaLeft ||
+      rect.left >= areaRight
+    ) {
+      continue;
+    }
+    const style = getComputedStyle(element);
+    left = Math.min(left, rect.left + (parseFloat(style.paddingLeft) || 0));
+    right = Math.max(right, rect.right - (parseFloat(style.paddingRight) || 0));
+  }
+  if (!(left < right)) {
+    return null;
+  }
+  return {
+    areaLeft: Math.round(areaLeft),
+    areaRight: Math.round(areaRight),
+    start: Math.round(Math.max(0, left - areaLeft)),
+    end: Math.round(Math.max(0, areaRight - right)),
+  };
+}
+
+function sameGutters(a: Gutters | null, b: Gutters | null): boolean {
+  return (
+    a === b ||
+    (!!a &&
+      !!b &&
+      a.areaLeft === b.areaLeft &&
+      a.areaRight === b.areaRight &&
+      a.start === b.start &&
+      a.end === b.end)
+  );
+}
+
+function useGutters(): Gutters | null {
+  const [gutters, setGutters] = useState<Gutters | null>(null);
+  useEffect(() => {
+    const measure = () => {
+      const next = measureGutters();
+      setGutters((current) => (sameGutters(current, next) ? current : next));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    const timer = window.setInterval(measure, TEXT_COLUMN_CHECK_MS);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.clearInterval(timer);
+    };
+  }, []);
+  return gutters;
+}
+
 function ChristmasScene() {
   const bulbs = useBulbCount();
+  const gutters = useGutters();
 
   useEffect(() => {
     document.body.classList.add(CHRISTMAS_BODY_CLASS);
@@ -136,13 +247,33 @@ function ChristmasScene() {
 
   return (
     <div className="sb-christmas-decorations" aria-hidden="true">
-      <div className="sb-xmas-snowfall">
+      <div
+        className={`sb-xmas-snowfall${
+          gutters && gutters.start < MIN_SNOWY_GUTTER_PX
+            ? " sb-xmas-snowfall-no-start"
+            : ""
+        }${
+          gutters && gutters.end < MIN_SNOWY_GUTTER_PX
+            ? " sb-xmas-snowfall-no-end"
+            : ""
+        }`}
+        style={
+          gutters
+            ? {
+                left: `${gutters.areaLeft}px`,
+                width: `${gutters.areaRight - gutters.areaLeft}px`,
+                "--sb-xmas-gutter-start": `${gutters.start}px`,
+                "--sb-xmas-gutter-end": `${gutters.end}px`,
+              }
+            : undefined
+        }
+      >
         {FLAKES.map((flake, index) => (
           <span
             key={index}
-            className="sb-xmas-flake"
+            className={`sb-xmas-flake sb-xmas-flake-${flake.side}`}
             style={{
-              left: `${flake.left.toFixed(2)}%`,
+              "--sb-xmas-flake-across": flake.across.toFixed(3),
               "--sb-xmas-flake-fall": `${flake.fall.toFixed(2)}s`,
               "--sb-xmas-flake-delay": `${flake.delay.toFixed(2)}s`,
               "--sb-xmas-flake-sway": `${flake.sway.toFixed(2)}s`,

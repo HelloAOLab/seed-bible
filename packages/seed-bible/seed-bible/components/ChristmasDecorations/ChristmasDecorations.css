@@ -19,6 +19,7 @@
 .sb-xmas-snowfall {
   position: absolute;
   inset: 0;
+  overflow: hidden;
 }
 
 /* The outer span falls; the inner one sways, so the two motions combine
@@ -27,6 +28,8 @@
 .sb-xmas-flake {
   position: absolute;
   top: 0;
+  /* Kept this far from the text, so a flake's sway never reaches the words. */
+  --sb-xmas-flake-clearance: 1.75rem;
   will-change: transform;
   animation: sb-xmas-fall var(--sb-xmas-flake-fall) linear
     var(--sb-xmas-flake-delay) infinite;
@@ -51,6 +54,38 @@
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-12 -12 24 24' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round'%3E%3Cg id='a'%3E%3Cpath d='M0-10V10M0-6.5l-3-3M0-6.5l3-3M0 6.5l-3 3M0 6.5l3 3'/%3E%3C/g%3E%3Cuse href='%23a' transform='rotate(60)'/%3E%3Cuse href='%23a' transform='rotate(120)'/%3E%3C/svg%3E")
     center / contain no-repeat;
   animation-name: sb-xmas-sway-spin;
+}
+
+/* Flakes fall only in the gutters beside the text. The component sizes the
+   snowfall to the reading area (so none falls over the sidebar) and measures
+   each gutter's width into `--sb-xmas-gutter-start`/`-end` (a quarter of the
+   area each side when no text is on screen). A gutter too narrow for the
+   clearance puts its flakes outside the area, which clips them, so text that
+   fills the width (a phone's) gets no snow over it. */
+.sb-xmas-flake-start {
+  left: calc(
+    (
+        var(--sb-xmas-gutter-start, 25%) - var(--sb-xmas-flake-clearance) -
+          0.5rem
+      ) *
+      var(--sb-xmas-flake-across)
+  );
+}
+
+.sb-xmas-flake-end {
+  left: calc(
+    100% - 0.5rem -
+      (
+        var(--sb-xmas-gutter-end, 25%) - var(--sb-xmas-flake-clearance) - 0.5rem
+      ) *
+      var(--sb-xmas-flake-across)
+  );
+}
+
+/* A gutter too narrow for snow (see `MIN_SNOWY_GUTTER_PX`) gets none. */
+.sb-xmas-snowfall-no-start .sb-xmas-flake-start,
+.sb-xmas-snowfall-no-end .sb-xmas-flake-end {
+  display: none;
 }
 
 @keyframes sb-xmas-fall {
@@ -197,13 +232,8 @@
 body.sb-christmas
   :is(
     .sb-reader-toolbar-mobile-layout,
-    .sb-pane-header,
-    .sb-sidebar-tabs-header,
-    .sb-chapter-heading,
     .sb-today-resume-card,
-    .sb-today-verse-of-the-day-card,
-    .sb-today-feed-card,
-    .sb-today-reading-plan-card
+    .sb-today-verse-of-the-day-card
   ) {
   --sb-snow-cap-top: -0.75rem;
   --sb-snow-cap-inset: -0.3rem;
@@ -216,24 +246,14 @@ body.sb-christmas
 body.sb-christmas
   :is(
     .sb-reader-toolbar,
-    .sb-pane-header,
-    .sb-sidebar-tabs-header,
-    .sb-chapter-heading,
     .sb-today-resume-card,
-    .sb-today-verse-of-the-day-card,
-    .sb-today-feed-card,
-    .sb-today-reading-plan-card
+    .sb-today-verse-of-the-day-card
   )::before,
 body.sb-christmas
   :is(
     .sb-reader-toolbar,
-    .sb-pane-header,
-    .sb-sidebar-tabs-header,
-    .sb-chapter-heading,
     .sb-today-resume-card,
-    .sb-today-verse-of-the-day-card,
-    .sb-today-feed-card,
-    .sb-today-reading-plan-card
+    .sb-today-verse-of-the-day-card
   )::after {
   content: "";
   position: absolute;
@@ -245,13 +265,8 @@ body.sb-christmas
 body.sb-christmas
   :is(
     .sb-reader-toolbar,
-    .sb-pane-header,
-    .sb-sidebar-tabs-header,
-    .sb-chapter-heading,
     .sb-today-resume-card,
-    .sb-today-verse-of-the-day-card,
-    .sb-today-feed-card,
-    .sb-today-reading-plan-card
+    .sb-today-verse-of-the-day-card
   )::before {
   z-index: 2;
   top: var(--sb-snow-cap-top);
@@ -268,13 +283,8 @@ body.sb-christmas
 body.sb-christmas
   :is(
     .sb-reader-toolbar,
-    .sb-pane-header,
-    .sb-sidebar-tabs-header,
-    .sb-chapter-heading,
     .sb-today-resume-card,
-    .sb-today-verse-of-the-day-card,
-    .sb-today-feed-card,
-    .sb-today-reading-plan-card
+    .sb-today-verse-of-the-day-card
   )::after {
   top: calc(var(--sb-snow-cap-top) + var(--sb-snow-mound) * 0.72);
   inset-inline: calc(var(--sb-snow-mound) * 0.4);
@@ -310,29 +320,23 @@ body.sb-christmas .sb-reader-toolbar-mobile-layout {
   --sb-snow-icicles: 0.8rem;
 }
 
-/* Inside a pane the header's top edge is often clipped by the pane, so its
-   cap sits inside the header's own empty top margin instead. */
-body.sb-christmas :is(.sb-pane-header, .sb-sidebar-tabs-header) {
-  --sb-snow-cap-top: -0.25rem;
-  --sb-snow-cap-inset: 0;
-  --sb-snow-mound: 1rem;
-  --sb-snow-icicles: 0.6rem;
-}
+/* ---- A Santa hat on the reader's own profile picture ------------------ */
 
-/* Section headings get a small mound over their first letters only, sized in
-   em so it follows the reader's text size. No icicles: they would hang over
-   the words. */
-body.sb-christmas .sb-chapter-heading {
-  --sb-snow-cap-top: -0.85em;
-  --sb-snow-cap-inset: -0.2em auto;
-  --sb-snow-mound: 0.75em;
-  --sb-snow-icicles: 0px;
-}
-
-body.sb-christmas .sb-chapter-heading::before {
-  width: 3em;
-}
-
-body.sb-christmas .sb-chapter-heading::after {
-  content: none;
+/* Sized and placed in proportion to the picture under it (the sidebar's
+   small avatar, the phone's "You" tab, the Profile screen's large one): the
+   brim rests across the top of the head and the tip droops off to the side
+   with its pompom. */
+body.sb-christmas .sb-self-avatar::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: -40%;
+  left: -14%;
+  width: 96%;
+  aspect-ratio: 100 / 90;
+  transform: rotate(-10deg);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 90'%3E%3Cdefs%3E%3ClinearGradient id='r' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ff4a4a'/%3E%3Cstop offset='1' stop-color='%23c8102e'/%3E%3C/linearGradient%3E%3ClinearGradient id='w' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23fff'/%3E%3Cstop offset='1' stop-color='%23e4e8ec'/%3E%3C/linearGradient%3E%3CradialGradient id='p' cx='.38' cy='.35' r='.7'%3E%3Cstop offset='0' stop-color='%23fff'/%3E%3Cstop offset='1' stop-color='%23dfe3e8'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cpath fill='url%28%23r%29' d='M36 32C21 39 13 55 12 73L21 74C23 60 31 50 44 44Z'/%3E%3Cpath fill='url%28%23r%29' d='M27 53C29 27 49 9 71 11C89 13 99 29 97 51Z'/%3E%3Cpath fill='url%28%23w%29' d='M23 50C46 39 77 41 98 49C102 51 102 63 97 65C76 56 48 56 26 65C20 67 18 53 23 50Z'/%3E%3Ccircle cx='15' cy='77' r='10' fill='url%28%23p%29'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+  pointer-events: none;
 }
