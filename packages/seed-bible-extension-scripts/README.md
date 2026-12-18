@@ -141,6 +141,15 @@ Screenshots appear in Seed Bible, not on the generated install page.
 `--app-url <url>` points the install button at another Seed Bible (the
 default is `https://seedbible.org/`).
 
+### Submit to the store
+
+Run `npm run package`, then sign in to Seed Bible and open **Extensions → My
+submissions**. Select `extension-set.json`, the compiled JavaScript and referenced
+images from `dist/site/` together. Inspect them for secrets first. Approved
+files are public. Your source repository can remain private. For a self-hosted
+manifest, request proof in the same form and publish the supplied text beside
+the manifest before submitting. Check the form for private feedback and updates.
+
 ### `publish`
 
 Builds the extension and uploads it to Seed Bible's own storage, so you
@@ -218,9 +227,12 @@ three a new project is set up for.
    included `.github/workflows/deploy-pages.yml` runs `npm run package` and
    publishes `dist/site/`.
 
-The install page is then at `https://<user>.github.io/<repository>/`, and
-the link to share is `https://<user>.github.io/<repository>/extension-set.json`.
-Every push to `main` publishes a new version.
+Share the install page at `https://<user>.github.io/<repository>/`.
+Readers can review the permissions and choose whether to install. To
+[submit to the store](#submit-to-the-store) with the same source, request proof for
+`https://<user>.github.io/<repository>/extension-set.json`. Every push to
+`main` updates the hosted files. Submit each new release separately for
+store approval.
 
 GitHub Pages already lets other sites fetch its files, so nothing else is
 needed. It caches files for about 10 minutes, so an update can take that
@@ -277,7 +289,7 @@ already allowed.
 
 ## Troubleshooting
 
-- **"Couldn't find any extensions at that link"**, or nothing happens:
+- **The install page opens Seed Bible without a consent dialog**:
   check that `<your address>/extension-set.json` opens in a browser, that
   it's `https://`, and that the response includes
   `Access-Control-Allow-Origin: *`. Missing CORS is the usual cause on a

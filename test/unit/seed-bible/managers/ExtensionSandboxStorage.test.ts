@@ -2,6 +2,7 @@
 import { signal } from "@preact/signals";
 import {
   createSandboxStorage,
+  MAX_SANDBOX_STORAGE_BYTES,
   mergeSandboxStores,
   sandboxStorageAddress,
   type SandboxStorage,
@@ -103,6 +104,94 @@ describe("sandboxed extension storage sync", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await storage.sync();
   };
+
+  it("isolates startup writes and discards them without syncing", async () => {
+    const { storage } = device();
+    storage.set("existing", "old");
+    await synced(storage);
+    const trial = storage.stage();
+    trial.storage.remove("existing");
+    trial.storage.set("__proto__", null);
+    trial.storage.set("new", "trial");
+    expect(trial.storage.keys()).toEqual(["__proto__", "new"]);
+    expect(trial.storage.get("existing")).toBeNull();
+    expect(trial.storage.get("new")).toBe("trial");
+    expect(storage.keys()).toEqual(["existing"]);
+    await synced(storage);
+    trial.discard();
+    expect(() => trial.storage.set("late", true)).toThrow();
+    expect(() => trial.commit()).toThrow();
+    expect(storage.get("existing")).toBe("old");
+    expect((await newDevice()).storage.keys()).toEqual(["existing"]);
+  });
+
+  it("commits only startup edits and keeps the running frame connected", async () => {
+    const { storage } = device();
+    storage.set("remove", true);
+    const trial = storage.stage();
+    trial.storage.remove("remove");
+    trial.storage.set("__proto__", "safe");
+    storage.set("concurrent", 2);
+    trial.commit();
+    expect(storage.get("__proto__")).toBe("safe");
+    expect(storage.get("remove")).toBeNull();
+    storage.set("concurrent", 3);
+    expect(trial.storage.get("concurrent")).toBe(3);
+    trial.storage.set("later", true);
+    expect(storage.get("later")).toBe(true);
+    await synced(storage);
+    const next = await newDevice();
+    expect(next.storage.get("later")).toBe(true);
+    expect(next.storage.get("__proto__")).toBe("safe");
+    expect(next.storage.get("remove")).toBeNull();
+  });
+
+  it("rechecks quota before committing all edits together", () => {
+    const { storage } = device(null);
+    const trial = storage.stage();
+    const large = "x".repeat(MAX_SANDBOX_STORAGE_BYTES / 2);
+    trial.storage.set("small", true);
+    trial.storage.set("large", large);
+    expect(() => trial.storage.set("extra", large)).toThrow(SandboxBrokerError);
+    expect(trial.storage.get("extra")).toBeNull();
+    storage.set("concurrent", large);
+    expect(() => trial.commit()).toThrow(SandboxBrokerError);
+    trial.discard();
+    expect(storage.keys()).toEqual(["concurrent"]);
+  });
+
+  it("preserves the active copy if the browser rejects the commit", () => {
+    const { storage } = device(null);
+    storage.set("current", "old");
+    const trial = storage.stage();
+    trial.storage.set("current", "new");
+    trial.storage.set("extra", true);
+    const save = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementationOnce(() => {
+        throw new DOMException("Storage full", "QuotaExceededError");
+      });
+    try {
+      expect(() => trial.commit()).toThrow("Storage full");
+      trial.discard();
+      expect(storage.get("current")).toBe("old");
+      expect(storage.get("extra")).toBeNull();
+    } finally {
+      save.mockRestore();
+    }
+  });
+
+  it("invalidates startup data when the storage owner changes", () => {
+    const { storage, login } = device();
+    const trial = storage.stage();
+    trial.storage.set("private", "first account");
+    login.userId.value = "user-2";
+    expect(() => trial.storage.get("private")).toThrow(SandboxBrokerError);
+    expect(() => trial.commit()).toThrow(SandboxBrokerError);
+    expect(storage.keys()).toEqual([]);
+    login.userId.value = "user-1";
+    expect(() => trial.commit()).toThrow(SandboxBrokerError);
+  });
 
   it("keeps a signed-out user's storage on the device", async () => {
     const { storage } = device(null);

@@ -1,3 +1,4 @@
+import { splitSourcedExtensionId } from "../../managers/ExtensionPermissions";
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -5,11 +6,17 @@ import {
   ExtensionInitalizer,
   nonSensitiveSettings,
   type ExtensionListEntry,
+  type ExtensionMeta,
 } from "../../managers/ExtensionManager";
-import { getBrandedAppText, useI18n } from "../../i18n/I18nManager";
+import {
+  baseLanguageTag,
+  getBrandedAppText,
+  useI18n,
+} from "../../i18n/I18nManager";
 import { useAppConfig } from "../../app/appConfig";
 import { ExtensionSettingsForm } from "../ExtensionSettingsForm/ExtensionSettingsForm";
 import { SensitiveSettingsForm } from "../ExtensionSettingsForm/SensitiveSettingsForm";
+import type { RegistryCatalogEntry } from "../../managers/registryCatalog";
 import type { ExtensionInstallState } from "./ExtensionInfoPage";
 import { Button } from "../Button/Button";
 import { TextInput } from "../TextField/TextField";
@@ -110,17 +117,50 @@ export function AddExtensionFromLink(props: {
  */
 export function useExtensionCatalog(state: SeedBibleState) {
   const { extensions, customizations, extensionSettings, login } = state;
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { branding } = useAppConfig();
   const activeCustomization = customizations.activeCustomization.value;
-  // An extension the active customization marks "hidden" is never offered
-  // for install, but one that's still installed (e.g. pulled in as another
-  // extension's dependency) is listed so it can be seen and removed.
-  const entries = extensions.extensions.value.filter(
-    (entry) =>
-      entry.installed ||
-      customizations.getActiveExtensionAvailability(entry.id) !== "hidden"
-  );
+  const items = extensions.getRegistryCatalog();
+  const byId = new Map(items.map((item) => [item.id, item]));
+  // A developer link may target a discovered extension that is not listed.
+  // It should open directly without turning that URL into a store listing.
+  const itemById = (id: string) => {
+    const item = byId.get(id);
+    if (item) return item;
+    const entry = extensions.extensions.value.find((local) => local.id === id);
+    if (
+      !entry ||
+      (!entry.installed &&
+        customizations.getActiveExtensionAvailability(id) === "hidden")
+    )
+      return;
+    return {
+      id,
+      entry,
+      listing: null,
+      pin: null,
+      installed: entry.installed,
+      discoverable: false,
+    } satisfies RegistryCatalogEntry;
+  };
+
+  const installRegistry = async (id: string, expectedReleaseId: string) => {
+    if (customizations.activeCustomization.peek() !== activeCustomization)
+      return false;
+    const installed = activeCustomization
+      ? await extensions.installRegistryExtension(id, expectedReleaseId, {
+          customization: true,
+        })
+      : await extensions.installRegistryExtension(id, expectedReleaseId);
+    if (
+      !installed ||
+      customizations.activeCustomization.peek() !== activeCustomization
+    )
+      return false;
+    if (activeCustomization)
+      await customizations.addExtensionToActiveCustomization(id);
+    return true;
+  };
 
   const install = async (extensionId: string) => {
     // While a customization is active, installs are customization-scoped:
@@ -153,6 +193,8 @@ export function useExtensionCatalog(state: SeedBibleState) {
         extensions.unloadExtension(extensionId, { persist: false });
         return;
       }
+      if (byId.get(extensionId)?.pin)
+        extensions.forgetCustomizationPin(extensionId);
       void customizations.removeExtensionFromActiveCustomization(extensionId);
       return;
     }
@@ -282,66 +324,68 @@ export function useExtensionCatalog(state: SeedBibleState) {
 
   const brandedText = (text: string) =>
     getBrandedAppText(text, t, branding, activeCustomization?.name);
-  const nameOf = (id: string) =>
+  const localizedText = (translations: ExtensionMeta["translations"]) => {
+    const locale = language || "en";
+    const copy =
+      translations[locale] ??
+      translations[baseLanguageTag(locale)] ??
+      translations.en;
+    return {
+      title: brandedText(copy.title),
+      description: brandedText(copy.description),
+    };
+  };
+  const listingText = (id: string) => {
+    const listing = byId.get(id)?.listing;
+    return listing?.kind === "hosted"
+      ? localizedText(listing.translations)
+      : null;
+  };
+  const localName = (id: string) =>
     // eslint-disable-next-line seed-bible-i18n/translation-missing-keys
     brandedText(t("title", { ns: id, defaultValue: id }));
-  const descriptionOf = (id: string) =>
+  const localDescription = (id: string) =>
     brandedText(t("description", { ns: id, defaultValue: "" }));
-
-  /** Ships with the app, rather than being loaded from a link. */
-  const isBuiltIn = (entry: ExtensionListEntry) =>
-    entry.extension !== null && !("url" in entry.extension);
-
-  /** Whether `entry`'s name or description contains `query`. */
-  const matches = (entry: ExtensionListEntry, query: string) => {
-    const needle = query.trim().toLocaleLowerCase();
-    return (
-      !needle ||
-      nameOf(entry.id).toLocaleLowerCase().includes(needle) ||
-      descriptionOf(entry.id).toLocaleLowerCase().includes(needle)
-    );
+  const listingName = (id: string) => listingText(id)?.title ?? localName(id);
+  const listingDescription = (id: string) =>
+    listingText(id)?.description ?? localDescription(id);
+  // An offline pin may be older than the current listing. Never label the
+  // saved installation with a different version's title or description.
+  const savedText = (id: string) => {
+    const item = byId.get(id);
+    if (item?.entry?.installed)
+      return { title: localName(id), description: localDescription(id) };
+    if (
+      item?.pin &&
+      (item.listing?.kind !== "hosted" ||
+        item.pin.releaseId !== item.listing.releaseId ||
+        item.pin.baseUrl !== extensions.registry?.baseUrl)
+    ) {
+      return {
+        title: splitSourcedExtensionId(id)?.declaredId ?? id,
+        description: "",
+      };
+    }
+    return null;
   };
-
-  /**
-   * Asks for a link to an `ExtensionSet`. A link to one extension calls
-   * `onSingle` with its ID, so its page can open where it's installed; a link
-   * to several leaves them listed under Available.
-   */
-  const openAddFromLink = (onSingle: (extensionId: string) => void) => {
-    const id = "extension-add-link";
-    state.modals.openModal({
-      id,
-      title: {
-        key: "extension-add-link-label",
-        defaultValue: "Add extensions from a link",
-      },
-      content: () => (
-        <AddExtensionFromLink
-          onAdd={async (url) => {
-            const set = await extensions.discoverExtensionSet(url);
-            if (set?.extensions.length === 1) {
-              state.modals.closeModal(id);
-              onSingle(set.extensions[0]!.meta.id);
-            }
-            return set?.extensions.length ?? null;
-          }}
-        />
-      ),
-    });
-  };
+  const nameOf = (id: string) => savedText(id)?.title ?? listingName(id);
+  const descriptionOf = (id: string) =>
+    savedText(id)?.description ?? listingDescription(id);
 
   return {
-    entries,
     activeCustomization,
     people: { userId: login.userId, friends: state.friends },
     installStateOf,
     nameOf,
     descriptionOf,
-    isBuiltIn,
-    matches,
     install,
     uninstall,
     renderSettings,
-    openAddFromLink,
+    items,
+    itemById,
+    installRegistry,
+    localizedText,
+    listingName,
+    listingDescription,
   };
 }

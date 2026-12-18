@@ -63,7 +63,22 @@ describe("extension permission dialogs", () => {
           return true;
         }
       );
-      return { sandboxPermissions, setOptionalPermission };
+      const setEmbedAutoLoad = vi.fn(
+        async (id: string, origin: string, enabled: boolean) => {
+          const current = sandboxPermissions.value[id]!;
+          const sites = current.autoLoadOrigins ?? [];
+          sandboxPermissions.value = {
+            [id]: {
+              ...current,
+              autoLoadOrigins: enabled
+                ? [...sites, origin]
+                : sites.filter((site) => site !== origin),
+            },
+          };
+          return true;
+        }
+      );
+      return { sandboxPermissions, setOptionalPermission, setEmbedAutoLoad };
     }
 
     function open(summary: Partial<SandboxPermissionSummary>) {
@@ -98,6 +113,77 @@ describe("extension permission dialogs", () => {
     ];
     const status = () =>
       container.querySelector('[role="status"]')!.textContent;
+
+    it("keeps a failed website switch off and allows retry", async () => {
+      const extensions = open({
+        required: ["embed:external"],
+        optional: [],
+        network: [],
+        embedOrigins: ["https://maps.example.org"],
+      });
+      expect(container.textContent).toContain(
+        "To stop all website requests from Demo, uninstall it."
+      );
+      extensions.setEmbedAutoLoad.mockRejectedValueOnce(
+        new Error("Storage unavailable")
+      );
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await act(async () => {
+          switches()[0]!.click();
+        });
+        expect(status()).toContain("That didn't save. Try again.");
+        expect(switches()[0]!.checked).toBe(false);
+        await act(async () => {
+          switches()[0]!.click();
+        });
+        expect(switches()[0]!.checked).toBe(true);
+        expect(status()).toContain("next time");
+      } finally {
+        error.mockRestore();
+      }
+    });
+
+    it("explains both website prompts and optional permission restarts", () => {
+      open({
+        required: ["embed:external"],
+        optional: ["reading:selection"],
+        embedOrigins: ["https://maps.example.org"],
+      });
+      expect(status()).toContain("Background requests still ask first");
+      expect(container.textContent).toContain(
+        "Changing an optional permission restarts Demo"
+      );
+    });
+
+    it("shows a required permission without a website switch when no origins are supplied", () => {
+      open({ required: ["embed:external"], optional: [], network: [] });
+      expect(switches()).toHaveLength(0);
+      expect(container.textContent).toContain("Needed");
+    });
+
+    it("can undo automatic loading for one site without changing the required permission", async () => {
+      const sites = ["https://maps.example.org", "https://tours.example.org"];
+      const extensions = open({
+        required: ["embed:external"],
+        granted: ["embed:external"],
+        optional: [],
+        embedOrigins: sites,
+        autoLoadOrigins: [sites[0]!],
+      });
+      expect(switches().map((input) => input.checked)).toEqual([true, false]);
+      await act(async () => {
+        switches()[0]!.click();
+      });
+      expect(extensions.setEmbedAutoLoad).toHaveBeenCalledWith(
+        "ext.demo",
+        sites[0],
+        false
+      );
+      expect(switches().map((input) => input.checked)).toEqual([false, false]);
+      expect(extensions.setOptionalPermission).not.toHaveBeenCalled();
+      expect(status()).toContain("next time");
+    });
 
     it("locks what it needs and offers a switch for each optional permission", () => {
       open({});
@@ -289,6 +375,31 @@ describe("extension permission dialogs", () => {
       expect(container.textContent).not.toContain("hasn't reviewed");
     });
 
+    it("does not use an ID-only verification for a registry consent prompt", async () => {
+      const getData = vi.fn(async (_record: string, address: string) =>
+        address === "ext.verse-art"
+          ? { success: true, data: { verified: true } }
+          : { success: false, errorCode: "data_not_found" }
+      );
+      const reviews = createExtensionReviewsManager(
+        { getData } as unknown as Parameters<
+          typeof createExtensionReviewsManager
+        >[0],
+        { userId: signal<string | null>(null) },
+        "reviews"
+      );
+      const registryReleaseId = "a".repeat(64);
+      void ask({ registryReleaseId }, undefined, reviews);
+      await act(async () => {});
+      expect(getData).toHaveBeenCalledWith(
+        "reviews",
+        "registry/" + registryReleaseId + "/ext.verse-art"
+      );
+      expect(container.textContent).toContain(
+        "Seed Bible hasn't reviewed this extension."
+      );
+    });
+
     describe("who uploaded it to Seed Bible", () => {
       const KALLYN = {
         userId: "user-1",
@@ -430,6 +541,74 @@ describe("extension permission dialogs", () => {
       const dismissed = ask({ extensionId: "ext.other" });
       act(() => modals.modals.value.at(-1)!.onDismiss!());
       await expect(dismissed).resolves.toBe(false);
+    });
+
+    it("defaults each site to ask and records only checked sites when Install is chosen", async () => {
+      const onAutoLoadChange = vi.fn();
+      const sites = ["https://maps.example.org", "https://tours.example.org"];
+      const answer = ask({
+        permissions: ["embed:external"],
+        embedOrigins: sites,
+        onAutoLoadChange,
+      });
+      const choices = [
+        ...container.querySelectorAll<HTMLInputElement>(
+          'input[type="checkbox"]'
+        ),
+      ];
+      expect(choices.map((choice) => choice.checked)).toEqual([false, false]);
+      act(() => choices[1]!.click());
+      expect(onAutoLoadChange).not.toHaveBeenCalled();
+      act(() => button("Install").click());
+      await expect(answer).resolves.toBe(true);
+      expect(onAutoLoadChange).toHaveBeenCalledWith([sites[1]]);
+    });
+
+    it("discards checked sites when an update is declined", async () => {
+      const onAutoLoadChange = vi.fn();
+      const answer = ask({
+        reason: "update",
+        permissions: ["embed:external"],
+        embedOrigins: ["https://old.example.org", "https://new.example.org"],
+        newEmbedOrigins: ["https://new.example.org"],
+        newNetwork: [],
+        newPermissions: [],
+        onAutoLoadChange,
+      });
+      const choices = container.querySelectorAll<HTMLInputElement>(
+        'input[type="checkbox"]'
+      );
+      expect(choices).toHaveLength(1);
+      act(() => choices[0]!.click());
+      act(() => modals.modals.value.at(-1)!.onDismiss!());
+      await expect(answer).resolves.toBe(false);
+      expect(onAutoLoadChange).not.toHaveBeenCalled();
+    });
+
+    it("shows the exact website separately from direct network access", () => {
+      void ask({
+        permissions: ["embed:external"],
+        embedOrigins: ["https://maps.example.org:8443"],
+      });
+      expect(container.textContent).toContain(
+        "Show pages from https://maps.example.org:8443 when you choose to load them"
+      );
+      expect(container.textContent).toContain("Connect to api.verseart.app");
+    });
+
+    it("shows only the added site when an update keeps the same permissions", () => {
+      void ask({
+        reason: "update",
+        permissions: ["embed:external"],
+        embedOrigins: ["https://old.example.org", "https://maps.example.org"],
+        newEmbedOrigins: ["https://maps.example.org"],
+        newPermissions: [],
+        newNetwork: [],
+        optionalPermissions: [],
+      });
+      expect(container.textContent).toContain("https://maps.example.org");
+      expect(container.textContent).not.toContain("https://old.example.org");
+      expect(button("Allow")).toBeDefined();
     });
 
     it("lists only what an update adds", () => {

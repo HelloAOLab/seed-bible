@@ -108,6 +108,11 @@ export function startBuildWorker({
   workerUrl = DEFAULT_WORKER_URL,
 }: StartBuildWorkerOptions): Promise<BuildWorker> {
   const worker = new Worker(workerUrl, {
+    env: Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([key]) => !key.startsWith("REGISTRY_")
+      )
+    ),
     workerData: { modulePath } satisfies WorkerData,
   });
 

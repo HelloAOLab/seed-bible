@@ -1,3 +1,6 @@
+import { localCatalog } from "./extensionCatalogFixture";
+import { createExtensionRegistry } from "@packages/seed-bible/seed-bible/managers/extensionRegistry";
+import { mergeRegistryCatalog } from "@packages/seed-bible/seed-bible/managers/registryCatalog";
 import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
@@ -12,6 +15,8 @@ import {
   type ExtensionReviewsManager,
 } from "@packages/seed-bible/seed-bible/managers/ExtensionReviewsManager";
 import { createModalManager } from "@packages/seed-bible/seed-bible/managers/ModalManager";
+
+const ui = vi.hoisted(() => ({ language: "en" }));
 
 // Return the defaultValue (or key), as the other component tests do, with
 // the extension's own title and description from its namespace.
@@ -42,7 +47,7 @@ vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
         }
         return options?.defaultValue ?? key;
       },
-      language: "en",
+      language: ui.language,
     }),
   };
 });
@@ -88,6 +93,11 @@ function createMockState(entries: ExtensionListEntry[]) {
     }),
     extensions: {
       extensions: signal<ExtensionListEntry[]>(entries),
+      getRegistryCatalog: (): ReturnType<typeof localCatalog> =>
+        localCatalog(
+          state.extensions.extensions.value,
+          state.customizations.getActiveExtensionAvailability
+        ),
       loadExtension: vi.fn().mockResolvedValue(undefined),
       unloadExtension: vi.fn(),
       settingsPanels: signal<Record<string, () => ComponentChildren>>({}),
@@ -185,6 +195,44 @@ describe("ExtensionsPage", () => {
   const button = (selector: string) =>
     container.querySelector<HTMLButtonElement>(selector);
 
+  it("loads private submissions on demand and returns focus to the filtered catalog", async () => {
+    const state = createMockState([builtIn("audio", true)]);
+    Object.assign(state, { os: { sessionKey: signal("secret") } });
+    const registry = {
+      baseUrl: "https://external.example.org/",
+      status: signal("ready"),
+    };
+    Object.assign(state.extensions, { registry });
+    const request = vi.fn(async () =>
+      Response.json({ submissions: [], listings: [], revision: 1, hidden: [] })
+    );
+    vi.stubGlobal("fetch", request);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    act(() => render(<ExtensionsPage state={state} />, container));
+    const trigger = () => button(".sb-store-publisher-trigger");
+    expect(trigger()).toBeNull();
+    registry.baseUrl = location.origin + "/extension-registry/v1/";
+    clickFilter("Installed");
+    expect(request).not.toHaveBeenCalled();
+    await act(async () => trigger()!.click());
+    expect(request).toHaveBeenCalledWith(
+      "/extension-registry/v1/manage",
+      expect.objectContaining({ body: '{"action":"mine"}' })
+    );
+    expect(document.activeElement).toBe(
+      container.querySelector(".sb-store-publisher h1")
+    );
+    expect(container.querySelector('input[type="file"]')).toBeTruthy();
+    act(() => button(".sb-store-publisher > button")!.click());
+    expect(document.activeElement).toBe(trigger());
+    expect(
+      button(".sb-extensions-page-filter[aria-pressed=true]")?.textContent
+    ).toContain("Installed");
+    expect(container.querySelector(".sb-registry-panel")).toBeNull();
+  });
+
   it("shows the installed and available extensions as cards, saying where each is from", () => {
     renderPage([
       builtIn("audio", true),
@@ -263,7 +311,9 @@ describe("ExtensionsPage", () => {
     act(() => clear()!.click());
 
     expect(input.value).toBe("");
-    expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      "(1)"
+    );
     expect(sections()).not.toEqual([]);
     expect(clear()).toBeNull();
     expect(document.activeElement).toBe(input);
@@ -373,43 +423,355 @@ describe("ExtensionsPage", () => {
     ]);
   });
 
-  it("opens the page of the one extension a link adds", async () => {
-    const state = renderPage([builtIn("audio", true)]);
-    vi.mocked(state.extensions.discoverExtensionSet).mockResolvedValue({
-      id: "set",
-      extensions: [linked("verse-art", false).extension!],
-    } as Awaited<
-      ReturnType<SeedBibleState["extensions"]["discoverExtensionSet"]>
-    >);
+  it("uses only approved picks in rank order and falls back to initials when artwork fails", () => {
+    const state = createMockState([]);
+    const hosted = (id: string, rank: number) => ({
+      id,
+      entry: null,
+      pin: null,
+      installed: false,
+      discoverable: true,
+      listing: {
+        kind: "hosted",
+        id,
+        releaseId: "a".repeat(64),
+        translations: {
+          en: { title: "River Guide", description: "Study locations" },
+        },
+        editorial: {
+          category: "visual",
+          feature: {
+            rank,
+            artwork: "https://example.org/art.png",
+            copy: { en: "Explore rivers" },
+          },
+        },
+      },
+    });
+    const local = (id: string, discoverable: boolean) => ({
+      id,
+      entry: builtIn(id, !discoverable),
+      pin: null,
+      installed: !discoverable,
+      discoverable,
+      listing: null,
+    });
+    Object.assign(state.extensions, {
+      getRegistryCatalog: () => [
+        hosted("second", 2),
+        local("bible-stack", true),
+        local("find-the-verse-extension", false),
+        hosted("first", 1),
+      ],
+    });
+    act(() => render(<ExtensionsPage state={state} />, container));
+    expect(
+      [...container.querySelectorAll<HTMLElement>("[data-pick]")].map(
+        (el) => el.dataset.pick
+      )
+    ).toEqual(["first", "second"]);
+    const first = button('[data-pick="first"]')!;
+    act(() => {
+      first.querySelector("img")!.dispatchEvent(new Event("error"));
+    });
+    expect(first.querySelector(".sb-extension-consent-tile")?.textContent).toBe(
+      "RG"
+    );
+    expect(filterCounts()[0]).toBe("extensions-page-filter-all2");
+    expect(button('[data-store-id="find-the-verse-extension"]')).toBeTruthy();
+    expect(state.extensions.loadExtension).not.toHaveBeenCalled();
+  });
 
-    act(() => button(".sb-extensions-page-toolbar-actions button")!.click());
-    const registration = vi.mocked(state.modals.openModal).mock.calls[0]![0];
-    const dialog = document.createElement("div");
-    document.body.appendChild(dialog);
-    try {
+  it("combines available and category filters and keeps them when returning from details", () => {
+    const state = renderPage([
+      builtIn("bible-stack", false),
+      builtIn("scripture-map", true),
+      builtIn("find-the-verse-extension", false),
+    ]);
+    act(() => button(".sb-store-category")!.click());
+    clickFilter("Available");
+    const card = button(".sb-extensions-card")!;
+    expect(card.dataset.storeId).toBe("bible-stack");
+    expect(container.querySelectorAll(".sb-extensions-card")).toHaveLength(1);
+    act(() => {
+      card.focus();
+      card.click();
+    });
+    act(() => state.openExtensions());
+    expect(document.activeElement).toBe(button(".sb-extensions-card"));
+    expect(container.querySelector(".sb-featured")).toBeNull();
+    expect(filterCounts().slice(0, 3)).toEqual([
+      "extensions-page-filter-all2",
+      "Installed1",
+      "Available1",
+    ]);
+    act(() => button(".sb-store-results button")!.click());
+    expect(document.activeElement).toBe(container.querySelector("input"));
+    expect(container.querySelectorAll("[data-pick]")).toHaveLength(2);
+  });
+
+  it("uses regional fallback for listing and featured text and normalizes localized searches", () => {
+    ui.language = "fr-CA";
+    onTestFinished(() => {
+      ui.language = "en";
+    });
+    const state = createMockState([]);
+    const id = "https://example.org/author/#guide";
+    const listing = {
+      kind: "hosted",
+      id,
+      releaseId: "b".repeat(64),
+      editorial: {
+        category: "study",
+        feature: {
+          rank: 1,
+          artwork: "https://example.org/feature.png",
+          copy: { en: "Try this", fr: "À découvrir" },
+        },
+      },
+      translations: {
+        en: { title: "Tour", description: "Places" },
+        fr: { title: "Parcours", description: "Rivières et lieux" },
+      },
+    };
+    Object.assign(state.extensions, {
+      getRegistryCatalog: () => [
+        {
+          id,
+          listing,
+          pin: null,
+          installed: false,
+          entry: null,
+          discoverable: true,
+        },
+      ],
+    });
+    act(() => render(<ExtensionsPage state={state} />, container));
+    expect(button("[data-pick]")?.textContent).toContain("À découvrir");
+    const input = container.querySelector("input")!;
+    act(() => {
+      input.value = "RIVIE\u0300RES";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(button(".sb-extensions-card")?.textContent).toContain("Parcours");
+    expect(button("[data-pick]")).toBeNull();
+  });
+
+  it("uses bundled artwork without a network request or retry when no registry is configured", async () => {
+    const state = createMockState([builtIn("bible-stack", false)]);
+    const registry = createExtensionRegistry(null);
+    Object.assign(state.extensions, { registry });
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    onTestFinished(() => fetchSpy.mockRestore());
+    await act(async () => {
+      render(<ExtensionsPage state={state} />, container);
+      await registry.refresh();
+    });
+    expect(
+      container.querySelector(".sb-featured img")?.getAttribute("src")
+    ).toBeTruthy();
+    expect(container.querySelector(".sb-store-status")).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+  it("refreshes the static catalog, retains stale editorial choices and withdraws them on an empty response", async () => {
+    const baseUrl = "https://catalog.example.org/reader/";
+    const entries = [
+      builtIn("bible-stack", false),
+      builtIn("find-the-verse-extension", false),
+    ];
+    const state = createMockState(entries);
+    const catalog = {
+      schemaVersion: 1,
+      listings: [
+        {
+          schemaVersion: 1,
+          kind: "builtin",
+          id: "find-the-verse-extension",
+          editorial: {
+            category: "study",
+            feature: {
+              rank: 0,
+              copy: { en: "Try the game" },
+              artwork: baseUrl + "game.png",
+            },
+          },
+        },
+      ],
+    };
+    const fetchCatalog = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(catalog))
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValueOnce(Response.json({ schemaVersion: 1, listings: [] }));
+    vi.stubGlobal("fetch", fetchCatalog);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      localStorage.clear();
+    });
+    let registry = createExtensionRegistry(baseUrl);
+    const extensions = {
+      registry,
+      getRegistryCatalog: () =>
+        mergeRegistryCatalog(entries, registry.listings.value, {}, () => false),
+    };
+    Object.assign(state.extensions, extensions);
+    act(() => render(<ExtensionsPage state={state} />, container));
+    const picks = () =>
+      [...container.querySelectorAll<HTMLElement>("[data-pick]")].map(
+        (el) => el.dataset.pick
+      );
+    expect(picks()).toEqual([]);
+    expect(button('[data-store-id="bible-stack"]')).toBeNull();
+    await act(async () => {
+      await registry.refresh();
+    });
+    expect(fetchCatalog.mock.calls[0]?.[0]).toBe(baseUrl + "catalog.json");
+    expect(picks()).toEqual(["find-the-verse-extension"]);
+    expect(
+      container.querySelector(".sb-featured img")?.getAttribute("src")
+    ).toBe(baseUrl + "game.png");
+    expect(container.textContent).toContain("Try the game");
+    act(() => render(null, container));
+    registry = createExtensionRegistry(baseUrl);
+    Object.assign(state.extensions, { registry });
+    act(() => render(<ExtensionsPage state={state} />, container));
+    await act(async () => {
+      await registry.refresh();
+    });
+    expect(registry.status.value).toBe("stale");
+    expect(picks()).toEqual(["find-the-verse-extension"]);
+    await act(async () => {
+      button(".sb-store-status button")!.click();
+      await registry.refresh();
+    });
+    expect(registry.status.value).toBe("ready");
+    expect(picks()).toEqual([]);
+    expect(button('[data-store-id="bible-stack"]')).toBeNull();
+    expect(container.querySelector(".sb-store-status")).toBeNull();
+    expect(state.extensions.loadExtension).not.toHaveBeenCalled();
+    expect(fetchCatalog).toHaveBeenCalledTimes(3);
+    // The empty snapshot is authoritative during a retry and after a cold restart.
+    act(() => render(null, container));
+    registry = createExtensionRegistry(baseUrl);
+    Object.assign(state.extensions, { registry });
+    act(() => render(<ExtensionsPage state={state} />, container));
+    expect(registry.status.value).toBe("stale");
+    expect(picks()).toEqual([]);
+    fetchCatalog.mockRejectedValueOnce(new Error("Offline"));
+    let retry: Promise<boolean>;
+    act(() => {
+      retry = registry.refresh();
+    });
+    expect(registry.status.value).toBe("loading");
+    expect(picks()).toEqual([]);
+    await act(async () => {
+      await retry;
+    });
+    expect(registry.status.value).toBe("stale");
+    expect(button('[data-store-id="bible-stack"]')).toBeNull();
+  });
+
+  it("never promotes a hidden pick or revives a bundled pick omitted by the catalog", () => {
+    const entries = [
+      builtIn("bible-stack", false),
+      builtIn("find-the-verse-extension", true),
+    ];
+    const state = createMockState(entries);
+    const listings = [
+      {
+        schemaVersion: 1,
+        kind: "builtin",
+        id: "find-the-verse-extension",
+        editorial: {
+          category: "games",
+          feature: {
+            rank: 1,
+            copy: { en: "Play" },
+            artwork: "https://example.org/game.png",
+          },
+        },
+      },
+    ] as const;
+    Object.assign(state.extensions, {
+      registry: { status: signal("ready"), listings: signal(listings) },
+      getRegistryCatalog: () =>
+        mergeRegistryCatalog(
+          entries,
+          listings,
+          {},
+          (id) => id === "find-the-verse-extension"
+        ),
+    });
+    act(() => render(<ExtensionsPage state={state} />, container));
+    expect(container.querySelector(".sb-featured")).toBeNull();
+    expect(filterCounts()[0]).toBe("extensions-page-filter-all0");
+    clickFilter("Installed");
+    expect(button(".sb-extensions-card")?.dataset.storeId).toBe(
+      "find-the-verse-extension"
+    );
+  });
+
+  it("keeps offline pins distinct from the listing for a replacement release", () => {
+    const state = createMockState([]);
+    const id = "https://example.org/author/#guide";
+    const pin = {
+      baseUrl: "https://catalog.example.org/",
+      releaseId: "a".repeat(64),
+      publisherId: "publisher",
+    };
+    const listing = {
+      kind: "hosted",
+      id,
+      releaseId: "b".repeat(64),
+      icon: "https://example.org/new.png",
+      editorial: { category: "tools" },
+      translations: {
+        en: { title: "Next release", description: "New version" },
+      },
+    };
+    Object.assign(state.extensions, {
+      getRegistryCatalog: () => [
+        { id, listing, pin, installed: true, entry: null, discoverable: true },
+      ],
+    });
+    act(() => render(<ExtensionsPage state={state} />, container));
+    expect(
+      container.querySelector(".sb-extensions-card-name")?.textContent
+    ).toBe("guide");
+    expect(container.textContent).not.toContain("New version");
+    expect(container.querySelector(".sb-extensions-card img")).toBeNull();
+    expect(container.textContent).toContain("extensions-store-source");
+  });
+  it("keeps local entries usable while loading, offline or showing cached data, and retries", () => {
+    const state = createMockState([builtIn("audio", true)]);
+    const registry = { status: signal("loading"), refresh: vi.fn() };
+    Object.assign(state.extensions, { registry });
+    act(() => render(<ExtensionsPage state={state} />, container));
+    expect(container.textContent).toContain("extensions-store-loading");
+    expect(button(".sb-store-status button")).toBeNull();
+    for (const status of ["error", "stale"]) {
       act(() => {
-        render(<>{registration.content()}</>, dialog);
+        registry.status.value = status;
       });
-      const input =
-        dialog.querySelector<HTMLInputElement>('input[type="url"]')!;
-      act(() => {
-        input.value = "https://ext.example.com/set.json";
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-      await act(async () => {
-        dialog
-          .querySelector("form")!
-          .dispatchEvent(
-            new Event("submit", { bubbles: true, cancelable: true })
-          );
-      });
-    } finally {
-      render(null, dialog);
-      dialog.remove();
+      expect(container.textContent).toContain(
+        status === "error"
+          ? "extensions-store-offline"
+          : "extensions-store-stale"
+      );
+      expect(button(".sb-extensions-card")).toBeTruthy();
+      act(() => button(".sb-store-status button")!.click());
     }
+    expect(registry.refresh).toHaveBeenCalledTimes(2);
+  });
 
-    expect(state.modals.closeModal).toHaveBeenCalledWith(registration.id);
-    expect(state.openExtensions).toHaveBeenCalledWith("verse-art");
+  it("removes manual link entry on the web", () => {
+    renderPage([builtIn("audio", true)]);
+    expect(container.textContent).not.toContain("extensions-page-add-link");
+    expect(
+      container.querySelector(
+        '.sb-extensions-add-link-button, input[type="url"]'
+      )
+    ).toBeNull();
   });
 
   describe("verification", () => {
@@ -539,6 +901,69 @@ describe("ExtensionsPage", () => {
         "verse-art": ["verifiedextension-review-verified"],
         other: [],
       });
+    });
+
+    it("shows only a matching release badge and clears it immediately after an update", async () => {
+      const approved = "a".repeat(64);
+      const update = "b".repeat(64);
+      const { reviews } = createReviews({
+        "verse-art": { verified: true },
+        ["registry/" + approved + "/verse-art"]: { verified: true },
+      });
+      const entry = linked("verse-art", true);
+      const state = renderPage(
+        [{ ...entry, registryReleaseId: approved }],
+        reviews
+      );
+      await flush();
+      expect(cardBadges()["verse-art"]).toEqual([
+        "verifiedextension-review-verified",
+      ]);
+      act(() => {
+        state.extensions.extensions.value = [
+          { ...entry, registryReleaseId: update },
+        ];
+      });
+      expect(cardBadges()["verse-art"]).toEqual([]);
+      await flush();
+      act(() => state.openExtensions("verse-art"));
+      await flush();
+      expect(notice()).toBe("infoextension-consent-unreviewed");
+    });
+
+    it("keeps a reviewer's release verification and notes separate from the direct ID", async () => {
+      const stored: Record<string, unknown> = {
+        "verse-art": { verified: true },
+      };
+      const { reviews } = createReviews(stored, { admin: true });
+      const registryReleaseId = "a".repeat(64);
+      const state = renderPage(
+        [{ ...linked("verse-art", true), registryReleaseId }],
+        reviews
+      );
+      const modals = createModalManager();
+      state.modals = modals as unknown as typeof state.modals;
+      act(() => state.openExtensions("verse-art"));
+      await flush();
+      act(() =>
+        buttonNamed(container, "extension-review-mark-verified")!.click()
+      );
+      await renderModal(modals);
+      type(field<HTMLInputElement>("verifiedAt"), "2026-10-30T14:05");
+      type(
+        field<HTMLTextAreaElement>("internalNotes"),
+        "Checked the approved snapshot."
+      );
+      await submit();
+      const address = "registry/" + registryReleaseId + "/verse-art";
+      expect(stored[address]).toMatchObject({
+        verified: true,
+        verifiedAtMs: VERIFIED_AT,
+      });
+      expect(stored["internal/" + address]).toMatchObject({
+        internalNotes: "Checked the approved snapshot.",
+      });
+      expect(stored["verse-art"]).toEqual({ verified: true });
     });
 
     it("marks every built-in extension verified, even with no reviews record", async () => {

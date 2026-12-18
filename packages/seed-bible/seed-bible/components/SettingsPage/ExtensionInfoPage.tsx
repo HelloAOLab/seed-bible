@@ -34,7 +34,10 @@ import {
   ExtensionReviewNotice,
   useExtensionReview,
 } from "../ExtensionReview/ExtensionReview";
-import type { ExtensionReviewsManager } from "../../managers/ExtensionReviewsManager";
+import {
+  extensionReviewAddress,
+  type ExtensionReviewsManager,
+} from "../../managers/ExtensionReviewsManager";
 import type { ModalManager } from "../../managers/ModalManager";
 
 export type ExtensionInstallState =
@@ -67,7 +70,9 @@ export interface ExtensionInfoPageProps {
   layout?: "narrow" | "wide";
   /** The page's breadcrumbs, which lead back to the list. */
   breadcrumbs?: ComponentChildren;
-  onInstall: () => void;
+  originLabel?: string;
+  installLabel?: string;
+  onInstall?: () => void;
   onUninstall: () => void;
   /** The extension's settings form, or null when it has nothing to set. */
   settings: ComponentChildren | null;
@@ -77,10 +82,13 @@ export interface ExtensionInfoPageProps {
 export function useExtensionUploader(
   extensions: Pick<ExtensionManager, "describeUploader" | "sandboxPermissions">,
   extensionId: string,
-  url: string | null
+  url: string | null,
+  useRunningVersion = true
 ): SandboxUploader | undefined {
   const fetched = useSignal<SandboxUploader | undefined>(undefined);
-  const summary = extensions.sandboxPermissions.value[extensionId];
+  const summary = useRunningVersion
+    ? extensions.sandboxPermissions.value[extensionId]
+    : undefined;
   // A running extension's summary already names its uploader; one that
   // isn't running is looked up here.
   useEffect(() => {
@@ -108,6 +116,7 @@ const TAB_ICONS: Record<InfoTab, string> = {
 };
 
 function ExtensionScreenshots(props: {
+  snapshot?: boolean;
   extension: Extension;
   extensions: Pick<ExtensionManager, "loadExtensionTranslations">;
 }) {
@@ -120,7 +129,11 @@ function ExtensionScreenshots(props: {
   const hasCaptions = declared.some((shot) => shot.caption);
 
   useEffect(() => {
-    if (baseLanguageTag(language) === DEFAULT_UI_LANGUAGE || !hasCaptions)
+    if (
+      props.snapshot ||
+      baseLanguageTag(language) === DEFAULT_UI_LANGUAGE ||
+      !hasCaptions
+    )
       return;
     let current = true;
     translationsReady.value = false;
@@ -135,7 +148,7 @@ function ExtensionScreenshots(props: {
     return () => {
       current = false;
     };
-  }, [extension, extensions, language, hasCaptions]);
+  }, [extension, extensions, language, hasCaptions, props.snapshot]);
 
   // Resource bundle updates do not change the language signal, so recompute
   // captions when the deferred translations have arrived.
@@ -148,11 +161,19 @@ function ExtensionScreenshots(props: {
           shot.caption && Object.hasOwn(english, shot.caption)
             ? english[shot.caption]
             : undefined;
+        // A preview must not register translations over the live release.
+        const inline =
+          extension.meta.translations[language] ??
+          extension.meta.translations[baseLanguageTag(language)];
         const translated = shot.caption
-          ? t(shot.caption, {
-              ns: extension.meta.id,
-              defaultValue: fallback ?? "",
-            })
+          ? props.snapshot
+            ? inline && Object.hasOwn(inline, shot.caption)
+              ? inline[shot.caption]
+              : fallback
+            : t(shot.caption, {
+                ns: extension.meta.id,
+                defaultValue: fallback ?? "",
+              })
           : undefined;
         const caption = translated || undefined;
         return [
@@ -163,7 +184,15 @@ function ExtensionScreenshots(props: {
           },
         ];
       }),
-    [declared, failed.value, language, translationsReady.value, extension, t]
+    [
+      declared,
+      failed.value,
+      language,
+      translationsReady.value,
+      extension,
+      t,
+      props.snapshot,
+    ]
   );
   const remove = (src: string) => {
     failed.value = new Set([...failed.value, src]);
@@ -215,29 +244,41 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
   const { t } = useI18n();
   const tab = useSignal<InfoTab>("about");
   const pageRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   // Opened from partway down the list, the page would start scrolled.
   useEffect(() => {
     pageRef.current?.scrollIntoView?.({ block: "start" });
+    titleRef.current?.focus({ preventScroll: true });
   }, [entry.id]);
 
   const extension = entry.extension;
   const url = extension && "url" in extension ? extension.url : null;
-  const summary = extensions.sandboxPermissions.value[entry.id];
-  const uploader = useExtensionUploader(extensions, entry.id, url);
+  const summary = entry.installed
+    ? extensions.sandboxPermissions.value[entry.id]
+    : undefined;
+  const uploader = useExtensionUploader(
+    extensions,
+    entry.id,
+    url,
+    entry.installed
+  );
   const { builtIn } = props;
-  const review = useExtensionReview(props.reviews, entry.id, builtIn);
+  const reviewAddress = extensionReviewAddress(
+    entry.id,
+    entry.registryReleaseId
+  );
+  const review = useExtensionReview(props.reviews, reviewAddress, builtIn);
   const installed =
     installState === "installed" || installState === "downloaded";
 
+  const sourced = splitSourcedExtensionId(entry.id);
   let sourceHost: string | null = null;
   try {
-    sourceHost = url ? new URL(url).host : null;
+    const source = url ?? sourced?.source;
+    sourceHost = source ? new URL(source).host : null;
   } catch {
     sourceHost = null;
   }
-  // A third-party extension's id starts with where it's hosted, which is
-  // shown on its own row; the id it declares is shown beside it.
-  const sourced = splitSourcedExtensionId(entry.id);
   const version = summary?.version ?? extension?.meta.version ?? null;
   const manifest =
     url && extension ? parseSandboxManifest(extension.meta) : null;
@@ -275,6 +316,12 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
         {t("extension-info-details")}
       </h2>
       <dl className="sb-extension-info-details">
+        {props.originLabel && (
+          <>
+            <dt>{t("store-origin")}</dt>
+            <dd>{props.originLabel}</dd>
+          </>
+        )}
         {version && (
           <>
             <dt>{t("extension-info-version")}</dt>
@@ -283,7 +330,11 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
         )}
         {(sourced || sourceHost) && (
           <>
-            <dt>{t("extension-info-hosted-at")}</dt>
+            <dt>
+              {entry.registryReleaseId
+                ? t("store-publisher-source")
+                : t("extension-info-hosted-at")}
+            </dt>
             <dd>{sourced?.source ?? sourceHost}</dd>
           </>
         )}
@@ -307,11 +358,11 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
       reviews={props.reviews}
       modals={props.modals}
       name={name}
-      extensionId={entry.id}
+      extensionId={reviewAddress}
     />
   );
 
-  const installButton = !installed && (
+  const installButton = !installed && props.onInstall && (
     <Button
       variant="primary"
       size="lg"
@@ -322,7 +373,7 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
     >
       {installState === "pending"
         ? t("extension-state-pending", { defaultValue: "Installing…" })
-        : t("install", { defaultValue: "Install" })}
+        : (props.installLabel ?? t("install", { defaultValue: "Install" }))}
     </Button>
   );
 
@@ -340,7 +391,7 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
     </Button>
   );
 
-  const whatItCanDo = !installed && manifest?.ok && (
+  const whatItCanDo = !summary && manifest?.ok && (
     <section className="sb-extension-info-section">
       <h2 className="sb-extension-info-heading">
         {t("extension-info-what-it-can-do")}
@@ -356,6 +407,7 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
             <PermissionCards
               permissions={manifest.manifest.permissions}
               network={manifest.manifest.network}
+              embedOrigins={manifest.manifest.embedOrigins}
             />
           </div>
         )}
@@ -384,7 +436,8 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
 
   const screenshots = extension && (
     <ExtensionScreenshots
-      key={entry.id}
+      key={entry.registryReleaseId ?? entry.id}
+      snapshot={!!entry.registryReleaseId}
       extension={extension}
       extensions={extensions}
     />
@@ -395,6 +448,7 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
       <div className="sb-extension-info-about-main">
         {description}
         {screenshots}
+        {whatItCanDo}
         {unreviewed}
       </div>
       {details}
@@ -426,7 +480,9 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
       </span>
       <div className="sb-extension-info-identity">
         <div className="sb-extension-info-title-row">
-          <h1 className="sb-extension-info-title">{name}</h1>
+          <h1 className="sb-extension-info-title" tabIndex={-1} ref={titleRef}>
+            {name}
+          </h1>
           {statusLabel && (
             <span
               className={`sb-extension-info-status sb-extension-info-status-${installState}`}
@@ -456,7 +512,7 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
                   people={props.people}
                 />
               )
-            : t("extension-info-built-in")}
+            : (props.originLabel ?? t("extension-info-built-in"))}
         </p>
         {wide && !installed && description}
       </div>
@@ -469,6 +525,22 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
       role="tablist"
       aria-label={name}
       aria-orientation={wide ? "vertical" : undefined}
+      onKeyDown={(event) => {
+        const row = event.currentTarget;
+        const rtl = !wide && getComputedStyle(row).direction === "rtl";
+        const next = wide ? "ArrowDown" : rtl ? "ArrowLeft" : "ArrowRight";
+        const previous = wide ? "ArrowUp" : rtl ? "ArrowRight" : "ArrowLeft";
+        let index = tabs.indexOf(shownTab);
+        if (event.key === next) index = (index + 1) % tabs.length;
+        else if (event.key === previous)
+          index = (index + tabs.length - 1) % tabs.length;
+        else if (event.key === "Home") index = 0;
+        else if (event.key === "End") index = tabs.length - 1;
+        else return;
+        event.preventDefault();
+        tab.value = tabs[index]!;
+        row.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus();
+      }}
       style={{ "--sb-extension-info-tab-count": tabs.length }}
     >
       {tabs.map((key) => (
@@ -476,6 +548,7 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
           key={key}
           type="button"
           role="tab"
+          tabIndex={shownTab === key ? 0 : -1}
           id={`sb-extension-info-tab-${key}`}
           aria-selected={shownTab === key}
           aria-controls="sb-extension-info-tabpanel"
@@ -532,9 +605,11 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
             <div className="sb-extension-info-hero-actions">
               {unreviewed}
               {installButton}
-              <span className="sb-extension-info-install-note">
-                {t("extension-info-install-note")}
-              </span>
+              {installButton && !props.installLabel && (
+                <span className="sb-extension-info-install-note">
+                  {t("extension-info-install-note")}
+                </span>
+              )}
             </div>
           )}
         </section>
