@@ -476,6 +476,8 @@ export interface CustomizationsManager {
   resolveEditingVariantTheme: (
     variant: CustomizationThemeVariant
   ) => BibleTheme;
+  /** Address whose viewer preferences may still be in use after a studio move. */
+  previousActiveLocator: ReadonlySignal<string | null>;
   /**
    * The extension ids that should be installed while the active
    * customization is in effect: its own `auto-installed` extensions (minus
@@ -3334,6 +3336,7 @@ export function createCustomizationsManager(
     resolveVariantBaseTheme,
     getPreviewVariant,
     resolveEditingVariantTheme,
+    previousActiveLocator,
     activeExtensionIds,
     activeExtensionSetUrls,
     linkedCustomization,

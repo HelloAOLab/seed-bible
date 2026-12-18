@@ -47,6 +47,7 @@ ENV NODE_ENV=production
 COPY --from=install /temp/prod/node_modules node_modules
 COPY --from=prerelease /usr/src/app/server/dist server/dist
 COPY --from=prerelease /usr/src/app/package.json .
+COPY packages/seed-bible/seed-bible/registry/artwork packages/seed-bible/seed-bible/registry/artwork
 
 # run the app
 USER bun

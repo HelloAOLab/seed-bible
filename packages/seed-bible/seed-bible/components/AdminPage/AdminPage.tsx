@@ -1,3 +1,4 @@
+import { RegistryPanel, canSubmit } from "../Registry/RegistryPanel";
 import "./AdminPage.css";
 import { useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
@@ -20,11 +21,12 @@ import { SectionNavItem, SectionPage } from "../SectionPage/SectionPage";
 export const ADMIN_PANE_ID = "admin-pane";
 
 type Translate = ReturnType<typeof useI18n>["t"];
-type Section = "overview" | "admins" | "verified";
+type Section = "overview" | "admins" | "verified" | "submissions";
 
 const SECTIONS: { id: Section; icon: string }[] = [
   { id: "overview", icon: "dashboard" },
   { id: "admins", icon: "admin_panel_settings" },
+  { id: "submissions", icon: "extension" },
   { id: "verified", icon: "verified" },
 ];
 
@@ -40,6 +42,8 @@ function sectionLabel(t: Translate, section: Section): string {
       return t("admin-section-overview", { defaultValue: "Overview" });
     case "admins":
       return t("admin-section-admins", { defaultValue: "Users" });
+    case "submissions":
+      return t("admin-submissions", { defaultValue: "Extension submissions" });
     case "verified":
       return t("admin-section-verified", {
         defaultValue: "Verified extensions",
@@ -112,24 +116,27 @@ export function AdminPage(props: { state: SeedBibleState }) {
     );
   }
 
+  const moderate = access === "admin" && canSubmit(state);
   return (
     <SectionPage
       className="sb-admin-page"
       navClassName="sb-admin-page-nav"
       navLabel={t("admin-title", { defaultValue: "Admin" })}
       mainClassName="sb-admin-page-main"
-      nav={SECTIONS.map(({ id, icon }) => (
-        <SectionNavItem
-          key={id}
-          className="sb-admin-page-nav-item"
-          icon={icon}
-          label={sectionLabel(t, id)}
-          selected={section.value === id}
-          onClick={() => {
-            section.value = id;
-          }}
-        />
-      ))}
+      nav={SECTIONS.filter((x) => x.id !== "submissions" || moderate).map(
+        ({ id, icon }) => (
+          <SectionNavItem
+            key={id}
+            className="sb-admin-page-nav-item"
+            icon={icon}
+            label={sectionLabel(t, id)}
+            selected={section.value === id}
+            onClick={() => {
+              section.value = id;
+            }}
+          />
+        )
+      )}
     >
       <h2 className="sb-admin-page-heading">
         {sectionLabel(t, section.value)}
@@ -138,6 +145,9 @@ export function AdminPage(props: { state: SeedBibleState }) {
         <OverviewSection onManageAdmins={() => (section.value = "admins")} />
       )}
       {section.value === "admins" && <AdminUsersSection state={state} />}
+      {section.value === "submissions" && moderate && (
+        <RegistryPanel state={state} admin />
+      )}
       {section.value === "verified" && (
         <VerifiedExtensionsSection state={state} />
       )}
