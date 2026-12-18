@@ -6,6 +6,7 @@ import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
 import {
   DEFAULT_SHOWCASE_PASSAGE,
+  isShowcaseBrandingGone,
   showcaseBibleUrl,
   showcaseFrameUrl,
   showcaseOpenLabel,
@@ -45,11 +46,11 @@ export function ShowcasePage({
   const data = showcase.showcase.value;
 
   const language = state.i18n.language.value;
-  // The showcase names the branding the app loads, so this is a branding
-  // that's gone, or a custom domain's own, which can't be swapped.
-  const brandingGone =
-    state.customizations.initialCustomizationLoadSettled.value &&
-    customization?.id !== data?.brandingId;
+  const brandingGone = isShowcaseBrandingGone(
+    data,
+    customization,
+    state.customizations.initialCustomizationLoadSettled.value
+  );
 
   if (status === "removed") {
     return (

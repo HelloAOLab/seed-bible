@@ -49,6 +49,114 @@ export function showcaseTitle(t: Translate, name: string): string {
       });
 }
 
+/**
+ * Whether the branding a read showcase names is missing once the app is done
+ * loading it: deleted, or a custom domain's own, which can't be swapped. The
+ * page then says the preview isn't available.
+ */
+export function isShowcaseBrandingGone(
+  showcase: Showcase | null,
+  customization: { id: string } | null,
+  customizationSettled: boolean
+): boolean {
+  return (
+    showcase !== null &&
+    customizationSettled &&
+    customization?.id !== showcase.brandingId
+  );
+}
+
+export interface ShowcaseMeta {
+  /** The browser tab's title. */
+  title: string;
+  /** The title a link preview shows (`og:title`, `twitter:title`). */
+  socialTitle: string;
+  /** `<meta name="description">` and the link preview's text. */
+  description: string;
+}
+
+/**
+ * A showcase page's title and description, for each state the page draws:
+ * named after the sample once both are read, and saying so when the
+ * preview is gone. `siteName` ends the tab title where the title doesn't
+ * already name the Bible.
+ */
+export function showcaseMeta(
+  t: Translate,
+  options: {
+    status: ShowcaseStatus;
+    showcase: Showcase | null;
+    /** The sample's name, once its branding has loaded. */
+    name: string | null;
+    brandingGone: boolean;
+    siteName: string;
+  }
+): ShowcaseMeta {
+  const { status, showcase, name, siteName } = options;
+  const withSite = (title: string, description: string): ShowcaseMeta => ({
+    title: `${title} | ${siteName}`,
+    socialTitle: title,
+    description,
+  });
+  if (status === "removed") {
+    return withSite(
+      t("showcase-removed-title", {
+        defaultValue: "This preview has been removed",
+      }),
+      t("showcase-removed-text", {
+        defaultValue:
+          "The sample Bible and this page are gone for good. Thank you for taking a look.",
+      })
+    );
+  }
+  if (status === "notFound" || (status === "ready" && options.brandingGone)) {
+    return withSite(
+      t("showcase-not-found-title", {
+        defaultValue: "This preview isn't available",
+      }),
+      t("showcase-not-found-text", {
+        defaultValue:
+          "It may have been removed, or the link may be incomplete.",
+      })
+    );
+  }
+  const preparedBy = t("showcase-meta-description", {
+    defaultValue: "A private preview prepared by AO Lab",
+  });
+  if (status === "error") {
+    return withSite(
+      t("showcase-error-title", {
+        defaultValue: "This preview couldn't be loaded",
+      }),
+      preparedBy
+    );
+  }
+  if (status === "loading" || !showcase || !name) {
+    return withSite(
+      t("showcase-meta-title", { defaultValue: "A private preview" }),
+      preparedBy
+    );
+  }
+  const title = showcaseTitle(t, name);
+  const ministry = showcase.preparedFor.trim();
+  return {
+    title,
+    socialTitle: title,
+    description: showcase.claimed
+      ? t("showcase-live-meta-description", {
+          ministry: ministry || name,
+          defaultValue: "Claimed by {{ministry}}. This Bible is now live.",
+        })
+      : ministry
+        ? t("showcase-meta-description-for", {
+            ministry,
+            defaultValue:
+              "A private preview prepared for {{ministry}} by AO Lab: your name, your colors and your teaching beside the text.",
+          })
+        : preparedBy,
+  };
+}
+
 /** "Open the Grace Fellowship Bible", on a claimed sample's showcase. */
 export function showcaseOpenLabel(t: Translate, name: string): string {
   return namesABible(name)

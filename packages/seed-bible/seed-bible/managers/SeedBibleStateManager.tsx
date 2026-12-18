@@ -185,11 +185,17 @@ import {
 } from "../managers/CustomContentManager";
 import {
   createShowcaseManager,
-  showcaseTitle,
+  isShowcaseBrandingGone,
   showcaseCustomizationLocator,
+  showcaseMeta,
   type ShowcaseManager,
+  type ShowcaseMeta,
 } from "./ShowcaseManager";
-import { getLegacyShowcaseRedirect, parseShowcasePath } from "./ShowcasePath";
+import {
+  buildShowcasePath,
+  getLegacyShowcaseRedirect,
+  parseShowcasePath,
+} from "./ShowcasePath";
 import {
   createContentImportClient,
   type ContentImportService,
@@ -2859,6 +2865,34 @@ export function createSeedBibleState(
       : null;
   });
 
+  /** The showcase page's title and description, while it's showing. */
+  const showcasePageMeta = computed<ShowcaseMeta | null>(() => {
+    const page = showcase.value;
+    if (!page) {
+      return null;
+    }
+    void i18n.language.value;
+    const { t } = i18n;
+    const customization = customizations.activeCustomization.value;
+    const read = page.showcase.value;
+    return showcaseMeta(t, {
+      status: page.status.value,
+      showcase: read,
+      name: customization?.name ?? null,
+      brandingGone: isShowcaseBrandingGone(
+        read,
+        customization,
+        customizations.initialCustomizationLoadSettled.value
+      ),
+      siteName: getBrandedAppText(
+        t("seed-bible", { defaultValue: "Seed Bible" }),
+        t,
+        branding,
+        customization?.name
+      ),
+    });
+  });
+
   const title = computed(() => {
     const RTLE_CHAR = "\u202B";
     void i18n.language.value;
@@ -2874,6 +2908,11 @@ export function createSeedBibleState(
     );
 
     const getTitle = () => {
+      const showcasePage = showcasePageMeta.value;
+      if (showcasePage) {
+        return showcasePage.title;
+      }
+
       if (isAboutPage.value) {
         return `${t("about-title", { defaultValue: "About Seed Bible" })} | ${seedBibleTitle}`;
       }
@@ -2919,20 +2958,16 @@ export function createSeedBibleState(
     return `${isRtl ? RTLE_CHAR : ""}${getTitle()}`;
   });
 
-  /** "Meet the … Bible", on a showcase page whose branding has loaded. */
-  const showcaseSocialTitle = (): string | null => {
-    const name = customizations.activeCustomization.value?.name;
-    return showcase.value && name ? showcaseTitle(i18n.t, name) : null;
-  };
-
   const description = computed(() => {
     void i18n.language.value;
     const { t } = i18n;
 
-    if (showcaseSocialTitle()) {
-      return t("showcase-meta-description", {
-        defaultValue: "A private preview prepared by AO Lab",
-      });
+    const showcasePage = showcasePageMeta.value;
+    if (showcasePage) {
+      return truncateForMeta(
+        showcasePage.description,
+        META_DESCRIPTION_MAX_GRAPHEMES
+      );
     }
 
     // Ahead of Today, which is where a friend link lands.
@@ -3115,9 +3150,9 @@ export function createSeedBibleState(
       return t("about-title", { defaultValue: "About Seed Bible" });
     }
 
-    const showcaseTitle = showcaseSocialTitle();
-    if (showcaseTitle) {
-      return showcaseTitle;
+    const showcasePage = showcasePageMeta.value;
+    if (showcasePage) {
+      return showcasePage.socialTitle;
     }
 
     // Ahead of Today, which is where a friend link lands.
@@ -3195,6 +3230,14 @@ export function createSeedBibleState(
    * would point every canonical at a URL that redirects.
    */
   const canonicalUrl = computed(() => {
+    const showcasePage = showcase.value;
+    if (showcasePage) {
+      return `${navigation.basePath}${buildShowcasePath({
+        language: i18n.language.value,
+        token: showcasePage.token,
+      })}`;
+    }
+
     if (friendLinkPageUrl.value) {
       return friendLinkPageUrl.value;
     }

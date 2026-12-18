@@ -1195,6 +1195,7 @@ describe("client hydration with a showcase link", () => {
       hydrateApp(state, config, container);
     });
     expect(container.querySelector(".sb-showcase")).not.toBeNull();
+    expect(state.app.title.value).toBe("Meet the Grace Fellowship Bible");
 
     await act(async () => {
       state.navigation.push(
@@ -1203,6 +1204,8 @@ describe("client hydration with a showcase link", () => {
     });
 
     expect(state.showcase.value).toBeNull();
+    expect(state.app.title.value).toBe("Today | Grace Fellowship");
+    expect(state.app.canonicalUrl.value).toBe("/en/today");
     expect(container.querySelector(".sb-showcase")).toBeNull();
     // Still in the sample's branding, which the showcase chose.
     expect(state.customizations.activeCustomization.value?.id).toBe(

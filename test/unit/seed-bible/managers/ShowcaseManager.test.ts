@@ -4,7 +4,9 @@ import {
   showcaseBibleUrl,
   showcaseCustomizationLocator,
   showcaseFrameUrl,
+  showcaseMeta,
 } from "@packages/seed-bible/seed-bible/managers/ShowcaseManager";
+import type { Showcase } from "@packages/seed-bible/seed-bible/managers/customContent/importApi";
 
 describe("showcase links", () => {
   it("keep the deployment's base path", () => {
@@ -263,5 +265,80 @@ describe("a showcase the server already read", () => {
 
       await expect(showcaseCustomizationLocator(manager)).resolves.toBeNull();
     });
+  });
+});
+
+describe("a showcase page's title and description", () => {
+  const t = (key: string, options: Record<string, unknown>) =>
+    String(options.defaultValue).replace(/\{\{(\w+)\}\}/g, (_, name) =>
+      String(options[name])
+    );
+  const read = (overrides: Partial<Showcase> = {}): Showcase => ({
+    token: "tok",
+    studioId: "studio",
+    brandingId: "customization_grace",
+    preparedFor: "Grace Fellowship",
+    note: "A private note.",
+    contact: null,
+    passage: null,
+    playlist: null,
+    claimed: false,
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  });
+  const meta = (options: Partial<Parameters<typeof showcaseMeta>[1]> = {}) =>
+    showcaseMeta(t, {
+      status: "ready",
+      showcase: read(),
+      name: "Grace Fellowship",
+      brandingGone: false,
+      siteName: "Grace Fellowship",
+      ...options,
+    });
+
+  it("names the sample and who it was made for, and keeps the note private", () => {
+    expect(meta()).toEqual({
+      title: "Meet the Grace Fellowship Bible",
+      socialTitle: "Meet the Grace Fellowship Bible",
+      description:
+        "A private preview prepared for Grace Fellowship by AO Lab: your name, your colors and your teaching beside the text.",
+    });
+    expect(meta({ name: "Grace Bible" }).title).toBe("Meet the Grace Bible");
+  });
+
+  it("says a claimed sample is live", () => {
+    expect(meta({ showcase: read({ claimed: true }) }).description).toBe(
+      "Claimed by Grace Fellowship. This Bible is now live."
+    );
+  });
+
+  it("stays generic until the showcase and its branding are read", () => {
+    for (const options of [
+      { status: "loading" as const, showcase: null },
+      { name: null },
+    ]) {
+      expect(meta(options)).toEqual({
+        title: "A private preview | Grace Fellowship",
+        socialTitle: "A private preview",
+        description: "A private preview prepared by AO Lab",
+      });
+    }
+  });
+
+  it("says when the preview is gone, as the page does", () => {
+    expect(meta({ status: "notFound", showcase: null })).toMatchObject({
+      socialTitle: "This preview isn't available",
+      description: "It may have been removed, or the link may be incomplete.",
+    });
+    expect(meta({ brandingGone: true }).socialTitle).toBe(
+      "This preview isn't available"
+    );
+    expect(meta({ status: "removed", showcase: null }).socialTitle).toBe(
+      "This preview has been removed"
+    );
+    expect(meta({ status: "error" }).title).toBe(
+      "This preview couldn't be loaded | Grace Fellowship"
+    );
   });
 });

@@ -1681,10 +1681,33 @@ describe("render() server-rendered meta tags", () => {
         "referrer-policy": "no-referrer",
       });
       expect(result.html).toContain('<meta name="robots" content="noindex"');
+      const description =
+        "A private preview prepared for Grace Fellowship Church by AO Lab: your name, your colors and your teaching beside the text.";
+      expect(result.html).toContain(
+        "<title>Meet the Grace Fellowship Bible</title>"
+      );
       expect(result.html).toContain(
         '<meta property="og:title" content="Meet the Grace Fellowship Bible"'
       );
-      expect(result.html).toContain("A private preview prepared by AO Lab");
+      expect(result.html).toContain(
+        '<meta name="twitter:title" content="Meet the Grace Fellowship Bible"'
+      );
+      expect(result.html).toContain(
+        `<meta name="description" content="${description}"`
+      );
+      expect(result.html).toContain(
+        `<meta property="og:description" content="${description}"`
+      );
+      expect(result.html).toContain(
+        `<meta name="twitter:description" content="${description}"`
+      );
+      // The showcase's own address, not the reader's chapter.
+      expect(result.html).toContain(
+        '<meta property="og:url" content="/en/showcase/tok_123"'
+      );
+      expect(result.html).toContain(
+        '<link rel="canonical" href="/en/showcase/tok_123"'
+      );
       expect(result.html).toContain(
         "A private preview for Grace Fellowship Church"
       );
@@ -1725,6 +1748,15 @@ describe("render() server-rendered meta tags", () => {
       expect(result.html).toContain(
         "It may have been removed, or the link may be incomplete."
       );
+      expect(result.html).toContain(
+        "<title>This preview isn't available | Seed Bible</title>"
+      );
+      expect(result.html).toContain(
+        '<meta name="description" content="It may have been removed, or the link may be incomplete."'
+      );
+      expect(result.html).toContain(
+        '<link rel="canonical" href="/en/showcase/tok_123"'
+      );
       expect(showcaseSeedFrom(result.html)).toEqual({
         token: "tok_123",
         status: "notFound",
@@ -1745,6 +1777,12 @@ describe("render() server-rendered meta tags", () => {
       // browser's own read may not repeat.
       expect(result.html).toContain("sb-showcase-loading");
       expect(result.html).not.toContain("Try again");
+      expect(result.html).toContain(
+        '<meta property="og:title" content="A private preview"'
+      );
+      expect(result.html).toContain(
+        '<meta name="description" content="A private preview prepared by AO Lab"'
+      );
       expect(showcaseSeedFrom(result.html)).toBeNull();
     });
 
