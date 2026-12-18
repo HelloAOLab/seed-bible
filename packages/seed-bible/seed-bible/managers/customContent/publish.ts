@@ -8,7 +8,7 @@ import {
 } from "./chapterIndex";
 import {
   collectionChapterKeys,
-  isFeaturedCollection,
+  isFeaturedOnToday,
   loadCollectionChapterSources,
 } from "./collectionChapters";
 import { buildFeaturedRecord } from "./featured";
@@ -350,7 +350,7 @@ export async function readChapterIndex(
  * Rebuilds the chapters a library's playlist or reading plan was shown on
  * (`before`, as stored until now) and is shown on now (`after`), so Discover
  * follows it being published, unpublished, renamed or given other passages.
- * Does nothing when it's on no chapter and isn't featured either way.
+ * Does nothing when it's on no chapter and isn't featured on Today either way.
  */
 export async function publishCollectionChange(
   store: ContentRecordStore,
@@ -362,12 +362,8 @@ export async function publishCollectionChange(
     ...collectionChapterKeys(before),
     ...collectionChapterKeys(after),
   ]);
-  // One featured without passages is on no chapter, but Today lists it.
-  if (
-    keys.size > 0 ||
-    isFeaturedCollection(before) ||
-    isFeaturedCollection(after)
-  ) {
+  // One without passages is on no chapter, but Today can still list it.
+  if (keys.size > 0 || isFeaturedOnToday(before) || isFeaturedOnToday(after)) {
     await publishChapters(store, recordName, { keys });
   }
 }

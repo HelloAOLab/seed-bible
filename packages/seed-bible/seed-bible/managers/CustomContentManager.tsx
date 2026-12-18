@@ -71,6 +71,8 @@ import {
   CONTENT_CHAPTER_MARKER,
   CONTENT_RECENT_ADDRESS,
   CONTENT_FEATURED_ADDRESS,
+  FEATURED_FIELDS,
+  type FeaturedPlace,
   contentRecentRecordSchema,
   contentFeaturedRecordSchema,
   type ContentFeaturedEntry,
@@ -133,6 +135,8 @@ export interface ContentItemInput {
    * {@link ContentItem.featured}). Absent keeps what the item had.
    */
   featured?: boolean;
+  /** Listed on Today's "Featured content" sections. Absent keeps what the item had. */
+  featuredOnToday?: boolean;
 }
 
 export type ContentLibraryStatus =
@@ -261,12 +265,13 @@ export interface CustomContentManager {
     published: boolean
   ) => Promise<number>;
   /**
-   * Features the items with these ids, so readers see them at the top of the
-   * reader on their passages, or stops featuring them. Resolves with how
-   * many items changed.
+   * Features the items with these ids in `place` (at the top of the reader
+   * on their passages, or on Today), or stops featuring them there. Resolves
+   * with how many items changed.
    */
   setItemsFeatured: (
     ids: readonly string[],
+    place: FeaturedPlace,
     featured: boolean
   ) => Promise<number>;
   /**
@@ -442,11 +447,19 @@ export interface CustomContentManager {
     passages: readonly ContentPassage[]
   ) => Promise<void>;
   /**
-   * Features a playlist or reading plan, so once it's published it shows at
-   * the top of the reader on its passages, or stops featuring it.
+   * Features a playlist or reading plan in `place`, which shows it there once
+   * it's published, or stops featuring it there.
    */
-  setPlaylistFeatured: (id: string, featured: boolean) => Promise<void>;
-  setReadingPlanFeatured: (address: string, featured: boolean) => Promise<void>;
+  setPlaylistFeatured: (
+    id: string,
+    place: FeaturedPlace,
+    featured: boolean
+  ) => Promise<void>;
+  setReadingPlanFeatured: (
+    address: string,
+    place: FeaturedPlace,
+    featured: boolean
+  ) => Promise<void>;
 
   /** Chat providers that can suggest categories and passages (they implement `classifyContent`). */
   classifierProviders: ReadonlySignal<readonly ChatProvider[]>;
@@ -1105,9 +1118,13 @@ export function createCustomContentManager(deps: {
       setLibraryPlaylistPassages(store, record, id, passages)
     );
 
-  const setPlaylistFeatured = (id: string, featured: boolean) =>
+  const setPlaylistFeatured = (
+    id: string,
+    place: FeaturedPlace,
+    featured: boolean
+  ) =>
     updatePlaylist((record) =>
-      setLibraryPlaylistFeatured(store, record, id, featured)
+      setLibraryPlaylistFeatured(store, record, id, place, featured)
     );
 
   const deletePlaylist = async (id: string): Promise<void> => {
@@ -1132,9 +1149,13 @@ export function createCustomContentManager(deps: {
       setLibraryReadingPlanPassages(store, record, address, passages)
     );
 
-  const setReadingPlanFeatured = (address: string, featured: boolean) =>
+  const setReadingPlanFeatured = (
+    address: string,
+    place: FeaturedPlace,
+    featured: boolean
+  ) =>
     updateReadingPlan((record) =>
-      setLibraryReadingPlanFeatured(store, record, address, featured)
+      setLibraryReadingPlanFeatured(store, record, address, place, featured)
     );
 
   const deleteReadingPlan = async (address: string): Promise<void> => {
@@ -1409,6 +1430,9 @@ export function createCustomContentManager(deps: {
           ? { playInline: false }
           : {}),
         ...((input.featured ?? before?.featured) ? { featured: true } : {}),
+        ...((input.featuredOnToday ?? before?.featuredOnToday)
+          ? { featuredOnToday: true }
+          : {}),
         ...(before?.origin ? { origin: before.origin } : {}),
         createdAt: before?.createdAt ?? now,
         updatedAt: now,
@@ -1614,23 +1638,26 @@ export function createCustomContentManager(deps: {
 
   const setItemsFeatured = (
     ids: readonly string[],
+    place: FeaturedPlace,
     featured: boolean
-  ): Promise<number> =>
-    changeItems(
+  ): Promise<number> => {
+    const field = FEATURED_FIELDS[place];
+    return changeItems(
       ids,
       (item) => {
-        if (!!item.featured === featured) {
+        if (!!item[field] === featured) {
           return item;
         }
-        const { featured: _featured, ...rest } = item;
+        const { [field]: _old, ...rest } = item;
         return {
           ...rest,
-          ...(featured ? { featured: true } : {}),
+          ...(featured ? { [field]: true } : {}),
           updatedAt: Date.now(),
         };
       },
       { keepNewer: true }
     );
+  };
 
   const setItemsCategory = async (
     ids: readonly string[],

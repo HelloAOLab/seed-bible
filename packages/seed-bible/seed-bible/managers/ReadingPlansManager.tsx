@@ -171,6 +171,11 @@ export const ReadingPlanMetadataSchema = z.object({
    * Only ever set on a library's plan.
    */
   featured: collectionFeaturedSchema,
+  /**
+   * Listed in the Today screen's "Featured content" sections once it's
+   * published. Only ever set on a library's.
+   */
+  featuredOnToday: collectionFeaturedSchema,
   schemaVersion: z.number().int().default(1),
   createdAtMs: z.number().positive(),
   updatedAtMs: z.number().positive(),

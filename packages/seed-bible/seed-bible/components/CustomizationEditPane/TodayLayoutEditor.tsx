@@ -128,7 +128,7 @@ function churchSectionDescription(
     case "featuredContent":
       return t("today-section-featured-content-description", {
         defaultValue:
-          "Everything you feature in your content library: links, videos, playlists and reading plans.",
+          "Links, videos, playlists and reading plans you feature on the Today screen from your content library.",
       });
     case "readingPlan":
       return t("today-section-reading-plan-description", {
@@ -1137,7 +1137,7 @@ function FeaturedContentSettings(props: {
         {library
           ? t("today-featured-content-how", {
               defaultValue:
-                "Shows everything published that you feature in your content library. Choose “Feature at the top of the reader” on an item, playlist or reading plan there.",
+                "Shows everything published that you feature on the Today screen. Choose “Feature on the Today screen” on an item, playlist or reading plan in your content library.",
             })
           : t("today-recent-content-no-library", {
               defaultValue:

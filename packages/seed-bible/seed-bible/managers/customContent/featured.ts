@@ -30,8 +30,8 @@ function toEntry(
 }
 
 /**
- * Every published link, playlist and reading plan the owner featured,
- * newest first. Owners feature a handful of things, so all of them are kept.
+ * Every published link, playlist and reading plan the owner featured on
+ * Today, newest first. Owners feature a handful of things, so all of them are kept.
  */
 export function buildFeaturedRecord(
   sources: readonly ChapterSource[],
@@ -39,7 +39,7 @@ export function buildFeaturedRecord(
   defaultAuthor?: string
 ): ContentFeaturedRecord {
   const featured = sources
-    .filter((source) => source.featured && source.status === "published")
+    .filter((source) => source.featuredOnToday && source.status === "published")
     .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
   return {
     schemaVersion: 1,

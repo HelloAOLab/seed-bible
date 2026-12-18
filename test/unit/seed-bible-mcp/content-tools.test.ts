@@ -368,6 +368,36 @@ describe("adding and publishing content", () => {
     expect(chapter("JHN.3").entries[0]).toMatchObject({ featured: true });
   });
 
+  it("features an item on the Today screen apart from the reader", async () => {
+    const { added } = await callTool("addContent", {
+      branding: "c_lib",
+      url: "https://example.org/a",
+      title: "A",
+      description: "",
+      passages: ["John 3"],
+      featuredOnToday: true,
+      publish: true,
+    });
+    expect(added.featuredOnToday).toBe(true);
+    expect(added.featured).toBeUndefined();
+    const today = () =>
+      (records.get(LIBRARY, "featured") as any).entries.map(
+        (entry: { title: string }) => entry.title
+      );
+    expect(today()).toEqual(["A"]);
+    expect(chapter("JHN.3").entries[0].featured).toBeUndefined();
+
+    const { updated } = await callTool("updateContent", {
+      branding: "c_lib",
+      itemId: added.id,
+      featuredOnToday: false,
+      featured: true,
+    });
+    expect(updated.featuredOnToday).toBeUndefined();
+    expect(today()).toEqual([]);
+    expect(chapter("JHN.3").entries[0]).toMatchObject({ featured: true });
+  });
+
   it("changes many items in one call, saving the ones it can", async () => {
     const { items } = await callTool("addContentFromLinks", {
       branding: "c_lib",

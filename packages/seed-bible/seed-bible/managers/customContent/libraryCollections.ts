@@ -18,10 +18,12 @@ import {
   CONTENT_READING_PLAN_DRAFT_METADATA_MARKER,
   PUBLIC_PLAYLIST_MARKER,
   PUBLIC_READING_PLAN_MARKER,
+  FEATURED_FIELDS,
   PUBLIC_READING_PLAN_METADATA_MARKER,
   playlistMarker,
   readingPlanMarkers,
   type ContentPassage,
+  type FeaturedPlace,
 } from "./schema";
 
 /**
@@ -314,21 +316,36 @@ export async function setLibraryReadingPlanPassages(
 }
 
 /**
- * Features a library's playlist, so once it's published it shows at the top
- * of the reader on its passages, or stops featuring it.
+ * `stored` with what's featured in `place` set to `featured`: the field is
+ * left out rather than false when it isn't.
+ */
+function withFeatured<T extends object>(
+  stored: T,
+  place: FeaturedPlace,
+  featured: boolean
+): T {
+  const field = FEATURED_FIELDS[place];
+  const { [field]: _old, ...rest } = stored as Record<string, unknown>;
+  return { ...rest, ...(featured ? { [field]: true } : {}) } as T;
+}
+
+/**
+ * Features a library's playlist in `place`, which shows it there once it's
+ * published, or stops featuring it there.
  */
 export async function setLibraryPlaylistFeatured(
   store: ContentRecordStore,
   recordName: string,
   id: string,
+  place: FeaturedPlace,
   featured: boolean,
   now = Date.now()
 ): Promise<Playlist> {
-  const { featured: _old, ...rest } = await readPlaylist(store, recordName, id);
+  const stored = await readPlaylist(store, recordName, id);
   return writePlaylist(
     store,
     recordName,
-    { ...rest, ...(featured ? { featured: true } : {}), updatedAtMs: now },
+    { ...withFeatured(stored, place, featured), updatedAtMs: now },
     featured ? "feature the playlist" : "stop featuring the playlist"
   );
 }
@@ -338,18 +355,15 @@ export async function setLibraryReadingPlanFeatured(
   store: ContentRecordStore,
   recordName: string,
   address: string,
+  place: FeaturedPlace,
   featured: boolean,
   now = Date.now()
 ): Promise<ReadingPlanMetadata> {
-  const { featured: _old, ...rest } = await readReadingPlan(
-    store,
-    recordName,
-    address
-  );
+  const stored = await readReadingPlan(store, recordName, address);
   return writeReadingPlan(
     store,
     recordName,
-    { ...rest, ...(featured ? { featured: true } : {}), updatedAtMs: now },
+    { ...withFeatured(stored, place, featured), updatedAtMs: now },
     featured ? "feature the reading plan" : "stop featuring the reading plan"
   );
 }

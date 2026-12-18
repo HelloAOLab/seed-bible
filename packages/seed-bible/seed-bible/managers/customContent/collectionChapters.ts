@@ -24,6 +24,7 @@ const storedCollectionSchema = z.object({
   heroImageUrl: z.string().nullable().optional(),
   passages: collectionPassagesSchema,
   featured: collectionFeaturedSchema,
+  featuredOnToday: collectionFeaturedSchema,
   /** Set on a playlist the library's owner hasn't published. */
   draft: z.boolean().optional(),
   /** A reading plan's; `"draft"` until the owner publishes it. */
@@ -51,10 +52,10 @@ function isPublished(
   return !!stored && stored.draft !== true && stored.status !== "draft";
 }
 
-/** Whether a stored playlist or reading plan is published and featured. */
-export function isFeaturedCollection(data: unknown): boolean {
+/** Whether a stored playlist or reading plan is published and featured on Today. */
+export function isFeaturedOnToday(data: unknown): boolean {
   const stored = parseStored(data);
-  return isPublished(stored) && stored.featured === true;
+  return isPublished(stored) && stored.featuredOnToday === true;
 }
 
 /**
@@ -92,6 +93,7 @@ function toChapterSource(
     ...(stored.heroImageUrl ? { image: stored.heroImageUrl } : {}),
     categoryIds: [],
     ...(stored.featured ? { featured: true } : {}),
+    ...(stored.featuredOnToday ? { featuredOnToday: true } : {}),
     references: (stored.passages ?? []).map((passage) => ({
       ...passage,
       source: "owner" as const,
