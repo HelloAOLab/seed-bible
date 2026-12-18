@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { useI18n } from "../../i18n/I18nManager";
 import { isApplePlatform } from "../../managers/Utils";
 import type { TipTapEditorProps } from "../TipTapEditor/TipTapEditor";
+import escapeHtml from "escape-html";
 
 /** The slice of TipTap's `Editor` the annotation form reads from. */
 export type AnnotationEditorHandle = Pick<Editor, "isEmpty" | "getHTML">;
@@ -13,13 +14,6 @@ export type AnnotationEditorProps = Omit<TipTapEditorProps, "onEditor"> & {
 
 // Quotes need no escaping in text content, and leaving them alone keeps the
 // output identical to TipTap's for plain paragraphs (see `isPlainTextHtml`).
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
 /** One `<p>` per line, matching how TipTap stores plain paragraphs. */
 export function plainTextToHtml(text: string): string {
   return text

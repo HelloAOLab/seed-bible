@@ -56,10 +56,10 @@ import {
   type ArtifactStore,
   type BranchPointer,
 } from "./store";
-import { escapeHtml } from "./escapeHtml";
 import { BuildCache } from "./buildCache";
 import { startBuildWorker, type RenderFn } from "./buildWorker";
 import Bowser from "bowser";
+import escapeHtml from "escape-html";
 import { PointerCache } from "./pointerCache";
 import { parseAcceptLanguages } from "./lang.js";
 import { appLinksConfigFromEnv, appLinksFileFor } from "./appLinks";

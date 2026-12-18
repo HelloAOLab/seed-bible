@@ -22,7 +22,7 @@ import {
   type AppIcons,
 } from "../packages/seed-bible/seed-bible/app/brandingIcons";
 import type { ServerResponse } from "node:http";
-import { escapeHtml } from "./escapeHtml";
+import escapeHtml from "escape-html";
 import { PointerCache } from "./pointerCache";
 
 /** On-demand TLS `ask` endpoint for the reverse proxy in front of this server. */

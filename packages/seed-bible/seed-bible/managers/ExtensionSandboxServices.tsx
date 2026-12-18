@@ -64,6 +64,7 @@ import type {
   SandboxState,
 } from "../extensions/protocol";
 import { Button } from "../components/Button/Button";
+import escapeHtml from "escape-html";
 
 /**
  * An id for a person that's stable per extension but reveals neither: the
@@ -506,14 +507,6 @@ function htmlToText(html: string): string {
     return (doc.body.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
   }
   return html.replace(/<[^>]*>/g, "").trim();
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 /** Plain text as the note editor's HTML: a paragraph per blank-line block. */
