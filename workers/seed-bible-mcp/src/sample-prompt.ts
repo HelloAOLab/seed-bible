@@ -54,6 +54,7 @@ Work through these steps in order.
 
 5. Check the result with getCustomBrandingPreview():
    - fix anything its checks report as missing
+   - resolve each contrast warning. Its nearestContrastFixedColor is the closest shade of nearestContrastFixedKey that reaches 4.5:1, measured only for contrast; decide which color to change and to what with the ministry's look in mind, keeping its main brand color where you can
    - look at the light and dark logos against their themes and confirm each reads clearly
    - give any unmatched items passages with updateContent(), or delete them
    - if you can open pages in a browser, open the preview link in light and dark mode, at desktop and phone size, and go through the Today page, a chapter, a selected verse, Books (with a book's chapters open), Search, the About card (tap the logo) and the sidebar with its tabs. Look for text that is hard to read on its background, measuring its contrast where you can rather than judging by eye. Fix what the theme causes, and check again. Some colors are fixed in Seed Bible itself, not set by the theme: tell the user about those separately instead of working around them.
