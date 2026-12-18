@@ -279,6 +279,8 @@ export function missingFromGrant(
 /** What the consent dialog shows. */
 export interface SandboxConsentRequest {
   extensionId: string;
+  /** The candidate release asking for consent, which may differ from the installed one. */
+  registryReleaseId?: string;
   title: string;
   description: string;
   /** The host the bundle is served from. */

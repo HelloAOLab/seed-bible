@@ -94,6 +94,7 @@ jobs:
           DEPLOY_BUILD_ID: ${{ steps.ids.outputs.build_id }}
           PATTERN_SESSION_KEY: ${{ secrets.SESSION_KEY }}
           PATTERN_RECORD_KEY: ${{ secrets.RECORD_KEY }}
+          EXTENSION_REGISTRY_URL: ${{ vars.EXTENSION_REGISTRY_URL }}
           EXTENSION_REVIEWS_RECORD_NAME: ${{ vars.EXTENSION_REVIEWS_RECORD_NAME }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -144,7 +145,7 @@ jobs:
           aws s3 cp standalone/dist/client/registerSW.js "s3://$S3_BUCKET/registerSW.js" \
             --cache-control "no-cache" || true
           aws s3 sync standalone/dist/client "s3://$S3_BUCKET" \
-            --exclude "assets/*" --exclude "index.html" --exclude ".vite/*" \
+            --exclude "extension-registry/*" --exclude "assets/*" --exclude "index.html" --exclude ".vite/*" \
             --exclude "sw.js" --exclude "registerSW.js" \
             --cache-control "public, max-age=300"
 

@@ -199,7 +199,15 @@ function writeLocal(
   safeLocalStorage.setItem(localKey(extensionId, owner), JSON.stringify(copy));
 }
 
+interface StagedSandboxStorage {
+  storage: SandboxStorage;
+  commit: () => void;
+  discard: () => void;
+}
+
 export interface SandboxStorage {
+  /** Isolates a candidate release's startup writes until it is accepted. */
+  stage: () => StagedSandboxStorage;
   get: (key: string) => SandboxJsonValue | null;
   /** Throws a `limit_exceeded` `SandboxBrokerError` past the size limit. */
   set: (key: string, value: SandboxJsonValue) => void;
@@ -247,10 +255,12 @@ export function createSandboxStorage(
   let pushTimer: ReturnType<typeof setTimeout> | null = null;
   let chain: Promise<void> = Promise.resolve();
   let disposed = false;
+  // A switch away and back must also invalidate pending startup writes.
+  let generation = 0;
 
   const save = (next: LocalCopy) => {
+    writeLocal(extensionId, owner, next);
     copy = next;
-    writeLocal(extensionId, owner, copy);
   };
 
   /**
@@ -333,16 +343,23 @@ export function createSandboxStorage(
     }, pushDelayMs);
   };
 
-  const write = (key: string, entry: Entry) => {
-    const entries = Object.assign(emptyRecord<Entry>(), copy.store.entries);
-    entries[key] = entry;
-    const store: SandboxStore = { ...copy.store, entries };
+  const overlay = (changes: Record<string, Entry>): SandboxStore => ({
+    ...copy.store,
+    entries: Object.assign(emptyRecord<Entry>(), copy.store.entries, changes),
+  });
+
+  const validate = (store: SandboxStore) => {
     if (JSON.stringify(liveValues(store)).length > MAX_SANDBOX_STORAGE_BYTES) {
       throw new SandboxBrokerError(
         "limit_exceeded",
         `Storage is limited to ${MAX_SANDBOX_STORAGE_BYTES} bytes per extension.`
       );
     }
+  };
+
+  const write = (changes: Record<string, Entry>) => {
+    const store = overlay(changes);
+    validate(store);
     save({ store, dirty: true });
     // A push reads and merges the account's copy before writing, so it's
     // safe even before the first sync has finished.
@@ -355,6 +372,7 @@ export function createSandboxStorage(
     if (userId === owner && mergedRemote) {
       return;
     }
+    generation++;
     owner = userId;
     copy = readLocal(extensionId, owner);
     mergedRemote = false;
@@ -363,16 +381,81 @@ export function createSandboxStorage(
     }
   });
 
-  return {
-    get: (key) => own(liveValues(copy.store), key) ?? null,
-    set: (key, value) => write(key, { value, updatedAtMs: now() }),
+  const access = (
+    read: () => SandboxStore,
+    update: (changes: Record<string, Entry>) => void
+  ): Pick<SandboxStorage, "get" | "set" | "remove" | "keys"> => ({
+    get: (key) => own(liveValues(read()), key) ?? null,
+    set: (key, value) => update({ [key]: { value, updatedAtMs: now() } }),
     remove: (key) => {
-      if (Object.hasOwn(liveValues(copy.store), key)) {
-        write(key, { deletedAtMs: now() });
+      if (Object.hasOwn(liveValues(read()), key)) {
+        update({ [key]: { deletedAtMs: now() } });
       }
     },
-    keys: () => Object.keys(liveValues(copy.store)),
+    keys: () => Object.keys(liveValues(read())),
+  });
+
+  const base: SandboxStorage = {
+    ...access(() => copy.store, write),
+    stage: () => {
+      const started = generation;
+      let pending = emptyRecord<Entry>();
+      let discarded = false;
+      const check = () => {
+        if (
+          discarded ||
+          disposed ||
+          generation !== started ||
+          owner !== login.userId.peek()
+        ) {
+          throw new SandboxBrokerError("unavailable", "Storage session ended.");
+        }
+      };
+      const discard = () => {
+        discarded = true;
+        pending = emptyRecord<Entry>();
+      };
+      const storage: SandboxStorage = {
+        ...access(
+          () => {
+            check();
+            return overlay(pending);
+          },
+          (changes) => {
+            check();
+            const next = Object.assign(emptyRecord<Entry>(), pending, changes);
+            validate(overlay(next));
+            pending = next;
+          }
+        ),
+        stage: () => {
+          throw new Error("Storage is already staged.");
+        },
+        clear: async () => {
+          discard();
+        },
+        sync: async () => {},
+        dispose: async () => {
+          discard();
+        },
+      };
+      return {
+        storage,
+        commit: () => {
+          check();
+          // Reapply only touched keys to preserve writes from a concurrent sync.
+          if (Object.keys(pending).length) {
+            write(pending);
+          }
+          // The running frame retains this object after startup.
+          Object.assign(storage, base);
+          discard();
+        },
+        discard,
+      };
+    },
     clear: async () => {
+      generation++;
       const clearedAtMs = now();
       safeLocalStorage.removeItem(localKey(extensionId, null));
       if (owner) {
@@ -396,4 +479,5 @@ export function createSandboxStorage(
       await chain;
     },
   };
+  return base;
 }

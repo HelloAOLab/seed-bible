@@ -12,7 +12,10 @@ import type {
   SandboxUploader,
 } from "../../managers/ExtensionPermissions";
 import type { FriendsManager } from "../../managers/FriendsManager";
-import type { ExtensionReviewsManager } from "../../managers/ExtensionReviewsManager";
+import {
+  extensionReviewAddress,
+  type ExtensionReviewsManager,
+} from "../../managers/ExtensionReviewsManager";
 import {
   ExtensionReviewNotice,
   useExtensionReview,
@@ -638,7 +641,10 @@ function ExtensionConsentContent({
   reviews?: ExtensionReviewsManager;
 }) {
   const { t } = useI18n();
-  const review = useExtensionReview(reviews, request.extensionId);
+  const review = useExtensionReview(
+    reviews,
+    extensionReviewAddress(request.extensionId, request.registryReleaseId)
+  );
   // An update lists only what's new: the rest was already agreed to.
   const isUpdate = request.reason === "update";
   const permissions = isUpdate ? request.newPermissions : request.permissions;

@@ -34,7 +34,10 @@ import {
   ExtensionReviewNotice,
   useExtensionReview,
 } from "../ExtensionReview/ExtensionReview";
-import type { ExtensionReviewsManager } from "../../managers/ExtensionReviewsManager";
+import {
+  extensionReviewAddress,
+  type ExtensionReviewsManager,
+} from "../../managers/ExtensionReviewsManager";
 import type { ModalManager } from "../../managers/ModalManager";
 
 export type ExtensionInstallState =
@@ -225,7 +228,11 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
   const summary = extensions.sandboxPermissions.value[entry.id];
   const uploader = useExtensionUploader(extensions, entry.id, url);
   const { builtIn } = props;
-  const review = useExtensionReview(props.reviews, entry.id, builtIn);
+  const reviewAddress = extensionReviewAddress(
+    entry.id,
+    entry.registryReleaseId
+  );
+  const review = useExtensionReview(props.reviews, reviewAddress, builtIn);
   const installed =
     installState === "installed" || installState === "downloaded";
 
@@ -307,7 +314,7 @@ export function ExtensionInfoPage(props: ExtensionInfoPageProps) {
       reviews={props.reviews}
       modals={props.modals}
       name={name}
-      extensionId={entry.id}
+      extensionId={reviewAddress}
     />
   );
 
