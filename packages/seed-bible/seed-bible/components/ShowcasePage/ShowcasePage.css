@@ -400,6 +400,18 @@
   box-shadow: var(--sb-shadow-popover);
 }
 
+.sb-showcase-today-window {
+  margin: 0 auto 1rem;
+}
+
+/* The Today screen scrolls inside the window, as it does in the app. */
+.sb-showcase-today {
+  height: 40rem;
+  max-height: 75dvh;
+  background: var(--sb-background);
+  text-align: start;
+}
+
 .sb-showcase-window-bar {
   display: flex;
   gap: 0.375rem;

@@ -6,6 +6,8 @@ import { createContentImportClient } from "@packages/seed-bible/seed-bible/manag
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/customizationModel";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createShowcaseManager } from "@packages/seed-bible/seed-bible/managers/ShowcaseManager";
+import type { TodayLayout } from "@packages/seed-bible/seed-bible/managers/todayLayout";
+import { todayScreenPropsStub, todayStub } from "../testUtils/todayStubs";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const { mockI18nManager } = await import("../testUtils/mockI18n");
@@ -133,16 +135,43 @@ function createState(
         : { success: false };
     },
   });
+  const activeCustomization = signal(
+    options.customization === undefined
+      ? sampleBranding()
+      : options.customization
+  );
+  // The app's own Today screen, whose branding sections the showcase shows.
+  const todayScreen = todayScreenPropsStub({
+    customization: activeCustomization,
+    today: todayStub({
+      getTranslationBooks: async () =>
+        ({
+          books: [
+            {
+              id: "JHN",
+              name: "John",
+              commonName: "John",
+              numberOfChapters: 21,
+            },
+            {
+              id: "PSA",
+              name: "Psalms",
+              commonName: "Psalms",
+              numberOfChapters: 150,
+            },
+          ],
+        }) as never,
+      getVerseOfTheDay: async () => null,
+      translationBooks: signal(new Map()),
+    }),
+  });
   const state = {
     customizations: {
-      activeCustomization: signal(
-        options.customization === undefined
-          ? sampleBranding()
-          : options.customization
-      ),
+      activeCustomization,
       activeLogoUrl: signal("https://cdn.test/grace.png"),
       initialCustomizationLoadSettled: signal(true),
     },
+    getTodayScreenProps: () => todayScreen,
     contentImportService: service,
     i18n: { language: signal("en") },
     app: { isMobile: signal(options.isMobile ?? false) },
@@ -295,6 +324,7 @@ describe("ShowcasePage", () => {
     ).toEqual([
       "Your teaching, beside the text",
       "Read together, on Sunday and all week",
+      "Where your people start their day",
       "On every screen, day and night",
       "See your church growing in the Word",
       "It's yours if you want it",
@@ -367,6 +397,53 @@ describe("ShowcasePage", () => {
       })
     );
     expect(container.textContent).not.toContain("already a playlist");
+  });
+
+  it("shows the sample's Today screen to a made-up reader, around the branding's own sections", async () => {
+    const layout: TodayLayout = [
+      { type: "resume" },
+      {
+        type: "churchGroup",
+        collapsible: false,
+        sections: [
+          { id: "a", type: "announcement", title: "Christmas services" },
+        ],
+      },
+      { type: "friends" },
+    ];
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      await show(
+        createState(undefined, {
+          customization: sampleBranding({ todayLayout: layout }),
+        })
+      );
+      const today = container.querySelector<HTMLElement>(".sb-showcase-today")!;
+
+      // Greeted by name, back at the showcase's passage, with the branding's
+      // announcement where the branding put it.
+      expect(today.querySelector(".sb-today-header h1")!.textContent).toContain(
+        "Jordan"
+      );
+      const resume = today.querySelector<HTMLElement>(".sb-today-resume-card")!;
+      expect(resume.textContent).toContain("John 3");
+      expect(today.textContent).toContain("Christmas services");
+      // Today can't be left from here.
+      expect(today.querySelector(".sb-today-close-button")).toBeNull();
+      expect(container.textContent).toContain(
+        "The reader, their friends and their reading are made up"
+      );
+
+      // Opening the passage opens the sample beside the showcase.
+      act(() => resume.querySelector("button")!.click());
+      expect(open).toHaveBeenCalledWith(
+        `/en/BSB/john/3?customization=${STUDIO}.${BRANDING}`,
+        "_blank",
+        "noopener"
+      );
+    } finally {
+      open.mockRestore();
+    }
   });
 
   it("switches each frame between a desktop window and a phone", async () => {

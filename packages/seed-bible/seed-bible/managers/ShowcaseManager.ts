@@ -16,7 +16,11 @@ import {
 import { userProfileSchema } from "./LoginManager";
 import { PlaylistSchema, type Playlist } from "./PlaylistManager";
 import { buildReadingPath } from "./ReadingUrlPath";
-import { buildSharedPagePath, parseRecordLocator } from "./SharedPagePath";
+import {
+  buildSharedPagePath,
+  parseRecordLocator,
+  type SharedPageKind,
+} from "./SharedPagePath";
 
 /**
  * The query param that opens a sample's showcase page, beside the
@@ -368,13 +372,14 @@ export function showcaseBibleUrl(
 }
 
 /**
- * A featured playlist's page, from the site's root, opened in the sample's
- * branding so it keeps the sample's look.
+ * A playlist or reading plan's page, from the site's root, opened in the
+ * sample's branding so it keeps the sample's look.
  */
-export function showcasePlaylistUrl(options: {
+export function showcaseSharedPageUrl(options: {
   basePath: string;
   language: string;
-  playlistLocator: string;
+  kind: SharedPageKind;
+  locator: string;
   title: string | null;
   customizationLocator: string;
 }): string {
@@ -382,9 +387,32 @@ export function showcasePlaylistUrl(options: {
     [EMBED_CUSTOMIZATION_QUERY_PARAM]: options.customizationLocator,
   });
   return `${options.basePath}${buildSharedPagePath({
-    kind: "playlist",
+    kind: options.kind,
     language: options.language,
-    locator: options.playlistLocator,
+    locator: options.locator,
     title: options.title,
+  })}?${params.toString()}`;
+}
+
+/** A passage in the sample's reader, from the site's root. */
+export function showcasePassageUrl(options: {
+  basePath: string;
+  language: string;
+  translationId: string;
+  bookId: string;
+  chapter: number;
+  verse?: number;
+  customizationLocator: string;
+}): string {
+  const params = new URLSearchParams();
+  if (options.verse !== undefined) {
+    params.set("verse", String(options.verse));
+  }
+  params.set(EMBED_CUSTOMIZATION_QUERY_PARAM, options.customizationLocator);
+  return `${options.basePath}${buildReadingPath({
+    language: options.language,
+    translationId: options.translationId,
+    bookId: options.bookId as BookId,
+    chapter: options.chapter,
   })}?${params.toString()}`;
 }

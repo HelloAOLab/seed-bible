@@ -2,6 +2,7 @@ import "./ShowcasePage.css";
 import "../visuallyHidden.inline.css";
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
+import { useEffect, useMemo } from "preact/hooks";
 import { useAppConfig } from "../../app/appConfig";
 import { useI18n } from "../../i18n/I18nManager";
 import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
@@ -10,11 +11,15 @@ import {
   showcaseBibleUrl,
   showcaseFrameUrl,
   showcaseOpenLabel,
-  showcasePlaylistUrl,
+  showcasePassageUrl,
+  showcaseSharedPageUrl,
   showcaseTitle,
   type ShowcaseManager,
 } from "../../managers/ShowcaseManager";
 import type { ShowcasePassage } from "../../managers/customContent/importApi";
+import { getReadingPlanLocator } from "../../managers/ReadingPlansManager";
+import { createShowcaseTodayDemo } from "../../managers/ShowcaseTodayDemo";
+import { TodayPane } from "../TodayPane/TodayPane";
 import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
 import { MaterialIcon } from "../icons";
@@ -224,6 +229,14 @@ export function ShowcasePage({
             locator={locator}
           />
 
+          <ShowcaseToday
+            state={state}
+            basePath={basePath}
+            language={frameProps.language}
+            passage={passage}
+            locator={locator}
+          />
+
           <section className="sb-showcase-section sb-showcase-section-dark">
             <h2>
               {t("showcase-dark-title", {
@@ -278,6 +291,179 @@ export function ShowcasePage({
       )}
     </div>
   );
+}
+
+/** Opens a page of the sample beside the showcase, which stays where it was. */
+function openInNewTab(url: string) {
+  window.open(url, "_blank", "noopener");
+}
+
+/**
+ * The sample's Today screen as one of its signed-in readers would see it,
+ * with a made-up reader, friends and reading around everything the branding
+ * set up for Today. Anything opened from it opens the sample in a new tab.
+ */
+function ShowcaseToday(props: {
+  state: SeedBibleState;
+  basePath: string;
+  language: string;
+  passage: ShowcasePassage;
+  locator: string;
+}) {
+  const { t } = useI18n();
+  // Drawn in the browser only: on the server, and on the first pass that
+  // matches it, Today always shows its signed-out welcome instead.
+  const mounted = useSignal(false);
+  useEffect(() => {
+    mounted.value = true;
+  }, []);
+
+  return (
+    <section className="sb-showcase-section">
+      <p className="sb-showcase-eyebrow">
+        {t("showcase-today-eyebrow", { defaultValue: "The Today screen" })}
+      </p>
+      <h2>
+        {t("showcase-today-title", {
+          defaultValue: "Where your people start their day",
+        })}
+      </h2>
+      <p>
+        {t("showcase-today-text", {
+          defaultValue:
+            "When someone signs in, Today greets them with where they left off, the verse of the day and what their friends are reading, along with everything you put there: announcements, new teaching and your reading plans.",
+        })}
+      </p>
+      <div className="sb-showcase-window sb-showcase-today-window">
+        <div className="sb-showcase-window-bar" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </div>
+        <div className="sb-showcase-today">
+          {mounted.value && <ShowcaseTodayScreen {...props} />}
+        </div>
+      </div>
+      <p className="sb-showcase-fine-print">
+        {t("showcase-today-made-up", {
+          defaultValue:
+            "The reader, their friends and their reading are made up, to show how it looks.",
+        })}
+      </p>
+    </section>
+  );
+}
+
+function ShowcaseTodayScreen({
+  state,
+  basePath,
+  language,
+  passage,
+  locator,
+}: {
+  state: SeedBibleState;
+  basePath: string;
+  language: string;
+  passage: ShowcasePassage;
+  locator: string;
+}) {
+  const { t } = useI18n();
+  const demo = useMemo(() => {
+    const passageUrl = (target: {
+      bookId: string;
+      chapter: number;
+      verse?: number;
+      translationId?: string;
+    }) =>
+      showcasePassageUrl({
+        basePath,
+        language,
+        translationId: target.translationId ?? passage.translation,
+        bookId: target.bookId,
+        chapter: target.chapter,
+        verse: target.verse,
+        customizationLocator: locator,
+      });
+    const sharedPageUrl = (
+      kind: "playlist" | "readingPlan",
+      pageLocator: string,
+      title: string | null
+    ) =>
+      showcaseSharedPageUrl({
+        basePath,
+        language,
+        kind,
+        locator: pageLocator,
+        title,
+        customizationLocator: locator,
+      });
+    return createShowcaseTodayDemo({
+      screen: state.getTodayScreenProps(),
+      passage,
+      copy: {
+        readerName: t("showcase-demo-reader", { defaultValue: "Jordan" }),
+        friendNames: [
+          t("showcase-demo-friend-1", { defaultValue: "Grace" }),
+          t("showcase-demo-friend-2", { defaultValue: "Daniel" }),
+          t("showcase-demo-friend-3", { defaultValue: "Maria" }),
+        ],
+        notes: [
+          t("showcase-demo-note-1", {
+            defaultValue:
+              "Read this one twice this morning. So much hope here.",
+          }),
+          t("showcase-demo-note-2", {
+            defaultValue:
+              "We're talking about this chapter at small group on Thursday, if anyone wants to come.",
+          }),
+          t("showcase-demo-note-3", {
+            defaultValue: "Writing this down so I remember it next week.",
+          }),
+        ],
+        bookmarkNames: [
+          t("showcase-demo-bookmark-1", { defaultValue: "This week" }),
+          t("showcase-demo-bookmark-2", { defaultValue: "Favorites" }),
+          t("showcase-demo-bookmark-3", { defaultValue: "Small group" }),
+        ],
+      },
+      onOpenPassage: (target) => openInNewTab(passageUrl(target)),
+      church: {
+        onOpenReadingPlan: (plan) =>
+          openInNewTab(
+            sharedPageUrl(
+              "readingPlan",
+              getReadingPlanLocator(plan),
+              plan.title
+            )
+          ),
+        onOpenFeatured: (entry) => {
+          if (entry.collection) {
+            openInNewTab(
+              sharedPageUrl(
+                entry.collection.kind,
+                entry.collection.locator,
+                entry.title
+              )
+            );
+          } else if (entry.reference) {
+            openInNewTab(
+              passageUrl({
+                bookId: entry.reference.book,
+                chapter: entry.reference.chapter,
+                verse: entry.reference.verse,
+              })
+            );
+          } else {
+            openInNewTab(entry.mediaUrl ?? entry.url);
+          }
+        },
+      },
+    });
+    // Made once: the made-up reading would otherwise start over.
+  }, []);
+  useEffect(() => demo.dispose, [demo]);
+
+  return <TodayPane {...demo.props} />;
 }
 
 function ShowcaseTogether({
@@ -347,10 +533,11 @@ function ShowcaseTogether({
           </p>
           <a
             className="sb-showcase-series-card"
-            href={showcasePlaylistUrl({
+            href={showcaseSharedPageUrl({
               basePath,
               language,
-              playlistLocator,
+              kind: "playlist",
+              locator: playlistLocator,
               title: playlist.title,
               customizationLocator: locator,
             })}
