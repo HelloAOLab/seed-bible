@@ -156,6 +156,13 @@ describe("production host: SSR runs only a branch's latest build", () => {
     expect(page.status).toBe(404);
   });
 
+  it("answers a build segment that names a file in the store with a 404", async () => {
+    // The local store reads `branches/main/current.json/index.html`.
+    const page = await get("/b/main/current.json");
+
+    expect(page.status).toBe(404);
+  });
+
   it("escapes the branch and build named in a 404 page", async () => {
     const missingBuild = await get(
       `/b/main/${encodeURIComponent("<img src=x onerror=alert(1)>")}`

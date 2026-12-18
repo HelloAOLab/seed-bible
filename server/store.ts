@@ -114,7 +114,9 @@ class LocalStore implements ArtifactStore {
     try {
       return await readFile(path.join(base, "index.html"), "utf8");
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      // ENOTDIR: the build ID names a file, e.g. `current.json`.
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR") {
         throw new BuildNotFoundError(branch, buildId);
       }
       throw err;
