@@ -20,6 +20,7 @@ import {
 } from "@packages/seed-bible/seed-bible/managers/BibleReadingManager";
 import type { BibleSelectorState } from "@packages/seed-bible/seed-bible/managers/BibleSelectorManager";
 import type { TabSlot } from "@packages/seed-bible/seed-bible/managers/TabsLayoutManager";
+import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import {
   FreeUseBibleAPI,
@@ -8506,6 +8507,71 @@ describe("BibleReader — compact embed header", () => {
     });
 
     expect(container.querySelector("[data-highlight-fill]")).not.toBeNull();
+  });
+
+  function withBrand(
+    state: SeedBibleState,
+    customization: Partial<SeedBibleCustomization> | null,
+    logoUrl: string | null = "https://example.org/logo.png"
+  ): SeedBibleState {
+    return {
+      ...state,
+      customizations: {
+        activeCustomization: signal(
+          customization
+            ? { id: "c1", name: "Riverside Church", ...customization }
+            : null
+        ),
+        activeLogoUrl: signal(logoUrl),
+        activeCustomizationLocator: signal(null),
+      },
+    } as any as SeedBibleState;
+  }
+
+  it("shows the Custom Branding's logo, which opens its About card", () => {
+    renderEmbedHeader(
+      withBrand(createEmbedState(), {
+        about: { description: "A church on the river." },
+      })
+    );
+
+    const logo = container.querySelector<HTMLButtonElement>(
+      "button.sb-bible-reader-mobile-header-brand"
+    );
+    expect(logo?.getAttribute("aria-label")).toBe("About Riverside Church");
+    expect(logo?.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.org/logo.png"
+    );
+
+    act(() => logo!.click());
+
+    expect(document.body.textContent).toContain("A church on the river.");
+    act(() => logo!.click());
+  });
+
+  it("shows no logo without a Custom Branding, or when it has no logo", () => {
+    renderEmbedHeader(withBrand(createEmbedState(), null));
+    expect(
+      container.querySelector(".sb-bible-reader-mobile-header-brand")
+    ).toBeNull();
+
+    renderEmbedHeader(
+      withBrand(createEmbedState(), { about: { description: "Hi" } }, null)
+    );
+    expect(
+      container.querySelector(".sb-bible-reader-mobile-header-brand")
+    ).toBeNull();
+  });
+
+  it("keeps the logo out of the full app's header", () => {
+    renderEmbedHeader(
+      withBrand(createMobileState(), {
+        about: { description: "A church on the river." },
+      })
+    );
+    expect(
+      container.querySelector(".sb-bible-reader-mobile-header-brand")
+    ).toBeNull();
   });
 
   it("opens the current chapter in a new tab without the embed param", () => {
