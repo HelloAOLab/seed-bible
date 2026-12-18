@@ -3,29 +3,55 @@ import { getBrandedAppText, useI18n } from "../../i18n/I18nManager";
 import type { TutorialManager } from "../../managers/TutorialManager";
 import { useAppConfig } from "../../app/appConfig";
 import { Button } from "../Button/Button";
+import {
+  rememberedShowcase,
+  showcasePageUrl,
+} from "../../managers/ShowcaseManager";
+
+/** The sample branding the prompt is shown in, when it's one. */
+export interface TutorialPromptSample {
+  /** The ministry it was prepared for. */
+  ministry: string;
+  /** `studioId.brandingId`, the sample's link. */
+  customizationLocator: string;
+}
 
 /**
  * First-run tutorial offer. A small card pinned to the top-right of the screen
  * that invites the user to take the guided tour, shown once onboarding is done
  * instead of launching the tour unannounced. Accepting starts the tour;
  * dismissing records the tour as seen (replayable from Settings).
+ *
+ * In a sample branding it welcomes the visitor to "your Bible" and names the
+ * ministry it was prepared for, and taking the tour opens the sample's
+ * showcase page when this browser has seen it, since that page is the tour of
+ * what was made for them; otherwise the usual tour starts.
  */
 export function TutorialPrompt({
   tutorial,
   className = "",
   customizationName,
+  sample,
 }: {
   tutorial: TutorialManager;
   className?: string;
   /** The active Customization's name, if any — overrides the branded app name. */
   customizationName?: string | null;
+  sample?: TutorialPromptSample | null;
 }) {
   const { t } = useI18n();
-  const { branding } = useAppConfig();
+  const { branding, basePath } = useAppConfig();
 
   if (!tutorial.promptVisible.value) {
     return null;
   }
+
+  const showcaseToken =
+    sample && rememberedShowcase(sample.customizationLocator);
+  const showcaseUrl =
+    sample && showcaseToken
+      ? showcasePageUrl(basePath, sample.customizationLocator, showcaseToken)
+      : null;
 
   return (
     <div
@@ -35,31 +61,51 @@ export function TutorialPrompt({
       aria-labelledby="sb-tutorial-prompt-title"
     >
       <h3 className="sb-tutorial-prompt-title" id="sb-tutorial-prompt-title">
-        {getBrandedAppText(
-          t("tutorial.promptTitle", {
-            defaultValue: "Welcome to Seed Bible. Would you like a tutorial?",
-          }),
-          t,
-          branding,
-          customizationName
-        )}
+        {sample
+          ? t("tutorial.samplePromptTitle", {
+              defaultValue: "Welcome to your Bible. Would you like a tutorial?",
+            })
+          : getBrandedAppText(
+              t("tutorial.promptTitle", {
+                defaultValue:
+                  "Welcome to Seed Bible. Would you like a tutorial?",
+              }),
+              t,
+              branding,
+              customizationName
+            )}
       </h3>
       <p className="sb-tutorial-prompt-body">
-        {getBrandedAppText(
-          t("tutorial.promptBody", {
-            defaultValue:
-              "A guided tour is available to help you learn the ins and outs of Seed Bible.",
-          }),
-          t,
-          branding,
-          customizationName
-        )}
+        {sample
+          ? t("tutorial.samplePromptBody", {
+              ministry: sample.ministry,
+              defaultValue: `This is a sample prepared for ${sample.ministry} by AO Lab`,
+            })
+          : getBrandedAppText(
+              t("tutorial.promptBody", {
+                defaultValue:
+                  "A guided tour is available to help you learn the ins and outs of Seed Bible.",
+              }),
+              t,
+              branding,
+              customizationName
+            )}
       </p>
       <div className="sb-tutorial-prompt-actions">
         <Button variant="ghost" onClick={tutorial.dismissPrompt}>
           {t("tutorial.promptDecline", { defaultValue: "No, thanks" })}
         </Button>
-        <Button variant="primary" onClick={tutorial.acceptPrompt}>
+        <Button
+          variant="primary"
+          {...(showcaseUrl
+            ? {
+                href: showcaseUrl,
+                // Settles the offer as "No, thanks" does, so it isn't made
+                // again when they come back from the showcase.
+                onClick: tutorial.dismissPrompt,
+              }
+            : { onClick: tutorial.acceptPrompt })}
+        >
           {t("tutorial.promptAccept", { defaultValue: "Take the tour" })}
           <span className="sb-tutorial-prompt-arrow" aria-hidden="true">
             →

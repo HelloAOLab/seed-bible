@@ -126,10 +126,6 @@ describe("SampleClaim", () => {
   }
 
   const dialog = () => document.querySelector(".sb-sample-claim");
-  const button = (text: string) =>
-    [...document.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === text
-    )!;
   const field = (selector: string) =>
     document.querySelector<HTMLInputElement>(selector)!;
 
@@ -162,20 +158,11 @@ describe("SampleClaim", () => {
     });
   }
 
-  it("names the ministry in a banner, and opens the claim from it", async () => {
+  it("stays closed without a claim link", () => {
     const { state } = createState();
     show(state);
 
-    expect(container.textContent).toContain(
-      "Sample prepared for Grace Fellowship by AO Lab"
-    );
     expect(dialog()).toBeNull();
-
-    await act(async () => button("Make it yours").click());
-
-    expect(dialog()?.textContent).toContain(
-      "Make the Grace Fellowship Bible yours"
-    );
   });
 
   it("opens the claim straight away from a claim link", () => {
@@ -242,6 +229,5 @@ describe("SampleClaim", () => {
     expect(calls.openCustomizationEditor).toHaveBeenCalledWith(BRANDING);
     expect(active.value?.sample).toBeUndefined();
     expect(dialog()).toBeNull();
-    expect(container.textContent).not.toContain("Sample prepared for");
   });
 });

@@ -12,69 +12,50 @@ import { TextField } from "../TextField/TextField";
 
 type ClaimStep = "email" | "code";
 
-/**
- * The banner a sample branding shows ("Sample prepared for … by AO Lab"),
- * and its "Make it yours" claim. Opens by itself on a sample's claim link
- * (`&claim=1`). Claiming signs the person in through the import worker,
- * which sends the code itself so it knows the address is at the sample's
- * domain, then opens the editor on what is now their branding.
- */
-export function SampleClaim({
-  state,
-  className,
-}: {
-  state: SeedBibleState;
-  className?: string;
-}) {
-  const { t } = useI18n();
+/** The active branding, when it's a sample someone can claim. */
+function claimableSample(state: SeedBibleState) {
   const customization = state.customizations.activeCustomization.value;
-  const sample = customization?.sample;
-  const service = state.contentImportService;
+  if (
+    !customization?.sample ||
+    !customization.studioId ||
+    !state.contentImportService
+  ) {
+    return null;
+  }
+  return {
+    customization,
+    studioId: customization.studioId,
+    sample: customization.sample,
+  };
+}
+
+/**
+ * A sample branding's "Make it yours" claim, which opens on a sample's claim
+ * link (`&claim=1`), as the showcase page's "Make it yours" sends. Claiming
+ * signs the person in through the import worker, which sends the code itself
+ * so it knows the address is at the sample's domain, then opens the editor on
+ * what is now their branding.
+ */
+export function SampleClaim({ state }: { state: SeedBibleState }) {
   const isOpen = useSignal(
     state.navigation.initialUrl.searchParams.get("claim") === "1"
   );
-
-  if (!customization || !sample || !customization.studioId || !service) {
+  const claimable = claimableSample(state);
+  if (!claimable || !isOpen.value) {
     return null;
   }
 
   return (
-    <>
-      <div
-        className={`sb-sample-banner ${className ?? ""}`}
-        role="region"
-        aria-label={t("sample-banner-label", { defaultValue: "Sample" })}
-      >
-        <span className="sb-sample-banner-text">
-          {t("sample-banner-text", {
-            ministry: sample.preparedFor,
-            defaultValue: `Sample prepared for ${sample.preparedFor} by AO Lab`,
-          })}
-        </span>
-        <Button
-          size="sm"
-          variant="primary"
-          shape="pill"
-          onClick={() => {
-            isOpen.value = true;
-          }}
-        >
-          {t("sample-make-it-yours", { defaultValue: "Make it yours" })}
-        </Button>
-      </div>
-      {isOpen.value && (
-        <SampleClaimDialog
-          state={state}
-          studioId={customization.studioId}
-          brandingId={customization.id}
-          ministry={sample.preparedFor}
-          domain={sample.domain}
-          onClose={() => {
-            isOpen.value = false;
-          }}
-        />
-      )}
-    </>
+    <SampleClaimDialog
+      state={state}
+      studioId={claimable.studioId}
+      brandingId={claimable.customization.id}
+      ministry={claimable.sample.preparedFor}
+      domain={claimable.sample.domain}
+      onClose={() => {
+        isOpen.value = false;
+      }}
+    />
   );
 }
 
