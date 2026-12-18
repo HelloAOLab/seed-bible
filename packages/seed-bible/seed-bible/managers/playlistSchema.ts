@@ -2,7 +2,10 @@
 // MCP server) can read and write playlists without loading the app.
 import { z } from "zod";
 import { LinkPreviewSchema } from "./linkPreview";
-import { collectionPassagesSchema } from "./customContent/schema";
+import {
+  collectionFeaturedSchema,
+  collectionPassagesSchema,
+} from "./customContent/schema";
 
 export const VerseRefSchema = z.object({
   bookId: z.string(),
@@ -127,6 +130,16 @@ export const PlaylistSchema = z.object({
    * set on a library's playlist.
    */
   passages: collectionPassagesSchema,
+  /**
+   * Shown at the top of the reader on its passages once it's published.
+   * Only ever set on a library's playlist.
+   */
+  featured: collectionFeaturedSchema,
+  /**
+   * Listed in the Today screen's "Featured content" sections once it's
+   * published. Only ever set on a library's.
+   */
+  featuredOnToday: collectionFeaturedSchema,
   /**
    * The Custom Branding whose content library holds it (`recordName.id`), so
    * its share link opens in that Custom Branding. Only ever set on a

@@ -2681,6 +2681,78 @@ describe("createBibleReadingState", () => {
       expect(state.discoveredContent.value).toEqual([]);
     });
 
+    /** A branding's library with one featured and one ordinary item on Genesis 1. */
+    const libraryWithFeaturedItem = () => ({
+      id: "custom-content:library",
+      title: "Grace Church",
+      description: "A Custom Branding's library.",
+      discover: () => [
+        {
+          type: "content" as const,
+          featured: true,
+          title: "Featured sermon",
+          description: "desc",
+          reference: { book: "GEN", chapter: 1 },
+        },
+        {
+          type: "content" as const,
+          title: "Ordinary sermon",
+          description: "desc",
+          reference: { book: "GEN", chapter: 1 },
+        },
+      ],
+    });
+
+    it("puts featured content in featuredContent and leaves it out of discoveredContent", async () => {
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
+      discoverManager.registerDiscoverProvider(libraryWithFeaturedItem());
+      setWebResponses(createReadingManagerResponseMap());
+      const state = createRawBibleReadingState(
+        createDataManager(),
+        createHighlightsManagerMock() as any,
+        createI18nManager(createNavigationManager(), ["en"]),
+        {},
+        discoverManager
+      );
+      await waitForInitialLoad(state);
+      await waitFor(() => state.featuredContent.value.length > 0);
+
+      expect(state.featuredContent.value.map((r) => r.title)).toEqual([
+        "Featured sermon",
+      ]);
+      expect(
+        state.discoveredContent.value.flatMap((group) =>
+          group.results.map((result) => result.title)
+        )
+      ).toEqual(["Ordinary sermon"]);
+    });
+
+    it("hides featured content in a shared session that hasn't turned discovered content on", async () => {
+      const discoverManager = createDiscoverManager({
+        modals: createModalManager(),
+      });
+      discoverManager.registerDiscoverProvider(libraryWithFeaturedItem());
+      setWebResponses(createReadingManagerResponseMap());
+      const state = createRawBibleReadingState(
+        createDataManager(),
+        createHighlightsManagerMock() as any,
+        createI18nManager(createNavigationManager(), ["en"]),
+        { isShared: true },
+        discoverManager
+      );
+      await waitForInitialLoad(state);
+      await waitFor(() => state.hasHiddenDiscoveredContent.value);
+
+      expect(state.featuredContent.value).toEqual([]);
+
+      state.turnOnDiscoveredContent();
+      expect(state.featuredContent.value.map((r) => r.title)).toEqual([
+        "Featured sermon",
+      ]);
+    });
+
     it("discoveredContent only contains 'content' results for the current chapter", async () => {
       const discoverManager = createDiscoverManagerMock([
         [
