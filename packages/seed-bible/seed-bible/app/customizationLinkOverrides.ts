@@ -1,5 +1,6 @@
 import { useSignalEffect } from "@preact/signals";
 import type { SeedBibleState } from "../managers/SeedBibleStateManager";
+import { drawRoundFavicon } from "./roundFavicon";
 
 /** `rel` of the browser tab's favicon `<link>`. */
 export const FAVICON_LINK_REL = "icon";
@@ -135,10 +136,68 @@ export function applyCustomizationFavicons(
  */
 export function useCustomizationLinkOverrides(state: SeedBibleState): void {
   useSignalEffect(() => {
-    applyCustomizationFavicons(state.app.customizationFavicons.value);
+    const favicons = state.app.customizationFavicons.value;
+    applyCustomizationFavicons(favicons);
+    const logos = state.customizations.activeSchemeLogoUrls.value;
+    const backdrops = state.customizations.activeSchemeLogoBackdrops.value;
+    if (!favicons || !logos || !backdrops) {
+      return;
+    }
+    // The square favicon shows until the round one is drawn, and stays if it
+    // can't be.
+    let current = true;
+    void getRoundFavicons(logos, backdrops).then((round) => {
+      if (current && round) {
+        applyCustomizationFavicons(round);
+      }
+    });
+    return () => {
+      current = false;
+    };
+  });
+  useSignalEffect(() => {
     applyCustomizationLinkOverride(
       APPLE_TOUCH_ICON_LINK_REL,
       state.app.customizationAppleTouchIcon.value
     );
   });
+}
+
+/** Each logo and backdrop's round favicon, drawn once a page. */
+const roundFaviconCache = new Map<string, Promise<string | null>>();
+
+function roundFaviconFor(
+  logoUrl: string,
+  backdrop: string[]
+): Promise<string | null> {
+  const key = JSON.stringify([logoUrl, backdrop]);
+  let favicon = roundFaviconCache.get(key);
+  if (!favicon) {
+    favicon = drawRoundFavicon(logoUrl, backdrop);
+    roundFaviconCache.set(key, favicon);
+  }
+  return favicon;
+}
+
+/**
+ * The round favicons for each device color scheme (see `drawRoundFavicon`),
+ * or null when either can't be drawn, so the scheme pair never mixes round
+ * and square.
+ */
+async function getRoundFavicons(
+  logos: { light: string | null; dark: string | null },
+  backdrops: { light: string[]; dark: string[] }
+): Promise<CustomizationFavicon[] | null> {
+  const light = logos.light || logos.dark;
+  const dark = logos.dark || logos.light;
+  if (!light || !dark) {
+    return null;
+  }
+  const [lightFavicon, darkFavicon] = await Promise.all([
+    roundFaviconFor(light, backdrops.light),
+    roundFaviconFor(dark, backdrops.dark),
+  ]);
+  return lightFavicon && darkFavicon
+    ? getCustomizationFavicons({ light: lightFavicon, dark: darkFavicon })
+    : null;
 }

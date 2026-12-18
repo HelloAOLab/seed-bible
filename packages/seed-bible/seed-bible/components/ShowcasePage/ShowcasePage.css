@@ -20,11 +20,12 @@
   font-weight: 600;
 }
 
+/* Round, like the logo in the app's sidebar (`BrandLogo`). */
 .sb-showcase-logo {
+  width: 2.5rem;
   height: 2.5rem;
-  width: auto;
-  max-width: 10rem;
-  object-fit: contain;
+  border-radius: var(--sb-radius-full);
+  object-fit: cover;
 }
 
 .sb-showcase-hero,

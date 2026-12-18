@@ -8020,7 +8020,7 @@ describe("BibleReader", () => {
     expect(scroller?.scrollTop).toBe(123);
   });
 
-  it("scrolls a requested verse into view when readingState.scrollToVerse is set", () => {
+  it("centres a requested verse by scrolling the reader alone, not the page around it", () => {
     const { slot, selectorState, readingState, chapterData } = createFixture();
     const state = createMobileState();
 
@@ -8031,17 +8031,36 @@ describe("BibleReader", () => {
     };
     readingState.scrollToVerse.value = 1;
 
+    // jsdom does no layout: the reader shows 400px from 100px down the
+    // window, and verse 1 is 40px tall, 700px down.
     const rafSpy = vi
       .spyOn(window, "requestAnimationFrame")
       .mockImplementation((callback: FrameRequestCallback) => {
         callback(0);
         return 0;
       });
-    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-    const scrollIntoViewSpy = vi.fn();
+    const boxSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        const top = this.matches('[data-verse-number="1"]') ? 700 : 100;
+        const height = this.matches('[data-verse-number="1"]') ? 40 : 400;
+        return { top, height } as DOMRect;
+      });
+    const heightSpy = vi
+      .spyOn(HTMLElement.prototype, "clientHeight", "get")
+      .mockReturnValue(400);
+    const scrolled: { element: HTMLElement; top: number }[] = [];
+    const scrollTopSpy = vi
+      .spyOn(HTMLElement.prototype, "scrollTop", "set")
+      .mockImplementation(function (this: HTMLElement, top: number) {
+        scrolled.push({ element: this, top });
+      });
+    // Would scroll every page around the reader too, including the page
+    // around a showcase frame.
+    const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
       configurable: true,
-      value: scrollIntoViewSpy,
+      value: scrollIntoView,
     });
 
     try {
@@ -8052,16 +8071,21 @@ describe("BibleReader", () => {
       );
     } finally {
       rafSpy.mockRestore();
-      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-        configurable: true,
-        value: originalScrollIntoView,
-      });
+      boxSpy.mockRestore();
+      heightSpy.mockRestore();
+      scrollTopSpy.mockRestore();
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown })
+        .scrollIntoView;
     }
 
-    expect(scrollIntoViewSpy).toHaveBeenCalledWith({
-      block: "center",
-      inline: "nearest",
-    });
+    // 600px further down than the reader's top, less half of what's left
+    // around the verse: (400 - 40) / 2.
+    const verseScroll = scrolled.filter(({ top }) => top !== 0);
+    expect(verseScroll.map(({ top }) => top)).toEqual([420]);
+    expect(
+      verseScroll[0]!.element.querySelector('[data-verse-number="1"]')
+    ).not.toBeNull();
+    expect(scrollIntoView).not.toHaveBeenCalled();
     expect(readingState.scrollToVerse.value).toBeNull();
   });
 

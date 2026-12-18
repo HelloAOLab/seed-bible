@@ -604,7 +604,7 @@ function ShowcaseTogether({
         <div className="sb-showcase-series">
           <p className="sb-showcase-series-intro">
             {t("showcase-series-intro", {
-              defaultValue: "Your current series is already a playlist",
+              defaultValue: "This series is already a playlist",
             })}
           </p>
           <a
@@ -830,6 +830,7 @@ function ShowcaseFrames({
     passage,
     themeId,
     customizationLocator: locator,
+    device: device.value,
   });
   const title = t("showcase-frame-title", {
     passage: passage.label,

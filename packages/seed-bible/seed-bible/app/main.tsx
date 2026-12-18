@@ -258,6 +258,7 @@ function MainContent(props: {
   const appDirection = isRtl ? "rtl" : "ltr";
   const { theme, selector } = state;
   const isMinimalEmbed = state.app.isMinimalEmbed.value;
+  const isCompactEmbed = state.app.isCompactEmbed.value;
   const sidePane =
     state.app.effectivePanes.value.find((pane) => pane.placement === "side") ??
     null;
@@ -294,7 +295,7 @@ function MainContent(props: {
     <>
       <div
         className={`sb-app-root ${webkitClass}${
-          isMinimalEmbed ? " sb-embed-minimal" : ""
+          isCompactEmbed ? " sb-embed-minimal" : ""
         }`}
         dir={appDirection}
         onClick={(e) => {
@@ -309,7 +310,7 @@ function MainContent(props: {
         }}
       >
         {resourceDependencies}
-        {!isMinimalEmbed && <Sidebar state={state} />}
+        {!isCompactEmbed && <Sidebar state={state} />}
 
         <div className="sb-content-row">
           {/* A fullscreen pane (Today, Profile…) covers the reader without

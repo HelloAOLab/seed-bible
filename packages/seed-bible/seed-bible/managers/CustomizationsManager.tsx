@@ -458,6 +458,15 @@ export interface CustomizationsManager {
     light: string | null;
     dark: string | null;
   } | null>;
+  /**
+   * What the sidebar's logo sits on in each of those themes, bottom layer
+   * first: the theme's page background, then its sidebar's color over it.
+   * The favicon puts the logo on the same. Null when nothing is active.
+   */
+  activeSchemeLogoBackdrops: ReadonlySignal<{
+    light: string[];
+    dark: string[];
+  } | null>;
   /** Resolves a variant's `baseTheme` id to the actual preset, falling back to the viewer's current preset if the id is unrecognized (e.g. a preset was removed). */
   resolveVariantBaseTheme: (variant: CustomizationThemeVariant) => BibleTheme;
   /**
@@ -1395,6 +1404,21 @@ export function createCustomizationsManager(
         resolveDefaultVariant(customization, schemeThemeId)
       );
     return { light: logoFor(LIGHT_THEME.id), dark: logoFor(DARK_THEME.id) };
+  });
+
+  const activeSchemeLogoBackdrops = computed(() => {
+    const customization = activeCustomization.value;
+    if (!customization) {
+      return null;
+    }
+    const backdropFor = (schemeTheme: BibleTheme) => {
+      const variant = resolveDefaultVariant(customization, schemeTheme.id);
+      const { background, sidebarBackground } = (
+        variant ? resolveEditingVariantTheme(variant) : schemeTheme
+      ).variables;
+      return sidebarBackground ? [background, sidebarBackground] : [background];
+    };
+    return { light: backdropFor(LIGHT_THEME), dark: backdropFor(DARK_THEME) };
   });
 
   /**
@@ -3338,6 +3362,7 @@ export function createCustomizationsManager(
     activeResolvedTheme,
     activeLogoUrl,
     activeSchemeLogoUrls,
+    activeSchemeLogoBackdrops,
     resolveVariantBaseTheme,
     getPreviewVariant,
     resolveEditingVariantTheme,

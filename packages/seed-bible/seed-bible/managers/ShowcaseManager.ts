@@ -10,6 +10,7 @@ import type { ContentImportService } from "./customContent/importClient";
 import { ContentLibraryError } from "./customContent/publish";
 import {
   EMBED_CUSTOMIZATION_QUERY_PARAM,
+  EMBED_SHOWCASE_DESKTOP_VALUE,
   EMBED_SHOWCASE_VALUE,
   EMBED_THEME_QUERY_PARAM,
 } from "./EmbedMode";
@@ -339,13 +340,20 @@ export function showcaseFrameUrl(options: {
   passage: ShowcasePassage;
   themeId: "light" | "dark";
   customizationLocator: string;
+  /** A desktop frame shows the app's sidebar and toolbar; a phone's doesn't. */
+  device: "desktop" | "phone";
 }): string {
   const { passage } = options;
   const params = new URLSearchParams();
   if (passage.verses) {
     params.set("verse", passage.verses);
   }
-  params.set("embed", EMBED_SHOWCASE_VALUE);
+  params.set(
+    "embed",
+    options.device === "desktop"
+      ? EMBED_SHOWCASE_DESKTOP_VALUE
+      : EMBED_SHOWCASE_VALUE
+  );
   params.set(EMBED_THEME_QUERY_PARAM, options.themeId);
   params.set(EMBED_CUSTOMIZATION_QUERY_PARAM, options.customizationLocator);
   return `${options.basePath}${buildReadingPath({

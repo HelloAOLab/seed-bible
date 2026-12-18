@@ -3,13 +3,23 @@
  *
  * `minimal` and `true` are the same compact reading chrome; any other value
  * (including a bare `?embed`) leaves the full app as it is. `showcase` is
- * that chrome too, for the reader frames on a sample's showcase page.
+ * that chrome too, for the reader frames on a sample's showcase page, and
+ * `showcase-desktop` is its desktop frame, which keeps the app's sidebar and
+ * toolbar. Every one of them is an embed in how it behaves: it saves nothing
+ * of the visitor's and offers no installs.
  */
 
-/** Query value for the reader frames on a sample's showcase page. */
+/** Query value for the phone reader frames on a sample's showcase page. */
 export const EMBED_SHOWCASE_VALUE = "showcase";
+/** Query value for the desktop reader frames on a sample's showcase page. */
+export const EMBED_SHOWCASE_DESKTOP_VALUE = "showcase-desktop";
 
-const MINIMAL_EMBED_VALUES = new Set(["minimal", "true", EMBED_SHOWCASE_VALUE]);
+const MINIMAL_EMBED_VALUES = new Set([
+  "minimal",
+  "true",
+  EMBED_SHOWCASE_VALUE,
+  EMBED_SHOWCASE_DESKTOP_VALUE,
+]);
 
 /** Whether a raw `?embed=` value should turn on the compact embed chrome. */
 export function isMinimalEmbedQueryValue(value: string | null): boolean {
@@ -22,12 +32,29 @@ export function isMinimalEmbedUrl(url: URL): boolean {
 }
 
 /**
- * Whether `url` is a showcase page's reader frame (`?embed=showcase`), which
- * shows the branding's featured content that other embeds leave out: the
- * frame is there to show the ministry their library beside the text.
+ * Whether `url` is a showcase page's reader frame (`?embed=showcase` or
+ * `showcase-desktop`), which shows the branding's featured content that
+ * other embeds leave out: the frame is there to show the ministry their
+ * library beside the text.
  */
 export function isShowcaseEmbedUrl(url: URL): boolean {
-  return url.searchParams.get("embed")?.toLowerCase() === EMBED_SHOWCASE_VALUE;
+  const value = url.searchParams.get("embed")?.toLowerCase();
+  return (
+    value === EMBED_SHOWCASE_VALUE || value === EMBED_SHOWCASE_DESKTOP_VALUE
+  );
+}
+
+/**
+ * Whether `url` is an embed drawn in the compact chrome: every embed but a
+ * showcase page's desktop frame (`?embed=showcase-desktop`), which shows the
+ * app's sidebar and toolbar as they are on a computer.
+ */
+export function isCompactEmbedUrl(url: URL): boolean {
+  return (
+    isMinimalEmbedUrl(url) &&
+    url.searchParams.get("embed")?.toLowerCase() !==
+      EMBED_SHOWCASE_DESKTOP_VALUE
+  );
 }
 
 /**

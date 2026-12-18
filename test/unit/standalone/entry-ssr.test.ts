@@ -1668,7 +1668,7 @@ describe("render() server-rendered meta tags", () => {
       expect(html).toContain("Read together, on Sunday and all week");
       expect(html).toContain("See your church growing in the Word");
       expect(html).toContain(
-        "/en/BSB/john/3?verse=16-17&embed=showcase&app.themeId=light&customization=owner.customization_shared"
+        "/en/BSB/john/3?verse=16-17&embed=showcase-desktop&app.themeId=light&customization=owner.customization_shared"
       );
       expect(html).not.toContain("sb-showcase-loading");
       expect(showcaseSeedFrom(result.html)).toEqual({

@@ -299,7 +299,8 @@ describe("ShowcasePage", () => {
     for (const frame of [light!, dark!]) {
       expect(frame.pathname).toBe("/en/BSB/john/3");
       expect(frame.searchParams.get("verse")).toBe("16-17");
-      expect(frame.searchParams.get("embed")).toBe("showcase");
+      // A desktop frame, which shows the app's sidebar and toolbar.
+      expect(frame.searchParams.get("embed")).toBe("showcase-desktop");
       expect(frame.searchParams.get("customization")).toBe(
         `${STUDIO}.${BRANDING}`
       );
@@ -359,7 +360,7 @@ describe("ShowcasePage", () => {
     );
 
     expect(container.textContent).toContain(
-      "Your current series is already a playlist"
+      "This series is already a playlist"
     );
     const card = [...container.querySelectorAll("a")].find((a) =>
       a.textContent?.includes("Life in His Name")
@@ -461,6 +462,13 @@ describe("ShowcasePage", () => {
 
     expect(lightSection.querySelector(".sb-showcase-phone")).not.toBeNull();
     expect(lightSection.querySelector(".sb-showcase-window")).toBeNull();
+    // A phone frame, in the compact chrome.
+    expect(
+      new URL(
+        lightSection.querySelector("iframe")!.getAttribute("src")!,
+        "https://seedbible.org"
+      ).searchParams.get("embed")
+    ).toBe("showcase");
     // The other frame keeps its own choice.
     expect(
       container
