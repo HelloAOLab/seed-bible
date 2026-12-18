@@ -321,6 +321,24 @@
   min-width: 0;
 }
 
+/* A minimal embed's Custom Branding logo, at the start of the header. */
+.sb-bible-reader-mobile-header-brand {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  overflow: hidden;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-full);
+  background: none;
+}
+
+.sb-bible-reader-mobile-header-brand > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .sb-bible-reader-mobile-header-title {
   margin: 0;
   font-size: var(--sb-font-size-18);

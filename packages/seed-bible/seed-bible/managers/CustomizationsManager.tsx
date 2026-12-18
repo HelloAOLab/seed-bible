@@ -40,9 +40,7 @@ import {
 import type { AppConfig } from "../app/appConfig";
 import {
   CUSTOMIZATION_MARKER,
-  lightenColor,
-  SECONDARY_LIGHTEN_AMOUNT,
-  TERTIARY_LIGHTEN_AMOUNT,
+  followPrimaryColor,
   type ExtensionAvailability,
   type DefaultExtensionAvailability,
   NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
@@ -2083,6 +2081,34 @@ export function createCustomizationsManager(
    * still-inherited fields will visually change. No-ops if there's no open
    * draft, the variant id doesn't match, or `presetId` is unrecognized.
    */
+  /**
+   * `variant` with its theme overrides set to `themes` (and its base to
+   * `baseTheme`), and the colors that follow the primary color brought up to
+   * date for the change. `setKey` is a color the user just picked or reset,
+   * which stays as they left it.
+   */
+  const withThemeChange = (
+    variant: CustomizationThemeVariant,
+    themes: ThemeOverrides,
+    options: { setKey?: string; baseTheme?: string } = {}
+  ): CustomizationThemeVariant => {
+    const next = {
+      ...variant,
+      baseTheme: options.baseTheme ?? variant.baseTheme,
+    };
+    return {
+      ...next,
+      themes: followPrimaryColor({
+        previous: variant.themes,
+        next: themes,
+        previousBase: resolveVariantBaseTheme(variant).variables,
+        base: resolveVariantBaseTheme(next).variables,
+        setInEdit: (key) => key === options.setKey,
+      }),
+      updatedAt: Date.now(),
+    };
+  };
+
   const applyPresetToEditingVariant = (
     variantId: string,
     presetId: string
@@ -2100,7 +2126,7 @@ export function createCustomizationsManager(
       ...current,
       variants: current.variants.map((v) =>
         v.id === variantId
-          ? { ...v, baseTheme: preset.id, updatedAt: Date.now() }
+          ? withThemeChange(v, v.themes, { baseTheme: preset.id })
           : v
       ),
       updatedAt: Date.now(),
@@ -2170,48 +2196,15 @@ export function createCustomizationsManager(
           if (variant.id !== variantId) {
             return variant;
           }
-          if (key !== "primaryColor") {
-            return {
-              ...variant,
-              themes: { ...variant.themes, [key]: value },
-              updatedAt: Date.now(),
-            };
-          }
-
-          // Secondary/tertiary follow the primary color as long as they still
-          // match its lightened derivation — including "never touched at
-          // all" (inherited from the base preset), which counts as following
-          // too. The moment a user manually picks one, it stops matching and
-          // is left alone on future primary edits.
-          const previousPrimary =
-            variant.themes.primaryColor ??
-            resolveVariantBaseTheme(variant).variables.primaryColor;
-          const nextThemes: ThemeOverrides = {
-            ...variant.themes,
-            primaryColor: value,
-          };
-          if (
-            variant.themes.secondaryColor === undefined ||
-            variant.themes.secondaryColor ===
-              lightenColor(previousPrimary, SECONDARY_LIGHTEN_AMOUNT)
-          ) {
-            nextThemes.secondaryColor = lightenColor(
-              value,
-              SECONDARY_LIGHTEN_AMOUNT
-            );
-          }
-          if (
-            variant.themes.tertiaryColor === undefined ||
-            variant.themes.tertiaryColor ===
-              lightenColor(previousPrimary, TERTIARY_LIGHTEN_AMOUNT)
-          ) {
-            nextThemes.tertiaryColor = lightenColor(
-              value,
-              TERTIARY_LIGHTEN_AMOUNT
-            );
-          }
-
-          return { ...variant, themes: nextThemes, updatedAt: Date.now() };
+          // The primary text, secondary and tertiary colors follow the
+          // primary color, with readable shades of it, until one is picked
+          // by hand; a change to the text or background colors moves them
+          // too.
+          return withThemeChange(
+            variant,
+            { ...variant.themes, [key]: value },
+            { setKey: key }
+          );
         }),
         updatedAt: Date.now(),
       };
@@ -2340,7 +2333,7 @@ export function createCustomizationsManager(
         }
         const nextThemes = { ...variant.themes };
         delete nextThemes[key];
-        return { ...variant, themes: nextThemes, updatedAt: Date.now() };
+        return withThemeChange(variant, nextThemes, { setKey: key });
       }),
       updatedAt: Date.now(),
     };

@@ -4,6 +4,7 @@ import {
   MAX_CONTENT_DESCRIPTION_LENGTH,
   MAX_CONTENT_TITLE_LENGTH,
   MAX_CONTENT_URL_LENGTH,
+  MAX_DURATION_SECONDS,
   contentReferenceSchema,
   type ContentItemFilter,
 } from "./schema";
@@ -76,6 +77,13 @@ export const importItemInputSchema = z.object({
   filter: z.enum(CONTENT_ITEM_FILTERS).optional(),
   /** A thumbnail, for a video whose details came with it (a playlist's). */
   image: z.string().max(MAX_CONTENT_URL_LENGTH).optional(),
+  /** How long a playlist's video runs, from its details. */
+  durationSeconds: z
+    .number()
+    .int()
+    .positive()
+    .max(MAX_DURATION_SECONDS)
+    .optional(),
   /**
    * For a video from a YouTube playlist: the playlist. Its details came
    * with the playlist, so the link isn't previewed again, and passages
@@ -268,6 +276,8 @@ export const playlistVideoSchema = z.object({
   channelTitle: z.string().optional(),
   /** The language YouTube says it's in, when the channel said. */
   language: z.string().optional(),
+  /** How long it runs. Absent for a live stream, or when YouTube didn't say. */
+  durationSeconds: z.number().int().positive().optional(),
 });
 
 export type PlaylistVideo = z.infer<typeof playlistVideoSchema>;

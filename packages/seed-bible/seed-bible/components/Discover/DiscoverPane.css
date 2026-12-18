@@ -344,6 +344,64 @@
   border-radius: var(--sb-radius-sm);
 }
 
+/* A video's preview: the image dimmed under a play button, with its running
+   time in the corner. Colors stay fixed in both themes because they sit on
+   a photo, not on the panel. */
+.sb-discover-item-video {
+  position: relative;
+  align-self: stretch;
+  overflow: hidden;
+  border-radius: var(--sb-radius-sm);
+}
+
+.sb-discover-item-video .sb-discover-item-image {
+  filter: brightness(0.75);
+  transition: filter var(--sb-duration-fast) ease;
+}
+
+.sb-discover-item--clickable:hover
+  .sb-discover-item-video
+  .sb-discover-item-image {
+  filter: brightness(0.9);
+}
+
+/* Two classes, to outrank the app-wide `body .material-symbols-outlined`. */
+.sb-discover-item-video .sb-discover-item-video-play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  width: 2.75rem;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  height: 2.75rem;
+  border-radius: var(--sb-radius-full);
+  background: rgba(40, 40, 40, 0.55);
+  color: rgba(255, 255, 255, 0.92);
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size */
+  font-size: 2rem;
+  font-variation-settings: "FILL" 1;
+  line-height: 1;
+  margin: auto;
+  pointer-events: none;
+}
+
+.sb-discover-item-video-duration {
+  position: absolute;
+  inset-block-end: 6px;
+  inset-inline-end: 6px;
+  padding: 1px 5px;
+  border-radius: var(--sb-radius-xs);
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: var(--sb-font-size-11);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
 /* Leading type icon in a row (e.g. playlist item type). */
 .sb-discover-item-icon {
   flex-shrink: 0;

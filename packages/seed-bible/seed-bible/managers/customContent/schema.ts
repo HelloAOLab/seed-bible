@@ -144,6 +144,8 @@ export function parseContentChapterKey(
 export const MAX_CONTENT_TITLE_LENGTH = 300;
 export const MAX_CONTENT_DESCRIPTION_LENGTH = 2000;
 export const MAX_CONTENT_URL_LENGTH = 2048;
+/** Longer than any video YouTube keeps (12 hours), well short of absurd. */
+export const MAX_DURATION_SECONDS = 1_000_000;
 
 export const contentCategorySchema = z.object({
   id: z.string().min(1),
@@ -326,6 +328,13 @@ export const contentItemMetadataSchema = z.object({
   language: z.string().min(2).max(20).optional(),
   /** A Bible translation id (`"BSB"`), for the `translation` filter. */
   translation: z.string().min(1).max(100).optional(),
+  /** How long the video at `url` runs, when its source said (a YouTube playlist). */
+  durationSeconds: z
+    .number()
+    .int()
+    .positive()
+    .max(MAX_DURATION_SECONDS)
+    .optional(),
 });
 
 export type ContentItemMetadata = z.infer<typeof contentItemMetadataSchema>;
@@ -399,6 +408,8 @@ export const contentChapterEntrySchema = z.object({
   language: z.string().optional(),
   /** The item's translation id, when its filter is `translation`. */
   translation: z.string().optional(),
+  /** How long its video runs, shown on its Discover thumbnail. */
+  durationSeconds: z.number().optional(),
   /**
    * Absent means `default`. Any string is accepted, not just
    * {@link CONTENT_ITEM_FILTERS}: chapter records are read by every copy of

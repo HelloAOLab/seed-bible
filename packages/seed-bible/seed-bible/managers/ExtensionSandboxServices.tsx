@@ -845,6 +845,8 @@ export function createSandboxServices(
           return null;
         }
         const isVideo = result.type === "video";
+        const image = allowedImage(isVideo ? result.thumbnail : result.image);
+        const durationSeconds = isVideo ? result.durationSeconds : undefined;
         return {
           type: "content",
           contentType: isVideo
@@ -855,12 +857,14 @@ export function createSandboxServices(
           reference: toDiscoverReference(result.reference),
           verses: result.verses,
           author: result.author ?? extensionTitle,
-          image: allowedImage(isVideo ? result.thumbnail : result.image),
+          image,
+          durationSeconds,
           content: (
             <LinkDetails
               url={url}
               author={result.author}
-              durationSeconds={isVideo ? result.durationSeconds : undefined}
+              // A thumbnail shows the duration itself.
+              durationSeconds={image ? undefined : durationSeconds}
             />
           ),
           ...(isVideo

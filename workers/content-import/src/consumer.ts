@@ -194,6 +194,8 @@ async function importOne(
     filter: input.filter ?? (input.translation ? "translation" : undefined),
     translation: input.translation,
   });
+  // Only a playlist's videos come with their length.
+  const durationSeconds = input.playlist ? input.durationSeconds : undefined;
   const image = safeImageUrl(details?.image);
   const mediaUrl = safeImageUrl(details?.mediaUrl);
   const item: ContentItem = contentItemSchema.parse({
@@ -224,13 +226,14 @@ async function importOne(
     ...(image ? { image } : {}),
     ...(author ? { author } : {}),
     ...(mediaUrl ? { mediaUrl } : {}),
-    ...(language || audience.translation
+    ...(language || audience.translation || durationSeconds
       ? {
           metadata: {
             ...(language ? { language } : {}),
             ...(audience.translation
               ? { translation: audience.translation }
               : {}),
+            ...(durationSeconds ? { durationSeconds } : {}),
           },
         }
       : {}),
