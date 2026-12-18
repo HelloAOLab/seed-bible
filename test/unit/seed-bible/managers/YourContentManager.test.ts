@@ -710,6 +710,58 @@ describe("createYourContentManager", () => {
       expect(getTranslationBookChapter).toHaveBeenCalledTimes(2);
     });
 
+    it("tries a chapter that failed offline again once a signed-out person's connection comes back", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { manager, online, getTranslationBookChapter } = createManager({
+        highlights: [highlight("JHN", 1)],
+        verseWords: { "JHN/1/1": "In the beginning was the Word" },
+        userId: null,
+        offline: true,
+      });
+      getTranslationBookChapter.mockImplementationOnce(async () => {
+        throw new Error("offline");
+      });
+      await manager.load();
+      await manager.readHighlightVerseText();
+      expect(manager.highlightVerseText.value.size).toBe(0);
+
+      online.annotations.value = true;
+      online.highlights.value = true;
+
+      await vi.waitFor(() =>
+        expect([...manager.highlightVerseText.value.values()]).toEqual([
+          "In the beginning was the Word",
+        ])
+      );
+    });
+
+    it("tries a chapter that failed offline again once the connection comes back to a list already from the account", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { manager, online, getTranslationBookChapter } = createManager({
+        highlights: [highlight("JHN", 1)],
+        verseWords: { "JHN/1/1": "In the beginning was the Word" },
+      });
+      await manager.load();
+      expect(manager.source.value).toBe("account");
+
+      online.annotations.value = false;
+      online.highlights.value = false;
+      getTranslationBookChapter.mockImplementationOnce(async () => {
+        throw new Error("offline");
+      });
+      await manager.readHighlightVerseText();
+      expect(manager.highlightVerseText.value.size).toBe(0);
+
+      online.annotations.value = true;
+      online.highlights.value = true;
+
+      await vi.waitFor(() =>
+        expect([...manager.highlightVerseText.value.values()]).toEqual([
+          "In the beginning was the Word",
+        ])
+      );
+    });
+
     // Every open reloads, and so do an adoption and the connection coming
     // back; a highlight one of those brings in must be findable by its words
     // without the search being cleared and typed again.

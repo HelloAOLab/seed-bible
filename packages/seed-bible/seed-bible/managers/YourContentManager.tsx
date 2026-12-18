@@ -330,7 +330,10 @@ export function createYourContentManager(
     wasOnline = online;
     if (cameBack) {
       // Chapters that failed offline can load now, for any account or none.
+      // The screen asks again only when the search or the highlights change,
+      // and neither does for a list that isn't reloaded below.
       verseText.retryFailed();
+      readNewHighlightVerseText();
     }
     if (!cameBack || status.peek() === "idle" || !login.userId.peek()) {
       return;
