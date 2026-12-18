@@ -52,6 +52,7 @@ function createManager(
     annotations?: Annotation[];
     highlights?: StoredHighlight[];
     annotationsError?: Error;
+    highlightsError?: Error;
     /** Verse text by "book/chapter/verse", for planting a searchable word. */
     verseWords?: Record<string, string>;
     /** Answer every chapter from the synchronous cache instead of a fetch. */
@@ -96,6 +97,9 @@ function createManager(
   );
   const listAllHighlights = vi.fn(
     async (): Promise<ListAllResult<StoredHighlight>> => {
+      if (options.highlightsError) {
+        throw options.highlightsError;
+      }
       const complete = reachedServer(online.highlights.peek());
       deviceReadFailed(complete);
       return { items: options.highlights ?? [], complete };
@@ -206,7 +210,9 @@ function createAccount(
  * looked at while it is still in flight — which is where the difference
  * between a loud and a quiet reload shows up.
  */
-function createHoldableManager(options: { offline?: boolean } = {}) {
+function createHoldableManager(
+  options: { offline?: boolean; highlightsError?: Error } = {}
+) {
   const pending: Array<{
     resolve: (annotations: Annotation[], complete?: boolean) => void;
     reject: (error: Error) => void;
@@ -221,10 +227,12 @@ function createHoldableManager(options: { offline?: boolean } = {}) {
       })
   );
   const listAllHighlights = vi.fn(
-    async (): Promise<ListAllResult<StoredHighlight>> => ({
-      items: [],
-      complete: true,
-    })
+    async (): Promise<ListAllResult<StoredHighlight>> => {
+      if (options.highlightsError) {
+        throw options.highlightsError;
+      }
+      return { items: [], complete: true };
+    }
   );
   const online = createConnection(!options.offline);
   const { login, annotationsManager, highlightsManager } = createAccount(
@@ -316,12 +324,13 @@ describe("createYourContentManager", () => {
 
   // A failure must not read as "you have no content" — that would invite the
   // user to conclude their notes are gone.
-  it("reports a failed load as an error, not as empty", async () => {
+  it("reports a load where both lists failed as an error, not as empty", async () => {
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
     const { manager } = createManager({
       annotationsError: new Error("network down"),
+      highlightsError: new Error("network down"),
     });
 
     await manager.load();
@@ -337,6 +346,7 @@ describe("createYourContentManager", () => {
       .mockImplementation(() => {});
     const { manager, listAllAnnotations } = createManager({
       annotationsError: new Error("network down"),
+      highlightsError: new Error("network down"),
     });
 
     await manager.load();
@@ -345,6 +355,85 @@ describe("createYourContentManager", () => {
     // Not "ready", so the second call is allowed through rather than skipped.
     expect(listAllAnnotations).toHaveBeenCalledTimes(2);
     consoleError.mockRestore();
+  });
+
+  // Each list is read from its own device database, so one that can't be
+  // read mustn't hide the other.
+  describe("with one list unreadable", () => {
+    const failed = (manager: {
+      failedLists: { value: ReadonlySet<string> };
+    }) => [...manager.failedLists.value];
+
+    beforeEach(() => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+
+    it("shows the highlights and marks the annotations as failed", async () => {
+      const { manager } = createManager({
+        highlights: [highlight("JHN")],
+        annotationsError: new Error("unreadable"),
+      });
+
+      await manager.load();
+
+      expect(manager.status.value).toBe("ready");
+      expect(manager.highlights.value).toEqual([highlight("JHN")]);
+      expect(failed(manager)).toEqual(["annotations"]);
+    });
+
+    it("shows the annotations and marks the highlights as failed", async () => {
+      const { manager } = createManager({
+        annotations: [annotation("a")],
+        highlightsError: new Error("unreadable"),
+      });
+
+      await manager.load();
+
+      expect(manager.status.value).toBe("ready");
+      expect(manager.annotations.value.map((a) => a.id)).toEqual(["a"]);
+      expect(failed(manager)).toEqual(["highlights"]);
+    });
+
+    it("keeps what a quiet refresh couldn't read, without calling it failed", async () => {
+      const { manager, listAllAnnotations } = createManager({
+        annotations: [annotation("a")],
+      });
+      await manager.load();
+
+      listAllAnnotations.mockRejectedValueOnce(new Error("unreadable"));
+      await manager.load({ force: true });
+
+      expect(manager.status.value).toBe("ready");
+      expect(manager.annotations.value.map((a) => a.id)).toEqual(["a"]);
+      expect(failed(manager)).toEqual([]);
+    });
+
+    it("clears the failure once a retry reads the list", async () => {
+      const { manager, listAllAnnotations } = createManager({
+        annotations: [annotation("a")],
+      });
+      listAllAnnotations.mockRejectedValueOnce(new Error("unreadable"));
+      await manager.load();
+      expect(failed(manager)).toEqual(["annotations"]);
+
+      await manager.load({ force: true });
+
+      expect(manager.annotations.value.map((a) => a.id)).toEqual(["a"]);
+      expect(failed(manager)).toEqual([]);
+    });
+
+    // Counted as incomplete, so a signed-in user is told the account wasn't
+    // fully read and reconnecting reads it again.
+    it("doesn't say a signed-in list came from the account", async () => {
+      const { manager } = createManager({
+        highlights: [highlight("JHN")],
+        annotationsError: new Error("unreadable"),
+      });
+
+      await manager.load();
+
+      expect(manager.source.value).toBe("device-unreachable");
+    });
   });
 
   it("drops a deleted annotation from the list", async () => {
@@ -891,7 +980,9 @@ describe("createYourContentManager", () => {
       const consoleError = vi
         .spyOn(console, "error")
         .mockImplementation(() => {});
-      const { manager, settle } = createHoldableManager();
+      const { manager, settle } = createHoldableManager({
+        highlightsError: new Error("network down"),
+      });
 
       const first = manager.load();
       settle(0).reject(new Error("network down"));

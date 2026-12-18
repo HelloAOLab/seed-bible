@@ -27,6 +27,7 @@ import type { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/O
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import type { Playlist } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
 import type {
+  ContentList,
   ContentLoadStatus,
   ContentSource,
 } from "@packages/seed-bible/seed-bible/managers/YourContentManager";
@@ -233,6 +234,8 @@ interface StateOptions {
   status?: ContentLoadStatus;
   /** Where the loaded annotations and highlights came from. */
   source?: ContentSource;
+  /** The lists that couldn't be read while the other one could. */
+  failedLists?: ContentList[];
   /** Makes the server delete fail, so the optimistic removal has to roll back. */
   deleteError?: Error;
   /** Replies the server fails to delete after deleting their note. */
@@ -473,6 +476,7 @@ function createState(options: StateOptions = {}) {
       highlights: signal(options.highlights ?? []),
       status: signal(options.status ?? "ready"),
       source: signal(options.source ?? "account"),
+      failedLists: signal(new Set(options.failedLists ?? [])),
       load,
       removeAnnotation,
       restoreAnnotation,
@@ -2115,6 +2119,71 @@ describe("YourContentPane", () => {
     });
 
     expect(load).toHaveBeenLastCalledWith({ force: true });
+  });
+
+  describe("with one list unreadable and the other loaded", () => {
+    const statusText = () =>
+      Array.from(container.querySelectorAll(".sb-content-status"))
+        .map((status) => status.textContent)
+        .join(" ");
+
+    it("says the list failed on its own section, not that there is none", () => {
+      const { state, filter } = createState({
+        highlights: [highlight("JHN")],
+        failedLists: ["annotations"],
+      });
+      renderPane(state);
+
+      act(() => {
+        filter.value = "annotations";
+      });
+
+      expect(statusText()).toContain(
+        "Couldn't load your annotations. Please try again."
+      );
+      expect(statusText()).not.toContain("will show up here");
+    });
+
+    it("says so under all, beside the list that loaded", () => {
+      const { state } = createState({
+        annotations: [annotation("a", "<p>note</p>")],
+        failedLists: ["highlights"],
+      });
+      renderPane(state);
+
+      expect(statusText()).toContain(
+        "Couldn't load your highlights. Please try again."
+      );
+      expect(container.querySelector(".sb-content-annotations")).not.toBeNull();
+    });
+
+    it("doesn't mention it on a section it isn't part of", () => {
+      const { state, filter } = createState({ failedLists: ["highlights"] });
+      renderPane(state);
+
+      act(() => {
+        filter.value = "playlists";
+      });
+
+      expect(statusText()).not.toContain("Couldn't load your highlights");
+      expect(statusText()).toContain("Playlists you create will show up here.");
+    });
+
+    it("loads both lists again from the button", () => {
+      const { state, load } = createState({ failedLists: ["annotations"] });
+      renderPane(state);
+      load.mockClear();
+
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            ".sb-content-annotations-failed .sb-content-retry"
+          )!
+          .click();
+      });
+
+      expect(load).toHaveBeenCalledWith({ force: true });
+    });
   });
 
   it("narrows to one section when a filter is picked from the dropdown", () => {

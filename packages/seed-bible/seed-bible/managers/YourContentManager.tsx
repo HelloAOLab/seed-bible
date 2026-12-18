@@ -9,6 +9,7 @@ import {
 import type { Annotation, AnnotationsManager } from "./AnnotationsManager";
 import type { HighlightsManager, StoredHighlight } from "./HighlightsManager";
 import type { LoginManager } from "./LoginManager";
+import type { ListAllResult } from "./OfflineRecordStore";
 import {
   createHighlightVerseText,
   highlightKey,
@@ -63,6 +64,9 @@ export type ContentLoadStatus = "idle" | "loading" | "ready" | "error";
  */
 export type ContentSource = "account" | "device" | "device-unreachable";
 
+/** The lists this manager loads, each of which can fail on its own. */
+export type ContentList = "annotations" | "highlights";
+
 export interface YourContentManager {
   /** Free-text filter typed into the search box. */
   query: Signal<string>;
@@ -76,6 +80,13 @@ export interface YourContentManager {
   /** Where the last successful load's lists came from. */
   source: ReadonlySignal<ContentSource>;
   /**
+   * The lists that couldn't be read while the other one could. The screen is
+   * `ready` with the list that loaded, and this marks the empty one as a
+   * failure rather than as having nothing in it. When both fail, `status` is
+   * `error` instead.
+   */
+  failedLists: ReadonlySignal<ReadonlySet<ContentList>>;
+  /**
    * Loads annotations and highlights. Safe to call on every open: an
    * in-flight load is shared, and a completed one is reused unless `force`
    * asks for a refresh (after an edit or delete, say).
@@ -83,8 +94,8 @@ export interface YourContentManager {
    * A forced refresh over content that is already loaded is quiet — the
    * lists stay on screen and `status` stays `ready` while it runs, so
    * reopening the screen doesn't flash a spinner over what the user was
-   * just reading. A quiet refresh that fails leaves the old lists up
-   * rather than replacing them with an error.
+   * just reading. A quiet refresh that fails, for one list or both, leaves
+   * the old ones up rather than replacing them with an error.
    */
   load: (options?: { force?: boolean }) => Promise<void>;
   /** Drops a deleted annotation from the list without a server round-trip. */
@@ -170,6 +181,7 @@ export function createYourContentManager(
   const highlights = signal<StoredHighlight[]>([]);
   const status = signal<ContentLoadStatus>("idle");
   const source = signal<ContentSource>("account");
+  const failedLists = signal<ReadonlySet<ContentList>>(new Set());
 
   let inFlight: Promise<void> | null = null;
   /**
@@ -190,20 +202,66 @@ export function createYourContentManager(
       status.value = "loading";
     }
     try {
-      // Both sweep the same record, so they're issued together rather than
-      // one after the other — the screen is blank until the slower one lands.
-      const [loadedAnnotations, loadedHighlights] = await Promise.all([
+      // Both sweep the same record, so they're issued together rather than one
+      // after the other — the screen is blank until the slower one lands. Each
+      // is read from its own device database, so one that can't be read is
+      // settled apart from the other instead of hiding it.
+      const [annotationsResult, highlightsResult] = await Promise.allSettled([
         annotationsManager.listAllAnnotations(),
         highlightsManager.listAllHighlights(),
       ]);
       if (startedIn !== generation) {
         return;
       }
+      if (
+        annotationsResult.status === "rejected" &&
+        highlightsResult.status === "rejected"
+      ) {
+        throw new AggregateError(
+          [annotationsResult.reason, highlightsResult.reason],
+          "Neither annotations nor highlights could be read."
+        );
+      }
 
-      annotations.value = sortAnnotationsByRecency(loadedAnnotations.items);
-      highlights.value = loadedHighlights.items;
+      const failed = new Set(failedLists.peek());
+      /** Publishes one list, and answers whether it holds the whole account. */
+      const settle = <T,>(
+        list: ContentList,
+        result: PromiseSettledResult<ListAllResult<T>>,
+        publish: (items: T[]) => void
+      ): boolean => {
+        if (result.status === "fulfilled") {
+          publish(result.value.items);
+          failed.delete(list);
+          return result.value.complete;
+        }
+        console.error(`Error loading your ${list}:`, result.reason);
+        // A quiet refresh keeps what the screen already shows for this list.
+        if (!quiet) {
+          failed.add(list);
+        }
+        return false;
+      };
+      const annotationsComplete = settle(
+        "annotations",
+        annotationsResult,
+        (items) => {
+          annotations.value = sortAnnotationsByRecency(items);
+        }
+      );
+      const highlightsComplete = settle(
+        "highlights",
+        highlightsResult,
+        (items) => {
+          highlights.value = items;
+        }
+      );
+      failedLists.value = failed;
       readNewHighlightVerseText();
-      const complete = loadedAnnotations.complete && loadedHighlights.complete;
+
+      // A list that failed counts as incomplete, so a signed-in user's
+      // reconnecting reads it again.
+      const complete = annotationsComplete && highlightsComplete;
       source.value = !login.userId.peek()
         ? "device"
         : complete
@@ -374,6 +432,7 @@ export function createYourContentManager(
     highlights: computed(() => highlights.value),
     status: computed(() => status.value),
     source: computed(() => source.value),
+    failedLists: computed(() => failedLists.value),
     load,
     removeAnnotation,
     restoreAnnotation,

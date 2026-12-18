@@ -27,6 +27,7 @@ import {
   CONTENT_FILTERS,
   highlightKey,
   type ContentFilter,
+  type ContentList,
 } from "../../managers/YourContentManager";
 import { openDeleteAnnotationConfirm } from "../Discover/AnnotationsSection";
 import { PlaylistRow } from "../Discover/PlaylistRow";
@@ -736,10 +737,11 @@ function SignInButton(props: { state: SeedBibleState }) {
 type DeviceContentReason = "signed-out" | "offline" | "unreachable";
 
 /**
- * Reads the account again, with a spinner while it runs: the reload is quiet,
- * so without one a press would show nothing until it finished.
+ * Loads the notes and highlights again, with a spinner while it runs: the
+ * reload is quiet, so without one a press would show nothing until it
+ * finished.
  */
-function RetryAccountButton(props: { state: SeedBibleState }) {
+function RetryLoadButton(props: { state: SeedBibleState; className: string }) {
   const { t } = useI18n();
   const retrying = useSignal(false);
   const retry = () => {
@@ -751,7 +753,7 @@ function RetryAccountButton(props: { state: SeedBibleState }) {
   return (
     <Button
       shape="pill"
-      className="sb-content-device-retry"
+      className={props.className}
       loading={retrying.value}
       onClick={retry}
     >
@@ -818,7 +820,10 @@ function DeviceContentCard(props: {
       </div>
       {reason === "signed-out" ? <SignInButton state={props.state} /> : null}
       {reason === "unreachable" ? (
-        <RetryAccountButton state={props.state} />
+        <RetryLoadButton
+          state={props.state}
+          className="sb-content-device-retry"
+        />
       ) : null}
     </section>
   );
@@ -1076,6 +1081,16 @@ export function YourContentPane(props: YourContentScreenProps) {
         Object.values(sectionCounts).every((count) => count === 0)));
   const extensionsFailed = extensionsShown && extensionsStatus === "error";
 
+  // A list that couldn't be read while the other could is reported under
+  // "all" and its own section, or its empty section would read as none.
+  const failedLists = yourContent.failedLists.value;
+  const listFailed = (list: ContentList) =>
+    status === "ready" &&
+    failedLists.has(list) &&
+    (filter === "all" || filter === list);
+  const annotationsFailed = listFailed("annotations");
+  const highlightsFailed = listFailed("highlights");
+
   const nothingToShow =
     status === "ready" &&
     !stillSearching &&
@@ -1084,6 +1099,8 @@ export function YourContentPane(props: YourContentScreenProps) {
     !needsAccount &&
     !extensionsPending &&
     !extensionsFailed &&
+    !annotationsFailed &&
+    !highlightsFailed &&
     (filter === "all"
       ? Object.values(sectionCounts).every((count) => count === 0)
       : sectionCounts[filter] === 0);
@@ -1405,6 +1422,30 @@ export function YourContentPane(props: YourContentScreenProps) {
             >
               {t("try-again", { defaultValue: "Try again" })}
             </Button>
+          </div>
+        ) : null}
+
+        {annotationsFailed ? (
+          <div className="sb-content-status sb-content-annotations-failed">
+            <p>
+              {t("your-content-annotations-load-failed", {
+                defaultValue:
+                  "Couldn't load your annotations. Please try again.",
+              })}
+            </p>
+            <RetryLoadButton state={state} className="sb-content-retry" />
+          </div>
+        ) : null}
+
+        {highlightsFailed ? (
+          <div className="sb-content-status sb-content-highlights-failed">
+            <p>
+              {t("your-content-highlights-load-failed", {
+                defaultValue:
+                  "Couldn't load your highlights. Please try again.",
+              })}
+            </p>
+            <RetryLoadButton state={state} className="sb-content-retry" />
           </div>
         ) : null}
 
