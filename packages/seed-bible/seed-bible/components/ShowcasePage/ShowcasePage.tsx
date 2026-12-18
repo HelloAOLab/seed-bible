@@ -1,0 +1,723 @@
+import "./ShowcasePage.css";
+import { useSignal } from "@preact/signals";
+import type { ComponentChildren } from "preact";
+import { useAppConfig } from "../../app/appConfig";
+import { useI18n } from "../../i18n/I18nManager";
+import type { SeedBibleState } from "../../managers/SeedBibleStateManager";
+import {
+  DEFAULT_SHOWCASE_PASSAGE,
+  showcaseBibleUrl,
+  showcaseFrameUrl,
+  showcaseOpenLabel,
+  showcasePlaylistUrl,
+  showcaseTitle,
+  type ShowcaseManager,
+} from "../../managers/ShowcaseManager";
+import type { ShowcasePassage } from "../../managers/customContent/importApi";
+import { Button } from "../Button/Button";
+import { Dialog } from "../Dialog/Dialog";
+import { FilterPills } from "../FilterPills/FilterPills";
+import { MaterialIcon } from "../icons";
+import { ProfileAvatar } from "../ProfileAvatar/ProfileAvatar";
+import { Spinner } from "../Spinner/Spinner";
+
+type Device = "desktop" | "phone";
+
+/**
+ * A sample's showcase page (`/?customization=…&showcase=…`): what its maker
+ * sends the ministry it was made for. Drawn in the sample's own branding,
+ * it shows a personal note, the sample's reader in frames (light and dark,
+ * desktop and phone), and the ways to open it, claim it, or turn it down.
+ * Once claimed, it says the Bible is live instead.
+ */
+export function ShowcasePage({
+  state,
+  showcase,
+}: {
+  state: SeedBibleState;
+  showcase: ShowcaseManager;
+}) {
+  const { t } = useI18n();
+  const { basePath } = useAppConfig();
+  const customization = state.customizations.activeCustomization.value;
+  const logoUrl = state.customizations.activeLogoUrl.value;
+  const status = showcase.status.value;
+  const data = showcase.showcase.value;
+
+  const brandingGone =
+    !customization &&
+    state.customizations.initialCustomizationLoadSettled.value;
+
+  if (status === "removed") {
+    return (
+      <ShowcaseMessage
+        title={t("showcase-removed-title", {
+          defaultValue: "This preview has been removed",
+        })}
+        text={t("showcase-removed-text", {
+          defaultValue:
+            "The sample Bible and this page are gone for good. Thank you for taking a look.",
+        })}
+      />
+    );
+  }
+  if (status === "notFound" || (status === "ready" && brandingGone)) {
+    return (
+      <ShowcaseMessage
+        title={t("showcase-not-found-title", {
+          defaultValue: "This preview isn't available",
+        })}
+        text={t("showcase-not-found-text", {
+          defaultValue:
+            "It may have been removed, or the link may be incomplete.",
+        })}
+      />
+    );
+  }
+  if (status === "error") {
+    return (
+      <ShowcaseMessage
+        title={t("showcase-error-title", {
+          defaultValue: "This preview couldn't be loaded",
+        })}
+        text={t("login-error-generic", {
+          defaultValue: "Something went wrong. Please try again.",
+        })}
+      >
+        <Button variant="primary" onClick={() => void showcase.load()}>
+          {t("showcase-retry", { defaultValue: "Try again" })}
+        </Button>
+      </ShowcaseMessage>
+    );
+  }
+
+  const name = customization?.name ?? "";
+  const ministry =
+    data?.preparedFor ?? customization?.sample?.preparedFor ?? name;
+  const locator = customization?.studioId
+    ? `${customization.studioId}.${customization.id}`
+    : null;
+
+  if (data?.claimed && locator) {
+    return (
+      <div className="sb-showcase">
+        <ShowcaseHeader name={name} logoUrl={logoUrl} />
+        <section className="sb-showcase-hero">
+          <p className="sb-showcase-eyebrow">
+            {t("showcase-live-eyebrow", {
+              ministry,
+              defaultValue: "Claimed by {{ministry}}",
+            })}
+          </p>
+          <h1 className="sb-showcase-title">
+            {t("showcase-live-title", {
+              defaultValue: "This Bible is now live",
+            })}
+          </h1>
+          <div className="sb-showcase-buttons">
+            <Button
+              variant="primary"
+              shape="pill"
+              size="lg"
+              href={showcaseBibleUrl(basePath, locator)}
+            >
+              {showcaseOpenLabel(t, name)}
+            </Button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  const passage: ShowcasePassage = data?.passage ?? {
+    ...DEFAULT_SHOWCASE_PASSAGE,
+    translation:
+      customization?.defaultTranslationId ??
+      DEFAULT_SHOWCASE_PASSAGE.translation,
+  };
+  const frameProps = {
+    basePath,
+    language: state.i18n.language.value,
+    passage,
+    name,
+    initialDevice: (state.app.isMobile.value ? "phone" : "desktop") as Device,
+  };
+
+  return (
+    <div className="sb-showcase">
+      <ShowcaseHeader name={name} logoUrl={logoUrl} />
+
+      <section className="sb-showcase-hero">
+        {ministry && (
+          <p className="sb-showcase-eyebrow">
+            {t("showcase-eyebrow", {
+              ministry,
+              defaultValue: "A private preview for {{ministry}}",
+            })}
+          </p>
+        )}
+        {name && (
+          <h1 className="sb-showcase-title">{showcaseTitle(t, name)}</h1>
+        )}
+        <p className="sb-showcase-lead">
+          {t("showcase-lead", {
+            defaultValue:
+              "We set up Seed Bible with your name, your colors and your teaching beside the text. Take a look around, and make it yours if you'd like it.",
+          })}
+        </p>
+      </section>
+
+      {status === "loading" || !locator ? (
+        <div className="sb-showcase-loading">
+          <Spinner
+            size="2rem"
+            label={t("loading", { defaultValue: "Loading…" })}
+          />
+        </div>
+      ) : (
+        <>
+          {data?.note && (
+            <figure className="sb-showcase-note">
+              <blockquote>{data.note}</blockquote>
+              {data.contact &&
+                (data.contact.userId ? (
+                  <figcaption className="sb-showcase-note-signature">
+                    <ProfileAvatar
+                      className="sb-showcase-note-avatar"
+                      pictureUrl={showcase.contactPicture.value}
+                      name={data.contact.name}
+                      userId={null}
+                    />
+                    {data.contact.name}
+                  </figcaption>
+                ) : (
+                  <figcaption>— {data.contact.name}</figcaption>
+                ))}
+            </figure>
+          )}
+
+          <section className="sb-showcase-section">
+            <h2>
+              {t("showcase-reader-title", {
+                defaultValue: "Your teaching, beside the text",
+              })}
+            </h2>
+            <p>
+              {t("showcase-reader-text", {
+                passage: passage.label,
+                defaultValue:
+                  "Here's {{passage}} as your people would read it, with your look and your library.",
+              })}
+            </p>
+            <ShowcaseFrames {...frameProps} themeId="light" locator={locator} />
+          </section>
+
+          <ShowcaseTogether
+            showcase={showcase}
+            basePath={basePath}
+            language={frameProps.language}
+            locator={locator}
+          />
+
+          <section className="sb-showcase-section sb-showcase-section-dark">
+            <h2>
+              {t("showcase-dark-title", {
+                defaultValue: "On every screen, day and night",
+              })}
+            </h2>
+            <p>
+              {t("showcase-dark-text", {
+                defaultValue:
+                  "It works on phones, tablets and computers, and has a dark look for reading at night.",
+              })}
+            </p>
+            <ShowcaseFrames {...frameProps} themeId="dark" locator={locator} />
+          </section>
+
+          <ShowcaseInsights />
+
+          <section className="sb-showcase-section sb-showcase-actions">
+            <h2>
+              {t("showcase-actions-title", {
+                defaultValue: "It's yours if you want it",
+              })}
+            </h2>
+            <div className="sb-showcase-buttons">
+              <Button
+                variant="primary"
+                shape="pill"
+                size="lg"
+                href={showcaseBibleUrl(basePath, locator)}
+              >
+                {t("showcase-open", { defaultValue: "Open your Bible" })}
+              </Button>
+              <Button
+                variant="secondary"
+                shape="pill"
+                size="lg"
+                href={showcaseBibleUrl(basePath, locator, { claim: true })}
+              >
+                {t("sample-make-it-yours", { defaultValue: "Make it yours" })}
+              </Button>
+            </div>
+            <p className="sb-showcase-fine-print">
+              {t("showcase-free", {
+                defaultValue:
+                  "Seed Bible is free and open source. Claiming it makes you its owner, and you decide when to share it.",
+              })}
+            </p>
+          </section>
+
+          <ShowcaseFooter showcase={showcase} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function ShowcaseTogether({
+  showcase,
+  basePath,
+  language,
+  locator,
+}: {
+  showcase: ShowcaseManager;
+  basePath: string;
+  language: string;
+  locator: string;
+}) {
+  const { t } = useI18n();
+  const playlistLocator = showcase.showcase.value?.playlist;
+  const playlist = showcase.playlist.value;
+  return (
+    <section className="sb-showcase-section">
+      <p className="sb-showcase-eyebrow">
+        {t("showcase-together-eyebrow", {
+          defaultValue: "Playlists and sessions",
+        })}
+      </p>
+      <h2>
+        {t("showcase-together-title", {
+          defaultValue: "Read together, on Sunday and all week",
+        })}
+      </h2>
+      <p>
+        {t("showcase-together-text", {
+          defaultValue:
+            "Gather passages into a playlist and share it with one link. Or lead a live session, and everyone's Bible turns to the same passage at the same moment.",
+        })}
+      </p>
+      <div className="sb-showcase-cards">
+        <ShowcaseCard
+          icon="podcasts"
+          label={t("showcase-session-label", { defaultValue: "Live session" })}
+          title={t("showcase-session-title", {
+            defaultValue: "Follow along with the sermon",
+          })}
+          text={t("showcase-session-text", {
+            defaultValue:
+              "Start a session from the pulpit. As you move through your message, each passage opens for everyone who joined, in the room or watching online, so nobody is left flipping pages while you preach.",
+          })}
+        />
+        <ShowcaseCard
+          icon="playlist_play"
+          label={t("showcase-playlist-label", {
+            defaultValue: "Shared playlist",
+          })}
+          title={t("showcase-playlist-title", {
+            defaultValue: "Prepare readings for your small group",
+          })}
+          text={t("showcase-playlist-text", {
+            defaultValue:
+              "Build a playlist of the week's readings with your notes and questions beside them. Send the link to your group, and everyone arrives having read the same passages, ready to talk.",
+          })}
+        />
+      </div>
+      {playlistLocator && playlist && (
+        <div className="sb-showcase-series">
+          <p className="sb-showcase-series-intro">
+            {t("showcase-series-intro", {
+              defaultValue: "Your current series is already a playlist",
+            })}
+          </p>
+          <a
+            className="sb-showcase-series-card"
+            href={showcasePlaylistUrl({
+              basePath,
+              language,
+              playlistLocator,
+              title: playlist.title,
+              customizationLocator: locator,
+            })}
+          >
+            {playlist.heroImageUrl ? (
+              <img
+                className="sb-showcase-series-art"
+                src={playlist.heroImageUrl}
+                alt=""
+              />
+            ) : (
+              <MaterialIcon
+                className="sb-showcase-series-art"
+                aria-hidden="true"
+              >
+                playlist_play
+              </MaterialIcon>
+            )}
+            <span className="sb-showcase-series-text">
+              <strong>
+                {playlist.title ||
+                  t("showcase-series-untitled", {
+                    defaultValue: "Your series",
+                  })}
+              </strong>
+              <span className="sb-showcase-series-description">
+                {playlist.description ||
+                  t("showcase-series-description", {
+                    defaultValue:
+                      "A playlist of your messages, each opened beside its passage",
+                  })}
+              </span>
+              <span className="sb-showcase-series-open">
+                {t("showcase-series-open", {
+                  defaultValue: "Open the playlist",
+                })}
+                <MaterialIcon className="rtl-mirror" aria-hidden="true">
+                  arrow_forward
+                </MaterialIcon>
+              </span>
+            </span>
+          </a>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ShowcaseCard({
+  icon,
+  label,
+  title,
+  text,
+}: {
+  icon: string;
+  label: string;
+  title: string;
+  text: string;
+}) {
+  return (
+    <div className="sb-showcase-card">
+      <MaterialIcon className="sb-showcase-card-icon" aria-hidden="true">
+        {icon}
+      </MaterialIcon>
+      <span className="sb-showcase-card-label">{label}</span>
+      <h3>{title}</h3>
+      <p>{text}</p>
+    </div>
+  );
+}
+
+/** Bar heights (percent) for the illustrated weekly reading chart. */
+const INSIGHTS_BARS = [34, 30, 38, 52, 61, 58, 72, 80];
+/** The bar where the illustrated series begins. */
+const INSIGHTS_SERIES_START = 3;
+
+function ShowcaseInsights() {
+  const { t } = useI18n();
+  const measures = [
+    {
+      title: t("showcase-insights-views", { defaultValue: "Page views" }),
+      text: t("showcase-insights-views-text", {
+        defaultValue: "How often your Bible is opened",
+      }),
+    },
+    {
+      title: t("showcase-insights-readers", { defaultValue: "Readers" }),
+      text: t("showcase-insights-readers-text", {
+        defaultValue: "How many people are reading",
+      }),
+    },
+    {
+      title: t("showcase-insights-time", {
+        defaultValue: "Time in Scripture",
+      }),
+      text: t("showcase-insights-time-text", {
+        defaultValue: "How long they stay with the text",
+      }),
+    },
+  ];
+  return (
+    <section className="sb-showcase-section">
+      <p className="sb-showcase-eyebrow">
+        {t("showcase-insights-eyebrow", { defaultValue: "Reading insights" })}
+      </p>
+      <h2>
+        {t("showcase-insights-title", {
+          defaultValue: "See your church growing in the Word",
+        })}
+      </h2>
+      <p>
+        {t("showcase-insights-text", {
+          defaultValue:
+            "Time spent in Scripture is the best measure of spiritual growth we have. Seed Bible shows you how much your congregation reads, day by day, so you can see whether Sunday's message carried into their week.",
+        })}
+      </p>
+      <figure className="sb-showcase-insights">
+        <ul className="sb-showcase-measures">
+          {measures.map((measure) => (
+            <li key={measure.title}>
+              <strong>{measure.title}</strong>
+              <span>{measure.text}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="sb-showcase-chart" aria-hidden="true">
+          {INSIGHTS_BARS.map((height, index) => (
+            <div
+              key={index}
+              className={
+                index >= INSIGHTS_SERIES_START
+                  ? "sb-showcase-bar sb-showcase-bar-series"
+                  : "sb-showcase-bar"
+              }
+              style={{
+                height: `${height}%`,
+                "--sb-showcase-bar-height": height / 100,
+              }}
+            >
+              {index === INSIGHTS_SERIES_START && (
+                <span>
+                  {t("showcase-insights-series", {
+                    defaultValue: "Series begins",
+                  })}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+        <figcaption>
+          {t("showcase-insights-caption", {
+            defaultValue:
+              "An illustration of weekly reading time. Your real numbers appear once your congregation starts reading.",
+          })}
+        </figcaption>
+      </figure>
+      <p className="sb-showcase-fine-print">
+        {t("showcase-insights-privacy", {
+          defaultValue:
+            "You see totals for the whole church, and only people who manage your Bible can see them. Nobody's personal reading is shown to anyone.",
+        })}
+      </p>
+    </section>
+  );
+}
+
+function ShowcaseHeader({
+  name,
+  logoUrl,
+}: {
+  name: string;
+  logoUrl: string | null;
+}) {
+  return (
+    <header className="sb-showcase-header">
+      {logoUrl && (
+        // The name beside it says the same, so the logo needs no alt text.
+        <img className="sb-showcase-logo" src={logoUrl} alt="" />
+      )}
+      <span className="sb-showcase-name">{name}</span>
+    </header>
+  );
+}
+
+function ShowcaseFrames({
+  basePath,
+  language,
+  passage,
+  name,
+  themeId,
+  locator,
+  initialDevice,
+}: {
+  basePath: string;
+  language: string;
+  passage: ShowcasePassage;
+  name: string;
+  themeId: "light" | "dark";
+  locator: string;
+  initialDevice: Device;
+}) {
+  const { t } = useI18n();
+  const device = useSignal<Device>(initialDevice);
+  const src = showcaseFrameUrl({
+    basePath,
+    language,
+    passage,
+    themeId,
+    customizationLocator: locator,
+  });
+  const title = t("showcase-frame-title", {
+    passage: passage.label,
+    name,
+    defaultValue: "{{passage}} in the {{name}} Bible",
+  });
+
+  return (
+    <div className="sb-showcase-frames">
+      <FilterPills
+        className="sb-showcase-device"
+        aria-label={t("showcase-device-label", {
+          defaultValue: "Show it on",
+        })}
+        options={[
+          {
+            value: "desktop",
+            label: t("showcase-device-desktop", { defaultValue: "Desktop" }),
+          },
+          {
+            value: "phone",
+            label: t("showcase-device-phone", { defaultValue: "Phone" }),
+          },
+        ]}
+        value={device.value}
+        onChange={(value) => {
+          device.value = value;
+        }}
+      />
+      {device.value === "desktop" ? (
+        <div className="sb-showcase-window">
+          <div className="sb-showcase-window-bar" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+          <iframe
+            className="sb-showcase-frame"
+            src={src}
+            title={title}
+            loading="lazy"
+          />
+        </div>
+      ) : (
+        <div className="sb-showcase-phone">
+          <iframe
+            className="sb-showcase-frame"
+            src={src}
+            title={title}
+            loading="lazy"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ShowcaseFooter({ showcase }: { showcase: ShowcaseManager }) {
+  const { t } = useI18n();
+  const isConfirming = useSignal(false);
+  const contact = showcase.showcase.value?.contact;
+
+  return (
+    <footer className="sb-showcase-footer">
+      {contact && (
+        <p>
+          {contact.email ? (
+            <a href={`mailto:${contact.email}`}>
+              {t("showcase-contact", {
+                name: contact.name,
+                defaultValue: "Questions? Talk to {{name}}",
+              })}
+            </a>
+          ) : (
+            t("showcase-contact", {
+              name: contact.name,
+              defaultValue: "Questions? Talk to {{name}}",
+            })
+          )}
+        </p>
+      )}
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          isConfirming.value = true;
+        }}
+      >
+        {t("showcase-remove", {
+          defaultValue: "Prefer we remove this preview?",
+        })}
+      </Button>
+      {isConfirming.value && (
+        <Dialog
+          onClose={() => {
+            if (!showcase.isRemoving.value) {
+              isConfirming.value = false;
+            }
+          }}
+          title={t("showcase-remove-title", {
+            defaultValue: "Remove this preview?",
+          })}
+          footer={
+            <>
+              <Button
+                onClick={() => {
+                  isConfirming.value = false;
+                }}
+                disabled={showcase.isRemoving.value}
+              >
+                {t("showcase-keep", { defaultValue: "Keep it" })}
+              </Button>
+              <Button
+                variant="primary"
+                tone="danger"
+                loading={showcase.isRemoving.value}
+                onClick={() => void showcase.remove()}
+              >
+                {t("showcase-remove-confirm", {
+                  defaultValue: "Remove the preview",
+                })}
+              </Button>
+            </>
+          }
+        >
+          <p className="sb-showcase-dialog-text">
+            {t("showcase-remove-text", {
+              defaultValue: "This deletes the sample Bible and this page.",
+            })}
+          </p>
+          {showcase.removeError.value && (
+            <p className="sb-showcase-dialog-error" role="alert">
+              {showcase.removeError.value === "claimed"
+                ? t("showcase-remove-claimed", {
+                    defaultValue:
+                      "This Bible was just claimed, so it can't be removed from here. It can be deleted in Seed Bible.",
+                  })
+                : t("showcase-remove-failed", {
+                    defaultValue:
+                      "The preview couldn't be removed just now. Please try again.",
+                  })}
+            </p>
+          )}
+        </Dialog>
+      )}
+    </footer>
+  );
+}
+
+function ShowcaseMessage({
+  title,
+  text,
+  children,
+}: {
+  title: string;
+  text: string;
+  children?: ComponentChildren;
+}) {
+  return (
+    <div className="sb-showcase sb-showcase-message">
+      <h1 className="sb-showcase-title">{title}</h1>
+      <p className="sb-showcase-lead">{text}</p>
+      {children}
+    </div>
+  );
+}

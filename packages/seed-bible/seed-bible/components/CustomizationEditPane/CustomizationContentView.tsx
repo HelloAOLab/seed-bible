@@ -3335,7 +3335,7 @@ function PlaylistImportForm(props: {
         <p className="sb-cz-hint">
           {t("custom-content-playlist-intro", {
             defaultValue:
-              'Each video is matched to the passage its title names, like "Gospel of Mark - Chapter 1" or "Romans 8". You\'ll see the matches before anything is imported.',
+              'Each video is matched to the passages its title and description name, like "Gospel of Mark - Chapter 1" or "Romans 8". You\'ll see the matches before anything is imported.',
           })}
         </p>
         <TextField

@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
@@ -156,6 +155,26 @@ describe("renderAndRespond", () => {
 
     expect(calls.writeHead[0]![0]).toBe(200);
     expect(bodyText(calls.end[0])).toBe("<html>rendered</html>");
+  });
+
+  it("sends the headers a rendered page asks for, without letting them replace its content type", async () => {
+    const render: RenderFn = async () => ({
+      html: "<html>rendered</html>",
+      headers: {
+        "x-robots-tag": "noindex, nofollow",
+        "content-type": "text/plain",
+      },
+    });
+    const { res, calls } = makeRes();
+    const req = { headers: {} } as unknown as IncomingMessage;
+
+    await renderAndRespond(req, res, render, ROUTE, html);
+
+    expect(calls.writeHead[0]![1]).toMatchObject({
+      "x-robots-tag": "noindex, nofollow",
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "public, max-age=0, must-revalidate",
+    });
   });
 
   it("writes a 302 with Location and Vary for a negotiated redirect", async () => {

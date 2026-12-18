@@ -18,9 +18,17 @@
   - Its share link opens Seed Bible in your Custom Branding, so readers see your look and your library beside it.
   - Choose the passages a playlist or reading plan goes with, and once it's published, readers find it in Discover beside them, under "Playlists & reading plans".
   - They're kept in the library rather than in your own lists, and deleting the library deletes them too.
+- Let the MCP server make playlists: an assistant can create one with its title, description and cover, add, change, move and delete its steps (passages with notes, videos, links and notes) in a single call that saves them all at once, publish it, list your playlists and get the share link. A playlist made in a sample's content library can then be featured on its showcase page in the same run.
 
 ### 🔧 Changed
 
+- Search now lives in Discover: one Discover button replaces the Search and Discover buttons. On desktop it opens Discover in a popup over the reader with the search box ready; on a phone it opens Discover full screen. ([#2412](https://github.com/HelloAOLab/seed-bible/pull/2412))
+  - On desktop, Discover always opens as this popup, including when you click a note's verse number with the Discover panel hidden; it no longer opens down the side of the screen. A playing playlist still shows there.
+  - On a phone, Discover's content no longer sits at the bottom of the chapter; Discover is always the full-screen view there. The notes count in the reader's header opens it on the first note, whether or not **Show discovered content** is on, and so does a note on Today.
+  - On a phone, Back (or the back gesture) closes Discover and leaves you on the page you were reading. Before, it closed Discover and also went back a page.
+  - On a phone, opening Discover from the playlist editor and closing it again leaves the reader on the passage the editor was showing. Before, it jumped back to where the editor was opened.
+  - On a phone, selecting a verse shows its content in the verse sheet even with the Discover panel hidden. When there's more than one category to choose from (notes, or kinds of content), pills filter the sheet to one of them.
+  - For white-label builds: `disabledToolbarTools` no longer has an `open-search` tool to turn off, and turning off `open-discover` now removes search too.
 - Imports into a Custom Branding's content library (pasted links, CSV files, YouTube playlists and websites) now run as the branding's team, so a long import no longer pauses when the person who started it is signed out. An admin's first import adds a "Seed Bible importer" member to the team for this; until it's added, imports run with the starter's own sign-in as before. If you remove that member from the team, its imports and feeds pause and Seed Bible won't add it back by itself; the content library and People screens then show a warning, with an "Add it back" button for Managers that also carries on what paused.
 
 ### 🐛 Fixed

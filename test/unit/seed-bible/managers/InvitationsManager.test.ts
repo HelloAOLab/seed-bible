@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { signal, type Signal } from "@preact/signals";
 import {
   createInvitationsManager,

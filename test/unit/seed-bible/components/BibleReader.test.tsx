@@ -3625,7 +3625,7 @@ describe("BibleReader", () => {
     expect(selectVerse).not.toHaveBeenCalled();
   });
 
-  it("clicking an annotated verse number on desktop opens the full Discover pane on its note when the compact discover panel is turned off", () => {
+  it("clicking an annotated verse number on desktop opens Discover on its note when the compact discover panel is turned off", () => {
     const { slot, selectorState, readingState, selectVerse } = createFixture();
     readingState.discoverContentPanelInline.value = false;
     const state = createStateWithAnnotatedVerse("GEN", 1, 1, false);
@@ -4517,7 +4517,7 @@ describe("BibleReader", () => {
     expect(container.querySelector(".sb-reader-swipe-viewport")).toBe(viewport);
   });
 
-  it("clicking the mobile header notes button targets the earliest annotated verse in the compact discover panel", () => {
+  it("clicking the mobile header notes button opens the full Discover pane on the earliest annotated verse, even with the compact discover panel turned on", () => {
     const { slot, selectorState, readingState } = createFixture();
     const state = createStateWithAnnotatedVerse("GEN", 1, 3, true);
 
@@ -4542,13 +4542,15 @@ describe("BibleReader", () => {
       notesButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
+    expect(state.settings.settings.value.discoveredContent.showContent).toBe(
+      true
+    );
+    expect(state.discover.view.value).toBe("discover");
     expect(state.discover.scrollToVerse.value).toEqual({
       bookId: "GEN",
       chapterNumber: 1,
       verseNumber: 3,
     });
-    expect(state.discover.view.value).toBeNull();
-    expect(state.app.openDiscover).not.toHaveBeenCalled();
   });
 
   it("clicking the mobile header notes button opens the full Discover pane on the earliest annotated verse when the compact discover panel is turned off", () => {
@@ -8608,7 +8610,7 @@ describe("BibleReader — compact embed header", () => {
     expect(container.querySelector(".sb-highlight")).toBeNull();
   });
 
-  it("hides Discover in an embed and still shows it outside one", () => {
+  it("shows the compact Discover panel only beside a full-size reader, never on a phone or in an embed", () => {
     const { slot, selectorState, readingState } = createFixture();
     (
       readingState.discoveredCrossReferences as Signal<
@@ -8638,14 +8640,14 @@ describe("BibleReader — compact embed header", () => {
       sharedChat: null,
     };
 
-    const withDiscover = (embedded: boolean) => {
+    const withDiscover = (embedded: boolean, compact = true) => {
       const base = createMobileState();
       return {
         ...base,
         app: {
           ...base.app,
           isMinimalEmbed: signal(embedded),
-          isCompactReader: signal(true),
+          isCompactReader: signal(compact),
         },
         discover: {
           scrollToVerse: signal(null),
@@ -8661,7 +8663,7 @@ describe("BibleReader — compact embed header", () => {
           currentSlot={slot}
           selectorState={selectorState}
           readingState={readingState}
-          state={withDiscover(false)}
+          state={withDiscover(false, false)}
         />,
         container
       );
@@ -8670,6 +8672,20 @@ describe("BibleReader — compact embed header", () => {
       container.querySelector(".sb-discover-content-panel")
     ).not.toBeNull();
     expect(container.textContent).toContain("Discover");
+
+    // A phone: the panel would only sit below the text, out of sight.
+    act(() => {
+      render(
+        <BibleReader
+          currentSlot={slot}
+          selectorState={selectorState}
+          readingState={readingState}
+          state={withDiscover(false)}
+        />,
+        container
+      );
+    });
+    expect(container.querySelector(".sb-discover-content-panel")).toBeNull();
 
     act(() => {
       render(

@@ -1674,27 +1674,28 @@ describe("TabSlotReader integration", () => {
       expect(panel?.closest(".sb-pane-reader")).not.toBeNull();
     });
 
-    it("renders the panel inside the mobile swipe panel's own scroll", () => {
+    it("leaves the panel out of the reader on a phone, where Discover is only full screen", () => {
       const { slot, readingState, discoveredCrossReferences } = createFixture();
       discoveredCrossReferences.value = crossReferenceFixture;
       const state = createMobileState();
 
       renderTabSlotReader(slot, readingState, state, container);
 
-      const scroller = container.querySelector(
-        ".sb-reader-swipe-panel-current"
-      );
-      const panel = scroller?.querySelector(".sb-discover-content-panel");
-      expect(panel).not.toBeNull();
+      expect(
+        container.querySelector(".sb-reader-swipe-panel-current")
+      ).not.toBeNull();
+      expect(container.querySelector(".sb-discover-content-panel")).toBeNull();
     });
 
-    it("renders nothing when there is nothing discovered for the chapter", () => {
+    it("still shows the panel, with its search box, when there is nothing discovered for the chapter", () => {
       const { slot, readingState } = createFixture();
       const state = createDesktopState();
 
       renderTabSlotReader(slot, readingState, state, container);
 
-      expect(container.querySelector(".sb-discover-content-panel")).toBeNull();
+      expect(
+        container.querySelector(".sb-discover-content-panel .sb-dcp-search")
+      ).not.toBeNull();
     });
 
     it("hides the panel while the full Discover pane is open and brings it back when it closes", () => {
@@ -1718,35 +1719,6 @@ describe("TabSlotReader integration", () => {
       expect(
         container.querySelector(".sb-discover-content-panel")
       ).not.toBeNull();
-    });
-
-    it("lets a touch gesture starting inside the panel scroll it instead of swiping the chapter", () => {
-      const { slot, readingState, discoveredCrossReferences } = createFixture();
-      discoveredCrossReferences.value = crossReferenceFixture;
-      const state = createMobileState();
-
-      renderTabSlotReader(slot, readingState, state, container);
-
-      const panel = container.querySelector(
-        ".sb-discover-content-panel"
-      ) as HTMLDivElement;
-      const track = container.querySelector(
-        ".sb-reader-swipe-track"
-      ) as HTMLDivElement;
-      expect(panel).not.toBeNull();
-
-      act(() => {
-        dispatchTouch(panel, "touchstart", [{ clientX: 220, clientY: 50 }]);
-        dispatchTouch(panel, "touchmove", [{ clientX: 100, clientY: 50 }]);
-        dispatchTouch(panel, "touchend", []);
-      });
-
-      // The track never picks up the gesture, so it's left free for the
-      // panel's own scrolling instead of being dragged toward a neighbouring
-      // chapter.
-      expect(track.style.transform).toBe("");
-      expect(readingState.loadNextChapter).not.toHaveBeenCalled();
-      expect(readingState.loadPreviousChapter).not.toHaveBeenCalled();
     });
   });
 
@@ -1800,7 +1772,7 @@ describe("TabSlotReader integration", () => {
         content?.classList.contains("sb-bible-reader-content--discover-below")
       ).toBe(true);
 
-      // The panel still renders — the tool no longer hides it, only moves it.
+      // Below the text, not hidden.
       const panel = container.querySelector(".sb-discover-content-panel");
       expect(panel).not.toBeNull();
 
@@ -1813,27 +1785,6 @@ describe("TabSlotReader integration", () => {
           Node.DOCUMENT_POSITION_FOLLOWING
         )
       ).toBe(true);
-    });
-
-    it("hides the tool while the full Discover pane is open and brings it back when it closes", () => {
-      const { slot, readingState, discoveredCrossReferences } = createFixture();
-      discoveredCrossReferences.value = crossReferenceFixture;
-      const state = createDesktopState();
-      const findTool = () =>
-        container.querySelector('button[aria-label="Discover content"]');
-
-      renderTabSlotReader(slot, readingState, state, container);
-      expect(findTool()).not.toBeNull();
-
-      act(() => {
-        state.discover.view.value = "discover";
-      });
-      expect(findTool()).toBeNull();
-
-      act(() => {
-        state.discover.view.value = null;
-      });
-      expect(findTool()).not.toBeNull();
     });
   });
 });

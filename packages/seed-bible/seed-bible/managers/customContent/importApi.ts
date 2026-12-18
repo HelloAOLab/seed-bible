@@ -79,7 +79,7 @@ export const importItemInputSchema = z.object({
   /**
    * For a video from a YouTube playlist: the playlist. Its details came
    * with the playlist, so the link isn't previewed again, and passages
-   * given were already found from its title.
+   * given were already found from its title and full description.
    */
   playlist: z.object({ playlistId: z.string().min(1).max(100) }).optional(),
   /**
@@ -400,3 +400,154 @@ export const studioImporterSchema = z.object({
 });
 
 export type StudioImporter = z.infer<typeof studioImporterSchema>;
+
+/**
+ * `POST /samples`: makes a branding's studio a sample's, run by the
+ * studio's service account so it can hand the branding over when it's
+ * claimed. The caller must be an admin of the studio.
+ */
+export const registerSampleRequestSchema = z.object({
+  studioId: z.string().min(1).max(200),
+  brandingId: z.string().min(1).max(200),
+  /** Only an address at this domain can claim it. */
+  domain: z.string().min(1).max(253),
+});
+
+export type RegisterSampleRequest = z.infer<typeof registerSampleRequestSchema>;
+
+export const registeredSampleSchema = z.object({
+  studioId: z.string(),
+  brandingId: z.string(),
+  domain: z.string(),
+  /** The service account's user id, an admin of the studio. */
+  serviceAccountUserId: z.string(),
+});
+
+export type RegisteredSample = z.infer<typeof registeredSampleSchema>;
+
+/**
+ * `POST /samples/claims`: starts claiming a sample. Signed out, since the
+ * person claiming usually has no account yet: the worker emails the sign-in
+ * code itself, so it knows the address it went to is at the sample's domain.
+ */
+export const startSampleClaimRequestSchema = z.object({
+  studioId: z.string().min(1).max(200),
+  brandingId: z.string().min(1).max(200),
+  email: z.string().min(3).max(320),
+});
+
+export type StartSampleClaimRequest = z.infer<
+  typeof startSampleClaimRequestSchema
+>;
+
+export const sampleClaimStartedSchema = z.object({
+  claimId: z.string(),
+  /** Where the code was sent. */
+  email: z.string(),
+  expiresAt: z.number(),
+});
+
+export type SampleClaimStarted = z.infer<typeof sampleClaimStartedSchema>;
+
+/** `POST /samples/claims/:claimId/complete`: the code from the email. */
+export const completeSampleClaimRequestSchema = z.object({
+  code: z.string().min(1).max(100),
+});
+
+/**
+ * A finished claim: the claimer is now a manager of the branding, and
+ * signed in with this session.
+ */
+export const sampleClaimedSchema = z.object({
+  userId: z.string(),
+  sessionKey: z.string(),
+  connectionKey: z.string(),
+  expireTimeMs: z.number().nullable(),
+  studioId: z.string(),
+  brandingId: z.string(),
+});
+
+export type SampleClaimed = z.infer<typeof sampleClaimedSchema>;
+
+/** Longest note a showcase may carry. */
+export const MAX_SHOWCASE_NOTE_LENGTH = 600;
+
+/**
+ * The passage a showcase opens its reader frames at. `book` is a book id
+ * ("JHN") and `verses` is the `?verse=` value ("16-17"), or null for the
+ * whole chapter.
+ */
+export const showcasePassageSchema = z.object({
+  translation: z.string().min(1).max(100),
+  book: z.string().min(1).max(10),
+  chapter: z.number().int().min(1).max(200),
+  verses: z.string().min(1).max(50).nullable(),
+  /** How the page writes it: "John 3:16-17". */
+  label: z.string().min(1).max(100),
+});
+
+export type ShowcasePassage = z.infer<typeof showcasePassageSchema>;
+
+/**
+ * The playlist a showcase features as the ministry's current series: its
+ * `{recordName}.{address}` locator. The page reads the playlist itself, so
+ * a new title or cover shows without changing the showcase.
+ */
+export const showcasePlaylistSchema = z
+  .string()
+  .max(500)
+  // As `parseRecordLocator` splits one: on the last dot, with both sides set.
+  .regex(/^.+\.[^.]+$/, "A playlist is named as {recordName}.{address}.");
+
+/** Who the showcase's questions go to: the person who prepared the sample. */
+export const showcaseContactSchema = z.object({
+  name: z.string().min(1).max(100),
+  email: z.string().min(3).max(320).nullable(),
+  /** Their Seed Bible account, whose profile picture the page shows. */
+  userId: z.string().min(1).max(200).nullable().default(null),
+});
+
+export type ShowcaseContact = z.infer<typeof showcaseContactSchema>;
+
+/**
+ * `POST /samples/:studioId/showcase` makes a sample's showcase page;
+ * `PATCH` changes it (only the fields sent; null clears one). A studio
+ * admin only.
+ */
+export const showcaseFieldsSchema = z.object({
+  note: z.string().max(MAX_SHOWCASE_NOTE_LENGTH).nullable().optional(),
+  contact: showcaseContactSchema.nullable().optional(),
+  passage: showcasePassageSchema.nullable().optional(),
+  playlist: showcasePlaylistSchema.nullable().optional(),
+});
+
+export type ShowcaseFields = z.infer<typeof showcaseFieldsSchema>;
+
+export const createShowcaseRequestSchema = showcaseFieldsSchema.extend({
+  brandingId: z.string().min(1).max(200),
+  /** The ministry it was prepared for, kept for after the sample is claimed. */
+  preparedFor: z.string().min(1).max(200),
+});
+
+export type CreateShowcaseRequest = z.infer<typeof createShowcaseRequestSchema>;
+
+/**
+ * A showcase page, as anyone with its token sees it (`GET
+ * /showcases/:token`, signed out). `claimed` once the ministry has made the
+ * sample theirs, when the page says it's live instead.
+ */
+export const showcaseSchema = z.object({
+  token: z.string(),
+  studioId: z.string(),
+  brandingId: z.string(),
+  preparedFor: z.string(),
+  note: z.string().nullable(),
+  contact: showcaseContactSchema.nullable(),
+  passage: showcasePassageSchema.nullable(),
+  playlist: showcasePlaylistSchema.nullable().default(null),
+  claimed: z.boolean(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
+export type Showcase = z.infer<typeof showcaseSchema>;

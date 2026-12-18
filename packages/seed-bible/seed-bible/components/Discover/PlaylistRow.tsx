@@ -203,6 +203,9 @@ export function openPlaylistShareModal(options: {
       playlist.title ??
       i18n.t("untitled-playlist", { defaultValue: "Untitled playlist" }),
     kind: "playlist",
+    copyTitle: i18n.t("share-copy-playlist-link", {
+      defaultValue: "Copy playlist link",
+    }),
     copiedMessage: i18n.t("playlist-url-copied", {
       defaultValue: "Playlist URL copied to clipboard",
     }),

@@ -293,13 +293,10 @@ interface ChapterNotesButtonProps {
 
 /**
  * Shows the note count for the chapter currently in view; hidden entirely
- * when the chapter has no annotations. Jumps to (scrolls to and highlights)
- * the earliest annotated verse's group in the compact discover panel, which
- * is always visible inline below the scripture text on mobile — see
- * `AnnotationsSection`'s `scrollToVerse` consumer. Falls back to opening the
- * full Discover pane when none of the chapter's annotations target a
- * specific verse (whole-chapter annotations only), since there's nothing for
- * the compact panel to scroll to in that case.
+ * when the chapter has no annotations. Opens the full-screen Discover pane
+ * scrolled to (and highlighting) the earliest annotated verse's group — see
+ * `AnnotationsSection`'s `scrollToVerse` consumer — or just opens it when
+ * none of the chapter's annotations target a specific verse.
  */
 function ChapterNotesButton(props: ChapterNotesButtonProps) {
   const { state, bookId, chapterNumber } = props;
@@ -348,15 +345,6 @@ function ChapterNotesButton(props: ChapterNotesButtonProps) {
             state.annotations.runAfterLeavingAnnotationEditor(() => {
               state.app.openDiscover();
             });
-            return;
-          }
-          if (state.settings.settings.value.discoveredContent.showContent) {
-            // Inline panel: no view change, so no note is at risk.
-            state.discover.scrollToVerse.value = {
-              bookId,
-              chapterNumber,
-              verseNumber: firstAnnotatedVerse,
-            };
             return;
           }
           // Don't yank Discover off an unsaved note — ask first, then show
@@ -4697,10 +4685,11 @@ export function BibleReader(props: BibleReaderProps) {
   // ) : null;
   // Discover follows the passage being read, so a playlist step that fills
   // the reader with something else (a note, question, video or link) leaves
-  // it out.
+  // it out. A phone has no room beside the text, and below it the panel is
+  // out of sight, so there Discover is only the full-screen pane.
   const extraContent =
     state &&
-    !isMinimalEmbed &&
+    !isCompactReader &&
     !stepPage &&
     !state.app.isDiscoverOpen.value &&
     state.settings.settings.value.discoveredContent.showContent ? (

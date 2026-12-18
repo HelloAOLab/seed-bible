@@ -1,4 +1,5 @@
 import { signal, type ReadonlySignal } from "@preact/signals";
+import i18next from "i18next";
 
 vi.mock("@packages/seed-bible/seed-bible/components/icons", () => ({
   MaterialIcon: () => null,
@@ -11,6 +12,7 @@ import {
   createBibleToolsManager,
   getReaderShareLink,
   getShareUrl,
+  openShareModal,
   readingPlanDayPlaylist,
   type BibleToolContext,
   type QuickToolContext,
@@ -342,6 +344,10 @@ describe("getShareUrl", () => {
 });
 
 describe("getReaderShareLink", () => {
+  beforeAll(async () => {
+    await i18next.init({ lng: "en", fallbackLng: "en", resources: {} });
+  });
+
   beforeEach(() => {
     jsdom.reconfigure({ url: "https://example.test/en/NIV/genesis/1" });
   });
@@ -357,6 +363,7 @@ describe("getReaderShareLink", () => {
 
     expect(link.url.toString()).toBe("https://example.test/en/NIV/genesis/1");
     expect(link.embeddable).toBe(true);
+    expect(link.copyTitle).toBe("Copy chapter link");
   });
 
   it("shares the playlist step the reader is on, which can't be embedded", () => {
@@ -368,6 +375,8 @@ describe("getReaderShareLink", () => {
       "https://example.test/en/playlist/user-1.playlist-9/psalms/2"
     );
     expect(link.embeddable).toBe(false);
+    // Any extension can own the reader's address, so it isn't named further.
+    expect(link.copyTitle).toBe("Copy link");
   });
 
   it("points a playlist step at the public website when shared from the native apps", () => {
@@ -554,13 +563,13 @@ describe("createBibleToolsManager", () => {
   it("omits tools listed in disabledToolbarTools", () => {
     const manager = createBibleToolsManager({
       ...testBranding,
-      disabledToolbarTools: ["open-search", "share"],
+      disabledToolbarTools: ["open-discover", "share"],
     });
 
     const context = createContext();
     const ids = manager.getToolbarTools(context).map((tool) => tool.id);
 
-    expect(ids).not.toContain("open-search");
+    expect(ids).not.toContain("open-discover");
     expect(ids).not.toContain("share");
     expect(ids).toContain("previous-chapter");
     expect(manager.listQuickTools().map((tool) => tool.id)).not.toContain(
@@ -574,7 +583,7 @@ describe("createBibleToolsManager", () => {
     const withNone = createBibleToolsManager(testBranding);
     const withSome = createBibleToolsManager({
       ...testBranding,
-      disabledToolbarTools: ["open-search"],
+      disabledToolbarTools: ["open-discover"],
     });
 
     const withoutDisabled = withNone.getToolbarTools(context);
@@ -753,7 +762,7 @@ describe("createBibleToolsManager", () => {
     );
   });
 
-  describe("copy-verse / share-verse formatting", () => {
+  describe("share-verse sheet", () => {
     function createVerseContext(
       overrides?: Partial<BibleReadingState>
     ): BibleToolContext {
@@ -796,6 +805,10 @@ describe("createBibleToolsManager", () => {
       };
     }
 
+    beforeAll(async () => {
+      await i18next.init({ lng: "en", fallbackLng: "en", resources: {} });
+    });
+
     beforeEach(() => {
       (window.navigator as any).clipboard = {
         writeText: vi.fn().mockResolvedValue(undefined),
@@ -803,40 +816,111 @@ describe("createBibleToolsManager", () => {
       (window.navigator as any).share = vi.fn();
     });
 
-    it("copy-verse uses the full book name instead of the book ID", async () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createVerseContext();
-
-      const tool = manager
+    function openVerseShareSheet(context: BibleToolContext) {
+      createBibleToolsManager(testBranding)
         .getVerseToolbarTools(context)
-        .find((t) => t.id === "copy-verse");
+        .find((t) => t.id === "share-verse")
+        ?.onSelect();
+      const openModal = (context.modals as any).openModal;
+      return openModal.mock.calls[0][0].content().props;
+    }
 
-      await tool?.onSelect();
+    it("Copy puts the verse text, with the full book name, ahead of the link", async () => {
+      const context = createVerseContext();
+      const sheet = openVerseShareSheet(context);
+
+      await sheet.onShareLink();
 
       expect(window.navigator.clipboard.writeText).toHaveBeenCalledWith(
-        "The kings of the earth take their stand and the rulers gather together, against the LORD and against His Anointed One: (Psalms 2:2)"
+        `The kings of the earth take their stand and the rulers gather together, against the LORD and against His Anointed One: (Psalms 2:2)\n\n${sheet.shareUrl.href}`
+      );
+      expect(context.toast).toHaveBeenCalledWith("Copied");
+      expect((context.modals as any).closeModal).toHaveBeenCalledWith(
+        "modal-1"
       );
     });
 
-    it("copy-verse falls back to the book ID when chapter data is unavailable", async () => {
-      const manager = createBibleToolsManager(testBranding);
+    it("names a single verse on Copy", () => {
+      const sheet = openVerseShareSheet(createVerseContext());
+
+      expect(sheet.copyTitle).toBe("Copy verse");
+    });
+
+    it("names several verses on Copy", () => {
+      const context = createVerseContext();
+      const [verse] = context.readingState.selectedVerses.value;
+      context.readingState.selectedVerses.value = [
+        verse!,
+        {
+          ...verse!,
+          verse: {
+            type: "verse",
+            number: 3,
+            content: ["Let us break their chains"],
+          },
+        },
+      ];
+      const sheet = openVerseShareSheet(context);
+
+      expect(sheet.copyTitle).toBe("Copy verses");
+    });
+
+    it("Copy still copies the verses after the toolbar clears the selection", async () => {
+      const context = createVerseContext();
+      const sheet = openVerseShareSheet(context);
+
+      context.readingState.selectedVerses.value = [];
+      await sheet.onShareLink();
+
+      expect(window.navigator.clipboard.writeText).toHaveBeenCalledWith(
+        expect.stringContaining("(Psalms 2:2)\n\n")
+      );
+    });
+
+    it("Copy keeps the sheet open and doesn't say Copied when the clipboard refuses", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      (window.navigator as any).clipboard.writeText = vi
+        .fn()
+        .mockRejectedValue(new Error("denied"));
+      const context = createVerseContext();
+      const sheet = openVerseShareSheet(context);
+
+      await sheet.onShareLink();
+
+      expect(context.toast).toHaveBeenCalledWith(
+        "Couldn't copy to your clipboard."
+      );
+      expect(context.toast).not.toHaveBeenCalledWith("Copied");
+      expect((context.modals as any).closeModal).not.toHaveBeenCalled();
+    });
+
+    it("Copy copies only the link on a sheet opened without verse text", async () => {
+      const context = createVerseContext();
+      openShareModal(context, new URL("https://example.com/passage"));
+      const sheet = (context.modals as any).openModal.mock.calls[0][0].content()
+        .props;
+
+      await sheet.onShareLink();
+
+      expect(window.navigator.clipboard.writeText).toHaveBeenCalledWith(
+        "https://example.com/passage"
+      );
+    });
+
+    it("Copy falls back to the book ID when chapter data is unavailable", async () => {
       const context = createVerseContext({
         chapterData: signal(null),
       });
+      const sheet = openVerseShareSheet(context);
 
-      const tool = manager
-        .getVerseToolbarTools(context)
-        .find((t) => t.id === "copy-verse");
-
-      await tool?.onSelect();
+      await sheet.onShareLink();
 
       expect(window.navigator.clipboard.writeText).toHaveBeenCalledWith(
-        expect.stringContaining("(PSA 2:2)")
+        expect.stringContaining("(PSA 2:2)\n\n")
       );
     });
 
-    it("copy-verse collapses whitespace around non-text parts and poem FormattedText", async () => {
-      const manager = createBibleToolsManager(testBranding);
+    it("Copy collapses whitespace around non-text parts and poem FormattedText", async () => {
       const context = createVerseContext({
         chapterData: signal({
           book: { id: "GEN", name: "Genesis" },
@@ -874,15 +958,12 @@ describe("createBibleToolsManager", () => {
           },
         ]),
       });
+      const sheet = openVerseShareSheet(context);
 
-      const tool = manager
-        .getVerseToolbarTools(context)
-        .find((t) => t.id === "copy-verse");
-
-      await tool?.onSelect();
+      await sheet.onShareLink();
 
       expect(window.navigator.clipboard.writeText).toHaveBeenCalledWith(
-        "In the beginning I am the light God created. Poetry A Poetry B (Genesis 1:1-2)"
+        `In the beginning I am the light God created. Poetry A Poetry B (Genesis 1:1-2)\n\n${sheet.shareUrl.href}`
       );
     });
 
@@ -1616,133 +1697,45 @@ describe("createBibleToolsManager", () => {
     });
   });
 
-  describe("discover-content-panel quick tool", () => {
-    it("is invisible when there are no discovered results", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext();
+  describe("Discover toolbar tool", () => {
+    it("is the only way into search: there's no separate Search tool", () => {
+      const ids = createBibleToolsManager(testBranding)
+        .getToolbarTools(createContext())
+        .map((tool) => tool.id);
 
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
-      expect(tool).toBeDefined();
-      expect(tool?.visible.value).toBe(false);
+      expect(ids).toContain("open-discover");
+      expect(ids).not.toContain("open-search");
     });
 
-    it("is visible when there are discovered cross references, study notes, or content", () => {
+    it("toggles Discover search where the surface can, and otherwise opens it", () => {
       const manager = createBibleToolsManager(testBranding);
+      const toggleSearch = vi.fn();
+      const withToggle = createContext({ toggleSearch });
+      manager
+        .getToolbarTools(withToggle)
+        .find((tool) => tool.id === "open-discover")
+        ?.onSelect();
+      expect(toggleSearch).toHaveBeenCalledTimes(1);
+      expect(withToggle.openSearch).not.toHaveBeenCalled();
 
-      for (const overrides of [
-        { discoveredCrossReferences: [{ providerId: "p1", results: [{}] }] },
-        { discoveredStudyNotes: [{ providerId: "p1", results: [{}] }] },
-        { discoveredContent: [{ providerId: "p1", results: [{}] }] },
-      ]) {
-        const tool = manager
-          .getQuickTools(createQuickToolContext(overrides))
-          .find((t) => t.id === "discover-content-panel");
-
-        expect(tool?.visible.value).toBe(true);
-      }
+      const withoutToggle = createContext();
+      manager
+        .getToolbarTools(withoutToggle)
+        .find((tool) => tool.id === "open-discover")
+        ?.onSelect();
+      expect(withoutToggle.openSearch).toHaveBeenCalledTimes(1);
     });
+  });
 
-    it("is visible when the chapter has annotations, even with no discovered results", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext({
-        annotationsForChapter: [{ id: "ann-1" }],
-      });
+  // The compact panel's own X and the Discover popup's button show and hide
+  // it now, so the reader header no longer carries a Discover button.
+  it("doesn't put a Discover button in the reader's header", () => {
+    const manager = createBibleToolsManager(testBranding);
+    const ids = manager
+      .getQuickTools(createQuickToolContext())
+      .map((tool) => tool.id);
 
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
-      expect(tool?.visible.value).toBe(true);
-    });
-
-    it("is hidden on mobile even when there are discovered results or annotations", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext({
-        discoveredCrossReferences: [{ providerId: "p1", results: [{}] }],
-        annotationsForChapter: [{ id: "ann-1" }],
-        isMobile: true,
-      });
-
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
-      expect(tool?.visible.value).toBe(false);
-    });
-
-    it("is hidden while the full Discover pane is open and returns when it closes", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const isDiscoverOpen = signal(true);
-      const context = createQuickToolContext({
-        discoveredCrossReferences: [{ providerId: "p1", results: [{}] }],
-        annotationsForChapter: [{ id: "ann-1" }],
-        isDiscoverOpen,
-      });
-
-      const resolveTool = () =>
-        manager
-          .getQuickTools(context)
-          .find((t) => t.id === "discover-content-panel");
-
-      expect(resolveTool()?.visible.value).toBe(false);
-
-      isDiscoverOpen.value = false;
-      expect(resolveTool()?.visible.value).toBe(true);
-    });
-
-    it("flips the tab's discoverContentPanelInline signal when selected", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext({
-        discoverContentPanelInline: true,
-      });
-
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
-      tool?.onSelect();
-      expect(context.readingState.discoverContentPanelInline.value).toBe(false);
-
-      tool?.onSelect();
-      expect(context.readingState.discoverContentPanelInline.value).toBe(true);
-    });
-
-    it("is visible while the showContent option in settings is enabled, otherwise is hidden", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const settings = signal({ discoveredContent: { showContent: true } });
-      const context = createQuickToolContext({
-        discoveredCrossReferences: [{ providerId: "p1", results: [{}] }],
-        annotationsForChapter: [{ id: "ann-1" }],
-        settings,
-      });
-
-      const resolveTool = () =>
-        manager
-          .getQuickTools(context)
-          .find((t) => t.id === "discover-content-panel");
-
-      expect(resolveTool()?.visible.value).toBe(true);
-
-      settings.value = { discoveredContent: { showContent: false } };
-      expect(resolveTool()?.visible.value).toBe(false);
-    });
-
-    it("is visible when the chapter only has pending annotation changes", () => {
-      const manager = createBibleToolsManager(testBranding);
-      const context = createQuickToolContext({
-        pendingAnnotationChangesForChapter: 3,
-      });
-
-      const tool = manager
-        .getQuickTools(context)
-        .find((t) => t.id === "discover-content-panel");
-
-      expect(tool).toBeDefined();
-      expect(tool?.visible.value).toBe(true);
-    });
+    expect(ids).not.toContain("discover-content-panel");
   });
 
   describe("next-item tool while a playlist plays", () => {
@@ -1936,7 +1929,7 @@ describe("createBibleToolsManager", () => {
       const context = createLinkableContext();
 
       expect(hrefOf(context, "open-selector")).toBeNull();
-      expect(hrefOf(context, "open-search")).toBeNull();
+      expect(hrefOf(context, "open-discover")).toBeNull();
     });
 
     it("falls back to a button while in a shared session", () => {
@@ -2088,6 +2081,9 @@ describe("createBibleToolsManager", () => {
         defaultValue: "Share",
       });
       expect(openModal.mock.calls[0]?.[0]?.mobileSheet).toBe(true);
+      expect(openModal.mock.calls[0]?.[0]?.content().props.copyTitle).toBe(
+        "Copy chapter link"
+      );
     });
 
     describe("while a saved playlist plays", () => {
@@ -2404,20 +2400,20 @@ describe("showInEmbedded", () => {
     const visible = (id: string) =>
       resolved.find((tool) => tool.id === id)?.visible.value;
 
-    expect(visible("open-search")).toBe(true);
+    expect(visible("open-discover")).toBe(true);
     expect(visible("previous-chapter")).toBe(true);
     expect(visible("next-chapter")).toBe(true);
     expect(visible("open-selector")).toBe(true);
 
     embedded.value = true;
 
-    expect(visible("open-search")).toBe(false);
+    expect(visible("open-discover")).toBe(false);
     expect(visible("previous-chapter")).toBe(true);
     expect(visible("next-chapter")).toBe(true);
     expect(visible("open-selector")).toBe(true);
   });
 
-  it("keeps only copy and share on the verse toolbar in an embed", () => {
+  it("keeps only share on the verse toolbar in an embed", () => {
     const manager = createBibleToolsManager(testBranding);
     const context = createContext({ app: embeddedApp(true) });
     context.readingState.selectedVerses.value = [
@@ -2428,7 +2424,6 @@ describe("showInEmbedded", () => {
     const visible = (id: string) =>
       tools.find((tool) => tool.id === id)?.visible.value;
 
-    expect(visible("copy-verse")).toBe(true);
     expect(visible("share-verse")).toBe(true);
     expect(visible("clear-selection")).toBe(false);
     expect(visible("annotate-verse")).toBe(false);

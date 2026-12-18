@@ -23,6 +23,13 @@ import {
 } from "@preact/signals";
 import type { JSX } from "preact";
 import { range, sortBy } from "es-toolkit";
+import {
+  firstChapterOf,
+  lastChapterOf,
+  resolveChapterInBook,
+} from "./bookChapters";
+
+export { resolveChapterInBook };
 import type {
   ChapterHighlight,
   ChapterHighlights,
@@ -559,8 +566,9 @@ export interface BibleReadingState {
    * references/study notes/content), which is otherwise always shown when
    * there's something to show. True (the default) lets the panel sit beside
    * the scripture text when there's room; false forces it below the
-   * scripture text, after the license notice, at any viewport width. Flipped
-   * by the "discover-content-panel" quick tool. Seeded from — and, when a
+   * scripture text, after the license notice, at any viewport width. Set
+   * back to true by the Discover popup's "Show Discover beside the text"
+   * button. Seeded from — and, when a
    * `SettingsManager` was passed to `createBibleReadingState`, kept in sync
    * with — the user's persisted `discoverContentPanelInline` setting; other
    * callers (e.g. shared sessions) get an in-memory-only signal.
@@ -901,55 +909,6 @@ export function positionsEqual(
 }
 
 /**
- * The book's first chapter number, which is not always 1. Defaults defensively,
- * matching how the existing navigation code has always read this field.
- */
-function firstChapterOf(book: TranslationBook): number {
-  return book.firstChapterNumber ?? 1;
-}
-
-/**
- * The book's last chapter number, derived from `firstChapterNumber` plus
- * `numberOfChapters` rather than read from `lastChapterNumber`.
- *
- * Both fields describe the same thing, but the app has always clamped using the
- * arithmetic form, so deriving it keeps `resolveChapterInBook` and
- * `nextPosition` in agreement even if a catalog reports the two inconsistently.
- * `lastChapterNumber` is only used as a fallback when the chapter count is
- * missing or nonsensical.
- */
-function lastChapterOf(book: TranslationBook): number {
-  const first = firstChapterOf(book);
-  const count = book.numberOfChapters;
-  if (Number.isFinite(count) && count > 0) {
-    return first + count - 1;
-  }
-  const last = book.lastChapterNumber;
-  return Number.isFinite(last) && last >= first ? last : first;
-}
-
-/**
- * Resolves a requested chapter number against a book: the request is honoured
- * when it falls inside the book, and otherwise falls back to the book's first
- * chapter.
- *
- * Note this is a fallback rather than a true clamp — asking for chapter 99999
- * of Genesis lands on Genesis 1, not Genesis 50. That is the app's existing
- * behaviour, previously duplicated in `selectTranslationAndChapter` and
- * `loadInitialData`; this is the single home for it.
- */
-export function resolveChapterInBook(
-  book: TranslationBook,
-  chapterNumber: number
-): number {
-  const first = firstChapterOf(book);
-  const last = lastChapterOf(book);
-  return chapterNumber >= first && chapterNumber <= last
-    ? chapterNumber
-    : first;
-}
-
-/**
  * The book immediately before or after `currentBookId` in canonical order.
  *
  * `order` is the canonical sequence, and it is neither contiguous (a translation
@@ -1104,15 +1063,12 @@ export function hasAnyDiscoverResults(
 export interface DiscoverPanelContent {
   hasAnnotations: boolean;
   showAnnotations: boolean;
-  hasDiscoverResults: boolean;
-  hasAny: boolean;
   showHiddenContentWarning: boolean;
 }
 
 /**
- * What the discover content panel has to show for the reading state's current
- * chapter. Both the panel and its quick-tool toggle read this, so they can't
- * disagree about whether there is anything to show.
+ * Which notes and warnings the discover content panel has to show for the
+ * reading state's current chapter.
  */
 export function getDiscoverPanelContent(
   readingState: BibleReadingState,
@@ -1134,7 +1090,6 @@ export function getDiscoverPanelContent(
       : 0;
   const showAnnotations = hasAnnotations || pendingAnnotationChanges > 0;
 
-  const hasDiscoverResults = hasAnyDiscoverResults(readingState);
   const showHiddenContentWarning =
     readingState.hasHiddenDiscoveredContent.value &&
     !readingState.userDismissedHiddenContentWarning.value;
@@ -1142,9 +1097,7 @@ export function getDiscoverPanelContent(
   return {
     hasAnnotations,
     showAnnotations,
-    hasDiscoverResults,
     showHiddenContentWarning,
-    hasAny: showAnnotations || hasDiscoverResults || showHiddenContentWarning,
   };
 }
 
@@ -3040,7 +2993,8 @@ export function createBibleReadingState(
   );
 
   if (inlineSettings) {
-    // Persists every local change (the quick tool's explicit toggle, and
+    // Persists every local change (the Discover popup's "Show Discover
+    // beside the text" button, and
     // BibleReader's "force inline to reveal a note" nudge alike) to the
     // user's settings, mirroring how other per-tab UI toggles write through.
     // Skips the first run so re-seeding this same value back on construction

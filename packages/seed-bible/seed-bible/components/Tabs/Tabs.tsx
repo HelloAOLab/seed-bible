@@ -970,7 +970,7 @@ function openShareSheetForCurrentTab(state: SeedBibleState) {
     },
     shareLink.url,
     undefined,
-    { embeddable: shareLink.embeddable }
+    { embeddable: shareLink.embeddable, copyTitle: shareLink.copyTitle }
   );
 }
 

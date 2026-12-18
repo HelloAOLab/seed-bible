@@ -1576,8 +1576,8 @@ export function registerContentTools(
     "importYouTubePlaylist",
     {
       description:
-        'Add a YouTube playlist’s videos to a content library, each tied to the passage its title names ("Romans 8", "Gospel of Mark - Chapter 3"; a title like "Chapter 3" takes the book the playlist’s title names). ' +
-        "Run it with preview: true first to see each video’s passages, then import, giving passages for videos whose titles name none. Videos already in the library are skipped.",
+        'Add a YouTube playlist’s videos to a content library, each tied to the passages its title names ("Romans 8", "Gospel of Mark - Chapter 3"; a title like "Chapter 3" takes the book the playlist’s title names), then the ones its description names. ' +
+        "Run it with preview: true first to see each video’s passages, then import, giving passages for videos with none and for any marked fromDescription whose passages look wrong. Videos already in the library are skipped.",
       inputSchema: {
         branding: brandingParam,
         playlist: z
@@ -1596,7 +1596,7 @@ export function registerContentTools(
           .record(z.string(), z.array(z.string()))
           .optional()
           .describe(
-            'Passages for particular videos, by video id (from the preview), replacing the ones found in their titles. e.g. {"dQw4w9WgXcQ": ["John 1:1-18"]}'
+            'Passages for particular videos, by video id (from the preview), replacing the ones found in their titles and descriptions. e.g. {"dQw4w9WgXcQ": ["John 1:1-18"]}'
           ),
         skipVideosWithoutPassages: z
           .boolean()
@@ -1611,7 +1611,7 @@ export function registerContentTools(
           .boolean()
           .optional()
           .describe(
-            "Publish the videos that have passages right away, instead of leaving them for review."
+            "Publish right away the videos whose title names a passage, or that you gave passages for, instead of leaving them for review. Videos matched only from their description are left for review, since a description can name a passage in passing."
           ),
       },
     },
@@ -1631,22 +1631,27 @@ export function registerContentTools(
         const inLibrary = new Set(
           items.map((i) => normalizeContentUrl(i.url)).filter(Boolean)
         );
-        // Passages read from each video's title, as the app's playlist import reads them.
-        const fromTitles = mapPlaylistVideos(playlist);
+        // Passages read from each video's title and description, as the app's playlist import reads them.
+        const mapped = mapPlaylistVideos(playlist);
         const unrecognizedPassages: string[] = [];
         const videos = playlist.videos.map((video, i) => {
           const given =
             input.passages?.[video.videoId] ?? input.passages?.[video.url];
           let references: ContentReference[];
-          let source: "given" | "title" | "none";
+          let source: "given" | "title" | "description" | "none";
           if (given) {
             const read = readPassages(given);
             unrecognizedPassages.push(...read.unrecognized);
             references = read.references;
             source = "given";
           } else {
-            references = fromTitles[i]!.references;
-            source = references.length > 0 ? "title" : "none";
+            references = mapped[i]!.references;
+            source =
+              mapped[i]!.titlePassages > 0
+                ? "title"
+                : references.length > 0
+                  ? "description"
+                  : "none";
           }
           return {
             video,
@@ -1679,6 +1684,7 @@ export function registerContentTools(
               videoId: v.video.videoId,
               title: v.video.title,
               passages: v.references.map(formatReference),
+              ...(v.source === "description" ? { fromDescription: true } : {}),
               ...(v.inLibrary ? { alreadyInLibrary: true } : {}),
             })),
           };
@@ -1758,7 +1764,7 @@ export function registerContentTools(
             id: service.newId("item"),
             url: fields.url,
             status:
-              input.publish && v.references.length > 0
+              input.publish && (v.source === "title" || v.source === "given")
                 ? "published"
                 : "needs_review",
             title: fields.title ?? titleFromUrl(fields.url),

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {
   chapterHighlightsSchema,
   createHighlightsManager,
@@ -82,6 +83,7 @@ describe("HighlightsManager", () => {
       requestLoginByEmail: vi
         .fn()
         .mockResolvedValue({ success: true, requestId: "req-1" }),
+      adoptSession: vi.fn().mockResolvedValue(null),
       submitLoginCode: vi.fn().mockResolvedValue({
         success: true,
         userInfo: { id: "user-1", email: "test@example.com" },
