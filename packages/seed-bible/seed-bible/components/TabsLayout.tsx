@@ -533,6 +533,9 @@ export function TabSlotReader(props: TabSlotReaderProps) {
   // swipe goes on to the reader's own next chapter, so preview that.
   const playbackFinishShown =
     state?.playlists?.playing.value?.finishPromptShown.value ?? false;
+  // Away at a passage a link led to, swipes step through chapters instead.
+  const playbackAway =
+    state?.playlists?.playing.value?.awayFromStep.value ?? false;
 
   useEffect(() => {
     if (!isCompactReader || !state) {
@@ -606,6 +609,7 @@ export function TabSlotReader(props: TabSlotReaderProps) {
     // this the preview would keep showing the step the reader has left behind.
     playbackStep,
     playbackFinishShown,
+    playbackAway,
   ]);
 
   useEffect(() => {

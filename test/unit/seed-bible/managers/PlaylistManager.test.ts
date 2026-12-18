@@ -47,7 +47,7 @@ import { createDiscoverManager } from "@packages/seed-bible/seed-bible/managers/
 import { createAudioPlaybackManager } from "@packages/seed-bible/seed-bible/managers/AudioPlaybackManager";
 import type { AudioPlaybackController } from "@packages/seed-bible/seed-bible/managers/AudioPlaybackManager";
 import { ModalHost } from "@packages/seed-bible/seed-bible/components/ModalHost/ModalHost";
-import { computed, effect, signal, type Signal } from "@preact/signals";
+import { batch, computed, effect, signal, type Signal } from "@preact/signals";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { stubPageVisibility } from "../testUtils/pageVisibility";
@@ -4360,6 +4360,46 @@ describe("createPlaylistManager", () => {
       expect(isFinishedPageUp()).toBe(false);
     });
 
+    it("hands next/previous to chapter navigation while a link has the reader away from the step", async () => {
+      makeManager("user-1");
+      await flush();
+      const playlist = makeAdHocPlaylist({
+        items: [
+          { type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } },
+          { type: "bible-verse", ref: { bookId: "JHN", chapter: 3 } },
+          { type: "bible-verse", ref: { bookId: "EXO", chapter: 3 } },
+        ],
+      });
+      const instance = activateExtension({
+        playlists: [playlist],
+        queue: playlist.items,
+        step: 1,
+        detour: { book: "ROM", chapter: 5, verse: 8 },
+      });
+      await flush();
+      expect(instance.playingState.awayFromStep.value).toBe(true);
+
+      expect(await instance.navigateNext!({} as any)).toEqual({
+        type: "default",
+      });
+      expect(await instance.navigatePrevious!({} as any)).toEqual({
+        type: "default",
+      });
+      // The swipe previews the reader's own neighbouring chapter, not a step.
+      expect(
+        instance.getAdjacentChapter!({ direction: "next" } as any)
+      ).toBeUndefined();
+      expect(instance.playingState.currentIndex.value).toBe(1);
+      expect(instance.playingState.awayFromStep.value).toBe(true);
+
+      // Back at the step, they step through the playlist again.
+      await instance.playingState.returnToStep();
+      expect(await instance.navigateNext!({} as any)).toEqual({
+        type: "prevent",
+      });
+      expect(instance.playingState.currentIndex.value).toBe(2);
+    });
+
     it("navigateNext past a saved playlist's last item shows the finished page once, then hands back to chapter navigation", async () => {
       makeManager("user-1");
       await flush();
@@ -4741,6 +4781,49 @@ describe("createPlaylistManager", () => {
         expect(playing.awayFromStep.value).toBe(true);
         expect(selectTranslationAndChapterMock).toHaveBeenCalledTimes(1);
         expect(lastChapterShown()).toEqual(["ROM", 5]);
+      });
+
+      /** The reader landing on a chapter, as its own navigation writes it. */
+      const readerOn = (
+        tab: NonNullable<TabArg>,
+        book: string,
+        chapter: number
+      ) =>
+        batch(() => {
+          tab.readingState.bookId.value = book;
+          tab.readingState.chapterNumber.value = chapter;
+        });
+
+      it("moves the detour along as the reader reads on from the passage", async () => {
+        const { tab, data, playing } = await playShared([noted]);
+        await playing.visitReference(romans);
+        readerOn(tab, "ROM", 5);
+        await flush();
+        expect(data.value.detour).toEqual(romans);
+
+        // Next chapter, twice.
+        readerOn(tab, "ROM", 6);
+        readerOn(tab, "ROM", 7);
+        await flush();
+
+        // So someone joining now, or this tab found again, lands on Romans 7.
+        expect(playing.detour.value).toEqual({ book: "ROM", chapter: 7 });
+        expect(data.value.detour).toEqual({ book: "ROM", chapter: 7 });
+        expect(playing.awayFromStep.value).toBe(true);
+      });
+
+      it("leaves a peer's detour alone until the reader gets there", async () => {
+        const { tab, data, playing } = await playShared([noted]);
+        readerOn(tab, "JHN", 3);
+        await flush();
+
+        data.value = { ...data.value, detour: romans };
+        await flush();
+
+        // The reader is still on John 3 (the stand-in doesn't move it), which
+        // mustn't be taken for reading on and sent back to the peer.
+        expect(playing.detour.value).toEqual(romans);
+        expect(data.value.detour).toEqual(romans);
       });
 
       it("follows a peer to the passage, and back when anyone returns", async () => {
@@ -5404,6 +5487,30 @@ describe("createPlaylistManager", () => {
       await flush();
       expect(manager.view.value).toBeNull();
       expect(manager.playing.value?.currentIndex.value).toBe(1);
+      expect(selectTranslationAndChapterMock).toHaveBeenCalledWith(
+        "BSB",
+        "JHN",
+        3,
+        { scrollToVerse: 16 }
+      );
+    });
+
+    it("brings the reader back from a link when the step already playing is tapped", async () => {
+      const manager = await playOnPhone();
+      manager.openQueueItem(1);
+      await flush();
+      const playing = manager.playing.value!;
+      await playing.visitReference({ book: "ROM", chapter: 5, verse: 8 });
+      expect(playing.awayFromStep.value).toBe(true);
+      selectTranslationAndChapterMock.mockClear();
+
+      manager.view.value = "play_playlist";
+      manager.openQueueItem(1);
+      await flush();
+
+      expect(manager.view.value).toBeNull();
+      expect(playing.currentIndex.value).toBe(1);
+      expect(playing.awayFromStep.value).toBe(false);
       expect(selectTranslationAndChapterMock).toHaveBeenCalledWith(
         "BSB",
         "JHN",

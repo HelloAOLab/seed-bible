@@ -2590,6 +2590,80 @@ describe("createSeedBibleState", () => {
       });
     });
 
+    it("keeps a playlist playing in the tab, with the way back to its step", async () => {
+      const state = await createState();
+      const tab = state.tabs.tabs.value[0]!;
+      const selectSpy = vi
+        .spyOn(tab.readingState, "selectTranslationAndChapter")
+        .mockResolvedValue(undefined);
+      const playing = state.playlists.startPlaying(
+        {
+          id: "p1",
+          title: "Evening",
+          description: null,
+          items: [
+            { type: "bible-verse", ref: { bookId: "JHN", chapter: 3 } },
+            { type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } },
+          ],
+        },
+        0,
+        { history: false }
+      )!;
+      await waitFor(() => playing.tab?.id === tab.id);
+      selectSpy.mockClear();
+
+      // As a footnote's or cross-reference's link does.
+      await state.app.openVerseReference(
+        { book: "ROM", chapter: 5, verse: 8 },
+        { fromReader: true }
+      );
+
+      expect(selectSpy).toHaveBeenCalledWith(expect.any(String), "ROM", 5, {
+        scrollToVerse: 8,
+      });
+      expect(state.playlists.playing.value).toBe(playing);
+      expect(playing.currentIndex.value).toBe(0);
+      expect(playing.awayFromStep.value).toBe(true);
+
+      selectSpy.mockClear();
+      await playing.returnToStep();
+      expect(selectSpy).toHaveBeenCalledWith(
+        expect.any(String),
+        "JHN",
+        3,
+        undefined
+      );
+      expect(playing.awayFromStep.value).toBe(false);
+    });
+
+    it("moves the reader as usual for a link from elsewhere, like chat, while a playlist plays", async () => {
+      const state = await createState();
+      const tab = state.tabs.tabs.value[0]!;
+      const selectSpy = vi
+        .spyOn(tab.readingState, "selectTranslationAndChapter")
+        .mockResolvedValue(undefined);
+      const playing = state.playlists.startPlaying(
+        {
+          id: "p1",
+          title: "Evening",
+          description: null,
+          items: [{ type: "bible-verse", ref: { bookId: "JHN", chapter: 3 } }],
+        },
+        0,
+        { history: false }
+      )!;
+      await waitFor(() => playing.tab?.id === tab.id);
+      selectSpy.mockClear();
+
+      await state.app.openVerseReference({ book: "ROM", chapter: 5, verse: 8 });
+
+      expect(selectSpy).toHaveBeenCalledWith(expect.any(String), "ROM", 5, {
+        scrollToVerse: 8,
+      });
+      // Not a detour, which a shared session would send everyone on.
+      expect(playing.detour.value).toBeNull();
+    });
+
     it("uses the tab's current translationId when navigating", async () => {
       const state = await createState();
       const tab = state.tabs.tabs.value[0]!;

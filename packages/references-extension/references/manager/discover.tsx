@@ -105,12 +105,15 @@ export function createReferencesDiscoverProvider(deps: {
                   translationId={translationId}
                   dataManager={context.bibleData}
                   onGo={(reference) =>
-                    void context.app.openVerseReference({
-                      book: reference.book as BookId,
-                      chapter: reference.chapter,
-                      verse: reference.verse,
-                      endVerse: reference.endVerse,
-                    })
+                    void context.app.openVerseReference(
+                      {
+                        book: reference.book as BookId,
+                        chapter: reference.chapter,
+                        verse: reference.verse,
+                        endVerse: reference.endVerse,
+                      },
+                      { fromReader: true }
+                    )
                   }
                   onOpenPane={() =>
                     openReferencePane({

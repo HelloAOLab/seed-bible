@@ -95,10 +95,8 @@ import { DiscoverContentPanel } from "../Discover/DiscoverContentPanel";
 import { InlineVideoPanel } from "../Discover/InlineVideoPanel";
 import { usePublishSlotHeight } from "./usePublishSlotHeight";
 import { useWidthAtLeast } from "./useWidthAtLeast";
-import {
-  ReturnToStepButton,
-  ScriptureNotePopover,
-} from "../ScriptureNote/ScriptureNote";
+import { ScriptureNotePopover } from "../ScriptureNote/ScriptureNote";
+import { PlaylistReturnBar } from "../PlaylistReturnBar/PlaylistReturnBar";
 import {
   PlaylistStepPage,
   playlistStepPageTitle,
@@ -4400,7 +4398,7 @@ export function BibleReader(props: BibleReaderProps) {
           books={translationBooks.value?.books}
           onReferenceClick={(ref) => {
             closeFootnote();
-            void state?.app.openVerseReference(ref);
+            void state?.app.openVerseReference(ref, { fromReader: true });
           }}
         />
       </div>
@@ -4454,9 +4452,14 @@ export function BibleReader(props: BibleReaderProps) {
       </>
     ) : (
       <>
-        {(pageStep || (compareStep && playbackHere?.awayFromStep.value)) &&
-        playbackHere ? (
-          <ReturnToStepButton playing={playbackHere} />
+        {/* The way back from a link usually rides on the toolbar, which a
+            minimal embed on a wide screen doesn't show. */}
+        {playbackHere && isMinimalEmbed && !isCompactReader ? (
+          <PlaylistReturnBar
+            playing={playbackHere}
+            resolveBookName={resolveBookName}
+            layout="inline"
+          />
         ) : null}
         {isCompactReader &&
           renderMobileChapterTitle(

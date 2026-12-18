@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Usuń notatkę",
   "playlist-scripture-note-show": "Pokaż notatkę",
   "playlist-scripture-note-hide": "Ukryj notatkę",
-  "playlist-scripture-note-return": "Powrót do listy odtwarzania",
   "playlist-scripture-note-aria": "Notatka na temat {{passage}}",
   "playlist-scripture-note-progress": "{{current}} z {{total}}",
   "unsaved-item-edit-confirm-message": "Zmieniłeś element, ale jeszcze nie zapisałeś zmian. Co chcesz zrobić?",

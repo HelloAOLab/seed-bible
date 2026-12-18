@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "メモを削除",
   "playlist-scripture-note-show": "ショーノート",
   "playlist-scripture-note-hide": "メモを非表示にする",
-  "playlist-scripture-note-return": "プレイリストに戻る",
   "playlist-scripture-note-aria": "{{passage}}に関する注記",
   "playlist-scripture-note-progress": "{{current}} / {{total}}",
   "unsaved-item-edit-confirm-message": "項目を変更しましたが、まだ変更を保存していません。どうしますか？",

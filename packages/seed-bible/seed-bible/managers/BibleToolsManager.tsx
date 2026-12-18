@@ -1122,6 +1122,18 @@ export function openReadingPlansPane(options: OpenReadingPlansPaneOptions) {
   });
 }
 
+/**
+ * Whether previous/next step through a playing playlist rather than chapters.
+ * Not while a link has taken the reader away from the step, where they read on
+ * chapter by chapter until going back.
+ */
+function playlistStepsInControl(context: {
+  playlists?: Pick<PlaylistManager, "playing">;
+}): boolean {
+  const playing = context.playlists?.playing.value;
+  return !!playing && !playing.awayFromStep.value;
+}
+
 function getDefaultToolbarTools(
   branding?: BrandingConfig
 ): ManagedBibleToolbarTool[] {
@@ -1141,7 +1153,7 @@ function getDefaultToolbarTools(
       // Deliberately not gated on `loading`: navigation no longer waits on the
       // text request, so pressing again mid-load is exactly what should work.
       isDisabled: (context) => !context.readingState.hasPrevious.value,
-      isVisible: (context) => !context.playlists?.playing?.value,
+      isVisible: (context) => !playlistStepsInControl(context),
       getHref: (context) =>
         computed(() =>
           chapterToolHref(
@@ -1167,7 +1179,7 @@ function getDefaultToolbarTools(
         ),
       isDisabled: (context) =>
         !context.playlists?.playing?.value?.hasPrevious.value,
-      isVisible: (context) => !!context.playlists?.playing?.value,
+      isVisible: (context) => playlistStepsInControl(context),
       onSelect: (context) => {
         context.playlists?.playing.value?.previous();
       },
@@ -1257,7 +1269,7 @@ function getDefaultToolbarTools(
         ),
       // See `previous-chapter`: in-flight text must not block moving on.
       isDisabled: (context) => !context.readingState.hasNext.value,
-      isVisible: (context) => !context.playlists?.playing?.value,
+      isVisible: (context) => !playlistStepsInControl(context),
       getHref: (context) =>
         computed(() =>
           chapterToolHref(
@@ -1283,7 +1295,7 @@ function getDefaultToolbarTools(
         ),
       isDisabled: (context) =>
         !context.playlists?.playing?.value?.canPressNext.value,
-      isVisible: (context) => !!context.playlists?.playing?.value,
+      isVisible: (context) => playlistStepsInControl(context),
       onSelect: (context) => {
         context.playlists?.playing.value?.next();
       },
