@@ -21,6 +21,7 @@ import {
   type LoginManager,
 } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import type { SettingsManager } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
+import { createGettingStartedManager } from "@packages/seed-bible/seed-bible/managers/GettingStartedManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 import { defineExtension } from "@packages/seed-bible/seed-bible/extensions";
@@ -173,6 +174,7 @@ describe("CustomizationEditPane extensions from links", () => {
       },
       app: { toast: vi.fn(), isMobile: signal(false) },
       customizationEditorSection: signal("extensions"),
+      gettingStarted: createGettingStartedManager(null, () => null),
     } as unknown as SeedBibleState;
     return { state, customizations, extensions };
   }

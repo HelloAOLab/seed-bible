@@ -198,6 +198,10 @@ import {
   type CustomDomainManager,
 } from "../managers/CustomDomainManager";
 import {
+  createGettingStartedManager,
+  type GettingStartedManager,
+} from "../managers/GettingStartedManager";
+import {
   createCustomizationsManager,
   CUSTOMIZATION_FONT_FIELDS,
   CUSTOMIZATION_FONT_PRESETS,
@@ -885,6 +889,8 @@ export interface SeedBibleState {
   ) => void;
   /** The content import worker, which also hands samples over. Null when the build has none. */
   contentImportService: ContentImportService | null;
+  /** The welcome kit after claiming a sample, and the editor's Getting started screen. */
+  gettingStarted: GettingStartedManager;
   /**
    * The sample showcase page the link opened (`&showcase=`), which takes the
    * place of the reader; null on every other page.
@@ -1271,6 +1277,9 @@ export function createSeedBibleState(
     typeof contentImportUrl === "string" && contentImportUrl
       ? createContentImportClient(contentImportUrl)
       : null;
+  const gettingStarted = createGettingStartedManager(contentImportService, () =>
+    os.sessionKey.peek()
+  );
   const showcaseToken = showcaseTokenFrom(navigation.initialUrl);
   const showcase =
     showcaseToken && contentImportService
@@ -4847,6 +4856,7 @@ export function createSeedBibleState(
     customizationEditorBack,
     openCustomizationEditor,
     contentImportService,
+    gettingStarted,
     showcase,
     showCustomizationEditorSection,
     createLibraryPlaylist,

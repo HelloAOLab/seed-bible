@@ -17,6 +17,7 @@ import {
 import { createNavigationManager } from "@packages/seed-bible/seed-bible/managers/NavigationManager";
 import type { LoginManager } from "@packages/seed-bible/seed-bible/managers/LoginManager";
 import type { SettingsManager } from "@packages/seed-bible/seed-bible/managers/SettingsManager";
+import { createGettingStartedManager } from "@packages/seed-bible/seed-bible/managers/GettingStartedManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createTheme } from "@packages/seed-bible/seed-bible/managers/ThemeManager";
 import type { CustomizationEditorSection } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/customizationEditorSections";
@@ -166,6 +167,7 @@ async function renderDomain(
     showCustomizationEditorSection: (next: CustomizationEditorSection) => {
       section.value = next;
     },
+    gettingStarted: createGettingStartedManager(null, () => null),
   } as unknown as SeedBibleState;
 
   const container = document.createElement("div");
