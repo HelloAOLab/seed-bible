@@ -2124,6 +2124,106 @@ describe("createSeedBibleState", () => {
     });
   });
 
+  describe("a playlist in a wide embed", () => {
+    const exodus = {
+      id: "p",
+      title: "Exodus",
+      description: null,
+      items: [
+        { type: "bible-verse" as const, ref: { bookId: "EXO", chapter: 2 } },
+        { type: "bible-verse" as const, ref: { bookId: "EXO", chapter: 3 } },
+      ],
+    };
+
+    async function playInWideEmbed() {
+      jsdom.reconfigure({
+        url: "https://example.com?useFreeBibleAPI=true&embed=minimal",
+      });
+      const state = await createState();
+      (state.app.viewportWidth as unknown as { value: number }).value = 1000;
+      expect(state.app.isMobile.value).toBe(false);
+      const readingState = state.tabs.tabs.value[0]!.readingState;
+      await waitFor(() => readingState.chapterData.value !== null);
+      state.playlists.startPlaying(exodus, 0, { history: false });
+      await waitFor(() => readingState.bookId.value === "EXO");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return state;
+    }
+
+    it("shows the list of steps over the reader, as on a phone", async () => {
+      const state = await playInWideEmbed();
+
+      expect(state.playlists.view.value).toBe("play_playlist");
+      const list = state.app.effectivePanes.value.find(
+        (pane) => pane.id === DISCOVER_PANE_ID
+      );
+      expect(list?.placement).toBe("fullscreen");
+    });
+
+    it("goes back to the reader from a step picked in the list", async () => {
+      const state = await playInWideEmbed();
+
+      state.playlists.openQueueItem(1);
+      await waitFor(
+        () => state.tabs.tabs.value[0]!.readingState.chapterNumber.value === 3
+      );
+
+      expect(state.playlists.view.value).toBeNull();
+      expect(state.app.effectivePanes.value).toHaveLength(0);
+      expect(state.playlists.playing.value).not.toBeNull();
+    });
+
+    it("ends the playlist and returns to the reader on close, not to Discover", async () => {
+      const state = await playInWideEmbed();
+
+      state.playlists.goBackFromPlayingView();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(state.playlists.playing.value).toBeNull();
+      expect(state.playlists.view.value).toBeNull();
+      expect(
+        state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
+      ).toBe(false);
+      expect(state.sidebar.isSearchPanelOpen.value).toBe(false);
+    });
+
+    it("leaves nothing in history that Back would open Discover from, after the close", async () => {
+      const state = await playInWideEmbed();
+      const discoverOpen = () =>
+        state.playlists.view.value === "discover" ||
+        new URL(window.location.href).searchParams.has("discover");
+
+      state.playlists.goBackFromPlayingView();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(discoverOpen()).toBe(false);
+
+      const popped = new Promise((resolve) =>
+        window.addEventListener("popstate", resolve, { once: true })
+      );
+      window.history.back();
+      await popped;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(discoverOpen()).toBe(false);
+      expect(
+        state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
+      ).toBe(false);
+    });
+
+    it("returns to the reader, not Discover, when the playlist ends some other way", async () => {
+      const state = await playInWideEmbed();
+
+      state.playlists.stopPlaying();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(state.playlists.playing.value).toBeNull();
+      expect(state.playlists.view.value).toBeNull();
+      expect(
+        state.panes.panes.value.some((pane) => pane.id === DISCOVER_PANE_ID)
+      ).toBe(false);
+    });
+  });
+
   describe("mobile pane placement remap", () => {
     const setViewportWidth = (state: SeedBibleState, width: number) => {
       (state.app.viewportWidth as unknown as { value: number }).value = width;

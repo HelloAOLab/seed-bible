@@ -351,21 +351,44 @@ describe("getReaderShareLink", () => {
     jsdom.reconfigure({ url: "https://example.test/en/NIV/genesis/1" });
   });
 
-  /** A reader whose address an extension (a playing playlist) may own. */
-  const readerShowing = (pathOverride: string | null) =>
+  /**
+   * A reader whose address an extension (a playing playlist) may own, playing
+   * `playing` when given.
+   */
+  const readerShowing = (
+    pathOverride: string | null,
+    playing?: {
+      id: string;
+      recordName: string;
+      customizationLocator?: string;
+    }
+  ) =>
     createShareUrlReadingState({
       getUrlPathOverride: () => pathOverride,
-    } as Partial<BibleReadingState>) as any;
+      enabledExtensions: signal(
+        playing
+          ? [
+              {
+                id: "playlist",
+                instance: { playingState: { playlists: signal([playing]) } },
+              },
+            ]
+          : []
+      ),
+    } as unknown as Partial<BibleReadingState>) as any;
 
   it("shares the passage, which can be embedded, when the reader shows one", () => {
     const link = getReaderShareLink(readerShowing(null));
 
     expect(link.url.toString()).toBe("https://example.test/en/NIV/genesis/1");
-    expect(link.embeddable).toBe(true);
+    expect(link.embed?.kind).toBe("passage");
+    expect(link.embed?.url.toString()).toBe(
+      "https://example.test/en/NIV/genesis/1"
+    );
     expect(link.copyTitle).toBe("Copy chapter link");
   });
 
-  it("shares the playlist step the reader is on, which can't be embedded", () => {
+  it("shares the playlist step the reader is on, and embeds the playlist's page without it", () => {
     const link = getReaderShareLink(
       readerShowing("/en/playlist/user-1.playlist-9/psalms/2")
     );
@@ -373,9 +396,61 @@ describe("getReaderShareLink", () => {
     expect(link.url.toString()).toBe(
       "https://example.test/en/playlist/user-1.playlist-9/psalms/2"
     );
-    expect(link.embeddable).toBe(false);
+    expect(link.embed?.kind).toBe("playlist");
+    expect(link.embed?.url.toString()).toBe(
+      "https://example.test/en/playlist/user-1.playlist-9/psalms"
+    );
     // Any extension can own the reader's address, so it isn't named further.
     expect(link.copyTitle).toBe("Copy link");
+  });
+
+  // The reader's address carries no branding, so it comes from the playlist,
+  // as the playlist's own share link has it.
+  it("embeds a playing playlist in its own Custom Branding", () => {
+    const link = getReaderShareLink(
+      readerShowing("/en/playlist/user-1.playlist-9/psalms/2", {
+        id: "playlist-9",
+        recordName: "user-1",
+        customizationLocator: "brand.custom-1",
+      })
+    );
+
+    expect(link.embed?.customizationLocator).toBe("brand.custom-1");
+  });
+
+  it("embeds a playing playlist with no Custom Branding in none, not the viewer's", () => {
+    const link = getReaderShareLink(
+      readerShowing("/en/playlist/user-1.playlist-9/psalms/2", {
+        id: "playlist-9",
+        recordName: "user-1",
+      })
+    );
+
+    expect(link.embed?.customizationLocator).toBeNull();
+  });
+
+  it("embeds a passage in the viewer's Custom Branding", () => {
+    const link = getReaderShareLink(readerShowing(null));
+
+    expect(link.embed?.customizationLocator).toBeUndefined();
+  });
+
+  it("embeds a playlist with no title slug at its page", () => {
+    const link = getReaderShareLink(
+      readerShowing("/en/playlist/user-1.playlist-9/-/3")
+    );
+
+    expect(link.embed?.url.toString()).toBe(
+      "https://example.test/en/playlist/user-1.playlist-9"
+    );
+  });
+
+  it("offers nothing to embed for another address an extension owns", () => {
+    const link = getReaderShareLink(
+      readerShowing("/en/reading-plan/user-1.plan-2/psalms/4")
+    );
+
+    expect(link.embed).toBeNull();
   });
 
   it("points a playlist step at the public website when shared from the native apps", () => {
@@ -388,6 +463,9 @@ describe("getReaderShareLink", () => {
 
       expect(link.url.toString()).toBe(
         "https://seedbible.org/en/playlist/user-1.playlist-9/psalms/2"
+      );
+      expect(link.embed?.url.toString()).toBe(
+        "https://seedbible.org/en/playlist/user-1.playlist-9/psalms"
       );
     } finally {
       remove();

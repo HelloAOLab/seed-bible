@@ -7592,9 +7592,12 @@ describe("BibleReader", () => {
   // The row follows the app's text direction, so the end is the right in
   // LTR languages and the left in RTL ones.
   describe("the mobile header's back arrow during playlist playback", () => {
-    const renderPlaying = (playing: boolean) => {
+    const renderPlaying = (playing: boolean, inEmbed = false) => {
       const { slot, selectorState, readingState } = createFixture();
       const state = createMobileState(selectorState);
+      if (inEmbed) {
+        Object.assign(state.app, { isMinimalEmbed: signal(true) });
+      }
       const stopPlaying = vi.fn();
       const view = signal<string | null>(null);
       Object.assign(state.playlists, {
@@ -7668,6 +7671,17 @@ describe("BibleReader", () => {
       const { back } = renderPlaying(true);
 
       expect(back?.textContent).toBe("arrow_forward");
+    });
+
+    // The list it opens holds the playlist's close (X), the embed's way out.
+    it("is shown in an embed too, going back to the playlist's steps", () => {
+      const { back, view } = renderPlaying(true, true);
+
+      expect(back?.getAttribute("aria-label")).toBe("Back to the playlist");
+      act(() => {
+        back!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      expect(view.value).toBe("play_playlist");
     });
 
     it("isn't shown when no playlist is playing", () => {

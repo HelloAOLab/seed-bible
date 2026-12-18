@@ -53,6 +53,7 @@ describe("sharing a playlist", () => {
                 playlists={state.playlists}
                 modals={state.modals}
                 app={state.app}
+                embedThemes={state.theme.themes}
                 onPlay={onPlay}
               />
             </ul>
@@ -98,6 +99,23 @@ describe("sharing a playlist", () => {
     expect(writeText).not.toHaveBeenCalled();
     expect(action("Copy playlist link")).toBeDefined();
     expect(action("Start and share session")).toBeDefined();
+  });
+
+  it("offers every theme in Embed, as sharing from the playlist's page does", async () => {
+    await openShareSheet();
+    await act(async () => {
+      action("Embed")!.click();
+    });
+
+    const offered = Array.from(
+      document.body.querySelectorAll<HTMLOptionElement>("select option"),
+      (option) => option.value
+    );
+    const themes = state.theme.themes.value.map((theme) => theme.id);
+    expect(themes.length).toBeGreaterThan(0);
+    for (const id of themes) {
+      expect(offered).toContain(id);
+    }
   });
 
   it("shows a QR code of the playlist link", async () => {
