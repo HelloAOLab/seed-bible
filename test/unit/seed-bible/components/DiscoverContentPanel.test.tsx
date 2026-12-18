@@ -1735,6 +1735,43 @@ describe("DiscoverContentPanel", () => {
         };
       }
 
+      /** Watches the list, the element scrolling it and the page. */
+      function watchScrolls() {
+        scrollTo.mockClear();
+        const ownScrollBy = Object.getOwnPropertyDescriptor(
+          HTMLElement.prototype,
+          "scrollBy"
+        );
+        const elementScrollBy = vi.fn();
+        Object.defineProperty(HTMLElement.prototype, "scrollBy", {
+          configurable: true,
+          writable: true,
+          value: elementScrollBy,
+        });
+        const pageScrollBy = vi
+          .spyOn(window, "scrollBy")
+          .mockImplementation(() => {});
+        return {
+          expectNoScroll: () => {
+            expect(scrollTo).not.toHaveBeenCalled();
+            expect(elementScrollBy).not.toHaveBeenCalled();
+            expect(pageScrollBy).not.toHaveBeenCalled();
+          },
+          restore: () => {
+            pageScrollBy.mockRestore();
+            if (ownScrollBy) {
+              Object.defineProperty(
+                HTMLElement.prototype,
+                "scrollBy",
+                ownScrollBy
+              );
+            } else {
+              Reflect.deleteProperty(HTMLElement.prototype, "scrollBy");
+            }
+          },
+        };
+      }
+
       const group = () =>
         container.querySelector<HTMLElement>(".sb-annotation-group");
       const isHighlighted = () =>
@@ -1880,7 +1917,7 @@ describe("DiscoverContentPanel", () => {
           friendsLoaded: true,
         });
         const frames = queueFrames();
-        scrollTo.mockClear();
+        const scrolls = watchScrolls();
 
         try {
           renderFull(tab, state);
@@ -1897,9 +1934,10 @@ describe("DiscoverContentPanel", () => {
           frames.flush();
 
           expect(isHighlighted()).toBe(false);
-          expect(scrollTo).not.toHaveBeenCalled();
+          scrolls.expectNoScroll();
         } finally {
           frames.restore();
+          scrolls.restore();
         }
       });
 
@@ -1936,7 +1974,7 @@ describe("DiscoverContentPanel", () => {
           friendsLoaded: false,
         });
         const frames = queueFrames();
-        scrollTo.mockClear();
+        const scrolls = watchScrolls();
 
         try {
           renderFull(tab, state);
@@ -1959,9 +1997,10 @@ describe("DiscoverContentPanel", () => {
           frames.flush();
 
           expect(isHighlighted()).toBe(false);
-          expect(scrollTo).not.toHaveBeenCalled();
+          scrolls.expectNoScroll();
         } finally {
           frames.restore();
+          scrolls.restore();
         }
       });
 
