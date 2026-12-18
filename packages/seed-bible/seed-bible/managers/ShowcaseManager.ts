@@ -10,7 +10,7 @@ import type { ContentImportService } from "./customContent/importClient";
 import { ContentLibraryError } from "./customContent/publish";
 import {
   EMBED_CUSTOMIZATION_QUERY_PARAM,
-  EMBED_MINIMAL_VALUE,
+  EMBED_SHOWCASE_VALUE,
   EMBED_THEME_QUERY_PARAM,
 } from "./EmbedMode";
 import { userProfileSchema } from "./LoginManager";
@@ -341,7 +341,7 @@ export function showcaseFrameUrl(options: {
   if (passage.verses) {
     params.set("verse", passage.verses);
   }
-  params.set("embed", EMBED_MINIMAL_VALUE);
+  params.set("embed", EMBED_SHOWCASE_VALUE);
   params.set(EMBED_THEME_QUERY_PARAM, options.themeId);
   params.set(EMBED_CUSTOMIZATION_QUERY_PARAM, options.customizationLocator);
   return `${options.basePath}${buildReadingPath({

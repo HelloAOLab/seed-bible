@@ -41,7 +41,7 @@ describe("showcase links", () => {
         customizationLocator: "s.c",
       })
     ).toBe(
-      "/preview/es/RVR/psalms/23?embed=minimal&app.themeId=dark&customization=s.c"
+      "/preview/es/RVR/psalms/23?embed=showcase&app.themeId=dark&customization=s.c"
     );
     expect(showcaseBibleUrl("/preview", "s.c", { claim: true })).toBe(
       "/preview/?customization=s.c&claim=1"

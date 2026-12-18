@@ -3,11 +3,12 @@ import {
   buildEmbedUrl,
   isMinimalEmbedQueryValue,
   isMinimalEmbedUrl,
+  isShowcaseEmbedUrl,
   urlWithoutEmbedParam,
 } from "@packages/seed-bible/seed-bible/managers/EmbedMode";
 
 describe("isMinimalEmbedQueryValue", () => {
-  it.each(["minimal", "true", "MINIMAL", "True"])(
+  it.each(["minimal", "true", "MINIMAL", "True", "showcase"])(
     "treats %j as compact embed chrome",
     (value) => {
       expect(isMinimalEmbedQueryValue(value)).toBe(true);
@@ -40,6 +41,27 @@ describe("isMinimalEmbedUrl", () => {
   it("stays off when the param is missing", () => {
     expect(
       isMinimalEmbedUrl(new URL("http://localhost:3000/en/AAB/genesis/1"))
+    ).toBe(false);
+  });
+});
+
+describe("isShowcaseEmbedUrl", () => {
+  it("is on only for a showcase page's frame", () => {
+    expect(
+      isShowcaseEmbedUrl(
+        new URL("http://localhost:3000/en/BSB/romans/8?embed=showcase")
+      )
+    ).toBe(true);
+    expect(
+      isShowcaseEmbedUrl(
+        new URL("http://localhost:3000/en/BSB/romans/8?embed=minimal")
+      )
+    ).toBe(false);
+    // The showcase page itself names its token in `showcase`, not `embed`.
+    expect(
+      isShowcaseEmbedUrl(
+        new URL("http://localhost:3000/?customization=s.c&showcase=abc")
+      )
     ).toBe(false);
   });
 });

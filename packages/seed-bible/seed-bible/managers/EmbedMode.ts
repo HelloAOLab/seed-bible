@@ -2,10 +2,14 @@
  * Partner-site embed mode, driven by `?embed=` on the page URL.
  *
  * `minimal` and `true` are the same compact reading chrome; any other value
- * (including a bare `?embed`) leaves the full app as it is.
+ * (including a bare `?embed`) leaves the full app as it is. `showcase` is
+ * that chrome too, for the reader frames on a sample's showcase page.
  */
 
-const MINIMAL_EMBED_VALUES = new Set(["minimal", "true"]);
+/** Query value for the reader frames on a sample's showcase page. */
+export const EMBED_SHOWCASE_VALUE = "showcase";
+
+const MINIMAL_EMBED_VALUES = new Set(["minimal", "true", EMBED_SHOWCASE_VALUE]);
 
 /** Whether a raw `?embed=` value should turn on the compact embed chrome. */
 export function isMinimalEmbedQueryValue(value: string | null): boolean {
@@ -15,6 +19,15 @@ export function isMinimalEmbedQueryValue(value: string | null): boolean {
 /** Whether `url` is a compact embed (`?embed=minimal` or `?embed=true`). */
 export function isMinimalEmbedUrl(url: URL): boolean {
   return isMinimalEmbedQueryValue(url.searchParams.get("embed"));
+}
+
+/**
+ * Whether `url` is a showcase page's reader frame (`?embed=showcase`), which
+ * shows the branding's featured content that other embeds leave out: the
+ * frame is there to show the ministry their library beside the text.
+ */
+export function isShowcaseEmbedUrl(url: URL): boolean {
+  return url.searchParams.get("embed")?.toLowerCase() === EMBED_SHOWCASE_VALUE;
 }
 
 /**

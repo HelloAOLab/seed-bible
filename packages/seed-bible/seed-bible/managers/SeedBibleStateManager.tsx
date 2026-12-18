@@ -25,7 +25,7 @@ import {
   type TodayManager,
   type TodayPassageTarget,
 } from "../managers/TodayManager";
-import { isMinimalEmbedUrl } from "../managers/EmbedMode";
+import { isMinimalEmbedUrl, isShowcaseEmbedUrl } from "../managers/EmbedMode";
 import {
   TodayPane,
   TodayPaneTitle,
@@ -487,6 +487,11 @@ export interface AppState {
    * and the sidebar so the passage is easy to read inside an iframe.
    */
   isMinimalEmbed: ReadonlySignal<boolean>;
+  /**
+   * A showcase page's reader frame (`?embed=showcase`): a compact embed that
+   * also shows the branding's featured content.
+   */
+  isShowcaseEmbed: ReadonlySignal<boolean>;
   /**
    * Phone layout, or a compact embed. Drives the swipe reader, mobile
    * header, and floating chapter nav — not pane placement or the sidebar.
@@ -2008,6 +2013,9 @@ export function createSeedBibleState(
 
   const isMinimalEmbed = computed(() =>
     isMinimalEmbedUrl(navigation.currentUrl.value)
+  );
+  const isShowcaseEmbed = computed(() =>
+    isShowcaseEmbedUrl(navigation.currentUrl.value)
   );
   const isCompactReader = computed(
     () => isMobile.value || isMinimalEmbed.value
@@ -4899,6 +4907,7 @@ export function createSeedBibleState(
       hydrated,
       isMobile,
       isMinimalEmbed,
+      isShowcaseEmbed,
       isCompactReader,
       isCompactPlaylistEditor,
       isMobileLandscape,

@@ -268,7 +268,7 @@ describe("ShowcasePage", () => {
     for (const frame of [light!, dark!]) {
       expect(frame.pathname).toBe("/en/BSB/john/3");
       expect(frame.searchParams.get("verse")).toBe("16-17");
-      expect(frame.searchParams.get("embed")).toBe("minimal");
+      expect(frame.searchParams.get("embed")).toBe("showcase");
       expect(frame.searchParams.get("customization")).toBe(
         `${STUDIO}.${BRANDING}`
       );

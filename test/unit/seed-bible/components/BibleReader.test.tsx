@@ -3976,9 +3976,12 @@ describe("BibleReader", () => {
     featured?: (discover: DiscoverManager) => DiscoverContentResult[];
     brandingName?: string | null;
     isShared?: boolean;
+    /** Inside a partner site's embed, or a showcase page's reader frame. */
+    embed?: "minimal" | "showcase";
   }) {
     const { selectorState, readingState } = createFixture();
-    const isCompactReader = signal(options.compact);
+    // An embed always has the compact reader.
+    const isCompactReader = signal(options.compact || !!options.embed);
     const discover = createDiscoverManager({
       modals: createModalManager(),
       selectedTabId: () => "tab-1",
@@ -4016,6 +4019,8 @@ describe("BibleReader", () => {
         ...base.app,
         isMobile: isCompactReader,
         isCompactReader,
+        isMinimalEmbed: signal(!!options.embed),
+        isShowcaseEmbed: signal(options.embed === "showcase"),
         effectiveSlots: signal([{ id: "slot-tab-1", tab: { id: "tab-1" } }]),
       },
       tabs: { ...base.tabs, selectedTabId: signal("tab-1") },
@@ -4172,6 +4177,33 @@ describe("BibleReader", () => {
       featured.value = [featuredVideo(discover)];
     });
     expect(section()).not.toBeNull();
+  });
+
+  it("leaves featured content out of a partner site's embed", () => {
+    const { section } = renderReaderWithFeaturedContent({
+      compact: false,
+      embed: "minimal",
+      featured: (discover) => [featuredVideo(discover)],
+    });
+
+    expect(section()).toBeNull();
+  });
+
+  it("shows featured content in a showcase page's frame, and plays its videos there", () => {
+    const { section, item } = renderReaderWithFeaturedContent({
+      compact: false,
+      embed: "showcase",
+      featured: (discover) => [featuredVideo(discover)],
+    });
+
+    expect(section()!.textContent).toContain("From Grace Church");
+    expect(section()!.textContent).toContain("The Good Shepherd");
+
+    act(() => item("The Good Shepherd")!.click());
+
+    const player = container.querySelector(".sb-inline-video");
+    expect(player).not.toBeNull();
+    expect(player!.textContent).toContain("The Good Shepherd");
   });
 
   it("titles featured content plainly when the branding has no name", () => {
