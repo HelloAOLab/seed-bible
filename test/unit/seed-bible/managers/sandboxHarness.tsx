@@ -22,6 +22,7 @@ import { createAudioPlaybackManager } from "@packages/seed-bible/seed-bible/mana
 import type { ChapterHighlight } from "@packages/seed-bible/seed-bible/managers/HighlightsManager";
 import type { Annotation } from "@packages/seed-bible/seed-bible/managers/AnnotationsManager";
 import type { Save } from "@packages/seed-bible/seed-bible/managers/SavesManager";
+import type { Playlist } from "@packages/seed-bible/seed-bible/managers/PlaylistManager";
 import type { ReadingEvent } from "@packages/seed-bible/seed-bible/managers/ReadingHistoryManager";
 import type { ChatProvider } from "@packages/seed-bible/seed-bible/managers/ChatsManager";
 import type { UserProfile } from "@packages/seed-bible/seed-bible/managers/LoginManager";
@@ -366,6 +367,8 @@ function createHost() {
   const saves = signal<Save[]>([]);
   /** Set `loaded` to false to make `addSave` act as if the saves couldn't load. */
   const savesRecord = { loaded: true };
+  /** The signed-in user's own playlists, as the playlist manager lists them. */
+  const playlists = signal<Playlist[]>([]);
   const readingEvents: ReadingEvent[] = [];
   const chatProviders = new Map<string, ChatProvider>();
   const settingsPanels = new Map<string, () => unknown>();
@@ -528,6 +531,19 @@ function createHost() {
         saves.value = saves.value.filter((save) => save.id !== id);
       },
     },
+    playlists: {
+      userPlaylists: playlists,
+      editingPlaylist: signal<Playlist | null>(null),
+      saveOwnPlaylist: async (playlist: Playlist) => {
+        playlists.value = [
+          ...playlists.value.filter((p) => p.id !== playlist.id),
+          playlist,
+        ];
+        return playlist;
+      },
+      getPlaylistShareUrl: (playlist: Playlist) =>
+        `https://seedbible.org/en/playlist/${playlist.recordName}.${playlist.id}`,
+    },
     readingHistory: {
       getReadingEvents: async (start: number, end: number) =>
         readingEvents.filter((e) => e.end >= start && e.start <= end),
@@ -591,6 +607,7 @@ function createHost() {
     notes,
     saves,
     savesRecord,
+    playlists,
     readingEvents,
     chats: context.chats,
     chatProviders,

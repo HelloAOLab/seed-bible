@@ -105,6 +105,18 @@ describe("permission gates", () => {
         categories: ["Saved"],
       },
     ];
+    h.host.playlists.value = [
+      {
+        id: "playlist-existing",
+        recordName: "user-1",
+        authorUserId: "user-1",
+        title: "Ruth",
+        description: null,
+        items: [{ type: "bible-verse", ref: { bookId: "RUT", chapter: 1 } }],
+        createdAtMs: 1,
+        updatedAtMs: 1,
+      },
+    ];
   });
 
   /**
@@ -402,6 +414,30 @@ describe("permission gates", () => {
         writeProbe(
           sb!.saves.add({ translationId: "BSB", bookId: "GEN", chapter: 1 }),
           () => h.host.saves.value.length
+        ),
+    },
+    {
+      name: "sb.playlists.list reads playlists",
+      permission: "playlists:read",
+      probe: ({ sb }) =>
+        readProbe(
+          sb!.playlists.list(),
+          (playlists) =>
+            playlists.length >= 1 && playlists[0]!.id === "playlist-existing"
+        ),
+    },
+    {
+      name: "sb.playlists.create makes a playlist",
+      permission: "playlists:write",
+      probe: ({ sb }) =>
+        writeProbe(
+          sb!.playlists.create({
+            title: "Probe",
+            items: [
+              { type: "passage", passage: { bookId: "GEN", chapter: 1 } },
+            ],
+          }),
+          () => h.host.playlists.value.length
         ),
     },
     {

@@ -242,6 +242,8 @@ Declare them in `extension.json`. The user sees them, in plain language, before 
 | `notes:write`       | `sb.notes.create(...)`, and `update`/`delete` for the notes it added (and reading)                    | No              |
 | `saves:read`        | `sb.saves.list()`                                                                                     | Yes             |
 | `saves:write`       | `sb.saves.add(...)` / `remove(id)` (and reading)                                                      | No              |
+| `playlists:read`    | `sb.playlists.list()` / `get(id)`: the user's own playlists                                           | Yes             |
+| `playlists:write`   | `sb.playlists.create(...)` / `addItems(...)`, with links shown to the user first (and reading)        | No              |
 | `profile:read`      | `sb.profile.get()`: name, picture and real account id                                                 | No              |
 | `chat:respond`      | `sb.chats.registerProvider(...)`, for chats the user adds it to                                       | Yes             |
 | `chat:shared`       | `shared: true` on a chat provider, for chats with other people (and `chat:respond`)                   | No              |

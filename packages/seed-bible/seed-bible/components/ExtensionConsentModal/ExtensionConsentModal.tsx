@@ -49,6 +49,10 @@ function permissionLabel(t: Translate, permission: SandboxPermission): string {
       return t("extension-permission-saves-read");
     case "saves:write":
       return t("extension-permission-saves-write");
+    case "playlists:read":
+      return t("extension-permission-playlists-read");
+    case "playlists:write":
+      return t("extension-permission-playlists-write");
     case "profile:read":
       return t("extension-permission-profile-read");
     case "chat:respond":
@@ -180,6 +184,8 @@ const PERMISSION_GROUPS: Record<SandboxPermission, PermissionGroup> = {
   "notes:write": "study",
   "saves:read": "study",
   "saves:write": "study",
+  "playlists:read": "study",
+  "playlists:write": "study",
   "profile:read": "people",
   "chat:respond": "people",
   "chat:shared": "people",
@@ -385,6 +391,8 @@ const PERMISSION_ICONS: Record<SandboxPermission, string> = {
   "notes:write": "sticky_note_2",
   "saves:read": "bookmark",
   "saves:write": "bookmark",
+  "playlists:read": "playlist_play",
+  "playlists:write": "playlist_add",
   "profile:read": "account_circle",
   "chat:respond": "chat",
   "chat:shared": "forum",
@@ -417,6 +425,9 @@ function permissionNoun(t: Translate, permission: SandboxPermission): string {
     case "saves:read":
     case "saves:write":
       return t("extension-permission-noun-saves");
+    case "playlists:read":
+    case "playlists:write":
+      return t("extension-permission-noun-playlists");
     case "profile:read":
       return t("extension-permission-noun-profile");
     case "chat:respond":
@@ -451,6 +462,7 @@ const STILL_LACKS_ORDER: SandboxPermission[] = [
   "session:read",
   "notes:write",
   "saves:write",
+  "playlists:write",
   "highlights:write",
 ];
 

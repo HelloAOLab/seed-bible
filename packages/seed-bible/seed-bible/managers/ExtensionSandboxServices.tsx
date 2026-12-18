@@ -9,6 +9,15 @@ import { useI18n } from "../i18n";
 import type { HighlightsManager } from "./HighlightsManager";
 import type { Annotation, AnnotationsManager } from "./AnnotationsManager";
 import type { Save, SavesManager } from "./SavesManager";
+import type { Playlist, PlaylistManager } from "./PlaylistManager";
+import {
+  fromSandboxPlaylistItem,
+  MAX_PLAYLIST_ITEMS,
+  newPlaylist,
+  toSandboxPlaylist,
+  toSandboxPlaylistSummary,
+} from "./ExtensionSandboxPlaylists";
+import { htmlToText, textToHtml } from "./ExtensionSandboxText";
 import type { ReadingHistoryManager } from "./ReadingHistoryManager";
 import type { LoginManager } from "./LoginManager";
 import type {
@@ -59,11 +68,17 @@ import type {
   SandboxJsonValue,
   SandboxMethod,
   SandboxMethods,
+  SandboxNewPlaylistItem,
   SandboxPermission,
+  SandboxPlaylistSummary,
   SandboxReference,
   SandboxState,
 } from "../extensions/protocol";
 import { Button } from "../components/Button/Button";
+import {
+  ExtensionPlaylistLinksDialog,
+  type PlaylistLinkToConfirm,
+} from "../components/ExtensionPlaylistLinksDialog/ExtensionPlaylistLinksDialog";
 
 /**
  * An id for a person that's stable per extension but reveals neither: the
@@ -94,6 +109,13 @@ export interface SandboxServicesContext {
     | "deleteAnnotationAndRefresh"
   >;
   saves: Pick<SavesManager, "saves" | "addSave" | "removeSave">;
+  playlists: Pick<
+    PlaylistManager,
+    | "userPlaylists"
+    | "editingPlaylist"
+    | "saveOwnPlaylist"
+    | "getPlaylistShareUrl"
+  >;
   readingHistory: Pick<ReadingHistoryManager, "getReadingEvents">;
   login: Pick<LoginManager, "userId" | "profile">;
   bibleData: SandboxBibleData &
@@ -199,6 +221,47 @@ const referenceSchema = z.object({
   endChapter: chapterSchema.optional(),
   endVerse: verseSchema.optional(),
 });
+const MAX_PLAYLIST_ITEMS_PER_WRITE = 200;
+const MAX_PLAYLIST_TITLE_LENGTH = 200;
+const playlistPassageSchema = referenceSchema.refine(
+  ({ chapter, verse, endChapter, endVerse }) => {
+    const lastChapter = endChapter ?? chapter;
+    if (lastChapter < chapter || (endVerse !== undefined && !verse)) {
+      return false;
+    }
+    return (
+      lastChapter > chapter || endVerse === undefined || endVerse >= verse!
+    );
+  },
+  {
+    message:
+      "A passage can't end before it starts, and `endVerse` needs a `verse`.",
+  }
+);
+const newPlaylistItemsSchema = z
+  .array(
+    z.discriminatedUnion("type", [
+      z.object({
+        type: z.literal("passage"),
+        passage: playlistPassageSchema,
+        translationId: translationIdSchema.optional(),
+        note: z.string().max(MAX_NOTE_LENGTH).optional(),
+        noteTitle: z.string().max(MAX_PLAYLIST_TITLE_LENGTH).optional(),
+      }),
+      z.object({
+        type: z.literal("note"),
+        title: z.string().max(MAX_PLAYLIST_TITLE_LENGTH).optional(),
+        text: z.string().min(1).max(MAX_NOTE_LENGTH),
+      }),
+      z.object({
+        type: z.literal("link"),
+        url: z.url({ protocol: /^https$/ }).max(2000),
+        title: z.string().max(MAX_PLAYLIST_TITLE_LENGTH).optional(),
+      }),
+    ])
+  )
+  .max(MAX_PLAYLIST_ITEMS_PER_WRITE);
+const playlistIdSchema = z.string().min(1).max(200);
 /** What `video` and `website` results have in common. */
 const linkResultShape = {
   title: z.string().min(1).max(200),
@@ -339,6 +402,21 @@ export const SANDBOX_SERVICE_SPECS: Partial<
   },
   "saves.remove": {
     schema: z.object({ id: z.string().min(1).max(200) }),
+  },
+  "playlists.list": { schema: z.object({}) },
+  "playlists.get": { schema: z.object({ id: playlistIdSchema }) },
+  "playlists.create": {
+    schema: z.object({
+      title: z.string().trim().min(1).max(MAX_PLAYLIST_TITLE_LENGTH),
+      description: z.string().max(2000).optional(),
+      items: newPlaylistItemsSchema.optional(),
+    }),
+  },
+  "playlists.addItems": {
+    schema: z.object({
+      id: playlistIdSchema,
+      items: newPlaylistItemsSchema.min(1),
+    }),
   },
   "history.list": {
     schema: z
@@ -496,34 +574,6 @@ export const SANDBOX_SERVICE_SPECS: Partial<
 
 const NOTE_TAG_PREFIX = "extension:";
 
-function htmlToText(html: string): string {
-  if (typeof DOMParser !== "undefined") {
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    // One line per block, so paragraphs don't run together.
-    for (const block of doc.body.querySelectorAll("p, div, br, li")) {
-      block.append("\n");
-    }
-    return (doc.body.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
-  }
-  return html.replace(/<[^>]*>/g, "").trim();
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-/** Plain text as the note editor's HTML: a paragraph per blank-line block. */
-function textToHtml(text: string): string {
-  return text
-    .split(/\n{2,}/)
-    .map((block) => `<p>${escapeHtml(block).replace(/\n/g, "<br>")}</p>`)
-    .join("");
-}
-
 function annotationVerses(annotation: Annotation): number[] | null {
   if (annotation.verseNumbers?.length) {
     return [...annotation.verseNumbers];
@@ -653,6 +703,8 @@ export function createSandboxServices(
   const chatProviders = new Map<string, () => void>();
   let openModalId: string | null = null;
   let openCaptureId: string | null = null;
+  let openPlaylistLinksId: string | null = null;
+  let playlistWrites: Promise<unknown> = Promise.resolve();
   let removeSettingsPanel: (() => void) | null = null;
 
   const audio = createSandboxAudio(context);
@@ -695,6 +747,9 @@ export function createSandboxServices(
     }
     if (openCaptureId) {
       context.modals.closeModal(openCaptureId);
+    }
+    if (openPlaylistLinksId) {
+      context.modals.closeModal(openPlaylistLinksId);
     }
     audio.dispose();
   });
@@ -769,6 +824,132 @@ export function createSandboxServices(
       );
     }
     return note;
+  };
+
+  const playlistSummary = (playlist: Playlist) =>
+    toSandboxPlaylistSummary(
+      playlist,
+      context.playlists.getPlaylistShareUrl(playlist)
+    );
+
+  /** One of the signed-in user's own playlists, as it is now. */
+  const findOwnPlaylist = (id: string): Playlist => {
+    const userId = context.login.userId.peek();
+    if (!userId) {
+      throw new SandboxBrokerError(
+        "unavailable",
+        "The user isn't signed in, so they have no playlists here."
+      );
+    }
+    const playlist = context.playlists.userPlaylists
+      .peek()
+      .find((p) => p.id === id && p.recordName === userId);
+    if (!playlist) {
+      throw new SandboxBrokerError(
+        "not_found",
+        `The user has no playlist '${id}'.`
+      );
+    }
+    return playlist;
+  };
+
+  /** The editor saves its own copy, which would drop what's added meanwhile. */
+  const requireNotBeingEdited = (playlist: Playlist) => {
+    if (context.playlists.editingPlaylist.peek()?.id === playlist.id) {
+      throw new SandboxBrokerError(
+        "unavailable",
+        "The user is editing this playlist right now; try again once they're done."
+      );
+    }
+  };
+
+  const requireRoomFor = (playlist: Playlist, adding: number) => {
+    if (playlist.items.length + adding > MAX_PLAYLIST_ITEMS) {
+      throw new SandboxBrokerError(
+        "limit_exceeded",
+        `A playlist can have at most ${MAX_PLAYLIST_ITEMS} steps.`
+      );
+    }
+  };
+
+  /**
+   * Shows the user the links an extension wants to save into a playlist,
+   * since everyone it's shared with will see them. True if they agree, or
+   * if there are none.
+   */
+  const confirmPlaylistLinks = (
+    playlistTitle: string | null,
+    items: readonly SandboxNewPlaylistItem[]
+  ): Promise<boolean> => {
+    const links: PlaylistLinkToConfirm[] = items.flatMap((item) =>
+      item.type === "link"
+        ? [{ title: item.title, url: new URL(item.url) }]
+        : []
+    );
+    if (links.length === 0) {
+      return Promise.resolve(true);
+    }
+    if (openPlaylistLinksId) {
+      throw new SandboxBrokerError(
+        "limit_exceeded",
+        "This extension is already asking the user about links."
+      );
+    }
+    requireInteraction("Saving links to a playlist");
+    const id = scopedId(`playlist-links-${uuid()}`);
+    openPlaylistLinksId = id;
+    return new Promise<boolean>((resolve) => {
+      const answer = (allowed: boolean) => {
+        if (openPlaylistLinksId !== id) {
+          return;
+        }
+        openPlaylistLinksId = null;
+        context.modals.closeModal(id);
+        resolve(allowed);
+      };
+      context.modals.openModal({
+        id,
+        title: extensionTitle,
+        content: () => (
+          <ExtensionPlaylistLinksDialog
+            extensionTitle={extensionTitle}
+            playlistTitle={playlistTitle}
+            links={links}
+            onAnswer={answer}
+          />
+        ),
+        onDismiss: () => answer(false),
+        useCasualOSApp: false,
+      });
+    });
+  };
+
+  /**
+   * Saves playlists one write at a time, so two calls adding to the same
+   * playlist can't each save over the other's steps.
+   */
+  const writePlaylist = (
+    write: () => Promise<Playlist>
+  ): Promise<SandboxPlaylistSummary> => {
+    const run = playlistWrites.then(async () => {
+      try {
+        return playlistSummary(await write());
+      } catch (err) {
+        if (err instanceof SandboxBrokerError) {
+          throw err;
+        }
+        console.warn(
+          `Extension '${extensionId}' couldn't save a playlist:`,
+          err
+        );
+        throw new SandboxBrokerError(
+          "unavailable",
+          "The playlist couldn't be saved."
+        );
+      }
+    });
+    playlistWrites = run.catch(() => {});
+    return run;
   };
 
   /** Images load in the app's page, so only from hosts the user approved. */
@@ -1094,6 +1275,75 @@ export function createSandboxServices(
       }
       await context.saves.removeSave(id);
       return null;
+    },
+
+    "playlists.list": () => {
+      const userId = context.login.userId.peek();
+      return userId
+        ? context.playlists.userPlaylists
+            .peek()
+            .filter((playlist) => playlist.recordName === userId)
+            .map(playlistSummary)
+        : [];
+    },
+
+    "playlists.get": (params) => {
+      const playlist = findOwnPlaylist((params as Params<"playlists.get">).id);
+      return toSandboxPlaylist(
+        playlist,
+        context.playlists.getPlaylistShareUrl(playlist)
+      );
+    },
+
+    "playlists.create": async (params) => {
+      const {
+        title,
+        description,
+        items = [],
+      } = params as Params<"playlists.create">;
+      requireSignedIn();
+      const userId = context.login.userId.peek()!;
+      if (!(await confirmPlaylistLinks(title, items))) {
+        return null;
+      }
+      return writePlaylist(async () => {
+        // The user may have signed out, or into another account, while
+        // they were being asked about the links.
+        if (context.login.userId.peek() !== userId) {
+          throw new SandboxBrokerError(
+            "unavailable",
+            "The user signed out before the playlist was saved."
+          );
+        }
+        return context.playlists.saveOwnPlaylist(
+          newPlaylist(userId, {
+            title,
+            description,
+            items: items.map(fromSandboxPlaylistItem),
+          })
+        );
+      });
+    },
+
+    "playlists.addItems": async (params) => {
+      const { id, items } = params as Params<"playlists.addItems">;
+      const before = findOwnPlaylist(id);
+      requireNotBeingEdited(before);
+      requireRoomFor(before, items.length);
+      if (!(await confirmPlaylistLinks(before.title, items))) {
+        return null;
+      }
+      return writePlaylist(async () => {
+        // Read again: it can have changed while the user was being asked.
+        const current = findOwnPlaylist(id);
+        requireNotBeingEdited(current);
+        requireRoomFor(current, items.length);
+        return context.playlists.saveOwnPlaylist({
+          ...current,
+          items: [...current.items, ...items.map(fromSandboxPlaylistItem)],
+          updatedAtMs: Date.now(),
+        });
+      });
     },
 
     "history.list": async (params) => {
