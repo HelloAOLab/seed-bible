@@ -48,6 +48,7 @@ import {
 import {
   findScrollContainer,
   measureVisibleReaderBounds,
+  readerScrollBehavior,
 } from "../BibleReader/readerViewport";
 import {
   parseVerseReference,
@@ -524,7 +525,7 @@ function jumpToAnnotation(from: HTMLElement, annotationId: string) {
   if (!element) {
     return;
   }
-  scrollToAnnotationElement(element, "smooth");
+  scrollToAnnotationElement(element, readerScrollBehavior());
   element.focus({ preventScroll: true });
   // Removed and re-added with a reflow between, so a second jump to the same
   // note restarts the flash. Set on the element directly so it doesn't wait

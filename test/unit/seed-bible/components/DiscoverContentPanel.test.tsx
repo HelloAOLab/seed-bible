@@ -3879,7 +3879,9 @@ describe("DiscoverContentPanel", () => {
       });
     });
 
-    it("glides the list to the reply a note answered, keeping the reader still", async () => {
+    /** A note with a friend's reply and an answer to it, with the answer's
+     * link to the reply on screen. */
+    async function renderAnsweredReply() {
       const note = createAnnotation({
         id: "note",
         verseNumber: 3,
@@ -3918,7 +3920,6 @@ describe("DiscoverContentPanel", () => {
         '[data-annotation-id="friend-reply"]'
       )!;
       placed.set(target, { offset: 600, height: 100 });
-      reader.scrollTop = 500;
       const link = await vi.waitFor(() => {
         const el = container.querySelector<HTMLButtonElement>(
           ".sb-annotation-item-replied-to button"
@@ -3926,13 +3927,42 @@ describe("DiscoverContentPanel", () => {
         expect(el).toBeTruthy();
         return el!;
       });
+      return { target, link };
+    }
 
+    const click = (element: Element) =>
       act(() => {
-        link.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       });
+
+    it("glides the list to the reply a note answered, keeping the reader still", async () => {
+      const { target, link } = await renderAnsweredReply();
+      reader.scrollTop = 500;
+
+      click(link);
 
       expect(reader.scrollTop).toBe(500);
       expect(scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ behavior: "smooth" })
+      );
+      expect(centerOf(target)).toBe(centerOf(list!));
+    });
+
+    it("moves the list to the reply a note answered at once when the system asks for reduced motion", async () => {
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      const { target, link } = await renderAnsweredReply();
+
+      click(link);
+
+      expect(scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ behavior: "auto" })
+      );
+      expect(scrollTo).not.toHaveBeenCalledWith(
         expect.objectContaining({ behavior: "smooth" })
       );
       expect(centerOf(target)).toBe(centerOf(list!));
