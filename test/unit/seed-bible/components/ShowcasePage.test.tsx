@@ -141,8 +141,10 @@ function createState(
       : options.customization
   );
   // The app's own Today screen, whose branding sections the showcase shows.
+  const activeLogoUrl = signal("https://cdn.test/grace.png");
   const todayScreen = todayScreenPropsStub({
     customization: activeCustomization,
+    customizationLogoUrl: activeLogoUrl,
     today: todayStub({
       getTranslationBooks: async () =>
         ({
@@ -168,7 +170,7 @@ function createState(
   const state = {
     customizations: {
       activeCustomization,
-      activeLogoUrl: signal("https://cdn.test/grace.png"),
+      activeLogoUrl,
       initialCustomizationLoadSettled: signal(true),
     },
     getTodayScreenProps: () => todayScreen,
@@ -467,10 +469,43 @@ describe("ShowcasePage", () => {
     ).not.toBeNull();
   });
 
+  it("shows Today with the branding's logo in the sidebar on a computer, and beside the greeting on a phone", async () => {
+    await show(createState());
+    const section = container
+      .querySelector(".sb-showcase-today")!
+      .closest<HTMLElement>(".sb-showcase-frames")!;
+    const logos = () =>
+      [...section.querySelectorAll<HTMLImageElement>("img")]
+        .filter((img) => img.src === "https://cdn.test/grace.png")
+        .map((img) =>
+          img.closest(".sb-today-header") ? "greeting" : "sidebar"
+        );
+
+    expect(section.querySelector(".sb-showcase-window")).not.toBeNull();
+    expect(
+      section.querySelector(".sb-showcase-sidebar")!.textContent
+    ).toContain("JHN 3");
+    expect(logos()).toEqual(["sidebar"]);
+
+    // Switching keeps the same made-up reader on screen.
+    const greeting = section.querySelector(".sb-today-header h1");
+    await act(async () => {
+      [...section.querySelectorAll<HTMLElement>("[aria-pressed]")]
+        .find((option) => option.textContent?.endsWith("Phone"))!
+        .click();
+    });
+
+    expect(section.querySelector(".sb-showcase-phone")).not.toBeNull();
+    expect(section.querySelector(".sb-showcase-sidebar")).toBeNull();
+    expect(logos()).toEqual(["greeting"]);
+    expect(section.querySelector(".sb-today-header h1")).toBe(greeting);
+    expect(greeting!.textContent).toContain("Jordan");
+  });
+
   it("starts on the phone frames on a phone", async () => {
     await show(createState(undefined, { isMobile: true }));
 
-    expect(container.querySelectorAll(".sb-showcase-phone")).toHaveLength(2);
+    expect(container.querySelectorAll(".sb-showcase-phone")).toHaveLength(3);
   });
 
   it("removes the sample only once the visitor confirms", async () => {

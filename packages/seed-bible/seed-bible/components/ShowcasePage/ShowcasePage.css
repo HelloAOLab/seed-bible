@@ -400,16 +400,92 @@
   box-shadow: var(--sb-shadow-popover);
 }
 
-.sb-showcase-today-window {
-  margin: 0 auto 1rem;
-}
-
-/* The Today screen scrolls inside the window, as it does in the app. */
+/* The Today screen scrolls inside its frame, as it does in the app. */
 .sb-showcase-today {
-  height: 40rem;
-  max-height: 75dvh;
+  overflow: hidden;
   background: var(--sb-background);
   text-align: start;
+}
+
+/* No reader toolbar floats over Today here, so its end needn't clear one. */
+.sb-showcase-today .sb-today-container {
+  padding-bottom: 2rem;
+}
+
+.sb-showcase-phone .sb-showcase-today {
+  height: 38rem;
+  border-radius: var(--sb-radius-2xl);
+}
+
+/* On a computer, Today sits in the app beside its folded sidebar. */
+.sb-showcase-window .sb-showcase-today-device {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  height: 40rem;
+  max-height: 75dvh;
+  background:
+    linear-gradient(var(--sb-sidebar-background), var(--sb-sidebar-background)),
+    var(--sb-background);
+}
+
+.sb-showcase-window .sb-showcase-today {
+  margin: 0.5rem 0.5rem 0.5rem 0;
+  border: 1px solid var(--sb-divider-color);
+  border-radius: var(--sb-radius-lg);
+  background: var(--sb-reader-background);
+}
+
+.sb-showcase-sidebar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  width: 4rem;
+  padding: 0.75rem 0;
+  color: var(--sb-font-color);
+}
+
+.sb-showcase-sidebar-icon {
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- icon size, as in the app's sidebar */
+  font-size: 1.5rem;
+  opacity: 0.7;
+}
+
+.sb-showcase-sidebar-logo {
+  display: inline-flex;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  border-radius: var(--sb-radius-full);
+  background: none;
+}
+
+.sb-showcase-sidebar-logo > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sb-showcase-sidebar-tab {
+  box-sizing: border-box;
+  width: 3.25rem;
+  padding: 0.75rem 0;
+  border-radius: var(--sb-radius-md);
+  background: var(--sb-selected-tab-background);
+  color: var(--sb-selected-tab-font-color);
+  font-size: var(--sb-font-size-12);
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.sb-showcase-sidebar-end {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: auto;
 }
 
 .sb-showcase-window-bar {
@@ -462,6 +538,10 @@
 
 .sb-showcase-fine-print {
   font-size: var(--sb-font-size-14);
+}
+
+.sb-showcase-frames + .sb-showcase-fine-print {
+  margin-top: 1.5rem;
 }
 
 .sb-showcase-footer {

@@ -1,6 +1,11 @@
 import "./ShowcasePage.css";
 import "../visuallyHidden.inline.css";
-import { useSignal } from "@preact/signals";
+import {
+  useComputed,
+  useSignal,
+  type ReadonlySignal,
+  type Signal,
+} from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo } from "preact/hooks";
 import { useAppConfig } from "../../app/appConfig";
@@ -20,6 +25,7 @@ import type { ShowcasePassage } from "../../managers/customContent/importApi";
 import { getReadingPlanLocator } from "../../managers/ReadingPlansManager";
 import { createShowcaseTodayDemo } from "../../managers/ShowcaseTodayDemo";
 import { TodayPane } from "../TodayPane/TodayPane";
+import { BrandLogo } from "../BrandAbout/BrandLogo";
 import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
 import { MaterialIcon } from "../icons";
@@ -235,6 +241,7 @@ export function ShowcasePage({
             language={frameProps.language}
             passage={passage}
             locator={locator}
+            initialDevice={frameProps.initialDevice}
           />
 
           <section className="sb-showcase-section sb-showcase-section-dark">
@@ -309,14 +316,18 @@ function ShowcaseToday(props: {
   language: string;
   passage: ShowcasePassage;
   locator: string;
+  initialDevice: Device;
 }) {
   const { t } = useI18n();
+  const device = useSignal<Device>(props.initialDevice);
   // Drawn in the browser only: on the server, and on the first pass that
   // matches it, Today always shows its signed-out welcome instead.
   const mounted = useSignal(false);
   useEffect(() => {
     mounted.value = true;
   }, []);
+  const isMobile = useComputed(() => device.value === "phone");
+  const isPhone = isMobile.value;
 
   return (
     <section className="sb-showcase-section">
@@ -334,14 +345,34 @@ function ShowcaseToday(props: {
             "When someone signs in, Today greets them with where they left off, the verse of the day and what their friends are reading, along with everything you put there: announcements, new teaching and your reading plans.",
         })}
       </p>
-      <div className="sb-showcase-window sb-showcase-today-window">
-        <div className="sb-showcase-window-bar" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </div>
-        <div className="sb-showcase-today">
-          {mounted.value && <ShowcaseTodayScreen {...props} />}
+      <div className="sb-showcase-frames">
+        <ShowcaseDeviceSwitch device={device} />
+        {/* One tree for both, with the screen in the same place, so
+            switching devices keeps the screen (and its made-up reading)
+            as it is. */}
+        <div className={isPhone ? "sb-showcase-phone" : "sb-showcase-window"}>
+          {!isPhone && (
+            <div className="sb-showcase-window-bar" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+          )}
+          <div className="sb-showcase-today-device">
+            {!isPhone && (
+              <ShowcaseSidebar state={props.state} passage={props.passage} />
+            )}
+            <div
+              className="sb-showcase-today"
+              // Today's phone styles key off this attribute, which the app
+              // puts on `<html>`; here it's a phone inside a desktop page.
+              data-sb-app-layout={isPhone ? "mobile" : undefined}
+            >
+              {mounted.value && (
+                <ShowcaseTodayScreen {...props} isMobile={isMobile} />
+              )}
+            </div>
+          </div>
         </div>
       </div>
       <p className="sb-showcase-fine-print">
@@ -354,18 +385,63 @@ function ShowcaseToday(props: {
   );
 }
 
+/**
+ * The app's sidebar as it sits, folded, beside Today on a computer: the
+ * branding's logo above the reader's open tab. Only a picture of it; the
+ * logo is the one part that does anything.
+ */
+function ShowcaseSidebar({
+  state,
+  passage,
+}: {
+  state: SeedBibleState;
+  passage: ShowcasePassage;
+}) {
+  const customization = state.customizations.activeCustomization.value;
+  const logoUrl = state.customizations.activeLogoUrl.value;
+  return (
+    <div className="sb-showcase-sidebar">
+      <MaterialIcon className="sb-showcase-sidebar-icon rtl-mirror">
+        left_panel_open
+      </MaterialIcon>
+      {customization && logoUrl && (
+        <BrandLogo
+          customization={customization}
+          logoUrl={logoUrl}
+          isMobile={false}
+          className="sb-showcase-sidebar-logo"
+        />
+      )}
+      <span className="sb-showcase-sidebar-tab">
+        {`${passage.book} ${passage.chapter}`}
+      </span>
+      <MaterialIcon className="sb-showcase-sidebar-icon">add</MaterialIcon>
+      <span className="sb-showcase-sidebar-end">
+        <MaterialIcon className="sb-showcase-sidebar-icon">
+          settings
+        </MaterialIcon>
+        <MaterialIcon className="sb-showcase-sidebar-icon">
+          account_circle
+        </MaterialIcon>
+      </span>
+    </div>
+  );
+}
+
 function ShowcaseTodayScreen({
   state,
   basePath,
   language,
   passage,
   locator,
+  isMobile,
 }: {
   state: SeedBibleState;
   basePath: string;
   language: string;
   passage: ShowcasePassage;
   locator: string;
+  isMobile: ReadonlySignal<boolean>;
 }) {
   const { t } = useI18n();
   const demo = useMemo(() => {
@@ -463,7 +539,7 @@ function ShowcaseTodayScreen({
   }, []);
   useEffect(() => demo.dispose, [demo]);
 
-  return <TodayPane {...demo.props} />;
+  return <TodayPane {...demo.props} isMobile={isMobile} />;
 }
 
 function ShowcaseTogether({
@@ -763,30 +839,7 @@ function ShowcaseFrames({
 
   return (
     <div className="sb-showcase-frames">
-      <div
-        className="sb-showcase-device"
-        role="group"
-        aria-label={t("showcase-device-label", {
-          defaultValue: "Show it on",
-        })}
-      >
-        {DEVICE_OPTIONS.map(({ value, icon }) => (
-          <button
-            key={value}
-            type="button"
-            className="sb-showcase-device-option"
-            aria-pressed={device.value === value}
-            onClick={() => {
-              device.value = value;
-            }}
-          >
-            <MaterialIcon aria-hidden="true">{icon}</MaterialIcon>
-            {value === "desktop"
-              ? t("showcase-device-desktop", { defaultValue: "Desktop" })
-              : t("showcase-device-phone", { defaultValue: "Phone" })}
-          </button>
-        ))}
-      </div>
+      <ShowcaseDeviceSwitch device={device} />
       {device.value === "desktop" ? (
         <div className="sb-showcase-window">
           <div className="sb-showcase-window-bar" aria-hidden="true">
@@ -811,6 +864,37 @@ function ShowcaseFrames({
           />
         </div>
       )}
+    </div>
+  );
+}
+
+/** The Desktop / Phone switch above a section's frames. */
+function ShowcaseDeviceSwitch({ device }: { device: Signal<Device> }) {
+  const { t } = useI18n();
+  return (
+    <div
+      className="sb-showcase-device"
+      role="group"
+      aria-label={t("showcase-device-label", {
+        defaultValue: "Show it on",
+      })}
+    >
+      {DEVICE_OPTIONS.map(({ value, icon }) => (
+        <button
+          key={value}
+          type="button"
+          className="sb-showcase-device-option"
+          aria-pressed={device.value === value}
+          onClick={() => {
+            device.value = value;
+          }}
+        >
+          <MaterialIcon aria-hidden="true">{icon}</MaterialIcon>
+          {value === "desktop"
+            ? t("showcase-device-desktop", { defaultValue: "Desktop" })
+            : t("showcase-device-phone", { defaultValue: "Phone" })}
+        </button>
+      ))}
     </div>
   );
 }
