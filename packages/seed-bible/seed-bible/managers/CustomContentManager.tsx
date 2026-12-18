@@ -1317,6 +1317,10 @@ export function createCustomContentManager(deps: {
       const knownCategories = new Set(current.categories.map((c) => c.id));
       const wasPublished = before?.status === "published";
       const metadata: ContentItemMetadata = { ...before?.metadata };
+      // Measured from the old link's video.
+      if (before && before.url !== url) {
+        delete metadata.durationSeconds;
+      }
       if (input.language !== undefined) {
         const language = input.language.trim();
         if (language) {
@@ -2065,6 +2069,9 @@ export function createCustomContentManager(deps: {
         ...(title ? { title } : {}),
         ...(description ? { description } : {}),
         ...(video.thumbnail ? { image: video.thumbnail } : {}),
+        ...(video.durationSeconds
+          ? { durationSeconds: video.durationSeconds }
+          : {}),
         ...(video.channelTitle
           ? { author: video.channelTitle.slice(0, 200) }
           : {}),
@@ -2757,6 +2764,7 @@ export function createCustomContentManager(deps: {
             reference: entry.reference,
             author: entry.author,
             image: entry.image,
+            durationSeconds: entry.durationSeconds,
             media: {
               url: entry.mediaUrl ?? entry.url,
               playInline: entry.playInline,

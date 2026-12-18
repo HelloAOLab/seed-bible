@@ -492,6 +492,36 @@ describe("CustomContentManager", () => {
       expect(reader.modals.modals.value).toEqual([]);
     });
 
+    it("gives Discover a video's length when its chapter record has one", async () => {
+      const server = fakeRecordsServer();
+      const owner = await ownerWithLibrary(server);
+      await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=abc123",
+        title: "Timed",
+      });
+      await addSermon(owner.customContent, {
+        url: "https://www.youtube.com/watch?v=xyz789",
+        title: "Untimed",
+      });
+      // As publishing writes it for an item imported from a playlist.
+      const chapter = server.records
+        .get(owner.customContent.recordName.value!)!
+        .get(contentChapterAddress("JHN", 10))!;
+      const data = chapter.data as { entries: { title: string }[] };
+      chapter.data = {
+        ...data,
+        entries: data.entries.map((entry) =>
+          entry.title === "Timed" ? { ...entry, durationSeconds: 1612 } : entry
+        ),
+      };
+
+      const reader = await readerOf(server, owner);
+      const results = await discoverContent(reader.discover, "JHN", 10);
+      expect(
+        Object.fromEntries(results.map((r) => [r.title, r.durationSeconds]))
+      ).toEqual({ Timed: 1612, Untimed: undefined });
+    });
+
     it("decides from the link whether an item is a video, not from the type saved when it was published", async () => {
       const server = fakeRecordsServer();
       const owner = await ownerWithLibrary(server);
