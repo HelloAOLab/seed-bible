@@ -325,9 +325,9 @@ describe("ShowcasePage", () => {
     expect(
       [...container.querySelectorAll("h2")].map((h) => h.textContent)
     ).toEqual([
+      "Where your people start their day",
       "Your teaching, beside the text",
       "Read together, on Sunday and all week",
-      "Where your people start their day",
       "On every screen, day and night",
       "See your church growing in the Word",
       "It's yours if you want it",
@@ -451,7 +451,12 @@ describe("ShowcasePage", () => {
 
   it("switches each frame between a desktop window and a phone", async () => {
     await show(createState());
-    const lightSection = container.querySelectorAll(".sb-showcase-frames")[0]!;
+    // The reader's frames, not Today's.
+    const readerFrames = () =>
+      [...container.querySelectorAll(".sb-showcase-frames")].filter(
+        (frames) => !frames.querySelector(".sb-showcase-today")
+      );
+    const lightSection = readerFrames()[0]!;
     expect(lightSection.querySelector(".sb-showcase-window")).not.toBeNull();
 
     await act(async () => {
@@ -471,9 +476,7 @@ describe("ShowcasePage", () => {
     ).toBe("showcase");
     // The other frame keeps its own choice.
     expect(
-      container
-        .querySelectorAll(".sb-showcase-frames")[1]!
-        .querySelector(".sb-showcase-window")
+      readerFrames()[1]!.querySelector(".sb-showcase-window")
     ).not.toBeNull();
   });
 

@@ -212,6 +212,15 @@ export function ShowcasePage({
             </figure>
           )}
 
+          <ShowcaseToday
+            state={state}
+            basePath={basePath}
+            language={frameProps.language}
+            passage={passage}
+            locator={locator}
+            initialDevice={frameProps.initialDevice}
+          />
+
           <section className="sb-showcase-section">
             <h2>
               {t("showcase-reader-title", {
@@ -233,15 +242,6 @@ export function ShowcasePage({
             basePath={basePath}
             language={frameProps.language}
             locator={locator}
-          />
-
-          <ShowcaseToday
-            state={state}
-            basePath={basePath}
-            language={frameProps.language}
-            passage={passage}
-            locator={locator}
-            initialDevice={frameProps.initialDevice}
           />
 
           <section className="sb-showcase-section sb-showcase-section-dark">
