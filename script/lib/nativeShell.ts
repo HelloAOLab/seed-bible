@@ -56,6 +56,7 @@ export function fillNativeShellPlaceholders(
     PLAYLIST_PAGE_JSON: "null",
     READING_PLAN_PAGE_JSON: "null",
     FRIEND_LINK_JSON: "null",
+    SHOWCASE_JSON: "null",
     APP_HTML: "",
   };
   return html.replace(

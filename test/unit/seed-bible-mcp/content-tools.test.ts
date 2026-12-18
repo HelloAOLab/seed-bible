@@ -1134,6 +1134,66 @@ describe("with the import service", () => {
     ).toMatchObject({ added: 0, alreadyInLibrary: 3 });
   });
 
+  it("leaves videos matched only from their description for review", async () => {
+    importer.playlists.set("PLsermons0001", {
+      id: "PLsermons0001",
+      title: "Sunday sermons",
+      description: "",
+      channelTitle: "Grace Church",
+      capped: false,
+      videos: [
+        {
+          videoId: "s1",
+          url: "https://www.youtube.com/watch?v=s1",
+          title: "Romans 8 | Life in the Spirit",
+          description: "",
+          position: 0,
+          channelTitle: "Grace Church",
+        },
+        {
+          videoId: "s2",
+          url: "https://www.youtube.com/watch?v=s2",
+          title: "Finding rest when life is loud",
+          description: "Text: Matthew 11:28-30",
+          position: 1,
+          channelTitle: "Grace Church",
+        },
+      ],
+    });
+    const link = "https://www.youtube.com/playlist?list=PLsermons0001";
+    const preview = await callTool("importYouTubePlaylist", {
+      branding: "c_lib",
+      playlist: link,
+      preview: true,
+    });
+    expect(preview.videos).toEqual([
+      {
+        videoId: "s1",
+        title: "Romans 8 | Life in the Spirit",
+        passages: ["Romans 8"],
+      },
+      {
+        videoId: "s2",
+        title: "Finding rest when life is loud",
+        passages: ["Matthew 11:28-30"],
+        fromDescription: true,
+      },
+    ]);
+
+    expect(
+      await callTool("importYouTubePlaylist", {
+        branding: "c_lib",
+        playlist: link,
+        publish: true,
+      })
+    ).toMatchObject({
+      added: 2,
+      published: 1,
+      needPassages: [],
+      publishedPassages: ["Romans 8"],
+    });
+  });
+
   it("explains a playlist it can’t find", async () => {
     expect(
       (
