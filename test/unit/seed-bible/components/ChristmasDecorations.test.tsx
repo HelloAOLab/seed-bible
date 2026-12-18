@@ -1,6 +1,6 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { signal } from "@preact/signals";
+import { signal, type Signal } from "@preact/signals";
 import {
   CHRISTMAS_BODY_CLASS,
   ChristmasDecorations,
@@ -19,7 +19,7 @@ import { makeFakeLogin } from "../managers/testUtils/fakeLogin";
 describe("ChristmasDecorations", () => {
   let container: HTMLDivElement;
   let theme: ThemeManager;
-  let customizationTheme: ReturnType<typeof signal<BibleTheme | null>>;
+  let customizationTheme: Signal<BibleTheme | null>;
   const originalInnerWidth = window.innerWidth;
 
   beforeEach(() => {
@@ -57,11 +57,11 @@ describe("ChristmasDecorations", () => {
     expect(document.body.classList.contains(CHRISTMAS_BODY_CLASS)).toBe(false);
   });
 
-  it("strings lights, lets snow fall and caps surfaces while Christmas is picked", () => {
+  it("strings lights across the top, lets snow fall and caps surfaces while Christmas is picked", () => {
     act(() => theme.setTheme("christmas"));
 
     expect(overlay()).not.toBeNull();
-    expect(container.querySelectorAll(".sb-xmas-strand")).toHaveLength(4);
+    expect(container.querySelectorAll(".sb-xmas-strand")).toHaveLength(1);
     expect(container.querySelectorAll(".sb-xmas-bulb").length).toBeGreaterThan(
       0
     );
@@ -105,7 +105,7 @@ describe("ChristmasDecorations", () => {
   it("fits more bulbs along a wider window", () => {
     act(() => theme.setTheme("christmas"));
     const topBulbs = () =>
-      container.querySelectorAll(".sb-xmas-strand-top .sb-xmas-bulb").length;
+      container.querySelectorAll(".sb-xmas-strand .sb-xmas-bulb").length;
 
     act(() => {
       window.innerWidth = 400;

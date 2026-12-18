@@ -5,7 +5,6 @@
   /* The box the sagging wire is drawn in; bulbs hang from its lowest points. */
   --sb-xmas-wire-depth: 0.75rem;
   --sb-xmas-strand-depth: 1.35rem;
-  --sb-xmas-bottom-depth: var(--sb-xmas-strand-depth);
 
   position: fixed;
   inset: 0;
@@ -91,73 +90,14 @@
 
 /* ---- String of lights -------------------------------------------------- */
 
-/* Each strand is laid out as a horizontal string with its bulbs hanging
-   down, then turned so the bulbs always hang in toward the middle. */
+/* One string across the top of the screen, kept clear of a phone's notch
+   and status bar, with its bulbs hanging down. */
 .sb-xmas-strand {
   position: absolute;
-  height: var(--sb-xmas-strand-depth);
-  transform-origin: 0 0;
-}
-
-.sb-xmas-strand-top {
   top: var(--sb-xmas-safe-top);
   left: 0;
   width: 100%;
-}
-
-/* The bottom strand runs along the very bottom of the screen, which on an
-   iPhone is the strip around the home indicator, below the app's own bar. */
-.sb-xmas-strand-bottom {
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: var(--sb-xmas-bottom-depth);
-  transform-origin: 50% 50%;
-  transform: rotate(180deg);
-}
-
-/* The side strands run from under the top strand (which stays clear of a
-   phone's notch and status bar) to just above the bottom one. Turned on its
-   side, a strand's width is a length down the screen, which a % width can't
-   express (it would follow the screen's width), hence the viewport units. */
-.sb-xmas-strand-left,
-.sb-xmas-strand-right {
-  width: calc(
-    100vh - var(--sb-xmas-safe-top) - var(--sb-xmas-strand-depth) -
-      var(--sb-xmas-bottom-depth)
-  );
-  width: calc(
-    100dvh - var(--sb-xmas-safe-top) - var(--sb-xmas-strand-depth) -
-      var(--sb-xmas-bottom-depth)
-  );
-}
-
-.sb-xmas-strand-left {
-  top: calc(100% - var(--sb-xmas-bottom-depth));
-  left: 0;
-  transform: rotate(-90deg);
-}
-
-.sb-xmas-strand-right {
-  top: calc(var(--sb-xmas-safe-top) + var(--sb-xmas-strand-depth));
-  left: 100%;
-  transform: rotate(90deg);
-}
-
-/* A phone's tab bar sits right at the bottom edge, so the bottom strand
-   there is a smaller string that hangs below the tab labels. */
-:where(html[data-sb-app-layout="mobile"]) .sb-christmas-decorations {
-  --sb-xmas-bottom-depth: 0.8rem;
-}
-
-:where(html[data-sb-app-layout="mobile"]) .sb-xmas-strand-bottom {
-  --sb-xmas-wire-depth: 0.4rem;
-}
-
-:where(html[data-sb-app-layout="mobile"]) .sb-xmas-strand-bottom .sb-xmas-bulb {
-  width: 0.34rem;
-  height: 0.52rem;
-  margin-left: -0.17rem;
+  height: var(--sb-xmas-strand-depth);
 }
 
 .sb-xmas-wire {
@@ -245,6 +185,15 @@
 
 /* ---- Snow resting on surfaces ------------------------------------------ */
 
+/* Each cap is a thick, lumpy mound of snow over an icy blue underside, a
+   little wider than the surface so its rounded ends overhang, with icicles
+   hanging below. The mound (`::before`) repeats a two-lump tile so it stays
+   lumpy at any width, and its rounded corners shape the ends; the icicles
+   (`::after`) repeat at a fixed size too. A surface tunes its cap with:
+     --sb-snow-cap-top      where the mound starts, relative to the top edge
+     --sb-snow-cap-inset    how far each end sits in (negative overhangs)
+     --sb-snow-mound        the mound's height
+     --sb-snow-icicles      the icicles' height (0px for none) */
 body.sb-christmas
   :is(
     .sb-reader-toolbar-mobile-layout,
@@ -256,6 +205,11 @@ body.sb-christmas
     .sb-today-feed-card,
     .sb-today-reading-plan-card
   ) {
+  --sb-snow-cap-top: -0.75rem;
+  --sb-snow-cap-inset: -0.3rem;
+  --sb-snow-mound: 1.4rem;
+  --sb-snow-icicles: 1rem;
+
   position: relative;
 }
 
@@ -269,50 +223,107 @@ body.sb-christmas
     .sb-today-verse-of-the-day-card,
     .sb-today-feed-card,
     .sb-today-reading-plan-card
-  )::before {
+  )::before,
+body.sb-christmas
+  :is(
+    .sb-reader-toolbar,
+    .sb-pane-header,
+    .sb-sidebar-tabs-header,
+    .sb-chapter-heading,
+    .sb-today-resume-card,
+    .sb-today-verse-of-the-day-card,
+    .sb-today-feed-card,
+    .sb-today-reading-plan-card
+  )::after {
   content: "";
   position: absolute;
   z-index: 1;
-  top: var(--sb-snow-cap-top, -0.4rem);
-  inset-inline: var(--sb-snow-cap-inset, 0.35rem);
-  height: var(--sb-snow-cap-height, 0.8rem);
-  /* A soft, lumpy drift: rounded mounds on top, a few drips below. */
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 14' preserveAspectRatio='none'%3E%3Cpath fill='%23fbfdff' d='M0 9C4 3 10 2 16 4c6-3 14-3 20 0 8-4 18-3 24 0 8-3 18-3 24 0 8-4 18-2 24 0 6-2 11 0 12 5v1c-4 3-8 1-12 1-4 3-10 2-12 0-8 1-16-1-24 0-6 3-12 2-14 0-8 1-16-1-24 0-4 3-10 3-12 0-6 1-14 0-18 0-2 1-4 0-4-1Z'/%3E%3Cpath fill='%23dbe8f5' d='M2 10c4 1 10 0 16 1 2 2 8 2 12 0 8-1 16 1 24 0 2 2 8 3 14 0 8-1 16 1 24 0 2 2 8 3 12 0 4 0 8 2 12-1v1c-4 3-8 1-12 1-4 3-10 2-12 0-8 1-16-1-24 0-6 3-12 2-14 0-8 1-16-1-24 0-4 3-10 3-12 0-6 1-14 0-18 0Z'/%3E%3C/svg%3E")
-    center / 100% 100% no-repeat;
-  filter: drop-shadow(0 1px 1px rgba(4, 24, 14, 0.45));
   pointer-events: none;
+  filter: drop-shadow(0 2px 2px rgba(4, 24, 14, 0.35));
 }
 
-/* The floating reader toolbar's buttons fill it edge to edge, so its drift
-   sits mostly above it. */
+body.sb-christmas
+  :is(
+    .sb-reader-toolbar,
+    .sb-pane-header,
+    .sb-sidebar-tabs-header,
+    .sb-chapter-heading,
+    .sb-today-resume-card,
+    .sb-today-verse-of-the-day-card,
+    .sb-today-feed-card,
+    .sb-today-reading-plan-card
+  )::before {
+  z-index: 2;
+  top: var(--sb-snow-cap-top);
+  inset-inline: var(--sb-snow-cap-inset);
+  height: var(--sb-snow-mound);
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- rounds the mound's ends to half its height, not a corner-scale step */
+  border-radius: calc(var(--sb-snow-mound) / 2);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 30' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='i' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23cdeefe'/%3E%3Cstop offset='1' stop-color='%2386c6ea'/%3E%3C/linearGradient%3E%3ClinearGradient id='s' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23fff'/%3E%3Cstop offset='.7' stop-color='%23f5fbff'/%3E%3Cstop offset='1' stop-color='%23ddf0fb'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url%28%23i%29' d='M0 12C20 8 60 8 80 12V26C72 30 64 24 56 27C48 30 40 24 32 27C24 30 16 24 8 27C4 29 2 27 0 26Z'/%3E%3Cpath fill='url%28%23s%29' d='M0 6C10 0 25 0 40 5C55 0 70 0 80 6V20C70 24 60 18 50 21C40 24 30 18 20 21C10 24 5 19 0 20Z'/%3E%3Cpath fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' d='M5 5C14 1 26 1 35 5M45 5C54 1 66 1 75 5'/%3E%3C/svg%3E")
+    left center / calc(var(--sb-snow-mound) * 2.67) 100% repeat-x;
+}
+
+/* The icicles start under the mound's lower edge and stop short of its
+   rounded ends, where nothing would hold them. */
+body.sb-christmas
+  :is(
+    .sb-reader-toolbar,
+    .sb-pane-header,
+    .sb-sidebar-tabs-header,
+    .sb-chapter-heading,
+    .sb-today-resume-card,
+    .sb-today-verse-of-the-day-card,
+    .sb-today-feed-card,
+    .sb-today-reading-plan-card
+  )::after {
+  top: calc(var(--sb-snow-cap-top) + var(--sb-snow-mound) * 0.72);
+  inset-inline: calc(var(--sb-snow-mound) * 0.4);
+  height: var(--sb-snow-icicles);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 90 24'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23e8f7ff'/%3E%3Cstop offset='1' stop-color='%2394d0f0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url%28%23g%29' d='M0 0Q3.33333 7.2 5 12Q6.66667 7.2 10 0ZM10.5 0Q14.1667 13.8 16 23Q17.8333 13.8 21.5 0ZM24 0Q26.6667 4.8 28 8Q29.3333 4.8 32 0ZM35 0Q38.3333 10.2 40 17Q41.6667 10.2 45 0ZM50 0Q52.6667 6 54 10Q55.3333 6 58 0ZM61.5 0Q65.1667 12 67 20Q68.8333 12 72.5 0ZM76.5 0Q78.8333 4.2 80 7Q81.1667 4.2 83.5 0Z'/%3E%3Cpath fill='none' stroke='%23fff' stroke-width='1' stroke-linecap='round' opacity='.85' d='M3.33333 1L4.7 7.2M14.1667 1L15.7 13.8M26.6667 1L27.7 4.8M38.3333 1L39.7 10.2M52.6667 1L53.7 6M65.1667 1L66.7 12M78.8333 1L79.7 4.2'/%3E%3C/svg%3E")
+    left top / calc(var(--sb-snow-icicles) * 3.75) 100% repeat-x;
+}
+
+/* The floating reader toolbar's buttons fill it edge to edge, so its cap
+   sits mostly above it with short icicles, inside the pill's rounded ends. */
 body.sb-christmas .sb-reader-toolbar {
-  --sb-snow-cap-top: -0.55rem;
-  --sb-snow-cap-height: 0.75rem;
-  --sb-snow-cap-inset: 0.9rem;
+  --sb-snow-cap-top: -0.95rem;
+  --sb-snow-cap-inset: 0.6rem;
+  --sb-snow-mound: 1.25rem;
+  --sb-snow-icicles: 0.7rem;
 }
 
+/* A phone's tab bar has the chapter buttons floating just above it, so its
+   cap sits low, mostly inside the bar's own top padding. */
 body.sb-christmas .sb-reader-toolbar-mobile-layout {
-  --sb-snow-cap-top: -0.35rem;
-  --sb-snow-cap-height: 0.6rem;
-  --sb-snow-cap-inset: 0;
+  --sb-snow-cap-top: -0.5rem;
+  --sb-snow-cap-inset: -0.2rem;
+  --sb-snow-mound: 1.05rem;
+  --sb-snow-icicles: 0.8rem;
 }
 
 /* Inside a pane the header's top edge is often clipped by the pane, so its
-   drift hangs down into the header's own empty top margin instead. */
+   cap sits inside the header's own empty top margin instead. */
 body.sb-christmas :is(.sb-pane-header, .sb-sidebar-tabs-header) {
-  --sb-snow-cap-top: -0.2rem;
-  --sb-snow-cap-height: 0.6rem;
+  --sb-snow-cap-top: -0.25rem;
   --sb-snow-cap-inset: 0;
+  --sb-snow-mound: 1rem;
+  --sb-snow-icicles: 0.6rem;
 }
 
-/* Section headings get a small drift over their first letters only, sized in
-   em so it follows the reader's text size and stays clear of the words. */
+/* Section headings get a small mound over their first letters only, sized in
+   em so it follows the reader's text size. No icicles: they would hang over
+   the words. */
 body.sb-christmas .sb-chapter-heading {
-  --sb-snow-cap-top: -0.5em;
-  --sb-snow-cap-height: 0.44em;
-  --sb-snow-cap-inset: -0.15em auto;
+  --sb-snow-cap-top: -0.85em;
+  --sb-snow-cap-inset: -0.2em auto;
+  --sb-snow-mound: 0.75em;
+  --sb-snow-icicles: 0px;
 }
 
 body.sb-christmas .sb-chapter-heading::before {
-  width: 2.4em;
+  width: 3em;
+}
+
+body.sb-christmas .sb-chapter-heading::after {
+  content: none;
 }

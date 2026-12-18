@@ -77,12 +77,10 @@ function wirePath(count: number): string {
   return d;
 }
 
-type StrandSide = "top" | "right" | "bottom" | "left";
-
-function Strand(props: { side: StrandSide; count: number; seed: number }) {
-  const random = seededRandom(props.seed);
+function Strand(props: { count: number }) {
+  const random = seededRandom(1225);
   return (
-    <div className={`sb-xmas-strand sb-xmas-strand-${props.side}`}>
+    <div className="sb-xmas-strand">
       <svg
         className="sb-xmas-wire"
         viewBox={`0 0 ${props.count} 1.2`}
@@ -97,8 +95,7 @@ function Strand(props: { side: StrandSide; count: number; seed: number }) {
           className="sb-xmas-bulb"
           style={{
             left: `${((index + 0.5) / props.count) * 100}%`,
-            "--sb-xmas-bulb-color":
-              BULB_COLORS[(index + props.seed) % BULB_COLORS.length],
+            "--sb-xmas-bulb-color": BULB_COLORS[index % BULB_COLORS.length],
             "--sb-xmas-twinkle-speed": `${between(random, 1.6, 3.4).toFixed(2)}s`,
             "--sb-xmas-twinkle-delay": `${(-between(random, 0, 3.4)).toFixed(2)}s`,
             "--sb-xmas-bulb-tilt": `${(index % 2 === 0 ? -1 : 1) * between(random, 4, 14)}deg`,
@@ -114,32 +111,23 @@ function bulbCount(lengthPx: number): number {
 }
 
 /**
- * How many bulbs fit along each edge. Starts from a fixed guess (what the
- * server renders) and corrects to the real window size after mount.
+ * How many bulbs fit across the top of the screen. Starts from a fixed guess
+ * (what the server renders) and corrects to the real window width after
+ * mount.
  */
-function useBulbCounts(): { across: number; down: number } {
-  const [counts, setCounts] = useState({ across: 18, down: 10 });
+function useBulbCount(): number {
+  const [count, setCount] = useState(18);
   useEffect(() => {
-    const measure = () => {
-      const next = {
-        across: bulbCount(window.innerWidth),
-        down: bulbCount(window.innerHeight),
-      };
-      setCounts((current) =>
-        current.across === next.across && current.down === next.down
-          ? current
-          : next
-      );
-    };
+    const measure = () => setCount(bulbCount(window.innerWidth));
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, []);
-  return counts;
+  return count;
 }
 
 function ChristmasScene() {
-  const { across, down } = useBulbCounts();
+  const bulbs = useBulbCount();
 
   useEffect(() => {
     document.body.classList.add(CHRISTMAS_BODY_CLASS);
@@ -174,16 +162,13 @@ function ChristmasScene() {
           </span>
         ))}
       </div>
-      <Strand side="top" count={across} seed={0} />
-      <Strand side="right" count={down} seed={1} />
-      <Strand side="bottom" count={across} seed={2} />
-      <Strand side="left" count={down} seed={3} />
+      <Strand count={bulbs} />
     </div>
   );
 }
 
 /**
- * Twinkling lights around the screen, falling snow and snow caps on a few
+ * Twinkling lights along the top of the screen, falling snow and snow caps on a few
  * surfaces, shown only while the built-in Christmas theme is the one on
  * screen. A Customization's own theme replaces the preset's look, so the
  * decorations step aside for it too. Purely decorative: hidden from screen
