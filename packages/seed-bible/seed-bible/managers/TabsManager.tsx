@@ -776,10 +776,32 @@ export function createTabs(
     // The catalog on screen only answers for its own translation. Back to a
     // passage in another translation can name a book or chapter this one
     // lacks (an NT-only translation has no Genesis), so a different
-    // translation is left to `selectTranslationAndChapter`, which resolves
-    // the book and chapter against the requested translation's own catalog.
+    // translation is checked against its own catalog instead. A book it
+    // lacks lands on its first book, as picking the translation does, and the
+    // address is corrected to match; `selectTranslationAndChapter` would
+    // otherwise throw and show an error.
+    let nextBookId = requestedBookId;
     let nextChapter = requestedChapter;
-    if (readingState.translationId.value === requestedTranslation) {
+    let correctsUrl = false;
+    if (readingState.translationId.value !== requestedTranslation) {
+      const hrefAtRequest = navigation.currentUrl.peek().href;
+      const requestedBooks = await dataManager
+        .getTranslationBooks(requestedTranslation)
+        .then((result) => result.books)
+        .catch(() => null);
+      if (navigation.currentUrl.peek().href !== hrefAtRequest) {
+        return;
+      }
+      const firstBook = requestedBooks?.[0];
+      if (
+        firstBook &&
+        !requestedBooks.some((book) => book.id === requestedBookId)
+      ) {
+        nextBookId = firstBook.id;
+        nextChapter = firstBook.firstChapterNumber ?? 1;
+        correctsUrl = true;
+      }
+    } else {
       const selectedBook = currentCatalog.books.find(
         (book) => book.id === requestedBookId
       );
@@ -805,14 +827,18 @@ export function createTabs(
     // keep the reading state from pushing the URL we just read back onto the
     // history stack. Restore the scroll this history entry remembered, if any
     // — that's what makes Back land where the reader was, not at the heading.
+    // A corrected position is the exception: it replaces the entry, so the
+    // address names the chapter actually shown.
     await readingState.selectTranslationAndChapter(
       requestedTranslation,
-      requestedBookId,
+      nextBookId,
       nextChapter,
-      {
-        updateUrl: false,
-        scrollPosition: navigation.getCurrentScrollPosition(),
-      }
+      correctsUrl
+        ? { updateUrl: true, replace: true }
+        : {
+            updateUrl: false,
+            scrollPosition: navigation.getCurrentScrollPosition(),
+          }
     );
   };
 

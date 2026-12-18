@@ -1872,6 +1872,24 @@ describe("createTabs", () => {
     expect(readingState.chapterNumber.value).toBe(5);
   });
 
+  it("regression #2447: a link to a book another translation lacks opens that translation's first book", async () => {
+    setWebResponses(createExampleManagerResponseMap());
+    const { tabs: manager, navigation } = createTabsManager();
+    await waitForTabsToLoad(manager.tabs.value);
+
+    const readingState = manager.tabs.value[0]!.readingState;
+    expect(readingState.translationId.value).toBe("AAB");
+
+    navigation.push("/en/NIV/genesis/1");
+    await waitFor(() => readingState.translationId.value === "NIV");
+    await waitForInitialLoad(readingState);
+
+    expect(readingState.bookId.value).toBe("MAT");
+    expect(readingState.chapterNumber.value).toBe(1);
+    expect(readingState.error.value).toBeNull();
+    expect(window.location.pathname).toBe("/en/NIV/matthew/1");
+  });
+
   it("does not stamp a closed tab's scroll offset onto the entry that outlives it", async () => {
     setWebResponses(createExampleManagerResponseMap());
     const { tabs: manager } = createTabsManager();
