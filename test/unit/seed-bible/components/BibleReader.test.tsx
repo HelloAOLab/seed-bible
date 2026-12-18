@@ -7357,11 +7357,11 @@ describe("BibleReader", () => {
     });
 
     expect(selectFootnote).toHaveBeenCalledWith(null);
-    expect(openVerseReference).toHaveBeenCalledWith({
-      book: "JHN",
-      chapter: 3,
-      verse: 16,
-    });
+    // Followed from the reader, so a playlist playing here stays with it.
+    expect(openVerseReference).toHaveBeenCalledWith(
+      { book: "JHN", chapter: 3, verse: 16 },
+      { fromReader: true }
+    );
   });
 
   describe("the header's save button", () => {
@@ -8788,6 +8788,8 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
       sharedSession?: unknown;
       /** Gives the tab's chapter something for the compact discover panel. */
       discoveredContent?: boolean;
+      /** A minimal embed, which shows no toolbar on a wide screen. */
+      minimalEmbed?: boolean;
     }
   ) {
     const { selectorState, readingState } = createFixture();
@@ -8842,6 +8844,7 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
         ...base.app,
         isMobile: signal(options.compact),
         isCompactReader: signal(options.compact),
+        isMinimalEmbed: signal(options.minimalEmbed ?? false),
       },
       discover: { ...base.discover, contentTypes: signal([]) },
       playlists: {
@@ -8887,6 +8890,35 @@ describe("BibleReader — a playing playlist's text and link steps", () => {
     expect(chapterText()).toBe(false);
     // Nothing of its own to close it or move on: the chapter pill does that.
     expect(page()?.querySelector("button")).toBeNull();
+  });
+
+  describe("the way back from a link, where there's no toolbar to offer it", () => {
+    const returnBar = () => container.querySelector(".sb-playlist-return-bar");
+
+    it("sits atop the chapter in a minimal embed on a wide screen", async () => {
+      const playing = renderStep([NOTE], {
+        compact: false,
+        minimalEmbed: true,
+      });
+      expect(returnBar()).toBeNull();
+
+      await act(() => playing.visitReference({ book: "GEN", chapter: 1 }));
+
+      expect(returnBar()?.textContent).toContain("Go back to where you were");
+
+      await act(async () => (returnBar() as HTMLButtonElement).click());
+
+      expect(playing.awayFromStep.value).toBe(false);
+      expect(page()).not.toBeNull();
+    });
+
+    it("is left to the toolbar everywhere else", async () => {
+      const playing = renderStep([NOTE], { compact: false });
+
+      await act(() => playing.visitReference({ book: "GEN", chapter: 1 }));
+
+      expect(returnBar()).toBeNull();
+    });
   });
 
   it("puts a step's title in the reader's heading on desktop, in place of the chapter's", async () => {

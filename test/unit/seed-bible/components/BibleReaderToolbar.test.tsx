@@ -6145,6 +6145,52 @@ describe("BibleReaderToolbar — compact embed", () => {
     expect(container.querySelector('[aria-label="Stop"]')).toBeNull();
   });
 
+  it("offers the way back and steps through chapters on a phone while a link has the reader away from the step", async () => {
+    const state = await renderToolbar({ width: MOBILE_VIEWPORT_WIDTH });
+    await act(async () => {
+      state.playlists.startPlaying(
+        {
+          id: "p",
+          title: "P",
+          description: null,
+          items: [
+            {
+              type: "bible-verse",
+              ref: { bookId: "GEN", chapter: 1, verse: 1 },
+              note: "<p>A note</p>",
+            },
+            { type: "bible-verse", ref: { bookId: "GEN", chapter: 2 } },
+          ],
+        },
+        0,
+        { history: false, openItem: true }
+      );
+    });
+    const playing = state.playlists.playing.value!;
+    const returnBar = () =>
+      container.querySelector<HTMLButtonElement>(".sb-playlist-return-bar");
+    const nav = () => container.querySelector(".sb-reader-floating-nav")!;
+    expect(returnBar()).toBeNull();
+    expect(nav().querySelector('[aria-label="Next"]')).not.toBeNull();
+
+    await act(() => playing.visitReference({ book: "EXO", chapter: 3 }));
+
+    expect(returnBar()?.textContent).toContain("Go back to where you were");
+    // The bar takes the note sheet's place.
+    expect(container.querySelector(".sb-scripture-note-sheet")).toBeNull();
+    expect(nav().querySelector('[aria-label="Next"]')).toBeNull();
+    expect(nav().querySelector('[aria-label="Next Chapter"]')).not.toBeNull();
+    expect(
+      nav().querySelector('[aria-label="Previous Chapter"]')
+    ).not.toBeNull();
+
+    await act(async () => returnBar()!.click());
+
+    expect(playing.awayFromStep.value).toBe(false);
+    expect(returnBar()).toBeNull();
+    expect(nav().querySelector('[aria-label="Next"]')).not.toBeNull();
+  });
+
   it("reserves room below the chapter for a playing passage's note sheet", async () => {
     // jsdom does no layout and has no ResizeObserver: stand in for both, with
     // the nav 50px tall and the note sheet above it 300px.
@@ -6513,6 +6559,99 @@ describe("BibleReaderToolbar — a playing passage's hidden note on desktop", ()
     expect(container.querySelector(".sb-reader-toolbar")).not.toBeNull();
     expect(container.querySelector('[aria-label="Next"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="Stop"]')).toBeNull();
+  });
+
+  it("offers the way back atop the toolbar and steps through chapters while a link has the reader away from the step", async () => {
+    const state = await createTestSeedBibleState();
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    await act(async () => {
+      render(
+        <TestHost state={state}>
+          <BibleReaderToolbar state={state} />
+        </TestHost>,
+        container
+      );
+    });
+    await act(async () => {
+      state.playlists.startPlaying(
+        {
+          id: "p",
+          title: "P",
+          description: null,
+          items: [
+            { type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } },
+            { type: "bible-verse", ref: { bookId: "GEN", chapter: 2 } },
+          ],
+        },
+        0,
+        { history: false }
+      );
+    });
+    const playing = state.playlists.playing.value!;
+    const toolbar = () => container.querySelector(".sb-reader-toolbar")!;
+    const returnBar = () =>
+      toolbar().querySelector<HTMLButtonElement>(".sb-playlist-return-bar");
+
+    await act(() => playing.visitReference({ book: "EXO", chapter: 3 }));
+
+    expect(returnBar()?.textContent).toContain("Go back to where you were");
+    expect(toolbar().classList).toContain("sb-reader-toolbar-has-group-bar");
+    expect(container.querySelector('[aria-label="Next"]')).toBeNull();
+    expect(
+      container.querySelector('[aria-label="Next Chapter"]')
+    ).not.toBeNull();
+
+    await act(async () => returnBar()!.click());
+
+    expect(returnBar()).toBeNull();
+    expect(container.querySelector('[aria-label="Next"]')).not.toBeNull();
+  });
+
+  it("keeps the way back with the playlist's tab, through a visit to another", async () => {
+    const state = await createTestSeedBibleState();
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    await act(async () => {
+      render(
+        <TestHost state={state}>
+          <BibleReaderToolbar state={state} />
+        </TestHost>,
+        container
+      );
+    });
+    const playlistTab = state.tabs.tabs.value[0]!;
+    await act(async () => {
+      state.playlists.startPlaying(
+        {
+          id: "p",
+          title: "P",
+          description: null,
+          items: [{ type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } }],
+        },
+        0,
+        { history: false }
+      );
+    });
+    const playing = state.playlists.playing.value!;
+    await act(() => playing.visitReference({ book: "EXO", chapter: 3 }));
+    const returnBar = () => container.querySelector(".sb-playlist-return-bar");
+    expect(returnBar()).not.toBeNull();
+
+    const other = state.tabs.addTab();
+    await act(async () => {
+      state.tabs.selectedTabId.value = other.id;
+    });
+
+    // Not offered here, where it would move a reader that isn't on screen.
+    expect(returnBar()).toBeNull();
+
+    await act(async () => {
+      state.tabs.selectedTabId.value = playlistTab.id;
+    });
+    expect(returnBar()).not.toBeNull();
   });
 
   it("offers Show note on the toolbar itself once the note is hidden", async () => {
@@ -6999,6 +7138,59 @@ describe("BibleReaderToolbar — away from the session group", () => {
     expect(rejoinGroup).toHaveBeenCalledTimes(1);
     expect(groupBar()).toBeNull();
   });
+
+  /** Plays a two-passage playlist, then follows a link away from its step. */
+  async function playAndFollowLink(state: SeedBibleState) {
+    await act(async () => {
+      state.playlists.startPlaying(
+        {
+          id: "p",
+          title: "P",
+          description: null,
+          items: [
+            { type: "bible-verse", ref: { bookId: "GEN", chapter: 1 } },
+            { type: "bible-verse", ref: { bookId: "GEN", chapter: 2 } },
+          ],
+        },
+        0,
+        { history: false, openItem: true }
+      );
+    });
+    const playing = state.playlists.playing.value!;
+    await waitFor(() => !!playing.tab);
+    await act(() => playing.visitReference({ book: "EXO", chapter: 3 }));
+    return playing;
+  }
+
+  it.each([
+    ["desktop, while following someone", 1200, { following: "active" }],
+    [
+      "a phone, with audio on offer",
+      MOBILE_VIEWPORT_WIDTH,
+      { offeredAudio: true },
+    ],
+  ] as const)(
+    "keeps the way back to the playlist under the group bar on %s",
+    async (_label, width, options) => {
+      const { state } = await renderInSession(width, false, options);
+      const playing = await playAndFollowLink(state);
+
+      const stack = container.querySelector(".sb-reader-top-bars")!;
+      expect(stack).not.toBeNull();
+      const [top, bottom] = Array.from(stack.children);
+      expect(top!.classList).not.toContain("sb-playlist-return-bar");
+      expect(top!.classList).toContain("sb-session-group-bar");
+      expect(bottom!.classList).toContain("sb-playlist-return-bar");
+      expect(bottom!.textContent).toContain("Go back to where you were");
+
+      await act(async () => (bottom as HTMLButtonElement).click());
+
+      expect(playing.awayFromStep.value).toBe(false);
+      expect(container.querySelector(".sb-playlist-return-bar")).toBeNull();
+      // The group bar is still there, as it was before the link.
+      expect(container.querySelector(".sb-session-group-bar")).not.toBeNull();
+    }
+  );
 
   it("tops the floating toolbar with the group bar on desktop", async () => {
     await renderInSession(1200, true);

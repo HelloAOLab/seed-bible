@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Отстрани белешка",
   "playlist-scripture-note-show": "Прикажи белешка",
   "playlist-scripture-note-hide": "Сокриј белешка",
-  "playlist-scripture-note-return": "Назад кон плејлистата ...",
   "playlist-scripture-note-aria": "Забелешка за {{passage}}",
   "playlist-scripture-note-progress": "{{current}} од {{total}}",
   "unsaved-item-edit-confirm-message": "Променивте ставка, но сè уште не сте ги зачувале тие промени. Што сакате да направите?",

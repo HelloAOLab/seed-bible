@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Ta bort anteckning",
   "playlist-scripture-note-show": "Visa anteckning",
   "playlist-scripture-note-hide": "Dölj anteckning",
-  "playlist-scripture-note-return": "Tillbaka till spellistan",
   "playlist-scripture-note-aria": "Anmärkning om {{passage}}",
   "playlist-scripture-note-progress": "{{current}} av {{total}}",
   "unsaved-item-edit-confirm-message": "Du har ändrat ett objekt men har inte sparat ändringarna än. Vad vill du göra?",

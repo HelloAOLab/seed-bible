@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Fjern notat",
   "playlist-scripture-note-show": "Vis notat",
   "playlist-scripture-note-hide": "Skjul notat",
-  "playlist-scripture-note-return": "Tilbake til spillelisten",
   "playlist-scripture-note-aria": "Merknad om {{passage}}",
   "playlist-scripture-note-progress": "{{current}} av {{total}}",
   "unsaved-item-edit-confirm-message": "Du har endret et element, men har ikke lagret endringene ennå. Hva vil du gjøre?",

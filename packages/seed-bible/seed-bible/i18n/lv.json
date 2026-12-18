@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Noņemt piezīmi",
   "playlist-scripture-note-show": "Rādīt piezīmi",
   "playlist-scripture-note-hide": "Slēpt piezīmi",
-  "playlist-scripture-note-return": "Atpakaļ uz atskaņošanas sarakstu",
   "playlist-scripture-note-aria": "Piezīme par {{passage}}",
   "playlist-scripture-note-progress": "{{current}} no {{total}}",
   "unsaved-item-edit-confirm-message": "Jūs esat mainījis vienumu, bet vēl neesat saglabājis šīs izmaiņas. Ko vēlaties darīt?",

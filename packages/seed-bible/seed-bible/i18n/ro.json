@@ -1021,7 +1021,6 @@
   "playlist-scripture-note-remove": "Eliminați nota",
   "playlist-scripture-note-show": "Afișează nota",
   "playlist-scripture-note-hide": "Ascunde nota",
-  "playlist-scripture-note-return": "Înapoi la playlist",
   "playlist-scripture-note-aria": "Notă despre {{passage}}",
   "playlist-scripture-note-progress": "{{current}} din {{total}}",
   "unsaved-item-edit-confirm-message": "Ai modificat un element, dar nu ai salvat încă modificările respective. Ce dorești să faci?",
