@@ -1,0 +1,318 @@
+/* Everything here ignores the pointer: the lights and snow sit over the app
+   but every tap and click goes through to what is underneath. */
+.sb-christmas-decorations {
+  --sb-xmas-safe-top: env(safe-area-inset-top, 0px);
+  /* The box the sagging wire is drawn in; bulbs hang from its lowest points. */
+  --sb-xmas-wire-depth: 0.75rem;
+  --sb-xmas-strand-depth: 1.35rem;
+  --sb-xmas-bottom-depth: var(--sb-xmas-strand-depth);
+
+  position: fixed;
+  inset: 0;
+  z-index: var(--sb-layer-decoration);
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+
+/* ---- Falling snow ------------------------------------------------------ */
+
+.sb-xmas-snowfall {
+  position: absolute;
+  inset: 0;
+}
+
+/* The outer span falls; the inner one sways, so the two motions combine
+   without fighting over one `transform`. Both animate `transform` only, which
+   the browser hands to the GPU, so scrolling stays smooth. */
+.sb-xmas-flake {
+  position: absolute;
+  top: 0;
+  will-change: transform;
+  animation: sb-xmas-fall var(--sb-xmas-flake-fall) linear
+    var(--sb-xmas-flake-delay) infinite;
+}
+
+.sb-xmas-flake-inner {
+  display: block;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- a round flake, not a pill corner */
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #fff 0 38%,
+    rgba(255, 255, 255, 0.6) 55%,
+    rgba(255, 255, 255, 0) 72%
+  );
+  animation: sb-xmas-sway var(--sb-xmas-flake-sway) ease-in-out infinite
+    alternate;
+}
+
+.sb-xmas-flake-crystal {
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-12 -12 24 24' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round'%3E%3Cg id='a'%3E%3Cpath d='M0-10V10M0-6.5l-3-3M0-6.5l3-3M0 6.5l-3 3M0 6.5l3 3'/%3E%3C/g%3E%3Cuse href='%23a' transform='rotate(60)'/%3E%3Cuse href='%23a' transform='rotate(120)'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  animation-name: sb-xmas-sway-spin;
+}
+
+@keyframes sb-xmas-fall {
+  from {
+    transform: translate3d(0, -2rem, 0);
+  }
+  to {
+    transform: translate3d(0, calc(100dvh + 2rem), 0);
+  }
+}
+
+@keyframes sb-xmas-sway {
+  from {
+    transform: translate3d(calc(var(--sb-xmas-flake-drift) * -1), 0, 0);
+  }
+  to {
+    transform: translate3d(var(--sb-xmas-flake-drift), 0, 0);
+  }
+}
+
+@keyframes sb-xmas-sway-spin {
+  from {
+    transform: translate3d(calc(var(--sb-xmas-flake-drift) * -1), 0, 0)
+      rotate(-30deg);
+  }
+  to {
+    transform: translate3d(var(--sb-xmas-flake-drift), 0, 0) rotate(30deg);
+  }
+}
+
+/* A phone gets a lighter snowfall: fewer flakes to move while scrolling. */
+@media (max-width: 600px) {
+  .sb-xmas-flake:nth-child(n + 21) {
+    display: none;
+  }
+}
+
+/* ---- String of lights -------------------------------------------------- */
+
+/* Each strand is laid out as a horizontal string with its bulbs hanging
+   down, then turned so the bulbs always hang in toward the middle. */
+.sb-xmas-strand {
+  position: absolute;
+  height: var(--sb-xmas-strand-depth);
+  transform-origin: 0 0;
+}
+
+.sb-xmas-strand-top {
+  top: var(--sb-xmas-safe-top);
+  left: 0;
+  width: 100%;
+}
+
+/* The bottom strand runs along the very bottom of the screen, which on an
+   iPhone is the strip around the home indicator, below the app's own bar. */
+.sb-xmas-strand-bottom {
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: var(--sb-xmas-bottom-depth);
+  transform-origin: 50% 50%;
+  transform: rotate(180deg);
+}
+
+/* The side strands run from under the top strand (which stays clear of a
+   phone's notch and status bar) to just above the bottom one. Turned on its
+   side, a strand's width is a length down the screen, which a % width can't
+   express (it would follow the screen's width), hence the viewport units. */
+.sb-xmas-strand-left,
+.sb-xmas-strand-right {
+  width: calc(
+    100vh - var(--sb-xmas-safe-top) - var(--sb-xmas-strand-depth) -
+      var(--sb-xmas-bottom-depth)
+  );
+  width: calc(
+    100dvh - var(--sb-xmas-safe-top) - var(--sb-xmas-strand-depth) -
+      var(--sb-xmas-bottom-depth)
+  );
+}
+
+.sb-xmas-strand-left {
+  top: calc(100% - var(--sb-xmas-bottom-depth));
+  left: 0;
+  transform: rotate(-90deg);
+}
+
+.sb-xmas-strand-right {
+  top: calc(var(--sb-xmas-safe-top) + var(--sb-xmas-strand-depth));
+  left: 100%;
+  transform: rotate(90deg);
+}
+
+/* A phone's tab bar sits right at the bottom edge, so the bottom strand
+   there is a smaller string that hangs below the tab labels. */
+:where(html[data-sb-app-layout="mobile"]) .sb-christmas-decorations {
+  --sb-xmas-bottom-depth: 0.8rem;
+}
+
+:where(html[data-sb-app-layout="mobile"]) .sb-xmas-strand-bottom {
+  --sb-xmas-wire-depth: 0.4rem;
+}
+
+:where(html[data-sb-app-layout="mobile"]) .sb-xmas-strand-bottom .sb-xmas-bulb {
+  width: 0.34rem;
+  height: 0.52rem;
+  margin-left: -0.17rem;
+}
+
+.sb-xmas-wire {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: var(--sb-xmas-wire-depth);
+  overflow: visible;
+}
+
+.sb-xmas-wire path {
+  fill: none;
+  stroke: #4a6b50;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+
+.sb-xmas-bulb {
+  position: absolute;
+  /* The wire's lowest point sits a little past halfway down its box. */
+  top: calc(var(--sb-xmas-wire-depth) * 0.52);
+  width: 0.5rem;
+  height: 0.78rem;
+  margin-left: -0.25rem;
+  transform-origin: 50% 0;
+  transform: rotate(var(--sb-xmas-bulb-tilt));
+}
+
+/* The socket that clips the bulb onto the wire. */
+.sb-xmas-bulb::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 0.3rem;
+  height: 0.22rem;
+  margin-left: -0.15rem;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- a tiny socket, far below the corner scale */
+  border-radius: 1px 1px 2px 2px;
+  background: #23352a;
+}
+
+/* The glass. Only its opacity twinkles, which the browser can animate
+   without repainting the glow. */
+.sb-xmas-bulb::after {
+  content: "";
+  position: absolute;
+  top: 0.18rem;
+  left: 0;
+  width: 100%;
+  height: calc(100% - 0.18rem);
+  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  background: radial-gradient(
+    circle at 35% 30%,
+    #fff 0 10%,
+    var(--sb-xmas-bulb-color) 45%
+  );
+  box-shadow: 0 0 0.5rem 0.12rem var(--sb-xmas-bulb-color);
+  animation: sb-xmas-twinkle var(--sb-xmas-twinkle-speed) ease-in-out
+    var(--sb-xmas-twinkle-delay) infinite alternate;
+}
+
+@keyframes sb-xmas-twinkle {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.3;
+  }
+}
+
+/* "Reduce motion": the snow freezes where it is, like a still snowy scene,
+   and every bulb stays fully lit. */
+@media (prefers-reduced-motion: reduce) {
+  .sb-xmas-flake,
+  .sb-xmas-flake-inner {
+    animation-play-state: paused;
+  }
+
+  .sb-xmas-bulb::after {
+    animation: none;
+  }
+}
+
+/* ---- Snow resting on surfaces ------------------------------------------ */
+
+body.sb-christmas
+  :is(
+    .sb-reader-toolbar-mobile-layout,
+    .sb-pane-header,
+    .sb-sidebar-tabs-header,
+    .sb-chapter-heading,
+    .sb-today-resume-card,
+    .sb-today-verse-of-the-day-card,
+    .sb-today-feed-card,
+    .sb-today-reading-plan-card
+  ) {
+  position: relative;
+}
+
+body.sb-christmas
+  :is(
+    .sb-reader-toolbar,
+    .sb-pane-header,
+    .sb-sidebar-tabs-header,
+    .sb-chapter-heading,
+    .sb-today-resume-card,
+    .sb-today-verse-of-the-day-card,
+    .sb-today-feed-card,
+    .sb-today-reading-plan-card
+  )::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: var(--sb-snow-cap-top, -0.4rem);
+  inset-inline: var(--sb-snow-cap-inset, 0.35rem);
+  height: var(--sb-snow-cap-height, 0.8rem);
+  /* A soft, lumpy drift: rounded mounds on top, a few drips below. */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 14' preserveAspectRatio='none'%3E%3Cpath fill='%23fbfdff' d='M0 9C4 3 10 2 16 4c6-3 14-3 20 0 8-4 18-3 24 0 8-3 18-3 24 0 8-4 18-2 24 0 6-2 11 0 12 5v1c-4 3-8 1-12 1-4 3-10 2-12 0-8 1-16-1-24 0-6 3-12 2-14 0-8 1-16-1-24 0-4 3-10 3-12 0-6 1-14 0-18 0-2 1-4 0-4-1Z'/%3E%3Cpath fill='%23dbe8f5' d='M2 10c4 1 10 0 16 1 2 2 8 2 12 0 8-1 16 1 24 0 2 2 8 3 14 0 8-1 16 1 24 0 2 2 8 3 12 0 4 0 8 2 12-1v1c-4 3-8 1-12 1-4 3-10 2-12 0-8 1-16-1-24 0-6 3-12 2-14 0-8 1-16-1-24 0-4 3-10 3-12 0-6 1-14 0-18 0Z'/%3E%3C/svg%3E")
+    center / 100% 100% no-repeat;
+  filter: drop-shadow(0 1px 1px rgba(4, 24, 14, 0.45));
+  pointer-events: none;
+}
+
+/* The floating reader toolbar's buttons fill it edge to edge, so its drift
+   sits mostly above it. */
+body.sb-christmas .sb-reader-toolbar {
+  --sb-snow-cap-top: -0.55rem;
+  --sb-snow-cap-height: 0.75rem;
+  --sb-snow-cap-inset: 0.9rem;
+}
+
+body.sb-christmas .sb-reader-toolbar-mobile-layout {
+  --sb-snow-cap-top: -0.35rem;
+  --sb-snow-cap-height: 0.6rem;
+  --sb-snow-cap-inset: 0;
+}
+
+/* Inside a pane the header's top edge is often clipped by the pane, so its
+   drift hangs down into the header's own empty top margin instead. */
+body.sb-christmas :is(.sb-pane-header, .sb-sidebar-tabs-header) {
+  --sb-snow-cap-top: -0.2rem;
+  --sb-snow-cap-height: 0.6rem;
+  --sb-snow-cap-inset: 0;
+}
+
+/* Section headings get a small drift over their first letters only, sized in
+   em so it follows the reader's text size and stays clear of the words. */
+body.sb-christmas .sb-chapter-heading {
+  --sb-snow-cap-top: -0.5em;
+  --sb-snow-cap-height: 0.44em;
+  --sb-snow-cap-inset: -0.15em auto;
+}
+
+body.sb-christmas .sb-chapter-heading::before {
+  width: 2.4em;
+}

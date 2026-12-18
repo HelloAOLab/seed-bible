@@ -4,6 +4,7 @@ import {
   applyHighlightOverrides,
   BOOKMARK_COLOR_IDS,
   bookmarkColorValue,
+  CHRISTMAS_THEME,
   createTheme as createThemeManager,
   DARK_THEME,
   DEFAULT_BOOKMARK_COLOR_ID,
@@ -745,4 +746,63 @@ describe("system theme", () => {
 
     expect(theme.basePresetTheme.value.id).toBe("light");
   });
+});
+
+describe("CHRISTMAS_THEME", () => {
+  const vars = CHRISTMAS_THEME.variables;
+
+  it("is offered alongside Light and Dark and can be selected", () => {
+    const theme = createThemeManager(makeSettings(makeFakeLogin(null)));
+
+    expect(theme.themes.value.map((t) => t.id)).toEqual([
+      "light",
+      "dark",
+      "christmas",
+    ]);
+
+    theme.setTheme("christmas");
+
+    expect(theme.currentTheme.value).toBe(CHRISTMAS_THEME);
+  });
+
+  it("has precomposed CSS, so the page can paint it before the app loads", () => {
+    const css = THEME_PRESET_STYLE_TEXT.christmas ?? "";
+    expect(parseThemeBackgroundColor(css)).toBe(vars.background);
+    expect(css).toContain(
+      `--sb-verse-words-of-jesus-color: ${vars.verseWordsOfJesusColor};`
+    );
+  });
+
+  it.each([
+    ["verse text on the reader", vars.verseFontColor, vars.readerBackground],
+    [
+      "words of Jesus on the reader",
+      vars.verseWordsOfJesusColor,
+      vars.readerBackground,
+    ],
+    ["links on the reader", vars.linkColor, vars.readerBackground],
+    ["interface text on the app background", vars.fontColor, vars.background],
+    ["menu text", vars.menuFontColor, vars.menuBackground],
+    ["toolbar text", vars.readerToolbarFontColor, vars.readerToolbarBackground],
+    ["primary buttons", vars.primaryFontColor, vars.primaryColor],
+    ["cards", vars.secondaryFontColor, vars.secondaryColor],
+    ["the selected tab", vars.primaryColor, vars.secondaryColor],
+    ["danger buttons", vars.dangerFontColor, vars.dangerColor],
+  ])("keeps %s readable", (_label, foreground, background) => {
+    expect(
+      getContrastRatio(foreground as string, background as string)
+    ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
+  });
+
+  it.each(Object.entries(CHRISTMAS_THEME.highlightColors))(
+    "keeps text and words of Jesus readable on the %s highlight",
+    (_colorId, { color, fontColor, wordsOfJesusFontColor }) => {
+      expect(getContrastRatio(fontColor, color)).toBeGreaterThanOrEqual(
+        MIN_READABLE_CONTRAST_RATIO
+      );
+      expect(
+        getContrastRatio(wordsOfJesusFontColor, color)
+      ).toBeGreaterThanOrEqual(MIN_READABLE_CONTRAST_RATIO);
+    }
+  );
 });

@@ -18,6 +18,7 @@ import { closeContextMenus } from "../components/ContextMenu/ContextMenu";
 import type { BibleTheme } from "../managers/ThemeManager";
 import { ModalHost } from "../components/ModalHost/ModalHost";
 import { ToastHost } from "../components/ToastHost/ToastHost";
+import { ChristmasDecorations } from "../components/ChristmasDecorations/ChristmasDecorations";
 import { LoginModal } from "../components/LoginModal/LoginModal";
 import { LegalDialog } from "../components/LegalDialog/LegalDialog";
 import { useMemo } from "preact/hooks";
@@ -327,6 +328,14 @@ function MainContent(props: {
         <PaneLayout state={state} />
 
         <ToastHost app={state.app} />
+
+        {/* A partner site's embed is too small a frame for lights and snow. */}
+        {!isMinimalEmbed && (
+          <ChristmasDecorations
+            currentTheme={theme.currentTheme}
+            customizationTheme={state.customizations.activeResolvedTheme}
+          />
+        )}
 
         {/* The selector draws its own tour spotlight/popover internally
               (CSS dim toggled off the tutorial signals), since its elements
