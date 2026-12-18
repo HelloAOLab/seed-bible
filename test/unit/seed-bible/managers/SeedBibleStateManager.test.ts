@@ -1981,6 +1981,31 @@ describe("createSeedBibleState", () => {
       expect(document.documentElement.dataset.sbAppLayout).toBe("mobile");
     });
 
+    // The showcase page shows a computer's screen in this frame, drawn at a
+    // computer's width and shrunk to fit even when that page is on a phone.
+    it("keeps a showcase page's desktop frame in the desktop layout on a phone", async () => {
+      const state = await createTestSeedBibleState({
+        config: { ...DEFAULT_APP_CONFIG, renderedAsMobile: true },
+        embed: "showcase-desktop",
+      });
+      expect(state.app.isMobile.value).toBe(false);
+
+      stubViewport({ ...SIDEWAYS_PHONE, width: 896, height: 560 });
+      state.app.applyViewport();
+
+      expect(state.app.isMobile.value).toBe(false);
+      expect(document.documentElement.dataset.sbAppLayout).toBe("desktop");
+    });
+
+    it("still treats any other embed on a phone as mobile", async () => {
+      const state = await createTestSeedBibleState({ embed: "showcase" });
+
+      stubViewport({ ...SIDEWAYS_PHONE, width: 896, height: 560 });
+      state.app.applyViewport();
+
+      expect(state.app.isMobile.value).toBe(true);
+    });
+
     it("keeps a sideways tablet in the desktop layout", async () => {
       const state = await createTestSeedBibleState();
 

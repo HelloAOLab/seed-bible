@@ -513,6 +513,34 @@ describe("ShowcasePage", () => {
     expect(greeting!.textContent).toContain("Jordan");
   });
 
+  // Today's phone styles follow the screen it's drawn as, not the page
+  // around it, so a computer's Today on a phone keeps the computer's look.
+  it("draws Today's computer screen with the computer's styles, even on a phone", async () => {
+    document.documentElement.setAttribute("data-sb-app-layout", "mobile");
+    try {
+      await show(createState(undefined, { isMobile: true }));
+      const section = container
+        .querySelector(".sb-showcase-today")!
+        .closest<HTMLElement>(".sb-showcase-frames")!;
+      const todayLayout = () =>
+        section
+          .querySelector(".sb-today-pane")!
+          .getAttribute("data-sb-today-layout");
+      expect(todayLayout()).toBe("mobile");
+
+      await act(async () => {
+        [...section.querySelectorAll<HTMLElement>("[aria-pressed]")]
+          .find((option) => option.textContent?.endsWith("Desktop"))!
+          .click();
+      });
+
+      expect(section.querySelector(".sb-showcase-sidebar")).not.toBeNull();
+      expect(todayLayout()).toBe("desktop");
+    } finally {
+      document.documentElement.removeAttribute("data-sb-app-layout");
+    }
+  });
+
   it("starts on the phone frames on a phone", async () => {
     await show(createState(undefined, { isMobile: true }));
 

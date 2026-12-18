@@ -45,16 +45,24 @@ export function isShowcaseEmbedUrl(url: URL): boolean {
 }
 
 /**
+ * Whether `url` is a showcase page's desktop frame
+ * (`?embed=showcase-desktop`): a computer's screen drawn inside the page,
+ * which keeps the computer layout even when that page is open on a phone.
+ */
+export function isDesktopShowcaseEmbedUrl(url: URL): boolean {
+  return (
+    url.searchParams.get("embed")?.toLowerCase() ===
+    EMBED_SHOWCASE_DESKTOP_VALUE
+  );
+}
+
+/**
  * Whether `url` is an embed drawn in the compact chrome: every embed but a
- * showcase page's desktop frame (`?embed=showcase-desktop`), which shows the
- * app's sidebar and toolbar as they are on a computer.
+ * showcase page's desktop frame, which shows the app's sidebar and toolbar
+ * as they are on a computer.
  */
 export function isCompactEmbedUrl(url: URL): boolean {
-  return (
-    isMinimalEmbedUrl(url) &&
-    url.searchParams.get("embed")?.toLowerCase() !==
-      EMBED_SHOWCASE_DESKTOP_VALUE
-  );
+  return isMinimalEmbedUrl(url) && !isDesktopShowcaseEmbedUrl(url);
 }
 
 /**

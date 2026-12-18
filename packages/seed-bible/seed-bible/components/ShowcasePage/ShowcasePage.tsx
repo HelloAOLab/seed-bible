@@ -26,6 +26,7 @@ import { getReadingPlanLocator } from "../../managers/ReadingPlansManager";
 import { createShowcaseTodayDemo } from "../../managers/ShowcaseTodayDemo";
 import { TodayPane } from "../TodayPane/TodayPane";
 import { BrandLogo } from "../BrandAbout/BrandLogo";
+import { ShowcaseDesktopPreview } from "./ShowcaseDesktopPreview";
 import { Button } from "../Button/Button";
 import { Dialog } from "../Dialog/Dialog";
 import { MaterialIcon } from "../icons";
@@ -350,30 +351,32 @@ function ShowcaseToday(props: {
         {/* One tree for both, with the screen in the same place, so
             switching devices keeps the screen (and its made-up reading)
             as it is. */}
-        <div className={isPhone ? "sb-showcase-phone" : "sb-showcase-window"}>
-          {!isPhone && (
-            <div className="sb-showcase-window-bar" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </div>
-          )}
-          <div className="sb-showcase-today-device">
+        <ShowcaseDesktopPreview
+          enabled={!isPhone}
+          label={t("showcase-today-desktop-label", {
+            defaultValue: "The Today screen on a computer",
+          })}
+        >
+          <div className={isPhone ? "sb-showcase-phone" : "sb-showcase-window"}>
             {!isPhone && (
-              <ShowcaseSidebar state={props.state} passage={props.passage} />
+              <div className="sb-showcase-window-bar" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </div>
             )}
-            <div
-              className="sb-showcase-today"
-              // Today's phone styles key off this attribute, which the app
-              // puts on `<html>`; here it's a phone inside a desktop page.
-              data-sb-app-layout={isPhone ? "mobile" : undefined}
-            >
-              {mounted.value && (
-                <ShowcaseTodayScreen {...props} isMobile={isMobile} />
+            <div className="sb-showcase-today-device">
+              {!isPhone && (
+                <ShowcaseSidebar state={props.state} passage={props.passage} />
               )}
+              <div className="sb-showcase-today">
+                {mounted.value && (
+                  <ShowcaseTodayScreen {...props} isMobile={isMobile} />
+                )}
+              </div>
             </div>
           </div>
-        </div>
+        </ShowcaseDesktopPreview>
       </div>
       <p className="sb-showcase-fine-print">
         {t("showcase-today-made-up", {
@@ -842,19 +845,21 @@ function ShowcaseFrames({
     <div className="sb-showcase-frames">
       <ShowcaseDeviceSwitch device={device} />
       {device.value === "desktop" ? (
-        <div className="sb-showcase-window">
-          <div className="sb-showcase-window-bar" aria-hidden="true">
-            <span />
-            <span />
-            <span />
+        <ShowcaseDesktopPreview label={title}>
+          <div className="sb-showcase-window">
+            <div className="sb-showcase-window-bar" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+            <iframe
+              className="sb-showcase-frame"
+              src={src}
+              title={title}
+              loading="lazy"
+            />
           </div>
-          <iframe
-            className="sb-showcase-frame"
-            src={src}
-            title={title}
-            loading="lazy"
-          />
-        </div>
+        </ShowcaseDesktopPreview>
       ) : (
         <div className="sb-showcase-phone">
           <iframe

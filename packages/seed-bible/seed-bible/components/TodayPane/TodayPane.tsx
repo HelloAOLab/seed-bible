@@ -123,7 +123,12 @@ function TodayContainer(props: TodayScreenProps) {
   useTodayScrollMemory(scroller, props.today);
 
   return (
-    <div className="sb-today-pane">
+    <div
+      className="sb-today-pane"
+      // Today's styles follow this rather than the app's layout on `<html>`,
+      // so a computer's Today can be drawn inside a phone's page and back.
+      data-sb-today-layout={props.isMobile.value ? "mobile" : "desktop"}
+    >
       <div
         ref={scroller}
         className="sb-today-container"

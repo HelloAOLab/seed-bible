@@ -56,7 +56,7 @@
    variables) and then some, which stops the last line ("See more") well
    above it instead of just over it. A phone's pane already sits above its
    bar. */
-:where(html:not([data-sb-app-layout="mobile"])) .sb-today-container {
+:where([data-sb-today-layout="desktop"]) .sb-today-container {
   padding-bottom: calc(
     var(--sb-reader-toolbar-bottom, 1.125rem) +
       var(--sb-reader-toolbar-button-height, 3.25rem) + 8rem
@@ -1156,27 +1156,27 @@
   opacity: 0.8;
 }
 
-:where([data-sb-app-layout="mobile"]) .sb-today-content,
-:where([data-sb-app-layout="mobile"]) .sb-today-welcome-screen {
+:where([data-sb-today-layout="mobile"]) .sb-today-content,
+:where([data-sb-today-layout="mobile"]) .sb-today-welcome-screen {
   margin-top: 1rem;
   gap: 1rem;
 }
-:where([data-sb-app-layout="mobile"]) .sb-today-header > h1 {
+:where([data-sb-today-layout="mobile"]) .sb-today-header > h1 {
   font-size: var(--sb-font-size-20);
 }
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-welcome-screen
   .sb-today-welcome-screen-navigation {
   flex-direction: column-reverse;
   align-items: stretch;
   gap: 1rem;
 }
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-welcome-screen
   .sb-today-welcome-screen-actions {
   align-items: stretch;
 }
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-welcome-screen
   .sb-today-welcome-screen-tour-button {
   height: 3rem;
@@ -1188,29 +1188,29 @@
    width once enabled. `100%` rather than `none`: the disabled state
    transitions from `0`, and CSS can't animate a length to the keyword
    `none` (it just jumps), so the reveal wouldn't actually grow in here. */
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-welcome-screen
   .sb-today-welcome-screen-start-button {
   margin-left: 0;
   max-width: 100%;
 }
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-welcome-screen
   .sb-today-welcome-screen-greeting {
   font-size: var(--sb-font-size-32);
 }
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-welcome-screen
   .sb-today-welcome-screen-book {
   font-size: var(--sb-font-size-16);
 }
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-welcome-screen
   .sb-today-welcome-screen-navigation
   > button {
   height: 3rem;
 }
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-container
   .sb-today-bookmarks-section
   .sb-today-bookmarks-section-bookmark {
@@ -1218,7 +1218,7 @@
   font-size: var(--sb-font-size-13);
 }
 /* A touch smaller on a phone than the shared search bar's own sizes. */
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-container
   .sb-today-search-container
   .sb-today-searchbar {
@@ -1235,7 +1235,7 @@
   }
 }
 
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-container
   .sb-today-bookmarks-section
   .sb-today-bookmarks-section-container {
@@ -1246,14 +1246,14 @@
    desktop's wrapping rows. `min-width: 0` lets a long name wrap inside its
    column instead of pushing the column wider than half the screen. */
 @media (orientation: portrait) {
-  :where([data-sb-app-layout="mobile"])
+  :where([data-sb-today-layout="mobile"])
     .sb-today-container
     .sb-today-bookmarks-section
     .sb-today-bookmarks-section-container {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  :where([data-sb-app-layout="mobile"])
+  :where([data-sb-today-layout="mobile"])
     .sb-today-container
     .sb-today-bookmarks-section
     .sb-today-bookmarks-section-bookmark {
@@ -1261,14 +1261,14 @@
     max-width: none;
   }
 }
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-container
   .sb-today-search-container
   .sb-today-book-selector-button {
   font-size: var(--sb-font-size-14);
   padding: 0.4rem 0.65rem;
 }
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-container
   .sb-today-feed-card
   .sb-today-feed-toolbar
@@ -1277,23 +1277,23 @@
   --sb-filter-pills-font-size: 0.6rem;
 }
 
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-container
   .sb-today-feed-sentence,
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-container
   .sb-today-feed-note-text {
   font-size: var(--sb-font-size-14);
 }
 
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-container
   .sb-today-feed-row-note
   > .sb-today-feed-time {
   line-height: calc(0.875rem * 1.4);
 }
 
-:where([data-sb-app-layout="mobile"])
+:where([data-sb-today-layout="mobile"])
   .sb-today-container
   .sb-today-titled-section
   .sb-today-titled-section-header

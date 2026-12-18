@@ -28,6 +28,7 @@ import {
 import {
   isCompactEmbedUrl,
   isMinimalEmbedUrl,
+  isDesktopShowcaseEmbedUrl,
   isShowcaseEmbedUrl,
 } from "../managers/EmbedMode";
 import {
@@ -1351,7 +1352,13 @@ export function createSeedBibleState(
   const tools = createBibleToolsManager(branding);
   const readingHistory = createReadingHistoryManager(os, login);
 
-  const renderedAsMobile = options.config?.renderedAsMobile ?? false;
+  // A showcase page's desktop frame is a computer's screen even on a phone,
+  // so only its (desktop-sized) width can make it mobile.
+  const isDesktopShowcase = computed(() =>
+    isDesktopShowcaseEmbedUrl(navigation.currentUrl.value)
+  );
+  const renderedAsMobile =
+    (options.config?.renderedAsMobile ?? false) && !isDesktopShowcase.peek();
 
   // Seeded from the SAME `renderedAsMobile` guess the server made — never the
   // real window here — so the client's first render/hydrate pass produces the
@@ -1377,7 +1384,7 @@ export function createSeedBibleState(
   const isMobile = computed(() =>
     isMobileViewport({
       width: viewportWidth.value,
-      coarsePointer: coarsePointer.value,
+      coarsePointer: coarsePointer.value && !isDesktopShowcase.value,
       screenShortSide: screenShortSide.value,
     })
   );
