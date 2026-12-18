@@ -2,6 +2,7 @@
 import {
   acceptLanguageRedirect,
   legacyReadingUrlRedirect,
+  legacyShowcaseRedirect,
   sharedPageQueryRedirect,
   render,
   stripDefaultOgImageMeta,
@@ -19,6 +20,35 @@ import { buildChapterUrl } from "../../../script/lib/sitemap";
 import { resetSsrTranslationsCacheForTests } from "../../../standalone/ssrTranslationsCache";
 import { resetSsrApiResponseCacheForTests } from "../../../standalone/ssrApiResponseCache";
 import i18n from "i18next";
+
+describe("legacyShowcaseRedirect", () => {
+  it("sends an old showcase link to the showcase's own page", () => {
+    expect(
+      legacyShowcaseRedirect(
+        "/en/today?customization=owner.customization_grace&showcase=tok_123",
+        "",
+        []
+      )
+    ).toBe("/en/showcase/tok_123");
+  });
+
+  it("picks the visitor's language when the link names none", () => {
+    expect(
+      legacyShowcaseRedirect(
+        "/?customization=owner.customization_grace&showcase=tok_123",
+        "",
+        ["es-MX", "en"]
+      )
+    ).toBe("/es/showcase/tok_123");
+  });
+
+  it("leaves every other link alone", () => {
+    expect(
+      legacyShowcaseRedirect("/en/today?customization=owner.c", "", [])
+    ).toBeNull();
+    expect(legacyShowcaseRedirect("/en/showcase/tok_123", "", [])).toBeNull();
+  });
+});
 
 describe("sharedPageQueryRedirect", () => {
   it("sends an old playlist share link to the playlist's own page", () => {
@@ -1594,8 +1624,7 @@ describe("render() server-rendered meta tags", () => {
     });
 
     const SHOWCASE_URL = "https://import.test/showcases/tok_123";
-    const SHOWCASE_PATH =
-      "/en/AAB/genesis/1?useFreeBibleAPI=true&customization=owner.customization_shared&showcase=tok_123";
+    const SHOWCASE_PATH = "/en/showcase/tok_123?useFreeBibleAPI=true";
     const sampleBranding = () =>
       brandingResponse({
         studioId: "owner",
@@ -1636,6 +1665,11 @@ describe("render() server-rendered meta tags", () => {
       mockFetchWithCustomizationResponse(sampleBranding(), {
         [SHOWCASE_URL]: showcaseAnswer,
       });
+      // The showcase follows the address, and a leftover write from an
+      // earlier test's app would otherwise put this window's on it.
+      const before = window.location.href;
+      jsdom.reconfigure({ url: `http://ssr.local${SHOWCASE_PATH}` });
+      onTestFinished(() => jsdom.reconfigure({ url: before }));
       return renderResult(SHOWCASE_PATH);
     }
 

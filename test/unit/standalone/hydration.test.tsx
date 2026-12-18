@@ -1066,7 +1066,7 @@ describe("client hydration with a shared customization link", () => {
 describe("client hydration with a showcase link", () => {
   const CALL_PROCEDURE_URL = "https://auth.seedbible.org/api/v3/callProcedure";
   const SHOWCASE_URL = "https://import.test/showcases/tok_123";
-  const path = `${PATH}&customization=owner.customization_grace&showcase=tok_123`;
+  const path = "/en/showcase/tok_123?useFreeBibleAPI=true";
   const brandingResponse = () =>
     Response.json({
       success: true,
@@ -1156,7 +1156,7 @@ describe("client hydration with a showcase link", () => {
       initialCustomizationSeed: readInjectedCustomizationSeed(),
       initialShowcaseSeed: readTrustedShowcaseSeed(config, __GIT_COMMIT__),
     });
-    expect(state.showcase?.status.value).toBe("ready");
+    expect(state.showcase.value?.status.value).toBe("ready");
     await state.i18n.ready;
 
     await act(async () => {
@@ -1169,6 +1169,51 @@ describe("client hydration with a showcase link", () => {
       withoutSuspenseMarkers(beforeHtml)
     );
     expect(requested).not.toContain(SHOWCASE_URL);
+  });
+
+  // "Open your Bible" changes the address without reloading the page, so
+  // the showcase has to follow the address, not only the one it opened at.
+  it("closes the showcase when the app moves on to another page, and shows it again on the way back", async () => {
+    const html = await renderSsrDocument(path, {
+      [CALL_PROCEDURE_URL]: brandingResponse(),
+      [SHOWCASE_URL]: showcaseResponse(),
+    });
+    document.open();
+    document.write(html);
+    document.close();
+    jsdom.reconfigure({ url: `http://ssr.local${path}` });
+    const container = document.getElementById("app")!;
+    const config = readInjectedConfig();
+    const state = createSeedBibleState({
+      config,
+      apiResponseSnapshot: readInjectedApiResponseSnapshot(),
+      initialCustomizationSeed: readInjectedCustomizationSeed(),
+      initialShowcaseSeed: readTrustedShowcaseSeed(config, __GIT_COMMIT__),
+    });
+    await state.i18n.ready;
+    await act(async () => {
+      hydrateApp(state, config, container);
+    });
+    expect(container.querySelector(".sb-showcase")).not.toBeNull();
+
+    await act(async () => {
+      state.navigation.push(
+        "/en/today?useFreeBibleAPI=true&customization=owner.customization_grace"
+      );
+    });
+
+    expect(state.showcase.value).toBeNull();
+    expect(container.querySelector(".sb-showcase")).toBeNull();
+    // Still in the sample's branding, which the showcase chose.
+    expect(state.customizations.activeCustomization.value?.id).toBe(
+      "customization_grace"
+    );
+
+    await act(async () => {
+      state.navigation.push(path);
+    });
+
+    expect(container.querySelector(".sb-showcase")).not.toBeNull();
   });
 });
 

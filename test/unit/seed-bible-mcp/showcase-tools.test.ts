@@ -101,11 +101,8 @@ describe("createBrandingShowcase", () => {
       passage: "John 3:16-17",
     });
 
-    const link = new URL(result.showcaseLink);
-    expect(link.origin).toBe("https://seedbible.org");
-    expect(link.searchParams.get("customization")).toBe(sample.locator);
-    expect(link.searchParams.get("showcase")).toBe(
-      importer.showcases.get(sample.studioId)!.token
+    expect(result.showcaseLink).toBe(
+      `https://seedbible.org/en/showcase/${importer.showcases.get(sample.studioId)!.token}`
     );
     expect(result).toMatchObject({
       brandingId: sample.id,

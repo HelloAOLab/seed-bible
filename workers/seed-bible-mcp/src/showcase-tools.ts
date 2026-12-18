@@ -19,8 +19,10 @@ import {
   parsePlaylistPagePath,
   parseRecordLocator,
 } from "../../../packages/seed-bible/seed-bible/managers/SharedPagePath";
+import { buildShowcasePath } from "../../../packages/seed-bible/seed-bible/managers/ShowcasePath";
 import {
   BrandingEditError,
+  SEED_BIBLE_ORIGIN,
   shareLink,
   type LocatedCustomization,
 } from "./branding";
@@ -31,15 +33,12 @@ import { runStructured } from "./branding-tools";
 /** The translation a passage opens in when the branding names none. */
 const FALLBACK_TRANSLATION = "BSB";
 
-/** The link that opens a sample's showcase page. */
-export function showcaseLink(
-  recordName: string,
-  brandingId: string,
-  token: string
-): string {
-  const url = new URL(shareLink(recordName, brandingId));
-  url.searchParams.set("showcase", token);
-  return url.toString();
+/** The link that opens a sample's showcase page; it names its branding. */
+export function showcaseLink(token: string): string {
+  return new URL(
+    buildShowcasePath({ language: "en", token }),
+    SEED_BIBLE_ORIGIN
+  ).toString();
 }
 
 /**
@@ -216,11 +215,7 @@ const showcaseOutputSchema = {
 
 function describeShowcase(located: LocatedCustomization, showcase: Showcase) {
   return {
-    showcaseLink: showcaseLink(
-      located.recordName,
-      located.customization.id,
-      showcase.token
-    ),
+    showcaseLink: showcaseLink(showcase.token),
     brandingId: located.customization.id,
     preparedFor: showcase.preparedFor,
     note: showcase.note,

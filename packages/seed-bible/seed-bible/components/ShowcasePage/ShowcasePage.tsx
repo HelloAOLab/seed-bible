@@ -24,7 +24,7 @@ import { Spinner } from "../Spinner/Spinner";
 type Device = "desktop" | "phone";
 
 /**
- * A sample's showcase page (`/?customization=…&showcase=…`): what its maker
+ * A sample's showcase page (`/{lang}/showcase/{token}`): what its maker
  * sends the ministry it was made for. Drawn in the sample's own branding,
  * it shows a personal note, the sample's reader in frames (light and dark,
  * desktop and phone), and the ways to open it, claim it, or turn it down.
@@ -44,9 +44,12 @@ export function ShowcasePage({
   const status = showcase.status.value;
   const data = showcase.showcase.value;
 
+  const language = state.i18n.language.value;
+  // The showcase names the branding the app loads, so this is a branding
+  // that's gone, or a custom domain's own, which can't be swapped.
   const brandingGone =
-    !customization &&
-    state.customizations.initialCustomizationLoadSettled.value;
+    state.customizations.initialCustomizationLoadSettled.value &&
+    customization?.id !== data?.brandingId;
 
   if (status === "removed") {
     return (
@@ -119,7 +122,11 @@ export function ShowcasePage({
               variant="primary"
               shape="pill"
               size="lg"
-              href={showcaseBibleUrl(basePath, locator)}
+              href={showcaseBibleUrl({
+                basePath,
+                language,
+                customizationLocator: locator,
+              })}
             >
               {showcaseOpenLabel(t, name)}
             </Button>
@@ -137,7 +144,7 @@ export function ShowcasePage({
   };
   const frameProps = {
     basePath,
-    language: state.i18n.language.value,
+    language,
     passage,
     name,
     initialDevice: (state.app.isMobile.value ? "phone" : "desktop") as Device,
@@ -247,7 +254,11 @@ export function ShowcasePage({
                 variant="primary"
                 shape="pill"
                 size="lg"
-                href={showcaseBibleUrl(basePath, locator)}
+                href={showcaseBibleUrl({
+                  basePath,
+                  language,
+                  customizationLocator: locator,
+                })}
               >
                 {t("showcase-open", { defaultValue: "Open your Bible" })}
               </Button>
@@ -255,7 +266,12 @@ export function ShowcasePage({
                 variant="secondary"
                 shape="pill"
                 size="lg"
-                href={showcaseBibleUrl(basePath, locator, { claim: true })}
+                href={showcaseBibleUrl({
+                  basePath,
+                  language,
+                  customizationLocator: locator,
+                  claim: true,
+                })}
               >
                 {t("sample-make-it-yours", { defaultValue: "Make it yours" })}
               </Button>

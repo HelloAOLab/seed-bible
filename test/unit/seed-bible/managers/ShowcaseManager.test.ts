@@ -2,27 +2,9 @@ import { createContentImportClient } from "@packages/seed-bible/seed-bible/manag
 import {
   createShowcaseManager,
   showcaseBibleUrl,
+  showcaseCustomizationLocator,
   showcaseFrameUrl,
-  showcaseTokenFrom,
 } from "@packages/seed-bible/seed-bible/managers/ShowcaseManager";
-
-describe("showcaseTokenFrom", () => {
-  it("reads the token only from a link that also names the branding", () => {
-    expect(
-      showcaseTokenFrom(
-        new URL("https://seedbible.org/?customization=s.c&showcase=tok")
-      )
-    ).toBe("tok");
-    expect(
-      showcaseTokenFrom(new URL("https://seedbible.org/?showcase=tok"))
-    ).toBeNull();
-    expect(
-      showcaseTokenFrom(
-        new URL("https://seedbible.org/?customization=s.c&showcase=%20")
-      )
-    ).toBeNull();
-  });
-});
 
 describe("showcase links", () => {
   it("keep the deployment's base path", () => {
@@ -43,9 +25,14 @@ describe("showcase links", () => {
     ).toBe(
       "/preview/es/RVR/psalms/23?embed=minimal&app.themeId=dark&customization=s.c"
     );
-    expect(showcaseBibleUrl("/preview", "s.c", { claim: true })).toBe(
-      "/preview/?customization=s.c&claim=1"
-    );
+    expect(
+      showcaseBibleUrl({
+        basePath: "/preview",
+        language: "es",
+        customizationLocator: "s.c",
+        claim: true,
+      })
+    ).toBe("/preview/es/today?customization=s.c&claim=1");
   });
 });
 
@@ -91,7 +78,6 @@ describe("a showcase the server already read", () => {
     const { service, reads } = worker(answer);
     const manager = createShowcaseManager({
       token: TOKEN,
-      brandingId: () => BRANDING,
       service,
       getData: async (recordName, address) => {
         const key = `${recordName}/${address}`;
@@ -178,7 +164,6 @@ describe("a showcase the server already read", () => {
 
   it.each([
     ["another showcase", { token: "tok_other" }],
-    ["another branding", { brandingId: "customization_other" }],
     ["a malformed read", { showcase: { note: 3 } }],
   ])(
     "reads the showcase itself when the page's read is for %s",
@@ -186,9 +171,7 @@ describe("a showcase the server already read", () => {
       const seed = {
         token: TOKEN,
         status: "ready",
-        showcase: showcaseBody(
-          "brandingId" in change ? { brandingId: change.brandingId } : {}
-        ),
+        showcase: showcaseBody(),
         playlist: null,
         contactPicture: null,
         ...("token" in change ? { token: change.token } : {}),
@@ -206,4 +189,79 @@ describe("a showcase the server already read", () => {
       expect(manager.showcase.value?.note).toBe("Fresh from the worker.");
     }
   );
+
+  describe("the branding it's drawn in", () => {
+    const LOCATOR = `studio-grace.${BRANDING}`;
+
+    it("is known at once when the page came with the server's read", async () => {
+      const first = create(() => Response.json(showcaseBody()));
+      await first.manager.initialLoadPromise;
+      const { manager } = create(
+        () => Response.json(showcaseBody()),
+        first.manager.getSeed()
+      );
+
+      expect(showcaseCustomizationLocator(manager)).toBe(LOCATOR);
+    });
+
+    it("comes from the showcase once it's read", async () => {
+      const { manager } = create(() => Response.json(showcaseBody()));
+
+      await expect(showcaseCustomizationLocator(manager)).resolves.toBe(
+        LOCATOR
+      );
+    });
+
+    it("is none for a showcase that doesn't exist", async () => {
+      const { manager } = create(() =>
+        Response.json(
+          { error: "showcase_not_found", message: "No showcase." },
+          { status: 404 }
+        )
+      );
+
+      await expect(showcaseCustomizationLocator(manager)).resolves.toBeNull();
+    });
+
+    it("waits in the browser for a read that failed to be tried again", async () => {
+      vi.stubEnv("SSR", false);
+      onTestFinished(() => void vi.unstubAllEnvs());
+      const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+      onTestFinished(() => quiet.mockRestore());
+      let fail = true;
+      const { manager } = create(() =>
+        fail
+          ? Response.json({ error: "internal" }, { status: 502 })
+          : Response.json(showcaseBody())
+      );
+      let settled: string | null | undefined;
+      void Promise.resolve(showcaseCustomizationLocator(manager)).then(
+        (locator) => {
+          settled = locator;
+        }
+      );
+      await manager.initialLoadPromise;
+      await Promise.resolve();
+      expect(manager.status.value).toBe("error");
+      expect(settled).toBeUndefined();
+
+      fail = false;
+      await manager.load();
+      await Promise.resolve();
+
+      expect(settled).toBe(LOCATOR);
+    });
+
+    it("gives up with the server render when the worker can't be reached", async () => {
+      vi.stubEnv("SSR", true);
+      onTestFinished(() => void vi.unstubAllEnvs());
+      const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+      onTestFinished(() => quiet.mockRestore());
+      const { manager } = create(() =>
+        Response.json({ error: "internal" }, { status: 502 })
+      );
+
+      await expect(showcaseCustomizationLocator(manager)).resolves.toBeNull();
+    });
+  });
 });

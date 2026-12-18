@@ -820,7 +820,13 @@ export function createCustomizationsManager(
    * Set on a Custom Branding's own domain. Its branding takes the place of
    * the `?customization=` link, so the branding can't be swapped from the URL.
    */
-  customDomain: AppConfig["customDomain"] | null = null
+  customDomain: AppConfig["customDomain"] | null = null,
+  /**
+   * The branding a showcase page names, in place of the `?customization=`
+   * link: a showcase's address names only the showcase, and its record names
+   * the branding, so this may only be known once the record is read.
+   */
+  showcaseLocator: string | null | Promise<string | null> = null
 ): CustomizationsManager {
   const customizations = signal<SeedBibleCustomization[]>([]);
   const isLoading = signal(false);
@@ -948,9 +954,8 @@ export function createCustomizationsManager(
     }
   };
 
-  const initialLocator =
-    customDomain?.customization ??
-    navigation.initialUrl.searchParams.get("customization");
+  /** The branding the page opened with; set once it's known. */
+  let initialLocator: string | null = null;
 
   let initialCustomizationLoadTimer: ReturnType<typeof setTimeout> | null =
     null;
@@ -990,9 +995,10 @@ export function createCustomizationsManager(
     return parseCustomization(customization);
   }
 
-  if (initialLocator) {
+  const startInitialLoad = (locator: string) => {
+    initialLocator = locator;
     const seedForLocator =
-      initialCustomizationSeed?.locator === initialLocator
+      initialCustomizationSeed?.locator === locator
         ? initialCustomizationSeed
         : null;
 
@@ -1022,22 +1028,22 @@ export function createCustomizationsManager(
               validatedSeedCustomization.studioId,
               validatedSeedCustomization.id
             )
-          : initialLocator;
-        linkedCustomizationRequestedLocator = initialLocator;
+          : locator;
+        linkedCustomizationRequestedLocator = locator;
       }
       initialCustomizationLoadCompleted = true;
       settleInitialCustomizationLoad();
       if (revalidateInitialCustomizationSeed) {
-        void loadLinkedCustomization(initialLocator);
+        void loadLinkedCustomization(locator);
       }
     } else {
       if (seedForLocator) {
         console.warn(
           "Ignoring an initialCustomizationSeed that failed validation; fetching instead:",
-          initialLocator
+          locator
         );
       }
-      void loadLinkedCustomization(initialLocator).then(() => {
+      void loadLinkedCustomization(locator).then(() => {
         initialCustomizationLoadCompleted = true;
         settleInitialCustomizationLoad();
       });
@@ -1056,12 +1062,28 @@ export function createCustomizationsManager(
         initialCustomizationLoadTimer = setTimeout(() => {
           console.warn(
             "Timed out waiting for initial customization load:",
-            initialLocator
+            locator
           );
           settleInitialCustomizationLoad();
         }, SSR_INITIAL_CUSTOMIZATION_TIMEOUT_MS);
       }
     }
+  };
+
+  const requestedLocator =
+    customDomain?.customization ??
+    showcaseLocator ??
+    navigation.initialUrl.searchParams.get("customization");
+  if (typeof requestedLocator === "string") {
+    startInitialLoad(requestedLocator);
+  } else if (requestedLocator) {
+    void requestedLocator.then((locator) => {
+      if (locator) {
+        startInitialLoad(locator);
+      } else {
+        settleInitialCustomizationLoad();
+      }
+    });
   } else {
     settleInitialCustomizationLoad();
   }

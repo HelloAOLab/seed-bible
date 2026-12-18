@@ -1,4 +1,4 @@
-import { signal, type ReadonlySignal } from "@preact/signals";
+import { effect, signal, type ReadonlySignal } from "@preact/signals";
 import { z } from "zod";
 import type { BookId } from "./BibleDataManager";
 import {
@@ -8,6 +8,7 @@ import {
 } from "./customContent/importApi";
 import type { ContentImportService } from "./customContent/importClient";
 import { ContentLibraryError } from "./customContent/publish";
+import { buildCustomizationLocator } from "./customizationModel";
 import {
   EMBED_CUSTOMIZATION_QUERY_PARAM,
   EMBED_MINIMAL_VALUE,
@@ -17,13 +18,7 @@ import { userProfileSchema } from "./LoginManager";
 import { PlaylistSchema, type Playlist } from "./PlaylistManager";
 import { buildReadingPath } from "./ReadingUrlPath";
 import { buildSharedPagePath, parseRecordLocator } from "./SharedPagePath";
-
-/**
- * The query param that opens a sample's showcase page, beside the
- * `customization` param that names the sample:
- * `/?customization={studioId}.{brandingId}&showcase={token}`.
- */
-export const SHOWCASE_QUERY_PARAM = "showcase";
+import { buildStaticPagePath } from "./StaticPagePath";
 
 /** Where the page's reader frames open when its showcase names no passage. */
 export const DEFAULT_SHOWCASE_PASSAGE: ShowcasePassage = {
@@ -65,14 +60,6 @@ export function showcaseOpenLabel(t: Translate, name: string): string {
         name,
         defaultValue: "Open the {{name}} Bible",
       });
-}
-
-/** The showcase token `url` names, when it also names the branding to show. */
-export function showcaseTokenFrom(url: URL): string | null {
-  const token = url.searchParams.get(SHOWCASE_QUERY_PARAM)?.trim();
-  return token && url.searchParams.get(EMBED_CUSTOMIZATION_QUERY_PARAM)
-    ? token
-    : null;
 }
 
 /**
@@ -150,8 +137,6 @@ export interface ShowcaseManager {
 
 export function createShowcaseManager(deps: {
   token: string;
-  /** The branding the page's link names; a showcase for another isn't shown. */
-  brandingId: () => string | null;
   service: ContentImportService;
   /** Reads a record, signed in or not (`OsManager.getData`). */
   getData: (
@@ -171,10 +156,6 @@ export function createShowcaseManager(deps: {
   const load = async () => {
     try {
       const found = await deps.service.getShowcase(deps.token);
-      if (found.brandingId !== deps.brandingId()) {
-        status.value = "notFound";
-        return;
-      }
       showcase.value = found;
       status.value = "ready";
       const contactUserId = found.contact?.userId;
@@ -261,11 +242,7 @@ export function createShowcaseManager(deps: {
   };
 
   const seed = showcaseSeedSchema.safeParse(deps.initialSeed);
-  const seeded =
-    seed.success &&
-    seed.data.token === deps.token &&
-    (seed.data.status === "notFound" ||
-      seed.data.showcase?.brandingId === deps.brandingId());
+  const seeded = seed.success && seed.data.token === deps.token;
   // Whether the first read has finished, playlist and picture included, so
   // a server render that gave up waiting doesn't embed half of it.
   let firstLoadDone = false;
@@ -325,6 +302,40 @@ export function createShowcaseManager(deps: {
 }
 
 /**
+ * The branding a showcase page is drawn in (`{studioId}.{brandingId}`), which
+ * its record names: at once when the showcase is already read (the server's
+ * read came with the page), else once it is. Null when there's no showcase.
+ * A server render settles with the first read, or when it gives up waiting;
+ * a browser whose first read failed waits for "Try again" to succeed.
+ */
+export function showcaseCustomizationLocator(
+  manager: ShowcaseManager
+): string | null | Promise<string | null> {
+  const locatorOf = () => {
+    const found = manager.showcase.peek();
+    return found
+      ? buildCustomizationLocator(found.studioId, found.brandingId)
+      : null;
+  };
+  const isSettled = (status: ShowcaseStatus) =>
+    status === "ready" || status === "notFound" || status === "removed";
+  if (isSettled(manager.status.peek())) {
+    return locatorOf();
+  }
+  if (import.meta.env.SSR) {
+    return manager.initialLoadPromise.then(locatorOf);
+  }
+  return new Promise((resolve) => {
+    const dispose = effect(() => {
+      if (isSettled(manager.status.value)) {
+        resolve(locatorOf());
+        queueMicrotask(() => dispose());
+      }
+    });
+  });
+}
+
+/**
  * The address a showcase's reader frame loads, from the site's root: the
  * passage in Seed Bible's compact embed, in the sample's branding and the
  * given look. Root-relative, so the server and the browser draw the same.
@@ -352,19 +363,26 @@ export function showcaseFrameUrl(options: {
   })}?${params.toString()}`;
 }
 
-/** The sample's own link, from the site's root; `claim` opens "Make it yours". */
-export function showcaseBibleUrl(
-  basePath: string,
-  customizationLocator: string,
-  options: { claim?: boolean } = {}
-): string {
+/**
+ * The sample's Today page, from the site's root, in its branding; `claim`
+ * opens "Make it yours".
+ */
+export function showcaseBibleUrl(options: {
+  basePath: string;
+  language: string;
+  customizationLocator: string;
+  claim?: boolean;
+}): string {
   const params = new URLSearchParams({
-    [EMBED_CUSTOMIZATION_QUERY_PARAM]: customizationLocator,
+    [EMBED_CUSTOMIZATION_QUERY_PARAM]: options.customizationLocator,
   });
   if (options.claim) {
     params.set("claim", "1");
   }
-  return `${basePath}/?${params.toString()}`;
+  return `${options.basePath}${buildStaticPagePath({
+    language: options.language,
+    page: "today",
+  })}?${params.toString()}`;
 }
 
 /**

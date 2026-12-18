@@ -30,6 +30,7 @@ import {
 } from "@packages/seed-bible/seed-bible/i18n/I18nManager";
 import { loadLegalText } from "@packages/seed-bible/seed-bible/components/LegalDialog/LegalDialog";
 import { getTodayPageRedirect } from "@packages/seed-bible/seed-bible/managers/TodayManager";
+import { getLegacyShowcaseRedirect } from "@packages/seed-bible/seed-bible/managers/ShowcasePath";
 import {
   composeThemeStyleText,
   THEME_PRESET_STYLE_TEXT,
@@ -581,6 +582,27 @@ export function todayPageRedirect(
 }
 
 /**
+ * Redirects an old showcase link, `/?customization=…&showcase={token}`, to
+ * the showcase's own page, `/{lang}/showcase/{token}`. The language comes
+ * from the URL when it names one, else from `Accept-Language`, so the answer
+ * is a 302 that varies on it.
+ */
+export function legacyShowcaseRedirect(
+  path: string,
+  basePath: string,
+  acceptedLanguages: string[]
+): string | null {
+  const url = new URL(path, "http://ssr.local");
+  return getLegacyShowcaseRedirect(
+    url,
+    basePath,
+    getUrlLanguage(url, basePath) ??
+      getPreferredSupportedLanguage(acceptedLanguages) ??
+      DEFAULT_UI_LANGUAGE
+  );
+}
+
+/**
  * Server-side renders the app to a complete HTML document.
  *
  * Verse content is part of that document, not filled in later: the reader
@@ -600,6 +622,21 @@ export async function render(options: RenderOptions): Promise<
   | string
 > {
   const { config: injectedConfig } = options;
+
+  // Before every other redirect: an old showcase link also names a
+  // customization, and maybe a reading position, which the showcase drops.
+  const showcaseRedirectTo = legacyShowcaseRedirect(
+    options.path,
+    injectedConfig.basePath,
+    injectedConfig.acceptedLanguages
+  );
+  if (showcaseRedirectTo) {
+    return {
+      redirectTo: showcaseRedirectTo,
+      redirectStatus: 302,
+      vary: "Accept-Language",
+    };
+  }
 
   // Before the reading-path redirects: the target isn't a reading path, and
   // correcting the chapter first would only add a second hop.
@@ -752,7 +789,7 @@ async function renderState(
       state.friendLinkPreview.initialLoadPromise
     ),
     // So a showcase page arrives drawn whole: its note, frames and sections.
-    timer.wait("ssr.wait.showcase", state.showcase?.initialLoadPromise),
+    timer.wait("ssr.wait.showcase", state.showcase.value?.initialLoadPromise),
   ]);
   // A reload mid-playlist names only its step, not the chapter; the reader
   // moves there once the playlist has loaded, so wait for that too before
@@ -909,7 +946,7 @@ async function renderState(
     JSON.stringify(state.readingPlans.getReadingPlanPageSeed())
   );
   const showcaseSeedJson = escapeForScript(
-    JSON.stringify(state.showcase?.getSeed() ?? null)
+    JSON.stringify(state.showcase.value?.getSeed() ?? null)
   );
   const friendLinkSeedJson = escapeForScript(
     JSON.stringify(state.friendLinkPreview.getSeed())
@@ -955,7 +992,7 @@ async function renderState(
       baseHtml
     ),
     ...(notFound || sharedPageNotFound ? { notFound: true as const } : {}),
-    ...(state.app.isSamplePage.value || state.showcase
+    ...(state.app.isSamplePage.value || state.showcase.value
       ? { headers: SAMPLE_PAGE_HEADERS }
       : {}),
   };
