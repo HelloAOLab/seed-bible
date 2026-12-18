@@ -16,11 +16,11 @@ import {
   DEFAULT_ROLE_FIELD_MAP,
   fillSchemeDefaults,
   getThemeDefaultRole,
-  lightenColor,
+  MIN_READABLE_CONTRAST_RATIO,
+  followPrimaryColor,
   NEW_CUSTOMIZATION_EXTENSION_SETTINGS,
   parseCustomization as parseAppCustomization,
-  SECONDARY_LIGHTEN_AMOUNT,
-  TERTIARY_LIGHTEN_AMOUNT,
+  PRIMARY_FOLLOWER_KEYS,
   withoutEmptyAboutParts,
   type BrandAbout,
   type CustomizationSample,
@@ -35,6 +35,8 @@ import {
   type ThemeFontFamilyKey,
   type ThemeHighlightColor,
 } from "../../../packages/seed-bible/seed-bible/managers/ThemeManager";
+
+import { themeContrastWarnings } from "./contrast";
 
 export const SEED_BIBLE_ORIGIN = "https://seedbible.org";
 
@@ -219,9 +221,6 @@ export function newCustomization(options: {
 
 // Colors ------------------------------------------------------------------
 
-/** The only colors the primary color's lighter shades can be worked out from. */
-const HEX_COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
-
 /**
  * A CSS color value safe to store, or null when it isn't one. Hex colors,
  * `rgb()`/`hsl()` functions and color keywords are accepted; anything that
@@ -298,14 +297,19 @@ export interface ThemeEdit {
   >;
 }
 
-function baseThemeOf(variant: StoredVariant): BibleTheme {
+export function baseThemeOf(
+  variant: Pick<StoredVariant, "baseTheme">
+): BibleTheme {
   return variant.baseTheme === "dark" ? BASE_THEMES.dark : BASE_THEMES.light;
 }
 
 /**
  * `variant` with `edit` applied. As in the app, setting the primary color
- * also moves the secondary and tertiary colors along with it, unless they've
- * been set to something else (or are set in the same edit).
+ * also moves the primary text, secondary and tertiary colors along with it,
+ * picking ones that stay readable, unless they've been set to something else
+ * (or are set in the same edit). Changing the text or background colors or
+ * the base theme moves them too, since a dark base takes darker shades than
+ * a light one.
  */
 export function applyThemeEdit(
   variant: StoredVariant,
@@ -341,27 +345,20 @@ export function applyThemeEdit(
         `"${raw}" isn't a color for ${key}. Use a hex color such as "#1e40af".`
       );
     }
-    if (key === "primaryColor") {
-      const previousPrimary =
-        variant.themes.primaryColor ??
-        baseThemeOf(variant).variables.primaryColor;
-      const follows = (
-        field: "secondaryColor" | "tertiaryColor",
-        amount: number
-      ) =>
-        !(edit.colors && field in edit.colors) &&
-        HEX_COLOR.test(value) &&
-        (variant.themes[field] === undefined ||
-          (HEX_COLOR.test(previousPrimary) &&
-            variant.themes[field] === lightenColor(previousPrimary, amount)));
-      if (follows("secondaryColor", SECONDARY_LIGHTEN_AMOUNT)) {
-        themes.secondaryColor = lightenColor(value, SECONDARY_LIGHTEN_AMOUNT);
-      }
-      if (follows("tertiaryColor", TERTIARY_LIGHTEN_AMOUNT)) {
-        themes.tertiaryColor = lightenColor(value, TERTIARY_LIGHTEN_AMOUNT);
-      }
-    }
     themes[key] = value;
+  }
+
+  const followed = followPrimaryColor({
+    previous: variant.themes,
+    next: themes,
+    previousBase: baseThemeOf(variant).variables,
+    base: baseThemeOf(next).variables,
+    setInEdit: (key) => !!edit.colors && key in edit.colors,
+  });
+  for (const key of PRIMARY_FOLLOWER_KEYS) {
+    const value = followed[key];
+    if (value === undefined) delete themes[key];
+    else themes[key] = value;
   }
 
   for (const [key, raw] of Object.entries(edit.fonts ?? {})) {
@@ -621,6 +618,8 @@ export function describeVariant(
     colors,
     fonts: pick(variant.themes, FONT_KEYS),
     highlightColors: variant.highlightColors,
+    /** Text that falls under the readable contrast, worst first. */
+    contrastWarnings: themeContrastWarnings(variant, base),
     /** The theme's main colors as they'll look, overrides or not. */
     effective: {
       primaryColor: colors.primaryColor ?? base.variables.primaryColor,
@@ -740,7 +739,8 @@ export function describeThemeOptions() {
     icons: CUSTOMIZATION_ICON_IDS,
     notes: [
       "A theme only stores what it overrides; everything else comes from its base theme (light or dark).",
-      "Setting primaryColor also sets secondaryColor and tertiaryColor to lighter shades of it, unless they were set to something else or are set in the same call.",
+      "Setting primaryColor also sets primaryFontColor to a text color readable on it, and secondaryColor and tertiaryColor to shades of it that text reads on (lighter on a light base, darker on a dark one), unless they were set to something else or are set in the same call.",
+      `Text should have a contrast of at least ${MIN_READABLE_CONTRAST_RATIO}:1 with what it sits on. getCustomBranding and the theme tools list each theme's contrastWarnings, with the nearest shade of one of its colors that reaches it.`,
       "Readers using the Light app theme get the Light default theme, and readers using Dark get the Dark default.",
       "Fonts that aren’t presets are loaded from Google Fonts by name.",
     ],

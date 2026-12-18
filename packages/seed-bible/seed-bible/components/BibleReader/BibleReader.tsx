@@ -136,6 +136,7 @@ import {
 import { Dialog } from "../Dialog/Dialog";
 import { BottomSheet } from "../BottomSheet/BottomSheet";
 import { Button } from "../Button/Button";
+import { BrandLogo } from "../BrandAbout/BrandLogo";
 import { IconButton } from "../IconButton/IconButton";
 
 interface ReaderChapterActionProps {
@@ -3596,6 +3597,12 @@ export function BibleReader(props: BibleReaderProps) {
 
   const isMinimalEmbed = state?.app.isMinimalEmbed?.value ?? false;
   const mobileHeaderHidden = !isMinimalEmbed && !!mobileChrome?.isScrolled;
+  const embedCustomization = state?.customizations?.activeCustomization.value;
+  const embedLogoUrl = state?.customizations?.activeLogoUrl.value;
+  const embedBrand =
+    embedCustomization && embedLogoUrl
+      ? { customization: embedCustomization, logoUrl: embedLogoUrl }
+      : null;
   const isCompactReader =
     state?.app.isCompactReader?.value ?? state?.app.isMobile.value ?? false;
   // Without app state there's no server render to hydrate onto.
@@ -4831,6 +4838,14 @@ export function BibleReader(props: BibleReaderProps) {
                   defaultValue: "Back to the playlist",
                 })}
                 onClick={() => (state.playlists.view.value = "play_playlist")}
+              />
+            ) : null}
+            {isMinimalEmbed && embedBrand ? (
+              <BrandLogo
+                customization={embedBrand.customization}
+                logoUrl={embedBrand.logoUrl}
+                isMobile={state.app.isMobile.value}
+                className="sb-bible-reader-mobile-header-brand"
               />
             ) : null}
             {!isMinimalEmbed && (
