@@ -1163,11 +1163,21 @@ describe("client hydration with a showcase link", () => {
       hydrateApp(state, config, container);
     });
 
-    const withoutSuspenseMarkers = (markup: string) =>
-      markup.replace(/<!--\/?\$s-->/g, "");
-    expect(withoutSuspenseMarkers(container.innerHTML)).toBe(
-      withoutSuspenseMarkers(beforeHtml)
-    );
+    // The Today screen is drawn into its window once the page is running,
+    // on purpose: the server can only draw Today's signed-out welcome.
+    const todayBox = ".sb-showcase-today";
+    expect(
+      new DOMParser()
+        .parseFromString(beforeHtml, "text/html")
+        .querySelector(todayBox)?.innerHTML
+    ).toBe("");
+    expect(container.querySelector(todayBox)?.textContent).toContain("Jordan");
+    const comparable = (markup: string) => {
+      const page = new DOMParser().parseFromString(markup, "text/html");
+      page.querySelector(todayBox)?.replaceChildren();
+      return page.body.innerHTML.replace(/<!--\/?\$s-->/g, "");
+    };
+    expect(comparable(container.innerHTML)).toBe(comparable(beforeHtml));
     expect(requested).not.toContain(SHOWCASE_URL);
   });
 });
