@@ -804,6 +804,9 @@ export interface SeedBibleState {
    */
   features: FeaturesManager;
 
+  /** Moves long-unused tabs into the "Inactive tabs" saves folder. */
+  inactiveTabs: InactiveTabsManager;
+
   /** Backs the "Your content" screen: the user's own annotations/highlights. */
   yourContent: YourContentManager;
 
@@ -986,6 +989,10 @@ import {
   type AudioPlaybackManager,
 } from "./AudioPlaybackManager";
 import { createFeaturesManager, type FeaturesManager } from "./FeaturesManager";
+import {
+  createInactiveTabsManager,
+  type InactiveTabsManager,
+} from "./InactiveTabsManager";
 import {
   DiscoverPane,
   DISCOVER_PANE_ID,
@@ -2522,6 +2529,15 @@ export function createSeedBibleState(
   // visitor's saved tabs with a one-tab state before anything ever restored
   // them — the saved session would be destroyed by the act of loading the page.
   const tabsRestored = signal(false);
+  const inactiveTabs = createInactiveTabsManager({
+    tabs,
+    tabsLayout,
+    saves,
+    login,
+    settings,
+    features,
+    ready: computed(() => tabsRestored.value && !isMinimalEmbed.value),
+  });
   // Separate from `tabsRestored`, and set even when a restore step throws, so
   // a failure there can't hide the reader's highlights for the whole visit.
   const hydrated = signal(false);
@@ -2555,6 +2571,12 @@ export function createSeedBibleState(
           };
           if (tab.slotOnly) {
             persisted.slotOnly = true;
+          }
+          if (tab.createdAt !== undefined) {
+            persisted.createdAt = tab.createdAt;
+          }
+          if (tab.lastUsedAt) {
+            persisted.lastUsedAt = tab.lastUsedAt.value;
           }
           return persisted;
         });
@@ -4870,6 +4892,7 @@ export function createSeedBibleState(
     openCodeOfConduct,
     closeCodeOfConduct,
     features,
+    inactiveTabs,
     dispose: () => {
       // Aborts each tab's open chapter request. Without this an SSR render
       // that hit its deadline leaves its fetch subscribed, so a hung request

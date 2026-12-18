@@ -865,6 +865,25 @@ function DisplayAndThemeSettingsView(props: { state: SeedBibleState }) {
           />
         </SettingRow>
 
+        {state.inactiveTabs.available.value && (
+          <SettingRow
+            label={t("move-inactive-tabs-setting", {
+              defaultValue: "Move unused tabs to Inactive tabs",
+            })}
+            description={t("move-inactive-tabs-description", {
+              defaultValue:
+                "Tabs you haven't used in 20 days are saved in the Inactive tabs folder and closed.",
+            })}
+          >
+            <Switch
+              checked={current.moveInactiveTabs}
+              onToggled={(checked) => {
+                settings.setMoveInactiveTabs(checked);
+              }}
+            />
+          </SettingRow>
+        )}
+
         <h3 className="sb-settings-subheading">
           {t("selection-ui", { defaultValue: "Selection UI" })}
         </h3>

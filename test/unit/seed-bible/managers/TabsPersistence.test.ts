@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   normalizeStoredTabsState,
+  pauseTabClocksDuringAbsence,
   readQueryReadingParams,
   readStoredTabsState,
   reconcileStoredTabs,
@@ -581,5 +582,92 @@ describe("read/write round-trip", () => {
       JSON.stringify({ ...makeState(), layout: "split-9v" })
     );
     expect(readStoredTabsState()).toBeNull();
+  });
+});
+
+describe("pauseTabClocksDuringAbsence", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const NOW = 100 * DAY;
+
+  const stateWithTimes = (
+    times: { createdAt?: number; lastUsedAt?: number }[]
+  ): PersistedTabsState =>
+    makeState({
+      tabs: times.map((time, index) => ({
+        id: `tab-${index + 1}`,
+        translationId: "AAB",
+        bookId: "GEN",
+        chapterNumber: 1,
+        ...time,
+      })),
+    });
+
+  it("leaves the clocks alone when the app was used within 20 days", () => {
+    const state = stateWithTimes([
+      { createdAt: NOW - 30 * DAY, lastUsedAt: NOW - 30 * DAY },
+      { createdAt: NOW - 19 * DAY, lastUsedAt: NOW - 19 * DAY },
+    ]);
+
+    expect(pauseTabClocksDuringAbsence(state, NOW)).toEqual(state);
+  });
+
+  it("doesn't count a long absence as time the tabs went unused", () => {
+    // Last used 30 days ago; the other tab had been idle 5 days before that.
+    const state = stateWithTimes([
+      { createdAt: NOW - 40 * DAY, lastUsedAt: NOW - 30 * DAY },
+      { createdAt: NOW - 35 * DAY, lastUsedAt: NOW - 35 * DAY },
+    ]);
+
+    const paused = pauseTabClocksDuringAbsence(state, NOW);
+
+    expect(paused.tabs.map((tab) => NOW - tab.lastUsedAt!)).toEqual([
+      0,
+      5 * DAY,
+    ]);
+    expect(paused.tabs.map((tab) => NOW - tab.createdAt!)).toEqual([
+      10 * DAY,
+      5 * DAY,
+    ]);
+  });
+
+  it("measures the absence from when the app was last active, not last used", () => {
+    // No tab was used for 25 days, but the app was open yesterday.
+    const state = stateWithTimes([
+      { createdAt: NOW - 25 * DAY, lastUsedAt: NOW - 25 * DAY },
+    ]);
+
+    expect(pauseTabClocksDuringAbsence(state, NOW, NOW - DAY)).toEqual(state);
+  });
+
+  it("leaves tabs saved before tabs were timestamped as they are", () => {
+    const state = stateWithTimes([{}, {}]);
+
+    expect(pauseTabClocksDuringAbsence(state, NOW)).toEqual(state);
+  });
+});
+
+describe("stored tab timestamps", () => {
+  it("round-trips the timestamps and still reads tabs stored without them", () => {
+    writeStoredTabsState({
+      tabs: [
+        {
+          id: "tab-1",
+          translationId: "AAB",
+          bookId: "GEN",
+          chapterNumber: 1,
+          createdAt: 10,
+          lastUsedAt: 20,
+        },
+        { id: "tab-2", translationId: "AAB", bookId: "EXO", chapterNumber: 2 },
+      ],
+      selectedTabId: "tab-1",
+      layout: "single",
+      slotTabIds: ["tab-1"],
+      selectedSlotIndex: 0,
+    });
+
+    const tabs = readStoredTabsState()?.tabs;
+    expect(tabs?.[0]).toMatchObject({ createdAt: 10, lastUsedAt: 20 });
+    expect(tabs?.[1]?.createdAt).toBeUndefined();
   });
 });
