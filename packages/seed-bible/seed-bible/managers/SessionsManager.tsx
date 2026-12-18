@@ -3790,6 +3790,15 @@ export interface SessionsManager {
     id: string,
     startPosition?: SessionStartPosition
   ) => Promise<BibleReadingSession>;
+  /**
+   * Changes the title and stream link everyone in session `id` sees, without
+   * joining it. For a session this device has open, use its `updateOptions`
+   * instead.
+   */
+  updateSessionDetails: (
+    id: string,
+    details: Pick<SessionOptions, "title" | "streamUrl">
+  ) => Promise<void>;
 }
 
 export function createSessionsManager(
@@ -3862,8 +3871,32 @@ export function createSessionsManager(
     );
   };
 
+  const updateSessionDetails = async (
+    id: string,
+    details: Pick<SessionOptions, "title" | "streamUrl">
+  ) => {
+    const document = await os.getSharedDocument(null, id, "session_data", {
+      timeoutMs: 10000,
+    });
+    try {
+      const optionsMap = document.getMap<SessionOptionValue>("options");
+      document.transact(() => {
+        for (const key of ["title", "streamUrl"] as const) {
+          if (toStringOrNull(optionsMap.get(key)) !== details[key]) {
+            optionsMap.set(key, details[key]);
+          }
+        }
+      });
+    } finally {
+      // The inst client sends the change as it's made and keeps retrying it,
+      // so the document can go straight away.
+      document.unsubscribe();
+    }
+  };
+
   return {
     createSession,
     joinSession,
+    updateSessionDetails,
   };
 }

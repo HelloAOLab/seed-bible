@@ -546,6 +546,18 @@ export interface AppState {
     /** The draft being started, which then becomes the live session. */
     draft?: BrandingLiveSession
   ) => Promise<BibleReadingSession>;
+  /**
+   * Changes a running branding session's details: in the branding's list, on
+   * its Today screen, and for everyone already in the session. Throws when
+   * the details couldn't be saved, with code `not_live` when the session has
+   * ended or been removed since. Says when the changes are saved, or when
+   * only the Today screen or the session couldn't be told.
+   */
+  updateBrandingLiveSession: (
+    customization: SeedBibleCustomization,
+    id: string,
+    details: BrandingLiveSessionDetails
+  ) => Promise<BrandingLiveSession>;
   /** True while one or more shared sessions are being joined. */
   isJoiningSession: ReadonlySignal<boolean>;
 
@@ -3951,18 +3963,93 @@ export function createSeedBibleState(
       }
       ended = true;
       queueMicrotask(() => stopWatching());
+      // From the stored entry, which other members may have edited since,
+      // and not at all if they removed it.
       brandingLiveSessions
-        .save(customization, {
-          ...entry,
-          status: "ended",
-          updatedAt: endedAt,
-          endedAt,
-        })
+        .update(customization, entry.id, (current) =>
+          current.status === "live" && current.sessionId === session.id
+            ? { ...current, status: "ended", updatedAt: endedAt, endedAt }
+            : null
+        )
         .catch((error) => {
           console.error("Failed to mark the live session ended:", error);
         });
     });
     return session;
+  };
+
+  const updateBrandingLiveSession = async (
+    customization: SeedBibleCustomization,
+    id: string,
+    details: BrandingLiveSessionDetails
+  ): Promise<BrandingLiveSession> => {
+    const { t } = i18n;
+    let next: BrandingLiveSession | null = null;
+    let warned = false;
+    try {
+      await brandingLiveSessions.update(customization, id, (current) => {
+        if (current.status !== "live") {
+          return null;
+        }
+        next = { ...current, ...details, updatedAt: Date.now() };
+        return next;
+      });
+    } catch (error) {
+      if (
+        !(error instanceof BrandingLiveSessionsError) ||
+        error.code !== "live_now_failed" ||
+        !next
+      ) {
+        throw error;
+      }
+      console.error("Failed to update the live session's Today copy:", error);
+      warned = true;
+      toast(
+        t("customization-live-today-update-failed", {
+          defaultValue:
+            "Changes saved, but the Today screen still shows the old details",
+        })
+      );
+    }
+    const saved = next as BrandingLiveSession | null;
+    if (!saved) {
+      throw new BrandingLiveSessionsError(
+        "The session isn't running any more",
+        "not_live"
+      );
+    }
+    const sessionId = saved.sessionId;
+    if (sessionId) {
+      const sessionDetails = {
+        title: saved.title,
+        streamUrl: saved.streamUrl,
+      };
+      try {
+        const open = tabs.tabs
+          .peek()
+          .find((tab) => tab.sharedSession?.id === sessionId)?.sharedSession;
+        if (open) {
+          open.updateOptions(sessionDetails);
+        } else {
+          await sessions.updateSessionDetails(sessionId, sessionDetails);
+        }
+      } catch (error) {
+        console.error("Failed to update the live session's details:", error);
+        warned = true;
+        toast(
+          t("customization-live-session-update-failed", {
+            defaultValue:
+              "Changes saved, but people already in the session won't see them",
+          })
+        );
+      }
+    }
+    if (!warned) {
+      toast(
+        t("customization-live-changes-saved", { defaultValue: "Changes saved" })
+      );
+    }
+    return saved;
   };
 
   const handleJoinSharedSession = async (
@@ -4864,6 +4951,7 @@ export function createSeedBibleState(
       createSharedSession: handleCreateSharedSession,
       joinSharedSession: handleJoinSharedSession,
       startBrandingLiveSession,
+      updateBrandingLiveSession,
       isJoiningSession,
       panelsEnabled,
       selectedTab,

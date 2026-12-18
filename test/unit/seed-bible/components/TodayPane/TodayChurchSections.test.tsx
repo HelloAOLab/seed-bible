@@ -464,6 +464,7 @@ describe("Church sections on Today", () => {
       thumbnailUrl: null,
       customizationId: "customization_cedar",
       title: "Sunday service",
+      description: "Reading through John together",
       streamUrl: "https://youtube.com/live/abc",
       startedAt: 1,
     };
@@ -508,6 +509,21 @@ describe("Church sections on Today", () => {
         liveSessions.value = [];
       });
       expect(q(".sb-today-live-now")).toBeNull();
+    });
+
+    it("shows a session's description when it has one", () => {
+      setup(liveLayout, {
+        liveSessions: signal([
+          sunday,
+          { ...sunday, id: "b", description: null },
+        ]),
+      });
+
+      expect(
+        [...container.querySelectorAll(".sb-today-live-now-description")].map(
+          (element) => element.textContent
+        )
+      ).toEqual(["Reading through John together"]);
     });
 
     it("shows a session's thumbnail when it has one", () => {

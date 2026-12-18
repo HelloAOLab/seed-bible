@@ -176,6 +176,7 @@ const mockHighlightsManager = {
 const mockSessionsManager = {
   createSession: vi.fn(),
   joinSession: vi.fn(),
+  updateSessionDetails: vi.fn(),
 };
 // `InvitationsManager` opens a real shared-document WebSocket connection when
 // a session is published (`publishSession`, called from
@@ -258,6 +259,7 @@ beforeEach(() => {
   mockHighlightsManager.saveChapterHighlights.mockReset();
   mockSessionsManager.createSession.mockReset();
   mockSessionsManager.joinSession.mockReset();
+  mockSessionsManager.updateSessionDetails.mockReset();
   mockInvitationsManager.publishSession.mockClear();
   mockInvitationsManager.unpublishSession.mockClear();
   mockInvitationsManager.joinAvailableSession.mockClear();
@@ -296,6 +298,39 @@ const TAPPABLE_TOAST_MS = 6000;
  * it is left out. Needs fake timers, so that "same instant" means "no timer
  * advanced in between".
  */
+/**
+ * CasualOS's data records kept in memory for `state`, so a test can read back
+ * what was stored, or change it the way another member's device would.
+ */
+function memoryRecords(state: SeedBibleState) {
+  const items = new Map<string, unknown>();
+  const key = (recordName: string, address: string) =>
+    `${recordName}/${address}`;
+  const recordData = vi
+    .spyOn(state.os, "recordData")
+    .mockImplementation(async (recordName, address, data) => {
+      items.set(key(recordName, address), data);
+      return { success: true } as never;
+    });
+  vi.spyOn(state.os, "getData").mockImplementation(
+    async (recordName, address) =>
+      (items.has(key(recordName, address))
+        ? { success: true, data: items.get(key(recordName, address)) }
+        : {
+            success: false,
+            errorCode: "data_not_found",
+            errorMessage: "",
+          }) as never
+  );
+  const eraseData = vi
+    .spyOn(state.os, "eraseData")
+    .mockImplementation(async (recordName, address) => {
+      items.delete(key(recordName, address));
+      return { success: true } as never;
+    });
+  return { items, recordData, eraseData };
+}
+
 function recordShownToasts(state: SeedBibleState) {
   const shown: string[] = [];
   let lastShownAt: number | null = null;
@@ -677,6 +712,7 @@ describe("createSeedBibleState", () => {
 
       const result = await state.app.startBrandingLiveSession(BRANDING, {
         title: "Sunday service",
+        description: null,
         streamUrl: "https://youtube.com/live/abc",
         thumbnailUrl: "https://files.example/sunday.jpg",
       });
@@ -726,6 +762,7 @@ describe("createSeedBibleState", () => {
         status: "draft" as const,
         sessionId: null,
         title: "Easter service",
+        description: null,
         streamUrl: null,
         thumbnailUrl: "https://files.example/easter.jpg",
         createdAt: 100,
@@ -740,6 +777,7 @@ describe("createSeedBibleState", () => {
         BRANDING,
         {
           title: draft.title,
+          description: null,
           streamUrl: draft.streamUrl,
           thumbnailUrl: draft.thumbnailUrl,
         },
@@ -769,38 +807,58 @@ describe("createSeedBibleState", () => {
       );
     });
 
-    it("marks the listed session ended once the session ends", async () => {
+    it("marks the listed session ended once the session ends, keeping changes other members made", async () => {
       const state = await createState();
       const session = createMockSharedSession("session-live");
       mockSessionsManager.createSession.mockResolvedValue(session);
-      const recordData = vi
-        .spyOn(state.os, "recordData")
-        .mockResolvedValue({ success: true } as never);
+      const { items, eraseData } = memoryRecords(state);
       await state.app.startBrandingLiveSession(BRANDING, {
         title: "Sunday service",
+        description: null,
         streamUrl: null,
         thumbnailUrl: null,
       });
-      recordData.mockClear();
-      const eraseData = vi
-        .spyOn(state.os, "eraseData")
-        .mockResolvedValue({ success: true } as never);
+      const address = "studio-1/liveSession/brand-1/session-live";
+      // Someone on another device adds the stream link.
+      items.set(address, {
+        ...(items.get(address) as object),
+        streamUrl: "https://youtube.com/live/abc",
+      });
 
       session.options.value = { ...session.options.value, endedAt: 1234 };
       await waitFor(() => eraseData.mock.calls.length > 0);
 
-      expect(recordData).toHaveBeenCalledTimes(1);
-      expect(recordData).toHaveBeenCalledWith(
-        "studio-1",
-        "liveSession/brand-1/session-live",
-        expect.objectContaining({ status: "ended", endedAt: 1234 }),
-        { marker: "private" }
+      expect(items.get(address)).toEqual(
+        expect.objectContaining({
+          status: "ended",
+          endedAt: 1234,
+          streamUrl: "https://youtube.com/live/abc",
+        })
       );
       // Off the Today screen for everyone.
-      expect(eraseData).toHaveBeenCalledWith(
-        "studio-1",
-        "liveNow/brand-1/session-live"
-      );
+      expect(items.has("studio-1/liveNow/brand-1/session-live")).toBe(false);
+    });
+
+    it("leaves a session another member removed off the list when it ends", async () => {
+      const state = await createState();
+      const session = createMockSharedSession("session-live");
+      mockSessionsManager.createSession.mockResolvedValue(session);
+      const { items } = memoryRecords(state);
+      await state.app.startBrandingLiveSession(BRANDING, {
+        title: "Sunday service",
+        description: null,
+        streamUrl: null,
+        thumbnailUrl: null,
+      });
+      await state.brandingLiveSessions.remove(BRANDING, "session-live");
+      const getData = vi.mocked(state.os.getData);
+      getData.mockClear();
+
+      session.options.value = { ...session.options.value, endedAt: 1234 };
+      await waitFor(() => getData.mock.calls.length > 0);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(items.size).toBe(0);
     });
 
     it("shows the session to visitors of the branding's Today screen while it runs", async () => {
@@ -814,6 +872,7 @@ describe("createSeedBibleState", () => {
 
       await state.app.startBrandingLiveSession(BRANDING, {
         title: "Sunday service",
+        description: null,
         streamUrl: null,
         thumbnailUrl: null,
       });
@@ -826,6 +885,7 @@ describe("createSeedBibleState", () => {
           sessionId: "session-live",
           customizationId: "brand-1",
           title: "Sunday service",
+          description: null,
           streamUrl: null,
           thumbnailUrl: null,
           startedAt: expect.any(Number),
@@ -851,6 +911,7 @@ describe("createSeedBibleState", () => {
 
       await state.app.startBrandingLiveSession(BRANDING, {
         title: "Sunday service",
+        description: null,
         streamUrl: null,
         thumbnailUrl: null,
       });
@@ -893,6 +954,7 @@ describe("createSeedBibleState", () => {
 
       const result = await state.app.startBrandingLiveSession(BRANDING, {
         title: "Sunday service",
+        description: null,
         streamUrl: null,
         thumbnailUrl: null,
       });
@@ -903,6 +965,133 @@ describe("createSeedBibleState", () => {
       expect(toasts[0]).toBe(
         "Your session started, but other members won't see it in the Live list"
       );
+    });
+  });
+
+  describe("updateBrandingLiveSession()", () => {
+    const BRANDING = {
+      id: "brand-1",
+      studioId: "studio-1",
+    } as SeedBibleCustomization;
+    const CHANGES = {
+      title: "Sunday service",
+      description: "Reading through John together",
+      streamUrl: "https://youtube.com/live/abc",
+      thumbnailUrl: null,
+    };
+
+    /** A session started for the branding, then closed on this device. */
+    async function startElsewhere(state: SeedBibleState) {
+      const session = createMockSharedSession("session-live");
+      mockSessionsManager.createSession.mockResolvedValue(session);
+      await state.app.startBrandingLiveSession(BRANDING, {
+        title: "Sunday",
+        description: null,
+        streamUrl: null,
+        thumbnailUrl: null,
+      });
+      const tab = state.tabs.tabs.value.find(
+        (item) => item.sharedSession === session
+      );
+      state.tabs.removeTab(tab!.id);
+      return session;
+    }
+
+    it("adds a stream link after the session started, for members, the Today screen and everyone in the session", async () => {
+      const state = await createState();
+      const toasts = recordShownToasts(state);
+      const { items } = memoryRecords(state);
+      await startElsewhere(state);
+
+      await state.app.updateBrandingLiveSession(
+        BRANDING,
+        "session-live",
+        CHANGES
+      );
+
+      expect(items.get("studio-1/liveSession/brand-1/session-live")).toEqual(
+        expect.objectContaining({ ...CHANGES, status: "live" })
+      );
+      expect(items.get("studio-1/liveNow/brand-1/session-live")).toEqual(
+        expect.objectContaining({
+          title: "Sunday service",
+          description: "Reading through John together",
+          streamUrl: "https://youtube.com/live/abc",
+        })
+      );
+      expect(mockSessionsManager.updateSessionDetails).toHaveBeenCalledWith(
+        "session-live",
+        { title: "Sunday service", streamUrl: "https://youtube.com/live/abc" }
+      );
+      await waitFor(() => toasts.includes("Changes saved"));
+    });
+
+    it("changes the session this device has open directly", async () => {
+      const state = await createState();
+      memoryRecords(state);
+      const session = createMockSharedSession("session-live");
+      mockSessionsManager.createSession.mockResolvedValue(session);
+      await state.app.startBrandingLiveSession(BRANDING, {
+        title: "Sunday",
+        description: null,
+        streamUrl: null,
+        thumbnailUrl: null,
+      });
+
+      await state.app.updateBrandingLiveSession(
+        BRANDING,
+        "session-live",
+        CHANGES
+      );
+
+      expect(session.updateOptions).toHaveBeenCalledWith({
+        title: "Sunday service",
+        streamUrl: "https://youtube.com/live/abc",
+      });
+      expect(mockSessionsManager.updateSessionDetails).not.toHaveBeenCalled();
+    });
+
+    it("refuses to bring back a session that has ended", async () => {
+      const state = await createState();
+      const { items } = memoryRecords(state);
+      const session = await startElsewhere(state);
+      session.options.value = { ...session.options.value, endedAt: 1234 };
+      await waitFor(() => !items.has("studio-1/liveNow/brand-1/session-live"));
+
+      await expect(
+        state.app.updateBrandingLiveSession(BRANDING, "session-live", CHANGES)
+      ).rejects.toMatchObject({ code: "not_live" });
+
+      expect(items.get("studio-1/liveSession/brand-1/session-live")).toEqual(
+        expect.objectContaining({ status: "ended", title: "Sunday" })
+      );
+      expect(items.has("studio-1/liveNow/brand-1/session-live")).toBe(false);
+      expect(mockSessionsManager.updateSessionDetails).not.toHaveBeenCalled();
+    });
+
+    it("saves the changes, and says so, when the session itself can't be reached", async () => {
+      const state = await createState();
+      const toasts = recordShownToasts(state);
+      const { items } = memoryRecords(state);
+      await startElsewhere(state);
+      mockSessionsManager.updateSessionDetails.mockRejectedValue(
+        new Error("timed out")
+      );
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+      await state.app.updateBrandingLiveSession(
+        BRANDING,
+        "session-live",
+        CHANGES
+      );
+
+      expect(items.get("studio-1/liveNow/brand-1/session-live")).toEqual(
+        expect.objectContaining({ streamUrl: "https://youtube.com/live/abc" })
+      );
+      await waitFor(() => toasts.length > 0);
+      expect(toasts).toEqual([
+        "Changes saved, but people already in the session won't see them",
+      ]);
     });
   });
 

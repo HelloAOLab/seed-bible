@@ -12,6 +12,9 @@ import { parseRecordLocator } from "./SharedPagePath";
 /** The longest title a live session can have. */
 export const MAX_LIVE_SESSION_TITLE_LENGTH = 100;
 
+/** The longest description a live session can have. */
+export const MAX_LIVE_SESSION_DESCRIPTION_LENGTH = 500;
+
 /**
  * Members can see every live session in the branding's record; nobody else
  * needs to, so the entries aren't public.
@@ -40,6 +43,7 @@ const liveNowSchema = z.object({
   sessionId: z.string().min(1),
   customizationId: z.string().min(1),
   title: z.string(),
+  description: z.string().nullable().default(null),
   streamUrl: z.string().nullable(),
   thumbnailUrl: z.string().nullable(),
   startedAt: z.number(),
@@ -66,6 +70,7 @@ const liveSessionSchema = z.object({
   /** The shared session people join; null until it starts. */
   sessionId: z.string().min(1).nullable(),
   title: z.string(),
+  description: z.string().nullable().default(null),
   streamUrl: z.string().nullable(),
   thumbnailUrl: z.string().nullable(),
   createdAt: z.number(),
@@ -79,9 +84,10 @@ const liveSessionSchema = z.object({
 /** A shared session members prepared or started for a Custom Branding. */
 export type BrandingLiveSession = z.infer<typeof liveSessionSchema>;
 
-/** What a member fills in when setting a session up. */
+/** What a member fills in when setting a session up, or changes later. */
 export interface BrandingLiveSessionDetails {
   title: string;
+  description: string | null;
   streamUrl: string | null;
   thumbnailUrl: string | null;
 }
@@ -122,6 +128,16 @@ export interface BrandingLiveSessionsManager {
     customization: BrandingRef,
     entry: BrandingLiveSession
   ) => Promise<void>;
+  /**
+   * Saves what `apply` makes of the session as it's stored now, so a change
+   * made elsewhere in the meantime isn't lost. Nothing is saved when `apply`
+   * returns null or the session is gone, and the result is null then.
+   */
+  update: (
+    customization: BrandingRef,
+    id: string,
+    apply: (current: BrandingLiveSession) => BrandingLiveSession | null
+  ) => Promise<BrandingLiveSession | null>;
   /** Takes a session off the branding's list and its Today screen. */
   remove: (customization: BrandingRef, id: string) => Promise<void>;
   /**
@@ -202,6 +218,7 @@ export function createBrandingLiveSessionsManager(
               sessionId: entry.sessionId,
               customizationId: entry.customizationId,
               title: entry.title,
+              description: entry.description,
               streamUrl: entry.streamUrl,
               thumbnailUrl: entry.thumbnailUrl,
               startedAt: entry.startedAt ?? entry.updatedAt,
@@ -215,6 +232,35 @@ export function createBrandingLiveSessionsManager(
         "live_now_failed"
       );
     }
+  };
+
+  const update = async (
+    customization: BrandingRef,
+    id: string,
+    apply: (current: BrandingLiveSession) => BrandingLiveSession | null
+  ): Promise<BrandingLiveSession | null> => {
+    const result = await os.getData(
+      recordNameFor(customization),
+      liveSessionAddress(customization.id, id)
+    );
+    if (!result.success) {
+      if (result.errorCode === "data_not_found") {
+        return null;
+      }
+      throw new BrandingLiveSessionsError(
+        result.errorMessage ?? "Failed to read the live session",
+        result.errorCode ?? null
+      );
+    }
+    const parsed = liveSessionSchema.safeParse(result.data);
+    if (!parsed.success) {
+      return null;
+    }
+    const next = apply(parsed.data);
+    if (next) {
+      await save(customization, next);
+    }
+    return next;
   };
 
   const remove = async (
@@ -309,5 +355,13 @@ export function createBrandingLiveSessionsManager(
     return sessions;
   };
 
-  return { list, save, remove, uploadThumbnail, listLiveNow, watchLiveNow };
+  return {
+    list,
+    save,
+    update,
+    remove,
+    uploadThumbnail,
+    listLiveNow,
+    watchLiveNow,
+  };
 }

@@ -535,6 +535,61 @@ describe("SessionsManager", () => {
     expect(session.id).toBe("session-123");
   });
 
+  it("updateSessionDetails() changes a session's title and stream link for everyone in it, without joining", async () => {
+    mockOptionsMap.set("title", "Sunday");
+    mockOptionsMap.set("streamUrl", null);
+    mockOptionsMap.set("hostUserId", "host-1");
+    mockOptionsMap.set.mockClear();
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+
+    await manager.updateSessionDetails("session-live", {
+      title: "Sunday",
+      streamUrl: "https://youtube.com/live/abc",
+    });
+
+    expect(getSharedDocumentMock).toHaveBeenCalledWith(
+      null,
+      "session-live",
+      "session_data",
+      { timeoutMs: 10000 }
+    );
+    // Only what changed is written, and nothing else in the session.
+    expect(mockOptionsMap.set.mock.calls).toEqual([
+      ["streamUrl", "https://youtube.com/live/abc"],
+    ]);
+    expect(mockOptionsMap.get("hostUserId")).toBe("host-1");
+    expect(mockDocument.unsubscribe).toHaveBeenCalled();
+  });
+
+  it("updateSessionDetails() lets the session's document go even when the change fails", async () => {
+    mockDocument.transact.mockImplementationOnce(() => {
+      throw new Error("read only");
+    });
+    const manager = createSessionsManager(
+      os,
+      mockDataManager as any,
+      mockLoginManager as any,
+      mockHighlightsManager as any,
+      i18n,
+      discoverManager
+    );
+
+    await expect(
+      manager.updateSessionDetails("session-live", {
+        title: "Sunday",
+        streamUrl: null,
+      })
+    ).rejects.toThrow("read only");
+    expect(mockDocument.unsubscribe).toHaveBeenCalled();
+  });
+
   it("createSession() stores the default session options, with only the host allowed to navigate", async () => {
     const manager = createSessionsManager(
       os,

@@ -8,6 +8,7 @@ import {
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 import { createCustomizationEditorState } from "../testUtils/customizationEditorState";
+import { editingLiveSession } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationLiveView";
 
 vi.mock("@packages/seed-bible/seed-bible/i18n/I18nManager", async () => {
   const actual = await vi.importActual<
@@ -137,6 +138,34 @@ describe("CustomizationEditPane layout", () => {
       expect(state.customizationEditorSection.value).toBe("live");
       render(null, header);
       header.remove();
+    });
+
+    it("names the page for editing when it's opened on a running session", () => {
+      editingLiveSession.value = {
+        id: "session-live",
+        customizationId: BRANDING.id,
+        status: "live",
+        sessionId: "session-live",
+        title: "Sunday service",
+        description: null,
+        streamUrl: null,
+        thumbnailUrl: null,
+        createdAt: 1,
+        updatedAt: 1,
+        startedAt: 1,
+        startedBy: "user-1",
+        startedByName: null,
+        endedAt: null,
+      };
+      try {
+        renderEditor({ isMobile: false });
+        act(() => state.showCustomizationEditorSection("live-setup"));
+
+        expect(heading()).toBe("Edit session");
+        expect(container.textContent).toContain("Save changes");
+      } finally {
+        editingLiveSession.value = null;
+      }
     });
 
     it("keeps the theme list's entry current while a theme is open, with the preview beside it", () => {

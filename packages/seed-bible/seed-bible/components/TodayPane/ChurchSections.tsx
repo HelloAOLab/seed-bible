@@ -506,9 +506,16 @@ export function LiveNowSection(props: {
                   alt=""
                 />
               )}
-              <h3 className="sb-today-live-now-title" dir="auto">
-                {session.title}
-              </h3>
+              <div className="sb-today-live-now-text">
+                <h3 className="sb-today-live-now-title" dir="auto">
+                  {session.title}
+                </h3>
+                {session.description && (
+                  <p className="sb-today-live-now-description" dir="auto">
+                    {session.description}
+                  </p>
+                )}
+              </div>
               <div className="sb-today-live-now-actions">
                 <Button
                   variant="primary"

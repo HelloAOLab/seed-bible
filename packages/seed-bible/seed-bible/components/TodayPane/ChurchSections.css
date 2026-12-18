@@ -267,12 +267,25 @@
   object-fit: cover;
 }
 
-.sb-today-live-now-title {
+.sb-today-live-now-text {
+  display: flex;
   flex: 1 1 10rem;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-today-live-now-title {
   margin: 0;
   font-size: var(--sb-font-size-16);
   font-weight: 600;
-  overflow-wrap: anywhere;
+}
+
+.sb-today-live-now-description {
+  margin: 0;
+  font-size: var(--sb-font-size-14);
+  white-space: pre-line;
 }
 
 .sb-today-live-now-actions {

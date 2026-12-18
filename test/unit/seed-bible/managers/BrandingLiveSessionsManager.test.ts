@@ -20,6 +20,7 @@ function entry(
     status: "live",
     sessionId,
     title: "Sunday service",
+    description: "Reading through John together",
     streamUrl: "https://youtube.com/live/abc",
     thumbnailUrl: "https://files.example/sunday.jpg",
     createdAt: Date.now(),
@@ -54,6 +55,16 @@ function setup() {
       });
       return { success: true } as never;
     }
+  );
+  vi.spyOn(os, "getData").mockImplementation(
+    async (recordName, address) =>
+      (items.has(key(recordName, address))
+        ? { success: true, data: items.get(key(recordName, address))!.data }
+        : {
+            success: false,
+            errorCode: "data_not_found",
+            errorMessage: "",
+          }) as never
   );
   vi.spyOn(os, "eraseData").mockImplementation(async (recordName, address) => {
     const existed = items.delete(key(recordName, address));
@@ -112,6 +123,7 @@ describe("BrandingLiveSessionsManager", () => {
         sessionId: "session-a",
         customizationId: "brand-1",
         title: "Sunday service",
+        description: "Reading through John together",
         streamUrl: "https://youtube.com/live/abc",
         thumbnailUrl: "https://files.example/sunday.jpg",
         startedAt: expect.any(Number),
@@ -198,6 +210,63 @@ describe("BrandingLiveSessionsManager", () => {
           endedAt: 1234,
         }),
       },
+    ]);
+  });
+
+  it("changes a running session from what's stored now, on the Today screen too", async () => {
+    const { manager } = setup();
+    await manager.save(BRANDING, entry({ streamUrl: null }));
+    // Another member set a thumbnail after this device last read the list.
+    await manager.save(
+      BRANDING,
+      entry({ streamUrl: null, thumbnailUrl: "https://files.example/new.jpg" })
+    );
+
+    const saved = await manager.update(BRANDING, "session-a", (current) => ({
+      ...current,
+      streamUrl: "https://youtube.com/live/xyz",
+    }));
+
+    expect(saved).toMatchObject({
+      streamUrl: "https://youtube.com/live/xyz",
+      thumbnailUrl: "https://files.example/new.jpg",
+    });
+    expect(await manager.listLiveNow("studio-1.brand-1")).toEqual([
+      expect.objectContaining({
+        streamUrl: "https://youtube.com/live/xyz",
+        thumbnailUrl: "https://files.example/new.jpg",
+      }),
+    ]);
+  });
+
+  it("changes nothing for a session that's gone, or when told not to", async () => {
+    const { manager, items } = setup();
+    const apply = vi.fn(() => null);
+
+    await expect(manager.update(BRANDING, "missing", apply)).resolves.toBe(
+      null
+    );
+    expect(apply).not.toHaveBeenCalled();
+
+    await manager.save(BRANDING, entry());
+    const before = structuredClone([...items.entries()]);
+    await expect(manager.update(BRANDING, "session-a", apply)).resolves.toBe(
+      null
+    );
+    expect([...items.entries()]).toEqual(before);
+  });
+
+  it("reads a session saved before it had a description", async () => {
+    const { manager, items } = setup();
+    const { description: _description, ...older } = entry();
+    items.set("studio-1/liveSession/brand-1/session-a", {
+      data: older,
+      markers: ["private"],
+      recordName: "studio-1",
+    });
+
+    expect(await manager.list(BRANDING)).toEqual([
+      expect.objectContaining({ id: "session-a", description: null }),
     ]);
   });
 

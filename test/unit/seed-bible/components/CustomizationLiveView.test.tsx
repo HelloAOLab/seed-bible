@@ -4,13 +4,14 @@ import { signal } from "@preact/signals";
 import {
   CustomizationLiveSetupView,
   CustomizationLiveView,
-  editingLiveDraft,
+  editingLiveSession,
 } from "@packages/seed-bible/seed-bible/components/CustomizationEditPane/CustomizationLiveView";
 import {
   createCustomizationsManager,
   type SeedBibleCustomization,
 } from "@packages/seed-bible/seed-bible/managers/CustomizationsManager";
 import {
+  BrandingLiveSessionsError,
   createBrandingLiveSessionsManager,
   type BrandingLiveSession,
 } from "@packages/seed-bible/seed-bible/managers/BrandingLiveSessionsManager";
@@ -68,6 +69,7 @@ function makeSession(
     status: "live",
     sessionId,
     title: "Sunday service",
+    description: null,
     streamUrl: null,
     thumbnailUrl: null,
     createdAt: Date.now(),
@@ -114,7 +116,9 @@ async function renderLive(options: {
   sessions?: BrandingLiveSession[];
   listFails?: boolean;
   startFails?: boolean;
-  /** The draft the setup page was opened on. */
+  /** How saving a running session's changes fails, if it does. */
+  updateFails?: "not_live" | "error";
+  /** The draft or running session the setup page was opened on. */
   draft?: BrandingLiveSession;
 }) {
   const customization = options.customization ?? makeCustomization();
@@ -210,6 +214,15 @@ async function renderLive(options: {
     }
     return { id: "session-new" };
   });
+  const updateBrandingLiveSession = vi.fn(async () => {
+    if (options.updateFails === "not_live") {
+      throw new BrandingLiveSessionsError("over", "not_live");
+    }
+    if (options.updateFails === "error") {
+      throw new Error("offline");
+    }
+    return options.draft;
+  });
   const showCustomizationEditorSection = vi.fn();
   const state = {
     customizations,
@@ -223,11 +236,12 @@ async function renderLive(options: {
       toast,
       joinSharedSession,
       startBrandingLiveSession,
+      updateBrandingLiveSession,
       selectTab: vi.fn(),
     },
   } as unknown as SeedBibleState;
 
-  editingLiveDraft.value = options.draft ?? null;
+  editingLiveSession.value = options.draft ?? null;
 
   /** What the editor did with the last "leave for" request: closed or stayed. */
   let left: Promise<boolean> | null = null;
@@ -292,6 +306,7 @@ async function renderLive(options: {
     eraseData,
     joinSharedSession,
     startBrandingLiveSession,
+    updateBrandingLiveSession,
     showCustomizationEditorSection,
     leftEditor: () => left,
     buttonNamed,
@@ -315,7 +330,7 @@ describe("CustomizationLiveView", () => {
   afterEach(() => {
     cleanup?.();
     cleanup = undefined;
-    editingLiveDraft.value = null;
+    editingLiveSession.value = null;
     vi.restoreAllMocks();
   });
 
@@ -326,6 +341,7 @@ describe("CustomizationLiveView", () => {
         makeSession({
           sessionId: "session-live",
           title: "Sunday service",
+          description: "Reading through John together",
           streamUrl: "https://youtube.com/live/abc",
         }),
         makeSession({
@@ -346,6 +362,7 @@ describe("CustomizationLiveView", () => {
     const liveList = lists[0]!;
     const pastList = lists[1]!;
     expect(liveList.textContent).toContain("Sunday service");
+    expect(liveList.textContent).toContain("Reading through John together");
     expect(liveList.textContent).toContain("Bea");
     expect(liveList.querySelector("a")?.getAttribute("href")).toBe(
       "https://youtube.com/live/abc"
@@ -356,6 +373,21 @@ describe("CustomizationLiveView", () => {
     expect(
       view.container.querySelectorAll(".sb-cz-sessions-session")
     ).toHaveLength(2);
+  });
+
+  it("opens a running session's details to change them", async () => {
+    const running = makeSession({ sessionId: "session-live" });
+    const view = await renderLive({ view: "live", sessions: [running] });
+    cleanup = view.cleanup;
+
+    await act(async () => {
+      view.buttonNamed("Edit Sunday service")!.click();
+    });
+
+    expect(editingLiveSession.value).toEqual(running);
+    expect(view.showCustomizationEditorSection).toHaveBeenCalledWith(
+      "live-setup"
+    );
   });
 
   it("says no sessions are running when the branding has none", async () => {
@@ -445,7 +477,7 @@ describe("CustomizationLiveView", () => {
   it("opens a blank setup page for a new session", async () => {
     const view = await renderLive({ view: "live" });
     cleanup = view.cleanup;
-    editingLiveDraft.value = makeDraft();
+    editingLiveSession.value = makeDraft();
 
     await act(async () => {
       view.buttonNamed("New session")!.click();
@@ -453,7 +485,7 @@ describe("CustomizationLiveView", () => {
     expect(view.showCustomizationEditorSection).toHaveBeenCalledWith(
       "live-setup"
     );
-    expect(editingLiveDraft.value).toBeNull();
+    expect(editingLiveSession.value).toBeNull();
   });
 
   it("lists drafts apart, where they can't be joined but can be edited or started", async () => {
@@ -479,7 +511,7 @@ describe("CustomizationLiveView", () => {
     await act(async () => {
       view.buttonNamed("Edit Easter service")!.click();
     });
-    expect(editingLiveDraft.value).toEqual(draft);
+    expect(editingLiveSession.value).toEqual(draft);
     expect(view.showCustomizationEditorSection).toHaveBeenCalledWith(
       "live-setup"
     );
@@ -499,6 +531,7 @@ describe("CustomizationLiveView", () => {
       expect.objectContaining({ id: "brand-1" }),
       {
         title: "Easter service",
+        description: null,
         streamUrl: "https://youtube.com/live/e",
         thumbnailUrl: null,
       },
@@ -518,7 +551,7 @@ describe("CustomizationLiveSetupView", () => {
   afterEach(() => {
     cleanup?.();
     cleanup = undefined;
-    editingLiveDraft.value = null;
+    editingLiveSession.value = null;
     vi.restoreAllMocks();
   });
 
@@ -527,6 +560,7 @@ describe("CustomizationLiveSetupView", () => {
     cleanup = view.cleanup;
 
     await view.type("Title", "  Sunday service  ");
+    await view.type("Description", "Reading through John together\n");
     await view.type("Stream link", "youtube.com/live/abc");
     await view.submit();
 
@@ -535,6 +569,7 @@ describe("CustomizationLiveSetupView", () => {
       expect.objectContaining({ id: "brand-1" }),
       {
         title: "Sunday service",
+        description: "Reading through John together",
         streamUrl: "https://youtube.com/live/abc",
         thumbnailUrl: null,
       },
@@ -551,7 +586,12 @@ describe("CustomizationLiveSetupView", () => {
 
     expect(view.startBrandingLiveSession).toHaveBeenCalledWith(
       expect.anything(),
-      { title: "Bible study", streamUrl: null, thumbnailUrl: null },
+      {
+        title: "Bible study",
+        description: null,
+        streamUrl: null,
+        thumbnailUrl: null,
+      },
       undefined
     );
   });
@@ -678,10 +718,85 @@ describe("CustomizationLiveSetupView", () => {
 
     expect(view.startBrandingLiveSession).toHaveBeenCalledWith(
       expect.anything(),
-      { title: "Easter service", streamUrl: null, thumbnailUrl: null },
+      {
+        title: "Easter service",
+        description: null,
+        streamUrl: null,
+        thumbnailUrl: null,
+      },
       draft
     );
     expect(await view.leftEditor()).toBe(true);
-    expect(editingLiveDraft.value).toBeNull();
+    expect(editingLiveSession.value).toBeNull();
+  });
+
+  it("adds a stream link to a running session, and goes back to the list", async () => {
+    const running = makeSession({
+      sessionId: "session-live",
+      description: "Reading through John together",
+    });
+    const view = await renderLive({ view: "setup", draft: running });
+    cleanup = view.cleanup;
+    // A running session can't be kept as a draft or started again.
+    expect(view.buttonNamed("Save draft")).toBeUndefined();
+    expect(view.buttonNamed("Start session")).toBeUndefined();
+
+    await view.type("Stream link", "youtube.com/live/abc");
+    expect(view.buttonNamed("Save changes")?.type).toBe("submit");
+    await view.submit();
+
+    expect(view.updateBrandingLiveSession).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "brand-1" }),
+      "session-live",
+      {
+        title: "Sunday service",
+        description: "Reading through John together",
+        streamUrl: "https://youtube.com/live/abc",
+        thumbnailUrl: null,
+      }
+    );
+    expect(view.startBrandingLiveSession).not.toHaveBeenCalled();
+    expect(view.showCustomizationEditorSection).toHaveBeenCalledWith("live");
+    expect(editingLiveSession.value).toBeNull();
+  });
+
+  it("goes back to the list, and says why, when the session ended while being edited", async () => {
+    const running = makeSession({ sessionId: "session-live" });
+    const view = await renderLive({
+      view: "setup",
+      draft: running,
+      updateFails: "not_live",
+    });
+    cleanup = view.cleanup;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await view.submit();
+
+    expect(view.toast).toHaveBeenCalledWith(
+      "This session has ended, so its details can't be changed"
+    );
+    expect(view.showCustomizationEditorSection).toHaveBeenCalledWith("live");
+  });
+
+  it("keeps the changes on screen when they couldn't be saved", async () => {
+    const running = makeSession({ sessionId: "session-live" });
+    const view = await renderLive({
+      view: "setup",
+      draft: running,
+      updateFails: "error",
+    });
+    cleanup = view.cleanup;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await view.type("Stream link", "youtube.com/live/abc");
+    await view.submit();
+
+    expect(view.toast).toHaveBeenCalledWith(
+      "Couldn't save the changes. Please try again."
+    );
+    expect(view.showCustomizationEditorSection).not.toHaveBeenCalled();
+    expect(
+      view.container.querySelector<HTMLInputElement>('input[type="url"]')!.value
+    ).toBe("youtube.com/live/abc");
   });
 });

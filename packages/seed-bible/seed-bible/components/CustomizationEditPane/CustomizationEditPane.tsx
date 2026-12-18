@@ -20,6 +20,7 @@ import {
 import {
   CustomizationLiveSetupView,
   CustomizationLiveView,
+  editingLiveSession,
   type LeaveEditorFor,
 } from "./CustomizationLiveView";
 import {
@@ -412,9 +413,13 @@ function sectionLabel(
     case "live":
       return t("customization-live", { defaultValue: "Live" });
     case "live-setup":
-      return t("customization-live-setup", {
-        defaultValue: "Set up a session",
-      });
+      return editingLiveSession.value?.status === "live"
+        ? t("customization-live-edit-running", {
+            defaultValue: "Edit session",
+          })
+        : t("customization-live-setup", {
+            defaultValue: "Set up a session",
+          });
     case "analytics":
       return t("customization-analytics", { defaultValue: "Analytics" });
   }
