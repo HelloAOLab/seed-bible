@@ -341,6 +341,9 @@ describe("ShowcasePage", () => {
     expect(card.querySelector("img")?.getAttribute("src")).toBe(
       "https://cdn.test/john.jpg"
     );
+    // The visitor keeps the showcase open while they look at the playlist.
+    expect(card.getAttribute("target")).toBe("_blank");
+    expect(card.textContent).toContain("(opens in a new tab)");
   });
 
   it("leaves the series out when its playlist can't be opened", async () => {

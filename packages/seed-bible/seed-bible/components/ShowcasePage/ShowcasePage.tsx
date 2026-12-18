@@ -1,4 +1,5 @@
 import "./ShowcasePage.css";
+import "../visuallyHidden.inline.css";
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useAppConfig } from "../../app/appConfig";
@@ -353,6 +354,8 @@ function ShowcaseTogether({
               title: playlist.title,
               customizationLocator: locator,
             })}
+            target="_blank"
+            rel="noopener"
           >
             {playlist.heroImageUrl ? (
               <img
@@ -389,6 +392,11 @@ function ShowcaseTogether({
                 <MaterialIcon className="rtl-mirror" aria-hidden="true">
                   arrow_forward
                 </MaterialIcon>
+                <span className="sb-visually-hidden">
+                  {t("opens-in-new-tab", {
+                    defaultValue: "(opens in a new tab)",
+                  })}
+                </span>
               </span>
             </span>
           </a>
