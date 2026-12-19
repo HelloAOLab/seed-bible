@@ -131,11 +131,17 @@ function useBulbCount(): number {
 }
 
 /**
- * What the reader is reading: the chapter text, or the Today screen's column.
- * Snow falls only in the gutters beside these, so it never drifts over words.
+ * The chapter text. Snow falls only in the gutters beside it, so it never
+ * drifts over the words being read.
  */
-const TEXT_COLUMN_SELECTOR =
-  ".sb-chapter-content, .sb-today-content, .sb-today-welcome-screen";
+const TEXT_COLUMN_SELECTOR = ".sb-chapter-content";
+
+/**
+ * The Today screen. It isn't a page of scripture to read through, so snow
+ * falls across all of it, phones included, where a chapter's gutters are too
+ * narrow for any.
+ */
+const TODAY_SCREEN_SELECTOR = ".sb-today-pane";
 
 /**
  * The narrowest gutter, in CSS pixels, that gets snow; anything thinner would
@@ -161,6 +167,8 @@ interface Gutters {
   areaRight: number;
   start: number;
   end: number;
+  /** Snow across the whole area, not just its gutters. */
+  everywhere: boolean;
 }
 
 /**
@@ -168,6 +176,16 @@ interface Gutters {
  * column (side-by-side panes included). Null when no text column is on
  * screen.
  */
+function isOnScreen(rect: DOMRect, left: number, right: number): boolean {
+  return (
+    rect.width > 0 &&
+    rect.bottom > 0 &&
+    rect.top < window.innerHeight &&
+    rect.right > left &&
+    rect.left < right
+  );
+}
+
 function measureGutters(): Gutters | null {
   const width = window.innerWidth;
   const area = document
@@ -176,19 +194,28 @@ function measureGutters(): Gutters | null {
   const areaLeft = Math.max(0, area?.width ? area.left : 0);
   const areaRight = Math.min(width, area?.width ? area.right : width);
 
+  // The Today screen covers the chapter under it, which stays in the page
+  // (and so would otherwise be measured) while Today is open.
+  const today = document
+    .querySelector(TODAY_SCREEN_SELECTOR)
+    ?.getBoundingClientRect();
+  if (today && isOnScreen(today, areaLeft, areaRight)) {
+    return {
+      areaLeft: Math.round(Math.max(areaLeft, today.left)),
+      areaRight: Math.round(Math.min(areaRight, today.right)),
+      start: 0,
+      end: 0,
+      everywhere: true,
+    };
+  }
+
   let left = Infinity;
   let right = -Infinity;
   for (const element of document.querySelectorAll(TEXT_COLUMN_SELECTOR)) {
     const rect = element.getBoundingClientRect();
     // Off-screen columns (a neighbouring chapter waiting beside the one in
     // view, a pane slid away) don't count.
-    if (
-      rect.width === 0 ||
-      rect.bottom <= 0 ||
-      rect.top >= window.innerHeight ||
-      rect.right <= areaLeft ||
-      rect.left >= areaRight
-    ) {
+    if (!isOnScreen(rect, areaLeft, areaRight)) {
       continue;
     }
     const style = getComputedStyle(element);
@@ -203,6 +230,7 @@ function measureGutters(): Gutters | null {
     areaRight: Math.round(areaRight),
     start: Math.round(Math.max(0, left - areaLeft)),
     end: Math.round(Math.max(0, areaRight - right)),
+    everywhere: false,
   };
 }
 
@@ -214,7 +242,8 @@ function sameGutters(a: Gutters | null, b: Gutters | null): boolean {
       a.areaLeft === b.areaLeft &&
       a.areaRight === b.areaRight &&
       a.start === b.start &&
-      a.end === b.end)
+      a.end === b.end &&
+      a.everywhere === b.everywhere)
   );
 }
 
@@ -249,11 +278,13 @@ function ChristmasScene() {
     <div className="sb-christmas-decorations" aria-hidden="true">
       <div
         className={`sb-xmas-snowfall${
-          gutters && gutters.start < MIN_SNOWY_GUTTER_PX
+          gutters?.everywhere ? " sb-xmas-snowfall-everywhere" : ""
+        }${
+          gutters && !gutters.everywhere && gutters.start < MIN_SNOWY_GUTTER_PX
             ? " sb-xmas-snowfall-no-start"
             : ""
         }${
-          gutters && gutters.end < MIN_SNOWY_GUTTER_PX
+          gutters && !gutters.everywhere && gutters.end < MIN_SNOWY_GUTTER_PX
             ? " sb-xmas-snowfall-no-end"
             : ""
         }`}
@@ -262,8 +293,12 @@ function ChristmasScene() {
             ? {
                 left: `${gutters.areaLeft}px`,
                 width: `${gutters.areaRight - gutters.areaLeft}px`,
-                "--sb-xmas-gutter-start": `${gutters.start}px`,
-                "--sb-xmas-gutter-end": `${gutters.end}px`,
+                ...(gutters.everywhere
+                  ? {}
+                  : {
+                      "--sb-xmas-gutter-start": `${gutters.start}px`,
+                      "--sb-xmas-gutter-end": `${gutters.end}px`,
+                    }),
               }
             : undefined
         }

@@ -178,4 +178,37 @@ describe("ChristmasDecorations", () => {
       column.remove();
     }
   });
+
+  it("lets snow fall across the whole Today screen, even over a full-width chapter under it", () => {
+    window.innerWidth = 400;
+    // A phone: the chapter left open under Today fills the width, which would
+    // leave no gutter for snow.
+    const column = document.createElement("div");
+    column.className = "sb-chapter-content";
+    column.getBoundingClientRect = () =>
+      ({ left: 0, right: 400, top: 0, bottom: 800, width: 400 }) as DOMRect;
+    const today = document.createElement("div");
+    today.className = "sb-today-pane";
+    today.getBoundingClientRect = () =>
+      ({ left: 0, right: 400, top: 0, bottom: 800, width: 400 }) as DOMRect;
+    document.body.append(column, today);
+    try {
+      act(() => theme.setTheme("christmas"));
+
+      const snowfall = container.querySelector(".sb-xmas-snowfall");
+      expect(snowfall?.classList.contains("sb-xmas-snowfall-everywhere")).toBe(
+        true
+      );
+      expect(snowfall?.classList.contains("sb-xmas-snowfall-no-start")).toBe(
+        false
+      );
+      expect(snowfall?.classList.contains("sb-xmas-snowfall-no-end")).toBe(
+        false
+      );
+      expect(snowfall?.getAttribute("style")).toContain("width: 400px");
+    } finally {
+      column.remove();
+      today.remove();
+    }
+  });
 });
