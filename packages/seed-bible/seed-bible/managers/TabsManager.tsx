@@ -754,15 +754,16 @@ export function createTabs(
       // infer from the language change alone.
       void i18nManager.changeLanguage(requestedLanguage);
     }
-    // A playlist's page or playing path names no chapter, so reading one here
-    // would send the reader to the default Genesis 1. While playing, the
-    // playlist moves the reader to the step itself; racing it with this aborts
-    // that load and strands the reader on Genesis 1.
+    // A page of its own (Today, About, a shared playlist or plan) or a
+    // playlist's playing path names no chapter, so reading one here would send
+    // the reader underneath to the default Genesis 1, where leaving the page
+    // would then land. While playing, the playlist moves the reader to the
+    // step itself; racing it with this aborts that load and strands the reader
+    // on Genesis 1.
+    const { pathname } = navigation.currentUrl.value;
     if (
-      parsePlaylistPagePath(
-        navigation.currentUrl.value.pathname,
-        navigation.basePath
-      )
+      isNonReadingPagePath(pathname, navigation.basePath) ||
+      parsePlaylistPagePath(pathname, navigation.basePath)
     ) {
       return;
     }

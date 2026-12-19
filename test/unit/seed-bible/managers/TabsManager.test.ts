@@ -1890,6 +1890,26 @@ describe("createTabs", () => {
     expect(window.location.pathname).toBe("/en/NIV/matthew/1");
   });
 
+  it("returns to the passage the reader was on after opening and closing the Today page", async () => {
+    window.history.replaceState(null, "", "/en/AAB/exodus/2");
+    setWebResponses(createExampleManagerResponseMap());
+    const { tabs: manager, navigation } = createTabsManager();
+    await waitForTabsToLoad(manager.tabs.value);
+
+    const readingState = manager.tabs.value[0]!.readingState;
+    expect(readingState.bookId.value).toBe("EXO");
+
+    navigation.updatePathAndQueryParams("/en/today", {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitForInitialLoad(readingState);
+
+    manager.leaveStaticPage({ push: true });
+
+    expect(window.location.pathname).toBe("/en/AAB/exodus/2");
+    expect(readingState.bookId.value).toBe("EXO");
+    expect(readingState.chapterNumber.value).toBe(2);
+  });
+
   it("does not stamp a closed tab's scroll offset onto the entry that outlives it", async () => {
     setWebResponses(createExampleManagerResponseMap());
     const { tabs: manager } = createTabsManager();
