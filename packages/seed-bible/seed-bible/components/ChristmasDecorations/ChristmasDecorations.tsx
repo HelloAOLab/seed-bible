@@ -48,12 +48,18 @@ interface Flake {
   opacity: number;
   /** Staggered fade delay so middle flakes dissolve in and out organically instead of all at once. */
   fadeDelay: number;
+  /** Soft background flake that stays lightly visible on mobile/narrow readers when there are no gutters. */
+  ambient: boolean;
   crystal: boolean;
 }
 
 const FLAKES: Flake[] = (() => {
   const random = seededRandom(2512);
-  const makeFlake = (side: Flake["side"], index: number): Flake => {
+  const makeFlake = (
+    side: Flake["side"],
+    index: number,
+    ambient = false
+  ): Flake => {
     const fall = between(random, 11, 22);
     // Every sixth flake is a six-pointed crystal; the rest are soft dots.
     const crystal = index % 6 === 5;
@@ -68,8 +74,9 @@ const FLAKES: Flake[] = (() => {
       delay: -between(random, 0, fall),
       sway: between(random, 3, 6.5),
       drift: between(random, 0.4, 1.4),
-      opacity: between(random, 0.55, 0.95),
+      opacity: between(random, 0.19, 0.33),
       fadeDelay: between(random, 0, 0.45),
+      ambient: ambient && !crystal,
       crystal,
     };
   };
@@ -78,7 +85,7 @@ const FLAKES: Flake[] = (() => {
       makeFlake(index % 2 === 0 ? "start" : "end", index)
     ),
     ...Array.from({ length: MIDDLE_FLAKE_COUNT }, (_, index) =>
-      makeFlake("middle", GUTTER_FLAKE_COUNT + index)
+      makeFlake("middle", GUTTER_FLAKE_COUNT + index, index % 2 === 0)
     ),
   ];
 })();
@@ -370,7 +377,9 @@ function ChristmasScene() {
         {FLAKES.map((flake, index) => (
           <span
             key={index}
-            className={`sb-xmas-flake sb-xmas-flake-${flake.side}`}
+            className={`sb-xmas-flake sb-xmas-flake-${flake.side}${
+              flake.ambient ? " sb-xmas-flake-ambient" : ""
+            }`}
             style={{
               "--sb-xmas-flake-across": flake.across.toFixed(3),
               "--sb-xmas-flake-fall": `${flake.fall.toFixed(2)}s`,

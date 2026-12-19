@@ -109,6 +109,17 @@
   visibility: visible;
 }
 
+/* On phones and narrow windows where neither margin has room for gutter snow,
+   keep a light scattering of soft ambient flakes drifting gently behind the
+   reader so it still feels alive without competing with the Bible text. */
+.sb-xmas-snowfall-no-start.sb-xmas-snowfall-no-end:not(
+    .sb-xmas-snowfall-everywhere
+  )
+  .sb-xmas-flake-ambient {
+  opacity: 1;
+  visibility: visible;
+}
+
 /* A gutter too narrow for snow (see `MIN_SNOWY_GUTTER_PX`) fades its flakes
    out and then hides them so the browser stops painting them. */
 .sb-xmas-snowfall-no-start .sb-xmas-flake-start,
@@ -138,6 +149,15 @@
     transition:
       opacity 0.55s ease calc(var(--sb-xmas-flake-fade-delay) * 0.45),
       visibility 0s linear calc(0.55s + var(--sb-xmas-flake-fade-delay) * 0.45);
+  }
+
+  .sb-xmas-snowfall-ready.sb-xmas-snowfall-no-start.sb-xmas-snowfall-no-end:not(
+      .sb-xmas-snowfall-everywhere
+    )
+    .sb-xmas-flake-ambient {
+    transition:
+      opacity 0.65s ease calc(var(--sb-xmas-flake-fade-delay) * 0.45),
+      visibility 0s linear 0s;
   }
 
   .sb-xmas-snowfall-ready.sb-xmas-snowfall-everywhere .sb-xmas-flake-middle {

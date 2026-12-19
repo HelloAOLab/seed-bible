@@ -156,6 +156,16 @@ describe("ChristmasDecorations", () => {
       expect(
         container.querySelectorAll(".sb-xmas-flake-middle").length
       ).toBeGreaterThan(0);
+      const ambient = container.querySelectorAll(".sb-xmas-flake-ambient");
+      expect(ambient.length).toBeGreaterThan(0);
+      expect(ambient.length).toBeLessThan(
+        container.querySelectorAll(".sb-xmas-flake-middle").length
+      );
+      expect(
+        container.querySelectorAll(
+          ".sb-xmas-flake-ambient .sb-xmas-flake-crystal"
+        )
+      ).toHaveLength(0);
     } finally {
       area.remove();
     }
