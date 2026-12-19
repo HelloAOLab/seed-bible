@@ -25,6 +25,7 @@ import { VIEWING_AREA_HOSTS_ONLY_MIN_USERS } from "../../managers/SessionsManage
 import {
   DARK_THEME,
   LIGHT_THEME,
+  CHRISTMAS_THEME,
   SYSTEM_THEME_ID,
 } from "../../managers/ThemeManager";
 import {
@@ -243,7 +244,11 @@ function ThemesGallerySection(props: { state: SeedBibleState }) {
               onClick={() => setTheme(theme.id)}
             >
               <div
-                className="sb-theme-ready-preview"
+                className={`sb-theme-ready-preview${
+                  theme.id === CHRISTMAS_THEME.id
+                    ? " sb-theme-ready-preview-christmas"
+                    : ""
+                }`}
                 style={{
                   background: vars.readerBackground ?? vars.background,
                 }}

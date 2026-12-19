@@ -1,0 +1,351 @@
+/* Everything here ignores the pointer: the lights and snow sit over the app
+   but every tap and click goes through to what is underneath. */
+.sb-christmas-decorations {
+  --sb-xmas-safe-top: env(safe-area-inset-top, 0px);
+  /* The box the sagging wire is drawn in; bulbs hang from its lowest points. */
+  --sb-xmas-wire-depth: 0.75rem;
+  --sb-xmas-strand-depth: 1.35rem;
+
+  position: fixed;
+  inset: 0;
+  z-index: var(--sb-layer-decoration);
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+
+/* ---- Falling snow ------------------------------------------------------ */
+
+.sb-xmas-snowfall {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* The outer span falls; the inner one sways, so the two motions combine
+   without fighting over one `transform`. Both animate `transform` only, which
+   the browser hands to the GPU, so scrolling stays smooth. */
+.sb-xmas-flake {
+  position: absolute;
+  top: 0;
+  /* Kept this far from the text, so a flake's sway never reaches the words. */
+  --sb-xmas-flake-clearance: 1.75rem;
+  will-change: transform;
+  animation: sb-xmas-fall var(--sb-xmas-flake-fall) linear
+    var(--sb-xmas-flake-delay) infinite;
+}
+
+.sb-xmas-flake-inner {
+  display: block;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- a round flake, not a pill corner */
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #fff 0 38%,
+    rgba(255, 255, 255, 0.6) 55%,
+    rgba(255, 255, 255, 0) 72%
+  );
+  animation: sb-xmas-sway var(--sb-xmas-flake-sway) ease-in-out infinite
+    alternate;
+}
+
+.sb-xmas-flake-crystal {
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-12 -12 24 24' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round'%3E%3Cg id='a'%3E%3Cpath d='M0-10V10M0-6.5l-3-3M0-6.5l3-3M0 6.5l-3 3M0 6.5l3 3'/%3E%3C/g%3E%3Cuse href='%23a' transform='rotate(60)'/%3E%3Cuse href='%23a' transform='rotate(120)'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  animation-name: sb-xmas-sway-spin;
+}
+
+/* Flakes fall only in the gutters beside the text. The component sizes the
+   snowfall to the reading area (so none falls over the sidebar) and measures
+   each gutter's width into `--sb-xmas-gutter-start`/`-end` (a quarter of the
+   area each side when no text is on screen). A gutter too narrow for the
+   clearance puts its flakes outside the area, which clips them, so text that
+   fills the width (a phone's) gets no snow over it. */
+.sb-xmas-flake-start {
+  left: calc(
+    (
+        var(--sb-xmas-gutter-start, 25%) - var(--sb-xmas-flake-clearance) -
+          0.5rem
+      ) *
+      var(--sb-xmas-flake-across)
+  );
+}
+
+.sb-xmas-flake-end {
+  left: calc(
+    100% - 0.5rem -
+      (
+        var(--sb-xmas-gutter-end, 25%) - var(--sb-xmas-flake-clearance) - 0.5rem
+      ) *
+      var(--sb-xmas-flake-across)
+  );
+}
+
+/* On the Today screen snow falls across the whole width: each side's
+   "gutter" becomes half the area, plus the clearance the rules above take
+   off, so start flakes spread over the left half and end flakes the right. */
+.sb-xmas-snowfall-everywhere {
+  --sb-xmas-gutter-start: calc(50% + var(--sb-xmas-flake-clearance) + 0.5rem);
+  --sb-xmas-gutter-end: calc(50% + var(--sb-xmas-flake-clearance) + 0.5rem);
+}
+
+/* A gutter too narrow for snow (see `MIN_SNOWY_GUTTER_PX`) gets none. */
+.sb-xmas-snowfall-no-start .sb-xmas-flake-start,
+.sb-xmas-snowfall-no-end .sb-xmas-flake-end {
+  display: none;
+}
+
+@keyframes sb-xmas-fall {
+  from {
+    transform: translate3d(0, -2rem, 0);
+  }
+  to {
+    transform: translate3d(0, calc(100dvh + 2rem), 0);
+  }
+}
+
+@keyframes sb-xmas-sway {
+  from {
+    transform: translate3d(calc(var(--sb-xmas-flake-drift) * -1), 0, 0);
+  }
+  to {
+    transform: translate3d(var(--sb-xmas-flake-drift), 0, 0);
+  }
+}
+
+@keyframes sb-xmas-sway-spin {
+  from {
+    transform: translate3d(calc(var(--sb-xmas-flake-drift) * -1), 0, 0)
+      rotate(-30deg);
+  }
+  to {
+    transform: translate3d(var(--sb-xmas-flake-drift), 0, 0) rotate(30deg);
+  }
+}
+
+/* A phone gets a lighter snowfall: fewer flakes to move while scrolling. */
+@media (max-width: 600px) {
+  .sb-xmas-flake:nth-child(n + 21) {
+    display: none;
+  }
+}
+
+/* ---- String of lights -------------------------------------------------- */
+
+/* One string across the top of the screen, kept clear of a phone's notch
+   and status bar, with its bulbs hanging down. */
+.sb-xmas-strand {
+  position: absolute;
+  top: var(--sb-xmas-safe-top);
+  left: 0;
+  width: 100%;
+  height: var(--sb-xmas-strand-depth);
+}
+
+.sb-xmas-wire {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: var(--sb-xmas-wire-depth);
+  overflow: visible;
+}
+
+.sb-xmas-wire path {
+  fill: none;
+  stroke: #4a6b50;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+
+.sb-xmas-bulb {
+  position: absolute;
+  /* The wire's lowest point sits a little past halfway down its box. */
+  top: calc(var(--sb-xmas-wire-depth) * 0.52);
+  width: 0.5rem;
+  height: 0.78rem;
+  margin-left: -0.25rem;
+  transform-origin: 50% 0;
+  transform: rotate(var(--sb-xmas-bulb-tilt));
+}
+
+/* The socket that clips the bulb onto the wire. */
+.sb-xmas-bulb::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 0.3rem;
+  height: 0.22rem;
+  margin-left: -0.15rem;
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- a tiny socket, far below the corner scale */
+  border-radius: 1px 1px 2px 2px;
+  background: #23352a;
+}
+
+/* The glass. Only its opacity twinkles, which the browser can animate
+   without repainting the glow. */
+.sb-xmas-bulb::after {
+  content: "";
+  position: absolute;
+  top: 0.18rem;
+  left: 0;
+  width: 100%;
+  height: calc(100% - 0.18rem);
+  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  background: radial-gradient(
+    circle at 35% 30%,
+    #fff 0 10%,
+    var(--sb-xmas-bulb-color) 45%
+  );
+  box-shadow: 0 0 0.5rem 0.12rem var(--sb-xmas-bulb-color);
+  animation: sb-xmas-twinkle var(--sb-xmas-twinkle-speed) ease-in-out
+    var(--sb-xmas-twinkle-delay) infinite alternate;
+}
+
+@keyframes sb-xmas-twinkle {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.3;
+  }
+}
+
+/* "Reduce motion": the snow freezes where it is, like a still snowy scene,
+   and every bulb stays fully lit. */
+@media (prefers-reduced-motion: reduce) {
+  .sb-xmas-flake,
+  .sb-xmas-flake-inner {
+    animation-play-state: paused;
+  }
+
+  .sb-xmas-bulb::after {
+    animation: none;
+  }
+}
+
+/* ---- Snow resting on surfaces ------------------------------------------ */
+
+/* Each cap is a thick, lumpy mound of snow over an icy blue underside, a
+   little wider than the surface so its rounded ends overhang, with icicles
+   hanging below. The mound (`::before`) repeats a two-lump tile so it stays
+   lumpy at any width, and its rounded corners shape the ends; the icicles
+   (`::after`) repeat at a fixed size too. A surface tunes its cap with:
+     --sb-snow-cap-top      where the mound starts, relative to the top edge
+     --sb-snow-cap-inset    how far each end sits in (negative overhangs)
+     --sb-snow-mound        the mound's height
+     --sb-snow-icicles      the icicles' height (0px for none) */
+body.sb-christmas
+  :is(
+    .sb-reader-toolbar-mobile-layout,
+    .sb-today-resume-card,
+    .sb-today-verse-of-the-day-card
+  ) {
+  --sb-snow-cap-top: -0.75rem;
+  --sb-snow-cap-inset: -0.3rem;
+  --sb-snow-mound: 1.4rem;
+  --sb-snow-icicles: 1rem;
+
+  position: relative;
+}
+
+body.sb-christmas
+  :is(
+    .sb-reader-toolbar,
+    .sb-today-resume-card,
+    .sb-today-verse-of-the-day-card
+  )::before,
+body.sb-christmas
+  :is(
+    .sb-reader-toolbar,
+    .sb-today-resume-card,
+    .sb-today-verse-of-the-day-card
+  )::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px rgba(4, 24, 14, 0.35));
+}
+
+body.sb-christmas
+  :is(
+    .sb-reader-toolbar,
+    .sb-today-resume-card,
+    .sb-today-verse-of-the-day-card
+  )::before {
+  z-index: 2;
+  top: var(--sb-snow-cap-top);
+  inset-inline: var(--sb-snow-cap-inset);
+  height: var(--sb-snow-mound);
+  /* stylelint-disable-next-line seed-bible/use-design-tokens -- rounds the mound's ends to half its height, not a corner-scale step */
+  border-radius: calc(var(--sb-snow-mound) / 2);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 30' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='i' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23cdeefe'/%3E%3Cstop offset='1' stop-color='%2386c6ea'/%3E%3C/linearGradient%3E%3ClinearGradient id='s' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23fff'/%3E%3Cstop offset='.7' stop-color='%23f5fbff'/%3E%3Cstop offset='1' stop-color='%23ddf0fb'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url%28%23i%29' d='M0 12C20 8 60 8 80 12V26C72 30 64 24 56 27C48 30 40 24 32 27C24 30 16 24 8 27C4 29 2 27 0 26Z'/%3E%3Cpath fill='url%28%23s%29' d='M0 6C10 0 25 0 40 5C55 0 70 0 80 6V20C70 24 60 18 50 21C40 24 30 18 20 21C10 24 5 19 0 20Z'/%3E%3Cpath fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' d='M5 5C14 1 26 1 35 5M45 5C54 1 66 1 75 5'/%3E%3C/svg%3E")
+    left center / calc(var(--sb-snow-mound) * 2.67) 100% repeat-x;
+}
+
+/* The icicles start under the mound's lower edge and stop short of its
+   rounded ends, where nothing would hold them. */
+body.sb-christmas
+  :is(
+    .sb-reader-toolbar,
+    .sb-today-resume-card,
+    .sb-today-verse-of-the-day-card
+  )::after {
+  top: calc(var(--sb-snow-cap-top) + var(--sb-snow-mound) * 0.72);
+  inset-inline: calc(var(--sb-snow-mound) * 0.4);
+  height: var(--sb-snow-icicles);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 90 24'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23e8f7ff'/%3E%3Cstop offset='1' stop-color='%2394d0f0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url%28%23g%29' d='M0 0Q3.33333 7.2 5 12Q6.66667 7.2 10 0ZM10.5 0Q14.1667 13.8 16 23Q17.8333 13.8 21.5 0ZM24 0Q26.6667 4.8 28 8Q29.3333 4.8 32 0ZM35 0Q38.3333 10.2 40 17Q41.6667 10.2 45 0ZM50 0Q52.6667 6 54 10Q55.3333 6 58 0ZM61.5 0Q65.1667 12 67 20Q68.8333 12 72.5 0ZM76.5 0Q78.8333 4.2 80 7Q81.1667 4.2 83.5 0Z'/%3E%3Cpath fill='none' stroke='%23fff' stroke-width='1' stroke-linecap='round' opacity='.85' d='M3.33333 1L4.7 7.2M14.1667 1L15.7 13.8M26.6667 1L27.7 4.8M38.3333 1L39.7 10.2M52.6667 1L53.7 6M65.1667 1L66.7 12M78.8333 1L79.7 4.2'/%3E%3C/svg%3E")
+    left top / calc(var(--sb-snow-icicles) * 3.75) 100% repeat-x;
+}
+
+/* The floating reader toolbar's buttons fill it edge to edge, so its cap
+   sits mostly above it with short icicles. Its top corners turn square under
+   the snow, so the cap rests on a flat top that runs the full width, with
+   icicles all the way out to both ends. */
+body.sb-christmas .sb-reader-toolbar {
+  --sb-snow-cap-top: -0.95rem;
+  --sb-snow-cap-inset: -0.3rem;
+  --sb-snow-mound: 1.25rem;
+  --sb-snow-icicles: 0.7rem;
+
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+body.sb-christmas .sb-reader-toolbar::after {
+  inset-inline: 0;
+}
+
+/* A phone's tab bar has the chapter buttons floating just above it, so its
+   cap sits low, mostly inside the bar's own top padding. */
+body.sb-christmas .sb-reader-toolbar-mobile-layout {
+  --sb-snow-cap-top: -0.5rem;
+  --sb-snow-cap-inset: -0.2rem;
+  --sb-snow-mound: 1.05rem;
+  --sb-snow-icicles: 0.8rem;
+}
+
+/* ---- A Santa hat on the reader's own profile picture ------------------ */
+
+/* Drawn on a grid where the picture under it is the circle at (50, 50) with
+   radius 50, and the box below maps that grid onto the picture, so the hat
+   scales with every avatar (the sidebar's, the phone's "You" tab, the Profile
+   screen's). The brim is an arc around that same circle, so it hugs the head
+   evenly on both sides, and the floppy tip hangs down the left with its
+   pompom resting against the side of the face. */
+body.sb-christmas .sb-self-avatar::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: -38%;
+  left: -26%;
+  width: 132%;
+  height: 108%;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-26 -38 132 108'%3E%3Cdefs%3E%3ClinearGradient id='w' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23dfe9f2'/%3E%3C/linearGradient%3E%3CradialGradient id='p' cx='.38' cy='.34' r='.7'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.7' stop-color='%23f1f5f9'/%3E%3Cstop offset='1' stop-color='%23cfdbe6'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cpath fill='%23d42a3a' d='M6.8 23A51 51 0 0 1 93.2 23C95-6 78-30 50-31C26-32 10-18 6.8 23Z'/%3E%3Cpath fill='url%28%23w%29' d='M-2.6 25.5A58 58 0 0 1 102.6 25.5A7 7 0 0 1 89.9 31.4A44 44 0 0 0 10.1 31.4A7 7 0 0 1-2.6 25.5Z'/%3E%3Cpath fill='%23d42a3a' d='M76-20C56-42 8-36-6-12C-15 3-13 26-6 44C-2 46 2 44 4 41C3 26 7 8 18-6C28-18 42-22 54-20C62-20 70-18 76-20Z'/%3E%3Ccircle cx='-1' cy='48' r='10.5' fill='url%28%23p%29'/%3E%3C/svg%3E")
+    center / 100% 100% no-repeat;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+  pointer-events: none;
+}
