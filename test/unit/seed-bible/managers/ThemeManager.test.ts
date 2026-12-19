@@ -746,6 +746,39 @@ describe("system theme", () => {
 
     expect(theme.basePresetTheme.value.id).toBe("light");
   });
+
+  it("falls back to system instead of light when a signed-in user's saved theme is no longer offered", () => {
+    const emitChange = stubColorScheme(true);
+    const login = makeFakeLogin({
+      name: "Test",
+      config: { themeId: "christmas" },
+    } as UserProfile);
+    const theme = createThemeManager(makeSettings(login), [
+      LIGHT_THEME,
+      DARK_THEME,
+    ]);
+    theme.hydrateSystemColorScheme();
+
+    expect(theme.selectedThemeId.value).toBe("system");
+    expect(theme.currentTheme.value).toBe(DARK_THEME);
+
+    emitChange(false);
+    expect(theme.currentTheme.value).toBe(LIGHT_THEME);
+  });
+
+  it("falls back to system instead of light when an anonymous visitor's saved theme is no longer offered", () => {
+    stubColorScheme(true);
+    const login = makeFakeLogin(null);
+    login.localConfig.value = { themeId: "christmas" };
+    const theme = createThemeManager(makeSettings(login), [
+      LIGHT_THEME,
+      DARK_THEME,
+    ]);
+    theme.hydrateSystemColorScheme();
+
+    expect(theme.selectedThemeId.value).toBe("system");
+    expect(theme.currentTheme.value).toBe(DARK_THEME);
+  });
 });
 
 describe("CHRISTMAS_THEME", () => {

@@ -1477,7 +1477,18 @@ export function createTheme(
   const prefersDarkScheme = signal(false);
   const hydrateSystemColorScheme = watchSystemColorScheme(prefersDarkScheme);
 
-  const selectedThemeId = computed(() => settings.settings.value.themeId);
+  const selectedThemeId = computed(() => {
+    const id = settings.settings.value.themeId;
+    if (
+      id === SYSTEM_THEME_ID ||
+      themes.value.some((theme) => theme.id === id)
+    ) {
+      return id;
+    }
+    // A saved theme that is no longer offered (e.g. a seasonal theme after it
+    // is removed) falls back to System rather than pinning the reader to Light.
+    return SYSTEM_THEME_ID;
+  });
 
   const basePresetTheme = computed<BibleTheme>(() => {
     if (selectedThemeId.value === SYSTEM_THEME_ID) {
