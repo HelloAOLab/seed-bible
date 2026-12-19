@@ -158,18 +158,26 @@ async function renderEditor(
   const toast = vi.fn();
   const createLibraryPlaylist = vi.fn();
   const createLibraryReadingPlan = vi.fn();
+  const createLibraryAnnotation = vi.fn();
   const state = {
     customizations: app.customizations,
     customContent: app.customContent,
     app: { toast, selectedTab: signal(null) },
     createLibraryPlaylist,
     createLibraryReadingPlan,
+    createLibraryAnnotation,
     bibleData: { availableTranslations: signal(options.translations ?? []) },
   } as unknown as SeedBibleState;
   await act(() => {
     render(<CustomizationContentView state={state} />, container);
   });
-  return { ...app, toast, createLibraryPlaylist, createLibraryReadingPlan };
+  return {
+    ...app,
+    toast,
+    createLibraryPlaylist,
+    createLibraryReadingPlan,
+    createLibraryAnnotation,
+  };
 }
 
 /** A button's visible label, without its icon's ligature name ("add"). */
@@ -574,6 +582,16 @@ describe("CustomizationContentView", () => {
       );
       await addContent("New reading plan");
       expect(createLibraryReadingPlan).toHaveBeenCalledTimes(1);
+    });
+
+    it("starts a note for the Custom Branding from Add content", async () => {
+      const server = fakeRecordsServer();
+      const { createLibraryAnnotation } = await renderEditor(server);
+      await createLibrary();
+
+      await addContent("New note");
+
+      expect(createLibraryAnnotation).toHaveBeenCalledTimes(1);
     });
 
     it("goes back from each Add content page to the one before", async () => {
@@ -1830,7 +1848,7 @@ describe("CustomizationContentView", () => {
         [...container.querySelectorAll(".sb-ccl-add-option-title")].map(
           (title) => title.textContent
         )
-      ).toEqual(["Add links", "New playlist", "New reading plan"]);
+      ).toEqual(["Add links", "New playlist", "New reading plan", "New note"]);
     });
 
     it("offers each way of adding links, and adds one by hand from Add links", async () => {
@@ -1851,6 +1869,7 @@ describe("CustomizationContentView", () => {
         "Add from an RSS feed",
         "New playlist",
         "New reading plan",
+        "New note",
       ]);
       await click(
         container.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!

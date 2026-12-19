@@ -41,6 +41,7 @@ import { registerDomainTools } from "./domain-tools";
 import { BrandingService } from "./branding-service";
 import { RecordsClient } from "./seed-bible-records";
 import { registerContentTools } from "./content-tools";
+import { registerNoteTools } from "./note-tools";
 import { registerPreviewTool } from "./preview";
 import { registerPlaylistTools } from "./playlist-tools";
 import { registerSamplePrompt, SAMPLE_GUIDANCE } from "./sample-prompt";
@@ -122,7 +123,9 @@ const ACCOUNT_INSTRUCTIONS =
   "createContentLibrary() starts one; updateContentLibrary() changes its settings and categories. " +
   'Add content with addContent() (one link), addContentFromLinks() (many) or importYouTubePlaylist() (preview first), giving each item the passages it’s about, e.g. "John 3:16-21". ' +
   'Items are drafts or waiting for review until published with publishContent() (or updateContent() with status "published"); published items are public. ' +
-  "Change items with updateContent(), and take them down with unpublishContent() or deleteContent().";
+  "Change items with updateContent(), and take them down with unpublishContent() or deleteContent(). " +
+  "A branding with a content library can also have notes: notes on passages written as the branding, shown to everyone using it in Discover beside those passages, as soon as they're added. " +
+  "Use listBrandingNotes() to see them, addBrandingNote() to write one, updateBrandingNote() to change one and deleteBrandingNotes() to remove them.";
 
 function json(value: unknown) {
   return {
@@ -703,6 +706,7 @@ export function createBibleMcpServer(
     });
     const content = new ContentService({ brandings, importService });
     registerContentTools(server, { service: content });
+    registerNoteTools(server, { service: content });
     registerPreviewTool(server, { service: content });
     registerPlaylistTools(server, {
       apiBase,

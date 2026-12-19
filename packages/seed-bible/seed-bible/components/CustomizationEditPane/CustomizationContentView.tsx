@@ -1482,6 +1482,24 @@ function AddContentPage(props: {
             })}
           </ul>
         </div>
+        <div className="sb-cz-group">
+          <h4 className="sb-ccl-list-heading">
+            {t("custom-content-notes-heading", { defaultValue: "Notes" })}
+          </h4>
+          <ul className="sb-ccl-add-options">
+            {option({
+              icon: "edit_note",
+              title: t("custom-content-new-note", {
+                defaultValue: "New note",
+              }),
+              hint: t("custom-content-add-note-hint", {
+                defaultValue:
+                  "A note on the passage you're reading, shown in Discover to everyone who uses this Custom Branding.",
+              }),
+              onClick: state.createLibraryAnnotation,
+            })}
+          </ul>
+        </div>
       </section>
     </div>
   );

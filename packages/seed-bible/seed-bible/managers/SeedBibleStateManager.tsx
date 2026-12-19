@@ -274,6 +274,7 @@ import {
 import {
   createAnnotationsManager,
   type Annotation,
+  type AnnotationBranding,
   type AnnotationsManager,
 } from "../managers/AnnotationsManager";
 import { syncAnnotationConflictModal } from "../components/AnnotationConflictModal/AnnotationConflictModal";
@@ -904,6 +905,11 @@ export interface SeedBibleState {
   editLibraryPlaylist: (playlist: Playlist) => void;
   createLibraryReadingPlan: () => void;
   editLibraryReadingPlan: (plan: ReadingPlanMetadata) => void;
+  /**
+   * Leaves the Custom Branding editor to write a note on the passage being
+   * read, saved as the branding's, and comes back to its library afterwards.
+   */
+  createLibraryAnnotation: () => void;
 
   /** True when the Profile screen is showing. */
   isProfileOpen: ReadonlySignal<boolean>;
@@ -1381,6 +1387,44 @@ export function createSeedBibleState(
   const annotationRecordKey =
     navigation.currentUrl.value.searchParams.get("annotationRecordKey") ??
     undefined;
+  // A branding's notes live in its content library record, which its whole
+  // team can write to.
+  const annotationBrandings = computed<AnnotationBranding[]>(() =>
+    login.userId.value
+      ? customizations.customizations.value.flatMap((customization) =>
+          customization.contentRecordName
+            ? [
+                {
+                  recordName: customization.contentRecordName,
+                  name: customization.name,
+                },
+              ]
+            : []
+        )
+      : []
+  );
+  let annotationBrandingsLoadedFor: string | null = null;
+  const loadAnnotationBrandings = () => {
+    const userId = login.userId.peek();
+    if (
+      !userId ||
+      annotationBrandingsLoadedFor === userId ||
+      customizations.isLoading.peek()
+    ) {
+      return;
+    }
+    annotationBrandingsLoadedFor = userId;
+    void customizations.load();
+  };
+  const activeAnnotationBranding = computed<AnnotationBranding | null>(() => {
+    const active = customizations.activeCustomization.value;
+    return active?.contentRecordName
+      ? {
+          recordName: active.contentRecordName,
+          name: active.name,
+        }
+      : null;
+  });
   const annotations = createAnnotationsManager(
     os,
     login,
@@ -1395,6 +1439,9 @@ export function createSeedBibleState(
       confirmDiscardUnsavedAnnotation: (onDiscard) =>
         openUnsavedAnnotationConfirm(modals, onDiscard),
       onAnnotationEditorClosed: () => closeUnsavedAnnotationConfirm(modals),
+      brandings: annotationBrandings,
+      loadBrandings: loadAnnotationBrandings,
+      activeBranding: activeAnnotationBranding,
     }
   );
   const yourContent = createYourContentManager({
@@ -4721,6 +4768,20 @@ export function createSeedBibleState(
       });
     });
   };
+  // The note follows the passage in the reader, which the editor covers.
+  const createLibraryAnnotation = () => {
+    const library = libraryReturn();
+    if (!library) {
+      return;
+    }
+    navigation.batchWrites(() => {
+      closeCustomizationEditor();
+      void annotations.createNewAnnotation({
+        recordName: library.recordName,
+        onDone: library.reopen,
+      });
+    });
+  };
   const editLibraryPlaylist = (playlist: Playlist) => {
     const library = libraryReturn();
     if (!library) {
@@ -4850,6 +4911,7 @@ export function createSeedBibleState(
     showcase,
     showCustomizationEditorSection,
     createLibraryPlaylist,
+    createLibraryAnnotation,
     editLibraryPlaylist,
     createLibraryReadingPlan,
     editLibraryReadingPlan,

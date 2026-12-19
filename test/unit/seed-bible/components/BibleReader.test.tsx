@@ -514,6 +514,8 @@ function createMobileState(selectorState?: BibleSelectorState): SeedBibleState {
       getAnnotationsForChapter: vi.fn(() => signal([])),
       visibleAnnotationsForChapter: vi.fn(() => []),
       pendingCountForChapter: vi.fn(() => 0),
+      brandingAnnotationsForChapter: vi.fn(() => []),
+      activeBranding: signal(null),
       runAfterLeavingAnnotationEditor: vi.fn((cb: () => void) => cb()),
       sync: {
         pendingCount: signal(0),
@@ -3515,6 +3517,8 @@ describe("BibleReader", () => {
       annotations: {
         getAnnotationsForChapter: vi.fn(() => chapterAnnotations),
         pendingCountForChapter: vi.fn(() => 0),
+        brandingAnnotationsForChapter: vi.fn(() => []),
+        activeBranding: signal(null),
         visibleAnnotationsForChapter: vi.fn(() => chapterAnnotations.value),
         runAfterLeavingAnnotationEditor: vi.fn((cb: () => void) => cb()),
       },
@@ -4600,6 +4604,8 @@ describe("BibleReader", () => {
         annotations: {
           getAnnotationsForChapter: vi.fn(() => chapterAnnotations),
           pendingCountForChapter: vi.fn(() => 0),
+          brandingAnnotationsForChapter: vi.fn(() => []),
+          activeBranding: signal(null),
           visibleAnnotationsForChapter: vi.fn(() => chapterAnnotations.value),
         },
       } as any as SeedBibleState;
@@ -7311,6 +7317,8 @@ describe("BibleReader", () => {
       annotations: {
         getAnnotationsForChapter: vi.fn(() => signal([])),
         pendingCountForChapter: vi.fn(() => 0),
+        brandingAnnotationsForChapter: vi.fn(() => []),
+        activeBranding: signal(null),
         visibleAnnotationsForChapter: vi.fn(() => []),
       },
       readingPlans: { getReadingPlansForChapter: vi.fn(() => []) },

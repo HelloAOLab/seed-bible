@@ -83,6 +83,16 @@ A branding's content library holds links (sermons, videos, articles, podcasts) t
 
 Libraries use the app's format ([`docs/custom-content-database.md`](../../docs/custom-content-database.md)). Reading, publishing and the chapter rebuild run the app's own code from `packages/seed-bible/seed-bible/managers/customContent/`, and passages are read and written by the app's parser, so the tools accept and name passages exactly as the app's editor does. With `CONTENT_IMPORT_URL` set, publishing goes through the content import worker, the library's single writer, as in the app; background imports and YouTube playlists need it too.
 
+### Branding notes
+
+A branding with a content library can also have notes: notes on passages written as the branding, which everyone using it sees in Seed Bible's Discover panel, in a section of their own beside the passage. They're public as soon as they're added, and readers can't reply to them.
+
+- `listBrandingNotes`: lists every note, in Bible order, or only those on a passage's chapters (`John 3`, `Genesis 1-3`).
+- `addBrandingNote`: adds a note on one chapter or verses within it (`Romans 8`, `John 3:16-21`), as plain text (a blank line starts a new paragraph), optionally naming the translation it was written about.
+- `updateBrandingNote`, `deleteBrandingNotes`: change a note's text or passage, or delete notes.
+
+Notes are stored in the library's record in the app's note format (`managers/annotationSchema.ts`), under the same public chapter markers as a person's notes, so the app reads them the same way, plus a private `seedBibleContentAnnotation` marker the branding's team lists them all by.
+
 Brandings are read from and saved to Seed Bible's records server (`https://auth.seedbible.org`, CasualOS) by the app's own rules: `managers/customizationModel.ts` (the schema, defaults, colors, fonts and icons) and `managers/ThemeManager.tsx` (the Light and Dark base themes). Changes show up in the app and on the branding's link right away. Each edit reads the branding fresh and changes only the fields it's about, so fields a newer app writes are kept.
 
 ### How sign-in works
@@ -121,6 +131,7 @@ The server speaks the Streamable HTTP transport at `/mcp` and runs statelessly o
 | `src/sample-prompt.ts`      | The `build-sample-bible` prompt and its short instructions      |
 | `src/showcase-tools.ts`     | `createBrandingShowcase`, `updateBrandingShowcase`              |
 | `src/playlist-tools.ts`     | The playlist MCP tools                                          |
+| `src/note-tools.ts`         | The branding notes MCP tools                                    |
 | `src/website.ts`            | The setup page served to browsers                               |
 
 Tests are in `test/unit/seed-bible-mcp/`, with in-memory stand-ins for the records server and the import worker in `harness.ts`. Like the content import worker, it has no `package.json` of its own: it bundles the MCP SDK, `zod` and the app's code from the repo's `node_modules` and `packages/`.

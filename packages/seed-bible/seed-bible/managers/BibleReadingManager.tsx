@@ -1053,6 +1053,8 @@ export function hasAnyDiscoverResults(
 export interface DiscoverPanelContent {
   hasAnnotations: boolean;
   showAnnotations: boolean;
+  /** Whether the Custom Branding being viewed has notes on the chapter. */
+  hasBrandingAnnotations: boolean;
   showHiddenContentWarning: boolean;
 }
 
@@ -1079,6 +1081,11 @@ export function getDiscoverPanelContent(
       ? annotations.pendingCountForChapter(bookId, chapterNumber)
       : 0;
   const showAnnotations = hasAnnotations || pendingAnnotationChanges > 0;
+  const hasBrandingAnnotations = Boolean(
+    bookId &&
+    chapterNumber &&
+    annotations.brandingAnnotationsForChapter(bookId, chapterNumber).length > 0
+  );
 
   const showHiddenContentWarning =
     readingState.hasHiddenDiscoveredContent.value &&
@@ -1087,6 +1094,7 @@ export function getDiscoverPanelContent(
   return {
     hasAnnotations,
     showAnnotations,
+    hasBrandingAnnotations,
     showHiddenContentWarning,
   };
 }

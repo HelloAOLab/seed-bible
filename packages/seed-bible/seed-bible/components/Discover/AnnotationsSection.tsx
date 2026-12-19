@@ -23,6 +23,7 @@ import {
   groupAnnotationsByVerseRange,
   visibleChapterAnnotations,
   type Annotation,
+  type AnnotationBranding,
   type AnnotationGroup,
   type AnnotationReplyThread,
   type AnnotationsManager,
@@ -243,9 +244,17 @@ export function AnnotationCommentMeta(props: {
   otherPeoplePresent?: boolean;
   /** The short name of the translation the note was written in, if it says. */
   translation?: string | null;
+  /** Shown in place of the note's author, e.g. the branding it belongs to. */
+  author?: ComponentChildren;
 }) {
-  const { annotation, login, language, otherPeoplePresent, translation } =
-    props;
+  const {
+    annotation,
+    login,
+    language,
+    otherPeoplePresent,
+    translation,
+    author,
+  } = props;
   if (annotation.data.type !== "comment") {
     return null;
   }
@@ -255,11 +264,13 @@ export function AnnotationCommentMeta(props: {
 
   return (
     <span className="sb-annotation-comment-meta">
-      <AnnotationAuthor
-        userId={annotation.data.userId}
-        login={login}
-        otherPeoplePresent={otherPeoplePresent}
-      />
+      {author ?? (
+        <AnnotationAuthor
+          userId={annotation.data.userId}
+          login={login}
+          otherPeoplePresent={otherPeoplePresent}
+        />
+      )}
       {updatedAtMs != null ? (
         <span className="sb-annotation-comment-updated">
           |{" "}
@@ -296,6 +307,11 @@ function AnnotationItem(props: {
   onToggleReplies?: () => void;
   /** Shown above the note, e.g. a reply's "Replied to {author}" link. */
   repliedTo?: ComponentChildren;
+  /**
+   * The Custom Branding the note belongs to, which it's shown as written by.
+   * Its notes can't be replied to.
+   */
+  branding?: AnnotationBranding;
 }) {
   const {
     annotation,
@@ -313,8 +329,11 @@ function AnnotationItem(props: {
     showReplies,
     onToggleReplies,
     repliedTo,
+    branding,
   } = props;
   const { t, language } = useI18n();
+  // A branding's note is edited and deleted in its record.
+  const inRecord = branding ? { recordName: branding.recordName } : undefined;
   const translation = useTranslationShortName(
     bibleData,
     annotation.translationId
@@ -348,22 +367,33 @@ function AnnotationItem(props: {
           language={language}
           otherPeoplePresent={otherPeoplePresent}
           translation={translation}
+          author={
+            branding ? (
+              <span className="sb-annotation-comment-author">
+                <span className="sb-annotation-comment-author-name">
+                  {branding.name}
+                </span>
+              </span>
+            ) : undefined
+          }
         />
         <div className="sb-annotation-item-footer">
-          <button
-            className="sb-annotation-item-reply"
-            onClick={(e) => {
-              e.stopPropagation();
-              annotations.createReply(annotation);
-            }}
-          >
-            <MaterialIcon className="sb-annotation-item-footer-icon">
-              reply
-            </MaterialIcon>
-            <span className="sb-annotation-item-reply-label">
-              {t("reply", { defaultValue: "Reply" })}
-            </span>
-          </button>
+          {!branding && (
+            <button
+              className="sb-annotation-item-reply"
+              onClick={(e) => {
+                e.stopPropagation();
+                annotations.createReply(annotation);
+              }}
+            >
+              <MaterialIcon className="sb-annotation-item-footer-icon">
+                reply
+              </MaterialIcon>
+              <span className="sb-annotation-item-reply-label">
+                {t("reply", { defaultValue: "Reply" })}
+              </span>
+            </button>
+          )}
           {replies.length > 0 && onToggleReplies && (
             <button
               aria-expanded={showReplies}
@@ -410,7 +440,11 @@ function AnnotationItem(props: {
           <ContextMenuItem
             onClick={(e) => {
               e.stopPropagation();
-              annotations.editAnnotation(annotation);
+              if (inRecord) {
+                annotations.editAnnotation(annotation, inRecord);
+              } else {
+                annotations.editAnnotation(annotation);
+              }
             }}
           >
             <MaterialIcon className="sb-context-menu-item-icon">
@@ -428,7 +462,16 @@ function AnnotationItem(props: {
                 annotation,
                 label,
                 toast,
-                { replyCount: replies.length }
+                {
+                  replyCount: replies.length,
+                  ...(inRecord && {
+                    erase: () =>
+                      annotations.deleteAnnotationAndRefresh(
+                        annotation,
+                        inRecord
+                      ),
+                  }),
+                }
               );
             }}
           >
@@ -563,6 +606,8 @@ export function AnnotationThread(props: {
   onReferenceClick?: (ref: VerseRef) => void;
   otherPeoplePresent?: boolean;
   ownAnnotations: ReadonlySet<Annotation>;
+  /** The Custom Branding the thread belongs to, if it's one of its notes. */
+  branding?: AnnotationBranding;
 }) {
   const {
     thread: { annotation, replies },
@@ -577,6 +622,7 @@ export function AnnotationThread(props: {
     onReferenceClick,
     otherPeoplePresent,
     ownAnnotations,
+    branding,
   } = props;
   const showReplies = annotations.openThreadIds.value.has(annotation.id);
   // Every reply gets the line except one sitting under the very note it
@@ -623,6 +669,7 @@ export function AnnotationThread(props: {
         onSelect={onSelect}
         onReferenceClick={onReferenceClick}
         otherPeoplePresent={otherPeoplePresent}
+        branding={branding}
       />
       {showReplies && replies.length > 0 && (
         <div className="sb-annotation-replies">
@@ -679,6 +726,8 @@ function AnnotationGroupSection(props: {
   highlighted?: boolean;
   /** Runs when a note is clicked, as the reader jumps to its verse. */
   onNoteOpened?: () => void;
+  /** The Custom Branding the group's notes belong to, if they're its. */
+  branding?: AnnotationBranding;
 }) {
   const {
     id,
@@ -695,6 +744,7 @@ function AnnotationGroupSection(props: {
     otherPeoplePresent,
     highlighted,
     onNoteOpened,
+    branding,
   } = props;
   const { t } = useI18n();
   const expanded = useSignal(true);
@@ -788,6 +838,7 @@ function AnnotationGroupSection(props: {
                 onReferenceClick={onReferenceClick}
                 otherPeoplePresent={otherPeoplePresent}
                 ownAnnotations={ownAnnotations}
+                branding={branding}
               />
             );
           })}
@@ -1047,6 +1098,78 @@ export function AnnotationsSection(props: {
           );
         })
       )}
+    </DiscoverSection>
+  );
+}
+
+/**
+ * The notes of the Custom Branding being viewed, apart from the user's own
+ * and their friends'. They read as written by the branding, and can't be
+ * replied to. Its team can edit and delete them. Shows nothing when there's
+ * no branding with notes on this chapter.
+ */
+export function BrandingAnnotationsSection(props: {
+  tab: ReaderTab;
+  annotations: AnnotationsManager;
+  modals: ModalManager;
+  toast: SeedBibleState["app"]["toast"];
+  login: LoginManager;
+  bibleData: BibleDataManager;
+  tabs: TabsManager;
+  panes: PanesManager;
+  onReferenceClick?: (ref: VerseRef) => void;
+  /** See `AnnotationsSection`. */
+  onNoteOpened?: () => void;
+}) {
+  const { tab, annotations } = props;
+  const { t } = useI18n();
+  const branding = annotations.activeBranding.value;
+  const bookId = tab.readingState.bookId.value;
+  const chapterNumber = tab.readingState.chapterNumber.value;
+  if (!branding || !bookId || !chapterNumber) {
+    return null;
+  }
+  const notes = annotations.brandingAnnotationsForChapter(
+    bookId,
+    chapterNumber
+  );
+  if (notes.length === 0) {
+    return null;
+  }
+  const editable = annotations.canEditBrandingNotes(branding.recordName)
+    ? new Set(notes)
+    : new Set<Annotation>();
+
+  return (
+    <DiscoverSection
+      title={t("branding-notes", {
+        name: branding.name,
+        defaultValue: "Notes from {{name}}",
+      })}
+    >
+      {groupAnnotationsByVerseRange(notes).map((group) => {
+        const groupKey = `${group.startVerseNumber ?? "chapter"}-${
+          group.endVerseNumber ?? "chapter"
+        }`;
+        return (
+          <AnnotationGroupSection
+            key={groupKey}
+            id={`sb-branding-annotation-group-${tab.id}-${groupKey}`}
+            group={group}
+            ownAnnotations={editable}
+            annotations={annotations}
+            modals={props.modals}
+            toast={props.toast}
+            login={props.login}
+            bibleData={props.bibleData}
+            tabs={props.tabs}
+            panes={props.panes}
+            onReferenceClick={props.onReferenceClick}
+            onNoteOpened={props.onNoteOpened}
+            branding={branding}
+          />
+        );
+      })}
     </DiscoverSection>
   );
 }
