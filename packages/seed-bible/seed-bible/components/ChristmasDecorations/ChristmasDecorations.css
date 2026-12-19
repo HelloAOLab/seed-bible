@@ -82,12 +82,15 @@
   );
 }
 
-/* On the Today screen snow falls across the whole width: each side's
-   "gutter" becomes half the area, plus the clearance the rules above take
-   off, so start flakes spread over the left half and end flakes the right. */
-.sb-xmas-snowfall-everywhere {
-  --sb-xmas-gutter-start: calc(50% + var(--sb-xmas-flake-clearance) + 0.5rem);
-  --sb-xmas-gutter-end: calc(50% + var(--sb-xmas-flake-clearance) + 0.5rem);
+/* On the Today screen snow falls across the whole width: start flakes spread
+   over the left half and end flakes over the right, with no text-clearance
+   gap in the middle. */
+.sb-xmas-snowfall-everywhere .sb-xmas-flake-start {
+  left: calc(50% * var(--sb-xmas-flake-across));
+}
+
+.sb-xmas-snowfall-everywhere .sb-xmas-flake-end {
+  left: calc(100% - 0.5rem - 50% * var(--sb-xmas-flake-across));
 }
 
 /* A gutter too narrow for snow (see `MIN_SNOWY_GUTTER_PX`) gets none. */
