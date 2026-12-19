@@ -170,7 +170,7 @@ const FULLSCREEN_PANE_SELECTOR =
  * The narrowest gutter, in CSS pixels, that gets snow; anything thinner would
  * only show flakes poking in at its edge.
  */
-const MIN_SNOWY_GUTTER_PX = 48;
+const MIN_SNOWY_GUTTER_PX = 128;
 
 /** How often the text column is re-measured, for layout changes no resize reports (a pane opening, the sidebar folding). */
 const TEXT_COLUMN_CHECK_MS = 1000;
