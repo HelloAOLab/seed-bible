@@ -225,11 +225,18 @@ An older form, `sb.i18n.t(key, "Default text", values)`, still works, for extens
 ```ts
 app: {
   isMobile: ReadonlySignal<boolean>;
+  launchState: string | null;
   toast(message: string): Promise<void>;
 };
 ```
 
 - **`isMobile`**: whether the app is in its phone layout. Your frame's `<html>` carries the same answer as `data-sb-app-layout="mobile"` or `data-sb-app-layout="desktop"`, so CSS can follow it with `:where(html[data-sb-app-layout="mobile"]) .your-class` instead of checking the frame's width.
+- **`launchState`**: what the link that opened Seed Bible passed your extension, or `null`. A website passes it with the [website widget](./website-widget.md)'s `data-state`, or a `launch-<id>=<string>` parameter in a link of its own. Use it to open your extension at something in particular, like an article about the passage the reader was looking at.
+  - It's set only in the background frame (`main`), and is always `null` in a view. Pass what a view needs through `props`.
+  - It's there only the first time your extension starts after the link was opened: whether it was just installed from the link, or was already installed. The app then removes it from the address bar, so a reload doesn't repeat it, and it isn't repeated if your extension restarts (for example, after the user changes a permission).
+  - A widget link without state opens your extension's page in the Extensions list instead, so the reader sees where it went. With state, what to show is up to you.
+  - **It's untrusted input.** Any website can write a link with any string in it for your extension. Seed Bible passes it on as a plain string without reading it. Parse it inside a `try`, and check every field before you use it.
+  - At most 2,000 characters. Longer state, and state for an extension the user declined to install, is dropped with a warning in the console.
 - **`toast(message)`**: shows a short, temporary message (1–300 characters), prefixed with your extension's name so the user knows where it came from.
 
 ### `sb.identity`
@@ -1149,6 +1156,7 @@ Errors thrown inside your own callbacks (a tool's `onSelect`, a provider's `disc
 | `sb.storage`, all keys together                                  | 256 KB as JSON                       |
 | Storage key length                                               | 200 characters                       |
 | Toast message                                                    | 300 characters                       |
+| `sb.app.launchState`                                             | 2,000 characters                     |
 | Title                                                            | 120 (a translation key: 200)         |
 | SVG icon                                                         | 16 KB                                |
 | Note text                                                        | 10,000 characters                    |

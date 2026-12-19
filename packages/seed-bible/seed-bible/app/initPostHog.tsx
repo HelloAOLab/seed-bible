@@ -3,6 +3,7 @@
 /* eslint-disable prefer-rest-params */
 /* eslint-disable @typescript-eslint/no-unused-expressions */
 /* eslint-disable no-var */
+import { POSTHOG_API_HOST, POSTHOG_API_KEY } from "./posthogConfig";
 
 if (
   import.meta.env.SSR ||
@@ -85,9 +86,8 @@ if (
     // @ts-ignore
   })(document, window.posthog || []);
 
-  const seedBibleApiKey = "phc_rEUogfrnXkdTitOTrfWK2laEINF1QwNtGNQizzuMW0";
-  posthog.init(seedBibleApiKey, {
-    api_host: "https://i.seedbible.org",
+  posthog.init(POSTHOG_API_KEY, {
+    api_host: POSTHOG_API_HOST,
     ui_host: "https://us.posthog.com",
     defaults: "2026-05-30",
   });

@@ -1,0 +1,125 @@
+# "Add to Seed Bible" website widget
+
+This page is for websites that have a Seed Bible extension and want their visitors to find it. One `<script>` tag on your pages shows a small, dismissible card that says what your extension is and offers **Add to Seed Bible**. Clicking it opens Seed Bible in a new tab, offers to install your extension, and can open it at the thing the visitor was looking at (for example, your article about Romans 8).
+
+You need an extension published as an extension set: a JSON file listing your extension, which `seed-bible-extension-scripts package` or `publish` makes for you. See the [developer guide](./developer-guide.md) to build one.
+
+- [Adding the widget](#adding-the-widget)
+- [Attributes](#attributes)
+- [What visitors see](#what-visitors-see)
+- [Passing state to your extension](#passing-state-to-your-extension)
+- [Privacy](#privacy)
+- [Making the link yourself](#making-the-link-yourself)
+- [Troubleshooting](#troubleshooting)
+
+## Adding the widget
+
+Put this anywhere in your page, with your own set and extension:
+
+```html
+<script
+  src="https://seedbible.org/widget.js"
+  data-extension-set="https://example.org/seed-bible/extensions.json"
+  data-extension-id="example-commentary"
+  data-state='{"passage":"ROM.8"}'
+  async
+></script>
+```
+
+The widget doesn't depend on your site's framework or CSS. It draws itself inside its own [shadow DOM](https://developer.mozilla.org/en-US/docs/Web/API/Web_components/Using_shadow_DOM) (a private corner of the page), so your styles can't change it, and its styles can't change your page.
+
+If your site has a Content Security Policy, allow `https://seedbible.org` in `script-src`, your extension set's host in `connect-src`, your icon's host in `img-src`, and `https://i.seedbible.org` in `connect-src` (for the anonymous count of times the card is shown; the card works without it).
+
+## Attributes
+
+| Attribute            | Required | What it does                                                                                                                                                                                    |
+| -------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `data-extension-set` | Yes      | Your extension set's URL. It can be relative to the page. It must be `https:`, and it's fetched without cookies, so it must allow cross-origin requests (`Access-Control-Allow-Origin`).        |
+| `data-extension-id`  | Yes      | The `id` your extension declares in its `extension.json`.                                                                                                                                       |
+| `data-state`         | No       | A string handed to your extension when it opens. See [Passing state to your extension](#passing-state-to-your-extension). At most 2,000 characters; anything longer is left out with a warning. |
+| `data-placement`     | No       | `corner` (the default) shows the card in the bottom-right corner of the window. `inline` shows it where the `<script>` tag is, as part of your page.                                            |
+| `data-theme`         | No       | `light` or `dark`. Without it, the card follows the visitor's system setting.                                                                                                                   |
+
+Use a different `data-state` on each page if your extension can open at different things. Several widgets can share a page: corner cards stack up from the bottom-right corner rather than covering each other, but one card per page is usually enough.
+
+## What visitors see
+
+The card shows your extension's icon, title and one-line description, all read from your extension set, in the visitor's language when your set has it (English otherwise). It has:
+
+- **Add to Seed Bible**, a link that opens Seed Bible in a new tab.
+- A **Dismiss** button (×). Once a visitor dismisses the card, it stays hidden on your site for them, on every page. That's remembered in their browser, per card: closing the corner card for your extension leaves its inline card, and the other way round.
+
+The card never takes keyboard focus by itself, both controls can be reached with the keyboard, and both are labelled for screen readers.
+
+When a visitor clicks **Add to Seed Bible**:
+
+1. **If they're signed out,** Seed Bible first asks them to sign in, so your extension is saved to their account. They can close that and carry on without an account. Someone who already has your extension isn't asked.
+2. **If your extension isn't installed yet,** Seed Bible shows its install dialog, which says what your extension may do and the site it comes from. Nothing is installed unless they choose **Install**.
+3. **If it's already installed,** there's no dialog: your extension just starts.
+4. **With `data-state`, your extension receives it** (see below) and decides what to show. **Without it,** Seed Bible opens your extension's page in its Extensions list, so the visitor can see it was added and what it does.
+
+Seed Bible then removes the link from the address bar, so reloading the tab doesn't ask, install or open anything again.
+
+**In the Seed Bible apps for iPhone and Android,** extensions from other websites can't be added, because app store rules don't allow apps to run code they didn't ship with. If the link opens in the app, the app says so and suggests opening the link in a web browser instead.
+
+## Passing state to your extension
+
+Whatever you put in `data-state` reaches your extension as `sb.app.launchState`, a plain string, in its `main` function. Seed Bible never reads it; you decide its format. JSON works well:
+
+```ts
+export default defineExtension({
+  main: async (sb) => {
+    // ...register tools as usual...
+
+    const launch = sb.app.launchState;
+    if (launch) {
+      const { passage } = JSON.parse(launch) as { passage?: string };
+      await sb.panes.open({
+        view: "article",
+        placement: "side",
+        title: "Example Commentary",
+        props: { passage: passage ?? null },
+      });
+    }
+  },
+  views: {
+    /* ... */
+  },
+});
+```
+
+It arrives once: the first time your extension starts after the link was opened. Seed Bible then removes it from the address bar, so reloading the page doesn't repeat it. If the visitor declines the install, the state is dropped.
+
+**Treat it as untrusted.** Anyone can write a link with any state in it for your extension, so check it the way you'd check any input from a URL: parse it inside a `try`, and don't trust any field without checking it. See [`sb.app`](./extension-api.md#sbapp) in the extension API reference.
+
+## Privacy
+
+The widget learns nothing about your visitors, and tells your page nothing about them:
+
+- **It doesn't know who uses Seed Bible.** Browsers keep Seed Bible's storage separate when it's loaded from another site, so the widget can't see whether the visitor is signed in or has your extension. Everyone sees the same card. Showing it only to Seed Bible users, using new browser sign-in features, may come later.
+- **Your page can't find out either.** Nothing about the visitor's Seed Bible account is sent back to your page.
+- **What Seed Bible counts.** Each time the card is shown, the widget sends Seed Bible an anonymous count with your extension's ID and the host of your extension set: a new random ID each time, no cookies, no location lookup, and nothing about the visitor or the page. Clicks and completed installs are counted inside Seed Bible.
+
+## Making the link yourself
+
+If you'd rather use your own button, link to Seed Bible directly:
+
+```
+https://seedbible.org/?extensionSet=<set URL>&autoinstall-<id>=true&launch-<id>=<state>
+```
+
+Each value must be URL-encoded (with `encodeURIComponent` in JavaScript). `launch-<id>` is optional. Add `&via=widget` only for links made by the widget itself.
+
+`<id>` can be the ID your extension declares, because the link names your set. Without `extensionSet`, use your extension's full ID, which includes where it's hosted; the extension security guide explains it (§3.4 of [`extension-security.md`](./extension-security.md)).
+
+## Troubleshooting
+
+The widget writes a warning in the browser console, starting with `Seed Bible widget:`, whenever it can't show the card:
+
+- **`data-extension-set is missing`** or **`data-extension-id is missing`**: check the attribute names.
+- **`must be an https: URL`**: the set has to be served over HTTPS.
+- **`couldn't load the extension set`**: the URL is wrong, the server returned an error, or it doesn't allow cross-origin requests.
+- **`has no extension '<id>'`**: `data-extension-id` doesn't match the `id` in your `extension.json`.
+- **`has no title and description to show`**: your set lists the extension, but its `translations` are missing a `title` or `description`. The card needs both, in English (`en`) at least.
+
+If nothing appears and there's no warning, the visitor (or you, while testing) probably dismissed the card. Clear the site's local storage, or try a private window.

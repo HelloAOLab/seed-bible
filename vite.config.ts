@@ -20,6 +20,7 @@ import {
 import { htmlMetaAssetsPlugin } from "./script/lib/vite-plugin-html-meta-assets";
 import { inlineCriticalCssPlugin } from "./script/lib/vite-plugin-inline-critical-css";
 import { nativeShellPlugin } from "./script/lib/vite-plugin-native-shell";
+import { widgetPlugin } from "./script/lib/vite-plugin-widget";
 
 // Directories outside `packages/` that hold an out-of-tree extension under
 // active development (see `seed-bible-extension-scripts dev`). Empty by
@@ -223,6 +224,8 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
     htmlMetaAssetsPlugin(),
     ...inlineCriticalCssPlugin(),
     ...(mode === NATIVE_MODE ? nativeShellPlugin() : []),
+    // The website widget is served from seedbible.org, not the apps.
+    ...(!isSsrBuild && mode !== NATIVE_MODE ? [widgetPlugin()] : []),
     // Only the root build ships a service worker (see `isRootBuild` above).
     ...(isRootBuild && mode !== NATIVE_MODE
       ? [

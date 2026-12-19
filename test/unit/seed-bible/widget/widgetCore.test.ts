@@ -1,0 +1,487 @@
+import {
+  buildWidgetLink,
+  findWidgetExtension,
+  readWidgetConfig,
+  startWidget,
+  type WidgetConfig,
+} from "@packages/seed-bible/seed-bible/widget/widgetCore";
+import { readLaunchStates } from "@packages/seed-bible/seed-bible/managers/ExtensionLaunchState";
+
+const PAGE = "https://example.org/articles/romans-8";
+const SET_URL = "https://example.org/seed-bible/extensions.json";
+
+const SET = {
+  id: "example",
+  extensions: [
+    {
+      url: "bundle.js",
+      meta: {
+        id: "example-commentary",
+        icon: "icon.png",
+        translations: {
+          en: {
+            title: "Example Commentary",
+            description: "Notes on every chapter.",
+          },
+          es: {
+            title: "Comentario de ejemplo",
+            description: "Notas en cada capítulo.",
+          },
+        },
+      },
+    },
+  ],
+};
+
+function makeScript(data: Record<string, string>) {
+  const script = document.createElement("script");
+  script.src = "https://seedbible.org/widget.js";
+  for (const [key, value] of Object.entries(data)) {
+    script.dataset[key] = value;
+  }
+  document.body.append(script);
+  return script;
+}
+
+const config = (overrides: Partial<WidgetConfig> = {}): WidgetConfig => ({
+  extensionSet: SET_URL,
+  extensionId: "example-commentary",
+  state: '{"passage":"ROM.8"}',
+  placement: "corner",
+  theme: null,
+  appUrl: "https://seedbible.org/",
+  ...overrides,
+});
+
+afterEach(() => {
+  document.body.innerHTML = "";
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
+
+describe("readWidgetConfig", () => {
+  it("reads the script tag's attributes, resolving the set against the page", () => {
+    const script = makeScript({
+      extensionSet: "/seed-bible/extensions.json",
+      extensionId: "example-commentary",
+      state: '{"passage":"ROM.8"}',
+      placement: "inline",
+      theme: "dark",
+    });
+
+    expect(readWidgetConfig(script, PAGE)).toEqual(
+      config({ placement: "inline", theme: "dark" })
+    );
+  });
+
+  it("opens the Seed Bible that served the script", () => {
+    const script = makeScript({
+      extensionSet: SET_URL,
+      extensionId: "example-commentary",
+    });
+    script.src = "https://alpha.seedbible.org/widget.js";
+
+    expect(readWidgetConfig(script, PAGE)?.appUrl).toBe(
+      "https://alpha.seedbible.org/"
+    );
+  });
+
+  it.each([
+    [{ extensionId: "x" }, "data-extension-set is missing"],
+    [{ extensionSet: SET_URL }, "data-extension-id is missing"],
+    [
+      { extensionSet: "http://example.org/set.json", extensionId: "x" },
+      "must be an https: URL",
+    ],
+  ])("warns and gives up when the attributes can't work: %o", (data, why) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    expect(readWidgetConfig(makeScript(data), PAGE)).toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(why));
+  });
+
+  it("leaves out state over the limit, with a warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const script = makeScript({
+      extensionSet: SET_URL,
+      extensionId: "x",
+      state: "a".repeat(2001),
+    });
+
+    expect(readWidgetConfig(script, PAGE)?.state).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("over the limit")
+    );
+  });
+});
+
+describe("buildWidgetLink", () => {
+  it("names the set, the extension to install, and its state, which the app reads back unchanged", () => {
+    const link = new URL(buildWidgetLink(config()));
+
+    expect(link.origin).toBe("https://seedbible.org");
+    expect(link.searchParams.get("extensionSet")).toBe(SET_URL);
+    expect(link.searchParams.get("autoinstall-example-commentary")).toBe(
+      "true"
+    );
+    expect(link.searchParams.get("via")).toBe("widget");
+    expect(readLaunchStates(link).get("example-commentary")).toBe(
+      '{"passage":"ROM.8"}'
+    );
+  });
+
+  it("carries no launch parameter without state", () => {
+    const link = new URL(buildWidgetLink(config({ state: null })));
+
+    expect(readLaunchStates(link).size).toBe(0);
+  });
+});
+
+describe("findWidgetExtension", () => {
+  const infoOf = (lookup: ReturnType<typeof findWidgetExtension>) =>
+    lookup.kind === "found" ? lookup.info : null;
+
+  it("shows the extension in the visitor's language, with its icon resolved against the set", () => {
+    expect(
+      findWidgetExtension(SET, SET_URL, "example-commentary", ["es-MX", "en"])
+    ).toEqual({
+      kind: "found",
+      info: {
+        title: "Comentario de ejemplo",
+        description: "Notas en cada capítulo.",
+        icon: "https://example.org/seed-bible/icon.png",
+      },
+    });
+  });
+
+  it("falls back to English", () => {
+    expect(
+      infoOf(findWidgetExtension(SET, SET_URL, "example-commentary", ["fr"]))
+        ?.title
+    ).toBe("Example Commentary");
+  });
+
+  it("reads a set published to Seed Bible's records", () => {
+    expect(
+      infoOf(
+        findWidgetExtension(
+          { success: true, data: SET },
+          SET_URL,
+          "example-commentary",
+          ["en"]
+        )
+      )?.title
+    ).toBe("Example Commentary");
+  });
+
+  it("leaves out an icon that isn't https", () => {
+    const set = structuredClone(SET);
+    set.extensions[0]!.meta.icon = "http://tracker.example/i.png";
+
+    expect(
+      infoOf(findWidgetExtension(set, SET_URL, "example-commentary", ["en"]))
+        ?.icon
+    ).toBeNull();
+  });
+
+  it("finds nothing for an extension the set doesn't have, or JSON that isn't a set", () => {
+    expect(findWidgetExtension(SET, SET_URL, "other", ["en"])).toEqual({
+      kind: "missing",
+    });
+    expect(
+      findWidgetExtension({ nope: true }, SET_URL, "other", ["en"])
+    ).toEqual({ kind: "missing" });
+  });
+
+  it("tells apart an extension with no title and description to show", () => {
+    const set = structuredClone(SET) as {
+      extensions: { meta: { translations: Record<string, unknown> } }[];
+    };
+    set.extensions[0]!.meta.translations = { en: { title: "Only a title" } };
+
+    expect(
+      findWidgetExtension(set, SET_URL, "example-commentary", ["en"])
+    ).toEqual({ kind: "untitled" });
+  });
+});
+
+describe("startWidget", () => {
+  const serveSet = (body: unknown = SET, ok = true) =>
+    vi.fn(async () => ({
+      ok,
+      status: ok ? 200 : 404,
+      statusText: ok ? "OK" : "Not Found",
+      json: async () => body,
+    })) as unknown as typeof fetch;
+
+  const start = (
+    script: HTMLScriptElement,
+    fetchSet: typeof fetch = serveSet()
+  ) =>
+    startWidget(script, {
+      doc: document,
+      pageUrl: PAGE,
+      languages: ["en"],
+      storage: localStorage,
+      fetch: fetchSet,
+    });
+
+  const commentaryScript = (extra: Record<string, string> = {}) =>
+    makeScript({
+      extensionSet: SET_URL,
+      extensionId: "example-commentary",
+      state: "ROM.8",
+      ...extra,
+    });
+
+  it("shows the extension with a labelled link that opens Seed Bible in a new tab", async () => {
+    const host = await start(commentaryScript());
+
+    const root = host!.shadowRoot!;
+    expect(root.querySelector("aside")?.getAttribute("aria-label")).toBe(
+      "Add Example Commentary to Seed Bible"
+    );
+    expect(root.querySelector(".title")?.textContent).toBe(
+      "Example Commentary"
+    );
+    expect(root.querySelector(".description")?.textContent).toBe(
+      "Notes on every chapter."
+    );
+    const add = root.querySelector<HTMLAnchorElement>("a.add")!;
+    expect(add.textContent).toBe("Add to Seed Bible");
+    expect(add.target).toBe("_blank");
+    expect(add.rel).toBe("noopener noreferrer");
+    expect(readLaunchStates(new URL(add.href)).get("example-commentary")).toBe(
+      "ROM.8"
+    );
+    // It doesn't take focus from the page.
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("waits for the page's body when its script runs from <head>", async () => {
+    const doc = document.implementation.createHTMLDocument("Article");
+    doc.body.remove();
+    const script = doc.createElement("script");
+    script.src = "https://seedbible.org/widget.js";
+    script.dataset.extensionSet = SET_URL;
+    script.dataset.extensionId = "example-commentary";
+    doc.head.append(script);
+    let shown = false;
+    const started = startWidget(script, {
+      doc,
+      pageUrl: PAGE,
+      languages: ["en"],
+      storage: localStorage,
+      fetch: serveSet(),
+    }).then((host) => {
+      shown = true;
+      return host;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(shown).toBe(false);
+
+    doc.documentElement.append(doc.createElement("body"));
+    doc.dispatchEvent(new Event("DOMContentLoaded"));
+
+    const host = await started;
+    expect(host?.isConnected).toBe(true);
+    expect(doc.body.contains(host!)).toBe(true);
+  });
+
+  it("fetches the set without cookies", async () => {
+    const fetchSet = serveSet();
+    await start(commentaryScript(), fetchSet);
+
+    expect(fetchSet).toHaveBeenCalledWith(SET_URL, { credentials: "omit" });
+  });
+
+  it("counts the impression on seedbible.org without anything about the visitor", async () => {
+    const fetchSet = serveSet();
+    await start(commentaryScript(), fetchSet);
+
+    const calls = vi.mocked(fetchSet).mock.calls as unknown as [
+      string,
+      RequestInit,
+    ][];
+    const [url, init] = calls.find(([u]) => u !== SET_URL)!;
+    expect(url).toBe("https://i.seedbible.org/i/v0/e/");
+    expect(init.credentials).toBe("omit");
+    const body = JSON.parse(String(init.body));
+    expect(body.event).toBe("extension_widget_impression");
+    expect(body.properties).toEqual({
+      extension_id: "example-commentary",
+      extension_set_host: "example.org",
+      $process_person_profile: false,
+      $geoip_disable: true,
+    });
+  });
+
+  it("doesn't count impressions from another Seed Bible, like a local one", async () => {
+    const fetchSet = serveSet();
+    const script = commentaryScript();
+    script.src = "http://localhost:3000/widget.js";
+    await start(script, fetchSet);
+
+    expect(fetchSet).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes in a corner by default, or where the script tag is when inline", async () => {
+    const corner = await start(commentaryScript());
+    expect(corner!.parentElement!.localName).toBe("seed-bible-widget-stack");
+    expect(corner!.parentElement!.style.getPropertyValue("position")).toBe(
+      "fixed"
+    );
+    expect(corner!.dataset.placement).toBe("corner");
+
+    const script = commentaryScript({ placement: "inline" });
+    const wrapper = document.createElement("section");
+    wrapper.append(script);
+    document.body.append(wrapper);
+    const inline = await start(script);
+    expect(inline!.nextSibling).toBe(script);
+  });
+
+  it("stacks several corner prompts instead of piling them on one spot", async () => {
+    const first = await start(commentaryScript());
+    const otherSet = structuredClone(SET);
+    otherSet.extensions[0]!.meta.id = "other";
+    const second = await start(
+      makeScript({ extensionSet: SET_URL, extensionId: "other" }),
+      serveSet(otherSet)
+    );
+
+    const stacks = document.querySelectorAll("seed-bible-widget-stack");
+    expect(stacks).toHaveLength(1);
+    expect([...stacks[0]!.children]).toEqual([first, second]);
+  });
+
+  it("removes the corner stack once its last prompt is dismissed", async () => {
+    const host = await start(commentaryScript());
+    host!.shadowRoot!.querySelector<HTMLButtonElement>(".close")!.click();
+
+    expect(document.querySelector("seed-bible-widget-stack")).toBeNull();
+  });
+
+  it("isn't moved by the page's rules for ordinary elements", async () => {
+    const style = document.createElement("style");
+    style.textContent =
+      "div, body > * { position: relative !important; margin: 40px !important; display: inline !important; }";
+    document.head.append(style);
+
+    const host = await start(commentaryScript());
+
+    // Custom element names, so rules for `div` never match.
+    expect(host!.localName).toBe("seed-bible-widget");
+    // `body > *` does match the stack, but its own inline `!important`
+    // declarations win over any stylesheet rule.
+    const stack = host!.parentElement!;
+    expect(getComputedStyle(stack).position).toBe("fixed");
+    expect(getComputedStyle(stack).margin).toBe("0px");
+    expect(getComputedStyle(host!).display).toBe("block");
+    style.remove();
+  });
+
+  it("uses a fixed theme when the site asks for one", async () => {
+    const host = await start(commentaryScript({ theme: "dark" }));
+
+    expect(host!.dataset.theme).toBe("dark");
+  });
+
+  it("stays closed on this site once the visitor dismisses it", async () => {
+    const host = await start(commentaryScript());
+    host!.shadowRoot!.querySelector<HTMLButtonElement>(".close")!.click();
+
+    expect(host!.isConnected).toBe(false);
+    expect(await start(commentaryScript())).toBeNull();
+    // On another page, with other state, too.
+    expect(await start(commentaryScript({ state: "JHN.3" }))).toBeNull();
+    // Another extension's prompt on the same site still shows.
+    const otherSet = structuredClone(SET);
+    otherSet.extensions[0]!.meta.id = "other";
+    expect(
+      await start(
+        makeScript({ extensionSet: SET_URL, extensionId: "other" }),
+        serveSet(otherSet)
+      )
+    ).not.toBeNull();
+  });
+
+  it("leaves the extension's other card when the visitor dismisses one", async () => {
+    const inline = await start(commentaryScript({ placement: "inline" }));
+    const corner = await start(commentaryScript());
+
+    inline!.shadowRoot!.querySelector<HTMLButtonElement>(".close")!.click();
+
+    expect(corner!.isConnected).toBe(true);
+    // And after a reload, only the dismissed one stays closed.
+    document.body.innerHTML = "";
+    expect(await start(commentaryScript({ placement: "inline" }))).toBeNull();
+    expect(await start(commentaryScript())).not.toBeNull();
+  });
+
+  it("labels the dismiss button", async () => {
+    const host = await start(commentaryScript());
+
+    expect(
+      host!.shadowRoot!.querySelector(".close")?.getAttribute("aria-label")
+    ).toBe("Dismiss");
+  });
+
+  it("shows nothing, with a warning, when the set can't be loaded", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    expect(await start(commentaryScript(), serveSet(SET, false))).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("couldn't load the extension set"),
+      expect.anything()
+    );
+    expect(document.querySelector("[data-seed-bible-widget]")).toBeNull();
+  });
+
+  it("says so when the extension has no title and description to show", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const set = structuredClone(SET) as {
+      extensions: { meta: { translations: Record<string, unknown> } }[];
+    };
+    set.extensions[0]!.meta.translations = { en: { title: "Only a title" } };
+
+    expect(await start(commentaryScript(), serveSet(set))).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("has no title and description to show")
+    );
+  });
+
+  it("shows nothing, with a warning, when the set doesn't have the extension", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    expect(
+      await start(makeScript({ extensionSet: SET_URL, extensionId: "nope" }))
+    ).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("has no extension 'nope'")
+    );
+  });
+
+  it("still shows when the visitor's storage is blocked", async () => {
+    const blocked = {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {
+        throw new Error("blocked");
+      },
+    } as unknown as Storage;
+
+    const host = await startWidget(commentaryScript(), {
+      doc: document,
+      pageUrl: PAGE,
+      languages: ["en"],
+      storage: blocked,
+      fetch: serveSet(),
+    });
+
+    expect(host).not.toBeNull();
+    host!.shadowRoot!.querySelector<HTMLButtonElement>(".close")!.click();
+    expect(host!.isConnected).toBe(false);
+  });
+});

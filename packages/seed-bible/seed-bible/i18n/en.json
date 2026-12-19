@@ -101,6 +101,7 @@
   "extension-state-installed": "Installed",
   "extension-state-downloaded": "Downloaded",
   "extension-state-pending": "Installing…",
+  "extension-link-unsupported-in-app": "The app can't add extensions from other websites. To add this one, open the link in a web browser.",
   "install": "Install",
   "uninstall": "Uninstall",
   "text-section-bookTitle": "Book Title Text",
