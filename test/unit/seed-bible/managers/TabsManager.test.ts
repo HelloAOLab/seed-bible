@@ -820,6 +820,95 @@ describe("createTabs", () => {
     expect(readingState.chapterNumber.value).toBe(2);
   });
 
+  describe("tab timestamps", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const NOW = Date.UTC(2026, 11, 18);
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const storeTabs = (tabs: { createdAt?: number; lastUsedAt?: number }[]) => {
+      window.localStorage.setItem(
+        "sb-tabs-state",
+        JSON.stringify({
+          version: 1,
+          tabs: tabs.map((times, index) => ({
+            id: `tab-${index + 1}`,
+            translationId: "AAB",
+            bookId: "EXO",
+            chapterNumber: index + 1,
+            ...times,
+          })),
+          selectedTabId: "tab-1",
+          layout: "single",
+          slotTabIds: ["tab-1"],
+          selectedSlotIndex: 0,
+        })
+      );
+    };
+
+    it("restores stored timestamps and starts the clock for tabs saved without them", async () => {
+      window.history.replaceState(null, "", "/");
+      storeTabs([
+        { createdAt: NOW - 3 * DAY, lastUsedAt: NOW - DAY },
+        { createdAt: NOW - 9 * DAY, lastUsedAt: NOW - 8 * DAY },
+        {},
+      ]);
+      setWebResponses(createExampleManagerResponseMap());
+
+      const { tabs: manager } = createTabsManager();
+      manager.hydrateStoredTabs();
+      await waitForTabsToLoad(manager.tabs.value);
+
+      const [first, second, third] = manager.tabs.value;
+      expect(second!.createdAt).toBe(NOW - 9 * DAY);
+      expect(second!.lastUsedAt!.value).toBe(NOW - 8 * DAY);
+      expect(third!.createdAt).toBe(NOW);
+      expect(third!.lastUsedAt!.value).toBe(NOW);
+      // The selected tab is in use as soon as the app opens.
+      expect(first!.lastUsedAt!.value).toBe(NOW);
+    });
+
+    it("marks a tab used when it's selected", async () => {
+      window.history.replaceState(null, "", "/");
+      storeTabs([
+        { createdAt: NOW - DAY, lastUsedAt: NOW - DAY },
+        { createdAt: NOW - 5 * DAY, lastUsedAt: NOW - 5 * DAY },
+      ]);
+      setWebResponses(createExampleManagerResponseMap());
+      const { tabs: manager } = createTabsManager();
+      manager.hydrateStoredTabs();
+      await waitForTabsToLoad(manager.tabs.value);
+
+      vi.setSystemTime(NOW + 1000);
+      manager.selectTab("tab-2");
+
+      expect(manager.tabs.value[1]!.lastUsedAt!.value).toBe(NOW + 1000);
+    });
+
+    it("doesn't age tabs while the app went unopened for over 20 days", async () => {
+      window.history.replaceState(null, "", "/");
+      // Last open 30 days ago; tab 2 had been idle 5 days before that.
+      storeTabs([
+        { createdAt: NOW - 30 * DAY, lastUsedAt: NOW - 30 * DAY },
+        { createdAt: NOW - 35 * DAY, lastUsedAt: NOW - 35 * DAY },
+      ]);
+      setWebResponses(createExampleManagerResponseMap());
+
+      const { tabs: manager } = createTabsManager();
+      manager.hydrateStoredTabs();
+      await waitForTabsToLoad(manager.tabs.value);
+
+      expect(manager.tabs.value[1]!.lastUsedAt!.value).toBe(NOW - 5 * DAY);
+    });
+  });
+
   describe("a returning visitor opening a ?lang= link", () => {
     const spanishBooks = {
       ...aabBooks,

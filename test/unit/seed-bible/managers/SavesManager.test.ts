@@ -1924,6 +1924,97 @@ describe("SavesManager", () => {
     });
   });
 
+  describe("filing chapters in a folder", () => {
+    const storedPayload = () =>
+      recordDataMock.mock.calls.at(-1)?.[2] as {
+        saves: Save[];
+        categories: { name: string }[];
+      };
+
+    it("files every chapter in one write and creates the folder", async () => {
+      const manager = createSavesManager(os, login);
+      await flushPromises();
+
+      const filed = await manager.fileChaptersInCategory(
+        [
+          { translationId: "BSB", bookId: "GEN", chapterNumber: 1 },
+          { translationId: "BSB", bookId: "JHN", chapterNumber: 3 },
+        ],
+        "Inactive tabs"
+      );
+
+      expect(filed).toBe(true);
+      expect(recordDataMock).toHaveBeenCalledTimes(1);
+      const payload = storedPayload();
+      expect(payload.categories.map((c) => c.name)).toContain("Inactive tabs");
+      expect(
+        payload.saves.map((s) => [s.bookId, s.chapterNumber, s.categories])
+      ).toEqual([
+        ["GEN", 1, ["Inactive tabs"]],
+        ["JHN", 3, ["Inactive tabs"]],
+      ]);
+    });
+
+    it("adds the folder to a chapter that's already saved instead of duplicating it", async () => {
+      setRecords({
+        saves: {
+          saves: [createSave({ id: "existing", categories: ["Favorites"] })],
+          categories: [{ name: DEFAULT_SAVE_CATEGORY }, { name: "Favorites" }],
+        },
+      });
+      const manager = createSavesManager(os, login);
+      await flushPromises();
+
+      await manager.fileChaptersInCategory(
+        [{ translationId: "BSB", bookId: "GEN", chapterNumber: 1 }],
+        "Inactive tabs"
+      );
+
+      expect(manager.saves.value).toEqual([
+        createSave({
+          id: "existing",
+          categories: ["Favorites", "Inactive tabs"],
+        }),
+      ]);
+    });
+
+    it("doesn't ask a signed-out user to sign in, and stores nothing", async () => {
+      login.userId.value = null;
+      const manager = createSavesManager(os, login);
+
+      const filed = await manager.fileChaptersInCategory(
+        [{ translationId: "BSB", bookId: "GEN", chapterNumber: 1 }],
+        "Inactive tabs"
+      );
+
+      expect(filed).toBe(false);
+      expect(login.login).not.toHaveBeenCalled();
+      expect(recordDataMock).not.toHaveBeenCalled();
+    });
+
+    it("rejects and shows nothing filed when the write is refused", async () => {
+      const manager = createSavesManager(os, login);
+      await flushPromises();
+      recordDataMock.mockResolvedValue({
+        success: false,
+        errorCode: "server_error",
+        errorMessage: "Server error.",
+      } as never);
+
+      await expect(
+        manager.fileChaptersInCategory(
+          [{ translationId: "BSB", bookId: "GEN", chapterNumber: 1 }],
+          "Inactive tabs"
+        )
+      ).rejects.toThrow();
+
+      expect(manager.isLocationSaved("BSB", "GEN", 1)).toBe(false);
+      expect(manager.categories.value.map((c) => c.name)).not.toContain(
+        "Inactive tabs"
+      );
+    });
+  });
+
   describe("when the records server refuses a change", () => {
     const refuse = () =>
       recordDataMock.mockResolvedValue({

@@ -133,6 +133,11 @@ export interface AppSettings {
    * again" option.
    */
   askToSwitchUiLanguage: boolean;
+  /**
+   * Whether tabs left unused for a while are moved into the "Inactive tabs"
+   * saves folder when the app loads (see `InactiveTabsManager`).
+   */
+  moveInactiveTabs: boolean;
   /** User-added custom highlight colors (hex strings, max 3). */
   customHighlightColors: string[];
   /** Max width of the chapter content in ch. */
@@ -189,6 +194,7 @@ const TAG_VERSE_LINE_HEIGHT = "app.verseLineHeight";
 const TAG_FONT_OVERRIDE = "app.fontOverride";
 const TAG_KEEP_AWAKE = "app.keepScreenAwake";
 const TAG_ASK_TO_SWITCH_UI_LANGUAGE = "app.askToSwitchUiLanguage";
+const TAG_MOVE_INACTIVE_TABS = "app.moveInactiveTabs";
 const TAG_CUSTOM_HIGHLIGHT_COLORS = "app.customHighlightColors";
 const TAG_SCRIPTURE_WIDTH = "app.scriptureWidth";
 const TAG_THEME_ID = "app.themeId";
@@ -209,6 +215,7 @@ const PROFILE_VERSE_LINE_HEIGHT = "verseLineHeight";
 const PROFILE_FONT_OVERRIDE = "fontOverride";
 const PROFILE_KEEP_AWAKE = "keepScreenAwake";
 const PROFILE_ASK_TO_SWITCH_UI_LANGUAGE = "askToSwitchUiLanguage";
+export const PROFILE_MOVE_INACTIVE_TABS = "moveInactiveTabs";
 const PROFILE_CUSTOM_HIGHLIGHT_COLORS = "customHighlightColors";
 const PROFILE_SCRIPTURE_WIDTH = "scriptureWidth";
 const PROFILE_THEME_ID = "themeId";
@@ -248,6 +255,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   discoveredContent: DEFAULT_DISCOVERED_CONTENT,
   keepScreenAwake: false,
   askToSwitchUiLanguage: true,
+  moveInactiveTabs: true,
   customHighlightColors: [],
   scriptureWidth: DEFAULT_SCRIPTURE_WIDTH,
   themeId: SYSTEM_THEME_ID,
@@ -501,6 +509,8 @@ export interface SettingsManager {
    * `AppSettings.askToSwitchUiLanguage`.
    */
   setAskToSwitchUiLanguage: (askToSwitchUiLanguage: boolean) => void;
+  /** Turns the inactive-tabs sweep on or off. See `AppSettings.moveInactiveTabs`. */
+  setMoveInactiveTabs: (moveInactiveTabs: boolean) => void;
   /**
    * Persists the user's chosen UI language to their profile. Wired into
    * `I18nManager`'s `requestLanguageChange` (the selector path) via
@@ -679,6 +689,10 @@ export function createSettings(
         read(PROFILE_ASK_TO_SWITCH_UI_LANGUAGE, TAG_ASK_TO_SWITCH_UI_LANGUAGE),
         DEFAULT_SETTINGS.askToSwitchUiLanguage
       ),
+      moveInactiveTabs: parseBoolean(
+        read(PROFILE_MOVE_INACTIVE_TABS, TAG_MOVE_INACTIVE_TABS),
+        DEFAULT_SETTINGS.moveInactiveTabs
+      ),
       customHighlightColors: parseCustomHighlightColors(
         read(PROFILE_CUSTOM_HIGHLIGHT_COLORS, TAG_CUSTOM_HIGHLIGHT_COLORS)
       ),
@@ -734,6 +748,12 @@ export function createSettings(
       PROFILE_ASK_TO_SWITCH_UI_LANGUAGE,
       askToSwitchUiLanguage
     );
+  };
+
+  const setMoveInactiveTabs = (moveInactiveTabs: boolean) => {
+    settings.value = { ...settings.value, moveInactiveTabs };
+    sessionOverrides[TAG_MOVE_INACTIVE_TABS] = moveInactiveTabs;
+    saveProfileConfigValue(login, PROFILE_MOVE_INACTIVE_TABS, moveInactiveTabs);
   };
 
   // Apply the profile's saved UI language, but ONLY when the profile itself
@@ -946,6 +966,8 @@ export function createSettings(
     sessionOverrides[TAG_KEEP_AWAKE] = DEFAULT_SETTINGS.keepScreenAwake;
     sessionOverrides[TAG_ASK_TO_SWITCH_UI_LANGUAGE] =
       DEFAULT_SETTINGS.askToSwitchUiLanguage;
+    sessionOverrides[TAG_MOVE_INACTIVE_TABS] =
+      DEFAULT_SETTINGS.moveInactiveTabs;
     sessionOverrides[TAG_CUSTOM_HIGHLIGHT_COLORS] = [];
     sessionOverrides[TAG_SCRIPTURE_WIDTH] = DEFAULT_SETTINGS.scriptureWidth;
     sessionOverrides[TAG_THEME_ID] = DEFAULT_SETTINGS.themeId;
@@ -1008,6 +1030,11 @@ export function createSettings(
       login,
       PROFILE_ASK_TO_SWITCH_UI_LANGUAGE,
       DEFAULT_SETTINGS.askToSwitchUiLanguage
+    );
+    saveProfileConfigValue(
+      login,
+      PROFILE_MOVE_INACTIVE_TABS,
+      DEFAULT_SETTINGS.moveInactiveTabs
     );
     saveProfileConfigValue(login, PROFILE_CUSTOM_HIGHLIGHT_COLORS, []);
     saveProfileConfigValue(
@@ -1182,6 +1209,7 @@ export function createSettings(
     setFontSize,
     setDisablePanels,
     setAskToSwitchUiLanguage,
+    setMoveInactiveTabs,
     persistLanguage,
     setBookOrientation,
     setUISize: setUISize,

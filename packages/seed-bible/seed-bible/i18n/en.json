@@ -2326,5 +2326,15 @@
   "showcase-series-description": "A playlist of your messages, each opened beside its passage",
   "showcase-series-open": "Open the playlist",
   "showcase-remove-claimed": "This Bible was just claimed, so it can't be removed from here. It can be deleted in Seed Bible.",
-  "showcase-remove-failed": "The preview couldn't be removed just now. Please try again."
+  "showcase-remove-failed": "The preview couldn't be removed just now. Please try again.",
+  "inactive-tabs-moved": "{{count}} tabs you hadn't used in 20 days were moved to Inactive tabs.",
+  "inactive-tabs-moved_one": "{{count}} tab you hadn't used in 20 days was moved to Inactive tabs.",
+  "inactive-tabs-moved_other": "{{count}} tabs you hadn't used in 20 days were moved to Inactive tabs.",
+  "inactive-tabs-show": "Show",
+  "inactive-tabs-explainer": "Tabs you haven't used in 20 days are moved here, so your open tabs don't pile up. Nothing is deleted.",
+  "inactive-tabs-restore": "To get a tab back, open it from this folder. It stays here until you remove it.",
+  "move-inactive-tabs": "Move inactive tabs here",
+  "move-inactive-tabs-setting": "Move unused tabs to Inactive tabs",
+  "move-inactive-tabs-description": "Tabs you haven't used in 20 days are saved in the Inactive tabs folder and closed.",
+  "got-it": "Got it"
 }

@@ -50,6 +50,13 @@ export const PersistedTabSchema = z.object({
    * the tab strip). Restored so a split layout comes back intact.
    */
   slotOnly: z.boolean().optional(),
+  /**
+   * When the tab was opened (ms since epoch). Absent on tabs saved before
+   * tabs were timestamped; those are stamped when next restored.
+   */
+  createdAt: z.number().nonnegative().optional(),
+  /** When the tab was last selected or moved (ms since epoch). */
+  lastUsedAt: z.number().nonnegative().optional(),
 });
 
 export type PersistedTab = z.infer<typeof PersistedTabSchema>;
@@ -171,6 +178,81 @@ export function normalizeStoredTabsState(
   );
 
   return { ...state, tabs, selectedTabId, slotTabIds };
+}
+
+/**
+ * How long a tab can go unused before it counts as inactive. Also how long the
+ * app itself can go unopened before tabs' idle time stops counting (see
+ * {@link pauseTabClocksDuringAbsence}).
+ */
+export const INACTIVE_TAB_AGE_MS = 20 * 24 * 60 * 60 * 1000;
+
+// localStorage key holding when the app was last open and in the foreground.
+const APP_LAST_ACTIVE_KEY = "sb-app-last-active";
+
+/** When the app was last active on this device, or null if never recorded. */
+export function readAppLastActive(): number | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    const value = Number(window.localStorage.getItem(APP_LAST_ACTIVE_KEY));
+    return Number.isFinite(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Records that the app is active now. Best-effort. */
+export function writeAppLastActive(time: number): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(APP_LAST_ACTIVE_KEY, String(time));
+  } catch {
+    // Without it, the newest tab use stands in (see below).
+  }
+}
+
+/**
+ * Stops a long absence from the app counting as tabs going unused.
+ *
+ * `lastActive` is when the app was last open (see {@link readAppLastActive}).
+ * Without one, the newest `lastUsedAt` among the stored tabs stands in, since
+ * the selected tab is marked used whenever the app opens. When the app was
+ * last active longer ago than {@link INACTIVE_TAB_AGE_MS}, every tab's clock
+ * is moved forward by the absence: a tab left alone for 5 days before a month
+ * away still counts as 5 days old, so someone coming back doesn't find their
+ * tabs swept on the next load. Shorter gaps count in full.
+ */
+export function pauseTabClocksDuringAbsence(
+  state: PersistedTabsState,
+  now: number,
+  lastActive: number | null = null
+): PersistedTabsState {
+  const since =
+    lastActive ??
+    Math.max(
+      ...state.tabs.map((tab) => tab.lastUsedAt ?? Number.NEGATIVE_INFINITY)
+    );
+  if (!Number.isFinite(since)) {
+    return state;
+  }
+  const absence = now - since;
+  if (absence <= INACTIVE_TAB_AGE_MS) {
+    return state;
+  }
+  const shift = (time: number | undefined) =>
+    time === undefined ? undefined : time + absence;
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) => ({
+      ...tab,
+      createdAt: shift(tab.createdAt),
+      lastUsedAt: shift(tab.lastUsedAt),
+    })),
+  };
 }
 
 /** Reads the reading parameters from a URL without applying any defaults. */

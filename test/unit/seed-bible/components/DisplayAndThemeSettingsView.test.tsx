@@ -41,9 +41,13 @@ function makeAnonymousLogin(): LoginManager {
   } as unknown as LoginManager;
 }
 
-function makeState(settings: SettingsManager): SeedBibleState {
+function makeState(
+  settings: SettingsManager,
+  inactiveTabsExperiment = true
+): SeedBibleState {
   return {
     settings,
+    inactiveTabs: { available: signal(inactiveTabsExperiment) },
     sidebar: { requestedSettingsView: signal<string>("display-and-theme") },
     app: { isMobile: signal(false) },
     customizations: { activeCustomization: signal(null) },
@@ -73,9 +77,12 @@ describe("Display & Theme settings view", () => {
     document.documentElement.style.removeProperty(FONT_OVERRIDE_VAR);
   });
 
-  function renderView() {
+  function renderView(inactiveTabsExperiment = true) {
     act(() => {
-      render(<SettingsPage state={makeState(settings)} />, container);
+      render(
+        <SettingsPage state={makeState(settings, inactiveTabsExperiment)} />,
+        container
+      );
     });
   }
 
@@ -196,5 +203,24 @@ describe("Display & Theme settings view", () => {
 
     expect(settings.settings.value.keepScreenAwake).toBe(false);
     expect(switchNamed("Keep screen awake").checked).toBe(false);
+  });
+
+  it("turns moving unused tabs off from its switch", () => {
+    renderView();
+    const toggle = switchNamed("Move unused tabs to Inactive tabs");
+    expect(toggle.checked).toBe(true);
+
+    act(() => toggle.click());
+
+    expect(settings.settings.value.moveInactiveTabs).toBe(false);
+    expect(switchNamed("Move unused tabs to Inactive tabs").checked).toBe(
+      false
+    );
+  });
+
+  it("hides the unused-tabs switch outside the experiment", () => {
+    renderView(false);
+
+    expect(() => switchNamed("Move unused tabs to Inactive tabs")).toThrow();
   });
 });
