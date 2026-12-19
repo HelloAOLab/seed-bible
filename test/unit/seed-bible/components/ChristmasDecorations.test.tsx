@@ -211,4 +211,42 @@ describe("ChristmasDecorations", () => {
       today.remove();
     }
   });
+
+  it("lets snow fall across other fullscreen panes (Extensions, About, Profile), clear of the sidebar", () => {
+    window.innerWidth = 1200;
+    const area = document.createElement("div");
+    area.className = "sb-content-row";
+    area.getBoundingClientRect = () =>
+      ({ left: 200, right: 1200, top: 0, bottom: 800, width: 1000 }) as DOMRect;
+    const column = document.createElement("div");
+    column.className = "sb-chapter-content";
+    column.getBoundingClientRect = () =>
+      ({ left: 350, right: 950, top: 0, bottom: 800, width: 600 }) as DOMRect;
+    const pane = document.createElement("div");
+    pane.className = "sb-pane-shell sb-pane-shell-detached";
+    pane.dataset.placement = "fullscreen";
+    pane.getBoundingClientRect = () =>
+      ({ left: 200, right: 1200, top: 0, bottom: 800, width: 1000 }) as DOMRect;
+    area.append(column, pane);
+    document.body.appendChild(area);
+    try {
+      act(() => theme.setTheme("christmas"));
+
+      const snowfall = container.querySelector(".sb-xmas-snowfall");
+      expect(snowfall?.classList.contains("sb-xmas-snowfall-everywhere")).toBe(
+        true
+      );
+      expect(snowfall?.classList.contains("sb-xmas-snowfall-no-start")).toBe(
+        false
+      );
+      expect(snowfall?.classList.contains("sb-xmas-snowfall-no-end")).toBe(
+        false
+      );
+      const style = snowfall?.getAttribute("style") ?? "";
+      expect(style).toContain("left: 200px");
+      expect(style).toContain("width: 1000px");
+    } finally {
+      area.remove();
+    }
+  });
 });

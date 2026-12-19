@@ -82,9 +82,9 @@
   );
 }
 
-/* On the Today screen snow falls across the whole width: start flakes spread
-   over the left half and end flakes over the right, with no text-clearance
-   gap in the middle. */
+/* On fullscreen panes (Today, Extensions, About, Profile…) snow falls across
+   the whole width: start flakes spread over the left half and end flakes over
+   the right, with no text-clearance gap in the middle. */
 .sb-xmas-snowfall-everywhere .sb-xmas-flake-start {
   left: calc(50% * var(--sb-xmas-flake-across));
 }

@@ -137,11 +137,13 @@ function useBulbCount(): number {
 const TEXT_COLUMN_SELECTOR = ".sb-chapter-content";
 
 /**
- * The Today screen. It isn't a page of scripture to read through, so snow
- * falls across all of it, phones included, where a chapter's gutters are too
- * narrow for any.
+ * Fullscreen panes (Today, Extensions, About, Profile, etc.). They cover the
+ * chapter left open underneath and aren't a page of scripture to read through,
+ * so snow falls across the whole pane, phones included, where a chapter's
+ * gutters are too narrow for any.
  */
-const TODAY_SCREEN_SELECTOR = ".sb-today-pane";
+const FULLSCREEN_PANE_SELECTOR =
+  '.sb-pane-shell-detached[data-placement="fullscreen"], .sb-today-pane';
 
 /**
  * The narrowest gutter, in CSS pixels, that gets snow; anything thinner would
@@ -194,15 +196,15 @@ function measureGutters(): Gutters | null {
   const areaLeft = Math.max(0, area?.width ? area.left : 0);
   const areaRight = Math.min(width, area?.width ? area.right : width);
 
-  // The Today screen covers the chapter under it, which stays in the page
-  // (and so would otherwise be measured) while Today is open.
-  const today = document
-    .querySelector(TODAY_SCREEN_SELECTOR)
+  // A fullscreen pane (Today, Extensions, About, Profile…) covers the chapter
+  // under it, which stays in the page (and so would otherwise be measured).
+  const fullscreenPane = document
+    .querySelector(FULLSCREEN_PANE_SELECTOR)
     ?.getBoundingClientRect();
-  if (today && isOnScreen(today, areaLeft, areaRight)) {
+  if (fullscreenPane && isOnScreen(fullscreenPane, areaLeft, areaRight)) {
     return {
-      areaLeft: Math.round(Math.max(areaLeft, today.left)),
-      areaRight: Math.round(Math.min(areaRight, today.right)),
+      areaLeft: Math.round(Math.max(areaLeft, fullscreenPane.left)),
+      areaRight: Math.round(Math.min(areaRight, fullscreenPane.right)),
       start: 0,
       end: 0,
       everywhere: true,
