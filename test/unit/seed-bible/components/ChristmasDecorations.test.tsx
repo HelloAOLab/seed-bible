@@ -147,11 +147,15 @@ describe("ChristmasDecorations", () => {
       const flakes = container.querySelectorAll(".sb-xmas-flake");
       expect(
         container.querySelectorAll(".sb-xmas-flake-start").length +
-          container.querySelectorAll(".sb-xmas-flake-end").length
+          container.querySelectorAll(".sb-xmas-flake-end").length +
+          container.querySelectorAll(".sb-xmas-flake-middle").length
       ).toBe(flakes.length);
       expect(container.querySelectorAll(".sb-xmas-flake-start").length).toBe(
         container.querySelectorAll(".sb-xmas-flake-end").length
       );
+      expect(
+        container.querySelectorAll(".sb-xmas-flake-middle").length
+      ).toBeGreaterThan(0);
     } finally {
       area.remove();
     }
@@ -199,13 +203,18 @@ describe("ChristmasDecorations", () => {
       expect(snowfall?.classList.contains("sb-xmas-snowfall-everywhere")).toBe(
         true
       );
+      // On a phone the gutters stay hidden while the middle flakes span the
+      // full width edge to edge.
       expect(snowfall?.classList.contains("sb-xmas-snowfall-no-start")).toBe(
-        false
+        true
       );
       expect(snowfall?.classList.contains("sb-xmas-snowfall-no-end")).toBe(
-        false
+        true
       );
-      expect(snowfall?.getAttribute("style")).toContain("width: 400px");
+      const style = snowfall?.getAttribute("style") ?? "";
+      expect(style).toContain("width: 400px");
+      expect(style).toContain("--sb-xmas-middle-start: 0px");
+      expect(style).toContain("--sb-xmas-middle-end: 0px");
     } finally {
       column.remove();
       today.remove();
@@ -245,7 +254,93 @@ describe("ChristmasDecorations", () => {
       const style = snowfall?.getAttribute("style") ?? "";
       expect(style).toContain("left: 200px");
       expect(style).toContain("width: 1000px");
+      // The underlying chapter's gutters are preserved so margin flakes stay
+      // in place while the middle flakes dissolve in and out.
+      expect(style).toContain("--sb-xmas-gutter-start: 150px");
+      expect(style).toContain("--sb-xmas-gutter-end: 250px");
+      expect(style).toContain("--sb-xmas-middle-start: 150px");
+      expect(style).toContain("--sb-xmas-middle-end: 250px");
     } finally {
+      area.remove();
+    }
+  });
+
+  it("reacts immediately when a fullscreen pane opens or closes and enables transitions after the initial paint", async () => {
+    window.innerWidth = 1200;
+    const area = document.createElement("div");
+    area.className = "sb-content-row";
+    area.getBoundingClientRect = () =>
+      ({ left: 200, right: 1200, top: 0, bottom: 800, width: 1000 }) as DOMRect;
+    const column = document.createElement("div");
+    column.className = "sb-chapter-content";
+    column.getBoundingClientRect = () =>
+      ({ left: 350, right: 950, top: 0, bottom: 800, width: 600 }) as DOMRect;
+    area.appendChild(column);
+    document.body.appendChild(area);
+
+    const pendingFrames: FrameRequestCallback[] = [];
+    const rafSpy = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((cb) => {
+        pendingFrames.push(cb);
+        return pendingFrames.length;
+      });
+    const flushFrame = async () => {
+      await act(async () => {
+        // Let MutationObserver microtasks run before flushing the frame.
+        await Promise.resolve();
+        const batch = pendingFrames.splice(0, pendingFrames.length);
+        for (const cb of batch) cb(performance.now());
+      });
+    };
+
+    try {
+      act(() => theme.setTheme("christmas"));
+
+      const snowfall = () => container.querySelector(".sb-xmas-snowfall");
+      // Not ready yet on the first paint, so flakes don't swoop in on mount.
+      expect(snowfall()?.classList.contains("sb-xmas-snowfall-ready")).toBe(
+        false
+      );
+      expect(
+        snowfall()?.classList.contains("sb-xmas-snowfall-everywhere")
+      ).toBe(false);
+
+      await flushFrame();
+      await flushFrame();
+      expect(snowfall()?.classList.contains("sb-xmas-snowfall-ready")).toBe(
+        true
+      );
+
+      // Opening a fullscreen pane updates on the next animation frame without
+      // waiting for the fallback polling interval.
+      const pane = document.createElement("div");
+      pane.className = "sb-pane-shell sb-pane-shell-detached";
+      pane.dataset.placement = "fullscreen";
+      pane.getBoundingClientRect = () =>
+        ({
+          left: 200,
+          right: 1200,
+          top: 0,
+          bottom: 800,
+          width: 1000,
+        }) as DOMRect;
+      area.appendChild(pane);
+      await flushFrame();
+
+      expect(
+        snowfall()?.classList.contains("sb-xmas-snowfall-everywhere")
+      ).toBe(true);
+
+      // Closing it returns to gutter mode just as promptly.
+      pane.remove();
+      await flushFrame();
+
+      expect(
+        snowfall()?.classList.contains("sb-xmas-snowfall-everywhere")
+      ).toBe(false);
+    } finally {
+      rafSpy.mockRestore();
       area.remove();
     }
   });

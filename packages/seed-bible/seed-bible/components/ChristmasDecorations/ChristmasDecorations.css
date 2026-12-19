@@ -82,21 +82,69 @@
   );
 }
 
-/* On fullscreen panes (Today, Extensions, About, Profile…) snow falls across
-   the whole width: start flakes spread over the left half and end flakes over
-   the right, with no text-clearance gap in the middle. */
-.sb-xmas-snowfall-everywhere .sb-xmas-flake-start {
-  left: calc(50% * var(--sb-xmas-flake-across));
+/* Middle flakes fill the band between the two gutters (or the whole width on
+   phones where gutters are hidden). They stay hidden while reading scripture
+   and dissolve in gently on fullscreen panes (Today, Extensions, About,
+   Profile…), so the gutter snow never shifts sideways. */
+.sb-xmas-flake-middle {
+  --sb-xmas-band-start: max(
+    0px,
+    var(--sb-xmas-middle-start, 0px) - var(--sb-xmas-flake-clearance)
+  );
+  --sb-xmas-band-end: max(
+    0px,
+    var(--sb-xmas-middle-end, 0px) - var(--sb-xmas-flake-clearance)
+  );
+  left: calc(
+    var(--sb-xmas-band-start) +
+      (100% - var(--sb-xmas-band-start) - var(--sb-xmas-band-end) - 0.5rem) *
+      var(--sb-xmas-flake-across)
+  );
+  opacity: 0;
+  visibility: hidden;
 }
 
-.sb-xmas-snowfall-everywhere .sb-xmas-flake-end {
-  left: calc(100% - 0.5rem - 50% * var(--sb-xmas-flake-across));
+.sb-xmas-snowfall-everywhere .sb-xmas-flake-middle {
+  opacity: 1;
+  visibility: visible;
 }
 
-/* A gutter too narrow for snow (see `MIN_SNOWY_GUTTER_PX`) gets none. */
+/* A gutter too narrow for snow (see `MIN_SNOWY_GUTTER_PX`) fades its flakes
+   out and then hides them so the browser stops painting them. */
 .sb-xmas-snowfall-no-start .sb-xmas-flake-start,
 .sb-xmas-snowfall-no-end .sb-xmas-flake-end {
-  display: none;
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* Once the initial measurement has painted, dissolve flakes gently in and out
+   instead of snapping them on or off. Middle flakes use a small per-flake
+   stagger so the snow appears and clears organically while falling. */
+@media (prefers-reduced-motion: no-preference) {
+  .sb-xmas-snowfall-ready .sb-xmas-flake {
+    transition:
+      opacity 0.55s ease,
+      visibility 0s linear 0s;
+  }
+
+  .sb-xmas-snowfall-ready.sb-xmas-snowfall-no-start .sb-xmas-flake-start,
+  .sb-xmas-snowfall-ready.sb-xmas-snowfall-no-end .sb-xmas-flake-end {
+    transition:
+      opacity 0.55s ease,
+      visibility 0s linear 0.55s;
+  }
+
+  .sb-xmas-snowfall-ready .sb-xmas-flake-middle {
+    transition:
+      opacity 0.55s ease calc(var(--sb-xmas-flake-fade-delay) * 0.45),
+      visibility 0s linear calc(0.55s + var(--sb-xmas-flake-fade-delay) * 0.45);
+  }
+
+  .sb-xmas-snowfall-ready.sb-xmas-snowfall-everywhere .sb-xmas-flake-middle {
+    transition:
+      opacity 0.85s ease-out var(--sb-xmas-flake-fade-delay),
+      visibility 0s linear var(--sb-xmas-flake-fade-delay);
+  }
 }
 
 @keyframes sb-xmas-fall {
@@ -127,9 +175,11 @@
   }
 }
 
-/* A phone gets a lighter snowfall: fewer flakes to move while scrolling. */
+/* A phone has no room for chapter gutters, so only the middle flakes ever
+   show there (on fullscreen panes) — keeping the active flake count light. */
 @media (max-width: 600px) {
-  .sb-xmas-flake:nth-child(n + 21) {
+  .sb-xmas-flake-start,
+  .sb-xmas-flake-end {
     display: none;
   }
 }

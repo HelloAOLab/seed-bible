@@ -11,8 +11,11 @@ const BULB_COLORS = ["#ff4d5e", "#3fd47a", "#ffd166", "#5aa9ff", "#fff6e0"];
 /** Roughly how far apart neighbouring bulbs hang, in CSS pixels. */
 const BULB_SPACING_PX = 72;
 
-/** Enough flakes for a quiet snowfall; phones show fewer (see the CSS). */
-const FLAKE_COUNT = 36;
+/** Flakes in the left and right gutters beside scripture text. */
+const GUTTER_FLAKE_COUNT = 28;
+
+/** Flakes in the middle band that gently dissolve in on fullscreen panes. */
+const MIDDLE_FLAKE_COUNT = 18;
 
 /**
  * Small seeded random generator, so every render (server and client alike)
@@ -33,9 +36,9 @@ function between(random: () => number, min: number, max: number): number {
 }
 
 interface Flake {
-  /** Which gutter beside the text the flake falls in. */
-  side: "start" | "end";
-  /** Where across its gutter it falls, from 0 (outer edge) to 1 (by the text). */
+  /** Which vertical band the flake falls in: left/right gutters, or the middle band shown on fullscreen panes. */
+  side: "start" | "end" | "middle";
+  /** Where across its band it falls, from 0 to 1. */
   across: number;
   size: number;
   fall: number;
@@ -43,17 +46,19 @@ interface Flake {
   sway: number;
   drift: number;
   opacity: number;
+  /** Staggered fade delay so middle flakes dissolve in and out organically instead of all at once. */
+  fadeDelay: number;
   crystal: boolean;
 }
 
 const FLAKES: Flake[] = (() => {
   const random = seededRandom(2512);
-  return Array.from({ length: FLAKE_COUNT }, (_, index) => {
+  const makeFlake = (side: Flake["side"], index: number): Flake => {
     const fall = between(random, 11, 22);
     // Every sixth flake is a six-pointed crystal; the rest are soft dots.
     const crystal = index % 6 === 5;
     return {
-      side: index % 2 === 0 ? "start" : "end",
+      side,
       across: between(random, 0, 1),
       size: crystal ? between(random, 0.7, 1.05) : between(random, 0.2, 0.55),
       fall,
@@ -64,9 +69,18 @@ const FLAKES: Flake[] = (() => {
       sway: between(random, 3, 6.5),
       drift: between(random, 0.4, 1.4),
       opacity: between(random, 0.55, 0.95),
+      fadeDelay: between(random, 0, 0.45),
       crystal,
     };
-  });
+  };
+  return [
+    ...Array.from({ length: GUTTER_FLAKE_COUNT }, (_, index) =>
+      makeFlake(index % 2 === 0 ? "start" : "end", index)
+    ),
+    ...Array.from({ length: MIDDLE_FLAKE_COUNT }, (_, index) =>
+      makeFlake("middle", GUTTER_FLAKE_COUNT + index)
+    ),
+  ];
 })();
 
 /**
@@ -196,43 +210,45 @@ function measureGutters(): Gutters | null {
   const areaLeft = Math.max(0, area?.width ? area.left : 0);
   const areaRight = Math.min(width, area?.width ? area.right : width);
 
-  // A fullscreen pane (Today, Extensions, About, Profile…) covers the chapter
-  // under it, which stays in the page (and so would otherwise be measured).
   const fullscreenPane = document
     .querySelector(FULLSCREEN_PANE_SELECTOR)
     ?.getBoundingClientRect();
-  if (fullscreenPane && isOnScreen(fullscreenPane, areaLeft, areaRight)) {
-    return {
-      areaLeft: Math.round(Math.max(areaLeft, fullscreenPane.left)),
-      areaRight: Math.round(Math.min(areaRight, fullscreenPane.right)),
-      start: 0,
-      end: 0,
-      everywhere: true,
-    };
-  }
+  const everywhere = Boolean(
+    fullscreenPane && isOnScreen(fullscreenPane, areaLeft, areaRight)
+  );
+  const snowLeft = everywhere
+    ? Math.max(areaLeft, fullscreenPane!.left)
+    : areaLeft;
+  const snowRight = everywhere
+    ? Math.min(areaRight, fullscreenPane!.right)
+    : areaRight;
 
+  // Still measure the chapter text column even while a fullscreen pane covers
+  // it, so the gutter flakes keep their exact horizontal positions and only
+  // the middle flakes dissolve in and out when switching screens.
   let left = Infinity;
   let right = -Infinity;
   for (const element of document.querySelectorAll(TEXT_COLUMN_SELECTOR)) {
     const rect = element.getBoundingClientRect();
     // Off-screen columns (a neighbouring chapter waiting beside the one in
     // view, a pane slid away) don't count.
-    if (!isOnScreen(rect, areaLeft, areaRight)) {
+    if (!isOnScreen(rect, snowLeft, snowRight)) {
       continue;
     }
     const style = getComputedStyle(element);
     left = Math.min(left, rect.left + (parseFloat(style.paddingLeft) || 0));
     right = Math.max(right, rect.right - (parseFloat(style.paddingRight) || 0));
   }
-  if (!(left < right)) {
+  const hasColumn = left < right;
+  if (!everywhere && !hasColumn) {
     return null;
   }
   return {
-    areaLeft: Math.round(areaLeft),
-    areaRight: Math.round(areaRight),
-    start: Math.round(Math.max(0, left - areaLeft)),
-    end: Math.round(Math.max(0, areaRight - right)),
-    everywhere: false,
+    areaLeft: Math.round(snowLeft),
+    areaRight: Math.round(snowRight),
+    start: hasColumn ? Math.round(Math.max(0, left - snowLeft)) : 0,
+    end: hasColumn ? Math.round(Math.max(0, snowRight - right)) : 0,
+    everywhere,
   };
 }
 
@@ -249,58 +265,104 @@ function sameGutters(a: Gutters | null, b: Gutters | null): boolean {
   );
 }
 
-function useGutters(): Gutters | null {
+function useGutters(): { gutters: Gutters | null; ready: boolean } {
   const [gutters, setGutters] = useState<Gutters | null>(null);
+  const [ready, setReady] = useState(false);
+
   useEffect(() => {
+    let measureFrame = 0;
+    let readyFrame1 = 0;
+    let readyFrame2 = 0;
+
     const measure = () => {
       const next = measureGutters();
       setGutters((current) => (sameGutters(current, next) ? current : next));
     };
+
+    const scheduleMeasure = () => {
+      if (measureFrame) {
+        return;
+      }
+      measureFrame = window.requestAnimationFrame(() => {
+        measureFrame = 0;
+        measure();
+      });
+    };
+
     measure();
-    window.addEventListener("resize", measure);
+    // Enable CSS transitions only after the initial measured layout has
+    // painted, so flakes start in place instead of swooping in from the
+    // default fallback on mount.
+    readyFrame1 = window.requestAnimationFrame(() => {
+      readyFrame1 = 0;
+      readyFrame2 = window.requestAnimationFrame(() => {
+        readyFrame2 = 0;
+        setReady(true);
+      });
+    });
+
+    window.addEventListener("resize", scheduleMeasure);
+    const contentRow = document.querySelector(READING_AREA_SELECTOR);
+    let mutationObserver: MutationObserver | null = null;
+    if (contentRow && typeof MutationObserver !== "undefined") {
+      // Fullscreen and side panes mount directly inside `.sb-content-row`, so
+      // watching its child list catches pane switches on the very next frame
+      // instead of waiting for the fallback polling interval.
+      mutationObserver = new MutationObserver(scheduleMeasure);
+      mutationObserver.observe(contentRow, { childList: true });
+    }
+    let resizeObserver: ResizeObserver | null = null;
+    if (contentRow && typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(scheduleMeasure);
+      resizeObserver.observe(contentRow);
+    }
     const timer = window.setInterval(measure, TEXT_COLUMN_CHECK_MS);
+
     return () => {
-      window.removeEventListener("resize", measure);
+      if (measureFrame) window.cancelAnimationFrame(measureFrame);
+      if (readyFrame1) window.cancelAnimationFrame(readyFrame1);
+      if (readyFrame2) window.cancelAnimationFrame(readyFrame2);
+      window.removeEventListener("resize", scheduleMeasure);
+      mutationObserver?.disconnect();
+      resizeObserver?.disconnect();
       window.clearInterval(timer);
     };
   }, []);
-  return gutters;
+
+  return { gutters, ready };
 }
 
 function ChristmasScene() {
   const bulbs = useBulbCount();
-  const gutters = useGutters();
+  const { gutters, ready } = useGutters();
 
   useEffect(() => {
     document.body.classList.add(CHRISTMAS_BODY_CLASS);
     return () => document.body.classList.remove(CHRISTMAS_BODY_CLASS);
   }, []);
 
+  const noStart = Boolean(gutters && gutters.start < MIN_SNOWY_GUTTER_PX);
+  const noEnd = Boolean(gutters && gutters.end < MIN_SNOWY_GUTTER_PX);
+
   return (
     <div className="sb-christmas-decorations" aria-hidden="true">
       <div
         className={`sb-xmas-snowfall${
-          gutters?.everywhere ? " sb-xmas-snowfall-everywhere" : ""
-        }${
-          gutters && !gutters.everywhere && gutters.start < MIN_SNOWY_GUTTER_PX
-            ? " sb-xmas-snowfall-no-start"
-            : ""
-        }${
-          gutters && !gutters.everywhere && gutters.end < MIN_SNOWY_GUTTER_PX
-            ? " sb-xmas-snowfall-no-end"
-            : ""
-        }`}
+          ready ? " sb-xmas-snowfall-ready" : ""
+        }${gutters?.everywhere ? " sb-xmas-snowfall-everywhere" : ""}${
+          noStart ? " sb-xmas-snowfall-no-start" : ""
+        }${noEnd ? " sb-xmas-snowfall-no-end" : ""}`}
         style={
           gutters
             ? {
                 left: `${gutters.areaLeft}px`,
                 width: `${gutters.areaRight - gutters.areaLeft}px`,
-                ...(gutters.everywhere
-                  ? {}
-                  : {
-                      "--sb-xmas-gutter-start": `${gutters.start}px`,
-                      "--sb-xmas-gutter-end": `${gutters.end}px`,
-                    }),
+                "--sb-xmas-gutter-start": `${gutters.start}px`,
+                "--sb-xmas-gutter-end": `${gutters.end}px`,
+                // When a gutter is too narrow for gutter flakes, let the middle
+                // band reach all the way to that edge on fullscreen panes.
+                "--sb-xmas-middle-start": `${noStart ? 0 : gutters.start}px`,
+                "--sb-xmas-middle-end": `${noEnd ? 0 : gutters.end}px`,
               }
             : undefined
         }
@@ -315,6 +377,7 @@ function ChristmasScene() {
               "--sb-xmas-flake-delay": `${flake.delay.toFixed(2)}s`,
               "--sb-xmas-flake-sway": `${flake.sway.toFixed(2)}s`,
               "--sb-xmas-flake-drift": `${flake.drift.toFixed(2)}rem`,
+              "--sb-xmas-flake-fade-delay": `${flake.fadeDelay.toFixed(2)}s`,
             }}
           >
             <span
