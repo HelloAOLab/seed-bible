@@ -118,6 +118,11 @@ export interface BibleThemeVariables {
    * The font color for verse text. This should generally be a dark color for optimal readability against the readerBackground color, but can be customized as needed.
    */
   verseFontColor?: string | null;
+  /**
+   * The color of red-letter text (the words of Jesus) outside a highlight.
+   * Defaults to the `:root` red in `base.inline.css` when unset.
+   */
+  verseWordsOfJesusColor?: string | null;
 
   /**
    * The cursor that should be displayed for verses.
@@ -1011,7 +1016,133 @@ export const DARK_THEME: BibleTheme = {
 };
 
 /**
- * Precomposed style text for the two built-in presets, with no custom
+ * A cozy winter-evening theme: pine-green surfaces, warm cream text, gold
+ * accents and cranberry cards. Dark on purpose, so the white snow drawn by
+ * `ChristmasDecorations` shows up against it. Shares Dark's layout values and
+ * only swaps colors.
+ */
+export const CHRISTMAS_THEME: BibleTheme = {
+  id: "christmas",
+  name: "Christmas",
+  variables: {
+    ...DARK_THEME.variables,
+    primaryColor: "#e8b54a",
+    primaryFontColor: "#1f1405",
+
+    secondaryColor: "#7a1f2b",
+    secondaryFontColor: "#fbf3e0",
+
+    tertiaryColor: "#183a28",
+
+    linkColor: "#f0c66b",
+    linkVisitedColor: "#e7a6a0",
+
+    dangerColor: "#ff7b72",
+    dangerFontColor: "#1f0a08",
+
+    background: "#0b2318",
+
+    sidebarBackground: "#0d271b",
+    sidebarFontColor: "#f4ecd8",
+
+    readerBackground: "#102b1e",
+    readerFontColor: "#f4ecd8",
+
+    fontColor: "#f4ecd8",
+
+    bookTitleFontColor: "#f0c66b",
+    chapterHeadingFontColor: "#f4ecd8",
+    verseFontColor: "#f4ecd8",
+    verseWordsOfJesusColor: "#ff9a8f",
+    hebrewSubtitleFontColor: "#e9dcc0",
+
+    readerToolbarBackground: "#143424",
+    readerToolbarBorder: "1px solid rgba(240, 198, 107, 0.28)",
+    readerToolbarFloatingButtonBorder: "1px solid rgba(240, 198, 107, 0.28)",
+    readerToolbarFloatingButtonBackground: "#143424",
+    readerToolbarFloatingButtonFontColor: "#f4ecd8",
+
+    menuBackground: "#143424",
+    menuFontColor: "#f4ecd8",
+
+    readerToolbarFontColor: "#f4ecd8",
+
+    dividerColor: "rgba(244, 236, 216, 0.14)",
+    shadowColor: "rgba(0, 0, 0, 0.55)",
+  },
+  highlightColors: {
+    yellow: {
+      color: "#6f5c10",
+      fontColor: "#ffffff",
+      wordsOfJesusFontColor: "#ffd2cb",
+    },
+    green: {
+      color: "#286939",
+      fontColor: "#ffffff",
+      wordsOfJesusFontColor: "#ffd2cb",
+    },
+    cyan: {
+      color: "#196870",
+      fontColor: "#ffffff",
+      wordsOfJesusFontColor: "#ffd2cb",
+    },
+    blue: {
+      color: "#2f5f9e",
+      fontColor: "#ffffff",
+      wordsOfJesusFontColor: "#ffd2cb",
+    },
+    red: {
+      color: "#9a2f3c",
+      fontColor: "#ffffff",
+      wordsOfJesusFontColor: "#ffd2cb",
+    },
+    magenta: {
+      color: "#7a2f6e",
+      fontColor: "#ffffff",
+      wordsOfJesusFontColor: "#ffd2cb",
+    },
+    pink: {
+      color: "#93395c",
+      fontColor: "#ffffff",
+      wordsOfJesusFontColor: "#ffd2cb",
+    },
+    purple: {
+      color: "#5b4489",
+      fontColor: "#ffffff",
+      wordsOfJesusFontColor: "#ffd2cb",
+    },
+    orange: {
+      color: "#8b4e1a",
+      fontColor: "#ffffff",
+      wordsOfJesusFontColor: "#ffd2cb",
+    },
+    cream: {
+      color: "#685d3e",
+      fontColor: "#ffffff",
+      wordsOfJesusFontColor: "#ffd2cb",
+    },
+    gray: {
+      color: "#4a5650",
+      fontColor: "#ffffff",
+      wordsOfJesusFontColor: "#ffd2cb",
+    },
+    tan: {
+      color: "#6d4c33",
+      fontColor: "#ffffff",
+      wordsOfJesusFontColor: "#ffd2cb",
+    },
+  },
+  bookmarkColors: {
+    ...DARK_THEME.bookmarkColors,
+    orange: "#f2a05e",
+    red: "#ff7b72",
+    yellow: "#f0c66b",
+    white: "#fbf3e0",
+  },
+};
+
+/**
+ * Precomposed style text for the built-in presets, with no custom
  * overrides applied. Consumed both server-side (`entry-ssr.tsx` seeds a
  * `<!-- THEME_PRESETS_JSON -->` payload from this) and by the pre-hydration
  * inline script in `index.html`, which reads it before any JS bundle loads.
@@ -1021,6 +1152,7 @@ export const DARK_THEME: BibleTheme = {
 export const THEME_PRESET_STYLE_TEXT: Record<string, string> = {
   [LIGHT_THEME.id]: composeThemeStyleText(LIGHT_THEME),
   [DARK_THEME.id]: composeThemeStyleText(DARK_THEME),
+  [CHRISTMAS_THEME.id]: composeThemeStyleText(CHRISTMAS_THEME),
 };
 
 /**
@@ -1333,7 +1465,11 @@ export function createTheme(
   brandingThemes?: BibleTheme[]
 ): ThemeManager {
   // default themes used when no valid branding themes are provided
-  const DEFAULT_THEMES: BibleTheme[] = [LIGHT_THEME, DARK_THEME];
+  const DEFAULT_THEMES: BibleTheme[] = [
+    LIGHT_THEME,
+    DARK_THEME,
+    CHRISTMAS_THEME,
+  ];
   // use branding themes when available otherwise fall back to the default themes
   const themes = signal<BibleTheme[]>(
     brandingThemes?.length ? brandingThemes : DEFAULT_THEMES
@@ -1341,7 +1477,18 @@ export function createTheme(
   const prefersDarkScheme = signal(false);
   const hydrateSystemColorScheme = watchSystemColorScheme(prefersDarkScheme);
 
-  const selectedThemeId = computed(() => settings.settings.value.themeId);
+  const selectedThemeId = computed(() => {
+    const id = settings.settings.value.themeId;
+    if (
+      id === SYSTEM_THEME_ID ||
+      themes.value.some((theme) => theme.id === id)
+    ) {
+      return id;
+    }
+    // A saved theme that is no longer offered (e.g. a seasonal theme after it
+    // is removed) falls back to System rather than pinning the reader to Light.
+    return SYSTEM_THEME_ID;
+  });
 
   const basePresetTheme = computed<BibleTheme>(() => {
     if (selectedThemeId.value === SYSTEM_THEME_ID) {

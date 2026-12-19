@@ -14,6 +14,7 @@ export const SHARED_TOKENS = {
   "--sb-radius-2xl": "1.25rem",
   "--sb-radius-full": "999px",
   "--sb-layer-chrome": "100",
+  "--sb-layer-decoration": "400",
   "--sb-layer-popover": "500",
   "--sb-layer-modal": "1000",
   "--sb-layer-prompt": "1100",

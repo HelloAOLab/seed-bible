@@ -165,11 +165,13 @@ export function ProfileAvatarButton(props: {
         defaultValue: "Change profile picture",
       })}
     >
-      <ProfileAvatar
-        pictureUrl={pictureUrl}
-        name={displayName}
-        userId={props.state.login.userId.value}
-      />
+      <span className="sb-self-avatar">
+        <ProfileAvatar
+          pictureUrl={pictureUrl}
+          name={displayName}
+          userId={props.state.login.userId.value}
+        />
+      </span>
       <span className="sb-profile-avatar-edit" aria-hidden="true">
         <MaterialIcon>{pictureUrl ? "edit" : "add"}</MaterialIcon>
       </span>
@@ -511,11 +513,13 @@ export function ProfilePane(props: ProfileScreenProps) {
           </div>
 
           {/* Changing the picture is part of editing, on the edit screen. */}
-          <ProfileAvatar
-            pictureUrl={state.login.profile.value?.pictureUrl ?? null}
-            name={displayName}
-            userId={userId}
-          />
+          <span className="sb-self-avatar">
+            <ProfileAvatar
+              pictureUrl={state.login.profile.value?.pictureUrl ?? null}
+              name={displayName}
+              userId={userId}
+            />
+          </span>
 
           {/* The name is the second way in to the edit screen. */}
           <button
