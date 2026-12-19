@@ -32,6 +32,8 @@
 
 ### 🐛 Fixed
 
+- On a phone, keep the bottom tab bar under Discover when a note is opened from Your content. Before, its space was left empty and the reader showed through. ([#2443](https://github.com/HelloAOLab/seed-bible/pull/2443))
+
 ### 🗑️ Removed
 
 ## v1.23.0 — 2026-12-14
