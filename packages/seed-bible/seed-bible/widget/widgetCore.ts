@@ -29,7 +29,11 @@ export interface WidgetConfig {
   placement: "corner" | "inline";
   /** A fixed theme, or null to follow the visitor's system setting. */
   theme: "light" | "dark" | null;
-  /** The Seed Bible the link opens: the site that served this script. */
+  /**
+   * The Seed Bible the link opens: the build that served this script, from
+   * the folder it's in, so a branch preview's (`/b/<branch>/<build>/`) opens
+   * that preview.
+   */
   appUrl: string;
 }
 
@@ -91,7 +95,7 @@ export function readWidgetConfig(
     state,
     placement: data.placement === "inline" ? "inline" : "corner",
     theme: data.theme === "light" || data.theme === "dark" ? data.theme : null,
-    appUrl: new URL("/", script.src || pageUrl).href,
+    appUrl: new URL(".", script.src || pageUrl).href,
   };
 }
 

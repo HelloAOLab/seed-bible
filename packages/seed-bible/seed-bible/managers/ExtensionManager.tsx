@@ -56,6 +56,11 @@ import type {
 
 const { sha256 } = hash;
 
+/** How long saved extensions wait for a link's extension set (see `waitForLinkedSet`). */
+const LINKED_SET_WAIT_MS = 2000;
+/** How long fetching an extension set may take before it's given up on. */
+const EXTENSION_SET_FETCH_TIMEOUT_MS = 15_000;
+
 export type CleanupFunction = () => void;
 export type ExtensionDependencies = Record<string, object>;
 
@@ -601,6 +606,12 @@ export interface ExtensionManagerOptions {
 
   /** How long storage writes are batched before they're synced; for tests. */
   sandboxStoragePushDelayMs?: number;
+
+  /**
+   * How long saved extensions wait for the set an `?extensionSet=` link
+   * names before they start without it; for tests.
+   */
+  linkedSetWaitMs?: number;
 
   /**
    * Tells which bundles were uploaded to Seed Bible's own storage, so their
@@ -1358,6 +1369,27 @@ export function createExtensionManager(
     }
     linkedSetDiscovery ??= discoverExtensionSet(linkedSetUrl);
     return linkedSetDiscovery;
+  };
+
+  /**
+   * Waits for the linked set, but not for long: any website can publish a
+   * link, and a server that never answers mustn't keep the user's own
+   * extensions from starting. One that starts first misses state the link
+   * names by its declared id, which `loadLinkedExtensionSet` then drops with
+   * a warning.
+   */
+  const waitForLinkedSet = async (): Promise<void> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      discoverLinkedSet(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(
+          resolve,
+          options.linkedSetWaitMs ?? LINKED_SET_WAIT_MS
+        );
+      }),
+    ]);
+    clearTimeout(timer);
   };
 
   const parseExtensionSources = (value: unknown): Record<string, string> => {
@@ -2251,7 +2283,10 @@ export function createExtensionManager(
       return null;
     }
     try {
-      const response = await fetch(url, { credentials: "omit" });
+      const response = await fetch(url, {
+        credentials: "omit",
+        signal: AbortSignal.timeout?.(EXTENSION_SET_FETCH_TIMEOUT_MS),
+      });
       if (!response.ok) {
         console.error(
           `Failed to discover extension set at '${url}': ${response.status} ${response.statusText}`
@@ -2445,24 +2480,25 @@ export function createExtensionManager(
     }
     const fromWidget =
       opened.searchParams.get(LINK_VIA_PARAM) === WIDGET_LINK_VIA;
+    // An `autoinstall-<id>` naming an extension built into the app stays in
+    // the address: `loadDefaultExtensions` reads those for itself, perhaps
+    // after this has finished.
+    const builtInIds = new Set(
+      defaultExtensions?.extensions.map((extension) => extension.meta.id)
+    );
+    const isBuiltInOverride = (key: string) =>
+      builtInIds.has(key.slice("autoinstall-".length));
     const set = await discoverLinkedSet();
     if (!set) {
       await dropUnclaimedLaunchStates(
         null,
         "the extension set the link names couldn't be loaded."
       );
-      // Its `autoinstall-<id>`s could only name extensions in it, except
-      // ones naming an extension built into the app, which
-      // `loadDefaultExtensions` reads for itself.
-      const builtInIds = new Set(
-        defaultExtensions?.extensions.map((extension) => extension.meta.id)
-      );
+      // Its `autoinstall-<id>`s could only name extensions in it.
       removeParamsFromAddress([
         ...handledParams,
         ...[...opened.searchParams.keys()].filter(
-          (key) =>
-            key.startsWith("autoinstall-") &&
-            !builtInIds.has(key.slice("autoinstall-".length))
+          (key) => key.startsWith("autoinstall-") && !isBuiltInOverride(key)
         ),
       ]);
       return;
@@ -2478,7 +2514,9 @@ export function createExtensionManager(
       if (autoinstallParams.length === 0) {
         continue;
       }
-      handledParams.push(...autoinstallParams);
+      handledParams.push(
+        ...autoinstallParams.filter((key) => !isBuiltInOverride(key))
+      );
       if (
         !askedToSignIn &&
         options.requestSignIn &&
@@ -2532,6 +2570,7 @@ export function createExtensionManager(
 
   const loadSavedExtensions = async () => {
     if (scopedTargetIds !== null) {
+      await waitForLinkedSet();
       await reconcileInstalledExtensions(scopedTargetIds, {
         extensionSetUrls: scopedExtensionSetUrls,
         scope: declineScope ?? undefined,
@@ -2539,7 +2578,7 @@ export function createExtensionManager(
       return;
     }
     const savedIds = await computeSavedExtensionIds();
-    await Promise.all([rediscoverSavedSources(savedIds), discoverLinkedSet()]);
+    await Promise.all([rediscoverSavedSources(savedIds), waitForLinkedSet()]);
 
     const promises: Promise<boolean>[] = [];
     for (const id of savedIds) {
@@ -2569,6 +2608,10 @@ export function createExtensionManager(
     }
   };
 
+  // The page's link is handled once per visit, however many times the
+  // defaults load (they load again when a customization is cleared).
+  let linkedLoad: Promise<void> | null = null;
+
   /**
    * Loads the default set of extensions specified in bot tags, then re-loads any
    * extensions the user previously installed (persisted in local storage).
@@ -2585,7 +2628,25 @@ export function createExtensionManager(
    * default-extension reconciliation this set governs.
    */
   const loadDefaultExtensions = async () => {
-    void loadLinkedExtensionSet();
+    if (linkedLoad) {
+      await loadDefaultAndSavedExtensions();
+      return;
+    }
+    linkedLoad = loadLinkedExtensionSet();
+    const loading = loadDefaultAndSavedExtensions();
+    // Launch state no extension has taken by the time the link's and the
+    // saved extensions have started never will be: its extension isn't
+    // installed, or didn't start. Dropped, so a reload doesn't replay it.
+    void Promise.allSettled([linkedLoad, loading]).then(() =>
+      launchStates.dropWhere(
+        () => true,
+        "no extension that could receive it started."
+      )
+    );
+    await loading;
+  };
+
+  const loadDefaultAndSavedExtensions = async () => {
     if (!defaultExtensions) {
       console.warn("No available extensions found in bot tags.");
       return;
@@ -2596,6 +2657,7 @@ export function createExtensionManager(
       // Only make the catalog known; the customization decides what installs.
       await loadExtensionSet(defaultExtensions, () => false);
       skippedDefaultLoad = true;
+      await waitForLinkedSet();
       await reconcileInstalledExtensions(scopedTargetIds, {
         extensionSetUrls: scopedExtensionSetUrls,
         scope: declineScope ?? undefined,

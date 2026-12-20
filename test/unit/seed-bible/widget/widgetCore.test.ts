@@ -86,6 +86,18 @@ describe("readWidgetConfig", () => {
     );
   });
 
+  it("opens the branch preview that served the script", () => {
+    const script = makeScript({
+      extensionSet: SET_URL,
+      extensionId: "example-commentary",
+    });
+    script.src = "https://alpha.seedbible.org/b/my-branch/abc123/widget.js";
+
+    expect(readWidgetConfig(script, PAGE)?.appUrl).toBe(
+      "https://alpha.seedbible.org/b/my-branch/abc123/"
+    );
+  });
+
   it.each([
     [{ extensionId: "x" }, "data-extension-set is missing"],
     [{ extensionSet: SET_URL }, "data-extension-id is missing"],

@@ -754,7 +754,7 @@ describe("createExtensionManager", () => {
 
       expect(fetchMock).toHaveBeenCalledWith(
         "https://files.example.com/discovered-set.json",
-        { credentials: "omit" }
+        expect.objectContaining({ credentials: "omit" })
       );
       // Known by its declared id prefixed with where it's hosted.
       const id = "https://files.example.com/#ext.discovered";

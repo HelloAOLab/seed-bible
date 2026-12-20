@@ -11,6 +11,7 @@ vi.mock(
 import type {
   ExtensionManager,
   ExtensionManagerOptions,
+  ImportExtension,
 } from "@packages/seed-bible/seed-bible/managers/ExtensionManager";
 import {
   defineExtension,
@@ -220,6 +221,152 @@ describe("opening an extension from a website's link", () => {
       )
     );
     expect(window.location.search).toBe("");
+  });
+
+  it("doesn't let a link's set that never answers hold up the user's own extensions", async () => {
+    // Saved from the records' copy, so it can start without the link's set.
+    const extension = await hostCommentary();
+    h.hostSet(RECORDS_COPY, [extension]);
+    const first = await loadPage();
+    await first.discoverExtensionSet(RECORDS_COPY);
+    await first.loadExtension(listed(first, COMMENTARY)!.extension!);
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+    h.reload(COMMENTARY);
+    starts = [];
+    const serve = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((input, init) =>
+      input === SET_URL ? new Promise(() => {}) : serve(input, init)
+    );
+    openWidgetLink("ROM.8");
+
+    await loadPage({ linkedSetWaitMs: 20 });
+
+    expect(starts).toHaveLength(1);
+  });
+
+  it("drops state no extension took, so a reload doesn't replay it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    // Named by its full id, without a set, but never installed.
+    await hostCommentary();
+    window.history.replaceState(
+      null,
+      "",
+      `/?book=JHN&launch-${encodeURIComponent(COMMENTARY)}=ROM.8`
+    );
+
+    await loadPage();
+
+    await vi.waitFor(() => expect(window.location.search).toBe("?book=JHN"));
+    expect(warn).toHaveBeenCalledWith(
+      `Dropped the launch state for extension '${COMMENTARY}': no extension that could receive it started.`
+    );
+  });
+
+  it("drops the state of a saved extension that couldn't start this visit", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await hostCommentary();
+    await installEarlier();
+    // Its set is down, so it isn't known this visit and doesn't start.
+    const serve = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      input === SET_URL
+        ? new Response(null, { status: 503 })
+        : serve(input, init)
+    );
+    window.history.replaceState(
+      null,
+      "",
+      `/?launch-${encodeURIComponent(COMMENTARY)}=ROM.8`
+    );
+
+    await loadPage();
+
+    await vi.waitFor(() => expect(window.location.search).toBe(""));
+    expect(starts).toEqual([]);
+  });
+
+  it("leaves an autoinstall-<id> naming a built-in extension for the app to read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await hostCommentary();
+    // A built-in that happens to share the id the set's extension declares.
+    const builtIn: ImportExtension = {
+      import: () => Promise.reject(new Error("not needed here")),
+      meta: {
+        id: DECLARED_ID,
+        translations: { en: { title: "Built in", description: "" } },
+      },
+    };
+    openWidgetLink("ROM.8");
+
+    await loadPage({
+      defaultExtensions: { id: "seed-bible", extensions: [builtIn] },
+    });
+
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+    await vi.waitFor(() =>
+      expect(window.location.search).toBe(`?autoinstall-${DECLARED_ID}=true`)
+    );
+  });
+
+  describe("with a customization active", () => {
+    async function loadCustomizedPage(
+      customization: { ids: string[]; sets: string[] },
+      options: ExtensionManagerOptions = {}
+    ) {
+      const manager = h.createManager({
+        defaultExtensions: APP_SET,
+        ...options,
+      });
+      await manager.reconcileInstalledExtensions(customization.ids, {
+        extensionSetUrls: customization.sets,
+        scope: "customization-1",
+      });
+      await manager.loadDefaultExtensions();
+      return manager;
+    }
+
+    it("gives an installed extension the state its declared id names", async () => {
+      const extension = await hostCommentary();
+      await installEarlier();
+      h.hostSet(RECORDS_COPY, [extension]);
+      // The customization's copy of the set answers before the link's.
+      const serve = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (input, init) => {
+        if (input === SET_URL) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        return serve(input, init);
+      });
+      openWidgetLink("ROM.8");
+
+      await loadCustomizedPage({ ids: [COMMENTARY], sets: [RECORDS_COPY] });
+
+      await vi.waitFor(() => expect(starts).toHaveLength(1));
+      expect(starts[0]!.app.launchState).toBe("ROM.8");
+    });
+
+    it("handles the link once, even when the customization is cleared", async () => {
+      await hostCommentary();
+      openWidgetLink("ROM.8");
+      const requestSignIn = vi.fn(async () => null);
+      const captureEvent = vi.fn();
+      const manager = await loadCustomizedPage(
+        { ids: [], sets: [] },
+        { requestSignIn, captureEvent }
+      );
+      await vi.waitFor(() => expect(window.location.search).toBe(""));
+
+      await manager.reconcileInstalledExtensions(null);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(requestSignIn).toHaveBeenCalledTimes(1);
+      expect(
+        captureEvent.mock.calls.filter(
+          ([event]) => event === "extension_widget_link_opened"
+        )
+      ).toHaveLength(1);
+    });
   });
 
   it("drops the state, with a warning, when the user declines the install", async () => {
