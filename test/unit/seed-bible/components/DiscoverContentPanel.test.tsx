@@ -150,6 +150,7 @@ function createMockTab(
       ),
       discoveredStudyNotes: signal([]),
       discoveredContent: signal(overrides.discoveredContent ?? []),
+      featuredContent: signal([]),
       hasHiddenDiscoveredContent: signal(
         overrides.hasHiddenDiscoveredContent ?? false
       ),
