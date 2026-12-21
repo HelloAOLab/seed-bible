@@ -42,7 +42,10 @@ import { readingPlanDayPlaylist } from "@packages/seed-bible/seed-bible/managers
 import type { IdentifiedLocalChatContext } from "@packages/seed-bible/seed-bible/managers/ChatsManager";
 import type { TranslationBookChapter } from "@packages/seed-bible/seed-bible/managers/FreeUseBibleAPI";
 import type { VerseRef } from "@packages/seed-bible/seed-bible/managers/BibleDataManager";
-import type { BibleSelectedVerse } from "@packages/seed-bible/seed-bible/managers/BibleReadingManager";
+import type {
+  BibleSelectedVerse,
+  SelectTranslationAndChapterOptions,
+} from "@packages/seed-bible/seed-bible/managers/BibleReadingManager";
 import { createDiscoverManager } from "@packages/seed-bible/seed-bible/managers/DiscoverManager";
 import { createAudioPlaybackManager } from "@packages/seed-bible/seed-bible/managers/AudioPlaybackManager";
 import type { AudioPlaybackController } from "@packages/seed-bible/seed-bible/managers/AudioPlaybackManager";
@@ -4251,6 +4254,47 @@ describe("createPlaylistManager", () => {
       );
     });
 
+    it("takes a joiner to the group's linked passage once the session's tab opens on another chapter", async () => {
+      const tabsList = signal<NonNullable<TabArg>[]>([]);
+      makeManager("user-1", {
+        tabs: tabsList,
+        selectedTabId: signal(null),
+        leaveStaticPage: vi.fn(),
+      } as unknown as TabsArg);
+      await flush();
+      const tab = makeTab("session-tab", selectTranslationAndChapterMock);
+      // The tab comes up on the step's chapter, before the group's detour is
+      // shown in it.
+      batch(() => {
+        tab.readingState.bookId.value = "JHN";
+        tab.readingState.chapterNumber.value = 3;
+      });
+      const romans = { book: "ROM", chapter: 5, verse: 8 } as const;
+      const instance = activateExtension(
+        {
+          playlists: [makePlaylist()],
+          queue: [{ type: "bible-verse", ref: { bookId: "JHN", chapter: 3 } }],
+          step: 0,
+          detour: romans,
+        },
+        true,
+        tab.readingState
+      );
+      const playing = instance.playingState;
+
+      tabsList.value = [tab];
+      await flush();
+
+      // Not John 3, which would send the whole group there.
+      expect(playing.detour.value).toEqual(romans);
+      expect(selectTranslationAndChapterMock).toHaveBeenLastCalledWith(
+        "BSB",
+        "ROM",
+        5,
+        expect.objectContaining({ scrollToVerse: 8 })
+      );
+    });
+
     it("opens a compare step's passages once a joined session's tab opens", async () => {
       // As after a reload in a session: playback lands on a compare step
       // before the session's tab is among the open tabs.
@@ -4755,13 +4799,20 @@ describe("createPlaylistManager", () => {
        */
       async function playShared(items: PlaylistItemData[]) {
         const tab = makeTab("tab-1", selectTranslationAndChapterMock);
-        const manager = makeManager("user-1", makeTabs(tab));
+        const tabs = makeTabs(tab);
+        const manager = makeManager("user-1", tabs);
         await flush();
         manager.startPlaying(makePlaylist({ items }));
         await flush();
         const data = playlistData(tab);
         selectTranslationAndChapterMock.mockClear();
-        return { tab, manager, data, playing: manager.playing.value! };
+        return {
+          tab,
+          tabs: tabs.tabs as Signal<NonNullable<TabArg>[]>,
+          manager,
+          data,
+          playing: manager.playing.value!,
+        };
       }
 
       const lastChapterShown = () =>
@@ -4809,6 +4860,177 @@ describe("createPlaylistManager", () => {
         // So someone joining now, or this tab found again, lands on Romans 7.
         expect(playing.detour.value).toEqual({ book: "ROM", chapter: 7 });
         expect(data.value.detour).toEqual({ book: "ROM", chapter: 7 });
+        expect(playing.awayFromStep.value).toBe(true);
+      });
+
+      /**
+       * Holds the next chapter open until the test says how it goes: `land`
+       * moves the reader the way the open does (reporting the move first),
+       * and `finish` ends it, having moved the reader or, like a book this
+       * translation lacks, not.
+       */
+      const holdNextOpen = (tab: NonNullable<TabArg>) => {
+        let options: SelectTranslationAndChapterOptions | undefined;
+        let finish = () => {};
+        selectTranslationAndChapterMock.mockImplementationOnce(
+          (
+            _translation: string,
+            _book: string,
+            _chapter: number,
+            openOptions?: SelectTranslationAndChapterOptions
+          ) =>
+            new Promise<void>((resolve) => {
+              options = openOptions;
+              finish = resolve;
+            })
+        );
+        return {
+          land: (book: string, chapter: number) => {
+            options?.onMove?.({ bookId: book, chapterNumber: chapter });
+            readerOn(tab, book, chapter);
+          },
+          finish: () => finish(),
+        };
+      };
+
+      it("keeps up with a reader who moves on while the linked chapter is still loading", async () => {
+        const { tab, data, playing } = await playShared([noted]);
+        const open = holdNextOpen(tab);
+
+        const visit = playing.visitReference(romans);
+        open.land("ROM", 5);
+        // Next pressed before Romans 5's text appears.
+        readerOn(tab, "ROM", 6);
+        open.finish();
+        await visit;
+        await flush();
+
+        expect(playing.detour.value).toEqual({ book: "ROM", chapter: 6 });
+        expect(data.value.detour).toEqual({ book: "ROM", chapter: 6 });
+      });
+
+      it("keeps up with a reader who goes back to where they were while the linked chapter loads", async () => {
+        const { tab, data, playing } = await playShared([noted]);
+        readerOn(tab, "JHN", 3);
+        await flush();
+        const open = holdNextOpen(tab);
+
+        const visit = playing.visitReference(romans);
+        open.land("ROM", 5);
+        readerOn(tab, "JHN", 3);
+        open.finish();
+        await visit;
+        await flush();
+
+        expect(data.value.detour).toEqual({ book: "JHN", chapter: 3 });
+      });
+
+      it("keeps up with a reader who moves before the linked chapter is shown, and back after", async () => {
+        const { tab, data, playing } = await playShared([noted]);
+        const open = holdNextOpen(tab);
+
+        const visit = playing.visitReference(romans);
+        readerOn(tab, "ROM", 4);
+        open.land("ROM", 5);
+        readerOn(tab, "ROM", 4);
+        open.finish();
+        await visit;
+        await flush();
+
+        expect(data.value.detour).toEqual({ book: "ROM", chapter: 4 });
+      });
+
+      it("keeps the group's passage when it can't open here, though the tabs change meanwhile", async () => {
+        const { tab, tabs, data, playing } = await playShared([noted]);
+        readerOn(tab, "JHN", 3);
+        await flush();
+        const open = holdNextOpen(tab);
+
+        const visit = playing.visitReference(romans);
+        tabs.value = [...tabs.value, makeTab("tab-2", vi.fn())];
+        await flush();
+        open.finish();
+        await visit;
+        tabs.value = [...tabs.value, makeTab("tab-3", vi.fn())];
+        await flush();
+
+        // Not John 3, which would send the whole group there.
+        expect(data.value.detour).toEqual(romans);
+      });
+
+      it("keeps the group's next passage when it can't open here, right after one that could", async () => {
+        const { tab, data, playing } = await playShared([noted]);
+        readerOn(tab, "JHN", 3);
+        await flush();
+        const tobit: VerseRef = { book: "TOB", chapter: 1 };
+        const first = holdNextOpen(tab);
+        const firstVisit = playing.visitReference(romans);
+        first.land("ROM", 5);
+        const second = holdNextOpen(tab);
+        const secondVisit = playing.visitReference(tobit);
+
+        second.finish();
+        first.finish();
+        await Promise.all([firstVisit, secondVisit]);
+        await flush();
+
+        // Not Romans 5, which would pull back peers who can read Tobit.
+        expect(data.value.detour).toEqual(tobit);
+      });
+
+      it("keeps the group's next passage over where the reader went before it", async () => {
+        const { tab, data, playing } = await playShared([noted]);
+        readerOn(tab, "JHN", 3);
+        await flush();
+        const tobit: VerseRef = { book: "TOB", chapter: 1 };
+        const first = holdNextOpen(tab);
+        const firstVisit = playing.visitReference(romans);
+        first.land("ROM", 5);
+        readerOn(tab, "ROM", 6);
+        // A peer moves the group on to Tobit, which can't open here.
+        const second = holdNextOpen(tab);
+        const secondVisit = playing.visitReference(tobit);
+
+        second.finish();
+        first.finish();
+        await Promise.all([firstVisit, secondVisit]);
+        await flush();
+
+        expect(data.value.detour).toEqual(tobit);
+      });
+
+      it("keeps the linked passage when this translation opens another chapter of its book", async () => {
+        const { tab, data, playing } = await playShared([noted]);
+        readerOn(tab, "JHN", 3);
+        await flush();
+        const malachi: VerseRef = { book: "MAL", chapter: 4, verse: 5 };
+        const open = holdNextOpen(tab);
+
+        const visit = playing.visitReference(malachi);
+        // This translation has 3 chapters of Malachi, so it opens the first.
+        open.land("MAL", 1);
+        open.finish();
+        await visit;
+        await flush();
+        // Peers whose translations have Malachi 4 stay on it.
+        expect(data.value.detour).toEqual(malachi);
+
+        readerOn(tab, "MAL", 2);
+        await flush();
+        expect(data.value.detour).toEqual({ book: "MAL", chapter: 2 });
+      });
+
+      it("takes a link from chat, while away, as reading on for the whole group", async () => {
+        const { tab, data, playing } = await playShared([noted]);
+        await playing.visitReference(romans);
+        readerOn(tab, "ROM", 5);
+        await flush();
+
+        // A link without `fromReader` moves the reader as usual.
+        readerOn(tab, "GEN", 1);
+        await flush();
+
+        expect(data.value.detour).toEqual({ book: "GEN", chapter: 1 });
         expect(playing.awayFromStep.value).toBe(true);
       });
 

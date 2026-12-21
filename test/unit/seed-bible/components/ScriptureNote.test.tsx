@@ -605,9 +605,14 @@ describe("a scripture reference inside a note", () => {
 
     // The link isn't followed — that's what used to end playback.
     expect(click.defaultPrevented).toBe(true);
-    expect(selectTranslationAndChapter).toHaveBeenCalledWith("BSB", "ROM", 5, {
-      scrollToVerse: 8,
-    });
+    expect(selectTranslationAndChapter).toHaveBeenCalledWith(
+      "BSB",
+      "ROM",
+      5,
+      expect.objectContaining({
+        scrollToVerse: 8,
+      })
+    );
     expect(playing.currentIndex.value).toBe(0);
     expect(container.querySelector(".sb-scripture-note-body")).not.toBeNull();
     expect(playing.awayFromStep.value).toBe(true);

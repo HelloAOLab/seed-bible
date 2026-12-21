@@ -417,7 +417,10 @@ export interface OpenVerseReferenceOptions {
    * The link was followed from the passage on screen, such as a footnote's or
    * a cross-reference's. In the tab a playlist plays in, the reader goes
    * there without leaving the playlist, which offers the way back. Links from
-   * elsewhere (chat, search) move the reader as usual.
+   * elsewhere (chat, search) move the reader as usual, without starting that
+   * detour. Once the reader is away, though, every move carries the detour
+   * along, a link from elsewhere included, so a session keeps reading
+   * together (see `disposeDetourFollow`).
    */
   fromReader?: boolean;
 }

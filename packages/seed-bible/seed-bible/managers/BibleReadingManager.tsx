@@ -757,6 +757,14 @@ export interface SelectTranslationAndChapterOptions {
    * navigation that belongs to an entry something else has just made.
    */
   replace?: boolean;
+
+  /**
+   * Called just before the reader moves, with the book and chapter it moves
+   * to. That can differ from the chapter asked for: one the translation lacks
+   * opens the book's first chapter. Not called when the open fails before
+   * moving the reader, as for a book the translation lacks.
+   */
+  onMove?: (position: { bookId: string; chapterNumber: number }) => void;
 }
 
 /** Options describing how a reading-state navigation should affect the URL. */
@@ -2655,6 +2663,10 @@ export function createBibleReadingState(
         bookId: selectedBook.id,
         chapterNumber: resolveChapterInBook(selectedBook, nextChapterNumber),
       };
+      options?.onMove?.({
+        bookId: target.bookId,
+        chapterNumber: target.chapterNumber,
+      });
       applyPosition(target, {
         scrollToVerse: options?.scrollToVerse ?? null,
         updateUrl: options?.updateUrl,

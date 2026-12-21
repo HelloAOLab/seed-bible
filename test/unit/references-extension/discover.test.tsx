@@ -177,6 +177,21 @@ describe("a references Discover card", () => {
     ]);
   });
 
+  it("goes there as a link from the passage, so a playing playlist offers the way back", async () => {
+    const fake = createFakeState({
+      chapters: { "JHN.1": verseChapter(1, "In the beginning") },
+    });
+    const { container } = await renderCard(
+      [ref({ book: "JHN", chapter: 1, verse: 1 })],
+      fake
+    );
+
+    click(buttonNamed(container, "John 1:1"));
+    click(buttonNamed(container, "Go to verse"));
+
+    expect(fake.navigationOptions).toEqual([{ fromReader: true }]);
+  });
+
   it("says so when the quoted reference's text can't load", async () => {
     const { container } = await renderCard([ref({ book: "JHN" })]);
 

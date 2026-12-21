@@ -2618,9 +2618,14 @@ describe("createSeedBibleState", () => {
         { fromReader: true }
       );
 
-      expect(selectSpy).toHaveBeenCalledWith(expect.any(String), "ROM", 5, {
-        scrollToVerse: 8,
-      });
+      expect(selectSpy).toHaveBeenCalledWith(
+        expect.any(String),
+        "ROM",
+        5,
+        expect.objectContaining({
+          scrollToVerse: 8,
+        })
+      );
       expect(state.playlists.playing.value).toBe(playing);
       expect(playing.currentIndex.value).toBe(0);
       expect(playing.awayFromStep.value).toBe(true);

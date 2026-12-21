@@ -752,6 +752,25 @@ export function withComparePassages(
   };
 }
 
+/** A reader's book and chapter, in the reading state it's read in. */
+interface ReaderPosition {
+  reading: ReaderTab["readingState"];
+  book: string | null;
+  chapter: number;
+}
+
+function samePosition(
+  a: ReaderPosition | null,
+  b: ReaderPosition | null
+): boolean {
+  return (
+    !!a &&
+    !!b &&
+    a.reading === b.reading &&
+    a.book === b.book &&
+    a.chapter === b.chapter
+  );
+}
 /**
  * The verses a passage covers within one chapter, first to last, or null when
  * it isn't in that chapter or is the whole chapter. `numberOfVerses` settles
@@ -885,6 +904,13 @@ export function createPlayingState(
   let navigationCount = 0;
   /** How many `visitReference` chapter opens are under way. */
   let visiting = 0;
+  /**
+   * Whether the reader moved on its own (next, a swipe, a chapter picked)
+   * since the latest visit began, while `visiting`: every chapter change then
+   * but `visitMove`, the one a visit's chapter open is making.
+   */
+  let movedWhileVisiting = false;
+  let visitMove: { bookId: string; chapterNumber: number } | null = null;
 
   /** Pending removal of a noted passage's highlight after its note closed. */
   let noteClosedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1154,16 +1180,31 @@ export function createPlayingState(
       detour.value = target;
     }
     disposeDecoration();
+    // A newer passage replaces wherever the reader went during an older visit.
+    movedWhileVisiting = false;
+    if (visiting === 0) {
+      visitMove = null;
+    }
     visiting++;
     try {
       await tab.readingState.selectTranslationAndChapter(
         tab.readingState.translationId.peek(),
         ref.book,
         ref.chapter,
-        ref.verse != null ? { scrollToVerse: ref.verse } : undefined
+        {
+          ...(ref.verse != null ? { scrollToVerse: ref.verse } : {}),
+          onMove: (position) => {
+            visitMove = position;
+          },
+        }
       );
     } finally {
       visiting--;
+    }
+    // The reader may have moved on (next, a swipe) while the chapter loaded,
+    // a move `disposeDetourFollow` held back.
+    if (visiting === 0 && movedWhileVisiting) {
+      followReader();
     }
     // Gone elsewhere while the chapter was loading: to another passage or
     // step, or back from this one.
@@ -1179,30 +1220,64 @@ export function createPlayingState(
   /** Brings the reader back from a linked passage to the current step. */
   const returnToStep = (): Promise<void> => navigateToCurrentItem();
 
-  // Reading on from a linked passage (next chapter, or another picked) moves
-  // the detour along, so it names where the reader is: it's what a session
-  // syncs and what's shown again once a session's tab turns up. Only the
-  // reader's moves are watched; a detour being set, here or by a peer, isn't
-  // one until `visitReference` takes the reader there.
+  // Reading on from a linked passage (next chapter, a link from chat, another
+  // chapter picked) moves the detour along, so it names where the reader is:
+  // it's what a session syncs and what's shown again once a session's tab
+  // turns up. Only the reader's moves count; a detour being set, here or by a
+  // peer, isn't one until `visitReference` takes the reader there, and the
+  // tab watch's pending visit to it wins over a tab that just turned up on
+  // another chapter.
+  const followReader = (): void => {
+    const reading = findTab()?.readingState;
+    const book = reading?.bookId.peek();
+    const chapter = reading?.chapterNumber.peek();
+    const away = detour.peek();
+    if (!away || visiting > 0 || showWhenTabFound || !book || chapter == null) {
+      return;
+    }
+    const lastChapter = away.endChapter ?? away.chapter;
+    if (
+      away.book === book &&
+      chapter >= away.chapter &&
+      chapter <= lastChapter
+    ) {
+      return;
+    }
+    detour.value = { book: book as BookId, chapter };
+  };
+  // Reruns on more than the reader moving (`findTab` reads the tab list, and
+  // the tab turning up is no move either), so it acts only on a new book or
+  // chapter in the same reading state.
+  let lastSeen: ReaderPosition | null = null;
   const disposeDetourFollow = effect(() => {
     const reading = findTab()?.readingState;
-    const book = reading?.bookId.value;
-    const chapter = reading?.chapterNumber.value;
-    untracked(() => {
-      const away = detour.peek();
-      if (!away || visiting > 0 || !book || chapter == null) {
-        return;
-      }
-      const lastChapter = away.endChapter ?? away.chapter;
+    const position: ReaderPosition | null = reading
+      ? {
+          reading,
+          book: reading.bookId.value,
+          chapter: reading.chapterNumber.value,
+        }
+      : null;
+    const moved =
+      !!position &&
+      lastSeen?.reading === position.reading &&
+      !samePosition(position, lastSeen);
+    lastSeen = position;
+    if (!moved) {
+      return;
+    }
+    if (visiting > 0) {
       if (
-        away.book === book &&
-        chapter >= away.chapter &&
-        chapter <= lastChapter
+        visitMove?.bookId === position.book &&
+        visitMove.chapterNumber === position.chapter
       ) {
-        return;
+        visitMove = null;
+      } else {
+        movedWhileVisiting = true;
       }
-      detour.value = { book: book as BookId, chapter };
-    });
+      return;
+    }
+    untracked(followReader);
   });
 
   /**
