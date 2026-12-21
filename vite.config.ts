@@ -209,6 +209,9 @@ export default defineConfig(({ isSsrBuild, mode }) => ({
 
     __BRANDING_CONFIG__: JSON.stringify(brandingConfig),
 
+    __EXTENSION_REGISTRY_URL__: JSON.stringify(
+      process.env.EXTENSION_REGISTRY_URL?.trim() || null
+    ),
     // The record holding which extensions are verified (see
     // `managers/ExtensionReviewsManager.tsx`).
     __EXTENSION_REVIEWS_RECORD__: JSON.stringify(

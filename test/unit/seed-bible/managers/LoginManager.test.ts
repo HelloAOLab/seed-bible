@@ -7,6 +7,7 @@ import {
 import { saveProfileConfigValue } from "@packages/seed-bible/seed-bible/managers/ProfileConfigSync";
 import { CasualOSManager } from "@packages/seed-bible/seed-bible/managers/OsManager";
 import { formatV1SessionKey } from "@casual-simulation/aux-common";
+import { batch } from "@preact/signals";
 import type { Mock } from "vitest";
 
 vi.setConfig({ testTimeout: 5000 });
@@ -1834,6 +1835,122 @@ describe("createLoginManager", () => {
       expect(warnSpy).toHaveBeenCalledWith(
         "Cannot update profile: profile has not loaded yet"
       );
+    });
+
+    it("serializes profile writes and sends the latest optimistic snapshot", async () => {
+      const manager = createAuthenticatedManager();
+      await waitFor(() => manager.profile.value !== null);
+      const first = Promise.withResolvers<void>();
+      const last = Promise.withResolvers<void>();
+      recordDataMock
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(last.promise);
+
+      manager.updateProfile({ name: "First" });
+      manager.updateProfile({ config: { fontSize: "L" } });
+      manager.updateProfile({ name: "Last" });
+
+      const expected = {
+        name: "Last",
+        displayNameAnswered: true,
+        config: { fontSize: "L" },
+      };
+      expect(manager.profile.value).toEqual(expected);
+      expect(recordDataMock).toHaveBeenCalledTimes(1);
+      first.resolve();
+      await waitFor(() => recordDataMock.mock.calls.length === 2);
+      expect(recordDataMock).toHaveBeenLastCalledWith(
+        USER_ID,
+        "profile",
+        expected,
+        { marker: "publicRead" }
+      );
+      expect(manager.isSavingProfile.value).toBe(true);
+      last.resolve();
+      await waitFor(() => !manager.isSavingProfile.value);
+    });
+
+    it("continues with queued edits after a failed write", async () => {
+      const manager = createAuthenticatedManager();
+      await waitFor(() => manager.profile.value !== null);
+      const errorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => undefined);
+      recordDataMock.mockRejectedValueOnce(new Error("network down"));
+      manager.updateProfile({ name: "First" });
+      manager.updateProfile({ name: "Last" });
+      await waitFor(() => !manager.isSavingProfile.value);
+      expect(recordDataMock).toHaveBeenCalledTimes(2);
+      expect(recordDataMock.mock.calls[1]![2].name).toBe("Last");
+      errorSpy.mockRestore();
+    });
+
+    it("applies an edit batched with a session switch to the new profile only", async () => {
+      const manager = createAuthenticatedManager();
+      await waitFor(() => manager.profile.value !== null);
+      const first = Promise.withResolvers<void>();
+      recordDataMock.mockReturnValueOnce(first.promise);
+      manager.updateProfile({ name: "First", config: { old: true } });
+      getDataMock.mockResolvedValueOnce({
+        success: true,
+        data: { name: "Second", config: { new: true } },
+      });
+      batch(() => {
+        os.sessionKey.value = formatV1SessionKey(
+          "user-2",
+          "session-2",
+          "secret-2",
+          Date.now() + 14 * 86400000
+        );
+        manager.updateProfile({ name: "Edited" });
+      });
+      await flush();
+      expect(recordDataMock).toHaveBeenLastCalledWith(
+        "user-2",
+        "profile",
+        { name: "Edited", config: { new: true }, displayNameAnswered: true },
+        { marker: "publicRead" }
+      );
+      first.resolve();
+      await flush();
+      expect(recordDataMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("drops queued writes on account change and keeps the new account's saving state independent", async () => {
+      const manager = createAuthenticatedManager();
+      await waitFor(() => manager.profile.value !== null);
+      const first = Promise.withResolvers<void>();
+      const second = Promise.withResolvers<void>();
+      recordDataMock
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      manager.updateProfile({ name: "First" });
+      manager.updateProfile({ name: "Stale" });
+
+      os.sessionKey.value = formatV1SessionKey(
+        "user-2",
+        "session-2",
+        "secret-2",
+        Date.now() + 1000 * 60 * 60 * 24 * 14
+      );
+      await waitFor(
+        () =>
+          manager.userId.value === "user-2" && manager.profile.value !== null
+      );
+      expect(manager.isSavingProfile.value).toBe(false);
+      manager.updateProfile({ name: "Second" });
+      expect(recordDataMock).toHaveBeenLastCalledWith(
+        "user-2",
+        "profile",
+        { name: "Second", displayNameAnswered: true },
+        { marker: "publicRead" }
+      );
+      first.resolve();
+      await flush();
+      expect(recordDataMock).toHaveBeenCalledTimes(2);
+      expect(manager.isSavingProfile.value).toBe(true);
+      second.resolve();
+      await waitFor(() => !manager.isSavingProfile.value);
     });
 
     it("isSavingProfile is true while a write is in flight and false once it settles", async () => {

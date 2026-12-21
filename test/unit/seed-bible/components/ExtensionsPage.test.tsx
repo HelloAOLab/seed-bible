@@ -541,6 +541,69 @@ describe("ExtensionsPage", () => {
       });
     });
 
+    it("shows only a matching release badge and clears it immediately after an update", async () => {
+      const approved = "a".repeat(64);
+      const update = "b".repeat(64);
+      const { reviews } = createReviews({
+        "verse-art": { verified: true },
+        ["registry/" + approved + "/verse-art"]: { verified: true },
+      });
+      const entry = linked("verse-art", true);
+      const state = renderPage(
+        [{ ...entry, registryReleaseId: approved }],
+        reviews
+      );
+      await flush();
+      expect(cardBadges()["verse-art"]).toEqual([
+        "verifiedextension-review-verified",
+      ]);
+      act(() => {
+        state.extensions.extensions.value = [
+          { ...entry, registryReleaseId: update },
+        ];
+      });
+      expect(cardBadges()["verse-art"]).toEqual([]);
+      await flush();
+      act(() => state.openExtensions("verse-art"));
+      await flush();
+      expect(notice()).toBe("infoextension-consent-unreviewed");
+    });
+
+    it("keeps a reviewer's release verification and notes separate from the direct ID", async () => {
+      const stored: Record<string, unknown> = {
+        "verse-art": { verified: true },
+      };
+      const { reviews } = createReviews(stored, { admin: true });
+      const registryReleaseId = "a".repeat(64);
+      const state = renderPage(
+        [{ ...linked("verse-art", true), registryReleaseId }],
+        reviews
+      );
+      const modals = createModalManager();
+      state.modals = modals as unknown as typeof state.modals;
+      act(() => state.openExtensions("verse-art"));
+      await flush();
+      act(() =>
+        buttonNamed(container, "extension-review-mark-verified")!.click()
+      );
+      await renderModal(modals);
+      type(field<HTMLInputElement>("verifiedAt"), "2026-10-30T14:05");
+      type(
+        field<HTMLTextAreaElement>("internalNotes"),
+        "Checked the approved snapshot."
+      );
+      await submit();
+      const address = "registry/" + registryReleaseId + "/verse-art";
+      expect(stored[address]).toMatchObject({
+        verified: true,
+        verifiedAtMs: VERIFIED_AT,
+      });
+      expect(stored["internal/" + address]).toMatchObject({
+        internalNotes: "Checked the approved snapshot.",
+      });
+      expect(stored["verse-art"]).toEqual({ verified: true });
+    });
+
     it("marks every built-in extension verified, even with no reviews record", async () => {
       renderPage([builtIn("audio", true), builtIn("maps", false)]);
       await flush();
