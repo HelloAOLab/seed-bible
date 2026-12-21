@@ -829,7 +829,13 @@ export function createCustomizationsManager(
    * Set on a Custom Branding's own domain. Its branding takes the place of
    * the `?customization=` link, so the branding can't be swapped from the URL.
    */
-  customDomain: AppConfig["customDomain"] | null = null
+  customDomain: AppConfig["customDomain"] | null = null,
+  /**
+   * The branding a showcase page names, in place of the `?customization=`
+   * link: a showcase's address names only the showcase, and its record names
+   * the branding, so this may only be known once the record is read.
+   */
+  showcaseLocator: string | null | Promise<string | null> = null
 ): CustomizationsManager {
   const customizations = signal<SeedBibleCustomization[]>([]);
   const isLoading = signal(false);
@@ -957,9 +963,8 @@ export function createCustomizationsManager(
     }
   };
 
-  const initialLocator =
-    customDomain?.customization ??
-    navigation.initialUrl.searchParams.get("customization");
+  /** The branding the page opened with; set once it's known. */
+  let initialLocator: string | null = null;
 
   let initialCustomizationLoadTimer: ReturnType<typeof setTimeout> | null =
     null;
@@ -999,9 +1004,37 @@ export function createCustomizationsManager(
     return parseCustomization(customization);
   }
 
-  if (initialLocator) {
+  // During SSR the render blocks on `initialCustomizationLoadPromise`, so
+  // an `os.getData()` that never answers would hold the request open
+  // indefinitely — `loadByLocator` itself always resolves (its try/catch
+  // covers every other failure mode), so this timeout is purely a
+  // backstop for that one case. Not armed on the client: the promise is
+  // only thrown (to suspend) during SSR (see
+  // `ExternalResourceDependencies` in `app/main.tsx`), so on the client
+  // it's never awaited and a slow load simply applies the customization
+  // late, exactly as it did before this feature existed. Armed once: a
+  // showcase's branding is waited on from before its record is read, so
+  // reading the showcase and then the branding fits in one timeout.
+  const SSR_INITIAL_CUSTOMIZATION_TIMEOUT_MS = 5000;
+  let ssrInitialLoadTimeoutArmed = false;
+  const armSsrInitialLoadTimeout = (waitingFor: string) => {
+    if (!import.meta.env.SSR || ssrInitialLoadTimeoutArmed) {
+      return;
+    }
+    ssrInitialLoadTimeoutArmed = true;
+    initialCustomizationLoadTimer = setTimeout(() => {
+      console.warn(
+        "Timed out waiting for initial customization load:",
+        waitingFor
+      );
+      settleInitialCustomizationLoad();
+    }, SSR_INITIAL_CUSTOMIZATION_TIMEOUT_MS);
+  };
+
+  const startInitialLoad = (locator: string) => {
+    initialLocator = locator;
     const seedForLocator =
-      initialCustomizationSeed?.locator === initialLocator
+      initialCustomizationSeed?.locator === locator
         ? initialCustomizationSeed
         : null;
 
@@ -1031,46 +1064,45 @@ export function createCustomizationsManager(
               validatedSeedCustomization.studioId,
               validatedSeedCustomization.id
             )
-          : initialLocator;
-        linkedCustomizationRequestedLocator = initialLocator;
+          : locator;
+        linkedCustomizationRequestedLocator = locator;
       }
       initialCustomizationLoadCompleted = true;
       settleInitialCustomizationLoad();
       if (revalidateInitialCustomizationSeed) {
-        void loadLinkedCustomization(initialLocator);
+        void loadLinkedCustomization(locator);
       }
     } else {
       if (seedForLocator) {
         console.warn(
           "Ignoring an initialCustomizationSeed that failed validation; fetching instead:",
-          initialLocator
+          locator
         );
       }
-      void loadLinkedCustomization(initialLocator).then(() => {
+      void loadLinkedCustomization(locator).then(() => {
         initialCustomizationLoadCompleted = true;
         settleInitialCustomizationLoad();
       });
 
-      // During SSR the render blocks on `initialCustomizationLoadPromise`, so
-      // an `os.getData()` that never answers would hold the request open
-      // indefinitely — `loadByLocator` itself always resolves (its try/catch
-      // covers every other failure mode), so this timeout is purely a
-      // backstop for that one case. Not armed on the client: the promise is
-      // only thrown (to suspend) during SSR (see
-      // `ExternalResourceDependencies` in `app/main.tsx`), so on the client
-      // it's never awaited and a slow load simply applies the customization
-      // late, exactly as it did before this feature existed.
-      const SSR_INITIAL_CUSTOMIZATION_TIMEOUT_MS = 5000;
-      if (import.meta.env.SSR) {
-        initialCustomizationLoadTimer = setTimeout(() => {
-          console.warn(
-            "Timed out waiting for initial customization load:",
-            initialLocator
-          );
-          settleInitialCustomizationLoad();
-        }, SSR_INITIAL_CUSTOMIZATION_TIMEOUT_MS);
-      }
+      armSsrInitialLoadTimeout(locator);
     }
+  };
+
+  const requestedLocator =
+    customDomain?.customization ??
+    showcaseLocator ??
+    navigation.initialUrl.searchParams.get("customization");
+  if (typeof requestedLocator === "string") {
+    startInitialLoad(requestedLocator);
+  } else if (requestedLocator) {
+    armSsrInitialLoadTimeout("the showcase's branding");
+    void requestedLocator.then((locator) => {
+      if (locator) {
+        startInitialLoad(locator);
+      } else {
+        settleInitialCustomizationLoad();
+      }
+    });
   } else {
     settleInitialCustomizationLoad();
   }

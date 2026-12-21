@@ -126,7 +126,6 @@ function createState(
   );
   const showcase = createShowcaseManager({
     token: TOKEN,
-    brandingId: () => BRANDING,
     service,
     getData: async (recordName: string, address: string) => {
       const key = `${recordName}/${address}`;
@@ -232,10 +231,10 @@ describe("ShowcasePage", () => {
       "https://cdn.test/grace.png"
     );
     expect(link("Open your Bible").getAttribute("href")).toBe(
-      `/?customization=${STUDIO}.${BRANDING}`
+      `/en/today?customization=${STUDIO}.${BRANDING}`
     );
     expect(link("Make it yours").getAttribute("href")).toBe(
-      `/?customization=${STUDIO}.${BRANDING}&claim=1`
+      `/en/today?customization=${STUDIO}.${BRANDING}&claim=1`
     );
     expect(link("Questions? Talk to Craig").getAttribute("href")).toBe(
       "mailto:craig@aolab.example"
@@ -667,7 +666,7 @@ describe("ShowcasePage", () => {
     expect(container.textContent).toContain("Claimed by Grace Fellowship");
     expect(container.textContent).toContain("This Bible is now live");
     expect(link("Open the Grace Fellowship Bible").getAttribute("href")).toBe(
-      `/?customization=${STUDIO}.${BRANDING}`
+      `/en/today?customization=${STUDIO}.${BRANDING}`
     );
     expect(frames()).toEqual([]);
     expect(container.textContent).not.toContain("Prefer we remove");
