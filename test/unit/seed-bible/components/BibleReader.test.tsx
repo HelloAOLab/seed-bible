@@ -3977,9 +3977,12 @@ describe("BibleReader", () => {
     featured?: (discover: DiscoverManager) => DiscoverContentResult[];
     brandingName?: string | null;
     isShared?: boolean;
+    /** Inside a partner site's embed, or a showcase page's reader frame. */
+    embed?: "minimal" | "showcase";
   }) {
     const { selectorState, readingState } = createFixture();
-    const isCompactReader = signal(options.compact);
+    // An embed always has the compact reader.
+    const isCompactReader = signal(options.compact || !!options.embed);
     const discover = createDiscoverManager({
       modals: createModalManager(),
       selectedTabId: () => "tab-1",
@@ -4017,6 +4020,8 @@ describe("BibleReader", () => {
         ...base.app,
         isMobile: isCompactReader,
         isCompactReader,
+        isMinimalEmbed: signal(!!options.embed),
+        isShowcaseEmbed: signal(options.embed === "showcase"),
         effectiveSlots: signal([{ id: "slot-tab-1", tab: { id: "tab-1" } }]),
       },
       tabs: { ...base.tabs, selectedTabId: signal("tab-1") },
@@ -4174,6 +4179,33 @@ describe("BibleReader", () => {
       featured.value = [featuredVideo(discover)];
     });
     expect(section()).not.toBeNull();
+  });
+
+  it("leaves featured content out of a partner site's embed", () => {
+    const { section } = renderReaderWithFeaturedContent({
+      compact: false,
+      embed: "minimal",
+      featured: (discover) => [featuredVideo(discover)],
+    });
+
+    expect(section()).toBeNull();
+  });
+
+  it("shows featured content in a showcase page's frame, and plays its videos there", () => {
+    const { section, item } = renderReaderWithFeaturedContent({
+      compact: false,
+      embed: "showcase",
+      featured: (discover) => [featuredVideo(discover)],
+    });
+
+    expect(section()!.textContent).toContain("From Grace Church");
+    expect(section()!.textContent).toContain("The Good Shepherd");
+
+    act(() => item("The Good Shepherd")!.click());
+
+    const player = container.querySelector(".sb-inline-video");
+    expect(player).not.toBeNull();
+    expect(player!.textContent).toContain("The Good Shepherd");
   });
 
   it("titles featured content plainly when the branding has no name", () => {
@@ -7990,7 +8022,7 @@ describe("BibleReader", () => {
     expect(scroller?.scrollTop).toBe(123);
   });
 
-  it("scrolls a requested verse into view when readingState.scrollToVerse is set", () => {
+  it("centres a requested verse by scrolling the reader alone, not the page around it", () => {
     const { slot, selectorState, readingState, chapterData } = createFixture();
     const state = createMobileState();
 
@@ -8001,17 +8033,36 @@ describe("BibleReader", () => {
     };
     readingState.scrollToVerse.value = 1;
 
+    // jsdom does no layout: the reader shows 400px from 100px down the
+    // window, and verse 1 is 40px tall, 700px down.
     const rafSpy = vi
       .spyOn(window, "requestAnimationFrame")
       .mockImplementation((callback: FrameRequestCallback) => {
         callback(0);
         return 0;
       });
-    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-    const scrollIntoViewSpy = vi.fn();
+    const boxSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        const top = this.matches('[data-verse-number="1"]') ? 700 : 100;
+        const height = this.matches('[data-verse-number="1"]') ? 40 : 400;
+        return { top, height } as DOMRect;
+      });
+    const heightSpy = vi
+      .spyOn(HTMLElement.prototype, "clientHeight", "get")
+      .mockReturnValue(400);
+    const scrolled: { element: HTMLElement; top: number }[] = [];
+    const scrollTopSpy = vi
+      .spyOn(HTMLElement.prototype, "scrollTop", "set")
+      .mockImplementation(function (this: HTMLElement, top: number) {
+        scrolled.push({ element: this, top });
+      });
+    // Would scroll every page around the reader too, including the page
+    // around a showcase frame.
+    const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
       configurable: true,
-      value: scrollIntoViewSpy,
+      value: scrollIntoView,
     });
 
     try {
@@ -8022,16 +8073,21 @@ describe("BibleReader", () => {
       );
     } finally {
       rafSpy.mockRestore();
-      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-        configurable: true,
-        value: originalScrollIntoView,
-      });
+      boxSpy.mockRestore();
+      heightSpy.mockRestore();
+      scrollTopSpy.mockRestore();
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown })
+        .scrollIntoView;
     }
 
-    expect(scrollIntoViewSpy).toHaveBeenCalledWith({
-      block: "center",
-      inline: "nearest",
-    });
+    // 600px further down than the reader's top, less half of what's left
+    // around the verse: (400 - 40) / 2.
+    const verseScroll = scrolled.filter(({ top }) => top !== 0);
+    expect(verseScroll.map(({ top }) => top)).toEqual([420]);
+    expect(
+      verseScroll[0]!.element.querySelector('[data-verse-number="1"]')
+    ).not.toBeNull();
+    expect(scrollIntoView).not.toHaveBeenCalled();
     expect(readingState.scrollToVerse.value).toBeNull();
   });
 

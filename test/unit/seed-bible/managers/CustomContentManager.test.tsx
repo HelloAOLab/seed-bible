@@ -1772,6 +1772,10 @@ describe("CustomContentManager", () => {
     });
 
     it("lists every published featured item for Today, newest first", async () => {
+      // Each save a second after the last: two saved in the same millisecond
+      // have no "newest", and their order would come down to chance.
+      let clock = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => (clock += 1000));
       const server = fakeRecordsServer();
       const owner = await ownerWithLibrary(server);
       await owner.customContent.setDefaultAuthor("Grace Community");

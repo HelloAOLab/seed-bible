@@ -285,7 +285,14 @@ export function TabSlotReader(props: TabSlotReaderProps) {
           return;
         }
 
-        targetVerse.scrollIntoView({ block: "center", inline: "nearest" });
+        // Centred by moving the reader alone: `scrollIntoView` would also
+        // scroll every page around it, and a same-site frame's page (a
+        // showcase page's reader frames) would jump to the frame on load.
+        const verseBox = targetVerse.getBoundingClientRect();
+        scroller.scrollTop +=
+          verseBox.top -
+          scroller.getBoundingClientRect().top -
+          (scroller.clientHeight - verseBox.height) / 2;
         batch(() => {
           readingState.scrollToVerse.value = null;
           readingState.scrollPosition.value = scroller.scrollTop;

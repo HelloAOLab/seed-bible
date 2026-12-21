@@ -278,6 +278,7 @@ export function TodayLayoutEditor(props: { state: SeedBibleState }) {
         <div
           ref={canvasRef}
           className="sb-today-editor-canvas sb-today-pane"
+          data-sb-today-layout={screen.isMobile.value ? "mobile" : "desktop"}
           aria-label={t("today-editor-canvas", {
             defaultValue: "Today screen",
           })}

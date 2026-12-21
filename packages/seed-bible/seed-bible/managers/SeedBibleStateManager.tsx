@@ -25,7 +25,12 @@ import {
   type TodayManager,
   type TodayPassageTarget,
 } from "../managers/TodayManager";
-import { isMinimalEmbedUrl } from "../managers/EmbedMode";
+import {
+  isCompactEmbedUrl,
+  isMinimalEmbedUrl,
+  isDesktopShowcaseEmbedUrl,
+  isShowcaseEmbedUrl,
+} from "../managers/EmbedMode";
 import {
   TodayPane,
   TodayPaneTitle,
@@ -494,6 +499,16 @@ export interface AppState {
    * and the sidebar so the passage is easy to read inside an iframe.
    */
   isMinimalEmbed: ReadonlySignal<boolean>;
+  /**
+   * A showcase page's reader frame (`?embed=showcase`): a compact embed that
+   * also shows the branding's featured content.
+   */
+  isShowcaseEmbed: ReadonlySignal<boolean>;
+  /**
+   * An embed drawn in the compact chrome, without the sidebar or the full
+   * toolbar: every embed but a showcase page's desktop frame.
+   */
+  isCompactEmbed: ReadonlySignal<boolean>;
   /**
    * Phone layout, or a compact embed. Drives the swipe reader, mobile
    * header, and floating chapter nav — not pane placement or the sidebar.
@@ -1364,7 +1379,13 @@ export function createSeedBibleState(
   const tools = createBibleToolsManager(branding);
   const readingHistory = createReadingHistoryManager(os, login);
 
-  const renderedAsMobile = options.config?.renderedAsMobile ?? false;
+  // A showcase page's desktop frame is a computer's screen even on a phone,
+  // so only its (desktop-sized) width can make it mobile.
+  const isDesktopShowcase = computed(() =>
+    isDesktopShowcaseEmbedUrl(navigation.currentUrl.value)
+  );
+  const renderedAsMobile =
+    (options.config?.renderedAsMobile ?? false) && !isDesktopShowcase.peek();
 
   // Seeded from the SAME `renderedAsMobile` guess the server made — never the
   // real window here — so the client's first render/hydrate pass produces the
@@ -1390,7 +1411,7 @@ export function createSeedBibleState(
   const isMobile = computed(() =>
     isMobileViewport({
       width: viewportWidth.value,
-      coarsePointer: coarsePointer.value,
+      coarsePointer: coarsePointer.value && !isDesktopShowcase.value,
       screenShortSide: screenShortSide.value,
     })
   );
@@ -2036,8 +2057,14 @@ export function createSeedBibleState(
   const isMinimalEmbed = computed(() =>
     isMinimalEmbedUrl(navigation.currentUrl.value)
   );
+  const isShowcaseEmbed = computed(() =>
+    isShowcaseEmbedUrl(navigation.currentUrl.value)
+  );
+  const isCompactEmbed = computed(() =>
+    isCompactEmbedUrl(navigation.currentUrl.value)
+  );
   const isCompactReader = computed(
-    () => isMobile.value || isMinimalEmbed.value
+    () => isMobile.value || isCompactEmbed.value
   );
   const isCompactPlaylistEditor = computed(
     () =>
@@ -4964,6 +4991,8 @@ export function createSeedBibleState(
       hydrated,
       isMobile,
       isMinimalEmbed,
+      isShowcaseEmbed,
+      isCompactEmbed,
       isCompactReader,
       isCompactPlaylistEditor,
       isMobileLandscape,

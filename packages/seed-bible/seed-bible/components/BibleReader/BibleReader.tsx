@@ -3596,6 +3596,10 @@ export function BibleReader(props: BibleReaderProps) {
   const prefersReducedMotionValue = prefersReducedMotion.value || undefined;
 
   const isMinimalEmbed = state?.app.isMinimalEmbed?.value ?? false;
+  // A showcase page's frame is an embed too, but it's there to show the
+  // ministry their library: its featured content, and the videos it plays.
+  const showsLibrary =
+    !isMinimalEmbed || (state?.app.isShowcaseEmbed?.value ?? false);
   const mobileHeaderHidden = !isMinimalEmbed && !!mobileChrome?.isScrolled;
   const embedCustomization = state?.customizations?.activeCustomization.value;
   const embedLogoUrl = state?.customizations?.activeLogoUrl.value;
@@ -4714,7 +4718,7 @@ export function BibleReader(props: BibleReaderProps) {
   // paused; see inlineVideoAutoPause). The selected tab's reader has it only
   // when nothing recorded where it started.
   const playingInlineVideo =
-    state && !isMinimalEmbed ? state.discover.inlineVideo.value : null;
+    state && showsLibrary ? state.discover.inlineVideo.value : null;
   const inlineVideoHere = (() => {
     if (!state || !playingInlineVideo || currentSlot.tab == null) return false;
     const ownerTabId = state.discover.inlineVideoTabId.value;
@@ -4735,7 +4739,7 @@ export function BibleReader(props: BibleReaderProps) {
   const featuredResults = readingState.featuredContent.value;
   const showFeatured =
     !!state &&
-    !isMinimalEmbed &&
+    showsLibrary &&
     !stepPage &&
     !comparePage &&
     !inlineVideo &&

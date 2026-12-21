@@ -11,13 +11,18 @@ import { ContentLibraryError } from "./customContent/publish";
 import { buildCustomizationLocator } from "./customizationModel";
 import {
   EMBED_CUSTOMIZATION_QUERY_PARAM,
-  EMBED_MINIMAL_VALUE,
+  EMBED_SHOWCASE_DESKTOP_VALUE,
+  EMBED_SHOWCASE_VALUE,
   EMBED_THEME_QUERY_PARAM,
 } from "./EmbedMode";
 import { userProfileSchema } from "./LoginManager";
 import { PlaylistSchema, type Playlist } from "./PlaylistManager";
 import { buildReadingPath } from "./ReadingUrlPath";
-import { buildSharedPagePath, parseRecordLocator } from "./SharedPagePath";
+import {
+  buildSharedPagePath,
+  parseRecordLocator,
+  type SharedPageKind,
+} from "./SharedPagePath";
 import { buildStaticPagePath } from "./StaticPagePath";
 
 /** Where the page's reader frames open when its showcase names no passage. */
@@ -474,13 +479,20 @@ export function showcaseFrameUrl(options: {
   passage: ShowcasePassage;
   themeId: "light" | "dark";
   customizationLocator: string;
+  /** A desktop frame shows the app's sidebar and toolbar; a phone's doesn't. */
+  device: "desktop" | "phone";
 }): string {
   const { passage } = options;
   const params = new URLSearchParams();
   if (passage.verses) {
     params.set("verse", passage.verses);
   }
-  params.set("embed", EMBED_MINIMAL_VALUE);
+  params.set(
+    "embed",
+    options.device === "desktop"
+      ? EMBED_SHOWCASE_DESKTOP_VALUE
+      : EMBED_SHOWCASE_VALUE
+  );
   params.set(EMBED_THEME_QUERY_PARAM, options.themeId);
   params.set(EMBED_CUSTOMIZATION_QUERY_PARAM, options.customizationLocator);
   return `${options.basePath}${buildReadingPath({
@@ -514,13 +526,14 @@ export function showcaseBibleUrl(options: {
 }
 
 /**
- * A featured playlist's page, from the site's root, opened in the sample's
- * branding so it keeps the sample's look.
+ * A playlist or reading plan's page, from the site's root, opened in the
+ * sample's branding so it keeps the sample's look.
  */
-export function showcasePlaylistUrl(options: {
+export function showcaseSharedPageUrl(options: {
   basePath: string;
   language: string;
-  playlistLocator: string;
+  kind: SharedPageKind;
+  locator: string;
   title: string | null;
   customizationLocator: string;
 }): string {
@@ -528,9 +541,32 @@ export function showcasePlaylistUrl(options: {
     [EMBED_CUSTOMIZATION_QUERY_PARAM]: options.customizationLocator,
   });
   return `${options.basePath}${buildSharedPagePath({
-    kind: "playlist",
+    kind: options.kind,
     language: options.language,
-    locator: options.playlistLocator,
+    locator: options.locator,
     title: options.title,
+  })}?${params.toString()}`;
+}
+
+/** A passage in the sample's reader, from the site's root. */
+export function showcasePassageUrl(options: {
+  basePath: string;
+  language: string;
+  translationId: string;
+  bookId: string;
+  chapter: number;
+  verse?: number;
+  customizationLocator: string;
+}): string {
+  const params = new URLSearchParams();
+  if (options.verse !== undefined) {
+    params.set("verse", String(options.verse));
+  }
+  params.set(EMBED_CUSTOMIZATION_QUERY_PARAM, options.customizationLocator);
+  return `${options.basePath}${buildReadingPath({
+    language: options.language,
+    translationId: options.translationId,
+    bookId: options.bookId as BookId,
+    chapter: options.chapter,
   })}?${params.toString()}`;
 }

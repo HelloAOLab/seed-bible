@@ -2937,6 +2937,35 @@ describe("CustomizationsManager", () => {
         dark: DARK_LOGO,
       });
     });
+
+    it("activeSchemeLogoBackdrops gives what each theme's sidebar puts behind its logo", async () => {
+      const { manager, lightId, darkId } = await editLightAndDark();
+      expect(manager.activeSchemeLogoBackdrops.value).toEqual({
+        // The light preset's sidebar is see-through over its page.
+        light: [
+          LIGHT_THEME.variables.background,
+          LIGHT_THEME.variables.sidebarBackground,
+        ],
+        dark: [
+          DARK_THEME.variables.background,
+          DARK_THEME.variables.sidebarBackground,
+        ],
+      });
+
+      manager.setEditingVariantColor(lightId, "background", "#fdf6e3");
+      manager.setEditingVariantColor(darkId, "sidebarBackground", "#202830");
+
+      expect(manager.activeSchemeLogoBackdrops.value).toEqual({
+        light: ["#fdf6e3", LIGHT_THEME.variables.sidebarBackground],
+        dark: [DARK_THEME.variables.background, "#202830"],
+      });
+    });
+
+    it("activeSchemeLogoBackdrops is null with no customization active", () => {
+      const { manager } = createManager();
+
+      expect(manager.activeSchemeLogoBackdrops.value).toBeNull();
+    });
   });
 
   it("uploadLogo() persists the whole draft, including other unsaved edits, not just the logo", async () => {
