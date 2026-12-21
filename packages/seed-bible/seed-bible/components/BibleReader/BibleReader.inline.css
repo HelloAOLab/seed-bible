@@ -1446,38 +1446,46 @@
    the reader's width and the scripture narrows to the rest, on the side the
    text starts from (the row follows the page's direction, so it's the right
    for a right-to-left language). The player's width is capped so its height
-   leaves room on screen for the Discover panel's minimum height under it
+   leaves room in the pane for the Discover panel's minimum height under it
    (`MIN_SIDE_PANEL_HEIGHT_PX`) and the reader's toolbar; the card's padding
-   and title row add the rest. The reader normally shrinks to fit its content
-   and sits centred, so it's widened to let the player grow, but only as far
-   as the two columns can use, so the chapter heading still lines up with
-   them on a very wide screen. */
+   and title row add the rest. The pane's height is measured
+   (`usePublishPaneHeight`), since a stacked split view gives each pane only
+   part of the window. The reader normally shrinks to fit its content and
+   sits centred, so it's widened to let the player grow, but only as far as
+   the two columns can use, so the chapter heading still lines up with them.
+
+   A playlist compare step keeps the narrower player: its passages need the
+   room to stay side by side. The side column's rules below fall back to
+   that size when these properties aren't set. */
 @media (min-width: 1024px) {
-  .sb-bible-reader-content--inline-video.sb-bible-reader-content--room-beside {
+  /* Two `:has()`s side by side: one can't sit inside another. */
+  .sb-bible-reader:has(
+      > .sb-bible-reader-content--inline-video.sb-bible-reader-content--room-beside
+    ):not(:has(.sb-playlist-compare-columns)) {
     --sb-theater-video-flex: 4 1 0;
     --sb-theater-video-width: min(
       60rem,
-      calc((100dvh - 24rem) * 16 / 9 + 1.5rem)
+      calc((var(--sb-reader-pane-height, 100dvh) - 24rem) * 16 / 9 + 1.5rem)
+    );
+
+    width: 100%;
+    /* The two columns at their widest, the gap between them and the
+       reader's own side padding. */
+    max-width: calc(
+      var(--sb-scripture-width, 68ch) + var(--sb-theater-video-width) + 5rem
     );
 
     /* The text starts from its minimum width before the player takes most
        of what's left, so a reader narrowed by a split view keeps readable
        lines. The basis equals that minimum so the row still only wraps when
        the two can't fit at their minimums (see the flex-wrap note above). */
-    & > .sb-bible-reader-main-content {
+    & > .sb-bible-reader-content > .sb-bible-reader-main-content {
       flex: 1 1 min(20rem, var(--sb-scripture-width, 68ch));
     }
 
     & .sb-inline-video-slot > .sb-inline-video {
       max-width: none;
     }
-  }
-
-  .sb-bible-reader:has(
-    > .sb-bible-reader-content--inline-video.sb-bible-reader-content--room-beside
-  ) {
-    width: 100%;
-    max-width: calc(var(--sb-scripture-width, 68ch) + 65rem);
   }
 
   .sb-bible-reader-content--inline-video.sb-bible-reader-content--room-beside:not(
@@ -1487,9 +1495,9 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
-    flex: var(--sb-theater-video-flex);
+    flex: var(--sb-theater-video-flex, 1 1 0);
     min-width: 18rem;
-    max-width: var(--sb-theater-video-width);
+    max-width: var(--sb-theater-video-width, 22.5rem);
 
     & > .sb-inline-video-slot {
       top: 1rem;
@@ -1518,10 +1526,10 @@
 
     & .sb-inline-video-slot {
       order: 0;
-      flex: var(--sb-theater-video-flex);
+      flex: var(--sb-theater-video-flex, 1 1 0);
       align-self: flex-start;
       min-width: 18rem;
-      max-width: var(--sb-theater-video-width);
+      max-width: var(--sb-theater-video-width, 22.5rem);
       top: 1rem;
       margin-top: 0;
       padding: 0;
