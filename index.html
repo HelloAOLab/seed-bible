@@ -195,14 +195,21 @@
             readAccountThemeId() ||
             (raw && JSON.parse(raw).themeId) ||
             "system";
-          if (themeId === "system") {
-            themeId = window.matchMedia("(prefers-color-scheme: dark)").matches
-              ? "dark"
-              : "light";
-          }
           var presetsEl = document.getElementById("sb-theme-presets");
           if (!presetsEl || !presetsEl.textContent) return;
-          var css = JSON.parse(presetsEl.textContent)[themeId];
+          var presets = JSON.parse(presetsEl.textContent);
+          var css =
+            themeId !== "system" &&
+            Object.prototype.hasOwnProperty.call(presets, themeId)
+              ? presets[themeId]
+              : null;
+          if (!css) {
+            var systemId = window.matchMedia("(prefers-color-scheme: dark)")
+              .matches
+              ? "dark"
+              : "light";
+            css = presets[systemId];
+          }
           if (!css) return;
           var tag = document.getElementById("sb-theme-styles");
           if (tag) tag.textContent = css;
@@ -433,6 +440,9 @@
     </script>
     <script type="application/json" id="app-friend-link-seed">
       <!-- FRIEND_LINK_JSON -->
+    </script>
+    <script type="application/json" id="app-showcase-seed">
+      <!-- SHOWCASE_JSON -->
     </script>
   </head>
   <body>

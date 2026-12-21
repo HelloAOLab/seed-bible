@@ -4,6 +4,7 @@
  * `minimal` and `true` are the same compact reading chrome; any other value
  * (including a bare `?embed`) leaves the full app as it is.
  */
+import escapeHtml from "escape-html";
 
 const MINIMAL_EMBED_VALUES = new Set(["minimal", "true"]);
 
@@ -88,13 +89,5 @@ export function buildEmbedUrl(shareUrl: URL, options: EmbedLinkOptions): URL {
 
 /** HTML a site owner pastes to embed `embedUrl`. Attribute values are escaped. */
 export function buildEmbedIframeHtml(embedUrl: URL, title: string): string {
-  return `<iframe src="${escapeHtmlAttribute(embedUrl.href)}" title="${escapeHtmlAttribute(title)}" width="560" height="400" style="border:0" allowfullscreen></iframe>`;
-}
-
-function escapeHtmlAttribute(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return `<iframe src="${escapeHtml(embedUrl.href)}" title="${escapeHtml(title)}" width="560" height="400" style="border:0" allowfullscreen></iframe>`;
 }

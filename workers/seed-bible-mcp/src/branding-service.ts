@@ -209,7 +209,8 @@ export class BrandingService {
    */
   async create(
     name: string,
-    build: (studioId: string) => StoredCustomization
+    build: (studioId: string) => StoredCustomization,
+    afterSave?: (located: LocatedCustomization) => Promise<void>
   ): Promise<LocatedCustomization> {
     // The studio is named after the branding, as in the app.
     const studio = unwrap(
@@ -218,11 +219,36 @@ export class BrandingService {
     );
     const customization = build(studio.studioId);
     await this.save(studio.studioId, customization);
-    return {
+    const located: LocatedCustomization = {
       customization,
       recordName: customizationRecordName(customization, this.userId),
       role: "admin",
     };
+    if (afterSave) {
+      try {
+        await afterSave(located);
+      } catch (error) {
+        // Nothing half-made is left behind but the empty studio, which
+        // CasualOS has no way to delete.
+        await this.client.eraseData(located.recordName, customization.id);
+        throw error;
+      }
+    }
+    return located;
+  }
+
+  /**
+   * Deletes a Custom Branding's record, as the app's delete does. Its studio
+   * stays behind: CasualOS has no way to delete one.
+   */
+  async remove(located: LocatedCustomization): Promise<void> {
+    const result = await this.client.eraseData(
+      located.recordName,
+      located.customization.id
+    );
+    if (!result.success && result.errorCode !== "data_not_found") {
+      fail(result, "delete this Custom Branding");
+    }
   }
 
   /** Uploads a file into a Custom Branding's record and returns its URL. */

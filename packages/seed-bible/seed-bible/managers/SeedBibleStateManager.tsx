@@ -183,7 +183,16 @@ import {
   createCustomContentManager,
   type CustomContentManager,
 } from "../managers/CustomContentManager";
-import { createContentImportClient } from "../managers/customContent/importClient";
+import {
+  createShowcaseManager,
+  showcaseTitle,
+  showcaseTokenFrom,
+  type ShowcaseManager,
+} from "./ShowcaseManager";
+import {
+  createContentImportClient,
+  type ContentImportService,
+} from "../managers/customContent/importClient";
 import {
   createCustomDomainManager,
   type CustomDomainManager,
@@ -648,10 +657,17 @@ export interface AppState {
   toggleDiscoverSearch: () => void;
 
   /**
-   * Whether crawlers should be told not to index this page: true only when
-   * it previews as a friend link (see `canonicalUrl`).
+   * Whether crawlers should be told not to index this page: when it previews
+   * as a friend link (see `canonicalUrl`), or shows a sample branding.
    */
   noIndex: ReadonlySignal<boolean>;
+
+  /**
+   * Whether the open Custom Branding is a sample nobody has claimed yet. It
+   * uses a ministry's name and logo before they've agreed to anything, so
+   * the server keeps its page out of search results and sends no referrer.
+   */
+  isSamplePage: ReadonlySignal<boolean>;
 }
 
 /**
@@ -867,6 +883,13 @@ export interface SeedBibleState {
     id: string,
     options?: { onBack?: () => void }
   ) => void;
+  /** The content import worker, which also hands samples over. Null when the build has none. */
+  contentImportService: ContentImportService | null;
+  /**
+   * The sample showcase page the link opened (`&showcase=`), which takes the
+   * place of the reader; null on every other page.
+   */
+  showcase: ShowcaseManager | null;
   /** Moves the open editor to another screen. */
   showCustomizationEditorSection: (
     section: CustomizationEditorSection | null
@@ -1059,6 +1082,12 @@ export interface CreateSeedBibleStateOptions {
   initialFriendLinkSeed?: FriendLinkSeed;
 
   /**
+   * The showcase read the server embedded in the page, unvalidated;
+   * `ShowcaseManager` checks it.
+   */
+  initialShowcaseSeed?: unknown;
+
+  /**
    * Start from the real window instead of `config.renderedAsMobile`. Only for
    * a page with no server markup on screen for the first render to match
    * (see `hasServerRenderedContent` in `app/hydrationGate.ts`): the native
@@ -1236,6 +1265,28 @@ export function createSeedBibleState(
     discover.registerDiscoverProvider(provider);
   }
   const contentImportUrl = import.meta.env.VITE_CONTENT_IMPORT_URL;
+  // Set at build time; without it bulk import is off, publishing happens in
+  // the browser, and samples can't be claimed.
+  const contentImportService =
+    typeof contentImportUrl === "string" && contentImportUrl
+      ? createContentImportClient(contentImportUrl)
+      : null;
+  const showcaseToken = showcaseTokenFrom(navigation.initialUrl);
+  const showcase =
+    showcaseToken && contentImportService
+      ? createShowcaseManager({
+          token: showcaseToken,
+          brandingId: () =>
+            navigation.initialUrl.searchParams
+              .get("customization")
+              ?.split(".")
+              .slice(1)
+              .join(".") ?? null,
+          service: contentImportService,
+          getData: os.getData,
+          initialSeed: options.initialShowcaseSeed,
+        })
+      : null;
   const customContent = createCustomContentManager({
     os,
     login,
@@ -1252,12 +1303,7 @@ export function createSeedBibleState(
           title,
         })
       ),
-    // Set at build time; without it bulk import is off and publishing
-    // happens in the browser.
-    importService:
-      typeof contentImportUrl === "string" && contentImportUrl
-        ? createContentImportClient(contentImportUrl)
-        : null,
+    importService: contentImportService,
   });
   const readingExtensions = createBibleReadingExtensionManager();
   const tabs = createTabs(
@@ -2852,9 +2898,21 @@ export function createSeedBibleState(
     return `${isRtl ? RTLE_CHAR : ""}${getTitle()}`;
   });
 
+  /** "Meet the … Bible", on a showcase page whose branding has loaded. */
+  const showcaseSocialTitle = (): string | null => {
+    const name = customizations.activeCustomization.value?.name;
+    return showcase && name ? showcaseTitle(i18n.t, name) : null;
+  };
+
   const description = computed(() => {
     void i18n.language.value;
     const { t } = i18n;
+
+    if (showcaseSocialTitle()) {
+      return t("showcase-meta-description", {
+        defaultValue: "A private preview prepared by AO Lab",
+      });
+    }
 
     // Ahead of Today, which is where a friend link lands.
     const person = friendLinkPerson.value;
@@ -3034,6 +3092,11 @@ export function createSeedBibleState(
 
     if (isAboutPage.value) {
       return t("about-title", { defaultValue: "About Seed Bible" });
+    }
+
+    const showcaseTitle = showcaseSocialTitle();
+    if (showcaseTitle) {
+      return showcaseTitle;
     }
 
     // Ahead of Today, which is where a friend link lands.
@@ -4614,7 +4677,15 @@ export function createSeedBibleState(
     friendReads,
   });
 
-  const noIndex = computed(() => friendLinkPageUrl.value !== null);
+  const isSamplePage = computed(
+    () => !!customizations.activeCustomization.value?.sample
+  );
+  const noIndex = computed(
+    () =>
+      friendLinkPageUrl.value !== null ||
+      isSamplePage.value ||
+      showcase !== null
+  );
 
   /**
    * The open Custom Branding's content library, and how to come back to it
@@ -4784,6 +4855,8 @@ export function createSeedBibleState(
     customizationEditorSection,
     customizationEditorBack,
     openCustomizationEditor,
+    contentImportService,
+    showcase,
     showCustomizationEditorSection,
     createLibraryPlaylist,
     editLibraryPlaylist,
@@ -4866,6 +4939,7 @@ export function createSeedBibleState(
       openDiscoverSearch,
       toggleDiscoverSearch,
       noIndex,
+      isSamplePage,
     },
   };
 
