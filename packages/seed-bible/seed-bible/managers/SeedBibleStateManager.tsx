@@ -211,6 +211,10 @@ import {
   type CustomDomainManager,
 } from "../managers/CustomDomainManager";
 import {
+  createGettingStartedManager,
+  type GettingStartedManager,
+} from "../managers/GettingStartedManager";
+import {
   createCustomizationsManager,
   CUSTOMIZATION_FONT_FIELDS,
   CUSTOMIZATION_FONT_PRESETS,
@@ -908,6 +912,8 @@ export interface SeedBibleState {
   ) => void;
   /** The content import worker, which also hands samples over. Null when the build has none. */
   contentImportService: ContentImportService | null;
+  /** The welcome kit after claiming a sample, and the editor's Getting started screen. */
+  gettingStarted: GettingStartedManager;
   /**
    * The sample showcase page the address shows (`/{lang}/showcase/{token}`),
    * which takes the place of the reader; null on every other page.
@@ -1247,6 +1253,10 @@ export function createSeedBibleState(
     typeof contentImportUrl === "string" && contentImportUrl
       ? createContentImportClient(contentImportUrl)
       : null;
+  const gettingStarted = createGettingStartedManager(
+    contentImportService,
+    os.sessionKey
+  );
   // Only the showcase the app opened at is drawn in place: it's what decided
   // the branding the app loaded (see `showcaseCustomizationLocator`).
   const initialShowcasePath = parseShowcasePath(
@@ -4939,6 +4949,7 @@ export function createSeedBibleState(
     customizationEditorBack,
     openCustomizationEditor,
     contentImportService,
+    gettingStarted,
     showcase,
     showCustomizationEditorSection,
     createLibraryPlaylist,

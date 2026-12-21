@@ -3,6 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { SampleClaim } from "@packages/seed-bible/seed-bible/components/SampleClaim/SampleClaim";
 import { createContentImportClient } from "@packages/seed-bible/seed-bible/managers/customContent/importClient";
+import { createGettingStartedManager } from "@packages/seed-bible/seed-bible/managers/GettingStartedManager";
 import type { SeedBibleCustomization } from "@packages/seed-bible/seed-bible/managers/customizationModel";
 import type { SeedBibleState } from "@packages/seed-bible/seed-bible/managers/SeedBibleStateManager";
 
@@ -88,6 +89,7 @@ function createState(options: { claimLink?: boolean } = {}) {
   if (options.claimLink) {
     url.searchParams.set("claim", "1");
   }
+  const section = signal<string | null>(null);
   const currentUrl = signal(url);
   const state = {
     customizations: {
@@ -109,8 +111,13 @@ function createState(options: { claimLink?: boolean } = {}) {
       adoptSession: calls.adoptSession,
     },
     openCustomizationEditor: calls.openCustomizationEditor,
+    customizationEditorSection: section,
+    showCustomizationEditorSection: (next: string | null) => {
+      section.value = next;
+    },
+    gettingStarted: createGettingStartedManager(null, signal(null)),
   } as unknown as SeedBibleState;
-  return { state, active, worker, calls, currentUrl };
+  return { state, active, worker, calls, section, currentUrl };
 }
 
 describe("SampleClaim", () => {
@@ -243,7 +250,9 @@ describe("SampleClaim", () => {
   });
 
   it("claims the sample with the emailed code, signs in, and opens the editor", async () => {
-    const { state, worker, calls, active } = createState({ claimLink: true });
+    const { state, worker, calls, active, section } = createState({
+      claimLink: true,
+    });
     show(state);
 
     await type(field("#sb-sample-claim-email"), "pastor@gracefellowship.org");
@@ -274,6 +283,8 @@ describe("SampleClaim", () => {
     );
     expect(calls.loadByLocator).toHaveBeenCalledWith(`${STUDIO}.${BRANDING}`);
     expect(calls.openCustomizationEditor).toHaveBeenCalledWith(BRANDING);
+    expect(section.value).toBe("start");
+    expect(state.gettingStarted.welcomeKitFor.value).toBe(BRANDING);
     expect(active.value?.sample).toBeUndefined();
     expect(dialog()).toBeNull();
     expect(container.textContent).not.toContain("Sample prepared for");
