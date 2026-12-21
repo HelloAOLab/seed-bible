@@ -1,4 +1,5 @@
 import { render } from "preact";
+import { renderToString } from "preact-render-to-string";
 import { act } from "preact/test-utils";
 import { ShowcaseDesktopPreview } from "@packages/seed-bible/seed-bible/components/ShowcasePage/ShowcaseDesktopPreview";
 
@@ -109,6 +110,20 @@ describe("ShowcaseDesktopPreview", () => {
     expect(stage().style.transform).toBe(`scale(${976 / SCREEN.width})`);
     expect(enlargeButton()).toBeNull();
     expect(stage().hasAttribute("inert")).toBe(false);
+  });
+
+  it("leaves its size to the stylesheet until it's measured", () => {
+    const served = renderToString(
+      <ShowcaseDesktopPreview label="Romans 8">
+        <p>Romans 8</p>
+      </ShowcaseDesktopPreview>
+    );
+    expect(served).toContain("sb-showcase-preview-unmeasured");
+
+    renderPreview();
+    expect(
+      container.querySelector(".sb-showcase-preview-unmeasured")
+    ).toBeNull();
   });
 
   it("shrinks the screen to fit a phone, like a picture of it", () => {

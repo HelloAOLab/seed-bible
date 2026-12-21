@@ -117,6 +117,59 @@ describe("createShowcaseTodayDemo", () => {
     demo.dispose();
   });
 
+  it("isn't loaded until the verse of the day Today asked for has arrived", async () => {
+    let arrive!: (verse: null) => void;
+    const demo = createShowcaseTodayDemo({
+      screen: todayScreenPropsStub({
+        today: todayStub({
+          getTranslationBooks: async () => ({ books: [] }) as never,
+          getVerseOfTheDay: () =>
+            new Promise((resolve) => {
+              arrive = resolve;
+            }),
+        }),
+      }),
+      passage: PASSAGE,
+      copy: COPY,
+      onOpenPassage: vi.fn(),
+      church: { onOpenFeatured: vi.fn(), onOpenReadingPlan: vi.fn() },
+      now: NOW,
+    });
+    let loaded = false;
+    const whenLoaded = demo.whenLoaded().then(() => {
+      loaded = true;
+    });
+    // Asked for just after, as Today's sections do.
+    void demo.props.today.getVerseOfTheDay("2026-12-16", "BSB");
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(loaded).toBe(false);
+
+    arrive(null);
+    await whenLoaded;
+    expect(loaded).toBe(true);
+    demo.dispose();
+  });
+
+  it("counts as loaded when the verse or the book names can't be read", async () => {
+    const demo = createShowcaseTodayDemo({
+      screen: todayScreenPropsStub({
+        today: todayStub({
+          getTranslationBooks: () => Promise.reject(new Error("offline")),
+          getVerseOfTheDay: () => Promise.reject(new Error("offline")),
+        }),
+      }),
+      passage: PASSAGE,
+      copy: COPY,
+      onOpenPassage: vi.fn(),
+      church: { onOpenFeatured: vi.fn(), onOpenReadingPlan: vi.fn() },
+      now: NOW,
+    });
+    const whenLoaded = demo.whenLoaded();
+    demo.props.today.getVerseOfTheDay("2026-12-16", "BSB").catch(() => {});
+    await expect(whenLoaded).resolves.toBeUndefined();
+    demo.dispose();
+  });
+
   it("shows friends crossing paths on the passage, and their notes on it, in the feed", async () => {
     const { demo } = createDemo();
     const feed = await demo.props.today.getCommunityFeed(

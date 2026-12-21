@@ -332,11 +332,24 @@
   opacity: 0.8;
 }
 
+/* The container is what the previews below are sized from. */
 .sb-showcase-frames {
+  --sb-showcase-screen-height: 40rem;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 1.25rem;
+}
+
+.sb-showcase-frames-today {
+  --sb-showcase-screen-height: min(40rem, 75dvh);
+}
+
+/* A container can hold fixed descendants inside itself, and the enlarged
+   view has to cover the whole page. */
+.sb-showcase-frames:has(.sb-showcase-preview-open) {
+  container-type: normal;
 }
 
 /* Colors come from `currentColor` so the switch reads on the page background
@@ -411,6 +424,14 @@
   text-align: start;
 }
 
+.sb-showcase-today-screen {
+  height: 100%;
+}
+
+.sb-showcase-today-screen-loading {
+  visibility: hidden;
+}
+
 /* No reader toolbar floats over Today here, so its end needn't clear one. */
 .sb-showcase-today .sb-today-container {
   padding-bottom: 2rem;
@@ -425,8 +446,7 @@
 .sb-showcase-window .sb-showcase-today-device {
   display: grid;
   grid-template-columns: auto 1fr;
-  height: 40rem;
-  max-height: 75dvh;
+  height: var(--sb-showcase-screen-height);
   background:
     linear-gradient(var(--sb-sidebar-background), var(--sb-sidebar-background)),
     var(--sb-background);
@@ -507,7 +527,7 @@
 }
 
 .sb-showcase-window .sb-showcase-frame {
-  aspect-ratio: 16 / 10;
+  height: var(--sb-showcase-screen-height);
 }
 
 /* A computer's screen is always drawn at a computer's width: 64rem (1024px)
@@ -531,6 +551,30 @@
   top: 0;
   left: 0;
   transform-origin: 0 0;
+}
+
+/* The server can't measure the page, so until ShowcaseDesktopPreview does,
+   this gives the same size: without it the page is drawn with full-size
+   screens, and everything below them jumps up once the app starts. `atan2`
+   then `tan` is how CSS divides one length by another. */
+@supports (height: calc(1px * tan(atan2(100cqw, 64rem + 2px)))) {
+  .sb-showcase-preview-unmeasured {
+    --sb-showcase-preview-scale: min(1, tan(atan2(100cqw, 64rem + 2px)));
+    /* The screen, the bar above it (padding, dots, border) and the window's
+       border. */
+    height: calc(
+      var(--sb-showcase-preview-scale) *
+        (var(--sb-showcase-screen-height) + 1.875rem + 3px)
+    );
+  }
+
+  .sb-showcase-preview-unmeasured .sb-showcase-preview-stage {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform: scale(var(--sb-showcase-preview-scale));
+    transform-origin: 0 0;
+  }
 }
 
 .sb-showcase-preview-picture .sb-showcase-preview-stage {

@@ -201,7 +201,16 @@ export function createShowcaseTodayDemo(options: {
   >;
   /** Unix milliseconds; the made-up reading leads up to it. */
   now?: number;
-}): { props: TodayScreenProps; dispose: () => void } {
+}): {
+  props: TodayScreenProps;
+  /**
+   * Settles once what Today asks for as it mounts (the verse of the day, the
+   * books' names) has arrived or failed. Call it from an effect of the
+   * component that draws Today. Never rejects.
+   */
+  whenLoaded: () => Promise<void>;
+  dispose: () => void;
+} {
   const { screen, passage, copy } = options;
   const nowSeconds = Math.floor((options.now ?? Date.now()) / 1000);
   const eventsByReader = showcaseDemoReadingEvents(passage, nowSeconds);
@@ -230,7 +239,7 @@ export function createShowcaseTodayDemo(options: {
   const translationBooks =
     signal<TodayManager["lastTranslationBooks"]["value"]>(null);
   let disposed = false;
-  void screen.today
+  const booksLoad = screen.today
     .getTranslationBooks(passage.translation)
     .then((books) => {
       if (!disposed) translationBooks.value = { books: books.books };
@@ -239,8 +248,15 @@ export function createShowcaseTodayDemo(options: {
       // Book ids stand in for names; the rest of Today still shows.
     });
 
+  const loads: Promise<unknown>[] = [booksLoad];
+
   const today: TodayManager = {
     ...screen.today,
+    getVerseOfTheDay: (date, translationId) => {
+      const load = screen.today.getVerseOfTheDay(date, translationId);
+      loads.push(load);
+      return load;
+    },
     readingHistory: signal({
       status: "ready",
       lastReading: { bookId: passage.book, chapter: passage.chapter },
@@ -328,6 +344,12 @@ export function createShowcaseTodayDemo(options: {
       // The showcase page has its own way to claim the sample.
       onClaimSample: undefined,
       church: { ...screen.church, ...options.church },
+    },
+    whenLoaded: async () => {
+      // Today draws its sections one pass after it mounts, so their effects
+      // (which ask for the verse) run right after those of whoever mounted it.
+      await Promise.resolve();
+      await Promise.allSettled(loads);
     },
     dispose: () => {
       disposed = true;

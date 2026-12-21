@@ -116,6 +116,7 @@ function createState(
     customization?: SeedBibleCustomization | null;
     /** The records the page can read, by `{recordName}/{address}`. */
     records?: Record<string, unknown>;
+    getVerseOfTheDay?: () => Promise<null>;
   } = {}
 ) {
   const records = options.records ?? {};
@@ -162,7 +163,7 @@ function createState(
             },
           ],
         }) as never,
-      getVerseOfTheDay: async () => null,
+      getVerseOfTheDay: options.getVerseOfTheDay ?? (async () => null),
       translationBooks: signal(new Map()),
     }),
   });
@@ -446,6 +447,22 @@ describe("ShowcasePage", () => {
     } finally {
       open.mockRestore();
     }
+  });
+
+  it("keeps Today hidden until its verse has arrived, so nothing on it moves", async () => {
+    let arrive!: (verse: null) => void;
+    const verse = new Promise<null>((resolve) => {
+      arrive = resolve;
+    });
+    await show(createState(undefined, { getVerseOfTheDay: () => verse }));
+    const isHidden = () =>
+      container.querySelector(".sb-showcase-today-screen-loading") !== null;
+    expect(isHidden()).toBe(true);
+
+    await act(async () => {
+      arrive(null);
+    });
+    await vi.waitFor(() => expect(isHidden()).toBe(false));
   });
 
   it("switches each frame between a desktop window and a phone", async () => {
