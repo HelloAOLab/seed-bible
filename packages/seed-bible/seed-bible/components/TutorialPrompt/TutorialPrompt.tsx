@@ -3,6 +3,7 @@ import { getBrandedAppText, useI18n } from "../../i18n/I18nManager";
 import type { TutorialManager } from "../../managers/TutorialManager";
 import { useAppConfig } from "../../app/appConfig";
 import { Button } from "../Button/Button";
+import { namesABible } from "../../managers/ShowcaseManager";
 
 /**
  * First-run tutorial offer. A small card pinned to the top-right of the screen
@@ -35,25 +36,50 @@ export function TutorialPrompt({
       aria-labelledby="sb-tutorial-prompt-title"
     >
       <h3 className="sb-tutorial-prompt-title" id="sb-tutorial-prompt-title">
-        {getBrandedAppText(
-          t("tutorial.promptTitle", {
-            defaultValue: "Welcome to Seed Bible. Would you like a tutorial?",
-          }),
-          t,
-          branding,
-          customizationName
-        )}
+        {customizationName
+          ? namesABible(customizationName)
+            ? t("tutorial.promptTitle-named-bible", {
+                name: customizationName,
+                defaultValue:
+                  "Welcome to the {{name}}. Would you like a tutorial?",
+              })
+            : t("tutorial.promptTitle-ministry", {
+                name: customizationName,
+                defaultValue:
+                  "Welcome to the {{name}} Bible. Would you like a tutorial?",
+              })
+          : getBrandedAppText(
+              t("tutorial.promptTitle", {
+                defaultValue:
+                  "Welcome to Seed Bible. Would you like a tutorial?",
+              }),
+              t,
+              branding,
+              customizationName
+            )}
       </h3>
       <p className="sb-tutorial-prompt-body">
-        {getBrandedAppText(
-          t("tutorial.promptBody", {
-            defaultValue:
-              "A guided tour is available to help you learn the ins and outs of Seed Bible.",
-          }),
-          t,
-          branding,
-          customizationName
-        )}
+        {customizationName
+          ? namesABible(customizationName)
+            ? t("tutorial.promptBody-named-bible", {
+                name: customizationName,
+                defaultValue:
+                  "A guided tour is available to help you learn the ins and outs of the {{name}}.",
+              })
+            : t("tutorial.promptBody-ministry", {
+                name: customizationName,
+                defaultValue:
+                  "A guided tour is available to help you learn the ins and outs of the {{name}} Bible.",
+              })
+          : getBrandedAppText(
+              t("tutorial.promptBody", {
+                defaultValue:
+                  "A guided tour is available to help you learn the ins and outs of Seed Bible.",
+              }),
+              t,
+              branding,
+              customizationName
+            )}
       </p>
       <div className="sb-tutorial-prompt-actions">
         <Button variant="ghost" onClick={tutorial.dismissPrompt}>
