@@ -243,6 +243,7 @@ import {
   setupExtensionContext,
   type ExtensionManager,
 } from "../managers/ExtensionManager";
+import { createExtensionRegistry } from "./extensionRegistry";
 import {
   createExtensionReviewsManager,
   type ExtensionReviewsManager,
@@ -1496,6 +1497,9 @@ export function createSeedBibleState(
   );
   const extensionReviews = createExtensionReviewsManager(os, login);
   const extensions = createExtensionManager(login, {
+    registry: createExtensionRegistry(),
+    isExtensionHidden: (id) =>
+      customizations.getActiveExtensionAvailability(id) === "hidden",
     defaultExtensions: SEED_BIBLE_EXTENSIONS,
     requestSandboxConsent: (request) =>
       openExtensionConsentModal(
@@ -5778,6 +5782,7 @@ export function createSeedBibleState(
 
   effect(() => {
     if (isExtensionsOpen.value) {
+      void extensions.registry?.refresh();
       panes.openPane({
         id: EXTENSIONS_PANE_ID,
         placement: "fullscreen",
